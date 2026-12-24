@@ -6,7 +6,7 @@ use hl2_simulation::physics::Physics;
 
 /// CNPC_BaseZombie::HeadcrabFits: a tiny hull 1 unit down from the spawn spot must not start
 /// solid (ignoring the zombie); otherwise no crab is released and the zombie dies whole.
-fn headcrab_fits(physics: &Physics, spot: Vec3, npc: usize) -> bool {
+pub(super) fn headcrab_fits(physics: &Physics, spot: Vec3, npc: usize) -> bool {
     use hl2_simulation::npc_probe::NpcCollisionWorld;
     !physics
         .npc_trace_hull(
@@ -15,6 +15,7 @@ fn headcrab_fits(physics: &Physics, spot: Vec3, npc: usize) -> bool {
             hl2_simulation::ai_hull::HullType::Tiny.bounds(),
             hl2_simulation::npc_probe::Query {
                 excluded_entities: &[npc],
+                debris: true,
                 ..Default::default()
             },
         )

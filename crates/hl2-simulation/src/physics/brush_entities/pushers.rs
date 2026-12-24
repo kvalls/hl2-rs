@@ -304,6 +304,7 @@ impl Physics {
             contents_mask: NPC_SOLID_MASK,
             excluded_entities: &[npc],
             transients: others,
+            ..Default::default()
         };
         self.npc_trace_hull(start, end, body.hull, query).trace
     }
@@ -436,8 +437,11 @@ impl Physics {
 
     /// The box of an NPC, which its class gives it.
     pub fn npc_hull_box(&self, id: usize) -> Option<crate::npc_probe::Hull> {
-        let &(_, mins, maxs) = self.npc_hulls.get(&id)?;
-        Some(crate::npc_probe::Hull { mins, maxs })
+        let shadow = self.npc_hulls.get(&id)?;
+        Some(crate::npc_probe::Hull {
+            mins: shadow.mins,
+            maxs: shadow.maxs,
+        })
     }
 }
 

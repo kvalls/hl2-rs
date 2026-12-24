@@ -490,7 +490,7 @@ KEYBOARD_FOCUS = {
     "keyboard-radio": ("focus-skill-radio", "Gameplay", "Skill2Radio"),
     "keyboard-combo": ("focus-resolution", "Video", "Resolution"),
     "keyboard-button": ("focus-advanced", "Video", "AdvancedButton"),
-    "keyboard-fov": ("focus-fov", "Video", "FovSlider"),  # in Video > Advanced: 7 Shift+Tab from the end (the two HL2-RS sliders come after it)
+    "keyboard-fov": ("focus-fov", "Video", "FovSlider"),  # in Video > Advanced: 8 Shift+Tab from the end (two sliders and the classic effects box come after it)
 }
 OPTIONS_STATES = {
     # replay suffix: (label, what the report must show there)
@@ -1314,7 +1314,7 @@ def check_lamp_emission():
     marker = "srgb_to_linear(material_albedo * material_tint().rgb), base_alpha"
     holds("emissive albedo control exists", marker in original)
     try:
-        shader.write_text(original.replace(marker, "srgb_to_linear(base.rgb), base_alpha"),
+        shader.write_text(original.replace(marker, "base.rgb, base_alpha"),
                           encoding="utf-8")
         control = game("canals_lamp_baked_control", *args)
     finally:
@@ -1374,7 +1374,7 @@ def check_hud_aspect():
 STATION_01 = ("bevy-activity-idle", "bevy-attention", "bevy-audio-scenes", "bevy-face-security-1805",
               "bevy-face-security-2100", "bevy-face-security-2130", "bevy-face-security-2245",
               "bevy-gestures-security-1805", "bevy-gestures-security-2245", "bevy-gestures-timeline",
-              "bevy-monitors-kleiner-scene", "bevy-luggage-shove")
+              "bevy-monitors-kleiner-scene", "bevy-luggage-shove", "bevy-pen-barney-leads")
 STATION_02 = ("bevy-barrier-hum", "bevy-bugbait", "bevy-bugbait-wall", "bevy-carry-bottle-shove",
               "bevy-crate-drop-rest", "bevy-crate-on-box-stack", "bevy-crossbow", "bevy-crowbar-surfaces",
               "bevy-door-inputs", "bevy-door-swing", "bevy-effect-ball", "bevy-effect-decal",
@@ -1923,6 +1923,24 @@ def check_luggage_shove(run: Run) -> None:
     holds("he walks off toward luggage_guy_lean", closer >= 40, f"{closer:.1f} units closer")
 
 
+def check_pen_barney_leads(run: Run) -> None:
+    """d1_trainstation_01's pen: Barney opens barney_door_1, and security_pen_01 waits for his walks
+    to mark_barney_01 and mark_barney_02. The second mark hangs 16 units over the doorway's floor;
+    once he is there the scene turns on barney_lead_trigger_1 and pauses itself for the player."""
+    def scene(label: str) -> dict:
+        game = run.sample(label)["gameplay"]
+        return next(s for s in game["choreography"] if s["targetname"] == "security_pen_01")
+
+    holds("the pen scene plays", scene("at-the-door")["active"], scene("at-the-door"))
+    end = scene("leads")
+    holds("the scene goes on past Barney's walks to its own pause",
+          end["elapsed"] >= 3.58 and end["pause_reason"] == "input", end)
+    animations = run.sample("leads")["gameplay"]["animations"]
+    barney = next(a for a in animations if a.get("targetname") == "barney")["origin"]
+    off = ((barney[0] + 4030) ** 2 + (barney[1] + 520) ** 2) ** 0.5
+    holds("Barney stands on mark_barney_02", off <= 1, f"{off:.1f} units away")
+
+
 def frozen_final(run: Run) -> None:
     sim = run.report["render"]["simulation"]
     holds("ends paused on the last sample", sim["paused"]
@@ -2048,7 +2066,8 @@ def outcome(sample: dict) -> dict:
     diagnostics.pop("occluded_blast_targets", None)  # varies between runs of the same build
     counters = lambda d: {k: v for k, v in d.items() if v}  # zero counters left out
     return {
-        "io": counters({k: v for k, v in g["io"].items() if k != "unsupported"}),
+        # prop_hits lists each hit's exact velocities; the counters below hold its outcome.
+        "io": counters({k: v for k, v in g["io"].items() if k not in ("unsupported", "prop_hits")}),
         "owned": inventory["owned"], "reserve": inventory["reserve_ammo"], "active": inventory["active"],
         "pending": g["pending"], "shots": inventory["shots"], "bullets": inventory["bullets"],
         "hits": inventory["hits"], "kills": inventory["kills"], "health": inventory["health"],
@@ -2150,6 +2169,7 @@ GAMEPLAY_CHECKS: dict[str, Callable[[Run], None]] = {
     "bevy-entities-weapons": check_entities_weapons,
     "bevy-door-swing": check_door_swing,
     "bevy-door-inputs": check_door_inputs,
+    "bevy-pen-barney-leads": check_pen_barney_leads,
     "bevy-attention": check_attention,
     "bevy-luggage-shove": check_luggage_shove,
     **{f"bevy-effect-{n}": check_effect(n) for n in ("grenade", "ball", "decal", "explosion", "decal-door")},

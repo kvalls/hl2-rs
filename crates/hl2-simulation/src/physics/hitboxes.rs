@@ -2,9 +2,7 @@
 //! tick (DESIGN 14b), or a hull-box NPC's model-shaped colliders when its model has none. Only
 //! traces see them (CBaseAnimating::TestHitboxes; the NPC's hull box moves and touches): the
 //! broad phase never holds them, so they form no contact pairs and cost nothing when they move.
-use super::{
-    angles, mat4_pose, npc_hull, npc_trace, vector, Physics, SCALE, TRACE_ONLY_NPC_GROUPS,
-};
+use super::{angles, mat4_pose, npc_hull, Physics, SCALE, TRACE_ONLY_NPC_GROUPS};
 use crate::npc_probe::CONTENTS_MONSTER;
 use glam::{Mat4, Quat, Vec3};
 use modkit_core::{animation::Rig, ModelInstance, World};
@@ -67,8 +65,8 @@ impl Physics {
             let point = |v: rapier3d::prelude::Vector| Vec3::new(v.x, v.y, v.z) / SCALE;
             Some((point(at.translation), at.rotation, point(half)))
         };
-        let hulls = self.npc_hulls.iter().filter_map(|(&entity, &(hull, ..))| {
-            let (center, _, half) = place(hull)?;
+        let hulls = self.npc_hulls.iter().filter_map(|(&entity, shadow)| {
+            let (center, _, half) = place(shadow.collider)?;
             let set = self.studio_hitboxes.get(&entity);
             let boxes = set.into_iter().flat_map(|set| &set.boxes);
             let hitboxes = boxes.filter_map(|&(handle, bone, ..)| {
@@ -148,20 +146,12 @@ impl Physics {
         };
         for c in self.entity_colliders.get(&id).cloned().unwrap_or_default() {
             self.trace_only(c);
+            self.npc_hitboxes.insert(c);
         }
-        let half = (maxs - mins) * 0.5;
-        let hull = self.colliders.insert(
-            ColliderBuilder::cuboid(half.x * SCALE, half.y * SCALE, half.z * SCALE)
-                .translation(vector(instance.origin + (mins + maxs) * 0.5))
-                .friction(0.7)
-                .user_data(id as u128 + 1)
-                .collision_groups(npc_trace::hull_groups(&instance.kind)),
-        );
-        self.npc_collider_contents.insert(hull, CONTENTS_MONSTER);
+        let hull = self.add_npc_shadow(id, &instance.kind, instance.origin, (mins, maxs));
         if let Some(surfaceprop) = surfaceprop {
             self.collider_materials.insert(hull, surfaceprop.to_owned());
         }
-        self.npc_hulls.insert(id, (hull, mins, maxs));
         if let Some(rig) = world
             .rigs
             .get(&instance.asset_key())

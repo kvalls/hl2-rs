@@ -17,11 +17,9 @@ const START_ON: i64 = 1;
 const DEFAULT_LENGTH: f32 = 500.;
 const DEFAULT_WIDTH: f32 = 10.;
 const MAX_BEAM_WIDTH: f32 = 102.3;
-/// SpotlightCreate: SetBrightness(64) and SetHaloScale(60). Native's spawn lamp shows that halo as
-/// a wide warm glow (DESIGN 14v), but ours at scale 60 came out up to 2.4 times brighter near its
-/// core and whiter, so it stays off until the sprite color path is matched.
+/// SpotlightCreate: SetBrightness(64) and SetHaloScale(60).
 const BRIGHTNESS: f32 = 64.;
-const HALO_SCALE: f32 = 0.;
+const HALO_SCALE: f32 = 60.;
 
 /// The map's point_spotlights: which are lit, and their beams, each traced once.
 #[derive(Debug, Default)]
@@ -123,7 +121,6 @@ fn beam(id: usize, entity: &Entity, trace: &dyn Fn(Vec3, Vec3) -> Option<Vec3>) 
     } else {
         trace(origin, far).unwrap_or(far)
     };
-    let reached = origin.distance(end);
     let hdr = number(entity, "HDRColorScale", 1.);
     let color = entity
         .get("rendercolor")
@@ -135,7 +132,6 @@ fn beam(id: usize, entity: &Entity, trace: &dyn Fn(Vec3, Vec3) -> Option<Vec3>) 
         end,
         width,
         end_width: width,
-        fade_length: reached.min(length),
         color: color.to_array().map(|c| c.clamp(0., 255.) as u8),
         intensity: BRIGHTNESS * hdr,
         halo_size: HALO_SCALE,
@@ -208,7 +204,6 @@ mod tests {
         assert_eq!(beam.start, Vec3::new(0., 0., 100.));
         assert!(beam.end.distance(Vec3::ZERO) < 1e-3, "{:?}", beam.end);
         assert_eq!((beam.width, beam.end_width), (64., 64.));
-        assert!((beam.fade_length - 100.).abs() < 1e-3);
         assert_eq!(beam.color, [254, 216, 146]);
         assert!((beam.intensity - 64. * 0.7).abs() < 1e-4);
         assert_eq!((beam.halo_size, beam.halo_hdr), (HALO_SCALE, 0.7));
@@ -218,7 +213,6 @@ mod tests {
     fn ignore_solid_and_nothing_hit_reach_twice_the_length_and_parented_ones_are_out() {
         let open = beam(0, &lamp(), &|_, _| None).expect("beam");
         assert!((open.end.z - (100. - 512.)).abs() < 1e-3);
-        assert!((open.fade_length - 256.).abs() < 1e-3);
         assert_eq!(open.end_width, 64.);
         let mut through = lamp();
         through.properties.push(("IgnoreSolid".into(), "1".into()));

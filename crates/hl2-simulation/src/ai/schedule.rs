@@ -5,14 +5,17 @@
 //! trait) and the generic tasks. Movement, facing and activities go through `Motor`,
 //! which the host implements over npc.rs. SDK behavior, retail not compared.
 mod context;
+mod interrupt;
 mod paths;
 mod select;
 use super::conditions::{
     Cond, Conditions, COND_CAN_RANGE_ATTACK1, COND_IN_PVS, COND_SCHEDULE_DONE, COND_TASK_FAILED,
 };
 use super::state::NpcState;
+use crate::npc::Tolerance;
 pub use context::Context;
 use glam::Vec3;
+pub use interrupt::{Ignored, Interruptability};
 pub use select::{base_combat_schedule, base_select_schedule, default_select_schedule};
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -146,6 +149,8 @@ pub trait Motor {
     fn auto_movement(&mut self, _finish: bool) -> bool {
         false
     }
+    /// Teleport + SetIdealYaw: at `origin` facing `yaw` at once, any move dropped.
+    fn teleport(&mut self, _origin: Vec3, _yaw: f32) {}
     /// SetIdealActivity of the activity already playing: MaintainActivity changes the
     /// sequence only when SelectWeightedSequence picks another one (cycle 0); the same
     /// sequence keeps playing. Hosts without weighted sequences restart it.
@@ -158,8 +163,16 @@ pub trait Motor {
     fn stop_moving(&mut self) -> bool;
     /// Turn toward the goal; true when facing within tolerance.
     fn face(&mut self, goal: Goal) -> bool;
+    /// How near its goal a blocked move of the next `path_to` arrives.
+    fn set_tolerance(&mut self, _tolerance: Tolerance) {}
     /// Build a route; false when there is none.
     fn path_to(&mut self, goal: Vec3, run: bool) -> bool;
+    /// The same with a movement of its own (SetMovementActivity after the route is built).
+    fn path_with(&mut self, goal: Vec3, style: crate::npc::MoveStyle) -> bool {
+        self.path_to(goal, style == crate::npc::MoveStyle::Run)
+    }
+    /// CAI_Navigator::SetArrivalDirection: the yaw the route just built is to arrive with.
+    fn arrive_facing(&mut self, _yaw: f32) {}
     fn movement(&self) -> MoveStatus;
     /// CAI_TacticalServices::FindCoverPos(threat, threat eye, min, max) from the NPC: a
     /// graph node the threat's eye cannot see. None when there is none (or no graph).
@@ -181,6 +194,16 @@ pub trait Motor {
     fn find_backaway(&mut self, _threat: Vec3) -> Option<Vec3> {
         None
     }
+    /// The mapper's place to step out of the player's way, if one is near.
+    fn step_aside(&mut self, _player: Vec3) -> Option<Vec3> {
+        None
+    }
+    /// TASK_MOVE_AWAY_PATH's place to run to, `distance` away.
+    fn find_move_away(&mut self, _distance: f32) -> Option<Vec3> {
+        None
+    }
+    /// For 2 s the body stays turned as it is while the NPC walks.
+    fn hold_facing(&mut self) {}
     /// A route in NAV_FLY: the legs to `goal` (the last may stop within `tolerance` of it), or None.
     fn fly_route(&mut self, _goal: Vec3, _tolerance: f32) -> Option<Vec<Vec3>> {
         None
@@ -257,6 +280,13 @@ pub struct AiNpc {
     pub task: usize,
     task_started: bool,
     pub fail_schedule: Option<String>,
+    #[serde(skip)]
+    pub(super) ignored: Ignored,
+    /// Where an aiscripted_schedule sends it, and whether it runs.
+    #[serde(skip)]
+    pub script_goal: Option<(Vec3, bool)>,
+    /// TASK_SET_TOLERANCE_DISTANCE of the running schedule.
+    path_tolerance: Option<f32>,
     wait_until: f64,
     pub save_position: Option<Vec3>,
     pub last_position: Option<Vec3>,
@@ -277,8 +307,15 @@ pub struct AiNpc {
     /// m_UnreachableEnts: entities a path request failed to reach, until the expiry or
     /// until they move more than 120 units from where they were.
     pub unreachable: Vec<Unreachable>,
+    /// m_flTimeEnemyAcquired.
+    #[serde(skip)]
+    pub enemy_since: f64,
     /// ForceChooseNewEnemy (RememberUnreachable of the enemy): ChooseEnemy runs again.
     pub force_choose_enemy: bool,
+    /// SelectIdealState's SquadNewEnemy: the new enemy an idle or alert NPC tells its squad
+    /// about (the host passes it on).
+    #[serde(skip)]
+    pub squad_alert: Option<usize>,
 }
 
 /// UnreachableEnt_t.
@@ -360,50 +397,6 @@ impl AiNpc {
                 && position.distance(u.location) <= UNREACHABLE_DIST_TOLERANCE
         })
     }
-    /// TASK_GET_PATH_TO_ENEMY: unreachable fails at once; a failed path request
-    /// remembers the enemy as unreachable (RememberUnreachable).
-    fn path_to_enemy(&mut self, ctx: &Context, motor: &mut dyn Motor) -> TaskStatus {
-        let Some((enemy, position)) = ctx.enemy else {
-            return TaskStatus::Failed;
-        };
-        if self.is_unreachable(enemy, position, ctx.now) {
-            return TaskStatus::Failed;
-        }
-        if motor.path_to(position, true) {
-            self.enemy_goal = Some(position);
-            TaskStatus::Complete
-        } else {
-            self.remember_unreachable(enemy, position, ctx.now);
-            TaskStatus::Failed
-        }
-    }
-    /// TASK_FIND_BACKAWAY_FROM_SAVEPOSITION: FindBackAwayPos(m_vSavePosition) and a run goal
-    /// there; no enemy (FAIL_NO_ENEMY), no place (FAIL_NO_BACKAWAY_NODE) or no route
-    /// (FAIL_NO_ROUTE) fails the task.
-    fn find_backaway(&mut self, ctx: &Context, motor: &mut dyn Motor) -> TaskStatus {
-        let (Some(_), Some(threat)) = (ctx.enemy, self.save_position) else {
-            return TaskStatus::Failed;
-        };
-        match motor.find_backaway(threat) {
-            Some(goal) if motor.path_to(goal, true) => TaskStatus::Complete,
-            _ => TaskStatus::Failed,
-        }
-    }
-    /// TASK_GET_PATH_TO_ENEMY_LKP: the same to the enemy's last known position.
-    fn path_to_enemy_lkp(&mut self, ctx: &Context, motor: &mut dyn Motor) -> TaskStatus {
-        let Some((enemy, position)) = ctx.enemy else {
-            return TaskStatus::Failed;
-        };
-        if self.is_unreachable(enemy, position, ctx.now) {
-            return TaskStatus::Failed;
-        }
-        if motor.path_to(ctx.enemy_lkp.unwrap_or(position), true) {
-            TaskStatus::Complete
-        } else {
-            self.remember_unreachable(enemy, position, ctx.now);
-            TaskStatus::Failed
-        }
-    }
     /// SetSchedule from outside the selection (scripted schedules).
     pub fn force_schedule(&mut self, name: &str) {
         self.set_schedule(name.into());
@@ -463,41 +456,14 @@ impl AiNpc {
         }
         Some(TaskStatus::Complete)
     }
-    /// CAI_BaseNPC::UpdateEnemyPos while following a chase path: when the enemy's last
-    /// known position strays from the goal by more than GetGoalRepathTolerance (120,
-    /// scaled down by the seconds to reach it, x1.2 for non-player targets), refind the
-    /// path (at most every 0.1 s). None: nothing to do; Some(false): no route. The
-    /// smoothed-velocity term uses the metrocop run speed (we keep no NPC velocity).
-    fn repath_to_enemy(&mut self, ctx: &Context, motor: &mut dyn Motor) -> Option<bool> {
-        const RUN_SPEED: f32 = 190.;
-        let goal = self.enemy_goal?;
-        let (enemy, lkp) = ctx.enemy?;
-        if ctx.now < self.enemy_repath_at
-            || matches!(motor.movement(), MoveStatus::Arrived | MoveStatus::Idle)
-        {
-            return None;
-        }
-        let seconds = (ctx.origin - lkp).length() / RUN_SPEED;
-        let mut tolerance = (120. * seconds).clamp(0., 120.);
-        if enemy != super::metropolice::PLAYER {
-            tolerance *= 1.2;
-        }
-        if goal.distance(lkp) <= tolerance {
-            return None;
-        }
-        self.enemy_repath_at = ctx.now + 0.1;
-        if !motor.path_to(lkp, true) {
-            return Some(false);
-        }
-        self.enemy_goal = Some(lkp);
-        Some(true)
-    }
     fn set_schedule(&mut self, name: String) {
         self.enemy_goal = None;
         self.schedule = Some(name);
         self.task = 0;
         self.task_started = false;
         self.fail_schedule = None;
+        self.path_tolerance = None;
+        self.ignored = Ignored::default();
         // SetSchedule's m_Conditions.ClearAll(): one raised while selecting does not interrupt.
         let in_pvs = self.conditions.has(COND_IN_PVS);
         self.conditions = Conditions::default();
@@ -514,6 +480,7 @@ impl AiNpc {
         ctx: &Context,
         motor: &mut dyn Motor,
     ) {
+        self.hold_ignored();
         for _ in 0..MAX_TASKS_PER_THINK {
             let current = self.schedule.as_ref().and_then(|n| schedules.0.get(n));
             let failed = self.conditions.has(COND_TASK_FAILED);
@@ -533,12 +500,14 @@ impl AiNpc {
                     && !self.conditions.has(COND_SCHEDULE_DONE)
                     && !self.conditions.intersects(interrupts)
             });
-            if !valid {
-                let next = if failed {
+            if !valid || self.state != self.ideal_state {
+                self.select_ideal_state(ctx);
+                // A state change means an entirely new schedule, even after a failure.
+                let next = if failed && self.state == self.ideal_state {
                     let name = self.schedule.clone().unwrap_or_default();
                     behavior.select_fail_schedule(self, &name)
                 } else {
-                    // GetNewSchedule: SelectIdealState is applied by the caller each think.
+                    self.enter_ideal_state();
                     behavior.select_schedule(self, ctx)
                 };
                 let next = behavior.translate_schedule(&next, self, ctx);
@@ -565,6 +534,7 @@ impl AiNpc {
                 self.conditions.set(COND_SCHEDULE_DONE);
                 continue;
             };
+            motor.set_tolerance(Tolerance::Path(self.path_tolerance));
             let status = if !self.task_started {
                 self.task_started = true;
                 // SetSchedule's GetNavigator()->ClearGoal(): a new schedule drops the old move.
@@ -579,6 +549,7 @@ impl AiNpc {
                     self.task += 1;
                     self.task_started = false;
                     if self.task >= schedule.tasks.len() {
+                        self.release_ignored();
                         self.conditions.set(COND_SCHEDULE_DONE);
                     }
                 }
@@ -602,6 +573,13 @@ impl AiNpc {
     ) -> TaskStatus {
         if let Some(status) = behavior.start_task(self, task, arg, ctx, motor) {
             return status;
+        }
+        if task == "TASK_AISCRIPTED_GET_PATH_TO_GOAL" {
+            return self.path_to_script_goal(motor);
+        }
+        if task == "TASK_SET_TOLERANCE_DISTANCE" {
+            self.path_tolerance = Some(arg.number().trunc());
+            return TaskStatus::Complete;
         }
         if task == "TASK_RANGE_ATTACK1" {
             if let Some(status) = self.start_regulated_attack(ctx, motor) {
@@ -748,7 +726,10 @@ impl AiNpc {
                 self.last_position = None;
                 Complete
             }
-            "TASK_FIND_BACKAWAY_FROM_SAVEPOSITION" => self.find_backaway(ctx, motor),
+            "TASK_FIND_BACKAWAY_FROM_SAVEPOSITION" => {
+                paths::backaway(self.save_position, ctx, motor)
+            }
+            "TASK_MOVE_AWAY_PATH" => paths::move_away(arg.number(), ctx, motor),
             "TASK_STORE_ENEMY_POSITION_IN_SAVEPOSITION" => {
                 // GetEnemy()->GetAbsOrigin(), not the LKP.
                 self.save_position = ctx.enemy.map(|e| e.1);
@@ -756,11 +737,7 @@ impl AiNpc {
             }
             "TASK_STORE_BESTSOUND_REACTORIGIN_IN_SAVEPOSITION" => {
                 self.save_position = ctx.best_sound;
-                if ctx.best_sound.is_some() {
-                    Complete
-                } else {
-                    Failed
-                }
+                ctx.best_sound.map_or(Failed, |_| Complete)
             }
             "TASK_GET_CHASE_PATH_TO_ENEMY" => {
                 // The enemy itself when it is within flTaskData of its last known
@@ -997,6 +974,8 @@ pub(crate) mod tests {
         pub finished: bool,
         pub facing_ticks: u32,
         pub path: Option<Vec3>,
+        /// The yaw the last path is to arrive with.
+        pub arrival: Option<f32>,
         pub status: Option<MoveStatus>,
         pub activities: Vec<String>,
         /// path_to fails (no route) and counts the requests.
@@ -1004,6 +983,10 @@ pub(crate) mod tests {
         pub path_requests: u32,
         /// SetIdealActivity calls for the activity already playing.
         pub reselects: u32,
+        pub teleported: Option<(Vec3, f32)>,
+        pub tolerance: Tolerance,
+        /// The tolerance of each path_to.
+        pub walks: Vec<Tolerance>,
     }
     impl Motor for FakeMotor {
         fn set_activity(&mut self, activity: &str) {
@@ -1012,6 +995,9 @@ pub(crate) mod tests {
         }
         fn reselect_activity(&mut self, _activity: &str) {
             self.reselects += 1;
+        }
+        fn teleport(&mut self, origin: Vec3, yaw: f32) {
+            self.teleported = Some((origin, yaw));
         }
         fn activity_finished(&self) -> bool {
             self.finished
@@ -1024,7 +1010,14 @@ pub(crate) mod tests {
             self.facing_ticks += 1;
             self.facing_ticks >= 3
         }
+        fn set_tolerance(&mut self, tolerance: Tolerance) {
+            self.tolerance = tolerance;
+        }
+        fn arrive_facing(&mut self, yaw: f32) {
+            self.arrival = Some(yaw);
+        }
         fn path_to(&mut self, goal: Vec3, _run: bool) -> bool {
+            self.walks.push(self.tolerance);
             self.path_requests += 1;
             if self.no_route {
                 return false;
@@ -1038,6 +1031,41 @@ pub(crate) mod tests {
     }
     struct Base;
     impl Behavior for Base {}
+
+    #[test]
+    fn a_schedules_tolerance_is_its_paths_and_ends_with_it() {
+        let mut npc = AiNpc::new(1);
+        let mut motor = FakeMotor::default();
+        let ctx = Context {
+            enemy: Some((7, Vec3::X * 500.)),
+            target: Some(Vec3::X * 90.),
+            ..Default::default()
+        };
+        let mut schedules = Schedules(BTreeMap::new());
+        for (name, tasks, tolerance) in [
+            (
+                "SCHED_NEAR",
+                "TASK_SET_TOLERANCE_DISTANCE 24 TASK_GET_PATH_TO_TARGET 0",
+                Tolerance::Path(Some(24.)),
+            ),
+            (
+                "SCHED_CHASE",
+                "TASK_SET_TOLERANCE_DISTANCE 24 TASK_GET_PATH_TO_ENEMY 0",
+                Tolerance::Enemy(Some(24.)),
+            ),
+            (
+                "SCHED_PLAIN",
+                "TASK_GET_PATH_TO_TARGET 0",
+                Tolerance::Path(None),
+            ),
+        ] {
+            let text = format!("Tasks {tasks} TASK_WAIT_INDEFINITE 0 Interrupts");
+            (schedules.0).insert(name.into(), Schedule::parse(name, &text).unwrap());
+            npc.force_schedule(name);
+            npc.maintain(&schedules, &mut Base, &ctx, &mut motor);
+            assert_eq!(motor.walks.pop(), Some(tolerance), "{name}");
+        }
+    }
 
     #[test]
     fn unreachable_enemies_skip_path_requests_until_they_expire_or_move() {
@@ -1189,9 +1217,8 @@ pub(crate) mod tests {
         assert_eq!(npc.schedule.as_deref(), Some("SCHED_IDLE_STAND"));
         assert_eq!(motor.activity, "ACT_IDLE");
         assert_eq!(npc.task, 2, "waiting in TASK_WAIT 5");
-        // COND_NEW_ENEMY interrupts; in combat the base picks SCHED_WAKE_ANGRY or faces.
+        // COND_NEW_ENEMY interrupts and makes it angry; the base then picks SCHED_WAKE_ANGRY.
         npc.conditions.set(COND_NEW_ENEMY);
-        npc.state = NpcState::Combat;
         npc.enemy = Some(7);
         npc.enemies
             .update(Some(7), Vec3::X * 100., 0., true, ctx.now);
@@ -1220,7 +1247,6 @@ pub(crate) mod tests {
         assert_eq!(motor.stops, settled);
         // SCHED_WAKE_ANGRY has no TASK_STOP_MOVING of its own: SetSchedule's ClearGoal stops it.
         npc.conditions.set(COND_NEW_ENEMY);
-        npc.state = NpcState::Combat;
         npc.enemy = Some(7);
         npc.enemies
             .update(Some(7), Vec3::X * 100., 0., true, ctx.now);

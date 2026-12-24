@@ -14,6 +14,7 @@ impl Maker {
             id,
             template,
             template_used: false,
+            plain: None,
             disabled,
             // CBaseNPCMaker::Spawn: MakerThink 0.1 s after spawn when enabled.
             next_think: (!disabled).then_some(0.1),

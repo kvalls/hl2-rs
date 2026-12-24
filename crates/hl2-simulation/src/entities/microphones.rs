@@ -30,7 +30,7 @@ fn endpoint(world: &World, name: &str) -> Option<usize> {
 }
 impl Scene {
     pub(super) fn load_microphones(&mut self, world: &World) {
-        self.microphones = world
+        self.scene_actors.microphones = world
             .entities
             .iter()
             .enumerate()
@@ -60,7 +60,7 @@ impl Scene {
                 self.states.get(id).filter(|s| !s.killed).map(|s| s.origin)
             }
         };
-        self.microphones.iter().filter_map(move |m| {
+        self.scene_actors.microphones.iter().filter_map(move |m| {
             let state = &self.states[m.id];
             if state.killed || !state.enabled {
                 return None;
@@ -114,7 +114,12 @@ impl Scene {
 pub(super) fn input(scene: &mut Scene, d: &Delivery) -> bool {
     match d.input {
         "setspeakername" => {
-            if let Some(m) = scene.microphones.iter_mut().find(|m| m.id == d.id) {
+            if let Some(m) = scene
+                .scene_actors
+                .microphones
+                .iter_mut()
+                .find(|m| m.id == d.id)
+            {
                 m.speaker = endpoint(d.world, d.pending.parameter.trim())
             }
         }

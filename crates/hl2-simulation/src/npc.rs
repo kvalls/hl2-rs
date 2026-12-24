@@ -16,19 +16,23 @@ mod doors;
 mod embedded;
 mod exclusions;
 mod extend;
-mod gait;
 mod graph;
 mod hint_limits;
-mod local_steer;
 mod move_style;
 mod ownership;
 mod restrictions;
 mod simplify;
 mod steer;
+mod tolerance;
 mod tracks;
-pub(crate) use gait::{sequences_of, Gait};
+mod turning;
+mod update;
 pub use restrictions::NavRestrictions;
-use tracks::{checked_track, Strides};
+pub use tolerance::Tolerance;
+pub(crate) use tracks::DirectionalStride;
+use tracks::Strides;
+pub(crate) use turning::MotorStep;
+pub use update::{MoveUpdate, Progress};
 pub mod links;
 mod tactical;
 #[cfg(test)]
@@ -48,13 +52,13 @@ pub struct GoalKey {
 pub enum MoveStyle {
     Walk,
     Run,
-    /// A scripted_sequence's CINE_MOVETO_CUSTOM with m_iszCustomMove's sequence (tracks.rs).
-    Custom,
+    /// ACT_SCRIPT_CUSTOM_MOVE: a move with a named sequence (move_style.rs, tracks.rs).
+    Custom(u64),
 }
 impl MoveStyle {
     fn sequence(self) -> &'static str {
         match self {
-            Self::Walk | Self::Custom => "walk_all",
+            Self::Walk | Self::Custom(_) => "walk_all",
             Self::Run => "run_all",
         }
     }
@@ -62,7 +66,7 @@ impl MoveStyle {
         match self {
             Self::Walk => "ACT_WALK",
             Self::Run => "ACT_RUN",
-            Self::Custom => "ACT_SCRIPT_CUSTOM_MOVE",
+            Self::Custom(_) => "ACT_SCRIPT_CUSTOM_MOVE",
         }
     }
 }
@@ -72,7 +76,9 @@ pub struct MoveRequest {
     pub target_feet: Vec3,
     pub style: MoveStyle,
     pub event_distance: f32,
-    pub force_short: bool,
+    pub tolerance: Tolerance,
+    /// The yaw to arrive with (SetArrivalDirection); None faces from the start to the goal.
+    pub arrival_yaw: Option<f32>,
 }
 #[derive(Clone, Copy, Debug)]
 pub struct ActorPose {
@@ -119,18 +125,6 @@ impl GoalState {
     }
 }
 #[derive(Clone, Debug, Serialize)]
-pub struct MoveUpdate {
-    pub key: GoalKey,
-    pub feet: Vec3,
-    pub yaw_degrees: f32,
-    pub sequence: Option<String>,
-    pub animation_time: f32,
-    pub state: GoalState,
-    pub contact_normal: Vec3,
-    /// Door this NPC is blocked by and should open (AI navigator door handling).
-    pub door: Option<usize>,
-}
-#[derive(Clone, Debug, Serialize)]
 pub struct GoalSnapshot {
     pub key: GoalKey,
     pub target_entity: usize,
@@ -144,7 +138,7 @@ pub struct GoalSnapshot {
     pub next_waypoint: usize,
     pub sequence: Option<String>,
     pub animation_time: f32,
-    /// Unknown motor ETA must never satisfy a scene's readiness test.
+    /// Seconds the rest of a walk takes.
     pub motor_eta: Option<f32>,
     pub contact_normal: Vec3,
     /// "jump", "climb" or empty.
@@ -160,7 +154,6 @@ pub struct Locomotion {
     names: BTreeMap<MoveStyle, String>,
     /// Aiming and plain walk/run strides (legs and ground speed); travel follows `tracks`.
     aim: Strides,
-    gaits: gait::Gaits,
     /// Why the custom move's sequence could not be used (it walks instead).
     pub custom_failure: Option<GoalBlockReason>,
 }
@@ -188,34 +181,10 @@ impl Locomotion {
             ],
         )
     }
-    /// Tracks from named looping sequences with their expected activities (the
-    /// sequence SelectWeightedSequence picks for the translated ACT_WALK/ACT_RUN).
-    pub fn from_named(
-        sequences: &BTreeMap<String, MotionSequence>,
-        styles: [(MoveStyle, &str, &str); 2],
-    ) -> Self {
-        let mut result = Self::default();
-        for (style, name, activity) in styles {
-            let key = name.to_lowercase();
-            if key != style.sequence() {
-                result.names.insert(style, name.to_owned());
-            }
-            match checked_track(sequences, name, Some(activity)) {
-                Ok(track) => {
-                    result.tracks.insert(style, track);
-                }
-                Err(reason) => {
-                    result.failures.insert(style, reason);
-                }
-            }
-        }
-        result
-    }
     pub fn required_clips(&self) -> BTreeSet<String> {
         self.tracks
             .keys()
             .map(|style| self.sequence_name(*style))
-            .chain(self.choice_names())
             .collect()
     }
     pub fn has_aim(&self) -> bool {
@@ -311,10 +280,9 @@ struct Actor {
     hint_nodes: Option<BTreeSet<usize>>,
     /// The blended motor's acceleration (`blended`); None moves at full speed at once.
     accel: Option<blended::Accel>,
-    turn: crate::ai::turn::Turn,
-    gait_seed: u64,
-    /// Motor state preserved when a goal is cancelled and immediately replanned.
-    carried: Option<(blended::MotorState, f64)>,
+    turning: turning::TurnRates,
+    /// A moving goal's motor and the clock when it was cancelled (`blended::carry`).
+    carried: Option<(blended::Motor, f64)>,
 }
 struct Goal {
     request: MoveRequest,
@@ -327,18 +295,14 @@ struct Goal {
     animation_time: f32,
     retry_time: f32,
     contact_normal: Vec3,
-    /// CAI_Navigator m_flNextSimplifyTime as seconds left (AI goals).
-    simplify_in: f32,
-    /// The path was simplified once (bFirstForPath forces the first attempt).
-    simplified: bool,
+    simplify: simplify::Timer,
     /// Held by the actor's pause; animation_time counts the pause meanwhile.
     paused: bool,
     /// A jump or climb in progress.
     link: links::GoalLink,
     shaky: bool,
-    motor: blended::MotorState,
-    /// The active steer commitment `(blocker, side)`.
-    steer: Option<(Option<usize>, f32)>,
+    /// The motor's speed and ground (`blended`).
+    motor: blended::Motor,
 }
 impl Goal {
     fn destination(&self) -> Destination {
@@ -402,6 +366,8 @@ pub struct Controller {
     /// `take_launches` and `take_drops`.
     launches: Vec<(usize, Vec3)>,
     drops: Vec<usize>,
+    /// The actors walking this tick (CAI_BaseNPC::IsMoving).
+    walking: Vec<usize>,
     /// Flying routes by hull, built at the first flight.
     air: BTreeMap<usize, air::AirGraph>,
 }
@@ -452,6 +418,7 @@ impl Controller {
             node_locks: BTreeMap::new(),
             launches: Vec::new(),
             drops: Vec::new(),
+            walking: Vec::new(),
             air: BTreeMap::new(),
         }
     }
@@ -502,6 +469,20 @@ impl Controller {
             .get(&entity)
             .is_some_and(|a| a.locomotion.has_aim())
     }
+    /// Weapon_Equip: move with the new weapon's walk/run sequences (unchanged when the
+    /// model has no variant for it). Moves already running keep their track.
+    pub fn set_locomotion(&mut self, entity: usize, weapon: &str) -> bool {
+        let Some(actor) = self.actors.get_mut(&entity) else {
+            return false;
+        };
+        match actor.variants.get(weapon) {
+            Some(locomotion) => {
+                actor.locomotion = locomotion.clone();
+                true
+            }
+            None => false,
+        }
+    }
     /// A runtime spawn of a template's model and class (DESIGN 14r part A): the same
     /// hull, locomotion variants and eye offset, with no goal. False without a
     /// registered template.
@@ -510,7 +491,6 @@ impl Controller {
             return false;
         };
         actor.aiming = false;
-        actor.gait_seed = gait::seed(entity);
         actor.playback_rate = 1.;
         actor.pause_sequence = None;
         self.actors.insert(entity, actor);
@@ -535,10 +515,13 @@ impl Controller {
     /// Stop one goal (the AI's TASK_STOP_MOVING); the actor keeps its pose.
     pub fn cancel(&mut self, key: GoalKey) {
         if let Some(goal) = self.goals.get_mut(&key) {
-            if goal.state != GoalState::Canceled {
+            // One refused for another goal's sake never had the actor.
+            if goal.state == GoalState::Blocked(GoalBlockReason::ActorBusy) {
+                goal.state = GoalState::Canceled;
+            } else if goal.state != GoalState::Canceled {
                 blended::carry(self.actors.get_mut(&key.actor), goal, self.clock);
                 goal.state = GoalState::Canceled;
-                self.pending.push(update(key, goal, &self.doors, None));
+                self.pending.push(update::of(key, goal, &self.doors, None));
                 if goal.link.label() == "climb" {
                     goal.link.traversal = links::Traversal::None;
                     self.drops.push(key.actor);
@@ -588,8 +571,7 @@ impl Controller {
                 nav_ignored: Vec::new(),
                 hint_nodes: None,
                 accel: None,
-                turn: Default::default(),
-                gait_seed: gait::seed(entity),
+                turning: Default::default(),
                 carried: None,
             },
         );
@@ -637,7 +619,7 @@ impl Controller {
                 }),
                 traversal: goal.link.label(),
                 animation_time: goal.animation_time,
-                motor_eta: None,
+                motor_eta: goal.motor.time_left.filter(|_| goal.state.is_moving()),
                 contact_normal: goal.contact_normal,
             })
             .collect()
@@ -665,28 +647,26 @@ impl Controller {
             animation_time: 0.,
             retry_time: 0.,
             contact_normal: Vec3::ZERO,
-            simplify_in: 0.,
-            simplified: false,
+            simplify: Default::default(),
             paused: false,
             link: Default::default(),
             shaky: false,
-            motor: blended::starting_motion(
+            motor: blended::starting(
                 self.goals.get(&key),
                 self.actors.get_mut(&key.actor),
                 self.clock,
+                pose.feet,
             ),
-            steer: None,
         };
         let prepared = (|| {
             self.admit(key, &pose, &goal.request)?;
             self.supersede(key);
-            gait::draw(&mut self.actors, key, goal.request.style);
             let actor = self
                 .actors
                 .get(&key.actor)
                 .ok_or(GoalBlockReason::MissingActor)?;
             actor.locomotion.track(goal.request.style)?;
-            goal.tolerance = goal_tolerance(actor, &goal.request);
+            goal.tolerance = tolerance::of(actor, &goal.request);
             let excluded = exclusions::excluded_for(&self.headcrabs, Some(actor), key.actor);
             let query = Query {
                 excluded_entities: &excluded,
@@ -700,7 +680,7 @@ impl Controller {
                 ..query
             };
             embedded::stand(world, key, pose.feet, actor, query, &mut self.drops)?;
-            if pose.feet.distance(goal.request.target_feet) <= goal.tolerance {
+            if tolerance::stands_at_goal(&goal, pose.feet) {
                 goal.state = GoalState::Arrived;
             } else {
                 goal.route =
@@ -718,21 +698,10 @@ impl Controller {
                 .actors
                 .get(&key.actor)
                 .map(|a| a.locomotion.played_name(goal.request.style, a.aiming));
-            self.pending.push(update(key, &goal, &self.doors, name));
+            self.pending.push(update::of(key, &goal, &self.doors, name));
         }
         self.goals.insert(key, goal);
         self.status(key).cloned().unwrap()
-    }
-    pub fn cancel_scene(&mut self, scene: usize) {
-        for (key, goal) in &mut self.goals {
-            if key.scene == scene && goal.state != GoalState::Canceled {
-                let owned = goal.state != GoalState::Blocked(GoalBlockReason::ActorBusy);
-                goal.state = GoalState::Canceled;
-                if owned {
-                    self.pending.push(update(*key, goal, &self.doors, None));
-                }
-            }
-        }
     }
     pub fn tick<W: NpcCollisionWorld>(
         &mut self,
@@ -746,13 +715,12 @@ impl Controller {
             return Vec::new();
         }
         let mut updates = self.begin_tick(world, dt);
+        self.note_walking();
         let extended = self.extension.as_ref().map(|e| &e.graph);
         let routed = extended.or(self.graph.as_ref());
         for (key, goal) in &mut self.goals {
-            if matches!(goal.state, GoalState::Arrived | GoalState::Canceled) {
-                continue;
-            }
-            if matches!(goal.state, GoalState::Blocked(GoalBlockReason::ActorBusy)) {
+            let busy = matches!(goal.state, GoalState::Blocked(GoalBlockReason::ActorBusy));
+            if busy || matches!(goal.state, GoalState::Arrived | GoalState::Canceled) {
                 continue;
             }
             if matches!(
@@ -763,7 +731,7 @@ impl Controller {
                     .actors
                     .get(&key.actor)
                     .map(|a| a.locomotion.played_name(goal.request.style, a.aiming));
-                updates.push(update(*key, goal, &self.doors, name));
+                updates.push(update::of(*key, goal, &self.doors, name));
                 continue;
             }
             let outcome = (|| {
@@ -777,8 +745,7 @@ impl Controller {
                 if !pose.feet.is_finite() || !pose.yaw_degrees.is_finite() {
                     return Err(GoalBlockReason::InvalidInput);
                 }
-                goal.feet = pose.feet;
-                goal.yaw = pose.yaw_degrees;
+                blended::begin(goal, pose);
                 if pose.scripted_by.is_some() {
                     return Err(GoalBlockReason::ScriptOwned);
                 }
@@ -825,7 +792,7 @@ impl Controller {
                 };
                 let shaky = embedded::stand(world, *key, goal.feet, actor, query, &mut self.drops)?;
                 goal.shaky = shaky;
-                let moved = advance(world, actor, goal, track, query, dt);
+                let moved = advance(world, actor, goal, track, (query, &self.walking), dt);
                 probe_doors(world, actor, key.actor, goal, &self.doors);
                 moved
             })();
@@ -842,18 +809,12 @@ impl Controller {
                 .actors
                 .get(&key.actor)
                 .map(|a| links::sequence(goal, a));
-            updates.push(update(*key, goal, &self.doors, name));
+            updates.push(update::of(*key, goal, &self.doors, name));
             self.launches
                 .extend(goal.link.launch.take().map(|v| (key.actor, v)));
         }
         updates
     }
-}
-/// The distance that counts as arrived: half the hull's width, or the request's own.
-fn goal_tolerance(actor: &Actor, request: &MoveRequest) -> f32 {
-    let half_width = (actor.ground.hull.maxs.x - actor.ground.hull.mins.x) * 0.5;
-    let base = if request.force_short { 0.1 } else { half_width };
-    base.max(request.event_distance).max(0.1)
 }
 /// A moving goal held by its actor's pause: no movement, the pause's own clock in
 /// animation_time. Leaving the pause restarts the move's cycle. True while held.
@@ -868,47 +829,14 @@ fn hold_pause(goal: &mut Goal, actor: &Actor, dt: f32) -> bool {
     }
     pause
 }
-fn update(key: GoalKey, goal: &Goal, doors: &BTreeSet<usize>, name: Option<String>) -> MoveUpdate {
-    // Navigators open a route door ahead of contact: request it while walking the door
-    // segment or within 96 units of its start.
-    let ahead = |index: usize| goal.route.doors.get(index).copied().flatten();
-    let lookahead = ahead(goal.next).or_else(|| {
-        goal.route
-            .feet
-            .get(goal.next)
-            .filter(|start| start.distance(goal.feet) <= 96.)
-            .and_then(|_| ahead(goal.next + 1))
-    });
-    let door = match &goal.state {
-        GoalState::Blocked(GoalBlockReason::Collision {
-            blocker: Some(blocker),
-            ..
-        }) if doors.contains(blocker) => Some(*blocker),
-        GoalState::Moving => lookahead,
-        _ => None,
-    };
-    MoveUpdate {
-        door,
-        key,
-        feet: goal.feet,
-        yaw_degrees: goal.yaw,
-        sequence: goal
-            .state
-            .is_moving()
-            .then(|| name.unwrap_or_else(|| goal.request.style.sequence().to_owned())),
-        animation_time: goal.animation_time,
-        state: goal.state.clone(),
-        contact_normal: goal.contact_normal,
-    }
-}
 /// The mover itself, or every crab for a crab (HL2COLLISION_GROUP_HEADCRAB).
 fn advance<W: NpcCollisionWorld>(
     world: &W,
     actor: &Actor,
     goal: &mut Goal,
     track: &RootMotion,
-    // The mover's exclusions (itself, or every crab for a crab) and the other actors.
-    query: Query<'_>,
+    // The mover's exclusions (itself, or every crab for a crab) and the other actors; who walks.
+    (query, walking): (Query<'_>, &[usize]),
     dt: f32,
 ) -> Result<(), GoalBlockReason> {
     // SDK: the hull tolerance only decides whether to move; once moving, the navigator walks
@@ -923,9 +851,9 @@ fn advance<W: NpcCollisionWorld>(
         .duration()
         .map_err(|e| GoalBlockReason::RootMotion(e.to_string()))?;
     // The playback rate scales the run's distance and its cycle together.
-    let mut remaining = dt * actor.playback_rate * blended::throttle(actor, goal, track, dt)?;
+    let mut remaining = blended::motion_time((world, query), actor, goal, track, dt)?;
     let mut start_validated = !goal.shaky;
-    let mut triangulated = false;
+    let mut think = steer::Think::new(walking);
     // Budget is ours, not an engine constant; failing never releases SECTION.
     for _ in 0..32 {
         if remaining <= 0. || links::at_link(goal) {
@@ -974,12 +902,14 @@ fn advance<W: NpcCollisionWorld>(
         let direction = delta / distance;
         // This tick's first step starts where `fits` and `stand` just passed.
         let validated = std::mem::take(&mut start_validated);
-        let step = steer::Step::new(goal.feet, direction, amount, validated);
-        let (movement, direction) =
-            match local_steer::step(world, actor, goal, &step, query, &mut triangulated) {
-                steer::Walk::Moved(movement, direction) => (movement, direction),
-                steer::Walk::Rerouted => continue,
-            };
+        let step = steer::Step::new(goal.feet, direction, amount, consumed, validated);
+        let movement = match steer::walk(world, actor, goal, step, query, &mut think) {
+            steer::Walk::Moved(movement) => movement,
+            steer::Walk::Steered(used) => {
+                remaining = (remaining - used).max(0.);
+                continue;
+            }
+        };
         let actual = (movement.end - goal.feet).truncate().length();
         goal.feet = movement.end;
         goal.contact_normal = movement.normal;
@@ -991,7 +921,7 @@ fn advance<W: NpcCollisionWorld>(
         }
         if !movement.completed {
             // Blocked right beside the goal still counts as reaching it within tolerance.
-            if goal.feet.distance(goal.request.target_feet) <= goal.tolerance {
+            if tolerance::arrives_blocked(goal, goal.feet) {
                 goal.state = GoalState::Arrived;
                 return Ok(());
             }
@@ -1140,7 +1070,8 @@ pub(crate) mod tests {
             target_feet: target,
             style: MoveStyle::Walk,
             event_distance: 0.,
-            force_short: false,
+            tolerance: Tolerance::Event,
+            arrival_yaw: None,
         }
     }
     pub(super) fn make_controller(graph: Option<Graph>) -> Controller {
@@ -1150,57 +1081,6 @@ pub(crate) mod tests {
             .unwrap();
         controller.set_view_offset(7, Vec3::Z * 70.).unwrap();
         controller
-    }
-    #[test]
-    fn path_simplification_cuts_corners_within_the_heading_cone() {
-        let physics = Physics::new(&world(vec![]));
-        let controller = make_controller(None);
-        let actor = &controller.actors[&7];
-        let excluded = [7];
-        let query = Query {
-            excluded_entities: &excluded,
-            ..Default::default()
-        };
-        let route = Route {
-            nodes: vec![],
-            feet: vec![
-                Vec3::new(150., 0., 0.),
-                Vec3::new(150., 150., 0.),
-                Vec3::new(150., 400., 0.),
-            ],
-            doors: vec![None; 3],
-            ..Default::default()
-        };
-        let mut goal = Goal {
-            request: request(Vec3::new(150., 400., 0.)),
-            tolerance: 0.1,
-            state: GoalState::Moving,
-            route,
-            next: 0,
-            feet: Vec3::ZERO,
-            yaw: 0.,
-            animation_time: 0.,
-            retry_time: 0.,
-            contact_normal: Vec3::ZERO,
-            simplify_in: 0.,
-            simplified: false,
-            paused: false,
-            link: Default::default(),
-            shaky: false,
-            motor: blended::MotorState::default(),
-            steer: None,
-        };
-        // Every scan point lies beyond 12 ft: the first (forced) pass skips to the next
-        // reachable waypoint.
-        simplify::simplify_path_forward(&physics, actor, &mut goal, query, true);
-        assert_eq!(goal.next, 1);
-        // Near the corner, heading +X: the nearest point up the next leg is inside the
-        // 40-degree cone and replaces the corner; farther points are outside it.
-        goal.next = 0;
-        goal.feet = Vec3::new(100., 0., 0.);
-        simplify::simplify_path_forward(&physics, actor, &mut goal, query, false);
-        assert_eq!(goal.next, 0);
-        assert!((goal.route.feet[0] - Vec3::new(150., 36., 0.)).length() < 0.01);
     }
     #[test]
     fn dynamic_links_take_their_initial_state_and_toggle() {
@@ -1342,7 +1222,7 @@ pub(crate) mod tests {
         let after = &controller.snapshots()[0];
         assert_eq!(after.feet, before.feet);
         assert_eq!(after.animation_time, before.animation_time);
-        controller.cancel_scene(1);
+        controller.cancel(key(1));
         let canceled = tick(&mut controller, &physics, &mut feet, 0.25, false);
         assert_eq!(canceled.last().unwrap().state, GoalState::Canceled);
         assert!(canceled.last().unwrap().sequence.is_none());
@@ -1354,7 +1234,7 @@ pub(crate) mod tests {
         let physics = Physics::new(&world(vec![]));
         let travel = |yaw_degrees| {
             let mut controller = make_controller(None);
-            controller.set_accel(7, Some(blended::Accel::PlusFifty));
+            controller.set_class(7, "npc_citizen");
             let mut actor = pose(Vec3::ZERO);
             actor.yaw_degrees = yaw_degrees;
             let destination = request(Vec3::X * 400.);
@@ -1472,6 +1352,32 @@ pub(crate) mod tests {
         assert!(!blocked(true));
     }
     #[test]
+    fn an_npc_the_player_gives_way_to_walks_on_through_them() {
+        let physics = Physics::new(&world(corridor()));
+        let mut controller = make_controller(None);
+        controller.overlook_player(7, true);
+        let mut feet = Vec3::ZERO;
+        controller.request(key(1), request(Vec3::X * 200.), pose(feet), &physics, &[]);
+        let player = [ActorHull {
+            entity: None,
+            feet: Vec3::X * 50.,
+            hull: normal_human(1., 18., 1.).unwrap().hull,
+        }];
+        for _ in 0..80 {
+            let updates = controller.tick(&physics, &[pose(feet)], &player, 0.05, false);
+            feet = updates.last().map_or(feet, |update| update.feet);
+        }
+        assert!(controller.status(key(1)).unwrap().is_arrived(), "{feet}");
+        // Out of the script it stops at the player again.
+        controller.overlook_player(7, false);
+        controller.request(key(2), request(Vec3::ZERO), pose(feet), &physics, &player);
+        for _ in 0..80 {
+            let updates = controller.tick(&physics, &[pose(feet)], &player, 0.05, false);
+            feet = updates.last().map_or(feet, |update| update.feet);
+        }
+        assert!(!controller.status(key(2)).unwrap().is_arrived(), "{feet}");
+    }
+    #[test]
     fn player_obstruction_holds_idle_then_retries_actual_ground_travel() {
         // In the open the mover steers around the player (`steer`); the corridor prevents that.
         let physics = Physics::new(&world(corridor()));
@@ -1520,7 +1426,7 @@ pub(crate) mod tests {
             assert!(updates.iter().all(|u| u.key != key(2)));
         }
         assert!(feet.x > 200., "a competing scene must not reset actor feet");
-        controller.cancel_scene(2);
+        controller.cancel(key(2));
         assert!(tick(&mut controller, &physics, &mut feet, 0.1, false)
             .iter()
             .all(|u| u.key != key(2)));
@@ -1561,7 +1467,7 @@ pub(crate) mod tests {
         // CAI_BlendedMotor (ai_blended_movement.cpp): the walk's 80 u/s, GetIdealAccel 130 u/s/s.
         let physics = Physics::new(&world(vec![]));
         let mut controller = make_controller(None);
-        controller.set_accel(7, Some(blended::Accel::PlusFifty));
+        controller.set_class(7, "npc_barney");
         let mut feet = Vec3::ZERO;
         controller.request(key(1), request(Vec3::X * 900.), pose(feet), &physics, &[]);
         tick(&mut controller, &physics, &mut feet, 0.1, false);
@@ -1613,7 +1519,7 @@ pub(crate) mod tests {
         let mut controller = make_controller(Some(graph(&points, &[(0, 1), (1, 2), (2, 3)])));
         let mut feet = Vec3::ZERO;
         let mut wanted = request(points[3]);
-        wanted.force_short = true;
+        wanted.tolerance = Tolerance::Short;
         assert_eq!(
             controller.request(key(1), wanted, pose(feet), &physics, &[]),
             GoalState::Moving
@@ -1632,7 +1538,8 @@ pub(crate) mod tests {
                     .start_solid
             );
         }
-        assert!(highest_y >= 79.);
+        // Past the wall's end (45) by half a hull, cutting the nodes' corners.
+        assert!(highest_y >= 58.);
         assert!(controller.status(key(1)).unwrap().is_arrived());
         assert!(feet.distance(points[3]) <= 0.1);
         let mut invalid = graph(&points, &[(0, 1), (1, 2), (2, 3)]);
@@ -1681,7 +1588,7 @@ pub(crate) mod tests {
         let mut controller = make_controller(None);
         let mut feet = Vec3::ZERO;
         let mut wanted = request(Vec3::new(100., 0., 0.));
-        wanted.force_short = true;
+        wanted.tolerance = Tolerance::Short;
         assert_eq!(
             controller.request(key(1), wanted, pose(feet), &physics, &[]),
             GoalState::Moving
@@ -1714,7 +1621,7 @@ pub(crate) mod tests {
         small_only.links[2].accepted_move_types = [0, 0, 0, 1, 0, 0, 1, 0, 0, 0];
         let mut controller = make_controller(Some(small_only));
         let mut wanted = request(points[3]);
-        wanted.force_short = true;
+        wanted.tolerance = Tolerance::Short;
         assert_eq!(
             controller.request(key(1), wanted, pose(Vec3::ZERO), &physics, &[]),
             GoalState::Moving
@@ -1741,7 +1648,7 @@ pub(crate) mod tests {
         let mut controller = make_controller(Some(graph(&points, &edges)));
         let mut feet = Vec3::ZERO;
         let mut wanted = request(points[3]);
-        wanted.force_short = true;
+        wanted.tolerance = Tolerance::Short;
         controller.request(key(1), wanted, pose(feet), &physics, &[]);
         assert_eq!(controller.snapshots()[0].route_nodes, vec![0, 3]);
         assert_eq!(controller.path_stats().link_probes, 0);
@@ -1830,7 +1737,7 @@ pub(crate) mod tests {
             super::tracks::validate_forward_track(&sideways),
             Err(GoalBlockReason::UnsupportedLocomotion(_))
         ));
-        assert!(MoveStyle::parse("crouch").is_err());
+        assert!(MoveStyle::parse("CrouchWalk").is_err());
         assert_eq!(MoveStyle::parse("RUN").unwrap(), MoveStyle::Run);
         assert_eq!(
             normal_human(1., 18., 1.).unwrap().hull.maxs,

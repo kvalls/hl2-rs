@@ -26,6 +26,8 @@ pub struct Context {
     pub weapon_burst: Option<(u32, u32, f32)>,
     /// The best sound's volume (CSound::Volume), with `best_sound`.
     pub best_sound_volume: f32,
+    /// The best sound is combat, danger or a bullet impact (Sound::alarms), with `best_sound`.
+    pub best_sound_alarms: bool,
     /// m_flDistTooFar (1024; SF_NPC_LONG_RANGE: 1e9).
     pub dist_too_far: f32,
     /// Whether the enemy has me in its view cone (FInViewCone), with `enemy`.

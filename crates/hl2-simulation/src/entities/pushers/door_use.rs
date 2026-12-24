@@ -92,6 +92,11 @@ impl Scene {
         if closed || opening && open && use_closes {
             if s.locked {
                 self.turn_handle(world, master, "ACT_DOOR_LOCKED");
+                self.door_sound(
+                    world,
+                    master,
+                    super::super::door_sounds::DoorSound::Handle { locked: true },
+                );
                 self.fire(master, "OnLockedUse", by.activator());
             } else if !self.pushers.uses.contains_key(&master) {
                 let delay = self.turn_handle(world, master, "ACT_DOOR_OPEN");

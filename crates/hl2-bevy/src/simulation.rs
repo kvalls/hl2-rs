@@ -4,6 +4,7 @@ use bevy::{app::RunFixedMainLoopSystems, prelude::*};
 pub(crate) mod commentary;
 pub(crate) mod movie;
 mod ride;
+pub(crate) mod route;
 mod running;
 pub(crate) mod script;
 mod scripts;
@@ -86,6 +87,8 @@ pub struct Simulation {
     pub jump_suppressed: bool,
     pub transition: bool,
     pub commands: Vec<Command>,
+    /// `--route`: plays the map like a person.
+    pub route: Option<route::Walker>,
     next: usize,
     host_tick: u64,
     samples: Vec<Sample>,
@@ -163,6 +166,7 @@ impl Simulation {
             jump_suppressed: false,
             transition: false,
             commands,
+            route: None,
             next: 0,
             host_tick: 0,
             samples: vec![],
@@ -239,27 +243,31 @@ impl Simulation {
     pub fn flying(&self) -> bool {
         self.fly
     }
-    /// The player takes no input: a menu background level, or a point_viewcontrol with
-    /// `SF_CAMERA_PLAYER_TAKECONTROL`.
-    /// The player's own move, or the tongue that holds him.
+    /// Moves the player for one tick (their own move, or the tongue that holds them); returns
+    /// the feet after what carried them (a train or lift) and before that move.
     fn move_player(
         &mut self,
         input: Input,
         water_level: u8,
         game: Option<&mut crate::gameplay::Gameplay>,
-    ) {
+    ) -> glam::Vec3 {
         let _span = hl2_simulation::profile_span!("player_move");
         // player_speedmod: CGameMovement scales the frame time by the lagged movement value.
         let dt = TICK
             * game
                 .as_ref()
                 .map_or(1., |g| g.scene.player_mods.time_scale());
+        self.physics.player_shadow_feedback(&mut self.player);
+        let feet = self.player.feet;
+        let mut carried = feet;
         if let Some(game) = game {
             ride::apply(self, game);
+            carried = self.player.feet;
+            self.physics.carry_player_shadow(carried - feet);
             if let Some(by) = game.ai.barnacle_hold() {
                 game.scene.trains.player_ladders.cancel();
                 self.player.carried(by, &self.physics, dt);
-                return;
+                return carried;
             }
             let ladders = &mut game.scene.trains.player_ladders;
             if !self.frozen() && ladders.hint_due(&self.player, &self.physics, game.scene.time) {
@@ -275,7 +283,7 @@ impl Simulation {
                 }
             }
             if handled {
-                return;
+                return carried;
             }
             let slime =
                 water_level >= 2 && input.jump && game.scene.trains.in_slime(self.player.feet);
@@ -284,10 +292,11 @@ impl Simulation {
                     .player
                     .water_move(water_level, slime, input, self.pitch, &self.physics, dt)
             {
-                return;
+                return carried;
             }
         }
         self.player.step(input, &self.physics, dt);
+        carried
     }
     pub fn loading_failed(&mut self) {
         self.loading = false;
@@ -507,87 +516,6 @@ impl Simulation {
         );
         game.request_spawn(request, &mut self.physics, self.eye, forward)
     }
-    fn apply_script_command(
-        &mut self,
-        c: Command,
-        mut game: Option<&mut crate::gameplay::Gameplay>,
-        ui: Option<&mut crate::ui_host::Console>,
-    ) -> Option<String> {
-        if let Some(eye) = c.eye {
-            self.eye = glam::Vec3::from_array(eye);
-            self.player = Player::new(self.eye);
-        }
-        if let Some(yaw) = c.yaw {
-            self.yaw = yaw.to_radians();
-        }
-        if let Some(pitch) = c.pitch {
-            self.pitch = pitch.to_radians();
-        }
-        if let Some(fov) = c.fov {
-            self.fov = fov;
-        }
-        if let Some(fly) = c.fly {
-            self.set_fly(fly);
-        }
-        if let Some(event) = &c.extension {
-            self.script_extension(event);
-        }
-        if let Some(paused) = c.paused {
-            self.paused = paused;
-        }
-        self.input = Input {
-            forward: c.forward,
-            side: c.side,
-            yaw: self.yaw,
-            jump: c.jump,
-            crouch: c.crouch,
-            up: c.up,
-            down: c.down,
-            sprint: c.sprint,
-            slow: c.slow,
-            max_speed: None,
-            surface: Default::default(),
-        };
-        if self.background_level || self.frozen() {
-            // Retail ignores player input on a menu background level and under a
-            // point_viewcontrol that takes control (SDK `EnableControl(FALSE)`).
-            self.input = Input {
-                yaw: self.yaw,
-                ..Input::default()
-            };
-            if let Some(game) = game.as_deref_mut() {
-                if game.scene.commentary.enabled {
-                    game.buttons(c.primary, c.secondary);
-                    game.actions.extend(c.actions);
-                } else {
-                    game.actions
-                        .extend(c.actions.into_iter().filter(|a| a.entity_setup()));
-                }
-            }
-        } else if let Some(game) = game.as_deref_mut() {
-            game.buttons(c.primary, c.secondary);
-            game.use_held = c.use_held;
-            game.actions.extend(c.actions);
-        }
-        if let (Some(ui), Some(game)) = (ui, game) {
-            let before = ui.source.mode();
-            for action in &c.ui {
-                self.ui_action(ui, game, action);
-            }
-            if ui.source.mode() != before {
-                self.paused = ui.source.paused();
-                self.transition = true;
-                self.jump_suppressed |= c.jump;
-                game.consume_attacks();
-            }
-        }
-        if !c.jump {
-            self.jump_suppressed = false;
-        }
-        self.input.jump &= !self.jump_suppressed;
-        self.next += 1;
-        c.label
-    }
 
     #[cfg(test)]
     pub(crate) fn step(
@@ -597,7 +525,6 @@ impl Simulation {
     ) {
         self.step_with(game, ui, crate::isolation::Isolation::default(), None);
     }
-
     pub(crate) fn step_with(
         &mut self,
         mut game: Option<&mut crate::gameplay::Gameplay>,
@@ -608,7 +535,7 @@ impl Simulation {
         if (self.finished && !self.run_after_script) || self.loading {
             return;
         }
-        if !self.commands.is_empty() {
+        if self.scripted() {
             self.transition = false;
         }
         if let Some(ui) = ui.as_deref() {
@@ -625,6 +552,9 @@ impl Simulation {
         {
             profile_window = c.profile_window;
             label = self.apply_script_command(c, game.as_deref_mut(), ui.as_deref_mut());
+            self.next += 1;
+        } else if self.route.is_some() {
+            label = self.scripted_input(game.as_deref_mut(), ui.as_deref_mut());
         }
         if (self.paused() || self.transition)
             && let Some(game) = game.as_deref_mut()
@@ -687,7 +617,7 @@ impl Simulation {
                 performance.restart_stages();
             }
         }
-        self.finished = !self.commands.is_empty() && self.next == self.commands.len();
+        self.finished = self.script_done();
     }
 
     fn step_player(&mut self, mut game: Option<&mut crate::gameplay::Gameplay>) {
@@ -726,6 +656,7 @@ impl Simulation {
                 .is_some_and(|g| g.scene.trains.player_ladders.climbing()),
             noclip: false,
         };
+        self.physics.player_shadow_feedback(&mut self.player);
         let feet = self.player.feet;
         // NPC hits push the player (ApplyAbsVelocityImpulse) before the move.
         if let Some(game) = game.as_deref_mut() {
@@ -747,7 +678,10 @@ impl Simulation {
                 ..Input::default()
             }
         } else {
-            self.input
+            // Out of the way of the NPCs that scripts walk through them.
+            game.as_deref().map_or(self.input, |game| {
+                (game.scene).give_way(self.input, &self.player, &self.physics)
+            })
         };
         if let Some(game) = game.as_deref_mut() {
             game.suit_movement(&self.player, &mut input, water_level, before.on_ladder);
@@ -755,7 +689,7 @@ impl Simulation {
         if let Some(game) = game.as_deref() {
             game.scene.player_mods.mask(&mut input);
         }
-        self.move_player(input, water_level, game.as_deref_mut());
+        let carried = self.move_player(input, water_level, game.as_deref_mut());
         self.eye = self.player.eye();
         // The player's VPhysics shadow pushes and weighs down movable props.
         let held = game.as_deref().and_then(|game| {
@@ -766,13 +700,7 @@ impl Simulation {
                 .map(|carry| carry.entity))
         });
         self.physics.update_player_shadow(
-            feet,
-            self.player.feet,
-            self.player.crouched,
-            self.player.grounded && !self.player.dead,
-            self.player.step_height,
-            self.player.wish_velocity,
-            held,
+            &hl2_simulation::physics::ShadowMove::new(&self.player, carried, held),
             TICK,
         );
         self.physics.apply_player_floating_weight(

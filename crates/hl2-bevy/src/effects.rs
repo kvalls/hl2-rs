@@ -409,7 +409,7 @@ pub fn install(
                         images.add(rendering::gpu_image_filtered(
                             i.as_ref().clone(),
                             true,
-                            false,
+                            true,
                             TRILINEAR,
                         ))
                     },

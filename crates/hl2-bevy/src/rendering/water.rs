@@ -239,6 +239,7 @@ fn frame_arrays(
         rgba: vec![128, 128, 255, 255],
         format: 0,
         translucent: false,
+        mips: Vec::new(),
     };
     let placeholder = frames_image(std::slice::from_ref(&flat)).map(|image| images.add(image));
     (arrays, placeholder.unwrap_or_default())
@@ -406,6 +407,7 @@ pub(crate) mod tests {
             rgba: vec![v; 16],
             format: 0,
             translucent: false,
+            mips: Vec::new(),
         };
         let image = frames_image(&[frame(1), frame(2), frame(3)]).expect("array");
         assert_eq!(image.texture_descriptor.size.depth_or_array_layers, 3);

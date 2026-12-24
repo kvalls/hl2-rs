@@ -196,8 +196,8 @@
         "action": "input",
         "input": {
           "pointer": [
-            310,
-            453
+            346,
+            400
           ],
           "click": true,
           "held": true
@@ -212,8 +212,8 @@
         "action": "input",
         "input": {
           "pointer": [
-            310,
-            453
+            346,
+            400
           ],
           "released": true
         }
@@ -257,8 +257,8 @@
         "action": "input",
         "input": {
           "pointer": [
-            600,
-            570
+            606,
+            624
           ],
           "click": true,
           "held": true
@@ -273,8 +273,8 @@
         "action": "input",
         "input": {
           "pointer": [
-            600,
-            570
+            606,
+            624
           ],
           "released": true
         }

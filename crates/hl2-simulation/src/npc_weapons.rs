@@ -59,6 +59,9 @@ pub const NPC_WEAPONS: &[&str] = &[
 /// prepares their held models at load.
 pub fn given_weapons(world: &modkit_core::World) -> BTreeMap<String, Vec<String>> {
     let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for name in food_queuers(world) {
+        out.insert(name, vec![PACKAGE.into()]);
+    }
     for entity in &world.entities {
         for (key, value) in &entity.properties {
             let Some(output) = crate::entities::output(key, value) else {
@@ -74,6 +77,34 @@ pub fn given_weapons(world: &modkit_core::World) -> BTreeMap<String, Vec<String>
         }
     }
     out
+}
+
+/// What a citizen takes from the food dispenser and carries off.
+pub const PACKAGE: &str = "weapon_citizenpackage";
+
+/// The names of those who may stand at a food dispenser: the actors of a queue whose first
+/// place is the act-busy `food_queue_front`.
+fn food_queuers(world: &modkit_core::World) -> std::collections::BTreeSet<String> {
+    let name = |e: &modkit_core::Entity| e.get("targetname").map(str::to_lowercase);
+    let is_front = |hint: &str| {
+        world.entities.iter().any(|e| {
+            name(e).is_some_and(|n| n == hint)
+                && (e.get("hintactivity"))
+                    .is_some_and(|a| a.eq_ignore_ascii_case("food_queue_front"))
+        })
+    };
+    let queues = (world.entities.iter()).filter(|e| {
+        e.class() == "ai_goal_actbusy_queue"
+            && (e.get("node01")).is_some_and(|front| is_front(&front.trim().to_lowercase()))
+    });
+    let actors: Vec<String> = (queues.filter_map(|e| e.get("actor")))
+        .map(str::to_lowercase)
+        .collect();
+    let citizens = world.entities.iter().filter(|e| e.class() == "npc_citizen");
+    citizens
+        .filter_map(name)
+        .filter(|n| actors.iter().any(|actor| crate::entities::glob(actor, n)))
+        .collect()
 }
 
 /// WeaponProficiency_t.
@@ -953,6 +984,44 @@ mod tests {
             state ^= state << 17;
             (state as u32 as f32 / u32::MAX as f32) * 2. - 1.
         }
+    }
+
+    /// d1_trainstation_02: whoever stands in the food queue may take a package from the
+    /// dispenser; the queue of another kind gives none.
+    #[test]
+    fn a_food_queues_people_may_be_given_the_package() {
+        let entity = |pairs: &[(&str, &str)]| modkit_core::Entity {
+            properties: (pairs.iter().map(|(k, v)| ((*k).into(), (*v).into()))).collect(),
+        };
+        let queue = |actor: &str, front: &str| {
+            entity(&[
+                ("classname", "ai_goal_actbusy_queue"),
+                ("actor", actor),
+                ("node01", front),
+            ])
+        };
+        let hint = |name: &str, activity: &str| {
+            entity(&[
+                ("classname", "info_node_hint"),
+                ("targetname", name),
+                ("hintactivity", activity),
+            ])
+        };
+        let citizen = |name: &str| entity(&[("classname", "npc_citizen"), ("targetname", name)]);
+        let world = modkit_core::World {
+            entities: vec![
+                queue("citizen_Queue*", "hint_food_1"),
+                queue("citizen_desk", "hint_desk_1"),
+                hint("Hint_food_1", "Food_queue_front"),
+                hint("hint_desk_1", "ACT_BUSY_QUEUE"),
+                citizen("citizen_queue_start_1"),
+                citizen("citizen_desk"),
+            ],
+            ..Default::default()
+        };
+        let given = given_weapons(&world);
+        assert_eq!(given["citizen_queue_start_1"], [PACKAGE]);
+        assert_eq!(given.len(), 1);
     }
 
     #[test]

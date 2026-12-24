@@ -139,6 +139,13 @@ pub fn jump_flinch(forward: Option<Vec3>, rolls: [f32; 3]) -> Vec3 {
     };
     direction * (40. + 40. * rolls[2])
 }
+/// MaxYawSpeed of CFastHeadcrab.
+pub fn fast_max_yaw_speed(activity: &str) -> f32 {
+    match activity {
+        "ACT_RUN" | "ACT_WALK" => 150.,
+        _ => 120.,
+    }
+}
 /// CFastHeadcrab::PrescheduleThink's run mode (HEADCRAB_RUNMODE_*), one step per think
 /// while a navigation goal is active: start a run at playback rate 0.5, +0.1 per think
 /// to 1.0, full speed for U(0.1, 1) s, -0.1 per think back to 0.5, then stand in ACT_IDLE
@@ -234,6 +241,15 @@ impl RunState {
 pub fn fast_sees_height(combat: bool, own_z: f32, other_z: f32) -> bool {
     combat || (other_z - own_z).abs() < 150.
 }
+/// MaxYawSpeed of CHeadcrab / CBlackHeadcrab.
+pub fn max_yaw_speed(activity: &str, black: bool) -> f32 {
+    match (activity, black) {
+        ("ACT_RUN" | "ACT_WALK", false) => 20.,
+        ("ACT_RUN" | "ACT_WALK", true) => 10.,
+        ("ACT_TURN_LEFT" | "ACT_TURN_RIGHT", false) => 15.,
+        _ => 30.,
+    }
+}
 /// CBlackHeadcrab::TouchDamage (HL2, not episodic): the bite's damage, cut to leave one
 /// health when it would kill, then DMG_POISON of all but one health; nothing below two.
 /// Returns (bite, poison).
@@ -284,7 +300,6 @@ pub struct Headcrab {
     #[serde(skip)]
     pub requests: Vec<CopRequest>,
     pub assault: Option<Assault>,
-    pub script_goal: Option<(Vec3, bool)>,
     /// m_flNextAttack.
     pub next_attack: f64,
     /// m_bMidJump.
@@ -369,7 +384,6 @@ impl Headcrab {
         Self {
             requests: Vec::new(),
             assault: None,
-            script_goal: None,
             next_attack: 0.,
             mid_jump: false,
             committed_jump: None,

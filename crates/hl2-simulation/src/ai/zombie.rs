@@ -258,6 +258,14 @@ pub fn add_schedules(schedules: &mut Schedules) {
     fast::add_schedules(schedules);
 }
 
+/// MaxYawSpeed of the zombies with the blended motor (CZombie, CNPC_PoisonZombie, torsos too):
+/// CAI_BlendingHost's answer (`ai_blended_movement.h`) hides CNPC_BaseZombie's own table.
+pub fn max_yaw_speed(activity: &str) -> f32 {
+    match activity {
+        "ACT_WALK" | "ACT_RUN" => 15.,
+        _ => 45.,
+    }
+}
 /// CNPC_BaseZombie::MeleeAttack1Conditions from the enemy's distance and the facing dot
 /// (GatherAttackConditions: origin to origin, 2D facing) and whether the claw hull
 /// (the zombie's hull made a cube, along the facing for the reach) meets the enemy.
@@ -468,7 +476,6 @@ pub struct Zombie {
     pub requests: Vec<CopRequest>,
     /// Hosted behaviors the shared code expects on every class (never set here yet).
     pub assault: Option<Assault>,
-    pub script_goal: Option<(Vec3, bool)>,
     /// m_flNextMoanSound (Spawn: now + U(1, 4)).
     pub next_moan: Option<f64>,
     /// CNPC_PoisonZombie's breathing patches (Spawn creates them) and m_bNearEnemy.
@@ -521,7 +528,6 @@ impl Zombie {
             torso: false,
             requests: Vec::new(),
             assault: None,
-            script_goal: None,
             next_moan: None,
             breathing: false,
             near_enemy: false,
@@ -1412,6 +1418,8 @@ mod tests {
             .0,
             Split::None
         );
+        assert_eq!(max_yaw_speed("ACT_WALK"), 15.);
+        assert_eq!(max_yaw_speed("ACT_MELEE_ATTACK1"), 45.);
     }
     #[test]
     #[ignore = "requires owned installed HL2"]

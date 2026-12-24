@@ -242,7 +242,7 @@ fn advance_capture(
     {
         control.completed_frame = Some(control.frames);
     }
-    if options.frames.is_some() || options.movement_script.is_some() {
+    if options.frames.is_some() || options.scripted() {
         let limit = options.frames.unwrap_or(u64::MAX - 600);
         if (control.frames >= limit || simulation.finished)
             && !simulation.loading()

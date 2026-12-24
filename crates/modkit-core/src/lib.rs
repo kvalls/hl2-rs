@@ -262,6 +262,10 @@ pub struct World {
     /// PHYSCOLLIDE lump text): what a func_physbox's body is made from.
     #[serde(default)]
     pub brush_model_physics: std::collections::BTreeMap<usize, PhysicsSolid>,
+    /// The convex pieces of that solid (VBSP's shrunk brushes, model space), each with its
+    /// brush's contents, for the models of func_physbox entities.
+    #[serde(default)]
+    pub brush_model_collision: std::collections::BTreeMap<usize, Vec<(ConvexPiece, u32)>>,
     /// A static prop's .phy solid surfaceprop per model asset key: what a VPhysics trace
     /// against its hull reports (static props have no `model_physics` entry).
     #[serde(default)]
@@ -293,6 +297,9 @@ pub struct World {
     /// Prop data of breakable brushes by their `propdata` keyvalue.
     #[serde(default)]
     pub brush_prop_data: std::collections::BTreeMap<i32, PropData>,
+    /// What each door entity sounds like.
+    #[serde(default)]
+    pub door_sounds: std::collections::BTreeMap<usize, DoorSounds>,
     /// scripts/propdata.txt "BreakableModels": chunk set name -> chunk models (smallest
     /// first), each model's physics under its skin-0 key when a map prop can use it.
     #[serde(default)]
@@ -330,6 +337,17 @@ pub struct PhysicsSolid {
     /// The collision file's stored drag fractions (VPHY header, stored order), when read.
     #[serde(default)]
     pub drag_fractions: Option<Vec3>,
+}
+/// A door's sounds, by soundscript name or wave path; an empty one is silent.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct DoorSounds {
+    pub opening: String,
+    pub closing: String,
+    pub opened: String,
+    pub closed: String,
+    /// The handle of a locked door, and of one that opens.
+    pub locked: String,
+    pub unlocked: String,
 }
 /// A prop's prop_data after CPropData::ParsePropFromKV: the propdata.txt "base" chain
 /// first, then the model's own block. Defaults follow CBreakableProp (modifiers 1).
@@ -823,7 +841,10 @@ pub(crate) fn sweep_planes(
             let b = n.dot(end) - distance;
             start_inside &= a < -0.015625;
             end_inside &= b < -0.015625;
-            if a > 0. && b >= a {
+            if a > 0. && b > 0. {
+                // Retail (engine.dll's box and plane clips alike): a sweep that stays in
+                // front of a face misses the brush, however close it ends. Only one that
+                // enters it stops, the epsilon short.
                 reject = true;
                 break;
             }

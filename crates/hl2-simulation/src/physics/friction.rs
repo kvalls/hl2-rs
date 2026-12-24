@@ -1,9 +1,9 @@
 //! Per-step physics collision and sliding friction event collection
 //! (VPhysics collision & friction energy in `kg * in^2 / s^2`).
 
-use super::{angular_motion, impact_order, Physics, PhysicsCollision, PreStep, SCALE};
+use super::{Physics, PreStep, SCALE};
 use glam::Vec3;
-use rapier3d::prelude::{Collider, ColliderHandle, ContactPair, RigidBodyHandle};
+use rapier3d::prelude::{Collider, ContactPair, RigidBodyHandle};
 use std::collections::HashMap;
 
 /// Minimum sliding speed (`in/s`) to evaluate friction audio, skipping resting stacks.
@@ -115,78 +115,14 @@ fn evaluate_friction(
     })
 }
 
-fn build_collision(
-    physics: &Physics,
-    key: (ColliderHandle, ColliderHandle),
-    (c1, c2): (&Collider, &Collider),
-    before: &HashMap<RigidBodyHandle, PreStep>,
-    sample: &ContactSample,
-    last: Option<f64>,
-) -> PhysicsCollision {
-    let entity = |c: &Collider| (c.user_data as usize).checked_sub(1);
-    let dynamic = |c: &Collider| {
-        c.parent()
-            .and_then(|b| physics.bodies.get(b))
-            .filter(|b| b.is_dynamic())
-    };
-    let pre = |c: &Collider| {
-        c.parent()
-            .and_then(|b| before.get(&b))
-            .filter(|_| dynamic(c).is_some())
-            .map_or(Vec3::ZERO, |(v, _, _)| Vec3::new(v.x, v.y, v.z) / SCALE)
-    };
-    let post = |c: &Collider| {
-        dynamic(c).map_or(Vec3::ZERO, |b| {
-            let v = b.linvel();
-            Vec3::new(v.x, v.y, v.z) / SCALE
-        })
-    };
-    let mass = |c: &Collider| dynamic(c).map_or(0., |b| b.mass());
-    let angular = |c: &Collider| match (dynamic(c), c.parent().and_then(|h| before.get(&h))) {
-        (Some(b), Some((_, w, _))) => angular_motion(b, w),
-        _ => (0., 0.),
-    };
-    PhysicsCollision {
-        angular: [angular(c1), angular(c2)],
-        pre_velocities: [pre(c1), pre(c2)],
-        post_velocities: [post(c1), post(c2)],
-        masses: [mass(c1), mass(c2)],
-        colliders: [key.0, key.1],
-        entities: [entity(c1), entity(c2)],
-        surfaceprops: [
-            physics.collider_materials.get(&key.0).cloned(),
-            physics.collider_materials.get(&key.1).cloned(),
-        ],
-        position: sample.position,
-        origins: sample.origins,
-        normal: Vec3::new(sample.normal.x, sample.normal.y, sample.normal.z),
-        speed: sample.relative.dot(sample.normal).abs() / SCALE,
-        delta_time: last.map_or(f32::MAX, |t| (physics.time - t) as f32),
-    }
-}
-
 impl Physics {
-    /// Forget the pair times of colliders that no longer exist (past 4096 pairs).
-    pub(super) fn forget_pair_times(&mut self) {
-        if self.pair_times.len() > 4096 {
-            let colliders = &self.colliders;
-            self.pair_times
-                .retain(|(a, b), _| colliders.contains(*a) && colliders.contains(*b));
-        }
-    }
-
-    /// Collect this step's new impact collisions (`collisions`) and continuous
-    /// sliding friction events (`frictions`).
-    pub(super) fn collect_collisions(&mut self, before: &HashMap<RigidBodyHandle, PreStep>) {
-        self.collisions.clear();
+    /// Collect this step's continuous sliding friction events (`frictions`).
+    pub(super) fn collect_frictions(&mut self, before: &HashMap<RigidBodyHandle, PreStep>) {
         self.frictions.clear();
-        let mut touching = std::collections::HashSet::new();
         for pair in self.narrow.contact_pairs() {
             if !pair.has_any_active_contact() {
                 continue;
             }
-            let key = (pair.collider1, pair.collider2);
-            touching.insert(key);
             let (Some(c1), Some(c2)) = (
                 self.colliders.get(pair.collider1),
                 self.colliders.get(pair.collider2),
@@ -222,14 +158,6 @@ impl Physics {
             if let Some(friction) = evaluate_friction(self, pair, (c1, c2), &sample) {
                 self.frictions.push(friction);
             }
-            if !self.touching.contains(&key) {
-                let last = self.pair_times.insert(key, self.time);
-                let collision = build_collision(self, key, (c1, c2), before, &sample, last);
-                self.collisions.push(collision);
-            }
         }
-        self.forget_pair_times();
-        self.touching = touching;
-        impact_order(&mut self.collisions);
     }
 }

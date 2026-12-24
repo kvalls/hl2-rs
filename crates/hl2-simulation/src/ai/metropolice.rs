@@ -220,14 +220,10 @@ pub struct Metropolice {
     pub running_assault: bool,
     /// CAI_ActBusyBehavior (ai_goal_actbusy Activate / ForceNPCToActBusy).
     pub actbusy: super::actbusy::ActBusy,
-    /// The actbusy behavior selected the current schedule.
-    pub running_actbusy: bool,
     /// HandleInteraction's COND_METROPOLICE_PHYSOBJECT_ASSAULT, raised between thinks
     /// (a think starts with cleared conditions; GatherConditions sets it).
     #[serde(skip)]
     pub physobject_assault: bool,
-    /// An aiscripted_schedule's goal position and run flag (StartSchedule).
-    pub script_goal: Option<(Vec3, bool)>,
     /// NPC_TranslateActivity's angry idle (weapon drawn, in combat or baton on) as
     /// last applied to the idle activity.
     pub idle_angry: bool,
@@ -386,7 +382,7 @@ impl Metropolice {
             }
             self.chase_until = ctx.now + 3. + 4. * f64::from(ctx.random);
             npc.enemy = Some(PLAYER);
-            npc.state = NpcState::Combat;
+            npc.set_state(NpcState::Combat);
             if let Some(player) = self.player {
                 npc.enemies
                     .update(Some(PLAYER), player.feet, 0., true, ctx.now);
@@ -570,15 +566,12 @@ impl Metropolice {
                 assault.on_schedule_change(npc);
             }
         }
-        let was_actbusy = std::mem::take(&mut self.running_actbusy);
         let schedule = self.select_inner(npc, ctx);
         if was_assault && !self.running_assault {
             if let Some(assault) = &mut self.assault {
                 assault.end_selection();
             }
         }
-        self.actbusy
-            .end_selection(was_actbusy, self.running_actbusy, ctx);
         schedule
     }
     /// The baton turned on or off, unless that is what `current` already does.
@@ -653,21 +646,15 @@ impl Metropolice {
                 // change condition now; the new schedule then clears it).
                 let want = policing.baton;
                 self.set_baton_state(npc, want);
+                self.actbusy.turn(npc, ctx, None);
                 return schedule.into();
             }
         }
-        // CAI_ActBusyBehavior, after policing in CNPC_MetroPolice's behavior order. Its
-        // base selection (BaseClass::SelectSchedule) is idle when there is no enemy, no
-        // combat and nothing to face.
-        if self.actbusy.can_select(npc, ctx.now) {
-            let base_idle = npc.state != NpcState::Combat
-                && npc.enemy.is_none()
-                && !(self.keep_facing_player && !self.player_is_criminal());
-            let base = if base_idle { "SCHED_IDLE_STAND" } else { "" };
-            if let Some(schedule) = self.actbusy.select(npc, ctx, base) {
-                self.running_actbusy = true;
-                return schedule.into();
-            }
+        // CAI_ActBusyBehavior, after policing in CNPC_MetroPolice's behavior order.
+        let base =
+            (self.actbusy.can_select(npc, ctx.now)).then(|| default_select_schedule(npc, ctx));
+        if let Some(schedule) = self.actbusy.turn(npc, ctx, base.as_deref()) {
+            return schedule;
         }
         if let Some(assault) = &mut self.assault {
             if assault.can_select(npc, ctx) {
@@ -829,6 +816,9 @@ impl Behavior for Metropolice {
         }
         let (assault, interrupts) = (&self.assault, super::assault::running_interrupts);
         c = c.union(interrupts(self.running_assault, assault, npc, self.now));
+        if self.actbusy.running {
+            c = c.union(self.actbusy.custom_interrupts(npc));
+        }
         if self.running_behavior {
             if let Some(policing) = &self.policing {
                 c = c.union(policing.custom_interrupts(npc));
@@ -859,7 +849,7 @@ impl Behavior for Metropolice {
                 }
             }
         }
-        if self.running_actbusy {
+        if self.actbusy.running {
             if let Some(status) = self.actbusy.start_task(npc, task, arg, ctx, motor) {
                 return Some(status);
             }
@@ -891,15 +881,6 @@ impl Behavior for Metropolice {
             }
             "TASK_METROPOLICE_GET_PATH_TO_PRECHASE" => match self.pre_chase {
                 Some((origin, _)) if motor.path_to(origin, false) => TaskStatus::Complete,
-                _ => TaskStatus::Failed,
-            },
-            "TASK_AISCRIPTED_GET_PATH_TO_GOAL" => match self.script_goal.take() {
-                Some((goal, run)) if motor.path_to(goal, run) => {
-                    let activity = if run { "ACT_RUN" } else { "ACT_WALK" };
-                    npc.activity = activity.into();
-                    motor.set_activity(activity);
-                    TaskStatus::Complete
-                }
                 _ => TaskStatus::Failed,
             },
             "TASK_METROPOLICE_CLEAR_PRECHASE" => {
@@ -956,7 +937,7 @@ impl Behavior for Metropolice {
                 }
             }
         }
-        if self.running_actbusy {
+        if self.actbusy.running {
             if let Some(status) = self.actbusy.run_task(npc, task, arg, ctx, motor) {
                 return Some(status);
             }

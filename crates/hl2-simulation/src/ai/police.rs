@@ -202,7 +202,7 @@ impl Policing {
     fn become_hostile(&mut self, npc: &mut AiNpc, ctx: &Context) {
         self.hostile = true;
         npc.enemy = self.goal.target;
-        npc.state = NpcState::Combat;
+        npc.set_state(NpcState::Combat);
         if let Some(target) = self.goal.target {
             npc.enemies.update(
                 Some(target),
@@ -325,6 +325,7 @@ impl Behavior for Policing {
             }
             "TASK_POLICE_GET_PATH_TO_POLICE_GOAL" => {
                 if motor.path_to(self.goal.origin, false) {
+                    motor.arrive_facing(self.goal.yaw);
                     TaskStatus::Complete
                 } else {
                     TaskStatus::Failed
@@ -420,7 +421,7 @@ impl Policing {
         if self.aggressive_until < ctx.now {
             if npc.enemy.is_some() {
                 npc.enemy = None;
-                npc.state = NpcState::Alert;
+                npc.set_state(NpcState::Alert);
             }
             self.baton = false;
             self.hostile = false;
@@ -573,6 +574,7 @@ mod tests {
             Some("SCHED_POLICE_RETURN_FROM_HARASS")
         );
         assert_eq!(motor.path, Some(Vec3::new(0., 0., 9.)));
+        assert_eq!(motor.arrival, Some(police.goal.yaw), "SetArrivalDirection");
         assert_eq!(motor.activity, "ACT_WALK");
     }
 

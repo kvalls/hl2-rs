@@ -436,7 +436,7 @@ impl AiRuntime {
         actor.npc.enemy = enemy;
         actor.npc.enemies = enemies;
         if enemy.is_some() {
-            actor.npc.state = NpcState::Combat;
+            actor.npc.set_state(NpcState::Combat);
         }
         actor.npc.activity = "ACT_IDLE".into();
         actor.fall = Some((Vec3::ZERO, now));
@@ -469,7 +469,7 @@ impl AiRuntime {
         actor.npc.enemy = enemy;
         actor.npc.enemies = enemies;
         if enemy.is_some() {
-            actor.npc.state = NpcState::Combat;
+            actor.npc.set_state(NpcState::Combat);
         }
         actor.npc.activity = "ACT_RANGE_ATTACK1".into();
         actor.next_think = now;
@@ -524,7 +524,7 @@ impl AiRuntime {
         if let Some(enemies) = enemies {
             actor.npc.enemies = enemies;
         }
-        actor.npc.state = NpcState::Alert;
+        actor.npc.set_state(NpcState::Alert);
         actor.npc.activity = "ACT_RANGE_ATTACK1".into();
         actor.next_think = now;
         actor.fall_owner = Some(zombie);

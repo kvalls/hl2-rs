@@ -39,6 +39,8 @@
 !/test-inputs/expected/*.json
 !/test-inputs/performance-research/*.json
 !/test-inputs/objectives/*.json
+!/test-inputs/routes/
+!/test-inputs/routes/*.json
 !/cfg/
 !/cfg/manhack_trilogy.json
 !/cfg/3crowds_spawn.json

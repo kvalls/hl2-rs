@@ -1,7 +1,7 @@
 //! The AI think loop in the NPC stage (CAI_BaseNPC::NPCThink every 0.1 s): per-NPC
 //! GatherConditions (sight of the player and hated NPCs, hearing, enemy memory and
-//! COND_NEW_ENEMY/SEE_ENEMY/ENEMY_OCCLUDED/LOST_ENEMY), SelectIdealState and
-//! MaintainSchedule through the class behavior. Switched by `enabled` (the host's
+//! COND_NEW_ENEMY/SEE_ENEMY/ENEMY_OCCLUDED/LOST_ENEMY) and MaintainSchedule (with
+//! SelectIdealState) through the class behavior. Switched by `enabled` (the host's
 //! `ai_disable`, on by default like Source's ai_disabled 0). NPCs owned by a
 //! scripted_sequence or a choreographed scene are NPC_STATE_SCRIPT and the AI leaves
 //! them alone. Quiet, stationary actors can run decisions at the Source efficiency
@@ -25,7 +25,7 @@ use super::police::{PoliceGoal, Policing};
 use super::relationships::{classify, Class, Disposition, Relationships};
 use super::schedule::{self, AiNpc, Behavior, Context, Schedules};
 use super::senses::{self, SightWorld, SoundEnt, Viewer};
-use super::state::{select_ideal_state, NpcState, StateInputs};
+use super::state::NpcState;
 use super::zombie::{self, Zombie};
 use crate::{
     entities::Scene,
@@ -41,9 +41,11 @@ use source_assets::vpk::Vfs;
 use std::collections::BTreeMap;
 mod actbusy_host;
 mod aim;
+use actbusy_host::HintSearch;
 mod barnacles;
 mod birds;
 mod class;
+mod context;
 mod crabs;
 mod decisions;
 mod diagnostics;
@@ -53,6 +55,8 @@ mod gather;
 mod goal_inputs;
 mod manhacks;
 mod navlinks;
+pub(super) mod push;
+use gather::EnemyChoice;
 use navlinks::overlaps;
 pub use toss::{vec_check_throw, vec_check_toss};
 mod requests;
@@ -197,6 +201,8 @@ pub struct PlayerState {
     pub suit: bool,
     /// flying/noclip players are not sensed.
     pub noclip: bool,
+    /// A move key is down.
+    pub walks: bool,
     /// The view direction (EyeDirection2D uses its yaw).
     pub facing: Vec3,
 }
@@ -314,7 +320,7 @@ pub struct AiActor {
     squad_name: Option<String>,
     /// The squad joined (CAI_SquadManager::FindCreateSquad).
     pub squad: Option<String>,
-    /// SetEnemy by SquadNewEnemy since the last think (COND_NEW_ENEMY).
+    /// SetEnemy by SquadNewEnemy or a script since the last think (COND_NEW_ENEMY).
     #[serde(skip)]
     squad_new_enemy: bool,
     /// ChooseEnemy's serial and fail timer.
@@ -423,6 +429,8 @@ pub struct AiRuntime {
     delayed_sounds: Vec<(f64, crate::sounds::SoundRequest)>,
     #[serde(skip)]
     script_conditions: script_conditions::ScriptConditions,
+    /// The companions the player pushed.
+    pushes: push::Pushes,
     pub diagnostics: Diagnostics,
     random: u64,
     /// Debug (F4): the AI does not sense the player (ai_ignoreplayers / notarget).
@@ -452,9 +460,8 @@ pub struct AiRuntime {
     #[serde(skip)]
     goals_started: bool,
     escorts: goal_inputs::escort::Goals,
-    /// aiscripted_schedule controllers that found their actor (m_bDidFireOnce).
     #[serde(skip)]
-    scripted_fired: std::collections::BTreeSet<usize>,
+    scripted: goal_inputs::scripted::ScriptedSchedules,
     /// F4 per-spawn allegiance toward the player of any NPC (AI or not): its side in
     /// NPC-vs-NPC fights (DESIGN 14n step 1).
     pub allegiances: BTreeMap<usize, Disposition>,
@@ -711,7 +718,7 @@ impl AiRuntime {
             assault_used: BTreeMap::new(),
             goals_started: false,
             escorts: Default::default(),
-            scripted_fired: Default::default(),
+            scripted: Default::default(),
             allegiances: BTreeMap::new(),
             npc_ids: None,
             relationship_overrides: BTreeMap::new(),
@@ -760,6 +767,7 @@ impl AiRuntime {
             manhack_marks: Default::default(),
             delayed_sounds: Vec::new(),
             script_conditions: Default::default(),
+            pushes: push::Pushes::new(world),
             diagnostics: Diagnostics::default(),
             random: 0x9e37_79b9_7f4a_7c15,
         }
@@ -797,7 +805,6 @@ impl AiRuntime {
         self.random ^= self.random << 17;
         (self.random >> 40) as f32 / (1u32 << 24) as f32
     }
-    /// OnTakeDamage_Alive: hits since the last tick, per victim.
     /// One fixed tick of the NPC stage (before the movement controller tick).
     pub fn tick(
         &mut self,
@@ -826,30 +833,26 @@ impl AiRuntime {
             return;
         }
         self.was_enabled = true;
-        let player = if self.ignore_player {
-            PlayerState {
-                noclip: true,
-                ..player
-            }
-        } else {
-            player
-        };
+        let player = self.sensed(player);
         let now = scene.time;
         self.sounds.purge(now);
         let precriminal = scene.globals.is_on("gordon_precriminal");
         self.update_squads(world, scene, physics, controller, player);
+        self.note_pushes(world, scene, player, precriminal);
         self.tick_barnacles(world, scene, controller, physics, player);
         let ids: Vec<usize> = self.actors.keys().copied().collect();
         let sight = PhysicsSight { physics, world };
         for id in ids {
-            if !self.actor_runs_ai(id, scene, controller, &sight, player) {
+            if !self.actor_runs_ai(id, scene, controller, &sight, player)
+                || self.yields_to_script(id, world, scene, controller)
+            {
                 continue;
             }
             let _span = crate::profile_span!("npc", id);
             let decision_due = self.decision_due(id, scene, player);
             let since = self.advance_event_window(id, scene, now);
             let mut events = scene.ai_events(world, id, since, now);
-            self.weapon_events(id, world, now, &mut events);
+            self.weapon_events((id, controller), world, now, &mut events);
             if !events.is_empty() {
                 let knock_out = self.knock_out_player(id, world, scene, physics, player);
                 let ctx = self.context(id, world, scene, player, now, 0.);
@@ -1029,77 +1032,6 @@ impl AiRuntime {
             self.speak_idle_lines(world, scene);
         }
     }
-    fn context(
-        &mut self,
-        id: usize,
-        _world: &World,
-        scene: &Scene,
-        player: PlayerState,
-        now: f64,
-        _dt: f32,
-    ) -> Context {
-        let actor = &self.actors[&id];
-        let enemy = actor.npc.enemy.map(|e| {
-            let position = if e == PLAYER {
-                player.feet
-            } else {
-                scene.states[e].origin
-            };
-            (e, position)
-        });
-        let enemy_eye = actor.npc.enemy.map(|e| {
-            if e == PLAYER {
-                player.eye()
-            } else {
-                scene.states[e].origin + Vec3::Z * super::host::EYE_HEIGHT
-            }
-        });
-        let enemy_lkp = actor
-            .npc
-            .enemy
-            .and_then(|e| actor.npc.enemies.find(Some(e)))
-            .map(|m| m.last_known);
-        let fire = actor
-            .weapon
-            .as_ref()
-            .and_then(|w| self.weapon_def(&w.class))
-            .and_then(|d| d.fire);
-        let weapon_range = fire.map(|f| (f.min_range, f.max_range));
-        let weapon_burst = fire.map(|f| (f.min_burst, f.max_burst, f.fire_rate));
-        let target = actor.movement_target(scene, player);
-        let airborne = !actor.on_ground();
-        let innate_range = matches!(actor.class, AiClass::Headcrab(_))
-            .then_some((headcrab::MIN_JUMP_DIST, headcrab::MAX_JUMP_DIST));
-        let fly_hints = matches!(actor.class, AiClass::Bird(_)).then(|| self.bird_hints.clone());
-        let random = self.roll_for(id);
-        Context {
-            now,
-            origin: scene.states[id].origin,
-            enemy,
-            target,
-            best_sound: None,
-            player: (!player.noclip).then_some(player.feet),
-            yaw: yaw_of(scene, id),
-            random,
-            enemy_eye,
-            enemy_lkp,
-            weapon_range,
-            weapon_burst,
-            best_sound_volume: 0.,
-            // m_flDistTooFar (SF_NPC_LONG_RANGE is not read yet).
-            dist_too_far: 1024.,
-            enemy_sees_me: self.enemy_sees(id, scene, player),
-            airborne,
-            innate_range,
-            fly_hints,
-        }
-    }
-    /// `enemy_sees_me` for the current enemy (see [`enemy_sees_me`]).
-    fn enemy_sees(&self, id: usize, scene: &Scene, player: PlayerState) -> Option<bool> {
-        let enemy = self.actors.get(&id)?.npc.enemy?;
-        let fov = self.actors.get(&enemy).map(|a| a.class.field_of_view());
-        enemy_sees_me(id, enemy, fov, scene, player)
-    }
     #[allow(clippy::too_many_arguments)]
     fn think(
         &mut self,
@@ -1232,19 +1164,9 @@ impl AiRuntime {
             self.weapon_def(&w.class)
                 .is_some_and(|d| d.fire.is_some() && w.clip1 > 0 && w.clip1 < d.max_clip1 / 4 + 1)
         });
-        // Enemies' fields of view for TASK_ANNOUNCE_ATTACK (combine soldiers only), read
-        // before this actor is borrowed: sensing below may pick a new enemy.
-        let enemy_fovs: Vec<(usize, f32)> = if matches!(
-            &self.actors[&id].class,
-            AiClass::Humanoid(h) if h.kind == humanoid::Kind::Combine
-        ) {
-            self.actors
-                .iter()
-                .map(|(&e, a)| (e, a.class.field_of_view()))
-                .collect()
-        } else {
-            Vec::new()
-        };
+        // Read before this actor is borrowed: sensing below may pick a new enemy.
+        let enemy_fovs = self.enemy_fovs(id);
+        let pushed = self.take_push(id, world, scene, player, precriminal);
         // IRelationType/IRelationPriority (and IsAlive) of every NPC this think may weigh
         // in BestEnemy: remembered ones, sighted ones and the attacker.
         let npc_relations: BTreeMap<usize, (Disposition, i32)> = {
@@ -1277,6 +1199,9 @@ impl AiRuntime {
             .1;
         let actor = self.actors.get_mut(&id).expect("actor");
         gather::start_gather(actor);
+        if pushed {
+            push::hear(&mut actor.npc, controller.slows_for_goal(id));
+        }
         // CheckAmmo: an empty clip (NPCs have unlimited reserve ammunition), and
         // CAI_BaseHumanoid::CheckAmmo's low clip (below a quarter of the clip plus one).
         if gun.is_some_and(|(_, clip, _, _)| clip == 0) {
@@ -1333,7 +1258,7 @@ impl AiRuntime {
         // A cop keeps the player as its enemy for the rest of a chase.
         let chasing = actor.class.cop().is_some_and(|cop| cop.chase_until > now);
         if actor.npc.state == NpcState::Script || actor.npc.state == NpcState::None {
-            actor.npc.state = NpcState::Idle;
+            actor.npc.set_state(NpcState::Idle);
         }
         if player_visible {
             actor.npc.conditions.set(COND_SEE_PLAYER);
@@ -1447,26 +1372,14 @@ impl AiRuntime {
             let eluded = went_null
                 || initial
                     .is_some_and(|e| actor.npc.enemies.find(Some(e)).is_some_and(|m| m.eluded));
-            let schedule = actor
-                .npc
-                .schedule
-                .as_ref()
-                .and_then(|n| self.schedules.0.get(n));
-            let (new_enemy_interrupts, lost_enemy_interrupts) = match schedule {
-                Some(s) if actor.npc.task < s.tasks.len() => {
-                    let custom = actor.class.behavior_mut().custom_interrupts(&actor.npc);
-                    let all = s.interrupts.union(custom);
-                    (all.has(COND_NEW_ENEMY), all.has(COND_LOST_ENEMY))
-                }
-                _ => (true, true),
-            };
-            let skip = !went_null && !new_enemy_interrupts && !(lost_enemy_interrupts && eluded);
-            if !skip {
+            let choice = gather::enemy_choice(actor, &self.schedules, (went_null, eluded), now);
+            let sought = choice == EnemyChoice::Sought;
+            if choice != EnemyChoice::Skipped {
                 let c = actor.npc.conditions;
                 let sees_hostile = c.has(COND_SEE_HATE) || c.has(COND_SEE_FEAR);
                 let mut chosen = if went_null { None } else { initial };
                 // ForceChooseNewEnemy (RememberUnreachable of the enemy).
-                if std::mem::take(&mut actor.npc.force_choose_enemy) {
+                if std::mem::take(&mut actor.npc.force_choose_enemy) || sought {
                     actor.choose.serial = -1;
                 }
                 if super::enemy_choice::should_choose_new_enemy(
@@ -1512,11 +1425,16 @@ impl AiRuntime {
                         },
                     );
                 }
+                // A search on the way never gives up the enemy it has.
+                chosen = chosen.or(initial.filter(|_| sought));
                 if chosen != initial || went_null {
                     if went_null {
                         actor.npc.conditions.set(COND_ENEMY_DEAD);
                     }
-                    actor.npc.enemy = chosen;
+                    actor.npc.set_enemy(chosen, now);
+                    if sought && chosen.is_some() {
+                        actor.npc.set_state(NpcState::Combat);
+                    }
                     // Forget(bits_MEMORY_HAD_LOS): the LOS outputs fire again.
                     actor.npc.had_enemy_los = false;
                     if chosen.is_none() && !went_null {
@@ -1928,53 +1846,11 @@ impl AiRuntime {
                 .extend(lines.into_iter().map(CopRequest::Sentence));
         }
         // Listen.
-        let (heard, best) = senses::listen(eye, id, sound_interests, &self.sounds);
-        actor.npc.conditions = actor.npc.conditions.union(heard);
+        let best = actbusy_host::hear(actor, (eye, id), sound_interests, &self.sounds, &sight);
+        actbusy_host::check_furniture(actor, (id, origin), controller.actor_hull(id), physics);
         ctx.best_sound = best.map(|s| s.origin);
         ctx.best_sound_volume = best.map_or(0., |s| s.volume);
-        // SelectIdealState: squad members idle or alert share a new enemy first.
-        if let (Some(squad), Some(enemy)) = (&actor.squad, actor.npc.enemy) {
-            if matches!(actor.npc.state, NpcState::Idle | NpcState::Alert)
-                && actor.npc.conditions.has(COND_NEW_ENEMY)
-            {
-                self.squad_events.push(SquadEvent::NewEnemy {
-                    squad: squad.clone(),
-                    enemy,
-                });
-            }
-        }
-        let (ideal, _) = select_ideal_state(
-            actor.npc.state,
-            &StateInputs {
-                conditions: actor.npc.conditions,
-                has_enemy: actor.npc.enemy.is_some(),
-                since_unknown_enemy: 999.,
-                threat: None,
-                best_sound: best.map(|s| {
-                    (
-                        s.origin,
-                        s.kind
-                            & (senses::sound::COMBAT
-                                | senses::sound::DANGER
-                                | senses::sound::BULLET_IMPACT)
-                            != 0,
-                    )
-                }),
-                // CAI_BaseNPC::ShouldGoToIdleState is false for cops: alert returns to
-                // idle only through TASK_SUGGEST_STATE (SCHED_ALERT_STAND).
-                go_idle: false,
-                ideal: match actor.npc.ideal_state {
-                    NpcState::None | NpcState::Script => NpcState::Idle,
-                    other => other,
-                },
-            },
-        );
-        // SetIdealState(SelectIdealState()): later thinks fall back to this ideal.
-        actor.npc.ideal_state = ideal;
-        if ideal != actor.npc.state {
-            actor.npc.state = ideal;
-            actor.npc.schedule = None;
-        }
+        ctx.best_sound_alarms = best.is_some_and(|s| s.alarms());
         ctx.enemy = actor.npc.enemy.map(|e| {
             (
                 e,
@@ -2008,16 +1884,13 @@ impl AiRuntime {
         actor.origin = origin.to_array();
         actor.yaw = yaw_of(scene, id);
         // CZombie::PrescheduleThink's idle moans.
-        // CAI_ActBusyBehavior::FindActBusyHintNode for a behavior about to search.
-        let npc_state = actor.npc.state;
-        if let Some(busy) = actor.class.actbusy_mut() {
-            actbusy_host::HintSearch {
-                hints: &self.busy_hints,
-                anims: &self.busy_anims,
-                locks: &self.hint_locks,
-            }
-            .offer(busy, (world, scene, id), (origin, now), npc_state, roll);
-        }
+        let room = (controller.actor_hull(id), physics);
+        HintSearch::new(&self.busy_hints, &self.busy_anims, &self.hint_locks, room).offer(
+            actor,
+            (world, scene, id),
+            (origin, now, &player),
+            roll,
+        );
         zombies::think_sounds(actor, id, world, scene, &player, now);
         zombies::face_near_enemy(actor, id, scene, &player, now);
         zombies::poison_stage(actor, id, world, scene, &player, now);
@@ -2157,14 +2030,12 @@ impl AiRuntime {
             rules: actor.class.activity_rules(),
             on_fire,
             weapon_activity: None,
+            tolerance: Default::default(),
+            step_aside: &mut self.pushes.spots,
             blocked_moves: &mut self.diagnostics.blocked_moves,
         };
-        if ignited
-            && matches!(
-                actor.npc.activity.as_str(),
-                "ACT_WALK" | "ACT_RUN" | "ACT_IDLE"
-            )
-        {
+        let burning = ["ACT_WALK", "ACT_RUN", "ACT_IDLE"];
+        if ignited && burning.contains(&actor.npc.activity.as_str()) {
             let activity = actor.npc.activity.clone();
             schedule::Motor::set_activity(&mut motor, &activity);
         }
@@ -2174,17 +2045,17 @@ impl AiRuntime {
             &ctx,
             &mut motor,
         );
-        // CAI_PlayerAlly::OnStartSchedule: TLK_HIDEANDRELOAD.
-        if matches!(&actor.class, AiClass::Humanoid(h) if matches!(h.kind, humanoid::Kind::Companion { .. }))
-            && self
-                .ally
-                .schedule_started(id, actor.npc.schedule.as_deref())
-            && actor.npc.schedule.as_deref() == Some("SCHED_HIDE_AND_RELOAD")
-        {
-            actor
-                .class
-                .requests_mut()
-                .push(CopRequest::Concept("TLK_HIDEANDRELOAD"));
+        // SelectIdealState's SquadNewEnemy.
+        if let (Some(squad), Some(enemy)) = (&actor.squad, actor.npc.squad_alert.take()) {
+            self.squad_events.push(SquadEvent::NewEnemy {
+                squad: squad.clone(),
+                enemy,
+            });
+        }
+        let schedule = actor.npc.schedule.as_deref();
+        if push::companion(&actor.class) && self.ally.schedule_started(id, schedule) {
+            let concept = push::concept(schedule, pushed).map(CopRequest::Concept);
+            actor.class.requests_mut().extend(concept);
         }
         let (defs, schedules) = (&self.weapon_defs, &self.schedules);
         gather::move_and_shoot(actor, &mut motor, schedules, defs, &ctx, id);

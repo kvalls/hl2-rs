@@ -241,6 +241,7 @@ mod tests {
                 rgba: vec![v; 4],
                 format: 0,
                 translucent: false,
+                mips: Vec::new(),
             })
         };
         let mut material = MaterialData {

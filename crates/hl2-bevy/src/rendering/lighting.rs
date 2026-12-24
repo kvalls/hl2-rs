@@ -389,7 +389,8 @@ type LightingResources<'w, 's> = (
 
 /// Recompute each lit model's light state when its illumination origin moves
 /// (retail light cache at origin + rotation * illumposition * scale), and every frame
-/// while an entity light (muzzle elight) reaches it (ComputeDynamicLighting).
+/// while an entity light (muzzle elight) reaches it (ComputeDynamicLighting). What the model shows
+/// follows it over time (`LightAverage`), and the boost is of what it shows.
 pub fn present_lighting(
     game: Res<crate::gameplay::Gameplay>,
     sim: Res<crate::simulation::Simulation>,

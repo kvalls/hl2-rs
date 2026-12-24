@@ -1,7 +1,7 @@
 //! Scene playback: speech, actors, sections and sequences.
 use super::*;
 
-fn choreography(events: &[(EventType, f32, &str)]) -> Arc<ChoreoScene> {
+pub(super) fn choreography(events: &[(EventType, f32, &str)]) -> Arc<ChoreoScene> {
     let mut data = b"bvcd\x04".to_vec();
     data.extend(0u32.to_le_bytes());
     data.push(events.len() as u8);
@@ -90,12 +90,12 @@ fn scene_speech_captions_reach_the_player_through_a_microphone_speaker() {
                         ("StartDisabled", microphone_disabled),
                     ],
                 ),
-                entity("info_target", "speaker", &[("origin", "20 0 0")]),
                 entity(
                     "filter_activator_class",
                     "kleiner_only",
                     &[("filterclass", "npc_kleiner")],
                 ),
+                entity("info_target", "speaker", &[("origin", "20 0 0")]),
             ],
             ..Default::default()
         };
@@ -103,7 +103,6 @@ fn scene_speech_captions_reach_the_player_through_a_microphone_speaker() {
             Arc::unwrap_or_clone(choreography(&[(EventType::Speak, 0., "EP_01.KL_Line")]));
         data.actors.push(source_assets::scenes::Actor {
             name: "kleiner".into(),
-            active: true,
             channels: Vec::new(),
         });
         data.events[0].actor = Some(0);
@@ -113,20 +112,21 @@ fn scene_speech_captions_reach_the_player_through_a_microphone_speaker() {
         scene.send(0, "Start", "");
         scene.tick(&world, Vec3::ZERO, 0.015);
         scene.tick(&world, Vec3::ZERO, 0.1);
-        let origin = scene.sounds[0].origin.unwrap();
-        assert_eq!(origin.x, 6000.);
-        assert!(scene.speakers(&world, Some(1), origin, 0.).is_empty());
-        assert!(scene
-            .speakers(&world, Some(1), origin + Vec3::X * 101., 75.)
-            .is_empty());
-        assert!(scene.speakers(&world, Some(0), origin, 75.).is_empty());
-        let routes = scene.speakers(&world, Some(1), origin, 75.);
+        // The line sounds at Kleiner, and through the microphone beside him at its speaker.
+        let origin = scene.sounds[0].origin.expect("a place");
+        assert_eq!(origin, Vec3::new(6000., 0., 64.));
+        let at = |actor, origin, level| scene.speakers(&world, Some(actor), origin, level);
+        assert!(at(1, origin, 0.).is_empty(), "not a sound without distance");
+        assert!(at(1, origin + Vec3::X * 101., 75.).is_empty());
+        assert!(at(0, origin, 75.).is_empty(), "its filter wants Kleiner");
+        let routes = at(1, origin, 75.);
         assert_eq!(routes.len(), usize::from(microphone_disabled == "0"));
-        if let Some(r) = routes.first() {
-            assert!(r.swallow);
-            assert_eq!(r.preset, 56);
-            assert_eq!(r.origin.x, 20.);
+        for route in &routes {
+            assert!(route.swallow);
+            assert_eq!(route.preset, 56);
+            assert_eq!(route.origin, Vec3::X * 20.);
         }
+        drop(routes);
         scene
     };
     let scene = run("0");
@@ -146,8 +146,9 @@ fn scene_speech_captions_reach_the_player_through_a_microphone_speaker() {
     assert!(scene.captions.is_empty(), "beyond scene_maxcaptionradius");
     assert_eq!(scene.diagnostics.attenuated_captions, 1);
 }
-#[test]
-fn face_turns_standing_npc_toward_target_at_max_yaw_speed() {
+/// A started scene of `events` (kind, end, flags; all from 0 s) with a citizen facing +X and a mark
+/// 90 degrees to its left; it runs for 10 s.
+fn facing_scene(events: &[(EventType, f32, u8)]) -> (World, Scene) {
     let world = World {
         entities: vec![
             entity("logic_choreographed_scene", "scene", &[]),
@@ -156,37 +157,133 @@ fn face_turns_standing_npc_toward_target_at_max_yaw_speed() {
         ],
         ..Default::default()
     };
-    let mut data = Arc::unwrap_or_clone(choreography(&[(EventType::Face, 0., "mark")]));
+    let mut all: Vec<_> = events.iter().map(|e| (e.0, 0., "mark")).collect();
+    all.push((EventType::FireTrigger, 10., "1"));
+    let mut data = Arc::unwrap_or_clone(choreography(&all));
     data.actors.push(source_assets::scenes::Actor {
         name: "actor".into(),
-        active: true,
         channels: Vec::new(),
     });
-    data.events[0].actor = Some(0);
-    data.events[0].end = Some(2.);
+    for (event, (_, end, flags)) in data.events.iter_mut().zip(events) {
+        event.actor = Some(0);
+        event.end = Some(*end);
+        event.flags |= flags;
+    }
     let mut scene = Scene::new(&world);
     scene.install_choreography(0, Arc::new(data));
-    let yaw = |scene: &Scene| {
-        let f = scene.states[1].rotation * Vec3::X;
-        f.y.atan2(f.x).to_degrees()
-    };
-    assert!(yaw(&scene).abs() < 1e-3);
     scene.send(0, "Start", "");
-    scene.tick(&world, Vec3::ZERO, 0.015);
-    scene.tick(&world, Vec3::ZERO, 0.1);
-    // 450 degrees per second: 45 degrees in this 0.1 sec step toward the 90 degree goal.
-    let partial = yaw(&scene);
-    assert!(partial > 40. && partial < 90., "{partial}");
-    for _ in 0..5 {
-        scene.tick(&world, Vec3::ZERO, 0.1);
+    scene.tick(&world, Vec3::ZERO, 0.);
+    (world, scene)
+}
+/// Runs a scene for `seconds` in 10 ms steps and returns the actor's yaw.
+fn face_for(world: &World, scene: &mut Scene, seconds: f32) -> f32 {
+    for _ in 0..(seconds * 100.).round() as usize {
+        scene.tick(world, Vec3::ZERO, 0.01);
     }
-    assert!((yaw(&scene) - 90.).abs() < 1e-3, "{}", yaw(&scene));
+    let f = scene.states[1].rotation * Vec3::X;
+    f.y.atan2(f.x).to_degrees()
+}
+const LOCK_BODY: u8 = 2;
+#[test]
+fn a_face_leads_with_the_torso_and_then_turns_the_feet() {
+    let (world, mut scene) = facing_scene(&[(EventType::Face, 2., 0)]);
+    // Half way up its half second ramp: 45 of 90 degrees, all in the spine and torso.
+    let yaw = face_for(&world, &mut scene, 0.25);
+    assert!(yaw.abs() < 1., "{yaw}");
+    let twist = scene.scene_actors.twists[&1];
+    assert!(twist.spine > 5. && twist.body > 0., "{twist:?}");
+    // Then the feet take over, at up to 45 degrees per 0.1 s, and the torso straightens.
+    let yaw = face_for(&world, &mut scene, 0.75);
+    assert!((yaw - 90.).abs() < 0.1, "{yaw}");
+    assert!(scene
+        .scene_actors
+        .twists
+        .get(&1)
+        .is_none_or(|t| t.spine.abs() < 1.));
+    face_for(&world, &mut scene, 3.);
+    assert!(scene.scene_actors.twists.is_empty());
     assert!(!scene
         .diagnostics
         .unsupported
         .contains_key("logic_choreographed_scene.actor-event:Face"));
     assert_eq!(angle_diff(10., 350.), 20.);
     assert_eq!(clamp_yaw(5., 358., 10.), 3.);
+}
+#[test]
+fn a_face_that_locks_the_body_or_meets_a_busy_npc_only_twists_it() {
+    let (world, mut scene) = facing_scene(&[(EventType::Face, 2., LOCK_BODY)]);
+    assert!(face_for(&world, &mut scene, 1.).abs() < 1e-3);
+    let twist = scene.scene_actors.twists[&1];
+    assert!(
+        (twist.spine - 30.).abs() < 0.1 && (twist.body - 30.).abs() < 0.1,
+        "{twist:?}"
+    );
+    assert!(!scene.ai_scripted(1), "the NPC keeps its own AI");
+    let (world, mut scene) = facing_scene(&[(EventType::Face, 2., 0)]);
+    face_for(&world, &mut scene, 0.01);
+    assert!(scene.ai_scripted(1));
+    scene.refuse_scene(1, true);
+    assert!(!scene.scene_locked(1));
+    assert!(face_for(&world, &mut scene, 1.).abs() < 1e-3);
+    assert!(scene.scene_actors.twists[&1].spine > 29.);
+}
+#[test]
+fn a_face_turns_the_body_of_a_walking_npc_by_its_intensity() {
+    let (world, mut scene) = facing_scene(&[(EventType::Face, 2., 0)]);
+    let key = crate::npc::GoalKey {
+        scene: crate::npc::AI_SCENE,
+        event: 0,
+        actor: 1,
+    };
+    scene.ai_register_move(key);
+    let walk = |scene: &mut Scene, seconds: f32| {
+        let mut yaw = 0.;
+        for _ in 0..(seconds * 100.).round() as usize {
+            scene.apply_movement(key, Vec3::ZERO, 0., Some(("Walk", 0.1)), false);
+            yaw = face_for(&world, scene, 0.01);
+        }
+        yaw
+    };
+    // Along +X past a target at +Y: half way up the ramp the body faces between the two.
+    let yaw = walk(&mut scene, 0.25);
+    assert!((30. ..60.).contains(&yaw), "{yaw}");
+    let yaw = walk(&mut scene, 0.75);
+    assert!((yaw - 90.).abs() < 0.1, "{yaw}");
+    // A pause stops the scene's clock, not the turn (a section waiting for this very walk).
+    scene.send(0, "Pause", "");
+    let yaw = walk(&mut scene, 3.);
+    assert!((yaw - 90.).abs() < 0.1, "{yaw}");
+    scene.send(0, "Resume", "");
+    // The event ends at 2 s and its target 0.2 s later: the body turns back to the path.
+    let yaw = walk(&mut scene, 1.7);
+    assert!(yaw.abs() < 0.1, "{yaw}");
+}
+#[test]
+fn a_scene_holds_an_npc_only_while_its_turns_moves_and_sequences_last() {
+    // Looking, gesturing and speaking go over whatever the NPC's AI does.
+    let quiet = [EventType::LookAt, EventType::Gesture, EventType::Speak];
+    let (world, mut scene) = facing_scene(&quiet.map(|kind| (kind, 5., 0)));
+    face_for(&world, &mut scene, 1.);
+    assert!(!scene.ai_scripted(1));
+    // A turn holds it to two seconds past its end, and all through a pause.
+    let (world, mut scene) = facing_scene(&[(EventType::Face, 2., 0)]);
+    face_for(&world, &mut scene, 1.);
+    scene.send(0, "Pause", "");
+    face_for(&world, &mut scene, 5.);
+    assert!(scene.ai_scripted(1));
+    scene.send(0, "Resume", "");
+    face_for(&world, &mut scene, 2.9);
+    assert!(scene.ai_scripted(1));
+    face_for(&world, &mut scene, 0.2);
+    assert!(!scene.ai_scripted(1));
+    // A canceled scene lets go of it at once.
+    let (world, mut scene) = facing_scene(&[(EventType::Face, 2., 0)]);
+    face_for(&world, &mut scene, 1.);
+    scene.send(0, "Cancel", "");
+    face_for(&world, &mut scene, 0.1);
+    assert!(scene.ai_scripted(1));
+    face_for(&world, &mut scene, 0.2);
+    assert!(!scene.ai_scripted(1));
 }
 #[test]
 fn lookat_binds_target_alias_once_and_reports_missing_target_for_npcs_and_cyclers() {
@@ -208,7 +305,6 @@ fn lookat_binds_target_alias_once_and_reports_missing_target_for_npcs_and_cycler
     for name in ["actor", "cycler"] {
         data.actors.push(source_assets::scenes::Actor {
             name: name.into(),
-            active: true,
             channels: Vec::new(),
         });
     }
@@ -282,7 +378,6 @@ fn cycler_actor_named_and_target_aliases_deliver_real_actor_events() {
     for name in ["GmAn", "!TaRgEt1"] {
         data.actors.push(source_assets::scenes::Actor {
             name: name.into(),
-            active: true,
             channels: Vec::new(),
         });
     }
@@ -463,7 +558,6 @@ fn scene_actor_conditions_hold_section_until_explicit_resume() {
     data.events[0].flags |= 1;
     data.actors.push(source_assets::scenes::Actor {
         name: "!target1".into(),
-        active: true,
         channels: Vec::new(),
     });
     let mut scene = Scene::new(&world);
@@ -510,9 +604,9 @@ fn movement_arrival_resolves_section_and_cancel_restores_body_animation() {
     data.events[0].actor = Some(0);
     data.events[0].parameters[1] = "run".into();
     data.events[0].flags |= 1;
+    data.events[0].end = Some(1.);
     data.actors.push(source_assets::scenes::Actor {
         name: "!target1".into(),
-        active: true,
         channels: Vec::new(),
     });
     let mut scene = Scene::new(&world);
@@ -552,7 +646,7 @@ fn movement_arrival_resolves_section_and_cancel_restores_body_animation() {
     assert_eq!(scene.animation_time(1), 0.4);
     scene.states[1].scripted_by = Some(99);
     scene.apply_movement(key, Vec3::new(100., 0., 0.), 0., None, true);
-    assert!(!scene.movement_ready[&key]);
+    assert!(!scene.movement_ready[&key].arrived);
     assert_eq!(scene.states[1].origin.x, 40.);
     scene.states[1].scripted_by = None;
     scene.states[1].animation = "idle".into();
@@ -577,9 +671,29 @@ fn movement_arrival_resolves_section_and_cancel_restores_body_animation() {
     assert!(scene
         .movement_commands
         .iter()
-        .any(|c| matches!(c, SceneMoveCommand::CancelScene(0))));
+        .any(|c| matches!(c, SceneMoveCommand::Cancel(k) if *k == key)));
     scene.apply_movement(key, Vec3::new(100., 0., 0.), 0., None, true);
     assert_eq!(scene.states[1].origin.x, 20.);
+    // The scene goes on before the arrival once the rest of the walk fits into the event's own
+    // rest, 0.9 s from the section (d1_trainstation_01's security_pen_01, natively).
+    scene.send(0, "Start", "");
+    scene.tick(&world, Vec3::ZERO, 0.015);
+    scene.tick(&world, Vec3::ZERO, 0.2);
+    for (time_left, count) in [(None, 1.), (Some(0.), 1.), (Some(1.2), 1.), (Some(0.8), 2.)] {
+        let walk = crate::npc::Progress {
+            arrived: false,
+            time_left,
+        };
+        scene.apply_movement(
+            key,
+            Vec3::new(50., 0., 0.),
+            0.,
+            Some(("run_all", 0.1)),
+            walk,
+        );
+        scene.tick(&world, Vec3::ZERO, 0.2);
+        assert_eq!(scene.states[3].value, count, "{time_left:?}");
+    }
 }
 #[test]
 fn scene_sequence_uses_installed_clip_scene_clock_and_restores_baseline() {
@@ -635,7 +749,6 @@ fn scene_sequence_uses_installed_clip_scene_clock_and_restores_baseline() {
     ]));
     data.actors.push(source_assets::scenes::Actor {
         name: "!target1".into(),
-        active: true,
         channels: Vec::new(),
     });
     for event in &mut data.events[..2] {
@@ -695,7 +808,6 @@ fn scene_sequence_uses_installed_clip_scene_clock_and_restores_baseline() {
         Arc::unwrap_or_clone(choreography(&[(EventType::Sequence, 0., "missing_clip")]));
     missing.actors.push(source_assets::scenes::Actor {
         name: "actor".into(),
-        active: true,
         channels: Vec::new(),
     });
     missing.events[0].actor = Some(0);
@@ -738,4 +850,91 @@ fn a_scripted_move_plants_its_actor_two_ai_thinks_after_arriving() {
     }
     // The arrival tick, two thinks of seven 15 ms ticks, and the tick order.
     assert!((15..=16).contains(&ticks), "{ticks}");
+}
+
+#[test]
+fn a_scene_finds_an_actor_created_after_its_start_and_skips_a_dead_one() {
+    let world = World {
+        entities: vec![
+            entity(
+                "logic_choreographed_scene",
+                "scene",
+                &[
+                    ("OnTrigger1", "first,Trigger,,1000,-1"),
+                    ("OnTrigger2", "second,Trigger,,1000,-1"),
+                    ("OnTrigger3", "third,Trigger,,1000,-1"),
+                ],
+            ),
+            entity("npc_alyx", "alyx", &[]),
+        ],
+        ..World::default()
+    };
+    let mut scene = Scene::new(&world);
+    let mut data = Arc::unwrap_or_clone(choreography(&[
+        (EventType::FireTrigger, 0.1, "1"),
+        (EventType::FireTrigger, 0.2, "2"),
+        (EventType::FireTrigger, 0.3, "3"),
+        (EventType::StopPoint, 5., "noaction"),
+    ]));
+    data.actors.push(source_assets::scenes::Actor {
+        name: "Alyx".into(),
+        channels: Vec::new(),
+    });
+    for event in &mut data.events[..3] {
+        event.actor = Some(0);
+    }
+    scene.install_choreography(0, Arc::new(data));
+    // Not there yet when the scene starts and at its first event.
+    scene.states[1].killed = true;
+    scene.send(0, "Start", "");
+    scene.tick(&world, Vec3::ZERO, 0.015);
+    scene.tick(&world, Vec3::ZERO, 0.12);
+    scene.states[1].killed = false;
+    scene.tick(&world, Vec3::ZERO, 0.1);
+    scene.states[1].killed = true;
+    scene.tick(&world, Vec3::ZERO, 0.1);
+    let fired: Vec<_> = scene
+        .queue
+        .iter()
+        .filter(|p| p.caller == 0)
+        .map(|p| (p.target.as_str(), p.activator))
+        .collect();
+    assert_eq!(fired, [("second", 1)]);
+}
+
+#[test]
+fn a_scene_move_may_name_a_sequence_as_its_style() {
+    let world = World {
+        entities: vec![
+            entity("logic_choreographed_scene", "scene", &[]),
+            entity("npc_alyx", "alyx", &[]),
+            entity("info_target", "mark", &[("origin", "100 0 0")]),
+        ],
+        ..World::default()
+    };
+    let mut scene = Scene::new(&world);
+    let mut data = Arc::unwrap_or_clone(choreography(&[
+        (EventType::MoveTo, 0.1, "mark"),
+        (EventType::StopPoint, 5., "noaction"),
+    ]));
+    data.actors.push(source_assets::scenes::Actor {
+        name: "Alyx".into(),
+        channels: Vec::new(),
+    });
+    data.events[0].actor = Some(0);
+    data.events[0].parameters[1] = "Walk_all_moderate".into();
+    scene.install_choreography(0, Arc::new(data));
+    // Its root motion is loaded with the map, for the actors the name can stand for.
+    let loaded = scene.scene_move_sequences(&world, 1);
+    assert_eq!(loaded, ["Walk_all_moderate".to_owned()].into());
+    assert!(scene.scene_move_sequences(&world, 2).is_empty());
+    scene.send(0, "Start", "");
+    for _ in 0..10 {
+        scene.tick(&world, Vec3::ZERO, 0.015);
+    }
+    let style = crate::npc::MoveStyle::custom("walk_all_moderate");
+    assert!(matches!(
+        &scene.movement_commands[..],
+        [SceneMoveCommand::Start { request, .. }] if request.style == style
+    ));
 }

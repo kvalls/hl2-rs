@@ -159,7 +159,6 @@ mod tests {
             }),
             actor: Some(0),
             channel: Some(channel),
-            enabled: true,
         }
     }
 

@@ -5,6 +5,7 @@
 
 use super::super::bird::{self, Bird, FlyHint, Waypoint, AIR_SPEED, TAKEOFF_SPEED};
 use super::super::host::{flight_trace, yaw_of, PhysicsSight};
+use super::super::hover;
 use super::super::metropolice::{CopRequest, PLAYER};
 use super::super::senses::SightWorld;
 use super::crabs::{fall_hull, step_fraction};
@@ -129,7 +130,7 @@ impl Air<'_> {
         let now = scene.time;
         let origin = scene.states[id].origin;
         let forward = scene.states[id].rotation * Vec3::X;
-        let interval = THINK_INTERVAL as f32;
+        let interval = hover::INTERVAL;
         let AiClass::Bird(bird) = &mut actor.class else {
             return true;
         };

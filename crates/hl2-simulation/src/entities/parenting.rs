@@ -1,10 +1,53 @@
 //! Parenting: parent frames, attachments and children following their parents.
 
-use super::{Parent, Scene};
+use super::{Scene, State};
 use glam::Mat4;
 use glam::Quat;
 use glam::Vec3;
 use modkit_core::{ModelInstance, World};
+
+/// A child follows its parent's origin/rotation, or one of its animated attachments,
+/// with a fixed local offset.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Parent {
+    pub entity: usize,
+    pub attachment: Option<String>,
+    pub origin: Vec3,
+    pub rotation: Quat,
+    /// The parent's pose the child stands on.
+    followed: Option<Followed>,
+}
+
+#[cfg(test)]
+impl Parent {
+    pub(crate) fn for_test(entity: usize, attachment: Option<String>) -> Self {
+        Self {
+            entity,
+            attachment,
+            origin: Vec3::ZERO,
+            rotation: Quat::IDENTITY,
+            followed: None,
+        }
+    }
+}
+
+/// What an NPC's walk changes of its pose after the scene's tick.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Followed {
+    origin: Vec3,
+    rotation: Quat,
+    walked: Option<f32>,
+}
+
+impl Followed {
+    fn of(parent: &State) -> Self {
+        Self {
+            origin: parent.origin,
+            rotation: parent.rotation,
+            walked: parent.movement_animation.as_ref().map(|m| m.elapsed),
+        }
+    }
+}
 
 impl Scene {
     /// Removing a Source entity also removes any children still attached to it.
@@ -241,6 +284,7 @@ impl Scene {
             attachment,
             origin,
             rotation,
+            followed: None,
         });
         self.follow_parent(world, id);
     }
@@ -251,6 +295,31 @@ impl Scene {
             if self.states[id].parent.is_some() && !self.states[id].killed {
                 self.follow_parent(world, id);
             }
+        }
+    }
+
+    /// Children of what moved since `follow_parents` (NPCs walk after the scene's tick) follow
+    /// again: Source places a child from its parent whenever it is asked for (CalcAbsolutePosition),
+    /// so Barney's helmet is drawn on his head and not where that was a tick ago.
+    pub(crate) fn follow_walkers(&mut self, world: &World) {
+        for id in 0..self.states.len() {
+            if self.states[id].parent.is_some() && !self.states[id].killed {
+                self.follow_moved(world, id);
+            }
+        }
+    }
+
+    fn follow_moved(&mut self, world: &World, id: usize) {
+        let Some(parent) = &self.states[id].parent else {
+            return;
+        };
+        let (entity, followed) = (parent.entity, parent.followed);
+        // A parent earlier in the list has already followed its own.
+        if entity > id {
+            self.follow_moved(world, entity);
+        }
+        if followed != Some(Followed::of(&self.states[entity])) {
+            self.follow_parent(world, id);
         }
     }
 
@@ -271,8 +340,13 @@ impl Scene {
                 * Mat4::from_rotation_translation(parent.rotation, parent.origin)
                 * self.travel_offset(world, id);
             let (_, rotation, origin) = pose.to_scale_rotation_translation();
-            self.states[id].origin = origin;
-            self.states[id].rotation = rotation.normalize();
+            let followed = Some(Followed::of(&self.states[parent.entity]));
+            let state = &mut self.states[id];
+            state.origin = origin;
+            state.rotation = rotation.normalize();
+            if let Some(parent) = &mut state.parent {
+                parent.followed = followed;
+            }
         }
     }
 
@@ -331,6 +405,23 @@ impl Scene {
         }
         if parent != id && !self.template_pending(parent) && !self.makers.held(parent) {
             self.set_parent(world, id, parent, attachment, true);
+            self.hang_on_closed_pose(world, id, parent);
         }
+    }
+
+    /// Source sets the parents before anything spawns, so a door that starts open takes along
+    /// what the map hangs on its closed pose (CBaseDoor::Spawn moves it to m_vecPosition2).
+    fn hang_on_closed_pose(&mut self, world: &World, id: usize, parent: usize) {
+        let travel = self.travel_offset(world, parent);
+        let Some(held) = &mut self.states[id].parent else {
+            return;
+        };
+        if travel == Mat4::IDENTITY || held.attachment.is_some() {
+            return;
+        }
+        let local = travel * Mat4::from_rotation_translation(held.rotation, held.origin);
+        let (_, rotation, origin) = local.to_scale_rotation_translation();
+        (held.rotation, held.origin) = (rotation.normalize(), origin);
+        self.follow_parent(world, id);
     }
 }

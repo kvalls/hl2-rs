@@ -624,6 +624,14 @@ fn has_spot_lights() -> bool {
     let ranges = clustered_forward::unpack_clusterable_object_index_ranges(0u);
     return ranges.first_spot_light_index_offset < ranges.first_reflection_probe_index_offset;
 }
+// DecalModulate multiplies the frame's gamma values by 2 x texture (mod2x, no sRGB write); this
+// target blends in linear light. A linear factor can only agree for one brightness of the frame:
+// this one is right on a surface of gamma 0.3, an ordinary wall indoors, and near it elsewhere.
+// Gray 0.5 leaves every surface as it is.
+fn mod2x_factor(texel: vec3<f32>) -> vec3<f32> {
+    let frame = vec3(0.3);
+    return srgb_to_linear(2.0 * texel * frame) / srgb_to_linear(frame);
+}
 @fragment
 fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     let no_fog = (u32(material.envmap_saturation.w + 0.5) & 32u) != 0u;
@@ -658,7 +666,7 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
             @if(SOURCE_MAY_DISCARD) {
                 if base.a < material.parameters.x { discard; }
             }
-            var mod_rgb = 0.5 * srgb_to_linear(base.rgb * 2.0);
+            var mod_rgb = 0.5 * mod2x_factor(base.rgb);
             if !no_fog { mod_rgb = fog::apply_fog_modulate(mod_rgb, vec3(0.5), mesh.world_position.xyz); }
             return vec4(mod_rgb, 1.0);
         }
@@ -669,7 +677,7 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         let mod2x = material.parameters.z > 4.5;
         let neutral = select(vec3(1.0), vec3(0.5), mod2x);
         let srgb_mod = mix(neutral, mod_sample.rgb, mod_sample.a);
-        var mod_rgb = select(srgb_to_linear(srgb_mod), 0.5 * srgb_to_linear(srgb_mod * 2.0), mod2x);
+        var mod_rgb = select(srgb_to_linear(srgb_mod), 0.5 * mod2x_factor(srgb_mod), mod2x);
         if !no_fog { mod_rgb = fog::apply_fog_modulate(mod_rgb, neutral, mesh.world_position.xyz); }
         return vec4(mod_rgb, 1.0);
     }
@@ -743,17 +751,21 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         if material.parameters.w < -2.5 { base.a = 1.0; }
     }
     // Static-prop vertex colour is baked illumination, not emissive albedo.
+    // $color and the vertex light are gamma values (SDK GammaToLinear: 2.2); the camera and
+    // two-texture variants' tint is linear already.
     let material_albedo = base.rgb;
     base *= material_tint() * vertex_color;
-    @if(SOURCE_MAY_DISCARD) {
-        if base.a < material.parameters.x { discard; }
+    // With antialiasing, $allowalphatocoverage lets the alpha cover samples instead of cutting.
+    @if(!ALPHA_TO_COVERAGE) {
+        @if(SOURCE_MAY_DISCARD) {
+            if base.a < material.parameters.x { discard; }
+        }
     }
     @if(MAY_DISCARD) {
         // Alpha-test survivors are opaque. Retaining texture alpha blends the sky back
         // through cutout edges when later cameras compose the frame, creating bright rims.
         base.a = 1.0;
     }
-
     var linear_base = base.rgb;
     var rgb = base.rgb;
     if material.parameters.w >= -0.5 {

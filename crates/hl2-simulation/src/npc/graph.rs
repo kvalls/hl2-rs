@@ -9,9 +9,6 @@ use glam::Vec3;
 use source_assets::navigation::{Graph, Node};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[cfg(test)]
-mod tests;
-
 pub(super) mod triangulate;
 
 /// Usable node feet and each node's usable neighbors.
@@ -96,7 +93,8 @@ pub(super) fn climb_shift(hull: HullType) -> f32 {
 /// from it along the node's yaw by half its length and NODE_CLIMB_OFFSET, ahead of it for a
 /// forward dismount and two shifts to the side for a left or right one.
 fn climb_origin(node: &Node, hull: HullType) -> Vec3 {
-    let shift = climb_shift(hull);
+    let bounds = hull.bounds();
+    let shift = 0.5 * (bounds.maxs.x - bounds.mins.x) + NODE_CLIMB_OFFSET;
     let yaw = node.yaw.to_radians();
     let forward = Vec3::new(yaw.cos(), yaw.sin(), 0.);
     let side = forward.cross(Vec3::Z);
@@ -129,9 +127,9 @@ fn connector<W: NpcCollisionWorld>(
     npc_probe::walks_to(world, start, end, actor.ground, query)
 }
 /// CAI_Pathfinder::RouteFromNode (bits_BUILD_GET_CLOSE, bits_WP_TO_GOAL): the last stretch
-/// from a node to the goal also succeeds when the move is blocked within the goal tolerance,
-/// and the route still ends at the goal. d1_trainstation_01's luggage_guy_lean overlaps its
-/// bench for a citizen's hull.
+/// from a node to the goal also succeeds when the move is blocked within the goal tolerance
+/// (flDistObstructed: across the floor, whatever the height), and the route still ends at the
+/// goal. d1_trainstation_01's luggage_guy_lean overlaps its bench for a citizen's hull.
 fn goal_connector<W: NpcCollisionWorld>(
     world: &W,
     actor: &Actor,
@@ -139,10 +137,8 @@ fn goal_connector<W: NpcCollisionWorld>(
     tolerance: f32,
     query: Query<'_>,
 ) -> bool {
-    connector(world, actor, node, end, query) || {
-        let moved = npc_probe::ground_move(world, node, end, actor.ground, query);
-        !moved.completed && moved.end.distance(end) <= tolerance
-    }
+    let moved = npc_probe::ground_move(world, node, end, actor.ground, query);
+    (moved.end - end).truncate().length() <= tolerance
 }
 /// CPathfindNearestNodeFilter::IsValid: a node with links, none of them usable by the actor
 /// (off, or not accepting its hull's move types), is passed over. d1_trainstation_01's
@@ -169,13 +165,14 @@ fn candidates<W: NpcCollisionWorld>(
     // CAI_Network::NearestNodeToPoint passes over the NPC's unusable nodes.
     let mut nearest: Vec<_> = (0..graph.nodes.len())
         .filter(|index| super::hint_limits::usable(actor, *index))
-        .filter(|index| {
-            let off_box = (graph.nodes[*index].origin - point).abs();
-            off_box.cmple(Vec3::splat(720.)).all() && has_usable_link(graph, actor, *index, off)
-        })
+        .filter(|index| has_usable_link(graph, actor, *index, off))
         .filter_map(|index| {
             let feet = node_feet(graph, index, actor.hull)?;
-            Some((index, feet.distance_squared(point)))
+            ((graph.nodes[index].origin - point)
+                .abs()
+                .cmple(Vec3::splat(720.))
+                .all())
+            .then_some((index, feet.distance_squared(point)))
         })
         .collect();
     nearest.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
@@ -192,7 +189,10 @@ fn candidates<W: NpcCollisionWorld>(
                         mins: Vec3::ZERO,
                         maxs: Vec3::ZERO,
                     },
-                    query,
+                    Query {
+                        debris: true,
+                        ..query
+                    },
                 )
                 .clear_path();
             (visible
@@ -406,8 +406,6 @@ pub(super) fn probe_doors<W: NpcCollisionWorld>(
             .filter(|b| !moved.completed && door_set.contains(b));
     }
 }
-/// The reader of a map's graph file keeps the retail limit of 1500; added space has more.
-const MAX_SEARCH_NODES: usize = 8000;
 pub(super) fn search(
     graph: &Graph,
     restrictions: &NavRestrictions,
@@ -418,7 +416,7 @@ pub(super) fn search(
 ) -> Result<Vec<usize>, GoalBlockReason> {
     let count = graph.nodes.len();
     if count == 0
-        || count > MAX_SEARCH_NODES
+        || count > 1500
         || graph.links.len() > 1_000_000
         || node_feet(graph, start, hull).is_none()
         || node_feet(graph, end, hull).is_none()
@@ -529,7 +527,6 @@ impl Planner<'_> {
         from: Vec3,
         destination: Destination,
     ) -> Result<Route, GoalBlockReason> {
-        let _span = crate::profile_span!("npc_route", entity);
         let started = std::time::Instant::now();
         let mut probes = 0;
         let stale = Stale {
@@ -558,3 +555,6 @@ impl Planner<'_> {
         route
     }
 }
+
+#[cfg(test)]
+mod tests;

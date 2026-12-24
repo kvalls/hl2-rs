@@ -30,6 +30,11 @@ impl Material for EffectMaterial {
             _ => AlphaMode::Blend,
         }
     }
+    /// The gamma-space sprites (`sprite_modes::shading`) need the frame below them. Bevy copies it
+    /// only in views that have one in sight.
+    fn reads_view_transmission_texture(&self) -> bool {
+        self.parameters.w < 0.
+    }
     fn specialize(
         _: &MaterialPipeline,
         descriptor: &mut RenderPipelineDescriptor,

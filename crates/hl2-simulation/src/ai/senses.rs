@@ -42,6 +42,12 @@ pub struct Sound {
     pub expires: f64,
     pub owner: Option<usize>,
 }
+impl Sound {
+    /// SelectIdleIdealState: hearing it makes an idle NPC alert.
+    pub fn alarms(&self) -> bool {
+        self.kind & (sound::COMBAT | sound::DANGER | sound::BULLET_IMPACT) != 0
+    }
+}
 /// The CSoundEnt list.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct SoundEnt {
@@ -164,12 +170,14 @@ pub fn best_enemy(sight: &Sight) -> Option<usize> {
 
 /// CAI_Senses::Listen + CAI_BaseNPC::OnListened: audible sounds of interest set the
 /// COND_HEAR_* bits (scents set COND_SMELL). Returns the conditions and the best sound
-/// (danger first, then the nearest), as GetBestSound approximates it here.
+/// (danger first, then the nearest), as GetBestSound approximates it here. `hears` is
+/// ShouldIgnoreSound reversed.
 pub fn listen(
     ear: Vec3,
     me: usize,
     interests: u32,
     sounds: &SoundEnt,
+    hears: impl Fn(&Sound) -> bool,
 ) -> (Conditions, Option<Sound>) {
     let mut conditions = Conditions::default();
     let mut best: Option<(bool, f32, Sound)> = None;
@@ -178,7 +186,7 @@ pub fn listen(
             continue;
         }
         let distance = s.origin.distance(ear);
-        if distance > s.volume {
+        if distance > s.volume || !hears(s) {
             continue;
         }
         for (bit, cond) in [
@@ -260,12 +268,12 @@ mod tests {
         let mut ent = SoundEnt::default();
         ent.insert(sound::COMBAT, Vec3::new(400., 0., 0.), 500., 0.2, None, 0.);
         ent.insert(sound::DANGER, Vec3::new(900., 0., 0.), 100., 1., None, 0.);
-        let (c, best) = listen(Vec3::ZERO, 1, sound::COMBAT | sound::DANGER, &ent);
+        let (c, best) = listen(Vec3::ZERO, 1, sound::COMBAT | sound::DANGER, &ent, |_| true);
         assert!(c.has(COND_HEAR_COMBAT) && !c.has(COND_HEAR_DANGER) && c.has(COND_NO_HEAR_DANGER));
         assert_eq!(best.unwrap().kind, sound::COMBAT);
         ent.purge(0.3);
         assert_eq!(ent.sounds.len(), 1);
-        let (c, _) = listen(Vec3::ZERO, 1, sound::COMBAT | sound::DANGER, &ent);
+        let (c, _) = listen(Vec3::ZERO, 1, sound::COMBAT | sound::DANGER, &ent, |_| true);
         assert!(!c.has(COND_HEAR_COMBAT));
     }
 }

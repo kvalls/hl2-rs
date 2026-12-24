@@ -1,7 +1,7 @@
 //! Doors and linear movers advancing each tick: the delayed close and the travel toward the
 //! target fraction.
 
-use super::{Scene, State};
+use super::{door_sounds::DoorSound, Scene, State};
 use glam::{Quat, Vec3};
 use modkit_core::World;
 
@@ -120,6 +120,7 @@ impl Scene {
                     s.return_at = Some(self.time + s.wait + margin);
                 }
                 self.diagnostics.door_completions += 1;
+                self.door_sound(world, id, DoorSound::Arrives { open });
                 self.fire(
                     id,
                     if open { "OnFullyOpen" } else { "OnFullyClosed" },

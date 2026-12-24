@@ -103,6 +103,7 @@
 "bevy-particles-fire d1_trainstation_02 fly -3270 -2240 128",
 "bevy-particles-smoke d1_trainstation_02 fly -3260 -2024 128",
 "bevy-particles-smoke d1_trainstation_02 fly -3270 -2240 128",
+"bevy-pen-barney-leads d1_trainstation_01 walk -4211 -492 32",
 "bevy-physcannon d1_trainstation_02 walk -3104 -2018 128",
 "bevy-physcannon-npc-impact d1_trainstation_02 walk -3506 -2110 128",
 "bevy-physcannon-pallet d1_trainstation_02 walk -2935 -4431 64",

@@ -6,10 +6,11 @@
 //! a triangulated detour to the path (once per think), skip a reducible waypoint nearer
 //! than a hull width; otherwise the move stays blocked and the schedule retries.
 //!
-//! Local steering tries the deflection and alternate headings before changing the route.
+//! Not modeled: the plane solver's steering (MoveCalcSteer) that runs before these, and the
+//! same handling for world and entity obstructions, which keep the stale-link path.
 
 use super::graph::triangulate;
-use super::{links, Actor, Goal, Route};
+use super::{links, tolerance, Actor, Controller, Goal, Route};
 use crate::npc_probe::{self, GroundMove, NpcCollisionWorld, Query};
 use glam::Vec3;
 
@@ -17,31 +18,101 @@ use glam::Vec3;
 /// direction (2D dot product).
 const DEFLECTION_MIN_DOT: f32 = 0.7;
 
-/// A substep from `start` along `direction` for `amount` units;
-/// `validated`: `fits` and `stand` just passed at `start`.
+/// What the motor does with a blocked substep.
+enum Steer {
+    /// A deflected move was made (feet, yaw and animation time updated).
+    Moved,
+    /// The path changed (a detour prepended or a near waypoint skipped): walk on.
+    Rerouted,
+    /// The move stays blocked.
+    Blocked,
+}
+
+/// A substep from `start` along `direction` for `amount` units over `consumed` seconds of
+/// the move's animation; `validated`: `fits` and `stand` just passed at `start`.
 pub(super) struct Step {
-    pub(super) start: Vec3,
-    pub(super) direction: Vec3,
-    pub(super) amount: f32,
-    pub(super) validated: bool,
+    start: Vec3,
+    direction: Vec3,
+    amount: f32,
+    consumed: f32,
+    validated: bool,
 }
 impl Step {
-    pub fn new(start: Vec3, direction: Vec3, amount: f32, validated: bool) -> Self {
+    pub fn new(start: Vec3, direction: Vec3, amount: f32, consumed: f32, validated: bool) -> Self {
         Self {
             start,
             direction,
             amount,
+            consumed,
             validated,
         }
+    }
+}
+
+/// One actor's steering in one think.
+pub(super) struct Think<'a> {
+    /// Who else is walking (IsMoving).
+    walking: &'a [usize],
+    /// PrependLocalAvoidance ran (once per think).
+    triangulated: bool,
+}
+impl<'a> Think<'a> {
+    pub fn new(walking: &'a [usize]) -> Self {
+        Self {
+            walking,
+            triangulated: false,
+        }
+    }
+}
+
+impl Controller {
+    /// The actors that walk in this tick, for `Think`.
+    pub(super) fn note_walking(&mut self) {
+        self.walking.clear();
+        let walking = self.goals.iter().filter(|(_, g)| g.state.is_moving());
+        self.walking.extend(walking.map(|(key, _)| key.actor));
+    }
+    /// Whether the actor walked somewhere in the last tick (CAI_BaseNPC::IsMoving).
+    pub fn is_walking(&self, entity: usize) -> bool {
+        self.walking.contains(&entity)
     }
 }
 
 /// A substep's outcome.
 pub(super) enum Walk {
     /// The plain ground move, completed or blocked.
-    Moved(GroundMove, Vec3),
-    /// The route changed without advancing the actor.
-    Rerouted,
+    Moved(GroundMove),
+    /// Steered around an actor: this many seconds of the move were used; walk on.
+    Steered(f32),
+}
+
+/// The substep's ground move, steered when an actor blocks it.
+pub(super) fn walk<W: NpcCollisionWorld>(
+    world: &W,
+    actor: &Actor,
+    goal: &mut Goal,
+    step: Step,
+    query: Query<'_>,
+    think: &mut Think,
+) -> Walk {
+    let end = step.start + step.direction * step.amount;
+    let movement = if step.validated {
+        npc_probe::ground_move_from_valid(world, step.start, end, actor.ground, query)
+    } else {
+        npc_probe::ground_move(world, step.start, end, actor.ground, query)
+    };
+    if movement.completed {
+        return Walk::Moved(movement);
+    }
+    let blocked = Blocked {
+        step: &step,
+        movement: &movement,
+    };
+    match blocked.steer(world, actor, goal, query, think) {
+        Steer::Moved => Walk::Steered(step.consumed),
+        Steer::Rerouted => Walk::Steered(0.),
+        Steer::Blocked => Walk::Moved(movement),
+    }
 }
 
 /// A substep and its blocked move.
@@ -50,39 +121,80 @@ struct Blocked<'a> {
     movement: &'a GroundMove,
 }
 
-/// The query for path simplification: CAI_Navigator::ShouldSimplifyTo ignores other NPCs
-/// (AIMLF_IGNORE_TRANSIENTS) unless the scan passes a detour waypoint.
+/// The query for path simplification: CAI_Navigator::ShouldSimplifyTo ignores the player and other
+/// NPCs, boxes and model colliders alike (AIMLF_IGNORE_TRANSIENTS), unless the scan passes a detour
+/// waypoint.
 pub(super) fn simplify_query<'a>(goal: &Goal, query: Query<'a>) -> Query<'a> {
     if goal.next < goal.route.detour_end {
         return query;
     }
     Query {
+        contents_mask: query.contents_mask & !npc_probe::CONTENTS_MONSTER,
         transients: &[],
         ..query
     }
 }
 
-/// Try a path change once local steering has exhausted its candidate headings.
-pub(super) fn reroute<W: NpcCollisionWorld>(
+impl Blocked<'_> {
+    /// OnFailedSteer, PrependLocalAvoidance and OnMoveBlocked for a substep blocked by an
+    /// actor.
+    fn steer<W: NpcCollisionWorld>(
+        &self,
+        world: &W,
+        actor: &Actor,
+        goal: &mut Goal,
+        query: Query<'_>,
+        think: &mut Think,
+    ) -> Steer {
+        let (step, movement) = (self.step, self.movement);
+        // OnObstructionPreSteer: blocked within the goal tolerance on the last leg arrives (the
+        // caller's check), unless another NPC is only walking past.
+        let passing = movement.blocker.is_some_and(|b| think.walking.contains(&b));
+        let last_leg = goal.next + 1 >= goal.route.feet.len();
+        let at_goal = last_leg && !passing && tolerance::arrives_blocked(goal, movement.end);
+        if !movement.transient || at_goal {
+            return Steer::Blocked;
+        }
+        // AIMR_BLOCKED_NPC only: the player has no entity here.
+        if movement.blocker.is_some() {
+            if let Some(moved) = deflect(world, actor, self, query) {
+                goal.feet = moved.end;
+                goal.contact_normal = Vec3::ZERO;
+                goal.yaw = step.direction.y.atan2(step.direction.x).to_degrees();
+                goal.motor.heading = step.direction.truncate();
+                goal.animation_time += step.consumed;
+                return Steer::Moved;
+            }
+        }
+        if !std::mem::replace(&mut think.triangulated, true)
+            && prepend_avoidance(world, actor, goal, self, query)
+        {
+            return Steer::Rerouted;
+        }
+        if skip_near_waypoint(actor, goal, step.start) {
+            return Steer::Rerouted;
+        }
+        Steer::Blocked
+    }
+}
+
+/// CalculateDeflection: the wanted direction projected onto the plane of the hit normal,
+/// taken when it stays within DEFLECTION_MIN_DOT and the move along it is clear.
+fn deflect<W: NpcCollisionWorld>(
     world: &W,
     actor: &Actor,
-    goal: &mut Goal,
+    blocked: &Blocked,
     query: Query<'_>,
-    blocked: (&Step, &GroundMove),
-    triangulated: &mut bool,
-) -> bool {
-    let (step, movement) = blocked;
-    if movement.end.distance(goal.request.target_feet) <= goal.tolerance {
-        return false;
-    }
-    let blocked = Blocked { step, movement };
-    (!std::mem::replace(triangulated, true)
-        && prepend_avoidance(world, actor, goal, &blocked, query))
-        || skip_near_waypoint(actor, goal, step.start)
+) -> Option<GroundMove> {
+    let step = blocked.step;
+    let deflection = deflection(step.direction, blocked.movement.normal)?;
+    let end = step.start + deflection * step.amount;
+    let moved = npc_probe::ground_move(world, step.start, end, actor.ground, query);
+    moved.completed.then_some(moved)
 }
 
 /// The direction along the hit plane, kept within DEFLECTION_MIN_DOT of `direction`.
-pub(super) fn deflection(direction: Vec3, normal: Vec3) -> Option<Vec3> {
+fn deflection(direction: Vec3, normal: Vec3) -> Option<Vec3> {
     let along = normal.cross(direction.cross(normal)).normalize_or_zero();
     (direction.truncate().dot(along.truncate()) > DEFLECTION_MIN_DOT).then_some(along)
 }

@@ -208,6 +208,7 @@ impl AiRuntime {
                 }
             }
         }
+        (self.script_conditions.enabled).retain(|&id, _| !scene.states[id].killed);
         let due: Vec<usize> = (self.script_conditions.enabled.iter())
             .filter(|(_, c)| c.next_think <= scene.time + 1e-9)
             .map(|(id, _)| *id)

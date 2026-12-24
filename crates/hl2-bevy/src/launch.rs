@@ -394,7 +394,7 @@ impl MapSummary {
             models: loaded.models.clone(),
             textures: serde_json::json!({
                 "source_materials": loaded.materials.len(), "unique_base_textures": unique_textures.len(),
-                "decoded_base_bytes": unique_textures.values().sum::<usize>(), "decoded_base_budget": 512 * 1024 * 1024,
+                "decoded_base_bytes": unique_textures.values().sum::<usize>(), "decoded_base_budget": assets::MAX_DECODED_BYTES,
                 "owned_eye_dx8_fallbacks":loaded.materials.iter().filter(|(_,m)|m.eye_fallback).map(|(name,_)|name).collect::<Vec<_>>(),
             }),
             texture_errors: loaded.texture_errors.clone(),
@@ -487,12 +487,12 @@ pub(super) fn finish(
     if !matches!(exit, AppExit::Success) {
         bail!("Bevy runner exited with {exit:?}");
     }
-    if options.movement_script.is_some()
+    if options.scripted()
         && !status.simulation["script_finished"]
             .as_bool()
             .unwrap_or(false)
     {
-        bail!("movement script did not finish; inspect report/log");
+        bail!("movement script or route did not finish; inspect report/log");
     }
     if let Some(rejected) = status.simulation["extension_rejected"]
         .as_array()

@@ -4,6 +4,7 @@ pub mod bink;
 pub mod bsp;
 pub mod captions;
 pub mod details;
+pub mod door_sounds;
 pub mod install;
 pub mod keyvalues;
 pub mod lighting;

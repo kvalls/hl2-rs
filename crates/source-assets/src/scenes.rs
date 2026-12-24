@@ -241,6 +241,9 @@ pub struct Event {
     pub parameters: [String; 3],
     pub ramp: Vec<Sample>,
     /// Resume condition, lock body facing, fixed length, active, short move, play over script.
+    /// The active bit, like that of a channel and an actor, only mutes events in the scene
+    /// editor: the game reads it and plays them all the same (Source SDK shared/choreoscene.cpp
+    /// has no use for it but writing scenes out).
     pub flags: u8,
     pub distance: f32,
     pub relative_tags: Vec<Tag>,
@@ -253,34 +256,28 @@ pub struct Event {
     pub speech: Option<Speech>,
     pub actor: Option<usize>,
     pub channel: Option<usize>,
-    /// Activity of the containing actor and channel; the event itself also needs bit 3.
-    pub enabled: bool,
 }
 impl Event {
-    pub fn active(&self) -> bool {
-        self.enabled && self.flags & 8 != 0
-    }
     pub fn resume_condition(&self) -> bool {
         self.flags & 1 != 0
     }
     pub fn lock_body_facing(&self) -> bool {
         self.flags & 2 != 0
     }
-    /// Events whose start puts an NPC actor in SCHED_SCENE_GENERIC
-    /// (CBaseFlex::EnterSceneSequence: sequences, moves, faces, look-ats that do not lock
-    /// body facing, and the generic AI events); speech, expressions, flex animation and
-    /// triggers leave its AI running. Gestures are counted too (conservative: ours play
-    /// them on the scene's animation path).
+    /// Whether it keeps its NPC in SCHED_SCENE_GENERIC (CBaseFlex::EnterSceneSequence): a
+    /// sequence, a move, a face that turns the whole body and the AI_DISABLEAI event. Look
+    /// targets, gestures, speech, expressions and triggers leave its AI running.
     pub fn takes_npc_ai(&self) -> bool {
         match self.kind {
-            EventType::Sequence
-            | EventType::MoveTo
-            | EventType::Face
-            | EventType::Gesture
-            | EventType::Generic => true,
-            EventType::LookAt => !self.lock_body_facing(),
+            EventType::Sequence | EventType::MoveTo => true,
+            EventType::Face => !self.lock_body_facing(),
+            EventType::Generic => self.parameters[0].eq_ignore_ascii_case("AI_DISABLEAI"),
             _ => false,
         }
+    }
+    /// Between its start and its end (an event without an end lasts an instant).
+    pub fn covers(&self, time: f64) -> bool {
+        time >= f64::from(self.start) && time <= f64::from(self.end.unwrap_or(self.start))
     }
     /// Compiled BVCD ramps restore the default normalized-X Catmull-Rom curve.
     /// Text VCD edge/curve overrides are not represented by this binary format.
@@ -433,20 +430,18 @@ pub fn catmull_rom_normalize_x(
 #[derive(Clone, Debug)]
 pub struct Channel {
     pub name: String,
-    pub active: bool,
     pub events: Vec<usize>,
 }
 #[derive(Clone, Debug)]
 pub struct Actor {
     pub name: String,
-    pub active: bool,
     pub channels: Vec<Channel>,
 }
 #[derive(Clone, Debug)]
 pub struct ChoreoScene {
     pub text_crc32: u32,
     pub actors: Vec<Actor>,
-    /// Original serialized order, including events from inactive actors/channels.
+    /// Original serialized order.
     pub events: Vec<Event>,
     pub ramp: Vec<Sample>,
     pub ignore_phonemes: bool,
@@ -487,29 +482,14 @@ impl ChoreoScene {
                 for _ in 0..event_count {
                     events.push(r.event(Some(actor), Some(channel))?);
                 }
-                let active = r.boolean()?;
-                for e in &mut events[first..] {
-                    e.enabled = active;
-                }
+                r.boolean()?; // active: see Event::flags
                 channels.push(Channel {
                     name,
-                    active,
                     events: (first..events.len()).collect(),
                 });
             }
-            let active = r.boolean()?;
-            if !active {
-                for c in &channels {
-                    for id in &c.events {
-                        events[*id].enabled = false;
-                    }
-                }
-            }
-            actors.push(Actor {
-                name,
-                active,
-                channels,
-            });
+            r.boolean()?; // active: see Event::flags
+            actors.push(Actor { name, channels });
         }
         let ramp = r.curve()?;
         let ignore_phonemes = r.boolean()?;
@@ -524,7 +504,7 @@ impl ChoreoScene {
             ignore_phonemes,
         })
     }
-    /// Source's stop-time calculation includes all events, even inactive ones.
+    /// The end of the last event.
     pub fn stop_time(&self) -> f32 {
         self.events
             .iter()
@@ -899,7 +879,6 @@ impl Reader<'_> {
             speech,
             actor,
             channel,
-            enabled: true,
         })
     }
 }
@@ -1082,14 +1061,13 @@ mod tests {
         assert_eq!(scene.events[0].intensity(&scene, 1.), 0.);
     }
     #[test]
-    fn all_event_types_and_inactive_channel_are_preserved() {
+    fn all_event_types_and_a_muted_channel_are_preserved() {
         let scene = ChoreoScene::parse(&binary(), &["s".into()]).unwrap();
         assert_eq!(scene.events.len(), 18);
         assert_eq!(scene.events[5].speech.as_ref().unwrap().flags, 5);
         assert_eq!(scene.events[6].gesture_duration, Some(3.));
         assert_eq!(scene.events[12].loop_count, Some(-1));
         assert_eq!(scene.events[17].actor, Some(0));
-        assert!(!scene.events[17].active());
         assert_eq!(scene.stop_time(), 2.);
         assert!(scene.ignore_phonemes);
     }
@@ -1143,7 +1121,7 @@ mod tests {
         let e = &scene.events[0];
         assert_eq!(e.start, -0.25);
         assert_eq!(e.parameters, ["field1", "field2", "field3"]);
-        assert!(e.active() && e.resume_condition());
+        assert!(e.resume_condition());
         assert_eq!(e.ramp[0].value, 128. / 255.);
         assert_eq!(e.relative_tags[0].name, "field4");
         assert_eq!(e.relative_tags[0].value, 64. / 255.);

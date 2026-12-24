@@ -78,7 +78,7 @@ pub struct PhyscannonState {
     secondary_held: bool,
     /// The tick's buttons from Inventory::tick.
     buttons: (bool, bool),
-    grab: Option<GrabController>,
+    pub(crate) grab: Option<GrabController>,
     /// The center and blast sprites' ramps.
     pub glow: glow::Glow,
     /// The held thing is an NPC its AI flies, and what it is still to be told.

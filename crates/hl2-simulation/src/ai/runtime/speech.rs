@@ -6,6 +6,7 @@ use super::{
     COP_CHATTER_ASK_QUESTION, COP_CHATTER_RESPONSE, COP_CHATTER_WAIT_FOR_RESPONSE, PLAYER,
     SF_NPC_GAG,
 };
+use crate::ai::conditions::COND_SEE_PLAYER;
 use crate::entities::Scene;
 use glam::Vec3;
 use modkit_core::World;
@@ -134,6 +135,17 @@ fn companion_die(world: &World, scene: &mut Scene, id: usize) {
         ..die.into()
     });
 }
+fn gagged(entity: &modkit_core::Entity) -> bool {
+    let flags = entity.get("spawnflags").map(|v| v.trim().parse::<u32>());
+    flags.is_some_and(|f| f.is_ok_and(|f| f & SF_NPC_GAG != 0))
+}
+
+/// CBasePlayer's FInViewCone: the NPC standing at `feet` is within 40 degrees of the view.
+pub(super) fn looks_at(player: PlayerState, feet: Vec3) -> bool {
+    let to = (feet - player.eye()).truncate().normalize_or_zero();
+    to.dot(player.facing.truncate().normalize_or_zero()) > 0.766
+}
+
 impl AiRuntime {
     /// IdleSound's lines, and their effects when Speak succeeds.
     pub(super) fn speak_idle_lines(&mut self, world: &World, scene: &mut Scene) {
@@ -198,7 +210,7 @@ impl AiRuntime {
         concept: &'static str,
         world: &World,
         scene: &mut Scene,
-        player: PlayerState,
+        (player, seen): (PlayerState, bool),
     ) -> bool {
         let Some(e) = world.entities.get(id) else {
             return false;
@@ -221,10 +233,6 @@ impl AiRuntime {
         });
         let npc_state = format!("{:?}", actor.npc.state);
         let weapon = actor.weapon.as_ref().map(|w| w.class.clone());
-        let gagged = e
-            .get("spawnflags")
-            .and_then(|v| v.trim().parse::<u32>().ok())
-            .is_some_and(|f| f & SF_NPC_GAG != 0);
         let speaker = crate::ai::ally_speech::Speaker {
             id,
             classname: e.class(),
@@ -243,13 +251,15 @@ impl AiRuntime {
             weapon: weapon.as_deref(),
             // sv_npc_talker_maxdist measures to the player whether or not he flies.
             distance_to_player: (state.origin + Vec3::Z * 36.).distance(player.center()),
+            sees_player: actor.npc.conditions.has(COND_SEE_PLAYER),
+            seen_by_player: seen,
             map: &world.name,
             gender: if model.to_ascii_lowercase().contains("female") {
                 "female"
             } else {
                 "male"
             },
-            gagged,
+            gagged: gagged(e),
             script_blocks_speech: !state.speak_while_scripting
                 && (state.in_script || actor.npc.state == NpcState::Script),
             now: scene.time,
@@ -372,6 +382,24 @@ impl AiRuntime {
         });
         true
     }
+    /// OnTakeDamage_Alive: hits since the last tick, per victim.
+    pub(super) fn take_damage_reports(
+        &mut self,
+        world: &World,
+        scene: &mut Scene,
+        player: PlayerState,
+    ) {
+        for report in std::mem::take(&mut scene.npc_damage) {
+            scene.hurt_in_script(world, report.victim);
+            if let Some(actor) = self.actors.get_mut(&report.victim) {
+                actor.damage_taken = actor.damage_taken.max(report.damage);
+                actor.damaged_by_player |= report.by_player;
+                actor.class.hurt(&report, scene);
+            }
+            self.barnacle_hurt(report.victim);
+            self.pain_or_death_sound(report.victim, world, scene, player);
+        }
+    }
 
     /// CAI_BaseNPC::OnTakeDamage_Alive -> PainSound, or Event_Killed -> DeathSound
     /// (CNPC_MetroPolice/CNPC_Combine): pain at most once a second, the first light and
@@ -419,7 +447,8 @@ impl AiRuntime {
                 return;
             }
             actor.next_pain_sound = now + 1.;
-            self.ally_say(id, "TLK_WOUND", world, scene, player);
+            let seen = scene.look_targets.in_pvs(id) && looks_at(player, state.origin);
+            self.ally_say(id, "TLK_WOUND", world, scene, (player, seen));
             return;
         }
         // CNPC_MetroPolice::PainSound / DeathSound: silent while burning.

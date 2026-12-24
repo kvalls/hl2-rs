@@ -71,6 +71,9 @@ pub(super) fn template(scene: &mut Scene, d: &Delivery) -> bool {
     // The first spawn releases the held originals; later ones create copies.
     if let Some(children) = scene.templates.remove(&d.id) {
         scene.release_template_children(d.world, &children);
+        for &(child, ..) in &children {
+            scene.start_script_on_spawn(d.world, child);
+        }
         scene.fire(d.id, "OnEntitySpawned", d.pending.activator);
     } else {
         let mut makers = std::mem::take(&mut scene.entity_makers);

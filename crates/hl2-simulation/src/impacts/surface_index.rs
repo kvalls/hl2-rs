@@ -291,20 +291,26 @@ pub(super) fn receiver<'s>(
     nearest
 }
 
-/// `decals::project` for a located mark, on the triangles near it when the index applies.
+/// `decals::project` or `decals::on_faces` for a located mark, on the triangles near it when
+/// the index applies.
 pub(super) fn project(
     surfaces: &[Surface],
     index: Option<&SurfaceIndex>,
+    face: bool,
     (center, normal): (GVec3, GVec3),
     radius: f32,
-    angle: f32,
 ) -> Vec<decals::DecalVertex> {
-    match index {
-        Some(index) => {
+    match (index, face) {
+        (Some(index), true) => {
             let near = index.near(decals::reach(center, normal, radius));
-            decals::project_triangles(surfaces, near, center, normal, radius, angle)
+            decals::on_faces_triangles(surfaces, near, center, normal, radius)
         }
-        None => decals::project(surfaces, center, normal, radius, angle),
+        (Some(index), false) => {
+            let near = index.near(decals::reach(center, normal, radius));
+            decals::project_triangles(surfaces, near, center, normal, radius)
+        }
+        (None, true) => decals::on_faces(surfaces, center, normal, radius),
+        (None, false) => decals::project(surfaces, center, normal, radius),
     }
 }
 
@@ -562,7 +568,7 @@ mod tests {
                         }
                         for radius in [2., 6.] {
                             let mark = |index| {
-                                project(&surfaces, index, (center, normal), radius, 0.7)
+                                project(&surfaces, index, false, (center, normal), radius)
                                     .iter()
                                     .map(|v| (v.position, v.uv))
                                     .collect::<Vec<_>>()

@@ -283,12 +283,7 @@ fn a_vehicle_on_an_attachment_stays_solid_only_when_it_lets_the_player_through()
         (&[][..], false),
     ] {
         let mut scene = Scene::new(&world(keys));
-        scene.states[0].parent = Some(crate::entities::Parent {
-            entity: 1,
-            attachment: Some("van".into()),
-            origin: Vec3::ZERO,
-            rotation: glam::Quat::IDENTITY,
-        });
+        scene.states[0].parent = Some(crate::entities::Parent::for_test(1, Some("van".into())));
         assert_eq!(scene.states[0].collides(), solid, "{keys:?}");
     }
 }

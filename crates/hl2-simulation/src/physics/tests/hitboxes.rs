@@ -141,7 +141,7 @@ fn runtime_npc_publishes_its_hull_and_studio_hitboxes_without_a_model_shape() {
         .map(|(handle, _)| handle)
         .filter(|handle| !before.contains(handle))
         .collect();
-    let hull = physics.npc_hulls[&1].0;
+    let hull = physics.npc_hulls[&1].collider;
     let studio = physics.studio_hitboxes[&1].boxes[0].0;
     assert_eq!(added, [hull, studio]);
     assert!(

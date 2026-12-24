@@ -616,6 +616,7 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
         }
     }
     append_entity_models(world, vfs);
+    collision::free_shapeless_props(world, |model| matches!(vfs.read(model), Ok(None)));
     let mut report = ModelReport::default();
     let cache = read_placed(world, vfs, root_lod, &mut report);
     let mut collision_attempted = BTreeSet::new();

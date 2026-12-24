@@ -16,11 +16,12 @@ const SPEAK_SECONDS: f64 = 2.5;
 /// ConceptInfo_t rows of g_ConceptInfos for the concepts spoken here: (concept,
 /// SPEECH_PRIORITY, minConceptDelay, maxConceptDelay); -1 = no delay. Category delays are
 /// -1 for all of them.
-const CONCEPTS: [(&str, bool, f32, f32); 4] = [
+const CONCEPTS: [(&str, bool, f32, f32); 5] = [
     ("TLK_WOUND", false, -1., -1.),
     ("TLK_ENEMY_DEAD", false, -1., -1.),
     ("TLK_STARTCOMBAT", false, 30., 0.),
     ("TLK_HIDEANDRELOAD", true, 45., 60.),
+    ("TLK_PLPUSH", true, 15., 30.),
 ];
 
 /// What a speaker contributes to the criteria set (ModifyOrAppendCriteria).
@@ -35,6 +36,9 @@ pub struct Speaker<'a> {
     pub enemy: Option<&'a str>,
     pub weapon: Option<&'a str>,
     pub distance_to_player: f32,
+    pub sees_player: bool,
+    /// In the player's view cone and in sight.
+    pub seen_by_player: bool,
     pub map: &'a str,
     /// "male" / "female" ($gender in scene paths).
     pub gender: &'a str,
@@ -44,10 +48,17 @@ pub struct Speaker<'a> {
 }
 
 impl Speaker<'_> {
-    fn criteria(&self, concept: &str, roll: f32) -> CriteriaSet {
+    /// CAI_ExpresserHost_NPC_DoModifyOrAppendCriteria, with `since_combat` the seconds since the
+    /// last enemy.
+    fn criteria(
+        &self,
+        concept: &str,
+        since_combat: f64,
+        random: &mut dyn FnMut() -> f32,
+    ) -> CriteriaSet {
         let mut set = CriteriaSet::default();
         set.append("concept", concept, CONCEPT_WEIGHT);
-        set.append("randomnum", format!("{}", (roll * 101.) as i32), 1.);
+        set.append("randomnum", format!("{}", (random() * 101.) as i32), 1.);
         set.append("map", self.map, 1.);
         set.append("classname", self.classname, 1.);
         set.append("name", self.name, 1.);
@@ -61,7 +72,12 @@ impl Speaker<'_> {
         if let Some(enemy) = self.enemy {
             set.append("enemy", enemy, 1.);
             set.append("timesincecombat", "-1", 1.);
+        } else {
+            set.append("timesincecombat", format!("{since_combat:.6}"), 1.);
         }
+        let flag = |on: bool| if on { "1" } else { "0" };
+        set.append("seeplayer", flag(self.sees_player), 1.);
+        set.append("seenbyplayer", flag(self.seen_by_player), 1.);
         set.append("weapon", self.weapon.unwrap_or("none"), 1.);
         set.append(
             "distancetoplayer",
@@ -192,6 +208,7 @@ impl AllySpeech {
         let priority = info.is_some_and(|c| c.1);
         let npc = self.npcs.entry(speaker.id).or_default();
         // IsOkToSpeak / IsAllowedToSpeak.
+        let since_combat = npc.last_enemy_time.map_or(999_999., |t| now - t);
         let refusal = if speaker.health <= 0. || speaker.gagged {
             Some("dead_or_gagged")
         } else if speaker.script_blocks_speech {
@@ -222,7 +239,7 @@ impl AllySpeech {
             self.refused += 1;
             return Err(reason);
         }
-        let set = speaker.criteria(concept, random());
+        let set = speaker.criteria(concept, since_combat, random);
         let chosen = self
             .talker
             .as_mut()
@@ -329,6 +346,8 @@ rule CitizenStartCombat
             enemy: Some("npc_combine_s"),
             weapon: Some("weapon_smg1"),
             distance_to_player: distance,
+            sees_player: true,
+            seen_by_player: true,
             map: "d1_trainstation_02",
             gender: "female",
             gagged: false,

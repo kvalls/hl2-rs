@@ -4,6 +4,14 @@ use super::{glob, inputs, number, pushers::Blocker, Pending, PhysGunPickup, Scen
 use glam::Vec3;
 use modkit_core::{Entity, World};
 
+impl super::State {
+    /// The longest delay among an output's remaining connections (GetMaxDelay).
+    pub(super) fn longest_delay(&self, output: &str) -> f64 {
+        (self.outputs.iter())
+            .filter(|o| o.remaining != 0 && o.name.eq_ignore_ascii_case(output))
+            .fold(0., |longest, o| longest.max(o.delay))
+    }
+}
 impl Scene {
     pub fn fire(&mut self, id: usize, name: &str, activator: usize) {
         let Some(state) = self.states.get_mut(id) else {
@@ -97,6 +105,14 @@ impl Scene {
         self.deliver(world, id, &pending, Vec3::ZERO);
     }
 
+    /// AdvancePath: `who` passes a path corner, which hears of it by its own InPass input.
+    pub fn pass_corner(&mut self, corner: usize, who: usize) {
+        self.send(corner, "InPass", "");
+        if let Some(pending) = self.queue.last_mut() {
+            pending.activator = who;
+        }
+    }
+
     /// Console input uses the normal deferred I/O queue and target-name matching.
     pub fn send_named(&mut self, target: &str, input: &str, parameter: &str, delay: f64) -> bool {
         if target.is_empty()
@@ -126,7 +142,7 @@ impl Scene {
         let Some(state) = self.states.get(id) else {
             return;
         };
-        if state.killed || state.locked || state.target != 0. {
+        if state.killed || state.locked || state.target >= 1. {
             return;
         }
         match self.ent(world, id).class() {
@@ -170,7 +186,7 @@ impl Scene {
         } else if matches!(entity.class(), "func_door" | "func_door_rotating") {
             // CBaseDoor::Use.
             if self.states[id].locked {
-                self.fire(id, "OnLockedUse", usize::MAX);
+                self.locked_use(world, id);
             } else if entity.class() == "func_door_rotating" && linked {
                 let opening = self.states[id].target == 0.;
                 for door in self.door_leaves(world, id) {
@@ -265,7 +281,7 @@ impl Scene {
         }
         // AI inputs (step 14): npc_metropolice SetPoliceGoal / baton inputs and the
         // ai_goal_police knock-out switches go to the AI runtime.
-        if class == "npc_template_maker" {
+        if matches!(class, "npc_maker" | "npc_template_maker") {
             self.maker_inputs.push((id, input, p.parameter.clone()));
             return;
         }
@@ -387,7 +403,7 @@ impl Scene {
                 self.states[id].default_animation = p.parameter.clone();
             }
             "setanimation" if class.starts_with("prop_dynamic") || class.starts_with("npc_") => {
-                self.animate(world, id, &p.parameter, true);
+                self.set_animation(world, id, &p.parameter);
             }
             _ => self.unsupported_input(class, &p.input),
         }

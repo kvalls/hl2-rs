@@ -238,6 +238,20 @@
           "shift": true
         }
       }
+    ]
+  },
+  {
+    "tick": 124,
+    "ui": [
+      {
+        "action": "input",
+        "input": {
+          "keys": [
+            "tab"
+          ],
+          "shift": true
+        }
+      }
     ],
     "label": "focus-fov"
   },

@@ -186,6 +186,7 @@ fn compare(device: Res<RenderDevice>, queue: Res<RenderQueue>, done: Res<Done>) 
             .collect(),
         format: 0,
         translucent: true,
+        mips: Vec::new(),
     }));
     let alphas = BTreeMap::from([("cutout".to_owned(), (picture.clone(), 0.5))]);
     let mut page = vec![0; 64 * 32];
@@ -265,6 +266,7 @@ fn measure_faint_layers(
         rgba: vec![255, 255, 255, 1],
         format: 0,
         translucent: true,
+        mips: Vec::new(),
     }));
     let alphas = BTreeMap::from([("faint".to_owned(), (picture, 0.25))]);
     let mut surface = shape("faint");

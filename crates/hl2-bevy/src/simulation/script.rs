@@ -1,6 +1,7 @@
 //! Movement script commands and parser for automated replay validation.
 
 use anyhow::{Result, bail};
+use modkit_core::movement::Input;
 use serde::Deserialize;
 use std::path::Path;
 
@@ -191,6 +192,210 @@ pub(crate) fn requested_weapons(
         player.extend(IMPLEMENTED.into_iter().map(str::to_owned));
     }
     (player, npc)
+}
+
+impl super::Simulation {
+    /// Whether a movement script or a route plays instead of a person.
+    pub fn scripted(&self) -> bool {
+        !self.commands.is_empty() || self.route.is_some()
+    }
+
+    /// Whether the script and the route have nothing left to do.
+    pub(super) fn script_done(&self) -> bool {
+        self.scripted()
+            && self.next == self.commands.len()
+            && self.route.as_ref().is_none_or(super::route::Walker::done)
+    }
+
+    /// Applies the script command of this tick, then the route's next move; the label to report.
+    pub(super) fn scripted_input(
+        &mut self,
+        mut game: Option<&mut crate::gameplay::Gameplay>,
+        mut ui: Option<&mut crate::ui_host::Console>,
+    ) -> Option<String> {
+        let mut label = None;
+        let due = self.commands.get(self.next);
+        if let Some(command) = due.filter(|c| c.tick == self.host_tick).cloned() {
+            label = self.apply_script_command(command, game.as_deref_mut(), ui.as_deref_mut());
+            self.next += 1;
+        }
+        if let Some(command) = self.route_command(game.as_deref()) {
+            label = self.apply_script_command(command, game, ui).or(label);
+        }
+        label
+    }
+
+    /// The route's move for this tick; it waits while the player has no control.
+    fn route_command(&mut self, game: Option<&crate::gameplay::Gameplay>) -> Option<Command> {
+        let game = game?;
+        if self.frozen() || self.paused() || self.player.dead {
+            return None;
+        }
+        let mut route = self.route.take()?;
+        let hands = route.tick(&super::route::Seen {
+            time: game.scene.time,
+            feet: self.player.feet,
+            eye: self.eye,
+            velocity: self.player.velocity,
+            yaw: self.yaw.to_degrees(),
+            pitch: self.pitch.to_degrees(),
+            place_of: &|name| self.place_of(game, name),
+        });
+        let command = hands.zip(route.step()).map(|(hands, (at, step))| {
+            let starts = hands.starts == Some(at);
+            let mut actions = if starts { step.actions.clone() } else { vec![] };
+            if hands.press_use {
+                actions.push(crate::gameplay::Action::Use);
+            }
+            Command {
+                tick: self.host_tick,
+                actions,
+                ui: vec![],
+                primary: false,
+                secondary: false,
+                label: step.label.clone().filter(|_| starts),
+                eye: step.set.filter(|_| starts).map(|[x, y, z]| [x, y, z + 64.]),
+                yaw: Some(hands.yaw),
+                pitch: Some(hands.pitch),
+                fov: None,
+                paused: None,
+                extension: None,
+                fly: None,
+                forward: hands.forward,
+                side: hands.side,
+                jump: step.jump && starts,
+                crouch: step.crouch,
+                sprint: step.sprint,
+                slow: step.slow,
+                up: false,
+                down: false,
+                use_held: false,
+                profile_window: None,
+            }
+        });
+        self.route = Some(route);
+        // A finished route lets every key go.
+        command.or_else(|| {
+            self.input = Input {
+                yaw: self.yaw,
+                ..Input::default()
+            };
+            None
+        })
+    }
+
+    /// The player's part of a play log line (`--play-log`), angles as Source counts them.
+    pub(crate) fn play_line(&self) -> serde_json::Value {
+        let round = |v: f32| crate::play_log::round(v, 2);
+        let mut line = serde_json::json!({
+            "k": self.host_tick,
+            "p": self.player.feet.to_array().map(round),
+            "v": [round(-self.pitch.to_degrees()), round(self.yaw.to_degrees())],
+            "keys": [self.input.forward, self.input.side],
+        });
+        if let Some(view) = self.view_control {
+            line["camera"] = serde_json::json!(view.origin.to_array().map(round));
+        }
+        if let Some(route) = &self.route {
+            line["step"] = serde_json::json!(route.step().map(|(at, _)| at));
+        }
+        line
+    }
+
+    /// Where a person looks at an entity (by name or class): an NPC's face, else its origin.
+    fn place_of(&self, game: &crate::gameplay::Gameplay, name: &str) -> Option<glam::Vec3> {
+        let entities = game.world.entities.iter().zip(&game.scene.states);
+        let (id, class) = entities.enumerate().find_map(|(id, (entity, state))| {
+            let named = entity.get("targetname");
+            let fits =
+                named.is_some_and(|n| n.eq_ignore_ascii_case(name)) || entity.class() == name;
+            (fits && !state.killed).then(|| (id, entity.class()))
+        })?;
+        let origin = self.physics.entity_pose(id).map(|pose| pose.0);
+        let height = if class.starts_with("npc_") { 62. } else { 0. };
+        Some(origin.unwrap_or(game.scene.states[id].origin) + glam::Vec3::Z * height)
+    }
+
+    pub(super) fn apply_script_command(
+        &mut self,
+        c: Command,
+        mut game: Option<&mut crate::gameplay::Gameplay>,
+        ui: Option<&mut crate::ui_host::Console>,
+    ) -> Option<String> {
+        if let Some(eye) = c.eye {
+            self.eye = glam::Vec3::from_array(eye);
+            self.player = modkit_core::movement::Player::new(self.eye);
+        }
+        if let Some(yaw) = c.yaw {
+            self.yaw = yaw.to_radians();
+        }
+        if let Some(pitch) = c.pitch {
+            self.pitch = pitch.to_radians();
+        }
+        if let Some(fov) = c.fov {
+            self.fov = fov;
+        }
+        if let Some(fly) = c.fly {
+            self.set_fly(fly);
+        }
+        if let Some(event) = &c.extension {
+            self.script_extension(event);
+        }
+        if let Some(paused) = c.paused {
+            self.paused = paused;
+        }
+        self.input = Input {
+            forward: c.forward,
+            side: c.side,
+            yaw: self.yaw,
+            jump: c.jump,
+            crouch: c.crouch,
+            sprint: c.sprint,
+            slow: c.slow,
+            up: c.up,
+            down: c.down,
+            max_speed: None,
+            surface: Default::default(),
+        };
+        if self.background_level || self.frozen() {
+            // Retail ignores player input on a menu background level and under a
+            // point_viewcontrol that takes control (SDK `EnableControl(FALSE)`).
+            self.input = Input {
+                yaw: self.yaw,
+                ..Input::default()
+            };
+            if let Some(game) = game.as_deref_mut() {
+                if game.scene.commentary.enabled {
+                    game.buttons(c.primary, c.secondary);
+                    game.actions.extend(c.actions);
+                } else {
+                    game.actions
+                        .extend(c.actions.into_iter().filter(|a| a.entity_setup()));
+                }
+            }
+        } else if let Some(game) = game.as_deref_mut() {
+            game.buttons(c.primary, c.secondary);
+            game.use_held = c.use_held;
+            game.actions.extend(c.actions);
+        }
+        if let (Some(ui), Some(game)) = (ui, game) {
+            let before = ui.source.mode();
+            for action in &c.ui {
+                self.ui_action(ui, game, action);
+            }
+            if ui.source.mode() != before {
+                self.paused = ui.source.paused();
+                self.transition = true;
+                self.jump_suppressed |= c.jump;
+                game.consume_attacks();
+            }
+        }
+        if !c.jump {
+            self.jump_suppressed = false;
+        }
+        self.input.jump &= !self.jump_suppressed;
+        c.label
+    }
 }
 
 #[cfg(test)]

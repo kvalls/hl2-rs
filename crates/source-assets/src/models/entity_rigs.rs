@@ -1,7 +1,7 @@
 //! Entity models' skeletons and sequences, loaded on all cores before instances are placed.
 use super::{
-    ai_activities, prefetch, runtime_skins::sent_input, HUMANOID_AI_ACTIVITIES,
-    METROPOLICE_AI_ACTIVITIES, NPC_BASE_AI_ACTIVITIES,
+    ai_activities, prefetch, HUMANOID_AI_ACTIVITIES, METROPOLICE_AI_ACTIVITIES,
+    NPC_BASE_AI_ACTIVITIES,
 };
 use crate::vpk::Vfs;
 use modkit_core::{animation::Rig, ModelInstance, World};
@@ -34,15 +34,6 @@ const COMMON_SEQUENCES: &[&str] = &[
     "act_combine_camera_close",
 ];
 
-/// Entity keys naming sequences the map plays on any entity.
-const SEQUENCE_KEYS: &[&str] = &[
-    "DefaultAnim",
-    "m_iszPlay",
-    "m_iszIdle",
-    "m_iszPostIdle",
-    "animation",
-];
-
 /// One rig to load: the instance it belongs to, its model and the sequences it keeps.
 struct Job {
     instance: usize,
@@ -53,29 +44,6 @@ struct Job {
     wanted: BTreeSet<String>,
 }
 
-/// The sequences the map names, in entity keys and in the inputs its outputs send.
-fn map_sequences(world: &World) -> BTreeSet<String> {
-    let keys =
-        (world.entities.iter()).flat_map(|e| SEQUENCE_KEYS.iter().filter_map(|key| e.get(key)));
-    let sent = (world.entities.iter())
-        .flat_map(|e| &e.properties)
-        .filter_map(|(_, value)| sent_sequence(value));
-    keys.chain(sent)
-        .filter(|name| !name.is_empty())
-        .map(|name| name.to_lowercase())
-        .collect()
-}
-
-/// The sequence an output makes its target play.
-fn sent_sequence(output: &str) -> Option<&str> {
-    let (_, input, sequence) = sent_input(output)?;
-    let plays = ["SetAnimation", "SetDefaultAnimation"];
-    plays
-        .iter()
-        .any(|name| input.eq_ignore_ascii_case(name))
-        .then_some(sequence)
-}
-
 /// The rig of each placed entity model, keyed by the index of the first placed instance that
 /// asks for it (in `world.model_instances` order, skipping rigs `world` already holds), so the
 /// caller stores each rig exactly where a one-by-one load would.
@@ -84,7 +52,7 @@ pub(super) fn load(
     vfs: &Vfs,
     placed: impl Fn(&ModelInstance) -> bool,
 ) -> BTreeMap<usize, (String, anyhow::Result<Rig>)> {
-    let map_sequences = map_sequences(world);
+    let map_sequences = ai_activities::placed_sequences(world);
     let mut claimed = BTreeSet::new();
     let jobs: Vec<Job> = (world.model_instances.iter().enumerate())
         .filter(|(_, instance)| instance.entity.is_some() && placed(instance))
@@ -189,7 +157,9 @@ mod tests {
             }],
             ..Default::default()
         };
-        let found: Vec<_> = map_sequences(&world).into_iter().collect();
+        let found: Vec<_> = ai_activities::placed_sequences(&world)
+            .into_iter()
+            .collect();
         assert_eq!(found, ["idle", "open", "opened"]);
     }
 }

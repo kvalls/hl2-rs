@@ -32,6 +32,8 @@ struct Located<'a> {
     surfaces: std::borrow::Cow<'a, [Surface]>,
     /// The surfaces are the static world's, which `Impacts::world_index` covers.
     indexed: bool,
+    /// A face of the world or a brush model, not a model's mesh.
+    face: bool,
     center: GVec3,
     normal: GVec3,
     scale: f32,
@@ -66,7 +68,6 @@ pub struct StudioDecal {
     pub material: String,
     /// Half the world decal's width (subrect width x $decalscale / 2).
     pub radius: f32,
-    pub angle: f32,
 }
 mod npc;
 mod surface_index;
@@ -286,33 +287,28 @@ impl Impacts {
         result
     }
     pub fn required_sound_requests(&self) -> Vec<crate::sounds::SoundRequest> {
+        let props = self.vphysics_props.iter().map(String::as_str);
+        let bodies_and_props = props.chain([FLESH]).chain(npc::SURFACES);
         self.surfaceprops
             .values()
             .map(String::as_str)
             .flat_map(|p| {
                 ["bulletimpact", "stepleft", "stepright"].map(|key| self.property(p, key))
             })
-            // PrecachePhysicsSounds covers every surface's step sounds (the player stands on
-            // props too) plus flesh/NPC hard and soft physics impacts.
-            .chain(
-                self.vphysics_props
-                    .iter()
-                    .map(String::as_str)
-                    .chain([FLESH])
-                    .chain(npc::SURFACES)
-                    .flat_map(|p| {
-                        [
-                            "impacthard",
-                            "impactsoft",
-                            "scraperough",
-                            "scrapesmooth",
-                            "bulletimpact",
-                            "stepleft",
-                            "stepright",
-                        ]
-                        .map(|key| self.property(p, key))
-                    }),
-            )
+            // PrecachePhysicsSounds covers every surface: props and bodies are hit, and the
+            // player stands on props too.
+            .chain(bodies_and_props.flat_map(|p| {
+                [
+                    "impacthard",
+                    "impactsoft",
+                    "scraperough",
+                    "scrapesmooth",
+                    "bulletimpact",
+                    "stepleft",
+                    "stepright",
+                ]
+                .map(|key| self.property(p, key))
+            }))
             .flatten()
             .collect::<std::collections::BTreeSet<_>>()
             .into_iter()
@@ -417,6 +413,7 @@ impl Impacts {
             return Err(true);
         };
         let prop = self.hit_prop(hit, physics, &receiver.material);
+        let face = receiver.lightmap.is_some();
         let surfaces = match posed {
             Some(posed) => std::borrow::Cow::Owned(posed),
             None => std::borrow::Cow::Borrowed(surfaces),
@@ -424,6 +421,7 @@ impl Impacts {
         Ok(Located {
             surfaces,
             indexed: index.is_some(),
+            face,
             center,
             normal,
             scale,
@@ -664,7 +662,6 @@ impl Impacts {
                 .unwrap_or(-hit.normal),
             material,
             radius,
-            angle: (self.studio_created as f32 * 2.399963).rem_euclid(std::f32::consts::TAU),
         });
         self.studio_created += 1;
     }
@@ -729,6 +726,7 @@ impl Impacts {
         let Located {
             surfaces,
             indexed,
+            face,
             center,
             normal,
             scale,
@@ -757,13 +755,8 @@ impl Impacts {
         } else {
             [1.; 3]
         };
-        let vertices = surface_index::project(
-            surfaces,
-            index,
-            (center, normal),
-            f32::from(texture.image.width) * factor * 0.5 / scale,
-            (self.created as f32 * 2.399963).rem_euclid(std::f32::consts::TAU),
-        );
+        let radius = f32::from(texture.image.width) * factor * 0.5 / scale;
+        let vertices = surface_index::project(surfaces, index, face, (center, normal), radius);
         if vertices.is_empty() {
             self.unclippable += 1;
             return;
@@ -847,6 +840,7 @@ fn load_decal(vfs: &Vfs, material: &str) -> anyhow::Result<Texture> {
             rgba,
             format: atlas_image.format,
             translucent: atlas_image.translucent,
+            mips: Vec::new(),
         }),
         translucent: alpha_blended(vfs, &atlas),
     })
@@ -927,6 +921,7 @@ mod tests {
             rgba: vec![128; 16 * 16 * 4],
             format: 0,
             translucent: false,
+            mips: Vec::new(),
         });
         for i in 1..=5 {
             impacts.textures.insert(
@@ -1110,7 +1105,10 @@ mod tests {
         }
         assert_eq!(impacts.errors.len(), 5);
         assert!(impacts.errors.keys().all(|k| k.starts_with("decals/sand/")));
-        assert!(!impacts.required_sound_requests().is_empty());
+        let sounds = impacts.required_sound_requests();
+        for cue in ["Flesh.ImpactHard", "Flesh.ImpactSoft"] {
+            assert!(sounds.iter().any(|s| s.name == cue), "{cue}");
+        }
         drop(vfs);
         let surface = world
             .surfaces
@@ -1226,6 +1224,7 @@ mod tests {
                     rgba: vec![255; 64 * 64 * 4],
                     format: 0,
                     translucent: false,
+                    mips: Vec::new(),
                 }),
                 scale: 1.,
                 translucent: false,
@@ -1240,6 +1239,7 @@ mod tests {
                     rgba: vec![255; 64 * 64 * 4],
                     format: 0,
                     translucent: false,
+                    mips: Vec::new(),
                 }),
                 scale: 1.,
                 translucent: false,

@@ -136,6 +136,10 @@ impl ModelCache {
     }
 }
 impl ModelCache {
+    /// A definition's base texture, once it is on the GPU.
+    pub fn base_texture(&self, definition: &MaterialData) -> Option<&Handle<Image>> {
+        self.textures.get(definition.base_path.as_deref()?)
+    }
     /// A late model's light state. It reflects the sample near it when the map's own draws
     /// would: an `env_cubemap` material whose mask, when it names one, is on the GPU, since a
     /// reflection without its mask is far too strong.

@@ -1,24 +1,29 @@
 //! Player physics shadow sleep and wake tests.
 
-use super::super::{vector, Physics, SCALE};
+use super::super::{vector, Physics, ShadowMove, SCALE};
 use super::{npc_floor_world, shadow_scene};
 use glam::Vec3;
 use modkit_core::movement::TICK;
+
+fn still() -> ShadowMove {
+    ShadowMove {
+        old_feet: Vec3::ZERO,
+        feet: Vec3::ZERO,
+        velocity: Vec3::ZERO,
+        swept: Vec3::ZERO,
+        crouched: false,
+        grounded: true,
+        step_height: 0.,
+        wish_velocity: Vec3::ZERO,
+        held: None,
+    }
+}
 
 #[test]
 fn stationary_player_shadow_sleeps_and_stops_reporting_changes() {
     let mut physics = Physics::new(&npc_floor_world());
     for _ in 0..200 {
-        physics.update_player_shadow(
-            Vec3::ZERO,
-            Vec3::ZERO,
-            false,
-            true,
-            0.,
-            Vec3::ZERO,
-            None,
-            TICK,
-        );
+        physics.update_player_shadow(&still(), TICK);
         physics.tick(TICK);
     }
     let (shadow, _) = physics.player_shadow.expect("player shadow created");
@@ -28,16 +33,7 @@ fn stationary_player_shadow_sleeps_and_stops_reporting_changes() {
     );
     assert_eq!(physics.awake_bodies(), 0);
     let settled = physics.bodies[shadow].translation();
-    physics.update_player_shadow(
-        Vec3::ZERO,
-        Vec3::ZERO,
-        false,
-        true,
-        0.,
-        Vec3::ZERO,
-        None,
-        TICK,
-    );
+    physics.update_player_shadow(&still(), TICK);
     physics.tick(TICK);
     assert!(
         physics.bodies[shadow].is_sleeping(),
@@ -51,32 +47,14 @@ fn stationary_player_shadow_sleeps_and_stops_reporting_changes() {
 fn sleeping_player_shadow_wakes_on_move_and_on_prop_impact() {
     let mut physics = Physics::new(&npc_floor_world());
     for _ in 0..200 {
-        physics.update_player_shadow(
-            Vec3::ZERO,
-            Vec3::ZERO,
-            false,
-            true,
-            0.,
-            Vec3::ZERO,
-            None,
-            TICK,
-        );
+        physics.update_player_shadow(&still(), TICK);
         physics.tick(TICK);
     }
     let (shadow, _) = physics.player_shadow.expect("player shadow created");
     assert!(physics.bodies[shadow].is_sleeping());
 
     // Zero-velocity update preserves the stationary position and keeps the body asleep.
-    physics.update_player_shadow(
-        Vec3::ZERO,
-        Vec3::ZERO,
-        false,
-        true,
-        0.,
-        Vec3::ZERO,
-        None,
-        TICK,
-    );
+    physics.update_player_shadow(&still(), TICK);
     assert!(physics.bodies[shadow].is_sleeping());
     let pos = physics.bodies[shadow].translation() / SCALE;
     assert!(
@@ -87,13 +65,11 @@ fn sleeping_player_shadow_wakes_on_move_and_on_prop_impact() {
     // Moving the player wakes the shadow and drives it to the new position.
     let moved_feet = Vec3::new(3., 0., 0.);
     physics.update_player_shadow(
-        Vec3::ZERO,
-        moved_feet,
-        false,
-        true,
-        0.,
-        Vec3::new(200., 0., 0.),
-        None,
+        &ShadowMove {
+            feet: moved_feet,
+            wish_velocity: Vec3::new(200., 0., 0.),
+            ..still()
+        },
         TICK,
     );
     assert!(!physics.bodies[shadow].is_sleeping());
@@ -107,16 +83,7 @@ fn sleeping_player_shadow_wakes_on_move_and_on_prop_impact() {
     // A stationary sleeping shadow wakes and blocks an incoming prop on impact.
     let (mut physics, prop) = shadow_scene(10., true, 8.);
     for _ in 0..200 {
-        physics.update_player_shadow(
-            Vec3::ZERO,
-            Vec3::ZERO,
-            false,
-            true,
-            0.,
-            Vec3::ZERO,
-            None,
-            TICK,
-        );
+        physics.update_player_shadow(&still(), TICK);
         physics.tick(TICK);
     }
     let (shadow, _) = physics.player_shadow.expect("player shadow created");
@@ -125,16 +92,7 @@ fn sleeping_player_shadow_wakes_on_move_and_on_prop_impact() {
     physics.bodies[prop].set_linvel(vector(Vec3::new(-400., 0., 0.)), true);
     let mut woke = false;
     for _ in 0..20 {
-        physics.update_player_shadow(
-            Vec3::ZERO,
-            Vec3::ZERO,
-            false,
-            true,
-            0.,
-            Vec3::ZERO,
-            None,
-            TICK,
-        );
+        physics.update_player_shadow(&still(), TICK);
         physics.tick(TICK);
         if !physics.bodies[shadow].is_sleeping() {
             woke = true;

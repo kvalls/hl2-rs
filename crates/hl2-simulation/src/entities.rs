@@ -11,21 +11,26 @@ pub mod entity_maker;
 mod filters;
 mod npc_damage;
 pub use npc_damage::NpcDamage;
-mod color_correction;
-mod inputs;
-mod microphones;
-pub use microphones::Speaker;
 pub mod buttons;
+mod color_correction;
+mod door_sounds;
+mod facing_queue;
+mod giving_way;
+mod idles;
+mod inputs;
 mod io;
 mod io_trace;
 mod late;
 pub use io_trace::IoTrace;
+mod microphones;
+pub use microphones::Speaker;
 mod movers;
 mod tick_flags;
 pub use choreography::movement::MoveFacing;
 pub use tick_flags::TickFlags;
 mod next_script;
 mod parenting;
+pub use parenting::Parent;
 pub mod pushers;
 mod sequences;
 pub(crate) use sequences::custom_move_walks;
@@ -89,7 +94,7 @@ pub enum SceneMoveCommand {
         key: crate::npc::GoalKey,
         request: crate::npc::MoveRequest,
     },
-    CancelScene(usize),
+    Cancel(crate::npc::GoalKey),
 }
 
 #[derive(Clone)]
@@ -120,9 +125,9 @@ struct Playback {
     pause: Option<ScenePause>,
     actors: Vec<Option<usize>>,
     look_targets: BTreeMap<usize, crate::attention::Target>,
-    /// FACE event targets and (initial yaw, actor was moving) latched on first process.
+    /// FACE events by index: their targets, and their turns once processed.
     face_targets: BTreeMap<usize, crate::attention::Target>,
-    face_initial: BTreeMap<usize, (f32, bool)>,
+    faces: BTreeMap<usize, choreography::facing::Facing>,
 }
 struct Choreography {
     data: Arc<ChoreoScene>,
@@ -238,6 +243,8 @@ pub struct State {
     pub ai_turn: Option<turning::AiTurn>,
     /// The gun aim pose of an NPC with bits_CAP_AIM_GUN (`Scene::aim_gun`).
     pub gun_aim: Option<GunAim>,
+    /// Whom the body turns to while the NPC walks.
+    pub facing: facing_queue::FacingQueue,
     script_actor: Option<usize>,
     pub scripted_by: Option<usize>,
     /// Map I/O can suppress automatic sleep and chatter without taking over the actor.
@@ -276,6 +283,7 @@ pub struct State {
     touch_armed: bool,
     last_trigger: f64,
     pub value: f32,
+    /// When a timer fires next, and from when on a relay fires again.
     timer_at: f64,
     outputs: Vec<Output>,
     /// Movement hierarchy parent (CBaseEntity::SetParent), optionally an attachment.
@@ -321,15 +329,6 @@ impl State {
             && (self.solid_attached || self.parent.as_ref().is_none_or(|p| p.attachment.is_none()))
     }
 }
-/// A child follows its parent's origin/rotation, or one of its animated attachments,
-/// with a fixed local offset.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Parent {
-    pub entity: usize,
-    pub attachment: Option<String>,
-    pub origin: Vec3,
-    pub rotation: Quat,
-}
 /// Classes whose own movement code positions them; map-spawn `parentname` is not
 /// applied to them here (moving hierarchies remain unfinished).
 fn self_positioned(class: &str) -> bool {
@@ -358,6 +357,8 @@ struct HurtState {
 }
 #[derive(Default, Serialize)]
 pub struct Diagnostics {
+    /// The last impacts that damaged physics props.
+    pub prop_hits: std::collections::VecDeque<crate::impact_damage::PropHit>,
     pub inputs_delivered: u64,
     pub outputs_fired: u64,
     pub trigger_entries: u64,
@@ -422,9 +423,7 @@ pub struct Scene {
     pub fires: crate::fire::Fires,
     /// This tick's bullet impact effects, for the projectile effect list.
     pub impact_effects: Vec<crate::projectiles::Effect>,
-    /// Player-thrown or launched props that hit an NPC this tick (prop, NPC):
-    /// g_interactionHitByPlayerThrownPhysObj for the AI.
-    pub thrown_hits: Vec<(usize, usize)>,
+    pub aftermath: crate::impact_damage::Aftermath,
     /// Props broken this tick (CBreakableProp::Break), for the gib spawner.
     pub prop_breaks: Vec<crate::gibs::PropBreak>,
     /// Explosive props broken this tick (CBreakableProp::Break -> ExplosionCreate):
@@ -454,7 +453,8 @@ pub struct Scene {
     unsupported: BTreeSet<String>,
     choreography: BTreeMap<usize, Choreography>,
     pub movement_commands: Vec<SceneMoveCommand>,
-    movement_ready: BTreeMap<crate::npc::GoalKey, bool>,
+    movement_ready: BTreeMap<crate::npc::GoalKey, crate::npc::Progress>,
+    scene_actors: choreography::scene_lock::SceneActors,
     pub look_targets: crate::attention::LookTargets,
     pub gestures: crate::gestures::GestureLayers,
     /// CAI_BaseActor head control per actor, driven by look interests.
@@ -486,7 +486,6 @@ pub struct Scene {
     pub env_splashes: crate::water_splash::EnvSplashes,
     pub suns: crate::env_sun::Suns,
     pub lightglows: crate::env_lightglow::EnvLightGlows,
-    microphones: Vec<microphones::Mic>,
     pub dust: crate::dust::Dust,
     pub steam_jets: crate::steam_jets::SteamJets,
     pub env_fires: crate::env_fire::EnvFires,
@@ -871,6 +870,7 @@ impl Scene {
         self.gestures
             .advance(dt, |id| states.get(id).is_some_and(|s| !s.killed));
         self.tick_choreography(world, dt);
+        self.pick_standing_idles(world);
         self.step_ai_turns(dt);
         self.update_heads(world, dt);
         self.lipsync.cleanup(self.time);
@@ -889,25 +889,14 @@ impl Scene {
         self.tick_environment(world, dt);
         self.dust.tick(world, &self.states, dt);
         for id in 0..world.entities.len() {
-            let e = self.ent(world, id);
             if self.states[id].killed {
                 continue;
             }
             let flags = self.states[id].tick_flags;
-            if let Some((due, actor)) = self.states[id].post_idle_done {
-                if due <= self.time {
-                    self.states[id].post_idle_done = None;
-                    // PostIdleDone: CineCleanup unless the script loops its post idle.
-                    if number(e, "spawnflags", 0.) as u32 & 256 == 0
-                        && self.states[actor].script_post_idle == Some(id)
-                    {
-                        self.states[actor].script_post_idle = None;
-                    }
-                    self.fire(id, "OnPostIdleEndSequence", actor);
-                }
-            }
             if flags.scripted_sequence() {
+                self.finish_post_idle(world, id);
                 self.finish_script_move(world, id);
+                self.script_motion(world, id);
                 self.script_events(world, id);
             }
             if self.states[id]
@@ -920,11 +909,7 @@ impl Scene {
                 .animation_done
                 .is_some_and(|t| t <= self.time)
             {
-                self.states[id].animation_done = None;
-                self.fire(id, "OnAnimationDone", usize::MAX);
-                if e.class() == "npc_combine_camera" {
-                    self.camera_activity(world, id, false);
-                }
+                self.animation_played(world, id);
             }
             if flags.mover() {
                 self.advance_mover(world, id, dt);

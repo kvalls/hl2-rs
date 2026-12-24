@@ -63,6 +63,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("func_rotating", trains::rotating),
     ("func_train", trains::func_train),
     ("path_track", trains::path_track),
+    ("path_corner", trains::path_corner),
     ("point_teleport", trains::point_teleport),
     ("logic_relay", logic::relay),
     ("logic_branch", logic::branch),

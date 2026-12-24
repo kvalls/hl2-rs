@@ -1,18 +1,19 @@
-//! npc_template_maker (SDK monstermaker.cpp CTemplateNPCMaker), template NPCs and
+//! npc_maker and npc_template_maker (SDK monstermaker.cpp), template NPCs and
 //! CAI_BaseNPC::StartNPC's floor drop (DESIGN 14s).
 //!
 //! MapEntity_ParseAllEntities removes NPCs with SF_NPC_TEMPLATE at map spawn (their
 //! keyvalues become the maker's template); the Scene holds them killed. A maker's first
 //! spawn activates that held entity; later spawns are new entities copied from it
 //! (`copy_requests`, created by the host with DESIGN 14r runtime entities, then
-//! `adopt`ed). StartNPC runs once per NPC on its first live tick.
+//! `adopt`ed). An npc_maker names a class instead: its NPCs are all copies, of that class's
+//! hidden entity (`ai::spawn`). StartNPC runs once per NPC on its first live tick.
 use std::collections::{BTreeMap, BTreeSet};
 
 use glam::Vec3;
 use modkit_core::{Entity, World};
 
 use crate::entities::Scene;
-use crate::npc_probe::{ActorHull, Hull, NpcCollisionWorld, Query, NPC_SOLID_MASK};
+use crate::npc_probe::{ActorHull, Hull, NpcCollisionWorld, Query};
 use crate::physics::{npc_hull, Physics};
 
 /// SF_NPC_FALL_TO_GROUND (ai_basenpc.h).
@@ -24,8 +25,11 @@ fn stays_where_placed(class: &str, flags: u32) -> bool {
     matches!(class, "npc_barnacle" | "npc_cscanner" | "npc_manhack")
         || Kind::for_class(class).is_some() && flags & SF_FLYING != 0
 }
+/// SF_NPC_FADE_CORPSE.
+const SF_NPC_FADE_CORPSE: u32 = 1 << 9;
 /// SF_NPC_TEMPLATE: removed at map spawn, used by an npc_template_maker.
 pub const SF_NPC_TEMPLATE: u32 = 1 << 11;
+const SF_NPCMAKER_FADE: u32 = 16;
 const SF_NPCMAKER_INF_CHILD: u32 = 32;
 const SF_NPCMAKER_NO_DROP: u32 = 64;
 const SF_NPCMAKER_HIDEFROMPLAYER: u32 = 128;
@@ -46,7 +50,7 @@ fn number(e: &Entity, key: &str, default: f32) -> f32 {
         .and_then(|v| v.trim().parse::<f32>().ok())
         .unwrap_or(default)
 }
-fn flags(e: &Entity) -> u32 {
+pub(crate) fn flags(e: &Entity) -> u32 {
     number(e, "spawnflags", 0.) as i64 as u32
 }
 fn yaw(e: &Entity) -> f32 {
@@ -81,6 +85,9 @@ pub struct Maker {
     pub template: Option<usize>,
     /// Whether the held template has already been used for a spawn.
     pub template_used: bool,
+    /// npc_maker: the keyvalues it gives every NPC of its NPCType (the template is that class's
+    /// hidden entity).
+    pub plain: Option<Vec<(&'static str, String)>>,
     pub disabled: bool,
     pub next_think: Option<f64>,
     pub max_npcs: i32,
@@ -98,6 +105,23 @@ impl Maker {
     /// IsDepleted.
     fn depleted(&self) -> bool {
         !(self.flags & SF_NPCMAKER_INF_CHILD != 0 || self.max_npcs > 0)
+    }
+    /// The spawnflags of an NPC made from a template that has `template`. An npc_maker's always
+    /// falls to the ground. Of a template maker's a radius spawn does, and others only with
+    /// NO_DROP on the maker and the flag on the template.
+    fn child_flags(&self, template: u32, in_radius: bool) -> u32 {
+        let kept = template & !SF_NPC_TEMPLATE;
+        if self.plain.is_some() {
+            let fades = self.flags & SF_NPCMAKER_FADE != 0;
+            return kept | SF_NPC_FALL_TO_GROUND | if fades { SF_NPC_FADE_CORPSE } else { 0 };
+        }
+        if in_radius {
+            kept | SF_NPC_FALL_TO_GROUND
+        } else if self.flags & SF_NPCMAKER_NO_DROP == 0 {
+            kept & !SF_NPC_FALL_TO_GROUND
+        } else {
+            kept
+        }
     }
 }
 
@@ -125,6 +149,22 @@ pub struct CopyRequest {
     /// maker (NO_DROP keeps the template's, radius spawns add it).
     pub spawnflags: u32,
     pub destination: Option<usize>,
+    /// The keyvalues it gets in place of its template's, spawnflags among them.
+    pub keys: Vec<(&'static str, String)>,
+}
+
+/// CNPCMaker::MakeNPC: what an npc_maker hands to the NPC it creates.
+fn plain_keys(maker: &Entity) -> Vec<(&'static str, String)> {
+    let key = |name: &str| maker.get(name).unwrap_or("").trim().to_owned();
+    let named = [
+        ("targetname", key("NPCTargetname")),
+        ("squadname", key("NPCSquadname")),
+        ("hintgroup", key("NPCHintGroup")),
+    ];
+    let mut keys: Vec<_> = (named.into_iter().filter(|(_, v)| !v.is_empty())).collect();
+    // The hidden entity may carry a weapon of its own.
+    keys.push(("additionalequipment", key("additionalequipment")));
+    keys
 }
 
 #[derive(Clone, Debug, Default)]
@@ -177,11 +217,46 @@ impl NpcMakers {
             }
         }
         for (id, e) in world.entities.iter().enumerate() {
-            if e.class() != "npc_template_maker" {
+            let plain = e.class() == "npc_maker";
+            if e.class() != "npc_template_maker" && !plain {
                 continue;
             }
-            let maker = Maker::read(id, e, &makers.templates);
-            makers.makers.insert(id, maker);
+            let disabled = number(e, "StartDisabled", 0.) != 0.;
+            let template = if plain {
+                let class = e.get("NPCType").unwrap_or("").trim().to_lowercase();
+                crate::ai::spawn::templates(world, &class).first().copied()
+            } else {
+                e.get("TemplateName")
+                    .and_then(|n| makers.templates.get(&n.to_lowercase()).copied())
+            };
+            makers.makers.insert(
+                id,
+                Maker {
+                    id,
+                    template,
+                    template_used: false,
+                    plain: plain.then(|| plain_keys(e)),
+                    disabled,
+                    // CBaseNPCMaker::Spawn: MakerThink 0.1 s after spawn when enabled.
+                    next_think: (!disabled).then_some(0.1),
+                    max_npcs: number(e, "MaxNPCCount", 0.) as i32,
+                    max_live: number(e, "MaxLiveChildren", 0.) as i32,
+                    frequency: number(e, "SpawnFrequency", 0.),
+                    // Infinite makers force corpse fading (SF_NPCMAKER_FADE).
+                    flags: flags(e)
+                        | if flags(e) & SF_NPCMAKER_INF_CHILD != 0 {
+                            SF_NPCMAKER_FADE
+                        } else {
+                            0
+                        },
+                    radius: number(e, "Radius", number(e, "radius", 0.)),
+                    destination_group: e.get("DestinationGroup").unwrap_or("").to_owned(),
+                    criterion_visibility: number(e, "CriterionVisibility", 2.) as i32,
+                    criterion_distance: number(e, "CriterionDistance", 2.) as i32,
+                    min_spawn_distance: number(e, "MinSpawnDistance", 0.),
+                    live: Vec::new(),
+                },
+            );
         }
         makers
     }
@@ -286,7 +361,7 @@ impl NpcMakers {
                     self.make_npc(world, scene, physics, viewer, id, in_radius);
                 }
             }
-            other => scene.unsupported_input("npc_template_maker", other),
+            other => scene.unsupported_input(world.entities[id].class(), other),
         }
     }
 
@@ -328,9 +403,9 @@ impl NpcMakers {
             at + Vec3::Z,
             HUMAN,
             Query {
-                contents_mask: NPC_SOLID_MASK,
-                excluded_entities: &[],
                 transients,
+                debris: true,
+                ..Default::default()
             },
         );
         trace.trace.fraction >= 1. && !trace.trace.start_solid
@@ -376,9 +451,9 @@ impl NpcMakers {
                     end,
                     HUMAN,
                     Query {
-                        contents_mask: NPC_SOLID_MASK,
-                        excluded_entities: &[],
                         transients: &transients,
+                        debris: true,
+                        ..Default::default()
                     },
                 );
                 let endpos = start + (end - start) * down.trace.fraction;
@@ -512,9 +587,10 @@ impl NpcMakers {
                 hit.position + Vec3::Z * 10.,
                 hull,
                 Query {
-                    contents_mask: NPC_SOLID_MASK,
                     excluded_entities: &[npc],
                     transients: &transients,
+                    debris: true,
+                    ..Default::default()
                 },
             );
             if trace.trace.fraction >= 1. && !trace.trace.start_solid {
@@ -550,12 +626,12 @@ impl NpcMakers {
             None
         };
         let Some(template) = maker.template else {
-            scene.unsupported_input("npc_template_maker", "missing-template");
+            scene.unsupported_input(world.entities[id].class(), "missing-template");
             return;
         };
         // The held template exists once; makers sharing a TemplateName and every later
         // spawn create a new entity from it.
-        let copy = maker.template_used || !self.held.contains(&template);
+        let copy = maker.plain.is_some() || maker.template_used || !self.held.contains(&template);
         let class = world.entities[template].class();
         let maker_entity = &world.entities[id];
         let (origin, yaw) = if radius_mode {
@@ -580,23 +656,15 @@ impl NpcMakers {
         } else {
             (maker_entity.origin(), yaw(maker_entity))
         };
-        // Radius spawns add SF_NPC_FALL_TO_GROUND; other spawns remove it unless the
-        // maker has NO_DROP (the template's own flag then stays).
-        let template_flags = flags(&world.entities[template]);
-        let falls = if radius_mode {
-            true
-        } else if maker.flags & SF_NPCMAKER_NO_DROP == 0 {
-            false
-        } else {
-            template_flags & SF_NPC_FALL_TO_GROUND != 0
-        };
+        let spawnflags = maker.child_flags(flags(&world.entities[template]), radius_mode);
+        let falls = spawnflags & SF_NPC_FALL_TO_GROUND != 0;
         if maker.flags & SF_NPCMAKER_INF_CHILD == 0 {
             // Counted now so this tick's later checks see a queued copy too.
             self.makers.get_mut(&id).expect("maker").max_npcs -= 1;
         }
         if copy {
-            let spawnflags = (template_flags & !SF_NPC_TEMPLATE & !SF_NPC_FALL_TO_GROUND)
-                | if falls { SF_NPC_FALL_TO_GROUND } else { 0 };
+            let mut keys = maker.plain.unwrap_or_default();
+            keys.push(("spawnflags", spawnflags.to_string()));
             self.copy_requests.push(CopyRequest {
                 maker: id,
                 template,
@@ -604,6 +672,7 @@ impl NpcMakers {
                 yaw,
                 spawnflags,
                 destination,
+                keys,
             });
             return;
         }
@@ -637,7 +706,9 @@ impl NpcMakers {
             return;
         };
         self.diagnostics.copies += 1;
-        let falls = request.spawnflags & SF_NPC_FALL_TO_GROUND != 0;
+        let class = world.entities[request.template].class();
+        let falls = request.spawnflags & SF_NPC_FALL_TO_GROUND != 0
+            && !stays_where_placed(class, request.spawnflags);
         self.finish_spawn(
             world,
             scene,
@@ -791,9 +862,8 @@ impl NpcMakers {
                 end,
                 Hull { mins, maxs },
                 Query {
-                    contents_mask: NPC_SOLID_MASK,
                     excluded_entities: &[id],
-                    transients: &[],
+                    ..Default::default()
                 },
             );
             if trace.trace.start_solid {
@@ -847,9 +917,8 @@ pub fn floor_point(
     };
     let excluded = [exclude];
     let query = Query {
-        contents_mask: NPC_SOLID_MASK,
         excluded_entities: &excluded,
-        transients: &[],
+        ..Default::default()
     };
     let down = Vec3::new(start.x, start.y, start.z + end_z);
     let mut up = Vec3::new(start.x, start.y, start.z + start_z + MOVE_HEIGHT_EPSILON);
@@ -1066,5 +1135,75 @@ mod tests {
             "{:?}",
             scene.states[1].origin
         );
+    }
+
+    #[test]
+    fn an_npc_maker_creates_its_class_with_its_own_name_squad_and_weapon() {
+        // d1_trainstation_01's cop_spawner_1, and a manhack that has no ground to fall to.
+        let maker = |class: &str, x: &str, more: &[(&str, &str)]| {
+            let own = [
+                ("classname", "npc_maker"),
+                ("targetname", "spawner"),
+                ("NPCType", class),
+                ("origin", x),
+                ("angles", "10 181 0"),
+                ("StartDisabled", "1"),
+                ("MaxNPCCount", "1"),
+                ("MaxLiveChildren", "5"),
+            ];
+            entity(&own.iter().chain(more).copied().collect::<Vec<_>>())
+        };
+        let mut world = floor_world(vec![
+            entity(&[("classname", "worldspawn")]),
+            maker(
+                "npc_metropolice",
+                "100 0 40",
+                &[
+                    ("NPCTargetname", "spawned_cop"),
+                    ("NPCSquadname", "yard"),
+                    ("additionalequipment", "weapon_pistol"),
+                    ("spawnflags", "16"),
+                ],
+            ),
+            maker("npc_manhack", "-100 0 40", &[]),
+        ]);
+        crate::ai::spawn::append_pool(&mut world);
+        let mut scene = Scene::new(&world);
+        let physics = Physics::new(&world);
+        scene.send_named("spawner", "Spawn", "", 0.);
+        scene.tick(&world, Vec3::splat(9999.), 0.015);
+        tick(&world, &mut scene, &physics, None, 0.015);
+        let requests = std::mem::take(&mut scene.makers.copy_requests);
+        let class = |r: &CopyRequest| world.entities[r.template].class().to_owned();
+        assert_eq!(
+            requests.iter().map(class).collect::<Vec<_>>(),
+            ["npc_metropolice", "npc_manhack"]
+        );
+        let cop = &requests[0];
+        assert_eq!((cop.origin, cop.yaw), (Vec3::new(100., 0., 40.), 181.));
+        let has = |key, value: &str| cop.keys.contains(&(key, value.to_owned()));
+        assert!(has("targetname", "spawned_cop") && has("squadname", "yard"));
+        assert!(has("additionalequipment", "weapon_pistol"));
+        assert!(has(
+            "spawnflags",
+            &(SF_NPC_FALL_TO_GROUND | SF_NPC_FADE_CORPSE).to_string()
+        ));
+        for request in &requests {
+            let id = world.entities.len();
+            let (copy, _) = crate::ai::spawn::instantiate(
+                &world,
+                request.template,
+                id,
+                request.origin,
+                request.yaw,
+            );
+            assert_eq!(scene.spawn_entity(&mut world, copy), id);
+            let mut makers = std::mem::take(&mut scene.makers);
+            makers.adopt(&world, &mut scene, request, Some(id));
+            scene.makers = makers;
+            let falls = scene.makers.falling(id);
+            assert_eq!(falls, world.entities[id].class() == "npc_metropolice");
+        }
+        assert!([1, 2].iter().all(|id| scene.makers.makers[id].depleted()));
     }
 }

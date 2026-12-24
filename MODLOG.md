@@ -1,5 +1,34 @@
 # MODLOG
 
+## 2026-12-24 - Merge upstream/main (5528964b, sessions 76-79)
+
+- Agent/model: Antigravity (Gemini family, exact ID not recorded).
+- Changed: Merged `upstream/main` (`5528964b`, 61 commits) into
+  `orbitalman/retail-fidelity`. Integrated upstream's retail NPC motor
+  (`npc/{blended,steer,tracks,turning,update,tolerance}.rs`), player/NPC physics
+  shadows (`physics/{player_shadow,npc_shadow,round_sweep,solids}.rs`),
+  `prop_door_rotating` handle/sweep logic, `alpha_to_coverage` and `mod2x_factor`
+  shader updates, spotlight gamma blending, `simulation::route`, and `play_log`,
+  while preserving branch map-extension hooks, runtime actor spawning, GPU
+  texture compression and lighting buffers, single-stream audio mixer, player
+  shadow sleep/CCD gating and floating-prop exclusions, and in-bounds replay
+  expectations. Removed superseded unreferenced modules (`audio/placed.rs`,
+  `npc/gait.rs`, `npc/local_steer.rs`) and refreshed
+  `scripts/checks/architecture-baseline.json` with `ACCEPT_GROWTH=1` after
+  merging main (18 items tightened or brought within limits; 8 size entries
+  accepted from upstream).
+- Why: Keep `orbitalman/retail-fidelity` up to date with upstream retail-fidelity
+  and simulation work.
+- Tested how: macOS, Apple M1 Pro. Full workspace validation (fmt, strict Clippy,
+  architecture check, 3,366 Rust unit tests + 195 Python check tests, isolation
+  check).
+- Result: Full workspace validation passed with 0 errors and 0 warnings.
+- Still broken or **not tested**: packaged replay suite against the merged
+  binary (expected JSONs kept from HEAD pending replay verification), owned-file
+  `#[ignore]` tests, interactive play, Windows build.
+- Next: Run packaged replays against the merged binary and update any shifted
+  expectations.
+
 ## 2026-12-24 - NPC turns and walk selection
 
 - Agent/model: Claude Code desktop, claude-opus-5-6. Codex and review agent,
@@ -5490,6 +5519,45 @@ Plugin rules read: yes; exceptions: none (the hl2-debug kind-index match gains t
     leave them);
   - Windows runtime.
 - Next — none.
+## 2026-12-24 session 79: the first maps played beside retail; scenes, scripts, props and queues follow its rules (Claude Code desktop, claude-opus-5-6)
+
+- Agent/model: Claude Code desktop, `claude-opus-5-6`. No subagents.
+- Changed: wip/session79-20261224: b745b745 scenes, scripts and doors of the first map; edb69f0f `--route`, `--play-log`, `--speed`; 7bbca10c the second map's checkpoints, food queue, ordered animations and relays; 2a7ddef5 walks arrive facing their goal's way, spent triggers and conditions stay gone. Routes for the first three maps in test-inputs/routes. b8684cbc doors are heard; 16394b6d vortigaunts are heard walking.
+- Why: the owner's new first priority: play the campaign level by level in this build and in the installed game, and make every animation, sequence and event the same.
+- Tested how: the same route file in both games; entity I/O with times, and each character's animation, place and heading per tick (retail from its demo); Source SDK 2013 for each rule; unit tests in the crate that owns each rule.
+- Result: see STATUS "Current session 79" and DESIGN "14z-z16".
+- Still broken or not tested: STATUS "Open differences found by the playtests"; gestures, captions and pictures of the two runs are not compared yet; an elevator ride with the shells that no longer collide.
+- Next: artifacts/s79/next-session-prompt.txt.
+
+## 2026-12-23 session 78: the owner's d1_trainstation_01 leftovers; pictures and decals closer to Source; allies step aside (Claude Code desktop, claude-opus-5-6)
+
+- Agent/model: Claude Code desktop, `claude-opus-5-6`. No subagents. Three commits by @OrbitalMan are picked from PR #5 with their author: d8fce26f, 58a34972, 3fad2e01.
+- Changed: wip/session78-20261223: d1bf440b, 47b9c8c9 NPCs turn at their class's speed and plan the turn a walk starts with; d5b0b3d1 act-busy hints need room; 96f6a74b what an NPC wears stays on it while it walks; bbdf9a88 textures in linear light with their own mips, alpha to coverage; a15caeb2 the facing queue, and a paused scene's faces and gestures run on; c60da8f1 a model's light fades; 2760bfbb lamp cones and halo; e93f5ba6 companions step aside when pushed; 36697d3b decals stand upright; 1df75754 a script's custom move is loaded; 14a3fe0e marks run round corners and blood keeps its red; 2915374a a companion pushed again while it brakes; 25e6dc03 voices at their speaker (microphones by @OrbitalMan, PR #5); 78a38dbf scripts lead NPCs along path_corners; f804c4d4 what hangs on a door that starts open; a8c06908 an NPC's hull is a body that moves at the NPC's speed (physics/npc_shadow.rs); 114bccfa the audio trace lists placed sounds with distance and volume; 3166f668 aiscripted_schedule completed (types 3 and 6, `!player`, interruptability, scanners, manhacks, crawlers), NPCs that wait for a script, npc_maker.
+- Why: the session prompt's order (what session 77 merged without running, then the owner's priority d1_trainstation_01); two owner requests of the day: Barney's forehead came through his mask at the pen door, and played scenes are to be recorded and looked at. The owner's playtest that evening: the Security Pen queue piles up, voices play at full volume all over the map, a citizen shoves the turnstile too hard.
+- Tested how: Source SDK 2013 and private analysis of the retail binaries for each rule; native pictures (movie capture), positions per tick and schedules; ours packaged at the same places, recorded at 4 to 10 pictures a second; unit tests per rule. Validation 1 on 36697d3b (Clippy, 1842 tests with the 2 known failures, CI 51412779209, 74 replays with 33 changed outcomes, 35 UI checks with background_reveal failing). After it: hl2-simulation tests (926 passed), strict Clippy and packaged runs only; the replay batch, UI checks and CI were NOT run on the last commits, so main was not moved.
+- Result: see STATUS "Current session 78".
+- Still broken or not tested: the session 78 block of STATUS's open issues; four changed replays not explained; the frame cost of NPC bodies not measured without other load (median step 4.21 to 4.91 ms with other jobs beside it); 109 of 111 npc_makers not seen; macOS only through CI, on 36697d3b. d8fce26f, 58a34972 and 3fad2e01 may not compile their tests alone (fixed in d1bf440b).
+- Next: artifacts/s78/next-session-prompt.txt.
+
+## 2026-12-23 session 77: pushing objects and walking stairs as in Source (Claude Code desktop, claude-opus-5-6)
+
+- Agent/model: Claude Code desktop, `claude-opus-5-6`. No subagents.
+- Changed: wip/session77-20261223-push: d0ef87ae func_physbox bodies are the map's compiled solids; fd5febd1 the hull's sweeps along a wall and beside round props; 92323f9d the player and what physics moves act on each other as in Source (physics/player_shadow.rs); 7976d19b an impact counts only what its two objects can give each other alone; d263dbe8 a player on a crate is raised with it, stands on top and stays put; 0ba1e9a4 an NPC's walk ends at its goal (npc/tolerance.rs); 2876b69b NPCs take slopes and stairs slower (npc/blended/slopes.rs); aeb54e06 an NPC's moves pass debris props; 00d4b176 a path is shortened at every think, and a goal may hang over its floor (npc/simplify.rs, npc_probe::walks_to); eea73bec a queue's whole line moves up in one think; 05652dca a replay of Barney's walk out of the pen; b4933d41 a body's impact sounds are preloaded; 5361eae6 replay outcomes; b1d758b5 a scene goes on once the rest of a walk fits into its event (npc/update.rs, choreography/resume.rs); STATUS, DESIGN "14z-y" to "14z-z3".
+- Why: the session prompt's order: the owner's priority d1_trainstation_01, pushing first (turnstile, crates, barrels), then the rest of its list.
+- Tested how: Source SDK 2013 and private analysis of the retail binaries for each rule; native per-tick positions (point_proximity_sensor through the developer output log) of the turnstile, a barrel, a crate, boxes at walls, a walk over boxes, the customs queue and the train passengers; ours headless on the same map or props and packaged; hl2-simulation release tests; strict Clippy; 904 hl2-simulation release tests; packaged runs of the passengers, the queue, the security chain, the pen (also on session 76's build) and d1_trainstation_04's elevator; all 74 gameplay replay checks on 05652dca and on b1d758b5 (JOBS=1), each changed outcome traced to its cause
+- Result: see STATUS "Current session 77". The turnstile is passed within 0.05 s of native (0.36 s slower before), the first two passengers walk within 0.06 and 0.11 s of native, the queue stands on the native spots, and Barney leads the player out of the pen in ordinary play, which stopped at his second step before.
+- Still broken or not tested: the session 77 block of STATUS's open issues; frame time on Windows only; macOS only through CI; the start sequences of the other maps with the resume rule; the walking rules' slope part uphill
+- Next: artifacts/s77/next-session-prompt.txt.
+
+## 2026-12-22 session 76: busies, scenes, triggers and impacts closer to Source; the trainstation start sequences diffed again (Claude Code desktop, claude-opus-5-6)
+
+- Agent/model: Claude Code desktop, `claude-opus-5-6`. No subagents.
+- Changed: wip/session76-20261222: 7595fb0f stale packaged checks (.wesl shader names, moved option clicks and grenade fixture); f86f9574 forced busies teleport and interrupt, MaintainSchedule's state selection, soldiers host busies (credits 72bdb856 by @OrbitalMan); 5729bb5a NPCs on their way look for an enemy; c49abd56 only real scene events hold an NPC's AI, FACE leads with the torso, provocations last; ad8c6da8 prop impact damage counts one impact at a time and spares what Source spares (physics/collisions.rs split out of physics.rs); 6346751b what an impact breaks or kills does not stop the body that hit it; 9b1caa4a triggers for everything take moving solids, scenes find actors created after their start, leaving NPCs start for their exit first; 8da520e3 a scene's MOVETO may name the sequence its actor moves with. f52a2337 sounds play at whole-percent pitches (an uneven rate above 1.86x hung the audio thread for minutes: no sound, no clean exit; found by the video_keep check).
+- Why: the session prompt's order: packaged checks of the shader families, native A/Bs of the changed physics replays, the owner's d1_trainstation_01 list, the start sequences of d1_trainstation_02..06.
+- Tested how: Source SDK 2013 and the retail server.dll research for each rule; unit tests per rule (hl2-simulation release tests: 882 passed); native A/Bs (gravity-gun pallet, junk bottles, window cracks, turnstile, d1_trainstation_04's output log with developer 2); packaged 60 s runs of d1_trainstation_02..06 with --io-trace against session 67's native logs; plaza frame times against session 75's build; validated with JOBS=1 (Clippy, 1798 tests, regression scenes, 73 gameplay replays with 54 reviewed changes; UI group: 34 of 35 pass after f52a2337 and a corrected fixture, background_reveal fails (see the open items)).
+- Result: see STATUS "Current session 76". Alyx's greeting in d1_trainstation_05 plays (27 of 28 native outputs, 20 before), d1_trainstation_04 matches in full (10 of 10), the station 03 tenants take their poses at once, the junk bottles and the held pallet end as natively, the train's window cracks match native.
+- Still broken or not tested: the turnstile and every push lack Source's shadow feedback (0.36 s slower through the arm); the inside light of d1_trainstation_04's elevator and a studio mod2x decal were not compared with native; the background_reveal UI check (black first frame; PR #5 has a change for it); macOS CI.
+- Next: artifacts/s76/next-session-prompt.txt.
 
 ## 2026-11-30 session 75: rapier 0.36 replays explained, the train's glass cracks drawn (Claude Code desktop, claude-opus-5-5)
 

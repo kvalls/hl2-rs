@@ -2,9 +2,22 @@
 //! `func_movelinear` (Open, Close, Toggle, OpenAwayFrom, SetPosition).
 
 use super::{Delivery, Scene};
-use crate::entities::number;
+use crate::entities::{door_sounds::DoorSound, number, State};
 use glam::Vec3;
 use modkit_core::World;
+
+/// Where an input sends the door, None when it does nothing in its state (InputOpen: open or
+/// opening; InputClose: closed; InputToggle: moving or ajar).
+fn target_of(state: &State, input: &str) -> Option<f32> {
+    let rests = (state.target - state.fraction).abs() < 0.00001;
+    let (closed, open) = (rests && state.target == 0., state.target >= 1.);
+    match input {
+        "close" => (!closed).then_some(0.),
+        "toggle" if closed => Some(1.),
+        "toggle" => (rests && open).then_some(0.),
+        _ => (!open).then_some(1.),
+    }
+}
 
 /// Open / Close / Toggle, and OpenAwayFrom on `prop_door_rotating`.
 pub(super) fn door(scene: &mut Scene, d: &Delivery) -> bool {
@@ -14,28 +27,20 @@ pub(super) fn door(scene: &mut Scene, d: &Delivery) -> bool {
     {
         return false;
     }
-    if scene.states[id].locked && input != "close" {
+    let prop = class == "prop_door_rotating";
+    let Some(target) = target_of(&scene.states[id], input) else {
         return true;
-    }
-    if class == "prop_door_rotating"
-        && matches!(input, "open" | "openawayfrom")
-        && scene.states[id].target > 0.
-    {
-        return true;
-    }
-    let target = if input == "open" || input == "openawayfrom" {
-        1.
-    } else if input == "close" {
-        0.
-    } else {
-        1. - scene.states[id].target
     };
+    // A locked door does not open; Toggle does not close a locked func_door either.
+    if scene.states[id].locked && (target > 0. || input == "toggle" && !prop) {
+        return true;
+    }
     if class == "func_door_rotating" && target > 0. && scene.states[id].fraction.abs() < 0.00001 {
         if let Some(opener) = p.opener {
             opens_away(scene, d.world, id, opener);
         }
     }
-    if class == "prop_door_rotating" && target > 0. {
+    if prop && target > 0. {
         // Resolve the named opener when the deferred input is delivered,
         // using its current origin and the original caller/activator.
         let opener = if input == "openawayfrom" {
@@ -60,6 +65,15 @@ pub(super) fn door(scene: &mut Scene, d: &Delivery) -> bool {
             p.opener
         };
         scene.open_leaf_away(d.world, id, opener);
+    }
+    let state = &scene.states[id];
+    let moving = (state.target - state.fraction).abs() > 0.00001;
+    let closed = state.target <= 0. && !moving;
+    if target > 0. && closed {
+        scene.door_sound(d.world, id, DoorSound::Handle { locked: false });
+    }
+    if prop || !moving {
+        scene.door_sound(d.world, id, DoorSound::Moves { open: target > 0. });
     }
     scene.send_door(id, target, p.activator);
     true
@@ -103,6 +117,9 @@ pub(super) fn movelinear(scene: &mut Scene, d: &Delivery) -> bool {
     if d.input != "setposition" {
         return false;
     }
-    scene.states[d.id].target = d.value.clamp(0., 1.);
+    let target = d.value.clamp(0., 1.);
+    let open = target > scene.states[d.id].fraction;
+    scene.states[d.id].target = target;
+    scene.door_sound(d.world, d.id, DoorSound::Moves { open });
     true
 }

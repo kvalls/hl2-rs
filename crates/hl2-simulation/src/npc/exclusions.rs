@@ -8,6 +8,7 @@
 //! and logic_navigation TurnOn/TurnOff/Toggle inputs and targets spawned later are not modeled
 //! (every installed logic_navigation starts on and none receives an input).
 use super::{Actor, Controller};
+use crate::npc_probe::PLAYER;
 use modkit_core::World;
 use std::collections::BTreeSet;
 
@@ -24,6 +25,21 @@ impl Controller {
     pub fn set_nav_ignored(&mut self, entity: usize, world: &World, class: &str) {
         if let Some(actor) = self.actors.get_mut(&entity) {
             actor.nav_ignored = nav_ignored_by(world, class);
+        }
+    }
+    /// Whether this actor moves as if the player were not there (CTraceFilterNav with
+    /// ShouldPlayerAvoid).
+    pub fn overlook_player(&mut self, entity: usize, on: bool) {
+        let Some(actor) = self.actors.get_mut(&entity) else {
+            return;
+        };
+        let known = actor.nav_ignored.iter().position(|id| *id == PLAYER);
+        match (known, on) {
+            (None, true) => actor.nav_ignored.push(PLAYER),
+            (Some(at), false) => {
+                actor.nav_ignored.remove(at);
+            }
+            _ => {}
         }
     }
 }

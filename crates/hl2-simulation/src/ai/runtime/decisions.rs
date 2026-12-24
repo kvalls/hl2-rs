@@ -2,7 +2,7 @@
 use super::{AiActor, AiClass, AiRuntime, NpcState, PlayerState, THINK_INTERVAL};
 use crate::ai::{efficiency::efficiency, senses::sound};
 use crate::entities::Scene;
-use modkit_core::{Entity, World};
+use modkit_core::Entity;
 use serde::Serialize;
 
 #[derive(Clone, Debug, Serialize)]
@@ -28,23 +28,6 @@ impl DecisionClock {
 }
 
 impl AiRuntime {
-    pub(super) fn take_damage_reports(
-        &mut self,
-        world: &World,
-        scene: &mut Scene,
-        player: PlayerState,
-    ) {
-        for report in std::mem::take(&mut scene.npc_damage) {
-            if let Some(actor) = self.actors.get_mut(&report.victim) {
-                actor.damage_taken = actor.damage_taken.max(report.damage);
-                actor.damaged_by_player |= report.by_player;
-                actor.class.hurt(&report, scene);
-            }
-            self.barnacle_hurt(report.victim);
-            self.pain_or_death_sound(report.victim, world, scene, player);
-        }
-    }
-
     pub(super) fn decision_due(&self, id: usize, scene: &Scene, player: PlayerState) -> bool {
         let actor = &self.actors[&id];
         let now = scene.time + 1e-9;

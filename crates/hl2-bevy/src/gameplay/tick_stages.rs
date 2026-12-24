@@ -629,14 +629,11 @@ impl Gameplay {
         // FluidStartTouch / FluidEndTouch: physics objects crossing water splash.
         self.scene.fluid_splashes(physics);
         // VPhysicsShadowCollision impact damage to NPCs (queued for the next tick).
-        let physcannon_held = self.inventory.physcannon.held;
-        let carry_held = self.inventory.carry.as_ref().map(|c| c.entity);
-        let held = |id: usize| physcannon_held == Some(id) || carry_held == Some(id);
         hl2_simulation::impact_damage::queue_npc_damage(
             &physics.resolved_collisions,
             &self.world,
             &mut self.scene,
-            &held,
+            &|id: usize| self.inventory.held_mass(id),
         );
         // A launched sawblade embeds in the wall it hits (before the launch flag goes).
         let sticks = hl2_simulation::impact_damage::world_sticks(
@@ -658,13 +655,15 @@ impl Gameplay {
                     .."Metal.SawbladeStick".into()
                 });
         }
+        let held_mass = |id: usize| self.inventory.held_mass(id);
+        let held = |id: usize| held_mass(id).is_some();
         hl2_simulation::impact_damage::queue_prop_damage(
             &physics.resolved_collisions,
             &self.world,
             &mut self.scene,
             &mut physics.launched,
             &mut physics.thrown_by_player,
-            &held,
+            &held_mass,
         );
         hl2_simulation::breakables::contact::queue_brush_damage(
             physics,
@@ -688,7 +687,7 @@ impl Gameplay {
         for id in sleeping {
             physics.thrown_by_player.remove(&id);
         }
-        for (prop, npc) in std::mem::take(&mut self.scene.thrown_hits) {
+        for (prop, npc) in std::mem::take(&mut self.scene.aftermath.thrown_hits) {
             let world = self.world.clone();
             self.ai
                 .hit_by_player_thrown_object(npc, prop, &world, &mut self.scene);

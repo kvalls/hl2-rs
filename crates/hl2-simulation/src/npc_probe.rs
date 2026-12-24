@@ -9,6 +9,8 @@ use modkit_core::Trace;
 pub const NPC_SOLID_MASK: u32 = 0x0202_400b;
 /// Retail nearest-node/IGNORE_NPCS probes use this brush/prop mask.
 pub const NPC_BRUSH_ONLY_MASK: u32 = 0x0002_400b;
+/// MASK_SOLID: what stands in the way of everyone; a monster clip only stops an NPC's moves.
+pub const SOLID_MASK: u32 = 0x0200_400b;
 pub const CONTENTS_MONSTER: u32 = 0x0200_0000;
 
 #[derive(Clone, Copy, Debug)]
@@ -26,6 +28,9 @@ impl Hull {
     }
 }
 
+/// The player among a query's `excluded_entities`.
+pub const PLAYER: usize = usize::MAX;
+
 /// Explicit current actor bounds; the player has no rigid-body collider.
 #[derive(Clone, Copy, Debug)]
 pub struct ActorHull {
@@ -40,6 +45,9 @@ pub struct Query<'a> {
     pub contents_mask: u32,
     pub excluded_entities: &'a [usize],
     pub transients: &'a [ActorHull],
+    /// Meet debris props (SF_PHYSPROP_DEBRIS) too: what a trace for no collision group
+    /// (COLLISION_GROUP_NONE) does. An NPC's own moves never do (CGameRules::ShouldCollide).
+    pub debris: bool,
 }
 impl Default for Query<'_> {
     fn default() -> Self {
@@ -47,6 +55,7 @@ impl Default for Query<'_> {
             contents_mask: NPC_SOLID_MASK,
             excluded_entities: &[],
             transients: &[],
+            debris: false,
         }
     }
 }
@@ -251,9 +260,9 @@ pub fn ground_move<W: NpcCollisionWorld>(
     ground_steps(world, start, desired_end, config, query, shaky)
 }
 
-/// Whether a ground move from `start` gets to `end` (TestGroundMove): all the way across the
-/// floor, and to half the hull's height above or below it at most, at least a step. A mark may
-/// hang over its floor; a ledge over or under the goal does not count.
+/// Whether a ground move from `start` gets to `end` (MoveLimit): all the way across the floor, and
+/// to half the hull's height above or below it at most, at least a step (TestGroundMove). A mark
+/// may hang over its floor; a ledge over or under the goal does not count.
 pub fn walks_to<W: NpcCollisionWorld>(
     world: &W,
     start: Vec3,
@@ -277,6 +286,40 @@ pub fn ground_move_from_valid<W: NpcCollisionWorld>(
     query: Query<'_>,
 ) -> GroundMove {
     ground_steps(world, start, desired_end, config, query, false)
+}
+
+/// How far a ground move from `start` would get, and at what height (without the stand tests).
+pub fn ground_ahead<W: NpcCollisionWorld>(
+    world: &W,
+    start: Vec3,
+    desired_end: Vec3,
+    config: GroundConfig,
+    query: Query<'_>,
+) -> Vec3 {
+    ground_steps(world, start, desired_end, config, query, true).end
+}
+
+/// `ground_move`, a blocked one as close to what blocks it as it gets (TestGroundMove). The others
+/// stop at the last whole step of 16 units.
+pub fn ground_reach<W: NpcCollisionWorld>(
+    world: &W,
+    start: Vec3,
+    end: Vec3,
+    config: GroundConfig,
+    query: Query<'_>,
+) -> GroundMove {
+    let mut moved = ground_move(world, start, end, config, query);
+    let step = ((end - moved.end) * Vec3::new(1., 1., 0.)).clamp_length_max(LOCAL_STEP_SIZE);
+    if moved.completed || step == Vec3::ZERO {
+        return moved;
+    }
+    let from = moved.end + Vec3::Z * MOVE_HEIGHT_EPSILON;
+    let ahead = world.npc_trace_hull(from, from + step, config.hull, query);
+    if !ahead.trace.start_solid {
+        let closer = moved.end + step * ahead.trace.fraction;
+        moved.end = ground_move(world, moved.end, closer, config, query).end;
+    }
+    moved
 }
 
 /// GroundMoveLimit's steps; `shaky` skips the stand test of each one.

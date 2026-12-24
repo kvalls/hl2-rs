@@ -108,7 +108,7 @@ pub fn project_on_prop(
     prop_index: usize,
     hit: &RayHit,
     direction: Vec3,
-    (radius, angle): (f32, f32),
+    (radius, _angle): (f32, f32),
 ) -> Option<(Vec3, Vec3, Vec<modkit_core::decals::DecalVertex>)> {
     let instance = world.model_instances.get(prop_index)?;
     let surfaces = instance_skin_surfaces(world, instance)?;
@@ -121,9 +121,7 @@ pub fn project_on_prop(
     };
     let mut vertices = Vec::new();
     for (skin_verts, indices) in &surfaces {
-        for v in
-            modkit_core::studio_decals::project(skin_verts, indices, center, dir, radius, angle)
-        {
+        for v in modkit_core::studio_decals::project(skin_verts, indices, center, dir, radius) {
             vertices.push(modkit_core::decals::DecalVertex {
                 position: v.bind + v.normal * 0.15,
                 uv: v.uv,

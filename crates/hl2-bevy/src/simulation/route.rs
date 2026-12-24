@@ -1,0 +1,526 @@
+//! `--route FILE`: plays a map the way a person does, for playtests beside the retail game. The
+//! player walks from place to place with the movement keys, turns the view with a mouse's eased
+//! turns, strafes while the view rests on something else, uses things and waits for events of
+//! the map. Nothing is teleported or snapped.
+
+use anyhow::{Result, bail};
+use glam::{Vec2, Vec3};
+use modkit_core::movement::TICK;
+use serde::Deserialize;
+use std::path::Path;
+
+/// How far ahead on the way the walker aims.
+const LOOK_AHEAD: f32 = 72.;
+/// The keys are let go this far before a stop; friction takes the rest of the way.
+const BRAKING: f32 = 26.;
+/// A place on the way counts as passed this near to it.
+const PASSING: f32 = 40.;
+/// Turning: the speed asked for per degree of error (1/s), its limit (degrees/s) and how fast
+/// the hand speeds up or slows down (degrees/s^2).
+const TURN_GAIN: f32 = 5.5;
+const TURN_SPEED: f32 = 230.;
+const TURN_FORCE: f32 = 1500.;
+/// How far before a thing somebody stops who walks up to it: within the reach of Use, also when
+/// it lies on the floor.
+const REACH: f32 = 34.;
+/// The view rests on its target within this many degrees.
+const ON_TARGET: f32 = 3.;
+/// Other movement keys have to fit the way this much better (degrees) before they are pressed.
+const KEY_HOLD: f32 = 9.;
+/// Pressing keys for this long (s) without getting on means something is in the way.
+const STUCK_AFTER: f64 = 0.6;
+/// How long one try to get round it lasts (s).
+const SIDESTEP: f64 = 0.5;
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(untagged)]
+pub enum Look {
+    Place([f32; 3]),
+    /// Yaw and pitch (positive up) in degrees, where places move: on a train.
+    Direction([f32; 2]),
+    /// An entity by its name or class.
+    Entity(String),
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(untagged)]
+pub enum Go {
+    Place([f32; 2]),
+    /// Up to an entity, by its name or class, where it is when the step begins.
+    Entity(String),
+}
+
+fn patience() -> f64 {
+    60.
+}
+
+/// One thing to do. The parts apply together: walk to `go` with the view on `look`; once there
+/// press Use on it, stay for `wait` seconds and until the event `until` came.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Step {
+    pub label: Option<String>,
+    pub go: Option<Go>,
+    pub look: Option<Look>,
+    /// Movement keys (forward, side) held while the step lasts, where places mean nothing: on
+    /// a train.
+    pub keys: Option<[f32; 2]>,
+    #[serde(rename = "use")]
+    pub press_use: bool,
+    pub wait: f64,
+    /// Part of an entity I/O line, in lower case: `scene_name.start`.
+    pub until: Option<String>,
+    /// Seconds after which a step that does not get done is given up.
+    #[serde(default = "patience")]
+    pub timeout: f64,
+    pub jump: bool,
+    pub crouch: bool,
+    pub sprint: bool,
+    pub slow: bool,
+    /// Puts the player's feet there at once. Only for a stretch that this game cannot walk yet
+    /// (a ladder): a playtest walks everything else.
+    pub set: Option<[f32; 3]>,
+    pub actions: Vec<crate::gameplay::Action>,
+}
+
+impl Step {
+    /// The place to walk to, as far as it is known.
+    fn place(&self) -> Option<Vec2> {
+        match self.go {
+            Some(Go::Place(place)) => Some(place.into()),
+            _ => None,
+        }
+    }
+}
+
+/// What the walker knows about the world this tick.
+pub struct Seen<'a> {
+    pub time: f64,
+    pub feet: Vec3,
+    pub eye: Vec3,
+    pub velocity: Vec3,
+    /// Degrees.
+    pub yaw: f32,
+    pub pitch: f32,
+    pub place_of: &'a dyn Fn(&str) -> Option<Vec3>,
+}
+
+/// What the player's hands do this tick (angles in degrees, side positive to the right).
+#[derive(Clone, Debug, Default)]
+pub struct Hands {
+    pub yaw: f32,
+    pub pitch: f32,
+    pub forward: f32,
+    pub side: f32,
+    pub press_use: bool,
+    /// The step that starts with this tick.
+    pub starts: Option<usize>,
+}
+
+/// Walks a route. [`Walker::hear`] takes the map's I/O lines as they come.
+pub struct Walker {
+    steps: Vec<Step>,
+    at: usize,
+    /// When the current step began, and when its place was reached.
+    since: Option<f64>,
+    arrived: Option<f64>,
+    from: Vec2,
+    used: bool,
+    heard: bool,
+    turning: Vec2,
+    keys: (i8, i8),
+    pressed_since: f64,
+    sidestep: Option<(f64, i8)>,
+    last_side: i8,
+    /// What went wrong, for the log.
+    pub troubles: Vec<String>,
+}
+
+pub fn read(path: &Path) -> Result<Walker> {
+    let steps: Vec<Step> = serde_json::from_slice(&std::fs::read(path)?)?;
+    Walker::new(steps)
+}
+
+fn wrap(degrees: f32) -> f32 {
+    (degrees + 180.).rem_euclid(360.) - 180.
+}
+
+impl Walker {
+    pub fn new(steps: Vec<Step>) -> Result<Self> {
+        if steps.is_empty() {
+            bail!("a route needs at least one step");
+        }
+        let finite = |v: &[f32]| v.iter().all(|n| n.is_finite());
+        for (index, step) in steps.iter().enumerate() {
+            let look = match &step.look {
+                Some(Look::Place(place)) => finite(place),
+                Some(Look::Direction(angles)) => finite(angles),
+                Some(Look::Entity(name)) => !name.is_empty(),
+                None => true,
+            };
+            if !look
+                || step.place().is_some_and(|place| !place.is_finite())
+                || step.set.is_some_and(|set| !finite(&set))
+                || step.keys.is_some_and(|k| !k.iter().all(|k| k.abs() <= 1.))
+                || step.actions.iter().any(|a| !a.valid())
+            {
+                bail!("route step {index} is invalid");
+            }
+        }
+        Ok(Self {
+            steps,
+            at: 0,
+            since: None,
+            arrived: None,
+            from: Vec2::ZERO,
+            used: false,
+            heard: false,
+            turning: Vec2::ZERO,
+            keys: (0, 0),
+            pressed_since: 0.,
+            sidestep: None,
+            last_side: -1,
+            troubles: Vec::new(),
+        })
+    }
+
+    pub fn done(&self) -> bool {
+        self.at >= self.steps.len()
+    }
+
+    /// The current step and its number.
+    pub fn step(&self) -> Option<(usize, &Step)> {
+        self.steps.get(self.at).map(|step| (self.at, step))
+    }
+
+    /// I/O lines of the map since the last tick.
+    pub fn hear(&mut self, lines: &[String]) {
+        let Some(event) = self.steps.get(self.at).and_then(|s| s.until.as_deref()) else {
+            return;
+        };
+        self.heard |= self.since.is_some()
+            && lines
+                .iter()
+                .any(|line| line.to_ascii_lowercase().contains(event));
+    }
+
+    /// The next tick's input; `None` once the route is done.
+    pub fn tick(&mut self, seen: &Seen) -> Option<Hands> {
+        let mut hands = Hands::default();
+        if self.since.is_none() && !self.done() {
+            self.begin(seen);
+            hands.starts = Some(self.at);
+        }
+        while !self.done() && self.finished(seen) {
+            self.at += 1;
+            if self.done() {
+                break;
+            }
+            self.begin(seen);
+            hands.starts = Some(self.at);
+        }
+        let step = self.steps.get(self.at)?.clone();
+        let way = self.way(seen.feet.truncate());
+        self.turn(seen, &step, way, &mut hands);
+        self.press_keys(seen, way, &mut hands);
+        if let Some([forward, side]) = step.keys {
+            (hands.forward, hands.side) = (forward, side);
+        }
+        let resting = self.turning.length() < 25.;
+        hands.press_use = step.press_use && !self.used && self.arrived.is_some() && resting;
+        self.used |= hands.press_use;
+        Some(hands)
+    }
+
+    fn begin(&mut self, seen: &Seen) {
+        self.since = Some(seen.time);
+        self.arrived = None;
+        self.from = seen.feet.truncate();
+        self.used = false;
+        self.heard = false;
+        if let Some(Go::Entity(name)) = &self.steps[self.at].go {
+            if let Some(thing) = (seen.place_of)(name).map(|place| place.truncate()) {
+                let before = (thing - self.from).normalize_or_zero() * REACH;
+                self.steps[self.at].go = Some(Go::Place((thing - before).into()));
+            } else {
+                self.troubles
+                    .push(format!("step {}: there is no {name}", self.at));
+            }
+        }
+    }
+
+    /// Whether the way goes on after the current step without a stop.
+    fn passes(&self) -> bool {
+        let step = &self.steps[self.at];
+        step.wait <= 0.
+            && step.until.is_none()
+            && !step.press_use
+            && (self.steps.get(self.at + 1)).is_some_and(|s| s.place().is_some())
+    }
+
+    fn finished(&mut self, seen: &Seen) -> bool {
+        let step = &self.steps[self.at];
+        let since = self.since.unwrap_or(seen.time);
+        if let (Some(go), None) = (step.place(), self.arrived) {
+            let left = go - seen.feet.truncate();
+            let near = if self.passes() { PASSING } else { BRAKING };
+            // Past the place, square to the way there, counts too: nobody turns back for it.
+            let way = go - self.from;
+            let past = self.passes() && way.dot(left) <= 0. && left.length() < 3. * PASSING;
+            if left.length() < near || past {
+                self.arrived = Some(seen.time);
+            }
+        } else if self.arrived.is_none() {
+            self.arrived = Some(seen.time);
+        }
+        let late = seen.time - since > step.timeout;
+        let there = self.arrived.is_some_and(|at| seen.time - at >= step.wait);
+        let done = there && (!step.press_use || self.used) && (step.until.is_none() || self.heard);
+        if late && !done {
+            let name = step.label.clone().unwrap_or_default();
+            self.troubles.push(format!(
+                "step {} {name} given up after {} s at {:.0} {:.0}",
+                self.at, step.timeout, seen.feet.x, seen.feet.y
+            ));
+        }
+        done || late
+    }
+
+    /// The direction to walk: along the way a little ahead, over the next places if it goes on.
+    fn way(&self, feet: Vec2) -> Option<Vec2> {
+        if self.arrived.is_some() {
+            return None;
+        }
+        let mut from = self.from;
+        let mut ahead = LOOK_AHEAD;
+        for (index, step) in self.steps.iter().enumerate().skip(self.at) {
+            let to = step.place()?;
+            let line = to - from;
+            let length = line.length();
+            let along = if index == self.at && length > 0. {
+                ((feet - from).dot(line) / length).clamp(0., length)
+            } else {
+                0.
+            };
+            let last = step.wait > 0. || step.until.is_some() || step.press_use;
+            let goes_on = (self.steps.get(index + 1)).is_some_and(|s| s.place().is_some());
+            if along + ahead <= length || last || !goes_on {
+                let point = from + line.normalize_or_zero() * (along + ahead).min(length);
+                return Some((point - feet).normalize_or_zero());
+            }
+            ahead -= length - along;
+            from = to;
+        }
+        None
+    }
+
+    /// Turns the view like a hand on a mouse: quicker the further off it is, never at once.
+    fn turn(&mut self, seen: &Seen, step: &Step, way: Option<Vec2>, hands: &mut Hands) {
+        let towards = |target: Vec3| {
+            let to = target - seen.eye;
+            let flat = to.truncate().length();
+            // Something underfoot has no direction.
+            (flat > 4.).then(|| {
+                Vec2::new(
+                    to.y.atan2(to.x).to_degrees(),
+                    to.z.atan2(flat).to_degrees().clamp(-70., 70.),
+                )
+            })
+        };
+        let ahead = way.map(|way| Vec2::new(way.y.atan2(way.x).to_degrees(), 0.));
+        let wanted = match &step.look {
+            Some(Look::Place(place)) => towards(Vec3::from(*place)),
+            Some(Look::Direction(angles)) => Some(Vec2::from(*angles)),
+            Some(Look::Entity(name)) => (seen.place_of)(name).map_or(ahead, towards),
+            None => ahead,
+        };
+        let error = wanted.map_or(Vec2::ZERO, |w| {
+            Vec2::new(wrap(w.x - seen.yaw), w.y - seen.pitch)
+        });
+        let asked = (error * TURN_GAIN).clamp_length_max(TURN_SPEED);
+        self.turning += (asked - self.turning).clamp_length_max(TURN_FORCE * TICK);
+        let resting = error.length() < 0.05 && self.turning.length() < 0.5;
+        if resting {
+            self.turning = Vec2::ZERO;
+        }
+        hands.yaw = wrap(seen.yaw + self.turning.x * TICK);
+        hands.pitch = (seen.pitch + self.turning.y * TICK).clamp(-89., 89.);
+        // Someone who wants to use a thing looks at it first.
+        if step.press_use && error.length() > ON_TARGET {
+            self.turning = self.turning.clamp_length_min(26.);
+        }
+    }
+
+    /// The movement keys nearest to the way as the view stands, held as long as they fit.
+    fn press_keys(&mut self, seen: &Seen, way: Option<Vec2>, hands: &mut Hands) {
+        let Some(way) = way else {
+            self.keys = (0, 0);
+            self.pressed_since = seen.time;
+            self.sidestep = None;
+            return;
+        };
+        let angle = wrap(way.y.atan2(way.x).to_degrees() - hands.yaw);
+        let off = |keys: (i8, i8)| {
+            let pressed = f32::from(-keys.1).atan2(f32::from(keys.0)).to_degrees();
+            wrap(angle - pressed).abs()
+        };
+        const KEYS: [(i8, i8); 8] = [
+            (1, 0),
+            (1, -1),
+            (0, -1),
+            (-1, -1),
+            (-1, 0),
+            (-1, 1),
+            (0, 1),
+            (1, 1),
+        ];
+        let best = KEYS
+            .into_iter()
+            .min_by(|a, b| off(*a).total_cmp(&off(*b)))
+            .expect("eight directions");
+        if self.keys == (0, 0) || off(best) + KEY_HOLD < off(self.keys) {
+            self.keys = best;
+        }
+        if seen.velocity.truncate().length() > 25. {
+            self.pressed_since = seen.time;
+        }
+        if self.sidestep.is_none() && seen.time - self.pressed_since > STUCK_AFTER {
+            self.last_side = -self.last_side;
+            self.sidestep = Some((seen.time, self.last_side));
+            self.troubles.push(format!(
+                "held up at {:.0} {:.0}, step {}",
+                seen.feet.x, seen.feet.y, self.at
+            ));
+        }
+        if let Some((since, side)) = self.sidestep {
+            if seen.time - since < SIDESTEP {
+                hands.forward = 0.;
+                hands.side = f32::from(side);
+                return;
+            }
+            self.sidestep = None;
+            self.pressed_since = seen.time;
+        }
+        hands.forward = f32::from(self.keys.0);
+        hands.side = f32::from(self.keys.1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Runs a route on an open floor at the walking speed; every tick's position and hands.
+    fn walk(json: serde_json::Value, seconds: f32, event: (f64, &str)) -> Vec<(Vec2, Hands)> {
+        let mut walker = Walker::new(serde_json::from_value(json).unwrap()).unwrap();
+        let (mut feet, mut velocity) = (Vec3::ZERO, Vec3::ZERO);
+        let (mut yaw, mut pitch) = (0., 0.);
+        let mut trail = Vec::new();
+        for tick in 0..(seconds / TICK) as u32 {
+            let time = f64::from(tick) * f64::from(TICK);
+            if (time - event.0).abs() < 0.007 {
+                walker.hear(&[event.1.to_string()]);
+            }
+            let statue = |name: &str| (name == "statue").then_some(Vec3::new(200., 300., 64.));
+            let Some(hands) = walker.tick(&Seen {
+                time,
+                feet,
+                eye: feet + Vec3::Z * 64.,
+                velocity,
+                yaw,
+                pitch,
+                place_of: &statue,
+            }) else {
+                break;
+            };
+            (yaw, pitch) = (hands.yaw, hands.pitch);
+            let (sin, cos) = yaw.to_radians().sin_cos();
+            let wish =
+                Vec3::new(cos, sin, 0.) * hands.forward + Vec3::new(sin, -cos, 0.) * hands.side;
+            velocity += (wish.normalize_or_zero() * 190. - velocity) * 0.12;
+            feet += velocity * TICK;
+            trail.push((feet.truncate(), hands));
+        }
+        assert!(walker.troubles.is_empty(), "{:?}", walker.troubles);
+        trail
+    }
+
+    #[test]
+    fn a_route_is_walked_round_a_corner_with_eased_turns() {
+        let trail = walk(
+            serde_json::json!([{"go": [400, 0]}, {"go": [400, 400]}, {"go": [0, 400], "wait": 0.5}]),
+            20.,
+            (99., ""),
+        );
+        let end = trail.last().unwrap().0;
+        assert!(end.distance(Vec2::new(0., 400.)) < 20., "stops at {end}");
+        // The corners are cut a little, not missed.
+        for corner in [Vec2::new(400., 0.), Vec2::new(400., 400.)] {
+            let near = trail
+                .iter()
+                .map(|t| t.0.distance(corner))
+                .fold(999., f32::min);
+            assert!(near < 40., "{near} from {corner}");
+        }
+        let speed = |a: &Hands, b: &Hands| wrap(b.yaw - a.yaw) / TICK;
+        let speeds: Vec<f32> = trail.windows(2).map(|w| speed(&w[0].1, &w[1].1)).collect();
+        assert!(speeds.iter().all(|s| s.abs() <= TURN_SPEED + 1.));
+        let jerks = speeds.windows(2).map(|s| (s[1] - s[0]).abs());
+        assert!(jerks.fold(0., f32::max) <= TURN_FORCE * TICK + 1.);
+    }
+
+    #[test]
+    fn the_view_rests_on_a_statue_while_the_feet_strafe_past() {
+        let trail = walk(
+            serde_json::json!([{"go": [400, 0], "look": "statue", "wait": 0.1}]),
+            10.,
+            (99., ""),
+        );
+        let (feet, hands) = &trail[trail.len() / 2];
+        let to = Vec2::new(200., 300.) - *feet;
+        let bearing = to.y.atan2(to.x).to_degrees();
+        assert!(
+            wrap(hands.yaw - bearing).abs() < 12.,
+            "{} {bearing}",
+            hands.yaw
+        );
+        assert_eq!(hands.side, 1., "the way lies to the right of the view");
+        assert!(trail.last().unwrap().0.distance(Vec2::new(400., 0.)) < 30.);
+    }
+
+    #[test]
+    fn somebody_who_walks_up_to_a_thing_stops_within_reach_of_it() {
+        let trail = walk(
+            serde_json::json!([{"go": [100, 150]}, {"go": "statue", "look": "statue", "use": true}]),
+            10.,
+            (99., ""),
+        );
+        let (feet, hands) = trail.last().unwrap();
+        let left = feet.distance(Vec2::new(200., 300.));
+        assert!((20. ..70.).contains(&left), "{left}");
+        assert!(hands.press_use);
+    }
+
+    #[test]
+    fn a_step_waits_for_its_event_and_gives_up_in_time() {
+        let route = serde_json::json!([{"until": "door.open", "timeout": 3.0}, {"wait": 0.1}]);
+        let line = "(1.50) input relay: Door.Open()";
+        let trail = walk(route.clone(), 10., (1.5, line));
+        let heard = trail.len() as f32 * TICK;
+        assert!((1.55..1.75).contains(&heard), "{heard}");
+        let mut walker = Walker::new(serde_json::from_value(route).unwrap()).unwrap();
+        let nowhere = |_: &str| None;
+        let seen = |time| Seen {
+            time,
+            feet: Vec3::ZERO,
+            eye: Vec3::Z,
+            velocity: Vec3::ZERO,
+            yaw: 0.,
+            pitch: 0.,
+            place_of: &nowhere,
+        };
+        assert!(walker.tick(&seen(0.)).is_some());
+        walker.tick(&seen(3.1));
+        assert_eq!((walker.at, walker.troubles.len()), (1, 1));
+    }
+}

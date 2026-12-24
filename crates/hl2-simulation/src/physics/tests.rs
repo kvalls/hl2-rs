@@ -409,7 +409,7 @@ fn npc_hull_box_carries_the_player_while_traces_hit_the_model_shape() {
     );
     assert_eq!(gone.fraction, 1.);
 }
-pub(super) fn native_prop_world() -> World {
+pub(crate) fn native_prop_world() -> World {
     let instance = modkit_core::ModelInstance {
         background: false,
         model: "synthetic_separated_prop.mdl".into(),
@@ -585,6 +585,7 @@ fn hardest_impacts_come_first_and_a_freed_stuck_prop_leaves_the_wall() {
         delta_time: f32::MAX,
         pre_velocities: [Vec3::ZERO; 2],
         post_velocities: [Vec3::ZERO; 2],
+        spins: [Vec3::ZERO; 2],
         masses: [1., 0.],
         angular: [(0., 0.); 2],
     };
@@ -1824,6 +1825,20 @@ fn stacked_props_keep_one_margin_like_a_prop_on_the_floor() {
     );
     assert!((stack_gap - 0.5).abs() < 0.1, "stack gap {stack_gap}");
 }
+/// A standing player held at `feet` who walks toward +x.
+fn walking(feet: Vec3, speed: f32, held: Option<usize>) -> ShadowMove {
+    ShadowMove {
+        old_feet: feet,
+        feet,
+        velocity: Vec3::ZERO,
+        swept: Vec3::new(speed, 0., 0.),
+        crouched: false,
+        grounded: true,
+        step_height: 0.,
+        wish_velocity: Vec3::new(speed, 0., 0.),
+        held,
+    }
+}
 #[test]
 fn player_shadow_shoves_light_props_but_not_heavy_ones() {
     for (mass, moves) in [(20., true), (500., false)] {
@@ -1832,16 +1847,7 @@ fn player_shadow_shoves_light_props_but_not_heavy_ones() {
         // keeps walking into it; movement leaves the feet where they are.
         let feet = Vec3::new(15.9, 0., 0.);
         for _ in 0..40 {
-            physics.update_player_shadow(
-                feet,
-                feet,
-                false,
-                true,
-                0.,
-                Vec3::new(190., 0., 0.),
-                None,
-                TICK,
-            );
+            physics.update_player_shadow(&walking(feet, 190., None), TICK);
             physics.tick(TICK);
         }
         let x = physics.bodies[body].translation().x * 39.37;
@@ -1858,16 +1864,7 @@ fn player_shadow_does_not_push_the_held_object_or_sink_the_prop_it_stands_on() {
     physics.dynamic.insert(7, body);
     let feet = Vec3::new(15.9, 0., 0.);
     for _ in 0..40 {
-        physics.update_player_shadow(
-            feet,
-            feet,
-            false,
-            true,
-            0.,
-            Vec3::new(190., 0., 0.),
-            Some(7),
-            TICK,
-        );
+        physics.update_player_shadow(&walking(feet, 190., Some(7)), TICK);
         physics.tick(TICK);
     }
     assert!(physics.bodies[body].translation().x * 39.37 < 40.5);
@@ -1879,7 +1876,12 @@ fn player_shadow_does_not_push_the_held_object_or_sink_the_prop_it_stands_on() {
         let z = (40. - tick as f32 * 6.).max(16.);
         let feet = Vec3::new(40., 0., z);
         let old = Vec3::new(40., 0., (46. - tick as f32 * 6.).max(16.));
-        physics.update_player_shadow(old, feet, false, z <= 16., 0., Vec3::ZERO, None, TICK);
+        let standing = ShadowMove {
+            old_feet: old,
+            grounded: z <= 16.,
+            ..walking(feet, 0., None)
+        };
+        physics.update_player_shadow(&standing, TICK);
         physics.tick(TICK);
     }
     let z = physics.bodies[body].translation().z * 39.37;
@@ -1912,13 +1914,17 @@ fn a_barnacle_body_is_a_small_box_under_its_origin_not_its_tongue() {
 fn player_shadow_ccd_stays_off_at_walk_speed_and_enables_when_fast() {
     let mut physics = Physics::new(&npc_floor_world());
     physics.update_player_shadow(
-        Vec3::ZERO,
-        Vec3::new(3., 0., 0.),
-        false,
-        true,
-        0.,
-        Vec3::new(190., 0., 0.),
-        None,
+        &ShadowMove {
+            old_feet: Vec3::ZERO,
+            feet: Vec3::new(3., 0., 0.),
+            velocity: Vec3::new(190., 0., 0.),
+            swept: Vec3::new(190., 0., 0.),
+            crouched: false,
+            grounded: true,
+            step_height: 0.,
+            wish_velocity: Vec3::new(190., 0., 0.),
+            held: None,
+        },
         0.015,
     );
     let (handle, _) = physics.player_shadow.expect("player shadow created");

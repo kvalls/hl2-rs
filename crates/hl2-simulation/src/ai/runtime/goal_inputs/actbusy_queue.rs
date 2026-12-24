@@ -215,18 +215,20 @@ impl Queue {
 }
 
 impl AiRuntime {
-    /// The NPC holding each node and whether it is busy there (false: still on its way).
+    /// The NPC holding each node (walking to it or busy on it). The leaving one holds his until
+    /// his exit animation is over (the hint's user), so the line does not move up before.
     fn queue_holders(&mut self, goal: usize) -> Vec<Option<(usize, bool)>> {
         let Some(queue) = self.actbusy_ranges.queues.get(&goal) else {
             return Vec::new();
         };
         let nodes = queue.nodes.clone();
+        let exiting = queue.exiting;
         let mut holders = vec![None; nodes.len()];
         for (&id, actor) in &mut self.actors {
             let Some(busy) = actor.class.actbusy_mut() else {
                 continue;
             };
-            if busy.goal != Some(goal) {
+            if busy.goal != Some(goal) || !busy.enabled && Some(id) != exiting {
                 continue;
             }
             let held = held_node(busy);
@@ -389,7 +391,7 @@ impl AiRuntime {
             } else {
                 world.entities[exit].origin()
             };
-            *actor.class.script_goal_mut() = Some((at, false));
+            actor.npc.script_goal = Some((at, false));
             actor.npc.force_schedule("SCHED_AISCRIPTED_MOVE_TO_GOAL");
         }
         scene.fire(goal, "OnNPCLeftQueue", npc);
@@ -543,6 +545,7 @@ mod tests {
             yaw: 0.,
             anim: Default::default(),
             exit: false,
+            teleport: false,
         };
         let mut busy = ActBusy {
             enabled: true,
@@ -581,6 +584,7 @@ mod tests {
             yaw: 0.,
             anim: Default::default(),
             exit: false,
+            teleport: false,
         });
         ai.hint_locks.insert(11, 0);
         ai.force_onto_node(5, 0, Some(10), 1.);

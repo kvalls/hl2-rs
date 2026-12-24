@@ -494,11 +494,17 @@ pub(crate) fn apply_entity_modulation(material: &mut SourceMaterial, modulation:
 
 pub(crate) fn alpha_mode(material: &MaterialData) -> AlphaMode {
     if material.modulate.is_active() {
+        // Bevy Multiply blends Dst x Src + Dst x (1 - SrcAlpha): opaque output is Dst x Src.
         AlphaMode::Multiply
     } else if material.additive {
         AlphaMode::Add
     } else if let Some(cutoff) = material.alpha_cutoff {
-        AlphaMode::Mask(cutoff)
+        // Without antialiasing Bevy draws AlphaToCoverage as a mask: the shader's alpha test.
+        if material.alpha_to_coverage {
+            AlphaMode::AlphaToCoverage
+        } else {
+            AlphaMode::Mask(cutoff)
+        }
     } else if material.translucent || material.opacity < 1. || material.window_imposter {
         AlphaMode::Blend
     } else {
@@ -532,11 +538,13 @@ pub(crate) fn fallback_images(
     let missing = vec![
         255, 0, 255, 255, 30, 30, 30, 255, 30, 30, 30, 255, 255, 0, 255, 255,
     ];
+    let mut checker = image_filtered(2, 2, missing, true, filtering);
+    checker.texture_descriptor.format = TextureFormat::Rgba8UnormSrgb;
     (
         images.add(image_filtered(1, 1, vec![255; 4], false, filtering)),
         images.add(black_cube()),
         images.add(crate::flashlight::cookie_image(cookie)),
-        images.add(image_filtered(2, 2, missing, true, filtering)),
+        images.add(checker),
     )
 }
 
@@ -1280,6 +1288,7 @@ mod tests {
                 rgba: vec![1; 16],
                 format: 0,
                 translucent: false,
+                mips: Vec::new(),
             },
             source_assets::vtf::Image {
                 width: 1,
@@ -1287,6 +1296,7 @@ mod tests {
                 rgba: vec![2; 4],
                 format: 0,
                 translucent: false,
+                mips: Vec::new(),
             },
         ];
         let mip = mip_image_filtered(&chain, hl2_ui::config::Filtering::Trilinear);

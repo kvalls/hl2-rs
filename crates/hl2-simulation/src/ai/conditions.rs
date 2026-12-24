@@ -202,6 +202,14 @@ impl Conditions {
     pub fn union(self, other: Conditions) -> Self {
         Self(self.0 | other.0)
     }
+    /// The conditions of both sets.
+    pub fn common(self, other: Conditions) -> Self {
+        Self(self.0 & other.0)
+    }
+    /// This set less the conditions of `other`.
+    pub fn without(self, other: Conditions) -> Self {
+        Self(self.0 & !other.0)
+    }
     pub fn names(&self) -> Vec<&'static str> {
         (0..128u8)
             .filter(|i| self.0 & (1u128 << i) != 0)

@@ -220,6 +220,7 @@ fn fast_leap(actor: &mut AiActor, v: &AttackView, physics: &Physics) {
             half,
             Query {
                 excluded_entities: &[v.id],
+                debris: true,
                 ..Default::default()
             },
         );

@@ -554,7 +554,7 @@ impl ProjectileVisuals {
         self.beams.retain(|beam| beam.ahead_of(view, direction));
         self.eye_quads(axes, view, physics);
         self.manhack_glow_quads(axes);
-        let beams = self.beams.iter().flat_map(|beam| beam.quads(view));
+        let beams = self.beams.iter().filter_map(|beam| beam.quad(view));
         self.quads.extend(beams);
         let halos: Vec<_> = self
             .beams

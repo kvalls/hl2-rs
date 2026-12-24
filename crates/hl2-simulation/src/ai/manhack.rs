@@ -181,7 +181,8 @@ pub struct Manhack {
     #[serde(skip)]
     pub requests: Vec<CopRequest>,
     pub assault: Option<Assault>,
-    pub script_goal: Option<(Vec3, bool)>,
+    /// Where a script sent it, until it is there.
+    pub way: Option<Vec3>,
     /// The velocity the AI wants (m_vCurrentVelocity).
     pub hover: Hover,
     /// Its VPhysics body's velocity, which the motor pulls toward the wanted one.
@@ -536,7 +537,7 @@ impl Behavior for Manhack {
     }
     fn start_task(
         &mut self,
-        _npc: &mut AiNpc,
+        npc: &mut AiNpc,
         task: &str,
         argument: &TaskArg,
         ctx: &Context,
@@ -544,6 +545,11 @@ impl Behavior for Manhack {
     ) -> Option<TaskStatus> {
         match task {
             "TASK_MANHACK_HOVER" => {}
+            "TASK_AISCRIPTED_GET_PATH_TO_GOAL" => {
+                self.way = npc.script_goal.take().map(|(goal, _)| goal);
+                return Some(Complete);
+            }
+            "TASK_WAIT_FOR_MOVEMENT" if self.way.is_some() => {}
             swarm::FIND_CENTER => self.swarm.ask = Some(Ask::Center),
             swarm::FIND_MEMBER => self.swarm.ask = Some(Ask::Member),
             swarm::MOVE_AT => {
@@ -567,6 +573,7 @@ impl Behavior for Manhack {
         _motor: &mut dyn Motor,
     ) -> Option<TaskStatus> {
         match task {
+            "TASK_WAIT_FOR_MOVEMENT" if self.way.is_some() => Some(Running),
             // The hover has no end of its own: a rest or a taken slot sends it back to swarm.
             "TASK_MANHACK_HOVER" => {
                 let done = self.swarms(ctx.now) && !self.bursting(ctx.now);

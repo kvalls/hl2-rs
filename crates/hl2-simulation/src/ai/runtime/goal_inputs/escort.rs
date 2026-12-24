@@ -227,7 +227,7 @@ impl AiRuntime {
                 self.escort_input(world, scene, goal, "updateactors");
             }
         }
-        self.inputs(world, scene, controller);
+        self.inputs(world, scene, controller, player.feet);
         if !self.enabled || (self.escorts.active.is_empty() && self.escorts.previous.is_empty()) {
             return;
         }

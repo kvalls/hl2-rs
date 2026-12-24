@@ -1,6 +1,6 @@
 use super::*;
 use crate::entities::MoveFacing;
-use crate::npc::{Gait, GoalKey, AI_SCENE};
+use crate::npc::{GoalKey, MotorStep, AI_SCENE};
 
 fn yaw(scene: &Scene) -> f32 {
     let forward = scene.states[0].rotation * Vec3::X;
@@ -16,7 +16,7 @@ fn legs(scene: &Scene) -> f32 {
 }
 
 /// A step along +X with an enemy at `point`, 90 degrees to the left.
-fn step(point: Vec3, zombie: bool, gait: &Gait) -> Scene {
+fn step(point: Vec3, zombie: bool, _faces_path: bool) -> Scene {
     let entity = modkit_core::Entity {
         properties: vec![("classname".into(), "npc_zombie".into())],
     };
@@ -37,30 +37,32 @@ fn step(point: Vec3, zombie: bool, gait: &Gait) -> Scene {
         zombie,
     });
     for _ in 0..100 {
-        scene.apply_gait(key, Vec3::ZERO, 0., Some(("walk", 0.)), false, gait);
+        let motor_step = MotorStep {
+            feet: Vec3::ZERO,
+            yaw_degrees: 0.,
+            animation: Some(("walk", 0.)),
+            progress: false.into(),
+            yaw_speed: 450.,
+            facing: None,
+            stride: None,
+        };
+        scene.apply_motor_step(key, &motor_step);
     }
     scene
 }
 
 #[test]
-fn a_target_turns_only_a_body_whose_legs_can_leave_its_direction() {
+fn a_target_turns_a_walking_ai_body_with_move_yaw() {
     let target = Vec3::Y * 100.;
-    let strafes = Gait::default();
-    let scene = step(target, false, &strafes);
+    let scene = step(target, false, false);
     assert!((yaw(&scene) - 90.).abs() < 0.01);
     assert!((legs(&scene) + 90.).abs() < 0.01);
-    let walks = Gait {
-        faces_path: true,
-        ..Default::default()
-    };
-    let scene = step(target, false, &walks);
-    assert_eq!((yaw(&scene), legs(&scene)), (0., 0.));
 }
 
 #[test]
 fn a_zombie_turns_to_a_near_enemy_by_its_distance() {
     for (distance, expected) in [(100., 90.), (192., 45.), (300., 0.)] {
-        let scene = step(Vec3::Y * distance, true, &Gait::default());
+        let scene = step(Vec3::Y * distance, true, false);
         assert!((yaw(&scene) - expected).abs() < 0.01, "{distance}");
     }
 }

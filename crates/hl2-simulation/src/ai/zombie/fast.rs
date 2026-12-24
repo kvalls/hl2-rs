@@ -149,6 +149,15 @@ impl Default for FastState {
     }
 }
 
+/// MaxYawSpeed of CFastZombie.
+pub fn max_yaw_speed(activity: &str) -> f32 {
+    match activity {
+        "ACT_TURN_LEFT" | "ACT_TURN_RIGHT" => 120.,
+        "ACT_RUN" => 160.,
+        "ACT_WALK" | "ACT_IDLE" => 25.,
+        _ => 20.,
+    }
+}
 /// The fast zombie's cue for a CZombie cue name; "" where it is silent (FootscuffSound,
 /// PainSound only envelopes its patches).
 pub fn cue(classic: &'static str) -> &'static str {
@@ -460,7 +469,7 @@ impl Zombie {
         if !lost || !matches!(npc.state, NpcState::Combat | NpcState::Alert) {
             return None;
         }
-        npc.state = NpcState::Alert;
+        npc.set_state(NpcState::Alert);
         npc.conditions.clear(COND_LOST_ENEMY);
         npc.conditions.clear(COND_ENEMY_UNREACHABLE);
         npc.enemy = None;

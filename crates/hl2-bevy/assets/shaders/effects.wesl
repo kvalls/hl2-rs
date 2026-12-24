@@ -2,7 +2,7 @@ import package::shaders::source_fog as fog;
 import bevy_pbr::render::{
     mesh_functions,
     forward_io::{Vertex, VertexOutput},
-    mesh_view_bindings::view,
+    mesh_view_bindings::{view, view_transmission_texture},
     view_transformations::position_world_to_clip,
 };
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var effect_texture: texture_2d<f32>;
@@ -110,6 +110,17 @@ fn vertex(vertex: Vertex) -> VertexOutput {
 fn srgb_to_linear(color: vec3<f32>) -> vec3<f32> {
     return select(pow((color + vec3(0.055)) / 1.055, vec3(2.4)), color / 12.92, color <= vec3(0.04045));
 }
+fn linear_to_srgb(color: vec3<f32>) -> vec3<f32> {
+    return select(1.055 * pow(color, vec3(1.0 / 2.4)) - 0.055, color * 12.92, color <= vec3(0.0031308));
+}
+// DecalModulate multiplies the frame's gamma values by 2 x texture (mod2x, no sRGB write); this
+// target blends in linear light. A linear factor can only agree for one brightness of the frame:
+// this one is right on a surface of gamma 0.3, an ordinary wall indoors, and near it elsewhere.
+// Gray 0.5 leaves every surface as it is.
+fn mod2x_factor(texel: vec3<f32>) -> vec3<f32> {
+    let frame = vec3(0.3);
+    return srgb_to_linear(2.0 * texel * frame) / srgb_to_linear(frame);
+}
 @fragment
 fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     var color = textureSample(effect_texture, effect_sampler, mesh.uv);
@@ -121,7 +132,7 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     // exposure applies.
     if parameters.w > 1.5 {
         if color.a < parameters.x { discard; }
-        return vec4(0.5 * fog::apply_fog_modulate(srgb_to_linear(color.rgb * parameters.z), vec3(1.0), mesh.world_position.xyz), 1.0);
+        return vec4(0.5 * fog::apply_fog_modulate(mod2x_factor(color.rgb * parameters.z * 0.5), vec3(1.0), mesh.world_position.xyz), 1.0);
     }
     // Lit decals (w = 1, DecalBaseTimesLightmapAlphaBlend): texture x the linear light
     // of the surface beneath (vertex colour) x exposure, as the world is lit.
@@ -129,10 +140,14 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         if color.a < parameters.x { discard; }
         return vec4(fog::apply_fog(srgb_to_linear(color.rgb) * mesh.color.rgb, mesh.world_position.xyz) * view.exposure, color.a);
     }
-    // Sun and dim beams (w = -1, z = linear HDR scale): sprites add in gamma space, so a dim color is a few levels on any
-    // background. Converting the product as below would leave a third of that.
+    // Spotlights (w = -1, beam w = -2): Source's Sprite shader reads and writes without sRGB, so its sprites add
+    // to the frame's gamma values (sprite_dx9 $nosrgb, TONEMAP_SCALE_GAMMA). Returned is what that
+    // adds in linear light over the frame below. A beam fades out along its texture's v.
     if parameters.w < -0.5 {
-        return vec4(fog::apply_fog_additive(srgb_to_linear(color.rgb) * mesh.color.rgb * parameters.z, mesh.world_position.xyz) * view.exposure, color.a);
+        let shade = select(1.0, 1.0 - mesh.uv.y, parameters.w < -1.5);
+        let light = color.rgb * mesh.color.rgb * color.a * shade * parameters.z * pow(view.exposure, 1.0 / 2.2);
+        let below = saturate(textureLoad(view_transmission_texture, vec2<i32>(mesh.position.xy), 0).rgb);
+        return vec4(fog::apply_fog_additive(srgb_to_linear(saturate(linear_to_srgb(below) + light)) - below, mesh.world_position.xyz), 1.0);
     }
     color *= mesh.color;
     if color.a < parameters.x { discard; }

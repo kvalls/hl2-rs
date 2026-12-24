@@ -19,6 +19,7 @@ impl Gameplay {
             dead: player.dead,
             suit: self.inventory.suit,
             noclip: fly,
+            walks: player.wish_velocity != glam::Vec3::ZERO,
         }
     }
     /// This tick's actions. CHL2_Player::PlayerRunCommand: no +USE on a barnacle.

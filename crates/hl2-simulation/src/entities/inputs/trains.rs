@@ -61,6 +61,15 @@ pub(super) fn tracktrain(scene: &mut Scene, d: &Delivery) -> bool {
     true
 }
 
+/// CPathCorner::InputInPass.
+pub(super) fn path_corner(scene: &mut Scene, d: &Delivery) -> bool {
+    let passed = d.input == "inpass";
+    if passed {
+        scene.fire(d.id, "OnPass", d.pending.activator);
+    }
+    passed
+}
+
 /// InPass (OnPass), EnablePath, DisablePath and TogglePath.
 pub(super) fn path_track(scene: &mut Scene, d: &Delivery) -> bool {
     let id = d.id;

@@ -447,7 +447,7 @@ impl Gameplay {
         scene.load_vehicles(&world, vfs);
         actors::prepare_choreography_animations(&mut world, vfs, &scene);
         let map = world.name.clone();
-        let npcs = actors::prepare_npcs(&mut world, vfs, &map, revision);
+        let npcs = actors::prepare_npcs(&mut world, vfs, &map, revision, &scene);
         let weapons = hl2_simulation::gameplay::definitions(vfs)?;
         let precached_weapons =
             hl2_simulation::gameplay::required_weapons(&world, &weapons, extra_weapons);

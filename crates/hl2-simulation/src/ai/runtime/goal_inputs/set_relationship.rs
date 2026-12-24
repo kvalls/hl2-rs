@@ -195,7 +195,7 @@ mod dispatch_tests {
             "player D_LI 99 npc_citizen D_LI 99".into(),
             usize::MAX,
         ));
-        ai.inputs(&world, &mut scene, &mut controller);
+        ai.inputs(&world, &mut scene, &mut controller, glam::Vec3::ZERO);
         assert_eq!(
             ai.relationship_overrides.get(&(0, PLAYER)),
             Some(&Disposition::LI)

@@ -20,11 +20,15 @@ fn walk(
             speed,
             waypoints: &path[next..],
             ideal,
+            share: 1.,
             accel: accel.of(ideal),
             arrival_distance,
+            body: 0.,
+            arrival: None,
         };
-        let (mut distance, new_speed) = step(&plan, dt);
-        speed = new_speed;
+        let step = step(&plan, dt);
+        let mut distance = step.distance;
+        speed = step.speed;
         while distance > 0. && next < path.len() {
             let leg = path[next] - feet;
             let length = leg.truncate().length();
@@ -88,16 +92,70 @@ fn an_arrival_distance_slows_to_a_walk_there() {
         speed,
         waypoints: &path[1..],
         ideal: 50.,
+        share: 1.,
         accel: 100.,
         arrival_distance: 48.,
+        body: 0.,
+        arrival: None,
     };
     // At full speed 60 units before the goal (12 before the stop) it brakes at the full
     // 100 u/s/s: the speed it may still have there is sqrt(1 + 2 x 100 x 12) = 49.
-    let (_, speed) = step(&plan(Vec3::new(340., 0., 0.), 50.), 0.015);
+    let Step { speed, left, .. } = step(&plan(Vec3::new(340., 0., 0.), 50.), 0.015);
     assert!((speed - (49. - 100. * 0.015)).abs() < 0.05, "{speed}");
+    // GetMoveScriptTotalTime leaves out the leg that brakes to the stop: only the first move
+    // interval is left.
+    assert!((0.09..0.12).contains(&left), "{left}");
     // Far away it keeps its speed.
-    let (distance, speed) = step(&plan(Vec3::new(100., 0., 0.), 50.), 0.015);
+    let Step {
+        distance, speed, ..
+    } = step(&plan(Vec3::new(100., 0., 0.), 50.), 0.015);
     assert!((speed - 50.).abs() < 0.01 && (distance - 0.75).abs() < 0.01);
+}
+
+#[test]
+fn a_walk_slows_for_its_goal_from_its_braking_distance_on() {
+    // 50 u/s against 100 u/s/s: 12.5 units.
+    for (x, slowing) in [(100., false), (187., false), (188., true), (199., true)] {
+        let plan = Plan {
+            feet: Vec3::X * x,
+            heading: Vec2::X,
+            speed: 50.,
+            waypoints: &[Vec3::new(200., 0., 0.)],
+            ideal: 50.,
+            share: 1.,
+            accel: 100.,
+            arrival_distance: 0.,
+            body: 0.,
+            arrival: None,
+        };
+        assert_eq!(step(&plan, 0.015).slowing, slowing, "at {x}");
+    }
+}
+
+#[test]
+fn the_time_left_is_what_the_walk_then_takes() {
+    let corner = [
+        Vec3::ZERO,
+        Vec3::new(300., 0., 0.),
+        Vec3::new(300., 300., 0.),
+    ];
+    for path in [&corner[..2], &corner[..]] {
+        let plan = Plan {
+            feet: path[0],
+            heading: Vec2::ZERO,
+            speed: 0.,
+            waypoints: &path[1..],
+            ideal: 50.,
+            share: 1.,
+            accel: 100.,
+            arrival_distance: 0.,
+            body: 0.,
+            arrival: None,
+        };
+        let left = step(&plan, 0.015).left;
+        let (time, _) = walk(path, 50., Accel::PlusFifty, 0., 0.1);
+        assert!((left - time).abs() < 0.15, "{left} vs {time}");
+    }
 }
 
 #[test]
@@ -112,4 +170,80 @@ fn the_metrocop_accelerates_twice_its_speed_and_unblended_classes_have_no_motor(
     let path = [Vec3::ZERO, Vec3::new(300., 0., 0.)];
     let (cop, _) = walk(&path, 80., Accel::Twice, 0., 0.1);
     assert!((cop - (300. / 80. + 0.5)).abs() < 0.05, "{cop}");
+}
+
+/// Seconds a citizen (walk_all, 80 u/s) takes between two x on its way over
+/// d1_trainstation_01's stairs from the passengers' car to the platform: six steps of 8 units,
+/// 12 deep, down from x 34 (-5296 on the map) to the floor at 94.
+fn over_the_stairs(start: Vec3, goal: Vec3, between: [f32; 2]) -> f32 {
+    use crate::npc::tests::{cube, key, make_controller, pose, request, world};
+    let steps = (0..6).map(|i| i as f32).map(|i| {
+        let edge = Vec3::new(34. + 12. * i, 100., 48. - 8. * i);
+        cube(Vec3::new(-200., -100., 0.), edge)
+    });
+    let physics = crate::physics::Physics::new(&world(steps.collect()));
+    let mut controller = make_controller(None);
+    controller.set_class(7, "npc_barney");
+    let mut at = pose(start);
+    let state = controller.request(key(1), request(goal), at, &physics, &[]);
+    assert!(state.is_moving(), "{state:?}");
+    let mut times = [None; 2];
+    for tick in 0..1000 {
+        for moved in controller.tick(&physics, &[at], &[], 0.015, false) {
+            (at.feet, at.yaw_degrees) = (moved.feet, moved.yaw_degrees);
+        }
+        for (time, x) in times.iter_mut().zip(between) {
+            if (at.feet.x - x) * (goal.x - start.x) >= 0. {
+                time.get_or_insert(tick as f32 * 0.015);
+            }
+        }
+    }
+    let state = controller.status(key(1));
+    let [Some(from), Some(to)] = times else {
+        panic!("{state:?} at {}", at.feet);
+    };
+    to - from
+}
+
+#[test]
+fn stairs_are_walked_slower_and_the_speed_comes_back_below_them() {
+    let (top, floor) = (Vec3::new(0., 0., 48.), Vec3::new(300., 0., 0.));
+    // Native (owned game, positions of every tick): citizen_train_1 takes 1.87 s from -5290 to
+    // -5164, citizen_train_2 1.89 s; at full speed it would be 1.58 s.
+    let down = over_the_stairs(top, floor, [40., 166.]);
+    assert!((down - 1.88).abs() < 0.04, "{down}");
+    // On the level it walks at its full speed.
+    let level = over_the_stairs(top, floor, [180., 260.]);
+    assert!((level - 1.).abs() < 0.04, "{level}");
+    // Up it is half the speed (SDK; not measured natively).
+    let up = over_the_stairs(floor, top, [82., 46.]);
+    assert!((up - 0.9).abs() < 0.06, "{up}");
+}
+
+#[test]
+fn a_blended_motor_keeps_travel_speed_when_facing_sideways() {
+    use crate::npc::tests::{key, make_controller, pose, request, world};
+    use crate::physics::Physics;
+    let physics = Physics::new(&world(vec![]));
+    let travel = |yaw_degrees| {
+        let mut controller = make_controller(None);
+        controller.set_class(7, "npc_barney");
+        let mut actor = pose(Vec3::ZERO);
+        actor.yaw_degrees = yaw_degrees;
+        let destination = request(Vec3::X * 400.);
+        controller.request(key(1), destination.clone(), actor, &physics, &[]);
+        for tick in 0..80 {
+            if tick == 40 {
+                controller.cancel(key(1));
+                controller.request(key(1), destination.clone(), actor, &physics, &[]);
+            }
+            let updates = controller.tick(&physics, &[actor], &[], 0.015, false);
+            actor.feet = updates.last().unwrap().feet;
+        }
+        actor.feet.x
+    };
+    let forward = travel(0.);
+    let sideways = travel(90.);
+    assert!(forward > 30., "{forward}");
+    assert!((sideways - forward).abs() < 0.01, "{sideways} vs {forward}");
 }

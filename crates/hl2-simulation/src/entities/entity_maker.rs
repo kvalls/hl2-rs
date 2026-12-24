@@ -203,6 +203,7 @@ impl EntityMakers {
                 contents_mask: NPC_SOLID_MASK,
                 excluded_entities: &[maker_id],
                 transients: &[],
+                ..Default::default()
             },
         );
         trace.trace.fraction >= 1. && !trace.trace.start_solid

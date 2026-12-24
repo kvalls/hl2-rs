@@ -10,8 +10,10 @@ from images import png_rgb
 
 OPAQUE = "\n        base.a = 1.0;\n"
 PROBE = '''
+    @if(MAY_DISCARD) {
         if base.a < 0.999 { return vec4(1.0,0.0,1.0,1.0); }
-        if base.a >= 0.999 { return vec4(0.0,1.0,0.0,1.0); }
+        return vec4(0.0,1.0,0.0,1.0);
+    }
 '''
 
 

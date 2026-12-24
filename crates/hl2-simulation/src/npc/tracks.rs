@@ -1,8 +1,8 @@
-//! Locomotion root-motion tracks: the forward-track check and a scripted custom move's
-//! track (SDK ai_basenpc_schedule.cpp StartScriptMoveToTargetTask: CINE_MOVETO_CUSTOM
-//! moves with GetScriptCustomMoveActivity, ACT_SCRIPT_CUSTOM_MOVE when m_iszCustomMove
-//! names a sequence, and GetScriptCustomMoveSequence plays that sequence).
-use super::{GoalBlockReason, Locomotion, MoveStyle};
+//! Locomotion root-motion tracks: the forward-track check and the custom moves' tracks (SDK
+//! ai_basenpc_schedule.cpp: CINE_MOVETO_CUSTOM and a scene MOVETO move with
+//! ACT_SCRIPT_CUSTOM_MOVE when m_iszCustomMove or the event's style names a sequence, and
+//! GetScriptCustomMoveSequence plays that sequence).
+use super::{Controller, GoalBlockReason, GoalKey, Locomotion, MoveStyle};
 use glam::{Vec2, Vec3};
 use modkit_core::animation::{BlendAxis, PoseParameter, Rig, RootMotion};
 use source_assets::models::MotionSequence;
@@ -37,11 +37,34 @@ pub(super) struct Aim {
     pub stride: Option<Arc<DirectionalStride>>,
 }
 
-/// The aiming walk/run (move and shoot) and the plain walk/run directional strides.
+/// The aiming walk/run (move and shoot) and the plain moves' directional strides.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Strides {
     aim: BTreeMap<MoveStyle, Aim>,
     plain: BTreeMap<MoveStyle, Arc<DirectionalStride>>,
+    /// Travel by sequence, for `bind_strides`.
+    travel: BTreeMap<String, Travel>,
+}
+
+/// A sequence's travel per cycle in each of its blends, read before its clip is loaded.
+#[derive(Clone, Debug)]
+pub(super) struct Travel {
+    displacements: Vec<Vec2>,
+    groups: [usize; 2],
+}
+
+impl Travel {
+    fn of(motion: &MotionSequence) -> Option<Self> {
+        let displacements = motion
+            .blends
+            .iter()
+            .map(|track| Some(track.movement(0., 1.).ok()?.position.truncate()))
+            .collect::<Option<Vec<_>>>()?;
+        Some(Self {
+            displacements,
+            groups: motion.blend_dimensions,
+        })
+    }
 }
 
 impl Strides {
@@ -50,23 +73,6 @@ impl Strides {
     }
     pub fn len(&self) -> usize {
         self.aim.len()
-    }
-    /// The drawn plain walk or run.
-    pub fn play_plain(&mut self, style: MoveStyle, stride: Option<Arc<DirectionalStride>>) {
-        match stride {
-            Some(stride) => self.plain.insert(style, stride),
-            None => self.plain.remove(&style),
-        };
-    }
-    /// The drawn aiming walk or run.
-    pub fn play_aim(
-        &mut self,
-        style: MoveStyle,
-        name: &str,
-        stride: Option<Arc<DirectionalStride>>,
-    ) {
-        let name = name.to_owned();
-        self.aim.insert(style, Aim { name, stride });
     }
 }
 
@@ -80,7 +86,7 @@ pub(crate) struct DirectionalStride {
 }
 
 impl DirectionalStride {
-    pub(super) fn from_clip(rig: &Rig, name: &str, motion: &MotionSequence) -> Option<Self> {
+    fn from_clip(rig: &Rig, name: &str, travel: &Travel) -> Option<Self> {
         let clip = rig.clips.get(name)?;
         let grid = clip.layer.blend.as_ref()?;
         let [Some(axis), None] = &grid.axes else {
@@ -90,22 +96,18 @@ impl DirectionalStride {
         let clip_duration = clip.duration();
         if !clip.looping
             || pose.name != "move_yaw"
-            || grid.groups != motion.blend_dimensions
+            || grid.groups != travel.groups
             || grid.groups[1] != 1
             || grid.groups[0] < 2
             || clip_duration <= 0.
+            || travel.displacements.len() != grid.groups[0]
         {
             return None;
         }
-        let displacements = motion
-            .blends
-            .iter()
-            .map(|track| Some(track.movement(0., 1.).ok()?.position.truncate()))
-            .collect::<Option<Vec<_>>>()?;
-        (displacements.len() == grid.groups[0]).then_some(Self {
+        Some(Self {
             axis: axis.clone(),
             pose: pose.clone(),
-            displacements,
+            displacements: travel.displacements.clone(),
             clip_duration,
         })
     }
@@ -127,6 +129,43 @@ impl DirectionalStride {
     pub(crate) fn seconds_for_step(&self, distance: f32, yaw: f32, scale: f32) -> Option<f32> {
         let stride = self.stride(yaw)? * scale;
         (stride > 0.1).then(|| distance * self.clip_duration / stride)
+    }
+}
+
+impl Controller {
+    /// Binds an actor's strides once its rig holds the clips `Locomotion::required_clips` named.
+    pub fn bind_strides(&mut self, entity: usize, rig: &Rig) {
+        if let Some(actor) = self.actors.get_mut(&entity) {
+            actor.locomotion.bind_strides(rig);
+            let variants = actor.variants.values_mut();
+            variants.for_each(|locomotion| locomotion.bind_strides(rig));
+        }
+    }
+
+    /// Travel at `yaw` from the body over the forward travel, of the actor's walk.
+    #[cfg(test)]
+    pub(crate) fn walk_ratio(&self, entity: usize, yaw: f32) -> Option<f32> {
+        let locomotion = &self.actors.get(&entity)?.locomotion;
+        let stride = locomotion.played_stride(MoveStyle::Walk, false)?;
+        Some(stride.stride(yaw)? / stride.stride(0.)?)
+    }
+
+    /// The played walk/run's directional stride (the aiming one while move and shoot).
+    pub(crate) fn movement_stride(
+        &self,
+        key: GoalKey,
+        sequence: &str,
+    ) -> Option<(&DirectionalStride, f32)> {
+        let actor = self.actors.get(&key.actor)?;
+        let goal = self.goals.get(&key)?;
+        let stride = actor
+            .locomotion
+            .played_stride(goal.request.style, actor.aiming)?;
+        let name = actor
+            .locomotion
+            .played_name(goal.request.style, actor.aiming);
+        name.eq_ignore_ascii_case(sequence)
+            .then_some((stride, actor.scale))
     }
 }
 
@@ -153,11 +192,7 @@ pub(super) fn ground_ratio(actor: &super::Actor, goal: &super::Goal, track: &Roo
 }
 
 impl Locomotion {
-    pub(super) fn played_stride(
-        &self,
-        style: MoveStyle,
-        aiming: bool,
-    ) -> Option<&DirectionalStride> {
+    fn played_stride(&self, style: MoveStyle, aiming: bool) -> Option<&DirectionalStride> {
         let style = self.resolved(style);
         match self.aim.get(&style).filter(|_| aiming) {
             Some(aim) => aim.stride.as_deref(),
@@ -165,51 +200,81 @@ impl Locomotion {
         }
     }
 
-    /// Directional strides of the plain walk and run, read beside their central tracks.
-    pub(crate) fn set_strides(&mut self, rig: &Rig, sequences: &BTreeMap<String, MotionSequence>) {
-        self.aim.plain = [MoveStyle::Walk, MoveStyle::Run]
-            .into_iter()
-            .filter_map(|style| {
-                let name = self.sequence_name(style).to_lowercase();
-                let stride = DirectionalStride::from_clip(rig, &name, sequences.get(&name)?)?;
-                Some((style, Arc::new(stride)))
-            })
-            .collect();
+    /// Tracks from named looping sequences with their expected activities (the
+    /// sequence SelectWeightedSequence picks for the translated ACT_WALK/ACT_RUN).
+    pub fn from_named(
+        sequences: &BTreeMap<String, MotionSequence>,
+        styles: [(MoveStyle, &str, &str); 2],
+    ) -> Self {
+        let mut result = Self::default();
+        for (style, name, activity) in styles {
+            if name.to_lowercase() != style.sequence() {
+                result.names.insert(style, name.to_owned());
+            }
+            result.note_travel(name, sequences);
+            match checked_track(sequences, name, Some(activity)) {
+                Ok(track) => {
+                    result.tracks.insert(style, track);
+                }
+                Err(reason) => {
+                    result.failures.insert(style, reason);
+                }
+            }
+        }
+        result
     }
 
-    /// Load aim clip timing beside the ground tracks. Missing stride data preserves the old clock.
+    fn note_travel(&mut self, name: &str, sequences: &BTreeMap<String, MotionSequence>) {
+        let name = name.to_lowercase();
+        if let Some(travel) = sequences.get(&name).and_then(Travel::of) {
+            self.aim.travel.insert(name, travel);
+        }
+    }
+
+    /// The directional strides of every move, once `rig` holds the clips. A move without
+    /// them travels at its forward speed whichever way the body faces.
+    pub(super) fn bind_strides(&mut self, rig: &Rig) {
+        let travel = &self.aim.travel;
+        let stride = |name: &str| {
+            let name = name.to_lowercase();
+            DirectionalStride::from_clip(rig, &name, travel.get(&name)?).map(Arc::new)
+        };
+        let plain = (self.tracks.keys())
+            .filter_map(|&style| Some((style, stride(&self.sequence_name(style))?)))
+            .collect();
+        let aim: Vec<_> = self.aim.aim.values().map(|a| stride(&a.name)).collect();
+        for (aim, stride) in self.aim.aim.values_mut().zip(aim) {
+            aim.stride = stride;
+        }
+        self.aim.plain = plain;
+    }
+
+    /// The aiming walk and run, with their travel read beside the ground tracks.
     pub(crate) fn set_aim(
         &mut self,
         (walk, run): (&str, &str),
-        rig: &Rig,
         sequences: &BTreeMap<String, MotionSequence>,
     ) {
-        self.aim.aim = [(MoveStyle::Walk, walk), (MoveStyle::Run, run)]
-            .into_iter()
-            .map(|(style, name)| {
-                let stride = sequences
-                    .get(name)
-                    .and_then(|motion| DirectionalStride::from_clip(rig, name, motion))
-                    .map(Arc::new);
-                (
-                    style,
-                    Aim {
-                        name: name.to_owned(),
-                        stride,
-                    },
-                )
-            })
-            .collect();
+        for (style, name) in [(MoveStyle::Walk, walk), (MoveStyle::Run, run)] {
+            self.note_travel(name, sequences);
+            let aim = Aim {
+                name: name.to_owned(),
+                stride: None,
+            };
+            self.aim.aim.insert(style, aim);
+        }
     }
 
-    /// The custom move's sequence and its central forward track, read at actor setup
+    /// One custom move's sequence and its central forward track, read at actor setup
     /// (d1_trainstation_01's vort_sweepy: Walk_all_HoldBroom). A missing or unusable
     /// sequence is kept as the failure and the custom move walks.
     pub fn set_custom(&mut self, name: &str, sequences: &BTreeMap<String, MotionSequence>) {
         match checked_track(sequences, name, None) {
             Ok(track) => {
-                self.names.insert(MoveStyle::Custom, name.to_lowercase()); // rig clips use lower case
-                self.tracks.insert(MoveStyle::Custom, track);
+                let style = MoveStyle::custom(name);
+                self.note_travel(name, sequences);
+                self.names.insert(style, name.to_lowercase()); // rig clips use lower case
+                self.tracks.insert(style, track);
             }
             Err(reason) => {
                 self.custom_failure = Some(reason);
@@ -218,7 +283,7 @@ impl Locomotion {
     }
     /// The style that moves: a custom move without its own track walks.
     pub(super) fn resolved(&self, style: MoveStyle) -> MoveStyle {
-        if style == MoveStyle::Custom && !self.tracks.contains_key(&MoveStyle::Custom) {
+        if matches!(style, MoveStyle::Custom(_)) && !self.tracks.contains_key(&style) {
             MoveStyle::Walk
         } else {
             style
@@ -287,7 +352,9 @@ mod tests {
         let sequences = source_assets::models::read_root_motion(&vfs, model, &wanted).unwrap();
         let rig = source_assets::animation::load(&vfs, model, &wanted).unwrap();
         for name in names {
-            let stride = DirectionalStride::from_clip(&rig, name, &sequences[name]).unwrap();
+            let stride =
+                DirectionalStride::from_clip(&rig, name, &Travel::of(&sequences[name]).unwrap())
+                    .unwrap();
             let forward = stride.seconds_for_step(128.86829, 0., 1.).unwrap();
             let left = stride.seconds_for_step(96.366234, -90., 1.).unwrap();
             let right = stride.seconds_for_step(97.01705, 90., 1.).unwrap();
@@ -313,7 +380,9 @@ mod tests {
         let model = "models/combine_soldier.mdl";
         let sequences = source_assets::models::read_root_motion(&vfs, model, &wanted).unwrap();
         let rig = source_assets::animation::load(&vfs, model, &wanted).unwrap();
-        let stride = DirectionalStride::from_clip(&rig, name, &sequences[name]).unwrap();
+        let stride =
+            DirectionalStride::from_clip(&rig, name, &Travel::of(&sequences[name]).unwrap())
+                .unwrap();
         // CAI_BlendedMotor: sideways and backward blends travel shorter strides.
         let forward = stride.stride(0.).unwrap();
         for yaw in [-90., 90., 180.] {
@@ -362,16 +431,19 @@ mod tests {
             (Vec3::new(128.86829 / 2., 97.01705 / 2., 0.), 0., 0.6),
             (Vec3::new(128.86829 / 2., 97.01705 / 2., 0.), 90., 0.6),
         ] {
-            scene.states[0].ai_move_facing = Some(crate::entities::MoveFacing {
-                point: feet + Vec3::X * 64.,
-                until: 1.,
-                zombie: false,
-            });
-            let gait = crate::npc::Gait {
+            let ahead = crate::attention::Target::Entity(1);
+            let facing = &mut scene.states[0].facing;
+            facing.add((0., 1.), ahead, feet + Vec3::X * 64., 1.);
+            let step = crate::npc::MotorStep {
+                feet,
+                yaw_degrees: yaw,
+                animation: Some((name, 0.01)),
+                progress: false.into(),
+                yaw_speed: 450.,
+                facing: None,
                 stride: Some((stride, 1.)),
-                ..Default::default()
             };
-            scene.apply_gait(key, feet, yaw, Some((name, 0.01)), false, &gait);
+            scene.apply_motor_step(key, &step);
             assert_eq!(scene.states[0].origin, feet);
             assert!((scene.animation_time(0) - expected).abs() < 1e-5);
         }
@@ -409,24 +481,30 @@ mod tests {
         let mut l = Locomotion::default();
         l.tracks
             .insert(MoveStyle::Walk, sequence(1, 80.).blends[0].clone());
-        assert_eq!(l.resolved(MoveStyle::Custom), MoveStyle::Walk);
-        assert_eq!(l.played_name(MoveStyle::Custom, false), "walk_all");
+        let broom = MoveStyle::custom("walk_all_HoldBroom");
+        assert_eq!(l.resolved(broom), MoveStyle::Walk);
+        assert_eq!(l.played_name(broom, false), "walk_all");
         let sequences = BTreeMap::from([
             ("walk_all_holdbroom".to_owned(), sequence(1, 40.)),
+            ("walk_all_moderate".to_owned(), sequence(1, 60.)),
             ("broom_once".to_owned(), sequence(0, 40.)),
         ]);
         // Not looping: kept as the failure; the custom move walks.
         l.set_custom("broom_once", &sequences);
-        assert_eq!(l.resolved(MoveStyle::Custom), MoveStyle::Walk);
+        assert_eq!(l.resolved(broom), MoveStyle::Walk);
         assert!(l.custom_failure.is_some());
         l.set_custom("Walk_all_HoldBroom", &sequences);
-        assert_eq!(l.resolved(MoveStyle::Custom), MoveStyle::Custom);
-        assert_eq!(
-            l.played_name(MoveStyle::Custom, false),
-            "walk_all_holdbroom"
-        );
+        assert_eq!(l.resolved(broom), broom);
+        assert_eq!(l.played_name(broom, false), "walk_all_holdbroom");
         assert!(l.required_clips().contains("walk_all_holdbroom"));
-        assert_eq!(l.track(MoveStyle::Custom).unwrap().records[0].v0, 40.);
+        assert_eq!(l.track(broom).unwrap().records[0].v0, 40.);
+        // An actor may have several (d3_breen_01's Breen); a scene names one as its style.
+        l.set_custom("Walk_all_moderate", &sequences);
+        let moderate = MoveStyle::parse("Walk_All_Moderate Close_Distance_Once").unwrap();
+        assert_eq!(l.played_name(moderate, false), "walk_all_moderate");
+        assert_eq!(l.played_name(broom, false), "walk_all_holdbroom");
+        assert_eq!(MoveStyle::parse("Run"), Ok(MoveStyle::Run));
+        assert!(MoveStyle::parse("CrouchWalk").is_err());
         // The walk and run are untouched.
         assert_eq!(l.resolved(MoveStyle::Walk), MoveStyle::Walk);
     }

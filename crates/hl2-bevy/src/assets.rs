@@ -45,7 +45,8 @@ use vmt_vars::{direct_properties, material_properties};
 
 pub(super) const MAX_TEXTURE_DIMENSION: usize = 2048;
 pub(super) const MAX_TEXTURE_BYTES: usize = 64 * 1024 * 1024;
-pub(super) const MAX_DECODED_BYTES: usize = 512 * 1024 * 1024;
+/// 512 MiB of largest levels and the third their mip chains add.
+pub(crate) const MAX_DECODED_BYTES: usize = 512 * 1024 * 1024 / 3 * 4;
 pub(super) const MAX_MATERIALS: usize = 16384;
 /// Animation frames, each with its authored mip chain (largest first).
 pub type TextureFrames = Arc<Vec<Arc<Vec<Image>>>>;
@@ -112,7 +113,7 @@ pub fn map_metadata(loaded: &LoadedMap) -> serde_json::Value {
         .collect();
     serde_json::json!({"loading_ms":loaded.load_timings,"detail_props":loaded.details.report(),"ropes":loaded.ropes.report(),"decal_index":loaded.gameplay.impacts.decal_index_report(),"map":loaded.world.name,"bsp_revision":loaded.revision,"models":loaded.models,"texture_errors":loaded.texture_errors,"asset_warnings":loaded.world.warnings,
         "spawn_sky_visibility":format!("{:?}",loaded.bsp.sky_visibility(loaded.world.spawn().0)),
-        "textures":{"source_materials":loaded.materials.len(),"unique_base_textures":unique.len(),"decoded_base_bytes":unique.values().sum::<usize>(),"decoded_base_budget":512*1024*1024,
+        "textures":{"source_materials":loaded.materials.len(),"unique_base_textures":unique.len(),"decoded_base_bytes":unique.values().sum::<usize>(),"decoded_base_budget":MAX_DECODED_BYTES,
             "owned_eye_dx8_fallbacks":loaded.materials.iter().filter(|(_,m)|m.eye_fallback).map(|(n,_)|n).collect::<Vec<_>>()}})
 }
 
@@ -131,6 +132,9 @@ pub struct MaterialData {
     pub iris_path: Option<String>,
     pub eye_fallback: bool,
     pub alpha_cutoff: Option<f32>,
+    /// $allowalphatocoverage: with antialiasing on, the alpha-tested texture's alpha covers
+    /// that share of a pixel's samples, so thin things (fences) fade with distance.
+    pub alpha_to_coverage: bool,
     pub translucent: bool,
     pub additive: bool,
     /// `DecalModulate` (mod2x) or `Modulate` (1x multiply or `$mod2x 1`): multiplies the frame,
@@ -196,6 +200,28 @@ pub struct MaterialData {
     pub phong: Option<phong::PhongData>,
 }
 
+impl MaterialData {
+    /// The base texture's upload key, and whether the sampler decodes it to linear light.
+    /// DecalModulate alone reads it in gamma (SDK EnableSRGBRead false).
+    pub fn base_key(&self) -> Option<(String, bool)> {
+        let path = self.base_path.as_ref()?;
+        Some((
+            color_key(path, !self.modulate.is_active()),
+            !self.modulate.is_active(),
+        ))
+    }
+    pub fn iris_key(&self) -> Option<String> {
+        self.iris_path.as_ref().map(|path| color_key(path, true))
+    }
+}
+/// A texture's upload key: colors decoded by the sampler and raw data (masks) are two images.
+pub fn color_key(path: &str, linear_light: bool) -> String {
+    if linear_light {
+        format!("{path}#srgb")
+    } else {
+        path.to_owned()
+    }
+}
 impl Default for MaterialData {
     fn default() -> Self {
         Self {
@@ -209,6 +235,7 @@ impl Default for MaterialData {
             iris_path: None,
             eye_fallback: false,
             alpha_cutoff: None,
+            alpha_to_coverage: false,
             translucent: false,
             additive: false,
             modulate: Modulate::None,
@@ -449,6 +476,7 @@ pub(super) fn metadata(definition: &Definition) -> Result<MaterialData> {
     if scalar(p, "$alphatest", 0.)?.trunc() != 0. {
         let reference = scalar(p, "$alphatestreference", 0.5)?;
         material.alpha_cutoff = Some(if reference > 0. { reference } else { 0.5 });
+        material.alpha_to_coverage = scalar(p, "$allowalphatocoverage", 0.)?.trunc() != 0.;
     }
     if let Some(color) = p.get("$color") {
         let bytes = color.trim().starts_with('{');
@@ -580,7 +608,7 @@ fn load_envmap(
         .checked_add(cube.bytes())
         .context("decoded VTF byte count overflow")?;
     if total > MAX_DECODED_BYTES {
-        bail!("map decoded texture budget exceeds 512 MiB");
+        bail!("map decoded texture budget exceeds 683 MiB");
     }
     *decoded_bytes = total;
     Ok(Some((path, cube)))
@@ -878,7 +906,7 @@ fn cached_texture(
         .checked_add(image.data.len())
         .context("decoded VTF byte count overflow")?;
     if total > MAX_DECODED_BYTES {
-        bail!("map decoded texture budget exceeds 512 MiB");
+        bail!("map decoded texture budget exceeds 683 MiB");
     }
     *decoded_bytes = total;
     let image = Arc::new(image);
@@ -1145,6 +1173,7 @@ mod tests {
             "$alpha" "0.4" "$nocull" "1" "$color" "{128 64 255}"
             "$basetexturetransform" "center 0 0 scale 2 3 translate 0.1 -0.2"
             "$translucent" "1" "$alphatest" "1" "$alphatestreference" "0.3"
+            "$AllowAlphaToCoverage" "1"
         }"#,
         )
         .unwrap();
@@ -1156,6 +1185,7 @@ mod tests {
         let material = metadata(&definition).unwrap();
         assert!(material.translucent && material.two_sided);
         assert_eq!(material.alpha_cutoff, Some(0.3));
+        assert!(material.alpha_to_coverage);
         assert_eq!(material.opacity, 0.4);
         assert_eq!(material.tint, [128. / 255., 64. / 255., 1.]);
         assert_eq!(material.uv_transform, [[2., 0., 0.1], [0., 3., -0.2]]);
@@ -1783,7 +1813,7 @@ mod owned_frag_replay {
 mod owned_route_cost {
     use glam::Vec3;
     use hl2_simulation::{
-        npc::{ActorPose, GoalKey, GoalState, MoveRequest, MoveStyle},
+        npc::{ActorPose, GoalKey, GoalState, MoveRequest, MoveStyle, Tolerance},
         physics::Physics,
     };
     #[test]
@@ -1851,7 +1881,8 @@ mod owned_route_cost {
                         target_feet: *to,
                         style: MoveStyle::Run,
                         event_distance: 0.,
-                        force_short: false,
+                        tolerance: Tolerance::Event,
+                        arrival_yaw: None,
                     },
                     ActorPose {
                         entity: actor,
@@ -1912,7 +1943,8 @@ mod owned_route_cost {
                     target_feet: *target,
                     style: MoveStyle::Run,
                     event_distance: 0.,
-                    force_short: false,
+                    tolerance: Tolerance::Event,
+                    arrival_yaw: None,
                 },
                 ActorPose {
                     entity: cop,

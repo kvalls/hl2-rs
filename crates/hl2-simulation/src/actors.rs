@@ -100,7 +100,8 @@ fn move_caps(
     Ok(crate::npc::MoveCaps::for_class(class, &motion))
 }
 /// The sequences the scripted_sequences naming an actor (m_iszEntity) move it with under
-/// CINE_MOVETO_CUSTOM (m_iszCustomMove naming a sequence, not ACT_WALK).
+/// CINE_MOVETO_CUSTOM (m_iszCustomMove naming a sequence, not ACT_WALK), and those
+/// ForceNPCToActBusy sends it to a hint with.
 fn custom_moves(world: &World, actor: usize) -> std::collections::BTreeSet<String> {
     let Some(name) = world.entities[actor].get("targetname") else {
         return Default::default();
@@ -113,6 +114,7 @@ fn custom_moves(world: &World, actor: usize) -> std::collections::BTreeSet<Strin
         })
         .filter(|e| !crate::entities::custom_move_walks(e))
         .filter_map(|e| e.get("m_iszCustomMove").map(|m| m.trim().to_owned()))
+        .chain(crate::ai::actbusy::orders::move_sequences(world, name))
         .collect()
 }
 /// A sequence and its activity.
@@ -182,9 +184,7 @@ fn locomotion_variants(
     let (choices, aims) = weapon_gaits(rig);
     let required: std::collections::BTreeSet<String> = choices
         .iter()
-        .flat_map(|(_, walk, run)| [&walk.1, &run.1])
-        .flat_map(|activity| crate::npc::sequences_of(rig, activity))
-        .map(|s| s.name.to_lowercase())
+        .flat_map(|(_, walk, run)| [walk.0.clone(), run.0.clone()])
         .chain(custom.iter().map(|name| name.to_lowercase()))
         .collect();
     let wanted = required
@@ -192,10 +192,9 @@ fn locomotion_variants(
         .cloned()
         .chain(
             aims.values()
-                .flat_map(|(walk, run)| [walk, run])
-                .flat_map(|(_, activity)| crate::npc::sequences_of(rig, activity))
-                .map(|s| s.name.to_lowercase())
-                .filter(|name| rig.clips.contains_key(name)),
+                .flat_map(|(walk, run)| [&walk.0, &run.0])
+                .filter(|name| rig.clips.contains_key(*name))
+                .cloned(),
         )
         .collect();
     let sequences =
@@ -216,17 +215,9 @@ fn locomotion_variants(
                     (MoveStyle::Run, &run.0, &run.1),
                 ],
             );
-            locomotion.set_strides(rig, &sequences);
-            let mut activities = vec![
-                (MoveStyle::Walk, false, walk.1.as_str()),
-                (MoveStyle::Run, false, run.1.as_str()),
-            ];
             if let Some((walk, run)) = aims.get(&weapon) {
-                locomotion.set_aim((&walk.0, &run.0), rig, &sequences);
-                activities.push((MoveStyle::Walk, true, walk.1.as_str()));
-                activities.push((MoveStyle::Run, true, run.1.as_str()));
+                locomotion.set_aim((&walk.0, &run.0), &sequences);
             }
-            locomotion.set_choices(&activities, rig, &sequences);
             for name in custom {
                 locomotion.set_custom(name, &sequences);
             }
@@ -271,6 +262,7 @@ fn prepare_actor_data(
     vfs: &Vfs,
     instance: &modkit_core::ModelInstance,
     actor: usize,
+    extra_custom: impl IntoIterator<Item = String>,
 ) -> Result<Option<(PreparedActor, std::collections::BTreeSet<String>)>> {
     let class = world.entities[actor].class();
     let ai_only = AI_GROUND_HUMANS.contains(&class);
@@ -285,7 +277,8 @@ fn prepare_actor_data(
             .rigs
             .get(&instance.asset_key())
             .ok_or_else(|| anyhow::anyhow!("no rig for {}", instance.model))?;
-        let custom = custom_moves(world, actor);
+        let mut custom = custom_moves(world, actor);
+        custom.extend(extra_custom);
         let variants = locomotion_variants(vfs, &instance.model, rig, &custom)?;
         let equipment = world.entities[actor]
             .get("additionalequipment")
@@ -356,12 +349,19 @@ pub fn register_prepared_actor(
             .register_actor(actor, prepared.scale, prepared.ground, prepared.motion)
             .map_err(|e| anyhow::anyhow!("{e:?}"))?;
     }
-    controller.set_accel(actor, crate::npc::blended::Accel::for_class(class));
-    controller.set_turn(actor, crate::ai::turn::Turn::for_class(class));
+    controller.set_class(actor, class);
     if let Some(eye_offset) = prepared.view_offset {
         controller
             .set_view_offset(actor, eye_offset)
             .map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    }
+    if let Some(rig) = world
+        .model_instances
+        .iter()
+        .find(|instance| instance.entity == Some(actor))
+        .and_then(|instance| world.rigs.get(&instance.asset_key()))
+    {
+        controller.bind_strides(actor, rig);
     }
     Ok(())
 }
@@ -380,7 +380,7 @@ pub fn prepare_single_actor(
     else {
         return Ok(None);
     };
-    let Some((prepared, mut wanted)) = prepare_actor_data(world, vfs, &instance, actor)? else {
+    let Some((prepared, mut wanted)) = prepare_actor_data(world, vfs, &instance, actor, [])? else {
         return Ok(None);
     };
     wanted.extend(actbusy_clips.iter().cloned());
@@ -394,6 +394,7 @@ pub fn prepare_npcs(
     vfs: &Vfs,
     map: &str,
     revision: u32,
+    scene: &crate::entities::Scene,
 ) -> crate::npc::Controller {
     let graph = load_graph(world, vfs, map, revision);
     let restrictions = graph
@@ -403,7 +404,7 @@ pub fn prepare_npcs(
     let mut controller = crate::npc::Controller::new(graph, restrictions);
     controller.set_doors(world);
     controller.set_nav_space(&world.nav);
-    let mut clips = std::collections::BTreeMap::new();
+    let mut clips = std::collections::BTreeMap::<String, std::collections::BTreeSet<_>>::new();
     // Normal human hull, step movement and ground/door capabilities are verified per factory:
     // Barney (owned executable) and Kleiner (retail CNPC_Kleiner::Spawn, matching SDK 2013).
     // Other NPC factories need their own hull/motor evidence before being registered here.
@@ -411,7 +412,14 @@ pub fn prepare_npcs(
         let Some(actor) = instance.entity else {
             continue;
         };
-        let loaded = prepare_actor_data(world, vfs, instance, actor).and_then(|opt| match opt {
+        let loaded = prepare_actor_data(
+            world,
+            vfs,
+            instance,
+            actor,
+            scene.scene_move_sequences(world, actor),
+        )
+        .and_then(|opt| match opt {
             Some((prepared, wanted)) => {
                 register_prepared_actor(&mut controller, world, actor, prepared)?;
                 Ok(Some(wanted))
@@ -419,9 +427,8 @@ pub fn prepare_npcs(
             None => Ok(None),
         });
         match loaded {
-            Ok(Some(wanted)) => {
-                clips.insert(instance.asset_key(), wanted);
-            }
+            // Actors that share a model each bring their own moves.
+            Ok(Some(wanted)) => (clips.entry(instance.asset_key()).or_default()).extend(wanted),
             Ok(None) => {}
             Err(error) => world
                 .warnings
@@ -431,7 +438,16 @@ pub fn prepare_npcs(
     add_hint_sequences(world, vfs, &mut clips);
     prepare_actor_animations(world, vfs, clips);
     controller.set_climbers(&world.nav.climbers);
+    bind_strides(world, &mut controller);
     controller
+}
+/// The movers' directional strides, from the clips `prepare_actor_animations` loaded.
+fn bind_strides(world: &World, controller: &mut crate::npc::Controller) {
+    for instance in &world.model_instances {
+        if let (Some(actor), Some(rig)) = (instance.entity, world.rigs.get(&instance.asset_key())) {
+            controller.bind_strides(actor, rig);
+        }
+    }
 }
 /// Every NPC model also loads the busy sequences of the map's actbusy hints
 /// (`actbusy::hint_sequences`: LineIdle01, d1_t01_BreakRoom_WatchBreen).
@@ -495,9 +511,10 @@ pub fn tick_npcs(
             },
         });
     }
+    scene.overlook_player(world, controller);
     for command in scene.movement_commands.drain(..) {
         match command {
-            crate::entities::SceneMoveCommand::CancelScene(owner) => controller.cancel_scene(owner),
+            crate::entities::SceneMoveCommand::Cancel(key) => controller.cancel(key),
             crate::entities::SceneMoveCommand::Start { key, request } => {
                 if let Some(pose) = poses.iter().find(|p| p.entity == key.actor) {
                     controller.request(key, request, *pose, physics, &transients);
@@ -512,22 +529,11 @@ pub fn tick_npcs(
         {
             scene.npc_open_door(world, door, (update.key.actor, update.feet));
         }
-        let animation = update
-            .sequence
-            .as_deref()
-            .map(|s| (s, update.animation_time));
-        let gait = animation
-            .map(|(sequence, _)| controller.gait(update.key, sequence))
-            .unwrap_or_default();
-        scene.apply_gait(
-            update.key,
-            update.feet,
-            update.yaw_degrees,
-            animation,
-            update.state.is_arrived(),
-            &gait,
-        );
+        scene.apply_motor_step(update.key, &controller.motor_step(&update));
     }
+    scene.follow_walkers(world);
+    let on_foot = (!fly).then_some(player);
+    scene.meet_player(world, (&mut *controller, &mut *physics), &poses, on_foot);
     for pose in poses {
         let s = &scene.states[pose.entity];
         physics.set_entity(pose.entity, s.origin, s.rotation, s.collides());
@@ -661,6 +667,36 @@ mod tests {
     use super::*;
     #[test]
     #[ignore = "requires an owned installed Half-Life 2 copy"]
+    fn owned_every_walker_of_the_first_map_walks_slower_sideways() {
+        let game = source_assets::install::discover().unwrap();
+        let vfs = Vfs::mount(&game).unwrap();
+        let map = "d1_trainstation_01";
+        let data = std::fs::read(game.join(format!("hl2/maps/{map}.bsp"))).unwrap();
+        let mut world = source_assets::bsp::Bsp::parse(&data)
+            .unwrap()
+            .world(map)
+            .unwrap();
+        source_assets::models::append_models(&mut world, &vfs);
+        let scene = crate::entities::Scene::new(&world);
+        let npcs = prepare_npcs(&mut world, &vfs, map, 0, &scene);
+        let mut walkers = std::collections::BTreeSet::new();
+        for actor in world.model_instances.iter().filter_map(|i| i.entity) {
+            let class = world.entities[actor].class();
+            if class == "npc_vortigaunt" || !npcs.has_actor(actor) {
+                continue;
+            }
+            // Barney walks for scenes only: his walk is not an AI mover's.
+            let ratio = npcs.walk_ratio(actor, 90.);
+            let ratio = ratio.unwrap_or_else(|| panic!("{class} {actor}: no strides"));
+            assert!((0.5..0.8).contains(&ratio), "{class} {actor}: {ratio}");
+            walkers.insert(class);
+        }
+        assert!(walkers.contains("npc_barney"), "{walkers:?}");
+        assert!(walkers.contains("npc_citizen"), "{walkers:?}");
+        assert!(walkers.contains("npc_metropolice"), "{walkers:?}");
+    }
+    #[test]
+    #[ignore = "requires an owned installed Half-Life 2 copy"]
     fn owned_vortigaunt_sweeps_to_his_spots_with_the_broom_walk() {
         use crate::npc::MoveStyle;
         let vfs = Vfs::mount(&source_assets::install::discover().unwrap()).unwrap();
@@ -677,7 +713,8 @@ mod tests {
             .get("")
             .unwrap_or_else(|| panic!("variants {keys:?}"));
         assert_eq!(v.custom_failure, None);
-        assert_eq!(v.sequence_name(MoveStyle::Custom), "walk_all_holdbroom");
+        let broom = MoveStyle::custom("walk_all_holdbroom");
+        assert_eq!(v.sequence_name(broom), "walk_all_holdbroom");
         assert!(v.required_clips().contains("walk_all_holdbroom"));
     }
     fn zombie_rig(vfs: &Vfs) -> modkit_core::animation::Rig {

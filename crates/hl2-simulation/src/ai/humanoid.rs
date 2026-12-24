@@ -12,13 +12,14 @@ mod behaviors;
 
 mod announce;
 pub mod follow;
+mod push;
 pub(crate) mod train;
 use super::assault::Assault;
 use super::conditions::{
     Cond, Conditions, COND_CAN_MELEE_ATTACK1, COND_CAN_RANGE_ATTACK1, COND_ENEMY_DEAD,
     COND_ENEMY_OCCLUDED, COND_HEAR_DANGER, COND_HEAR_MOVE_AWAY, COND_HEAR_PHYSICS_DANGER,
     COND_HEAVY_DAMAGE, COND_LIGHT_DAMAGE, COND_LOW_PRIMARY_AMMO, COND_NO_PRIMARY_AMMO,
-    COND_SEE_ENEMY, COND_TOO_FAR_TO_ATTACK, LAST_SHARED_CONDITION,
+    COND_PLAYER_PUSHING, COND_SEE_ENEMY, COND_TOO_FAR_TO_ATTACK, LAST_SHARED_CONDITION,
 };
 use super::metropolice::CopRequest;
 use super::schedule::{
@@ -244,15 +245,10 @@ pub struct Humanoid {
     pub requests: Vec<CopRequest>,
     /// CAI_AssaultBehavior (ai_goal_assault).
     pub assault: Option<Assault>,
-    /// The aiscripted_schedule goal (position, run).
-    #[serde(skip)]
-    pub script_goal: Option<(Vec3, bool)>,
     /// The assault behavior selected the current schedule.
     pub running_assault: bool,
     /// CAI_ActBusyBehavior (CNPC_PlayerCompanion::CreateBehaviors).
     pub actbusy: super::actbusy::ActBusy,
-    /// The actbusy behavior selected the current schedule.
-    pub running_actbusy: bool,
     /// CAI_FollowBehavior toward the player (player-squad members and
     /// `SF_CITIZEN_FOLLOW` citizens). All citizens keep autosquad state here.
     pub follow: Option<follow::Follow>,
@@ -346,10 +342,8 @@ impl Humanoid {
             requests: Vec::new(),
             assault: None,
             actbusy: Default::default(),
-            running_actbusy: false,
             follow: None,
             running_follow: false,
-            script_goal: None,
             running_assault: false,
             now: 0.,
             armed,
@@ -462,7 +456,6 @@ impl Humanoid {
     }
     fn select(&mut self, npc: &mut AiNpc, ctx: &Context) -> String {
         self.running_follow = false;
-        let was_actbusy = std::mem::take(&mut self.running_actbusy);
         let was_assault = std::mem::take(&mut self.running_assault);
         if was_assault {
             if let Some(assault) = &mut self.assault {
@@ -478,8 +471,6 @@ impl Humanoid {
                 assault.end_selection();
             }
         }
-        self.actbusy
-            .end_selection(was_actbusy, self.running_actbusy, ctx);
         schedule
     }
     /// CNPC_PlayerCompanion::SelectSchedule after CNPC_Citizen's train ride (no heals,
@@ -488,21 +479,16 @@ impl Humanoid {
         if let Some(schedule) = self.train_schedule() {
             return schedule;
         }
+        if let Some(schedule) = self.leave_furniture(npc, ctx) {
+            return schedule;
+        }
         // SelectScheduleDanger.
         if npc.conditions.has(COND_HEAR_DANGER) && ctx.best_sound.is_some() {
             return "SCHED_TAKE_COVER_FROM_BEST_SOUND".into();
         }
-        if npc.conditions.has(COND_HEAR_MOVE_AWAY) {
+        // The latter is SelectSchedulePriorityAction's SelectSchedulePlayerPush.
+        if npc.conditions.has(COND_HEAR_MOVE_AWAY) || npc.conditions.has(COND_PLAYER_PUSHING) {
             return "SCHED_MOVE_AWAY".into();
-        }
-        // SelectSchedulePriorityAction: player pushing (COND_PLAYER_PUSHING) is not
-        // gathered yet.
-        if self.actbusy.can_select(npc, ctx.now) {
-            let base = base_select_schedule(npc, ctx, self.armed);
-            if let Some(schedule) = self.actbusy.select(npc, ctx, &base) {
-                self.running_actbusy = true;
-                return schedule.into();
-            }
         }
         if let Some(schedule) = self.behavior_select(npc, ctx) {
             return schedule;
@@ -808,9 +794,9 @@ impl Behavior for Humanoid {
     fn custom_interrupts(&self, npc: &AiNpc) -> Conditions {
         let mut c = Conditions::default();
         // CNPC_Combine::BuildScheduleTestBits: fire interrupts all but the burning stand.
-        if self.kind == Kind::Combine
-            && npc.schedule.as_deref() != Some("SCHED_COMBINE_BURNING_STAND")
-        {
+        if self.kind != Kind::Combine {
+            c = push::interrupts(npc);
+        } else if npc.schedule.as_deref() != Some("SCHED_COMBINE_BURNING_STAND") {
             c.set(COND_COMBINE_ON_FIRE);
         }
         c.union(super::assault::running_interrupts(
@@ -819,6 +805,7 @@ impl Behavior for Humanoid {
             npc,
             self.now,
         ))
+        .union(self.busy_interrupts(npc))
     }
     fn start_task(
         &mut self,
@@ -865,15 +852,6 @@ impl Behavior for Humanoid {
                     TaskStatus::Running
                 }
             }
-            "TASK_AISCRIPTED_GET_PATH_TO_GOAL" => match self.script_goal.take() {
-                Some((goal, run)) if motor.path_to(goal, run) => {
-                    let activity = if run { "ACT_RUN" } else { "ACT_WALK" };
-                    npc.activity = activity.into();
-                    motor.set_activity(activity);
-                    TaskStatus::Complete
-                }
-                _ => TaskStatus::Failed,
-            },
             // CNPC_Combine::StartTask: a burst of GetRandomBurst() shots, the first now;
             // no shot regulator.
             "TASK_RANGE_ATTACK1" if self.kind == Kind::Combine => {

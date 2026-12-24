@@ -1,5 +1,6 @@
-//! The activities each AI class's rig preloads.
+//! The activities each AI class's rig preloads, and the sequences a map's entities name.
 use modkit_core::{ModelInstance, World};
+use std::collections::BTreeSet;
 
 /// Activities every npc_* class may set through the shared AI (the base schedules and
 /// tasks, flinches, natural attacks, deaths, jumps and leaps), loaded for every NPC
@@ -237,3 +238,80 @@ pub const HUMANOID_AI_ACTIVITIES: &[&str] = &[
     "ACT_BUSY_LEAN_BACK_ENTRY",
     "ACT_BUSY_LEAN_BACK_EXIT",
 ];
+
+/// The sequences the map's entities name: what props and scripts play, what a
+/// scripted_sequence moves its actor with (m_iszCustomMove), and what an output orders.
+pub fn placed_sequences(world: &World) -> BTreeSet<String> {
+    const KEYS: [&str; 6] = [
+        "DefaultAnim",
+        "m_iszPlay",
+        "m_iszIdle",
+        "m_iszPostIdle",
+        "m_iszCustomMove",
+        "animation",
+    ];
+    let named = (world.entities.iter()).flat_map(|e| KEYS.iter().filter_map(|key| e.get(key)));
+    let values = world.entities.iter().flat_map(|e| &e.properties);
+    let ordered = values.filter_map(|(_, value)| ordered_sequence(value));
+    named.chain(ordered).map(str::to_lowercase).collect()
+}
+/// The sequence that an output ("target,input,parameter,delay,times") orders a prop to play.
+fn ordered_sequence(output: &str) -> Option<&str> {
+    let mut parts = output.split([',', '\u{1b}']);
+    let input = parts.nth(1)?.trim();
+    ["SetAnimation", "SetAnimationNoReset", "SetDefaultAnimation"]
+        .iter()
+        .any(|order| order.eq_ignore_ascii_case(input))
+        .then(|| parts.next())?
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// d1_trainstation_01's pacer slid along in his bind pose: his ss_pace scripts move him
+    /// with pace_all, which nothing asked for.
+    #[test]
+    fn a_scripts_custom_move_is_loaded_with_its_other_sequences() {
+        let mut world = World::default();
+        world.entities.push(modkit_core::Entity {
+            properties: [
+                ("classname", "scripted_sequence"),
+                ("m_iszPlay", "d1_t01_BreakRoom_WatchClock"),
+                ("m_iszCustomMove", "Pace_All"),
+            ]
+            .map(|(k, v)| (k.into(), v.into()))
+            .into(),
+        });
+        let wanted = placed_sequences(&world);
+        assert!(wanted.contains("pace_all"), "{wanted:?}");
+        assert!(wanted.contains("d1_t01_breakroom_watchclock"));
+        assert_eq!(wanted.len(), 2);
+    }
+
+    /// The food dispenser's outputs order an animation that no entity names.
+    #[test]
+    fn an_ordered_animation_is_loaded() {
+        let mut world = World::default();
+        world.entities.push(modkit_core::Entity {
+            properties: [
+                ("classname", "logic_relay"),
+                (
+                    "OnTrigger",
+                    "combine_Dispenser,SetAnimation,dispense_Package,0,-1",
+                ),
+                (
+                    "OnTrigger",
+                    "door\u{1b}SetDefaultAnimation\u{1b}Open\u{1b}0\u{1b}-1",
+                ),
+                ("OnTrigger", "food_dispenser_sound,PlaySound,,0,-1"),
+                ("OnTrigger", "other,SetAnimation,,0,-1"),
+            ]
+            .map(|(k, v)| (k.into(), v.into()))
+            .into(),
+        });
+        let wanted: Vec<String> = placed_sequences(&world).into_iter().collect();
+        assert_eq!(wanted, ["dispense_package", "open"]);
+    }
+}

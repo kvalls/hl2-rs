@@ -96,7 +96,7 @@ pub fn base_combat_schedule(npc: &mut AiNpc, ctx: &Context, armed: bool) -> Stri
         if npc.enemy.is_some() {
             return base_combat_schedule(npc, ctx, armed);
         }
-        npc.state = NpcState::Alert;
+        npc.set_state(NpcState::Alert);
         return default_select_schedule(npc, ctx);
     }
     if c.has(COND_LOW_PRIMARY_AMMO) || c.has(COND_NO_PRIMARY_AMMO) {

@@ -3,9 +3,8 @@
 //! scene playback.
 
 use super::{
-    angle_diff, clamp_yaw, glob, resolve_target_slot, scene_actor_class, Choreography,
-    ChoreographyState, Playback, Scene, SceneAnimation, SceneAnimationState, SceneMoveCommand,
-    ScenePause,
+    angle_diff, clamp_yaw, glob, scene_actor_class, Choreography, ChoreographyState, Playback,
+    Scene, SceneAnimation, SceneAnimationState, SceneMoveCommand, ScenePause,
 };
 use crate::physics;
 use glam::Vec3;
@@ -15,9 +14,16 @@ use source_assets::vpk::Vfs;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+/// How far above its feet an actor speaks.
+const MOUTH_HEIGHT: f32 = 64.;
+
+mod actors;
 pub(super) mod control;
+pub(super) mod facing;
 pub(super) mod movement;
 pub(super) mod pose;
+mod resume;
+pub(super) mod scene_lock;
 
 impl Scene {
     /// Preload map choreography before simulation; no blocking asset reads in tick.
@@ -82,49 +88,6 @@ impl Scene {
             },
         );
         self.diagnostics.scenes_loaded = self.choreography.len();
-    }
-
-    /// Every actor-class entity a scene actor name can resolve to, including killed and
-    /// template-pending ones (`!activator` is unknown before playback and resolves to none).
-    fn scene_actor_candidates(&self, world: &World, scene: usize, name: &str) -> Vec<usize> {
-        let name = resolve_target_slot(world, scene, name).to_lowercase();
-        world
-            .entities
-            .iter()
-            .enumerate()
-            .filter(|(_, entity)| {
-                scene_actor_class(entity.class())
-                    && entity
-                        .get("targetname")
-                        .is_some_and(|target| glob(&name, &target.to_lowercase()))
-            })
-            .map(|(id, _)| id)
-            .collect()
-    }
-
-    pub(super) fn scene_actor(
-        &self,
-        world: &World,
-        scene: usize,
-        name: &str,
-        activator: usize,
-    ) -> Option<usize> {
-        let name = resolve_target_slot(world, scene, name);
-        if name.eq_ignore_ascii_case("!activator") {
-            return (activator < self.states.len()).then_some(activator);
-        }
-        world
-            .entities
-            .iter()
-            .enumerate()
-            .find(|(id, entity)| {
-                !self.states[*id].killed
-                    && scene_actor_class(entity.class())
-                    && entity
-                        .get("targetname")
-                        .is_some_and(|target| glob(&name.to_lowercase(), &target.to_lowercase()))
-            })
-            .map(|(id, _)| id)
     }
 
     /// Developer fixture setup only; does not reproduce campaign actor placement.
@@ -203,7 +166,8 @@ impl Scene {
         cue: &str,
     ) -> crate::sounds::SoundRequest {
         crate::sounds::SoundRequest {
-            origin: Some(self.states[actor].origin),
+            // At the mouth (C_BaseFlex::GetSoundSpatialization); a standing human's is 64 up.
+            origin: Some(self.states[actor].origin + Vec3::Z * MOUTH_HEIGHT),
             actor: Some(crate::sounds::SoundActor {
                 name: self
                     .ent(world, actor)
@@ -266,10 +230,7 @@ impl Scene {
         let mut result = Vec::new();
         for (id, scene) in &self.choreography {
             for event in &scene.data.events {
-                if !event.active()
-                    || event.kind != EventType::Speak
-                    || event.parameters[0].is_empty()
-                {
+                if event.kind != EventType::Speak || event.parameters[0].is_empty() {
                     continue;
                 }
                 let request = event.actor.and_then(|actor| {
@@ -285,6 +246,7 @@ impl Scene {
             }
         }
         result.extend(self.commentary.required_sound_requests());
+        result.extend(super::door_sounds::required(world));
         result
     }
 
@@ -294,8 +256,7 @@ impl Scene {
         let mut result: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         for (id, scene) in &self.choreography {
             for event in &scene.data.events {
-                if !event.active()
-                    || !matches!(event.kind, EventType::Sequence | EventType::Gesture)
+                if !matches!(event.kind, EventType::Sequence | EventType::Gesture)
                     || event.name.eq_ignore_ascii_case("NULL")
                     || event.parameters[0].is_empty()
                 {
@@ -373,6 +334,15 @@ impl Scene {
 
     /// Named supported actor samples, including whether an installed rig supplies the clip.
     pub fn animation_states(&self, world: &World) -> Vec<SceneAnimationState> {
+        let named = |state: &SceneAnimationState| !state.targetname.is_empty();
+        self.actor_states(world).filter(named).collect()
+    }
+
+    /// Every supported actor's sample, named or not (play logs).
+    pub fn actor_states<'a>(
+        &'a self,
+        world: &'a World,
+    ) -> impl Iterator<Item = SceneAnimationState> + 'a {
         world
             .entities
             .iter()
@@ -381,7 +351,7 @@ impl Scene {
                 if !scene_actor_class(entity.class()) {
                     return None;
                 }
-                let targetname = entity.get("targetname").filter(|n| !n.is_empty())?;
+                let targetname = entity.get("targetname").unwrap_or("");
                 let state = &self.states[id];
                 if state.killed || state.animation.is_empty() {
                     return None;
@@ -407,7 +377,6 @@ impl Scene {
                     },
                 })
             })
-            .collect()
     }
 
     fn restore_scene_animation(&mut self, actor: usize) {
@@ -419,19 +388,14 @@ impl Scene {
         }
     }
 
-    fn clear_scene_animations(&mut self, owner: usize, canceled: bool) {
-        self.gestures.release(owner, None, canceled);
-        self.movement_commands
-            .push(SceneMoveCommand::CancelScene(owner));
-        self.movement_ready.retain(|key, _| key.scene != owner);
+    /// The scene lets go of its actors: canceled, or (`over`) at its end.
+    fn clear_scene_animations(&mut self, owner: usize, over: Option<&ChoreoScene>) {
+        if over.is_none() {
+            self.cancel_scene_locks(owner);
+        }
+        self.gestures.release(owner, None, over.is_none());
+        self.end_scene_walks(owner, over);
         for actor in 0..self.states.len() {
-            if self.states[actor]
-                .movement_animation
-                .as_ref()
-                .is_some_and(|m| m.key.scene == owner)
-            {
-                self.restore_movement_animation(actor);
-            }
             if self.states[actor]
                 .scene_animation
                 .as_ref()
@@ -440,42 +404,6 @@ impl Scene {
                 self.restore_scene_animation(actor);
             }
         }
-    }
-
-    pub(super) fn restore_movement_animation(&mut self, actor: usize) {
-        let state = &mut self.states[actor];
-        if let Some(previous) = state.movement_animation.take() {
-            // A full-body sequence or scripted owner may have taken over since the last update.
-            if state.animation == previous.sequence
-                && state.scene_animation.is_none()
-                && state.scripted_by.is_none()
-            {
-                state.animation = previous.previous;
-                state.animation_started = previous.previous_started;
-                state.animation_done = previous.previous_done;
-            }
-        }
-    }
-
-    fn section_blocked(&self, id: usize, scene: &ChoreoScene, play: &Playback, at: f64) -> bool {
-        scene.events.iter().enumerate().any(|(event, e)| {
-            if !e.active() || !e.resume_condition() || e.start as f64 > at {
-                return false;
-            }
-            let Some(actor) = e.actor.and_then(|a| play.actors[a]) else {
-                return false;
-            };
-            e.kind != EventType::MoveTo
-                || !self
-                    .movement_ready
-                    .get(&crate::npc::GoalKey {
-                        scene: id,
-                        event,
-                        actor,
-                    })
-                    .copied()
-                    .unwrap_or(false)
-        })
     }
 
     pub(super) fn start_choreography(&mut self, world: &World, id: usize, activator: usize) {
@@ -499,7 +427,7 @@ impl Scene {
                 actors,
                 look_targets: BTreeMap::new(),
                 face_targets: BTreeMap::new(),
-                face_initial: BTreeMap::new(),
+                faces: BTreeMap::new(),
             });
             self.fire(id, "OnStart", id);
         }
@@ -522,7 +450,6 @@ impl Scene {
             };
             let duration = end - event.start;
             if event.kind != EventType::Gesture
-                || !event.active()
                 || event.parameters[0].is_empty()
                 || duration <= 0.
                 || play.elapsed < event.start as f64
@@ -549,58 +476,6 @@ impl Scene {
         }
     }
 
-    /// ProcessFacingSceneEvent for a standing NPC: ideal yaw blends from the yaw latched at
-    /// the first process toward the target by event intensity, and the motor turns at most
-    /// MaxYawSpeed (45 per 0.1 s) toward it. Facing while moving (AddFacingTarget) is not
-    /// implemented; a moving actor only re-latches its initial yaw.
-    fn process_faces(&mut self, _id: usize, scene: &Choreography, play: &mut Playback, dt: f32) {
-        for &index in scene.order.iter().take(play.next) {
-            let event = &scene.data.events[index];
-            if event.kind != EventType::Face
-                || !event.active()
-                || play.elapsed < event.start as f64
-                || play.elapsed > event.end.unwrap_or(event.start) as f64
-            {
-                continue;
-            }
-            let (Some(target), Some(actor)) = (
-                play.face_targets.get(&index).copied(),
-                event.actor.and_then(|a| play.actors[a]),
-            ) else {
-                continue;
-            };
-            if self.states[actor].killed {
-                continue;
-            }
-            let target_position = match target {
-                crate::attention::Target::Player => self.player_feet,
-                crate::attention::Target::Entity(t) if t == actor => continue,
-                crate::attention::Target::Entity(t) => self.states[t].origin,
-                crate::attention::Target::Position(p) => p,
-            };
-            let forward = self.states[actor].rotation * Vec3::X;
-            let current = forward.y.atan2(forward.x).to_degrees();
-            let moving = self.states[actor].movement_animation.is_some();
-            let latched = play.face_initial.entry(index).or_insert((current, moving));
-            if latched.1 != moving {
-                *latched = (current, moving);
-            }
-            if moving {
-                continue;
-            }
-            let delta = target_position - self.states[actor].origin;
-            if delta.truncate().length_squared() < 1e-6 {
-                continue;
-            }
-            let goal = delta.y.atan2(delta.x).to_degrees();
-            let initial = latched.0;
-            let intensity = event.intensity(&scene.data, play.elapsed as f32);
-            let ideal = initial + angle_diff(goal, initial) * intensity;
-            let yaw = clamp_yaw(450. * dt.min(0.2), current, ideal);
-            self.states[actor].rotation = physics::angles(Vec3::new(0., yaw, 0.));
-        }
-    }
-
     /// CBaseFlex::AddFlexAnimation: each active track blends its intensity into the actor's
     /// controller value by event intensity; stereo tracks drive right_/left_ controllers.
     fn process_flex_animation(&mut self, scene: &Choreography, play: &Playback) {
@@ -608,7 +483,6 @@ impl Scene {
         for &index in scene.order.iter().take(play.next) {
             let event = &scene.data.events[index];
             if event.kind != EventType::FlexAnimation
-                || !event.active()
                 || play.elapsed < event.start as f64
                 || play.elapsed > event.end.unwrap_or(event.start) as f64
             {
@@ -644,18 +518,19 @@ impl Scene {
             .get_mut(&id)
             .is_some_and(|s| s.playback.take().is_some())
         {
-            self.clear_scene_animations(id, true);
+            self.clear_scene_animations(id, None);
             self.fire(id, "OnCanceled", id);
         }
     }
 
     pub(super) fn tick_choreography(&mut self, world: &World, dt: f32) {
+        self.relax_twists(dt);
         let ids: Vec<_> = self.choreography.keys().copied().collect();
         for id in ids {
             let mut scene = self.choreography.remove(&id).unwrap();
             if self.states[id].killed {
                 scene.playback = None;
-                self.clear_scene_animations(id, true);
+                self.clear_scene_animations(id, None);
             }
             if let Some(mut play) = scene.playback.take() {
                 let mut canceled = false;
@@ -674,7 +549,7 @@ impl Scene {
                     }
                 }
                 if canceled {
-                    self.clear_scene_animations(id, true);
+                    self.clear_scene_animations(id, None);
                     self.fire(id, "OnCanceled", id);
                 } else {
                     if play.pause.is_none() {
@@ -685,9 +560,10 @@ impl Scene {
                                 break;
                             }
                             play.next += 1;
-                            if !event.active() || event.name.eq_ignore_ascii_case("NULL") {
+                            if event.name.eq_ignore_ascii_case("NULL") {
                                 continue;
                             }
+                            self.find_event_actor(world, id, &scene.data, event, &mut play.actors);
                             let actor = event.actor.and_then(|actor| play.actors[actor]);
                             if event.actor.is_some() && actor.is_none() {
                                 self.unsupported_input(
@@ -699,14 +575,13 @@ impl Scene {
                             self.diagnostics.scene_events_started += 1;
                             match event.kind {
                                 EventType::FireTrigger => {
-                                    if let Ok(trigger) = event.parameters[0].parse::<u8>() {
-                                        if (1..=16).contains(&trigger) {
-                                            self.fire(
-                                                id,
-                                                &format!("OnTrigger{trigger}"),
-                                                actor.unwrap_or(id),
-                                            );
-                                        }
+                                    if let Ok(trigger @ 1..=16) = event.parameters[0].parse::<u8>()
+                                    {
+                                        self.fire(
+                                            id,
+                                            &format!("OnTrigger{trigger}"),
+                                            actor.unwrap_or(id),
+                                        );
                                     }
                                 }
                                 EventType::StopPoint => {
@@ -814,17 +689,15 @@ impl Scene {
                                             crate::npc::MoveStyle::parse(&event.parameters[1]),
                                         ) {
                                             (Some(target), Ok(style)) => {
-                                                self.movement_ready.insert(key, false);
+                                                self.await_walk(key);
                                                 self.movement_commands.push(
                                                     SceneMoveCommand::Start {
                                                         key,
-                                                        request: crate::npc::MoveRequest {
-                                                            target_entity: target,
-                                                            target_feet: self.states[target].origin,
+                                                        request: crate::npc::MoveRequest::event(
+                                                            (target, self.states[target].origin),
                                                             style,
-                                                            event_distance: event.distance,
-                                                            force_short: event.flags & 16 != 0,
-                                                        },
+                                                            (event.distance, event.flags),
+                                                        ),
                                                     },
                                                 );
                                             }
@@ -900,8 +773,7 @@ impl Scene {
                                         .iter()
                                         .enumerate()
                                         .any(|(event_index, e)| {
-                                            e.active()
-                                                && e.resume_condition()
+                                            e.resume_condition()
                                                 && e.start <= event.start
                                                 && e.actor.and_then(|a| play.actors[a]).is_some_and(
                                                     |actor| {
@@ -947,40 +819,13 @@ impl Scene {
                         }
                         play.elapsed = control::advance(&mut play, end);
                     }
-                    // Preserve start-dispatch order for overlapping events. Pause freezes scene
-                    // elapsed time while the global actor interest lifetime continues to refresh.
-                    for &index in scene.order.iter().take(play.next) {
-                        let event = &scene.data.events[index];
-                        if event.kind != EventType::LookAt
-                            || !event.active()
-                            || play.elapsed < event.start as f64
-                            || play.elapsed > event.end.unwrap_or(event.start) as f64
-                        {
-                            continue;
-                        }
-                        let Some(target) = play.look_targets.get(&index).copied() else {
-                            continue;
-                        };
-                        let Some(actor) = event.actor.and_then(|a| play.actors[a]) else {
-                            continue;
-                        };
-                        if self.states[actor].killed
-                            || matches!(target, crate::attention::Target::Entity(t) if self.states[t].killed)
-                        {
-                            continue;
-                        }
-                        let importance = crate::attention::scene_importance(
-                            event.intensity(&scene.data, play.elapsed as f32),
-                            play.elapsed as f32 - event.start,
-                        );
-                        self.look_targets
-                            .refresh(actor, target, importance, self.time, id, index);
-                    }
-                    if play.pause.is_none() {
-                        self.process_gestures(id, &scene, &play);
-                        self.process_faces(id, &scene, &mut play, dt);
-                        self.process_flex_animation(&scene, &play);
-                    }
+                    self.process_looks(id, &scene, &play);
+                    self.lock_scene_actors(id, &scene, &play);
+                    // A pause stops the scene's clock only: the actors keep processing the events
+                    // that run (PauseThink; CBaseFlex::ProcessSceneEvents runs with their think).
+                    self.process_gestures(id, &scene, &play);
+                    self.process_faces(world, &scene, &mut play, dt);
+                    self.process_flex_animation(&scene, &play);
                     if play.pause.is_none()
                         && play.next == scene.order.len()
                         && play.elapsed > scene.data.stop_time() as f64
@@ -989,7 +834,7 @@ impl Scene {
                             self.diagnostics.scene_completions += 1;
                             self.fire(id, "OnCompletion", id);
                         }
-                        self.clear_scene_animations(id, false);
+                        self.clear_scene_animations(id, Some(&scene.data));
                     } else {
                         for actor in 0..self.states.len() {
                             if self.states[actor]

@@ -1,9 +1,8 @@
 //! Non-convex player hull overlap/cast helpers for `Physics::trace_hull`.
 
-use super::{player_convex, vector, Physics, PLAYER_GROUPS, SCALE};
+use super::{player_convex, vector, Physics, PLAYER_GROUPS};
 use glam::Vec3;
 use modkit_core::Trace;
-use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::prelude::{Collider, ColliderHandle, Cuboid, Pose, QueryFilter};
 
 impl Physics {
@@ -68,67 +67,13 @@ impl Physics {
         if stationary || result.all_solid {
             return;
         }
-        self.cast_non_convex_shape(position, delta, &shape, &overlap_shape, filter, result);
-    }
-
-    fn cast_non_convex_shape(
-        &self,
-        position: Pose,
-        delta: Vec3,
-        shape: &Cuboid,
-        overlap_shape: &Cuboid,
-        filter: QueryFilter<'_>,
-        result: &mut Trace,
-    ) {
-        let options = ShapeCastOptions {
-            max_time_of_impact: 1.,
-            target_distance: 0.03125 * SCALE,
-            stop_at_penetration: false,
-            compute_impact_geometry_on_penetration: true,
-        };
-        let Some((_, mut hit)) =
-            self.queries(filter)
-                .cast_shape(&position, vector(delta), shape, options)
-        else {
-            return;
-        };
-        if hit.time_of_impact == 0. && !result.start_solid {
-            let n = Vec3::new(hit.normal1.x, hit.normal1.y, hit.normal1.z);
-            let delta_len = delta.length();
-            // When the hull grazes within target_distance while moving parallel to
-            // or gently into a TriMesh surface (for example, sliding along a ceiling),
-            // retry once with zero target_distance from a tiny clear backoff so a
-            // tangent sweep does not stick at fraction = 0.
-            if delta_len > 0. && delta.dot(n) >= -0.01 * delta_len {
-                let nudged = Pose::from_translation(position.translation + vector(n * 0.01));
-                let origin = if self
-                    .queries(filter)
-                    .intersect_shape(nudged, overlap_shape)
-                    .next()
-                    .is_none()
-                {
-                    nudged
-                } else {
-                    position
-                };
-                let retry_options = ShapeCastOptions {
-                    target_distance: 0.,
-                    ..options
-                };
-                match self
-                    .queries(filter)
-                    .cast_shape(&origin, vector(delta), shape, retry_options)
-                {
-                    Some((_, retry_hit)) => hit = retry_hit,
-                    None => return,
-                }
+        if let Some((fraction, normal)) =
+            self.sweep_round(&position, &shape, delta, &player_contents_filter)
+        {
+            if fraction < result.fraction {
+                result.fraction = fraction;
+                result.normal = normal;
             }
-        }
-        let n = hit.normal1;
-        let fraction = hit.time_of_impact.clamp(0., 1.);
-        if fraction < result.fraction {
-            result.fraction = fraction;
-            result.normal = Vec3::new(n.x, n.y, n.z);
         }
     }
 }

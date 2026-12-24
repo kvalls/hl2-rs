@@ -8,7 +8,7 @@ use bevy::{
     },
     light::cluster::GlobalClusterSettings,
     mesh::Mesh3d,
-    pbr::PreviousGlobalTransform,
+    pbr::{PreviousGlobalTransform, ScreenSpaceTransmission},
     prelude::{
         App, Camera3d, Commands, Entity, GlobalTransform, Mut, Or, PreUpdate, Query, Ref, With,
         Without, World,
@@ -121,6 +121,8 @@ pub(crate) fn configure(world: &mut World) {
     if direct {
         world.register_required_components::<Camera3d, NoIndirectDrawing>();
     }
+    // The frame below for materials that read it: copied only in views with one in sight.
+    world.register_required_components::<Camera3d, ScreenSpaceTransmission>();
     if let Some(performance) = world.get_resource::<crate::performance::Performance>() {
         performance.set_camera_drawing(direct);
     }

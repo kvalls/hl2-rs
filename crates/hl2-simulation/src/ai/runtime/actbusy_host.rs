@@ -1,5 +1,6 @@
 //! The runtime's side of CAI_ActBusyBehavior for every class that hosts it: finding hints
-//! for a behavior about to search, hint locks, goal outputs and removing an NPC that left.
+//! for a behavior about to search, what a busy NPC hears and notices, hint locks, goal outputs
+//! and removing an NPC that left.
 use std::collections::BTreeMap;
 
 use glam::Vec3;
@@ -8,9 +9,11 @@ use modkit_core::World;
 use super::super::actbusy::{
     find_exit_hint, find_hint, named_hint, ActBusy, BusyAnim, HintCandidate,
 };
-use super::super::humanoid::{Humanoid, Kind};
-use super::{AiClass, NpcState};
+use super::super::senses::{self, SightWorld, Sound, SoundEnt};
+use super::{AiActor, AiClass, NpcState, PlayerState};
 use crate::entities::Scene;
+use crate::npc_probe::{self, Hull, Query};
+use crate::physics::Physics;
 
 impl super::AiRuntime {
     /// Map-authored clips needed by NPCs that can use the current ActBusy hints.
@@ -20,17 +23,69 @@ impl super::AiRuntime {
 }
 
 impl AiClass {
-    /// The hosted CAI_ActBusyBehavior: metrocops and player companions so far.
+    /// The hosted CAI_ActBusyBehavior: metrocops, player companions and soldiers (the SDK's
+    /// zombies and stalkers host it too).
     pub fn actbusy_mut(&mut self) -> Option<&mut ActBusy> {
         match self {
             Self::Metropolice(cop) => Some(&mut cop.actbusy),
-            Self::Humanoid(h) if hosts_actbusy(h) => Some(&mut h.actbusy),
+            Self::Humanoid(h) => Some(&mut h.actbusy),
             _ => None,
         }
     }
+    /// The behavior while it is the NPC's current one.
+    fn current_actbusy(&self) -> Option<&ActBusy> {
+        let busy = match self {
+            Self::Metropolice(cop) => &cop.actbusy,
+            Self::Humanoid(h) => &h.actbusy,
+            _ => return None,
+        };
+        busy.running.then_some(busy)
+    }
 }
-fn hosts_actbusy(h: &Humanoid) -> bool {
-    matches!(h.kind, Kind::Companion { .. })
+
+/// CAI_BehaviorHost::GatherConditions: the NPC listens (its current behavior may ignore a
+/// sound), then forgets what its busy animation does not let it notice. Returns the best sound.
+pub(super) fn hear(
+    actor: &mut AiActor,
+    (ear, id): (Vec3, usize),
+    interests: u32,
+    sounds: &SoundEnt,
+    sight: &dyn SightWorld,
+) -> Option<Sound> {
+    let busy = actor.class.current_actbusy();
+    let hears = |s: &Sound| busy.is_none_or(|b| b.hears(|| sight.visible(ear, s.origin, &[id])));
+    let (heard, best) = senses::listen(ear, id, interests, sounds, hears);
+    actor.npc.conditions = actor.npc.conditions.union(heard);
+    if let Some(busy) = busy {
+        busy.ignore(&mut actor.npc.conditions);
+    }
+    best
+}
+/// Whether a busy NPC that something interrupts is inside its furniture and has an exit
+/// animation to leave it with (CNPC_PlayerCompanion::SelectSchedule's hull trace).
+pub(super) fn check_furniture(
+    actor: &mut AiActor,
+    (id, origin): (usize, Vec3),
+    hull: Option<Hull>,
+    physics: &Physics,
+) {
+    let conditions = actor.npc.conditions;
+    let stuck = actor.class.current_actbusy().is_some_and(|busy| {
+        let anim = busy.hint.as_ref().map(|h| &h.anim).filter(|_| busy.busy);
+        anim.is_some_and(|a| a.exit_label().is_some())
+            && conditions.intersects(busy.custom_interrupts(&actor.npc))
+            && hull.is_some_and(|hull| {
+                let query = Query {
+                    excluded_entities: &[id],
+                    debris: true,
+                    ..Default::default()
+                };
+                !npc_probe::fits(physics, origin, hull, query)
+            })
+    });
+    if let Some(busy) = actor.class.actbusy_mut() {
+        busy.stuck = stuck;
+    }
 }
 
 /// What FindActBusyHintNode and SelectScheduleForLeaving search.
@@ -38,18 +93,59 @@ pub(super) struct HintSearch<'a> {
     pub hints: &'a [HintCandidate],
     pub anims: &'a [BusyAnim],
     pub locks: &'a BTreeMap<usize, usize>,
+    /// The searcher's hull and what it stands among.
+    pub room: (Option<Hull>, &'a Physics),
 }
-impl HintSearch<'_> {
-    /// Offers a hint to a behavior about to search this think.
+impl<'a> HintSearch<'a> {
+    pub fn new(
+        hints: &'a [HintCandidate],
+        anims: &'a [BusyAnim],
+        locks: &'a BTreeMap<usize, usize>,
+        room: (Option<Hull>, &'a Physics),
+    ) -> Self {
+        Self {
+            hints,
+            anims,
+            locks,
+            room,
+        }
+    }
+
+    /// Whether nothing solid is where the searcher would stand: the map, props, other NPCs and
+    /// the player alike (MASK_SOLID for no collision group).
+    fn clear(&self, id: usize, player: &PlayerState, at: Vec3) -> bool {
+        let Some(hull) = self.room.0 else {
+            return true;
+        };
+        let query = Query {
+            contents_mask: npc_probe::SOLID_MASK,
+            excluded_entities: &[id],
+            debris: true,
+            ..Default::default()
+        };
+        let apart = (at + (hull.mins + hull.maxs) / 2. - player.center()).abs();
+        let half = Vec3::new(16., 16., (player.center() - player.feet).z);
+        let reach = (hull.maxs - hull.mins) / 2. + half;
+        let on_player = !player.noclip && apart.cmplt(reach).all();
+        !on_player && npc_probe::fits(self.room.1, at, hull, query)
+    }
+
+    /// CAI_ActBusyBehavior::FindActBusyHintNode: offers a hint to a behavior about to search this
+    /// think.
     pub fn offer(
         &self,
-        busy: &mut ActBusy,
+        actor: &mut AiActor,
         (world, scene, id): (&World, &Scene, usize),
-        (origin, now): (Vec3, f64),
-        state: NpcState,
+        (origin, now, player): (Vec3, f64, &PlayerState),
         roll: f32,
     ) {
+        let state = actor.npc.state;
+        let Some(busy) = actor.class.actbusy_mut() else {
+            return;
+        };
         busy.candidate = None;
+        let goal = busy.goal.and_then(|goal| world.entities.get(goal));
+        busy.in_queue = goal.is_some_and(|e| e.class() == "ai_goal_actbusy_queue");
         if !busy.wants_hint(now) {
             return;
         }
@@ -63,8 +159,9 @@ impl HintSearch<'_> {
         let gone = |hint: usize| scene.states.get(hint).is_some_and(|s| s.killed);
         let free =
             |hint: &usize| !gone(*hint) && self.locks.get(hint).is_none_or(|&holder| holder == id);
+        let room = |hint: &HintCandidate| hint.has_room(|at| self.clear(id, player, at));
         busy.candidate = if busy.leaving {
-            find_exit_hint(self.hints, state, roll)
+            find_exit_hint(self.hints, state, room, roll)
         } else if let Some(hint) = busy.forced_hint.filter(free) {
             named_hint(self.hints, self.anims, hint)
         } else {
@@ -75,7 +172,7 @@ impl HintSearch<'_> {
                 origin,
                 busy.search_range,
                 state,
-                |hint| !free(&hint),
+                |hint| free(&hint.entity) && room(hint),
                 busy.use_nearest,
                 roll,
             )

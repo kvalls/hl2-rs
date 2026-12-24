@@ -108,6 +108,7 @@ fn floor_distance(physics: &Physics, root: Vec3, id: usize) -> Option<f32> {
         let query = Query {
             contents_mask: MASK_SOLID_BRUSHONLY,
             excluded_entities: &[id],
+            debris: true,
             ..Default::default()
         };
         let hit = physics.npc_trace_hull(start, end, point, query);

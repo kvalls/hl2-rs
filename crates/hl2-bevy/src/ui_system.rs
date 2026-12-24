@@ -123,7 +123,7 @@ pub fn update_ui(
         tick_console(&mut sim, ui, game, now);
         sync_master_volume(global_volume.as_mut(), &ui.source.config);
     }
-    if !sim.commands.is_empty() {
+    if sim.scripted() {
         return;
     }
     sim.transition = false;

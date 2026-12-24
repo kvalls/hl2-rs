@@ -72,8 +72,11 @@ pub struct Player {
     pub landed: Option<f32>,
     /// Dead players take no input and view from VEC_DEAD_VIEWHEIGHT (14 units).
     pub dead: bool,
-    /// This step's wish velocity (wishdir x wishspeed; SDK m_outWishVel).
+    /// Where this step wanted to go (SDK m_outWishVel): on the ground the wished speed less
+    /// what friction took, in the air only what the step added.
     pub wish_velocity: Vec3,
+    /// The velocity this step's move set out with, before anything blocked it.
+    pub swept_velocity: Vec3,
     /// CGameMovement::CheckStuck blocked this step: the hull starts inside a solid.
     pub stuck: bool,
     /// m_outStepHeight: how far StepMove raised the feet this step.
@@ -151,6 +154,7 @@ impl Player {
             landed: None,
             dead: false,
             wish_velocity: Vec3::ZERO,
+            swept_velocity: Vec3::ZERO,
             stuck: false,
             step_height: 0.,
             stuck_last: 0,
@@ -214,7 +218,9 @@ impl Player {
         self.jumped = false;
         self.landed = None;
         self.step_height = 0.;
+        (self.wish_velocity, self.swept_velocity) = (Vec3::ZERO, Vec3::ZERO);
         self.wish_velocity = Vec3::ZERO;
+        self.swept_velocity = Vec3::ZERO;
         let mins = Vec3::new(-16., -16., 0.);
         let maxs = Vec3::new(16., 16., if self.crouched { 36. } else { 72. });
         let trace = world.trace_hull(self.feet, self.feet + by, mins, maxs);
@@ -226,6 +232,40 @@ impl Player {
         self.feet += moved;
         self.velocity = moved / dt;
         self.grounded = false;
+    }
+    /// Friction: sv_friction 4 x m_surfaceFriction of the categorized ground. The share it
+    /// takes also comes off where the player wanted to go.
+    fn rub(&mut self, friction: f32, dt: f32) {
+        self.velocity.z = 0.;
+        let magnitude = self.velocity.length();
+        if magnitude > 0. {
+            let drop = magnitude.max(100.) * 4. * friction * dt;
+            let retained = (magnitude - drop).max(0.) / magnitude;
+            self.velocity.x *= retained;
+            self.velocity.y *= retained;
+            self.wish_velocity -= self.velocity * (1. - retained);
+        }
+    }
+    /// m_flMaxSpeed: how fast this input can move the player.
+    pub fn max_speed(&self, input: &Input) -> f32 {
+        let speed = if let Some(speed) = input.max_speed {
+            if input.slow && !self.crouched {
+                speed.min(150.)
+            } else {
+                speed
+            }
+        } else if self.crouched {
+            // Settled duck keeps normal maxspeed; the command crop is separate.
+            // Full suit/sprint/walk transition gating remains outside this model.
+            190.
+        } else if input.sprint {
+            320.
+        } else if input.slow {
+            150.
+        } else {
+            190.
+        };
+        speed * input.surface.max_speed_factor
     }
     /// FullWalkMove keeps the ledge push through the ankle-deep part of the ascent.
     /// Return false when ordinary walking should handle this tick.
@@ -267,6 +307,7 @@ impl Player {
         self.jumped = false;
         self.landed = None;
         self.step_height = 0.;
+        (self.wish_velocity, self.swept_velocity) = (Vec3::ZERO, Vec3::ZERO);
         self.grounded = false;
         self.jump_held = input.jump;
         self.surface_friction = 1.;
@@ -373,23 +414,7 @@ impl Player {
     }
 
     fn command_max_speed(&self, input: Input, grounded: bool) -> (f32, f32) {
-        let max_speed = if let Some(speed) = input.max_speed {
-            if input.slow && !self.crouched {
-                speed.min(150.)
-            } else {
-                speed
-            }
-        } else if self.crouched {
-            // Settled duck keeps normal maxspeed; the command crop is separate.
-            // Full suit/sprint/walk transition gating remains outside this model.
-            190.
-        } else if input.sprint {
-            320.
-        } else if input.slow {
-            150.
-        } else {
-            190.
-        } * input.surface.max_speed_factor;
+        let max_speed = self.max_speed(&input);
         // HandleDuckingSpeedCrop scales command components only while already
         // ducked on ground. It does not scale m_flMaxSpeed, and air ducking has
         // the full command speed for AirAccelerate (including strafe input).
@@ -499,6 +524,7 @@ impl Player {
     fn slide_step(&mut self, world: &impl CollisionWorld, dt: f32, mins: Vec3, maxs: Vec3) {
         let base = Vec3::new(self.base_velocity.x, self.base_velocity.y, 0.);
         let before = self.feet;
+        self.swept_velocity = self.velocity;
         let old_velocity = self.velocity + base;
         let (flat, flat_velocity) =
             slide(world, before, old_velocity, dt, mins, maxs, self.grounded);
@@ -525,7 +551,10 @@ impl Player {
                     if (stepped - before).truncate().length_squared()
                         > (flat - before).truncate().length_squared()
                     {
-                        self.step_height = stepped.z - before.z;
+                        // Less than what the hull keeps from a floor is not a step: feet that
+                        // the physics shadow left a hair lower only come back up.
+                        let height = stepped.z - before.z;
+                        self.step_height = if height > 0.03125 { height } else { 0. };
                         self.feet = stepped;
                         self.velocity = raised_velocity;
                         self.velocity.z = flat_velocity.z;
@@ -549,6 +578,7 @@ impl Player {
         self.jumped = false;
         self.landed = None;
         self.step_height = 0.;
+        (self.wish_velocity, self.swept_velocity) = (Vec3::ZERO, Vec3::ZERO);
         let mins = Vec3::new(-16., -16., 0.);
         let standing = Vec3::new(16., 16., 72.);
         let ducked = Vec3::new(16., 16., 36.);
@@ -593,6 +623,7 @@ impl Player {
         if jumping {
             self.jumped = true;
             self.grounded = false;
+            self.step_height = 0.15;
             // CheckJumpButton scales the jump by the ground's game.jumpFactor.
             let jump = 160. * input.surface.jump_factor;
             if self.crouched {
@@ -618,23 +649,14 @@ impl Player {
             self.velocity.z -= half_gravity;
         }
         if self.grounded {
-            self.velocity.z = 0.;
-            let planar = Vec3::new(self.velocity.x, self.velocity.y, 0.);
-            let magnitude = planar.length();
-            if magnitude > 0. {
-                // Friction: sv_friction 4 x m_surfaceFriction of the categorized ground.
-                let drop = magnitude.max(100.) * 4. * input.surface.player_friction() * dt;
-                let retained = (magnitude - drop).max(0.) / magnitude;
-                self.velocity.x *= retained;
-                self.velocity.y *= retained;
-            }
+            self.rub(input.surface.player_friction(), dt);
+            self.wish_velocity += wishdir * wishspeed;
         }
         let cap = if self.grounded {
             wishspeed
         } else {
             wishspeed.min(30.)
         };
-        self.wish_velocity = wishdir * wishspeed;
         let add = cap - self.velocity.dot(wishdir);
         if add > 0. {
             let friction = if self.grounded {
@@ -642,7 +664,11 @@ impl Player {
             } else {
                 self.surface_friction
             };
-            self.velocity += wishdir * (10. * wishspeed * dt * friction).min(add);
+            let gained = wishdir * (10. * wishspeed * dt * friction).min(add);
+            self.velocity += gained;
+            if !self.grounded {
+                self.wish_velocity += gained;
+            }
         }
         self.slide_step(world, dt, mins, maxs);
         let ground = world.trace_hull(self.feet, self.feet - Vec3::Z * 2., mins, maxs);
@@ -773,6 +799,7 @@ fn clip_velocity(incoming: Vec3, normal: Vec3) -> Vec3 {
 mod tests {
     use super::*;
     use crate::{Brush, Plane};
+    use std::f32::consts::{FRAC_PI_2, PI};
     #[test]
     fn landing_reports_fall_speed_and_dead_players_take_no_input() {
         let world = floor();
@@ -979,6 +1006,107 @@ mod tests {
                 },
             ],
         }
+    }
+    /// A floor and a flat wall of four brushes side by side that faces `normal` (a unit
+    /// vector); the player's side starts at the origin.
+    fn slanted_wall(normal: Vec3) -> World {
+        let along = Vec3::Z.cross(normal);
+        let piece = |n: i32| Brush {
+            contents: 1,
+            planes: [
+                (normal, 0.),
+                (-normal, 32.),
+                (along, (n + 1) as f32 * 64.),
+                (-along, -(n as f32) * 64.),
+                (Vec3::Z, 128.),
+                (-Vec3::Z, 0.),
+            ]
+            .map(|(normal, distance)| Plane { normal, distance })
+            .to_vec(),
+        };
+        let floor = solid_box(Vec3::new(-999., -999., -8.), Vec3::new(999., 999., 0.));
+        World {
+            brushes: (-2..2).map(piece).chain([floor]).collect(),
+            ..Default::default()
+        }
+    }
+    #[test]
+    fn a_player_slides_along_a_slanted_wall_without_stopping() {
+        // The frame of d1_trainstation_01's turnstile: the move along the wall is parallel to
+        // it but for rounding, and used to count as a hit at fraction 0.
+        let normal = Vec3::new(0.857_493, -0.514_495_8, 0.);
+        let w = slanted_wall(normal);
+        for shift in 0..40 {
+            let from = normal * 27. - Vec3::Z.cross(normal) * 60. + Vec3::Y * shift as f32 * 0.137;
+            let mut p = Player::new(from + Vec3::Z * 64.03125);
+            let input = Input {
+                forward: 1.,
+                yaw: FRAC_PI_2,
+                slow: true,
+                ..Input::default()
+            };
+            for n in 0..60 {
+                let before = p.feet.y;
+                p.step(input, &w, TICK);
+                let speed = (p.feet.y - before) / TICK;
+                assert!(
+                    n < 20 || speed > 90.,
+                    "{speed} at {} ({shift}, {n})",
+                    p.feet
+                );
+            }
+        }
+    }
+    #[test]
+    fn a_step_reports_where_it_wanted_to_go() {
+        let w = slanted_wall(Vec3::X);
+        let forward = |yaw| Input {
+            forward: 1.,
+            yaw,
+            slow: true,
+            ..Input::default()
+        };
+        let mut p = Player::new(Vec3::new(40., 0., 64.03125));
+        for _ in 0..40 {
+            p.step(forward(PI), &w, TICK);
+        }
+        // Against the wall: no speed is left, but the wish and the attempt are.
+        assert_eq!(p.velocity.x, 0.);
+        assert!(
+            (p.wish_velocity.x + 150.).abs() < 0.01,
+            "{}",
+            p.wish_velocity
+        );
+        assert!(p.swept_velocity.x < -20., "{}", p.swept_velocity);
+        // At full speed friction's share comes off the wish.
+        for _ in 0..40 {
+            p.step(forward(FRAC_PI_2), &w, TICK);
+        }
+        let kept = 150. * (1. - 4. * TICK);
+        let wish = 150. - kept * 4. * TICK;
+        assert!((p.velocity.y - 150.).abs() < 0.01, "{}", p.velocity);
+        assert!(
+            (p.wish_velocity.y - wish).abs() < 0.01,
+            "{}",
+            p.wish_velocity
+        );
+        // In the air only what the step added.
+        p.step(
+            Input {
+                jump: true,
+                ..Input::default()
+            },
+            &w,
+            TICK,
+        );
+        assert_eq!(p.step_height, 0.15);
+        p.step(forward(0.), &w, TICK);
+        assert!(!p.grounded);
+        assert!(
+            (p.wish_velocity.x - p.velocity.x).abs() < 0.01,
+            "{}",
+            p.wish_velocity
+        );
     }
     #[test]
     fn slide_leaves_a_finite_wall_before_clipping_the_next_surface() {

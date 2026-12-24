@@ -1,11 +1,13 @@
 //! Host adapters for the AI core: `Motor` over the npc.rs ground controller and the
 //! scene's actor animation, and `SightWorld` over the Rapier world queries.
+use super::runtime::push::Spots;
 use super::schedule::{Goal, Motor, MoveStatus};
 use super::senses::SightWorld;
 use crate::{
     ai_hull::HullType,
+    attention::Target,
     entities::Scene,
-    npc::{ActorPose, Controller, GoalKey, GoalState, MoveRequest, MoveStyle, AI_SCENE},
+    npc::{ActorPose, Controller, GoalKey, GoalState, MoveRequest, MoveStyle, Tolerance, AI_SCENE},
     npc_probe::{
         ActorHull, Hull, HullTrace, NpcCollisionWorld, Query, CONTENTS_MONSTER, NPC_SOLID_MASK,
     },
@@ -45,6 +47,10 @@ pub struct SceneMotor<'a> {
     /// Weapon_SetActivity requests of this think: (weapon activity, NPC sequence
     /// duration), applied by the runtime to the weapon's world model.
     pub weapon_activity: Option<(String, f32)>,
+    /// The path tolerance of the running schedule.
+    pub tolerance: Tolerance,
+    /// Where a companion steps out of the player's way.
+    pub step_aside: &'a mut Spots,
     /// Diagnostics: refused move requests by reason.
     pub blocked_moves: &'a mut std::collections::BTreeMap<String, u32>,
 }
@@ -172,6 +178,12 @@ impl Motor for SceneMotor<'_> {
     fn auto_movement(&mut self, finish: bool) -> bool {
         self.scene.ai_auto_movement(self.world, self.entity, finish)
     }
+    fn teleport(&mut self, origin: Vec3, yaw: f32) {
+        self.release_goal();
+        let state = &mut self.scene.states[self.entity];
+        state.origin = origin;
+        state.rotation = glam::Quat::from_rotation_z(yaw.to_radians());
+    }
     fn reselect_activity(&mut self, activity: &str) {
         let activity = self.translate_activity(activity);
         if self
@@ -211,8 +223,22 @@ impl Motor for SceneMotor<'_> {
         }
         angle_diff(ideal, next).abs() <= 0.006
     }
+    fn set_tolerance(&mut self, tolerance: Tolerance) {
+        self.tolerance = tolerance;
+    }
     fn path_to(&mut self, goal: Vec3, run: bool) -> bool {
-        let run = run && !self.rules.walk_only;
+        self.path_with(goal, if run { MoveStyle::Run } else { MoveStyle::Walk })
+    }
+    fn arrive_facing(&mut self, yaw: f32) {
+        if let Some(key) = *self.goal {
+            self.controller.arrive_facing(key, yaw);
+        }
+    }
+    fn path_with(&mut self, goal: Vec3, style: MoveStyle) -> bool {
+        let style = match style {
+            MoveStyle::Run if self.rules.walk_only => MoveStyle::Walk,
+            style => style,
+        };
         // Goal entities often float above the floor (the d1_canals_01 rally point is 32
         // units up); ground routes end on the floor below (CAI_MoveProbe::FloorPoint over
         // the step height and a little more), else at the goal as given.
@@ -242,9 +268,10 @@ impl Motor for SceneMotor<'_> {
             MoveRequest {
                 target_entity: self.entity,
                 target_feet: goal,
-                style: if run { MoveStyle::Run } else { MoveStyle::Walk },
+                style,
                 event_distance: 0.,
-                force_short: false,
+                tolerance: self.tolerance,
+                arrival_yaw: None,
             },
             pose,
             self.physics,
@@ -301,6 +328,31 @@ impl Motor for SceneMotor<'_> {
                 ..Default::default()
             },
         )
+    }
+    fn step_aside(&mut self, player: Vec3) -> Option<Vec3> {
+        let feet = self.scene.states[self.entity].origin;
+        self.step_aside.take(feet, player, self.scene.time)
+    }
+    /// AddFacingTarget(EyePosition + BodyDirection2D * 240, 1, 2).
+    fn hold_facing(&mut self) {
+        let state = &mut self.scene.states[self.entity];
+        let ahead = state.origin + state.rotation * Vec3::X * 240.;
+        let until = (self.scene.time, 2.);
+        state.facing.add(until, Target::Position(ahead), ahead, 1.);
+    }
+    /// The first way open in the order of `Controller::find_move_away`.
+    fn find_move_away(&mut self, distance: f32) -> Option<Vec3> {
+        let me = self.entity;
+        let state = &self.scene.states[me];
+        let (feet, forward) = (state.origin, state.rotation * Vec3::X);
+        let excluded = [me];
+        let query = Query {
+            excluded_entities: &excluded,
+            transients: self.transients,
+            ..Default::default()
+        };
+        self.controller
+            .find_move_away(self.physics, me, (feet, forward, distance), query)
     }
     /// From just off the ground, so that a bird standing on it can leave.
     fn fly_route(&mut self, goal: Vec3, tolerance: f32) -> Option<Vec<Vec3>> {

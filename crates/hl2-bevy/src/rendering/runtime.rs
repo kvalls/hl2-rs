@@ -503,16 +503,13 @@ pub(crate) fn draw_material(
     lit: bool,
     modulation: bevy::math::Vec4,
 ) -> super::SourceMaterial {
-    let base = definition
-        .base_path
-        .as_ref()
-        .and_then(|p| cache.textures.get(p))
+    let base = cache
+        .base_texture(definition)
         .unwrap_or(&cache.missing)
         .clone();
     let iris = definition
-        .iris_path
-        .as_ref()
-        .and_then(|p| cache.textures.get(p))
+        .iris_key()
+        .and_then(|key| cache.textures.get(&key))
         .cloned();
     let mut material = super::make_material(
         definition,

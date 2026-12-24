@@ -1,6 +1,6 @@
 //! `--io-trace PATH`: the scene's entity I/O log, one line per fired output as Source prints it
-//! at `developer 2`, for comparisons with native console logs. Without the option the system
-//! below finds no resource and does nothing.
+//! at `developer 2`, for comparisons with native console logs. A `--route` waits for its events
+//! with the same lines. Without either option the system below does nothing.
 
 use bevy::prelude::{ResMut, Resource};
 use std::io::Write;
@@ -16,8 +16,15 @@ impl IoTraceFile {
 
 /// Before each fixed step: the current map's scene keeps the log (a new map's from its first
 /// tick), and what the last steps fired goes to the file.
-pub fn flush(file: Option<ResMut<IoTraceFile>>, game: Option<ResMut<crate::gameplay::Gameplay>>) {
-    let (Some(mut file), Some(mut game)) = (file, game) else {
+pub fn flush(
+    file: Option<ResMut<IoTraceFile>>,
+    game: Option<ResMut<crate::gameplay::Gameplay>>,
+    mut simulation: ResMut<crate::simulation::Simulation>,
+) {
+    if file.is_none() && simulation.route.is_none() {
+        return;
+    }
+    let Some(mut game) = game else {
         return;
     };
     let game = &mut *game;
@@ -26,6 +33,12 @@ pub fn flush(file: Option<ResMut<IoTraceFile>>, game: Option<ResMut<crate::gamep
     if lines.is_empty() {
         return;
     }
+    if let Some(route) = &mut simulation.route {
+        route.hear(&lines);
+    }
+    let Some(mut file) = file else {
+        return;
+    };
     // Tracing must never stop the game; a failed write only loses diagnostics.
     let _ = lines
         .iter()

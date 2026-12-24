@@ -115,7 +115,8 @@ fn check_approach(blocked: bool) {
         target_feet: feet + Vec3::new(100., 0., if blocked { 50. } else { 0. }),
         style: MoveStyle::Walk,
         event_distance: 0.,
-        force_short: false,
+        tolerance: Default::default(),
+        arrival_yaw: None,
     };
     let pose = ActorPose {
         entity: 1,

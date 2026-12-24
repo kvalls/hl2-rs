@@ -502,6 +502,7 @@ impl Assault {
             }
             "TASK_GET_PATH_TO_RALLY_POINT" => {
                 if motor.path_to(self.rally.origin, true) {
+                    motor.arrive_facing(self.rally.yaw);
                     Complete
                 } else {
                     Failed
@@ -509,6 +510,7 @@ impl Assault {
             }
             "TASK_GET_PATH_TO_ASSAULT_POINT" => {
                 if motor.path_to(self.point.origin, true) {
+                    motor.arrive_facing(self.point.yaw);
                     Complete
                 } else {
                     Failed
@@ -598,6 +600,12 @@ impl Assault {
             _ => return None,
         })
     }
+}
+
+/// RunTask(TASK_WAIT_FOR_MOVEMENT): an assaulting NPC on its way takes the best enemy itself when
+/// it has none, and looks for a better one after a second with the same one.
+pub fn seeks_enemy(npc: &AiNpc, task: &str, now: f64) -> bool {
+    task == "TASK_WAIT_FOR_MOVEMENT" && (npc.enemy.is_none() || now - npc.enemy_since > 1.)
 }
 
 /// The assault behavior's interrupts while it runs (none otherwise).

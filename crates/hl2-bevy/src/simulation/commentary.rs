@@ -129,13 +129,11 @@ pub(crate) fn update_commentary_skins(
     let tex_unused = cache
         .definitions
         .get(hl2_simulation::commentary::SPEECH_MAT_UNUSED)
-        .and_then(|d| d.base_path.as_ref())
-        .and_then(|p| cache.textures.get(p));
+        .and_then(|d| cache.base_texture(d));
     let tex_used = cache
         .definitions
         .get(hl2_simulation::commentary::SPEECH_MAT_USED)
-        .and_then(|d| d.base_path.as_ref())
-        .and_then(|p| cache.textures.get(p));
+        .and_then(|d| cache.base_texture(d));
     let (Some(tex_unused), Some(tex_used)) = (tex_unused, tex_used) else {
         return;
     };

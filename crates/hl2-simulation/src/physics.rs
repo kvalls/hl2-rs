@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 pub mod body_bounds;
 mod brush_entities;
+mod collisions;
 mod diagnostics;
 mod drag_step;
 pub mod fluid;
@@ -18,16 +19,23 @@ pub mod hitboxes;
 mod hooks;
 mod model_colliders;
 mod motion;
+mod npc_shadow;
 #[path = "physics_npc_trace.rs"]
 mod npc_trace;
 mod physbox;
+mod player_shadow;
+pub use player_shadow::ShadowMove;
 #[path = "player_convex.rs"]
 mod player_convex;
 mod player_trace;
 mod rays;
+mod round_sweep;
 mod shadow_push;
+mod solids;
 mod world_brushes;
+pub use collisions::{impact_order, PhysicsCollision};
 use drag_step::{apply_drag, drag_geometry};
+use solids::{authored_mass_properties, piece_shape, solid_masses};
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RayHit {
     pub entity: usize,
@@ -426,68 +434,11 @@ fn prism_cylinder(vertices: &[Vec3]) -> Option<SharedShape> {
         SharedShape::cylinder((high - low) * 0.5 * SCALE, radius * SCALE),
     )]))
 }
-fn authored_mass_properties(shapes: &[SharedShape], mass: f32, inertia: f32) -> MassProperties {
-    let unit = shapes
-        .iter()
-        .map(|s| s.mass_properties(1.))
-        .fold(MassProperties::default(), |sum, m| sum + m);
-    let composite = if unit.mass() > 1e-9 {
-        let mut scaled = unit;
-        scaled.set_mass(mass, true);
-        scaled
-    } else {
-        MassProperties::new(Vec3::ZERO, mass, Vec3::splat(mass * 0.01))
-    };
-    MassProperties::with_principal_inertia_frame(
-        composite.local_com,
-        mass,
-        composite.principal_inertia() * inertia,
-        composite.principal_inertia_local_frame,
-    )
-}
+/// A prop's collider shapes and where they came from.
 struct PropShapes {
     shapes: Vec<SharedShape>,
     native: bool,
     native_failed: bool,
-}
-/// One VPhysics-style collision event (gamevcollisionevent_t subset).
-#[derive(Clone, Debug)]
-pub struct PhysicsCollision {
-    pub colliders: [ColliderHandle; 2],
-    /// Entity ids; None for world geometry and free bodies (thrown frags).
-    pub entities: [Option<usize>; 2],
-    /// Surfaceprop of authored bodies; None when the collider carries none (world).
-    pub surfaceprops: [Option<String>; 2],
-    pub position: Vec3,
-    /// Each side's object origin (pObject->GetPosition), the contact for fixed geometry.
-    pub origins: [Vec3; 2],
-    /// Contact normal (from the first collider toward the second).
-    pub normal: Vec3,
-    /// collisionSpeed: relative normal speed before the impact, units/s.
-    pub speed: f32,
-    /// deltaCollisionTime: seconds since this pair last started touching.
-    pub delta_time: f32,
-    /// Each side's body velocity before and after the step (units/s; zero for fixed or
-    /// kinematic colliders) and mass (0 when not dynamic): gamevcollisionevent_t
-    /// preVelocity/postVelocity and GetMass for impact damage.
-    pub pre_velocities: [Vec3; 2],
-    pub post_velocities: [Vec3; 2],
-    pub masses: [f32; 2],
-    /// Each side's angular speed before the step (deg/s) and DotProductAbs(GetInertia,
-    /// local preAngularVelocity): the principal inertia (kg m^2: the retail
-    /// vphysics.dll applies no length conversion to it) times the local angular
-    /// velocity in deg/s; zero for non-dynamic sides.
-    pub angular: [(f32, f32); 2],
-}
-/// IVP reports a step's impacts in time order, so a fast prop's first collision is the
-/// face it meets head-on. Rapier finds them together, one event per collider pair, in a
-/// pair order that changes between runs (a launched sawblade meeting a pillar made of
-/// two stacked brushes logged either the face, dot 1.0, or the lower brush's top edge,
-/// dot 0.1). Hardest impacts first (collisionSpeed, stable) stands in for the time
-/// order, so first-collision rules (HandleInteractionStick, the launch damage bonus) see
-/// the head-on impact.
-pub fn impact_order(collisions: &mut [PhysicsCollision]) {
-    collisions.sort_by(|a, b| b.speed.total_cmp(&a.speed));
 }
 #[derive(Clone, Copy, Debug)]
 pub struct BodyState {
@@ -580,8 +531,8 @@ pub struct Physics {
     pub collisions: Vec<PhysicsCollision>,
     /// This step's active sliding friction contacts for `PhysFrictionSound`.
     pub frictions: Vec<friction::PhysicsFriction>,
-    /// Last step's new contacts with post velocities taken after this step, when the
-    /// contact has been resolved (gamevcollisionevent_t postVelocity), for impact damage.
+    /// The same with the velocities around each impact, one per pair of objects, for impact
+    /// damage (see resolve_collisions).
     pub resolved_collisions: Vec<PhysicsCollision>,
     touching: std::collections::HashSet<(ColliderHandle, ColliderHandle)>,
     pair_times: HashMap<(ColliderHandle, ColliderHandle), f64>,
@@ -617,8 +568,14 @@ pub struct Physics {
     pub skipped: usize,
     /// The player's VPhysics shadow body and whether it uses the crouch hull.
     pub player_shadow: Option<(RigidBodyHandle, bool)>,
+    shadow: player_shadow::ShadowState,
     /// NPC hull box collider and its (mins, maxs) per entity.
-    npc_hulls: BTreeMap<usize, (ColliderHandle, Vec3, Vec3)>,
+    npc_hulls: BTreeMap<usize, npc_shadow::NpcShadow>,
+    /// `player_passes`.
+    player_passes: Vec<ColliderHandle>,
+    /// Model-shaped colliders of NPCs that have a hull box: hitboxes for traces only,
+    /// not solid to player movement and without contacts.
+    npc_hitboxes: std::collections::HashSet<ColliderHandle>,
     /// NPCs whose traces use their animated studio hitboxes.
     studio_hitboxes: BTreeMap<usize, hitboxes::StudioHitboxSet>,
     collider_hitgroups: HashMap<ColliderHandle, i32>,
@@ -986,24 +943,7 @@ impl Physics {
             if let Some(pieces) = pieces.filter(|pieces| !pieces.is_empty()) {
                 // Preserve authored convex decomposition. Merging all
                 // vertices into one hull fills bench/railing openings.
-                let shapes = pieces
-                    .iter()
-                    .map(|piece| {
-                        if piece.vertices.len() < 4
-                            || !piece.vertices.iter().all(|point| point.is_finite())
-                        {
-                            return None;
-                        }
-                        SharedShape::convex_hull(
-                            &piece
-                                .vertices
-                                .iter()
-                                .map(|point| vector(*point))
-                                .collect::<Vec<_>>(),
-                        )
-                    })
-                    .collect::<Option<Vec<_>>>();
-                if let Some(shapes) = shapes {
+                if let Some(shapes) = pieces.iter().map(piece_shape).collect() {
                     return PropShapes {
                         shapes,
                         native: true,
@@ -1146,18 +1086,7 @@ impl Physics {
         if let Some(handle) = dynamic {
             self.set_body_enabled(handle, enabled);
         }
-        if let Some(&(hull, mins, maxs)) = self.npc_hulls.get(&id) {
-            let at = pose(origin + (mins + maxs) * 0.5, Quat::IDENTITY);
-            // A disabled hull is placed when it is enabled, not while it stays disabled.
-            let stale =
-                |c: &Collider| c.is_enabled() != enabled || (enabled && *c.position() != at);
-            if self.colliders.get(hull).is_some_and(stale) {
-                let c = self.colliders.get_mut(hull).expect("hull collider");
-                c.set_position(at);
-                c.set_enabled(enabled);
-                self.changed_entity_colliders.push(hull);
-            }
-        }
+        self.move_npc_shadow(id, origin, enabled);
         self.enable_hitboxes(id, enabled);
         let target = dynamic.is_none().then(|| pose(origin, rotation));
         if let Some(colliders) = self.entity_colliders.get(&id) {
@@ -1336,25 +1265,9 @@ impl Physics {
                 body.set_angvel(w * (max_w / w.length()), false);
             }
         }
-        // Rapier finds a new contact at the end of a step and resolves it in the next:
-        // last step's events get their post-impact velocities now.
-        let mut resolved = std::mem::take(&mut self.collisions);
-        for event in &mut resolved {
-            for side in 0..2 {
-                if let Some(body) = self
-                    .colliders
-                    .get(event.colliders[side])
-                    .and_then(|c| c.parent())
-                    .and_then(|b| self.bodies.get(b))
-                    .filter(|b| b.is_dynamic())
-                {
-                    let v = body.linvel();
-                    event.post_velocities[side] = Vec3::new(v.x, v.y, v.z) / SCALE;
-                }
-            }
-        }
-        self.resolved_collisions = resolved;
         self.collect_collisions(&before);
+        self.collect_frictions(&before);
+        self.resolve_collisions(&before, dt);
         self.changed_entity_colliders.clear();
         self.settle_interactive_debris();
     }
@@ -1441,17 +1354,7 @@ impl Physics {
             .and_then(|pieces| {
                 pieces
                     .iter()
-                    .map(|piece| {
-                        prism_cylinder(&piece.vertices).or_else(|| {
-                            SharedShape::convex_hull(
-                                &piece
-                                    .vertices
-                                    .iter()
-                                    .map(|point| vector(*point))
-                                    .collect::<Vec<_>>(),
-                            )
-                        })
-                    })
+                    .map(|piece| prism_cylinder(&piece.vertices).or_else(|| piece_shape(piece)))
                     .collect::<Option<Vec<_>>>()
             })
             .filter(|shapes| !shapes.is_empty())
@@ -1463,19 +1366,7 @@ impl Physics {
                 )]
             });
         let mass = solid.mass.max(0.001);
-        // VPhysics takes the inertia precomputed in the collision model (IVP compact
-        // surface, per kilogram) rather than one derived from the hull it simulates.
-        let masses = match solid.compact_inertia {
-            Some((center, inertia)) if inertia.is_finite() && inertia.min_element() > 0. => {
-                let inertia = inertia * mass * solid.inertia;
-                MassProperties::new(
-                    vector(center),
-                    mass,
-                    Vec3::new(inertia.x, inertia.y, inertia.z),
-                )
-            }
-            _ => authored_mass_properties(&shapes, mass, solid.inertia),
-        };
+        let masses = solid_masses(solid.compact_inertia, &shapes, mass, solid.inertia);
         let angular = rotation * (local_angular_degrees * std::f32::consts::PI / 180.);
         let body = self.bodies.insert(
             RigidBodyBuilder::dynamic()
@@ -1559,31 +1450,9 @@ impl Physics {
     ) -> Vec<RigidBodyHandle> {
         let mut handles = Vec::with_capacity(model.bodies.len());
         for (body, &(position, rotation)) in model.bodies.iter().zip(poses) {
-            let shapes: Vec<SharedShape> = body
-                .pieces
-                .iter()
-                .filter_map(|piece| {
-                    SharedShape::convex_hull(
-                        &piece
-                            .vertices
-                            .iter()
-                            .map(|p| vector(*p))
-                            .collect::<Vec<_>>(),
-                    )
-                })
-                .collect();
+            let shapes: Vec<SharedShape> = body.pieces.iter().filter_map(piece_shape).collect();
             let mass = body.mass.max(0.001);
-            let masses = match body.compact_inertia {
-                Some((center, inertia)) if inertia.is_finite() && inertia.min_element() > 0. => {
-                    let inertia = inertia * mass * body.inertia;
-                    MassProperties::new(
-                        vector(center),
-                        mass,
-                        Vec3::new(inertia.x, inertia.y, inertia.z),
-                    )
-                }
-                _ => authored_mass_properties(&shapes, mass, body.inertia),
-            };
+            let masses = solid_masses(body.compact_inertia, &shapes, mass, body.inertia);
             let handle = self.bodies.insert(
                 RigidBodyBuilder::dynamic()
                     .additional_mass_properties(masses)
@@ -1886,12 +1755,6 @@ impl Physics {
         body.set_angvel(Vec3::new(0., 0., 0.), true);
         true
     }
-    /// Diagnostics: the player VPhysics shadow's center.
-    pub fn player_shadow_center(&self) -> Option<Vec3> {
-        let body = self.bodies.get(self.player_shadow?.0)?;
-        let t = body.translation() / SCALE;
-        Some(Vec3::new(t.x, t.y, t.z))
-    }
     /// Give a projectile body an entity id (`projectile_entity`): traces report it,
     /// and the +USE / gravity gun holds find it through `dynamic`.
     pub fn bind_projectile_entity(&mut self, handle: RigidBodyHandle, id: usize) {
@@ -2064,210 +1927,6 @@ impl Physics {
         // up by slot and skip the removed ones (a faded gib once panicked a later ray).
     }
     /// Position, rotation, velocity (units/s) and local angular velocity (deg/s).
-    /// CBasePlayer::PostThinkVPhysics / UpdateVPhysicsPosition for one tick: the 85 kg
-    /// shadow box follows the player's hull. When a grounded player is blocked by a
-    /// physics object they do not stand on, its target moves halfway toward where they
-    /// wanted to go (old feet + wish velocity x dt), so the shadow shoves the object
-    /// (the contact filter keeps it to movable bodies <= 350 kg). Retail contact-plane
-    /// limits: at most 50 u/s into a pushable object's contact normal, 0 into a heavy or
-    /// blocked one, also checked ahead of contact by a sweep. A step up teleports the
-    /// shadow. Not done: the retail two/multi-normal constraint cases, bounded per-axis
-    /// corrections, weighing light supports down, the shadow pushing the player back
-    /// (VPhysicsShadowUpdate), Jump.
-    #[allow(clippy::too_many_arguments)]
-    pub fn update_player_shadow(
-        &mut self,
-        old_feet: Vec3,
-        feet: Vec3,
-        crouched: bool,
-        grounded: bool,
-        step_height: f32,
-        wish_velocity: Vec3,
-        held: Option<usize>,
-        dt: f32,
-    ) {
-        if !feet.is_finite() || !old_feet.is_finite() || !wish_velocity.is_finite() || dt <= 0. {
-            return;
-        }
-        // VEC_HULL / VEC_DUCK_HULL; the body origin sits at the hull center.
-        let half = Vec3::new(16., 16., if crouched { 18. } else { 36. });
-        // The collider is the hull at its sides and top; props keep their
-        // VPHYSICS_CONTACT_MARGIN skin off it, so props resting against the shadow stay
-        // outside the player's movement hull (without a margin they sat inside Rapier's
-        // contact tolerance and player traces started solid). Its bottom is raised by
-        // that margin so it never presses a supporting prop into the floor.
-        let skin = Vec3::new(half.x, half.y, half.z - VPHYSICS_CONTACT_MARGIN * 0.5);
-        let skin_offset = Vec3::Z * (VPHYSICS_CONTACT_MARGIN * 0.5);
-        let center = |feet: Vec3| feet + Vec3::Z * half.z;
-        let (handle, current) = match self.player_shadow {
-            Some((handle, hull)) if self.bodies.contains(handle) => (handle, hull),
-            _ => {
-                // Retail shadow: a dynamic object of mass 85 with ~infinite inertia, no
-                // gravity and no drag, driven by the controller's velocity corrections.
-                let body = self.bodies.insert(
-                    RigidBodyBuilder::dynamic()
-                        .pose(pose(center(feet), Quat::IDENTITY))
-                        .lock_rotations()
-                        .gravity_scale(0.)
-                        .additional_mass(PLAYER_SHADOW_MASS),
-                );
-                let collider = self.colliders.insert_with_parent(
-                    ColliderBuilder::cuboid(skin.x * SCALE, skin.y * SCALE, skin.z * SCALE)
-                        .translation(vector(skin_offset))
-                        .density(0.)
-                        .friction(0.8)
-                        .active_hooks(ActiveHooks::FILTER_CONTACT_PAIRS)
-                        .collision_groups(and_groups(
-                            SHADOW_GROUP,
-                            Group::ALL
-                                .difference(PROJECTILE_GROUP)
-                                .difference(NPC_GROUP)
-                                .difference(SHADOW_GROUP),
-                        )),
-                    body,
-                    &mut self.bodies,
-                );
-                self.world_sides.shadow = vec![collider];
-                self.drag_disabled.insert(body);
-                self.ccd_gated.insert(body, 0.);
-                self.player_shadow = Some((body, crouched));
-                (body, crouched)
-            }
-        };
-        if current != crouched {
-            for collider in &self.world_sides.shadow {
-                if let Some(c) = self.colliders.get_mut(*collider) {
-                    c.set_shape(SharedShape::cuboid(
-                        skin.x * SCALE,
-                        skin.y * SCALE,
-                        skin.z * SCALE,
-                    ));
-                }
-            }
-            self.player_shadow = Some((handle, crouched));
-        }
-        let excluded = held.and_then(|id| self.dynamic.get(&id).copied());
-        // Bodies under the feet (GetGroundVPhysics) and in the way of the wish move
-        // (m_touchedPhysObject), from short hull sweeps against movable bodies.
-        let movable = |physics: &Self, from: Vec3, to: Vec3| -> Option<RigidBodyHandle> {
-            let shape = Cuboid::new(Vec3::new(half.x * SCALE, half.y * SCALE, half.z * SCALE));
-            let filter = Self::movable_filter();
-            let (collider, _) = physics.queries(filter).cast_shape(
-                &pose(center(from), Quat::IDENTITY),
-                vector(to - from),
-                &shape,
-                ShapeCastOptions::with_max_time_of_impact(1.),
-            )?;
-            let body = physics.colliders.get(collider)?.parent()?;
-            physics
-                .bodies
-                .get(body)
-                .filter(|b| b.is_dynamic() && Some(body) != excluded && body != handle)
-                .map(|_| body)
-        };
-        let ground = if grounded {
-            movable(self, feet + Vec3::Z * 0.5, feet - Vec3::Z * 2.)
-        } else {
-            None
-        };
-        let planar = Vec3::new(wish_velocity.x, wish_velocity.y, 0.);
-        // m_outStepHeight: this move stepped up (StepMove).
-        let step = step_height;
-        let touched = grounded
-            && step <= 0.
-            && ground.is_none()
-            && planar.length_squared() > 1.
-            && movable(
-                self,
-                feet + Vec3::Z,
-                feet + Vec3::Z + planar.normalize() * (planar.length() * dt + 1.),
-            )
-            .is_some();
-        let mut target = center(feet);
-        if touched {
-            target = center(feet) * 0.5 + center(old_feet + planar * dt) * 0.5;
-        }
-        self.world_sides.shadow_excluded = self.shadow_exclusions(excluded, ground);
-        // The controller's contact-plane limits (retail player controller callback):
-        // into each touching object's contact normal the shadow may move at most the
-        // push speed limit (50) when the object is movable within the push mass limit,
-        // otherwise not at all. Normals are clipped one after another; the retail
-        // two-normal (cross product) and over-two cases are not reproduced.
-        let mut limits = Vec::new();
-        for collider in &self.world_sides.shadow {
-            for pair in self.narrow.contact_pairs_with(*collider) {
-                if !pair.has_any_active_contact() {
-                    continue;
-                }
-                let (sign, other) = if pair.collider1 == *collider {
-                    (1., pair.collider2)
-                } else {
-                    (-1., pair.collider1)
-                };
-                let Some(other) = self.colliders.get(other).and_then(|c| c.parent()) else {
-                    continue;
-                };
-                let pushable = self
-                    .bodies
-                    .get(other)
-                    .is_some_and(|b| b.is_dynamic() && b.mass() <= PLAYER_PUSH_MASS_LIMIT);
-                for manifold in pair.manifolds() {
-                    if manifold.data.solver_contacts.is_empty() {
-                        continue;
-                    }
-                    let n = manifold.data.normal * sign;
-                    let n = Vec3::new(n.x, n.y, n.z);
-                    // A body pressed against something fixed (or too heavy) behind it
-                    // along the push cannot respond: no push speed (shoving it into a
-                    // wall left it inside the player's hull).
-                    let limit = if pushable && !self.blocked_along(other, n) {
-                        PLAYER_PUSH_SPEED_LIMIT
-                    } else {
-                        0.
-                    };
-                    limits.push((n, limit));
-                }
-            }
-        }
-        let Some(t) = self.bodies.get(handle).map(|b| b.translation() / SCALE) else {
-            return;
-        };
-        let mut position = Vec3::new(t.x, t.y, t.z);
-        if step > 0.1 && position.distance(target) <= 64. {
-            // The game code teleports the shadow up by the step height (SetPosition
-            // above 4 units, IPhysicsPlayerController::StepUp otherwise) instead of
-            // driving it through the stepped-on object.
-            position.z = target.z;
-        }
-        let velocity = if position.distance(target) > 64. {
-            position = target;
-            Vec3::ZERO
-        } else {
-            let mut velocity = (target - position) / dt;
-            for (normal, limit) in &limits {
-                let into = velocity.dot(*normal);
-                if into > *limit {
-                    velocity -= *normal * (into - limit);
-                }
-            }
-            self.clip_shadow_sweep_velocity(
-                shadow_push::ShadowSweep {
-                    position,
-                    skin,
-                    skin_offset,
-                    velocity,
-                    dt,
-                },
-                excluded,
-            )
-        };
-        self.sync_player_shadow_body(handle, position, velocity);
-        // No explicit weight on movable ground: the retail shadow has no gravity (the
-        // controller's Update clears it) and light supports are not rideable. An 85 kg
-        // impulse here sank a 5 kg box ~1.5 units into the floor and its rebound filled
-        // the player's hull (stuck on top of props). Weighing light props down stays
-        // open (lead: the controller's support-contact case, normal Z < -0.7).
-    }
     pub fn body_state(&self, handle: RigidBodyHandle) -> Option<BodyState> {
         let b = self.bodies.get(handle)?;
         let p = b.position();
@@ -2592,15 +2251,8 @@ impl CollisionWorld for Physics {
         {
             if collider.is_enabled()
                 && !collider.is_sensor()
-                && !matches!(
-                    collider.collision_groups().memberships,
-                    PROJECTILE_GROUP
-                        | SHADOW_GROUP
-                        | DEBRIS_GROUP
-                        | INTERACTIVE_DEBRIS_GROUP
-                        | RAGDOLL_GROUP
-                        | WEAPON_GROUP
-                )
+                && PLAYER_GROUPS.test(collider.collision_groups())
+                && !self.player_passes.contains(&handle)
                 && !self.world_brush_contents.contains_key(&handle)
                 && !self.is_trace_only(handle)
             {
@@ -2636,4 +2288,4 @@ fn angular_motion(body: &RigidBody, w: &Vec3) -> (f32, f32) {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

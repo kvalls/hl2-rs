@@ -57,7 +57,13 @@ fn ally_speech_override_is_independent_of_both_script_states() {
     let mut r = npc_rig("npc_citizen", &[]);
     let check = |r: &mut Rig, blocked| {
         r.ai.diagnostics.ally_speech.clear();
-        r.ai.ally_say(0, "TLK_WOUND", &r.world, &mut r.scene, player_at(50.));
+        r.ai.ally_say(
+            0,
+            "TLK_WOUND",
+            &r.world,
+            &mut r.scene,
+            (player_at(50.), false),
+        );
         // Without a talker database an allowed attempt reaches rule selection.
         let reason = if blocked {
             "TLK_WOUND:scripting"

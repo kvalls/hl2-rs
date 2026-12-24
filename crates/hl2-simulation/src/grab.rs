@@ -175,6 +175,15 @@ pub struct GrabController {
     /// The prop's preferred carry angles, which replace the kept player-space rotation.
     pub carry_angles: Option<CarryAngles>,
 }
+impl crate::gameplay::Inventory {
+    /// GetHeldObjectMass: the real mass of the object the player holds, by hand or with the
+    /// gravity gun (its body is lighter while held); None for any other.
+    pub fn held_mass(&self, id: usize) -> Option<f32> {
+        let grabs = [self.carry.as_ref(), self.physcannon.grab.as_ref()];
+        let grab = grabs.into_iter().flatten().find(|g| g.entity == id)?;
+        Some(grab.saved_mass)
+    }
+}
 impl GrabController {
     /// AttachEntity: no gravity (shadow control), rotational damping 10, the player-space
     /// rotation kept (aligned within `alignment` when set), error after 1 s. Retail

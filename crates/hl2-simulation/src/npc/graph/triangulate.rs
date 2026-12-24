@@ -37,7 +37,8 @@ pub(super) fn local_route<W: NpcCollisionWorld>(
     })
 }
 
-/// The detour apex for a blocked straight walk from `start` to `end`, or None. Two rounds of two apexes: half the hull's length to each side of
+/// The detour apex for a blocked straight walk from `start` to `end`, or None. Two rounds of two
+/// apexes: half the hull's length to each side of
 /// the point half a hull past the obstruction (the far side first), then a hull's length
 /// farther out; an apex whose first leg is blocked is pulled back to the obstruction.
 pub(in crate::npc) fn apex<W: NpcCollisionWorld>(

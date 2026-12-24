@@ -269,10 +269,21 @@ pub fn solids(entries: &[keyvalues::Entry]) -> Vec<modkit_core::PhysicsSolid> {
         .collect()
 }
 
-/// Every solid of a multi-solid (ragdoll) PHY, each read like a single-solid file:
-/// the solid's bytes behind a one-solid header and an empty KeyValues tail, so the
-/// proven reader's bounds and IVPS checks apply unchanged. Index i is solid i of
-/// the ragdoll KeyValues; `ledge_data` holds its bone's studio index + 1.
+/// One solid's bytes (its size, then the VPHY header and IVPS surface) read like a
+/// single-solid file: behind a one-solid header and an empty KeyValues tail, so the
+/// proven reader's bounds and IVPS checks apply unchanged.
+pub(crate) fn read_bare_solid(solid: &[u8]) -> Result<Phy> {
+    let mut single = Vec::with_capacity(solid.len() + 17);
+    for word in [16u32, 0, 1, 0] {
+        single.extend_from_slice(&word.to_le_bytes());
+    }
+    single.extend_from_slice(solid);
+    single.push(0);
+    read_solid(&single, 0, true)
+}
+
+/// Every solid of a multi-solid (ragdoll) PHY. Index i is solid i of the ragdoll
+/// KeyValues; `ledge_data` holds its bone's studio index + 1.
 pub fn read_solids(data: &[u8], mdl_checksum: u32) -> Result<Vec<Phy>> {
     if data.len() > 64 * 1024 * 1024 || u32le(data, 0)? != 16 {
         bail!("unsupported PHY header");
@@ -286,14 +297,10 @@ pub fn read_solids(data: &[u8], mdl_checksum: u32) -> Result<Vec<Phy>> {
     for _ in 0..count {
         let size = usize::try_from(u32le(data, at)?)?;
         let solid = bytes(data, at, size.checked_add(4).context("PHY size overflow")?)?;
-        let mut single = Vec::with_capacity(solid.len() + 17);
-        single.extend_from_slice(&16u32.to_le_bytes());
-        single.extend_from_slice(&0u32.to_le_bytes());
-        single.extend_from_slice(&1u32.to_le_bytes());
-        single.extend_from_slice(&mdl_checksum.to_le_bytes());
-        single.extend_from_slice(solid);
-        single.push(0);
-        solids.push(read_solid(&single, mdl_checksum, true)?);
+        solids.push(Phy {
+            checksum: mdl_checksum,
+            ..read_bare_solid(solid)?
+        });
         at += 4 + size;
     }
     Ok(solids)

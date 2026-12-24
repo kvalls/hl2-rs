@@ -6,6 +6,10 @@ use startup::{require_map_for, startup_display_mode};
 use std::path::PathBuf;
 
 impl Options {
+    /// A movement script or a route plays, not a person.
+    pub(super) fn scripted(&self) -> bool {
+        self.movement_script.is_some() || self.route.is_some()
+    }
     pub(super) fn parse(config: hl2_ui::config::Config) -> Result<Self> {
         let (options, installation) = Self::parse_from(std::env::args().skip(1), config)?;
         options.finish_startup(installation)
@@ -68,6 +72,9 @@ impl Options {
             follows_window: config.video.frame_follows_window(),
             fly: false,
             movement_script: None,
+            route: None,
+            speed: 1.,
+            play_log: None,
             volume: config.audio.volume,
             mute: false,
             audio_trace: None,
@@ -141,6 +148,9 @@ impl Options {
             "--fullscreen" => cli.explicit_mode = Some(hl2_ui::config::DisplayMode::Fullscreen),
             "--fly" => options.fly = true,
             "--movement-script" => options.movement_script = Some(next()?.into()),
+            "--route" => options.route = Some(next()?.into()),
+            "--play-log" => options.play_log = Some(next()?.into()),
+            "--speed" => options.speed = speed(&next()?)?,
             "--volume" => options.volume = next()?.parse()?,
             "--audio-trace" => options.audio_trace = Some(next()?.into()),
             "--io-trace" => options.io_trace = Some(next()?.into()),
@@ -258,14 +268,14 @@ impl Options {
         }
         if (options.capture.is_some() || options.monitor_capture.is_some())
             && options.frames.is_none()
-            && options.movement_script.is_none()
+            && !options.scripted()
         {
             options.frames = Some(120);
         }
         let unattended = options.frames.is_some()
             || options.capture.is_some()
             || options.monitor_capture.is_some()
-            || options.movement_script.is_some();
+            || options.scripted();
         options.display_mode =
             startup_display_mode(options.display_mode, explicit_mode, unattended);
         if (show_setup || setup_preview.is_some()) && no_setup {
@@ -289,6 +299,15 @@ struct Cli {
     no_setup: bool,
     setup_preview: Option<PathBuf>,
     explicit_mode: Option<hl2_ui::config::DisplayMode>,
+}
+
+/// `--speed`: how much faster than the clock a long run goes.
+fn speed(text: &str) -> anyhow::Result<f32> {
+    let speed = text.parse()?;
+    if !(0.1..=16.).contains(&speed) {
+        bail!("--speed must be between 0.1 and 16");
+    }
+    Ok(speed)
 }
 
 /// Splits Source's `+command arguments` out of the command line: a `+` word starts a console

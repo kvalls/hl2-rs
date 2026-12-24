@@ -3,6 +3,7 @@
 //! The Rapier adapter preserves the retained runtime's behavior and limitations;
 //! extracting it does not establish equivalence with Valve's VPhysics solver.
 
+pub mod awakening;
 pub mod breakable_surf;
 pub mod breakables;
 pub mod brush_solidity;

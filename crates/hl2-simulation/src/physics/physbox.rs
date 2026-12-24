@@ -1,8 +1,8 @@
 //! func_physbox: a brush entity simulated as one VPhysics object.
 
 use super::{
-    authored_mass_properties, authored_solid, brush_shape, restitution, surface_material, Physics,
-    DEBRIS_GROUPS, MASK_SOLID,
+    authored_solid, brush_shape, piece_shape, restitution, solid_masses, surface_material, Physics,
+    DEBRIS_GROUPS, MASK_SOLID, SCALE, VPHYSICS_CONTACT_MARGIN,
 };
 use modkit_core::{BrushModel, Entity, World};
 use rapier3d::parry::bounding_volume::BoundingVolume;
@@ -51,11 +51,35 @@ fn long_and_thin(shapes: &[SharedShape]) -> bool {
     rest > 0. && long / rest > 9.
 }
 
+/// The model's solid pieces with their contents and the margin contacts keep around them.
+/// VBSP compiles a brush model's solid from its brushes shrunk by 0.5 (utils/vbsp/ivp.cpp
+/// VPHYSICS_SHRINK), so that the margin puts its surface back at the brush faces while a
+/// player's hull still gets half a unit closer. Without a compiled solid the brushes stand
+/// in, with no margin.
+fn solid_pieces(world: &World, model: &BrushModel) -> (Vec<(SharedShape, u32)>, f32) {
+    let compiled = world.brush_model_collision.get(&model.id);
+    let pieces: Vec<_> = compiled
+        .into_iter()
+        .flatten()
+        .filter(|(_, contents)| contents & MASK_SOLID != 0)
+        .filter_map(|(piece, contents)| Some((piece_shape(piece)?, *contents)))
+        .collect();
+    if !pieces.is_empty() {
+        return (pieces, VPHYSICS_CONTACT_MARGIN * SCALE);
+    }
+    let brushes = model
+        .brushes
+        .iter()
+        .filter(|b| b.contents & MASK_SOLID != 0)
+        .filter_map(|b| Some((brush_shape(b)?, b.contents)));
+    (brushes.collect(), 0.)
+}
+
 impl Physics {
     /// func_physbox (SDK physobj.cpp CPhysBox::Spawn and CreateVPhysics): one dynamic
-    /// body at the entity's pose made from its brush model's solid brushes, with the
-    /// compiled solid's parameters from the map's PHYSCOLLIDE text (mass times
-    /// massScale, damping, surfaceprop), awake unless SF_PHYSBOX_ASLEEP, in the debris
+    /// body at the entity's pose made from its brush model's compiled solid, with that
+    /// solid's parameters from the map's PHYSCOLLIDE text (mass times massScale, damping,
+    /// surfaceprop) and its inertia, awake unless SF_PHYSBOX_ASLEEP, in the debris
     /// group under SF_PHYSBOX_DEBRIS. Returns false, leaving the brushes static, when
     /// motion starts disabled or the map has no solid for the model. Not modeled: the
     /// EnableMotion/DisableMotion inputs, damage or force enabling motion, the mass
@@ -80,12 +104,7 @@ impl Physics {
             return false;
         }
         let motion_disabled = !moves(e, flags);
-        let pieces: Vec<_> = model
-            .brushes
-            .iter()
-            .filter(|b| b.contents & MASK_SOLID != 0)
-            .filter_map(|b| Some((brush_shape(b)?, b.contents)))
-            .collect();
+        let (pieces, margin) = solid_pieces(world, model);
         if pieces.is_empty() {
             return false;
         }
@@ -101,7 +120,12 @@ impl Physics {
         } else {
             RigidBodyBuilder::dynamic().sleeping(flags & ASLEEP != 0)
         }
-        .additional_mass_properties(authored_mass_properties(&shapes, solid.mass, solid.inertia))
+        .additional_mass_properties(solid_masses(
+            solid.compact_inertia,
+            &shapes,
+            solid.mass,
+            solid.inertia,
+        ))
         .pose(position)
         .linear_damping(solid.damping)
         .angular_damping(solid.rotdamping);
@@ -124,10 +148,7 @@ impl Physics {
                 None => ColliderBuilder::new(shape).friction(0.8),
             }
             .user_data(id as u128 + 1)
-            // No contact skin: vbsp builds every non-world brush model's solid shrunk by
-            // VPHYSICS_SHRINK (0.5) so that VPhysics's separation radius puts its surface
-            // back at the brush faces (SDK utils/vbsp/ivp.cpp); the prop margin
-            // (VPHYSICS_CONTACT_MARGIN) is for .phy hulls, which are not shrunk.
+            .contact_skin(margin)
             .density(0.)
             .active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS);
             let c = self
@@ -174,7 +195,7 @@ impl Physics {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rapier3d::prelude::*;
+    use glam::{Quat, Vec3};
 
     #[test]
     fn only_a_long_thin_solid_damps_rotation() {
@@ -300,9 +321,8 @@ mod tests {
     #[ignore = "requires an installed owned HL2 copy"]
     fn owned_turnstile_spins_freely_inside_its_frame() {
         // d1_trainstation_01: the frame (func_lod lod_turnstyle_frame) has hub pieces 3.0
-        // units from the hinge axis between the arm levels; the 4x4 post's corners reach
-        // 2.83. With the prop contact margin the post ground on them and the bars bounced
-        // back within 15 degrees.
+        // units from the hinge axis between the arm levels; the compiled 3x3 post's corners
+        // reach 2.12 and its margin 2.62.
         let game = source_assets::install::discover().unwrap();
         let data = std::fs::read(game.join("hl2/maps/d1_trainstation_01.bsp")).unwrap();
         let world = source_assets::bsp::Bsp::parse(&data)
@@ -317,6 +337,10 @@ mod tests {
             .unwrap();
         let body = physics.dynamic[&id];
         assert!((physics.bodies[body].mass() - 35.188103).abs() < 0.01);
+        // The compiled inertia about the axis, not the 7.7 kg m^2 of the brushes.
+        let turning = physics.bodies[body].mass_properties().local_mprops;
+        let inertia = turning.principal_inertia().z;
+        assert!((inertia - 3.646).abs() < 0.01, "{inertia}");
         physics.bodies[body].set_angvel(Vec3::new(0., 0., 2.), true);
         for _ in 0..100 {
             physics.tick(1. / 66.);
@@ -330,6 +354,48 @@ mod tests {
             (at - Vec3::new(-4086., -1452., 12.)).length() < 0.5,
             "{at:?}"
         );
+    }
+
+    #[test]
+    #[ignore = "requires an installed owned HL2 copy"]
+    fn owned_turnstile_turns_as_fast_as_the_citizen_who_walks_through() {
+        // The way d1_trainstation_01's train passengers take, at their walking speed.
+        let game = source_assets::install::discover().unwrap();
+        let data = std::fs::read(game.join("hl2/maps/d1_trainstation_01.bsp")).unwrap();
+        let world = source_assets::bsp::Bsp::parse(&data)
+            .unwrap()
+            .world("d1_trainstation_01")
+            .unwrap();
+        let named = |world: &World, name: &str| {
+            (world.entities.iter()).position(|e| e.get("targetname") == Some(name))
+        };
+        let (turn, citizen) = (
+            named(&world, "turnstyle_1").unwrap(),
+            named(&world, "citizen_train_1").unwrap(),
+        );
+        let (from, to) = (
+            Vec3::new(-4086., -1540., -31.),
+            Vec3::new(-4117., -1396., -31.),
+        );
+        let mut physics = Physics::new(&world);
+        let hull = super::super::npc_hull("npc_citizen").unwrap();
+        physics.add_npc_shadow(citizen, "npc_citizen", from, hull);
+        let body = physics.dynamic[&turn];
+        let (mut fastest, mut turned) = (0f32, 0f32);
+        for tick in 0..700 {
+            // 79 units a second, then it stands past the turnstile.
+            let along = (tick as f32 / 124.).min(1.);
+            physics.set_entity(citizen, from.lerp(to, along), Quat::IDENTITY, true);
+            physics.refresh_entity_queries();
+            physics.tick(0.015);
+            let speed = physics.bodies[body].angvel().z.to_degrees().abs();
+            fastest = fastest.max(speed);
+            turned += speed * 0.015;
+        }
+        // Natively a citizen turns it by 640 to 740 degrees in ten seconds.
+        eprintln!("fastest {fastest:.0} deg/s, turned {turned:.0} degrees");
+        assert!((300. ..2000.).contains(&fastest), "{fastest}");
+        assert!((200. ..1500.).contains(&turned), "{turned}");
     }
 
     #[test]
