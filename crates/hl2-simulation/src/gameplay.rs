@@ -1509,7 +1509,7 @@ impl Inventory {
                     let npc = entity.class().starts_with("npc_");
                     let data = hits::prop_data_of(world, id);
                     let health = hits::spawn_health(world, entity, id);
-                    if !npc && !hits::breaks(world, entity, id) {
+                    if !npc && !hits::takes_damage(world, physics, entity, id) {
                         continue;
                     }
                     self.hits += 1;

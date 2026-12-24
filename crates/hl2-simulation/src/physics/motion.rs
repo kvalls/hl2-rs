@@ -194,6 +194,23 @@ impl Physics {
         by_hand.map(|(id, _)| *id)
     }
 
+    /// The objects that enough damage sets moving.
+    pub(crate) fn held_by_health(&self) -> Vec<usize> {
+        let held = self.motion.still.iter();
+        let held = held.filter(|(_, (_, hold))| hold.by_damage > 0.);
+        held.map(|(id, _)| *id).collect()
+    }
+
+    /// CPhysicsProp::OnTakeDamage: damage whose push (kg m/s) is as strong as
+    /// `forcetoenablemotion` sets it moving.
+    pub(super) fn start_by_push(&mut self, id: usize, push: Vec3) {
+        let held = self.motion.still.get(&id);
+        let strong = |hold: &Hold| hold.by_force > 0. && push.length() / SCALE >= hold.by_force;
+        if held.is_some_and(|(_, hold)| strong(hold)) {
+            self.enable_motion(id);
+        }
+    }
+
     /// CPhysicsProp::OnTakeDamage: damage that leaves it less health than `damagetoenablemotion`
     /// sets it moving.
     pub fn start_by_damage(&mut self, id: usize, health: f32) {

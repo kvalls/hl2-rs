@@ -77,6 +77,17 @@ fn a_held_prop_stands_until_an_input_a_hand_or_damage_frees_it() {
 }
 
 #[test]
+fn a_strong_enough_push_frees_what_a_force_holds() {
+    let mut physics = prop(&[("forcetoenablemotion", "394")]);
+    let at = physics.bodies[physics.object_body(0).unwrap()].translation() / SCALE;
+    physics.impulse_at(0, Vec3::X * 9., at);
+    assert!(physics.dynamic.is_empty());
+    physics.impulse_at(0, Vec3::X * 11., at);
+    let body = &physics.bodies[physics.dynamic[&0]];
+    assert!(body.linvel().x > 0., "the push that frees it moves it too");
+}
+
+#[test]
 fn a_held_prop_blocks_the_player_and_goes_where_its_entity_goes() {
     let mut physics = prop(&[("spawnflags", "8")]);
     let at = physics.bodies[physics.object_body(0).unwrap()].translation() / SCALE;

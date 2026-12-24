@@ -45,6 +45,21 @@ pub(super) fn breaks(world: &World, entity: &Entity, id: usize) -> bool {
     prop || matches!(class, "func_breakable" | "func_physbox")
 }
 
+/// Whether damage breaks it at last. One that never breaks has no health to lose, but any
+/// damage frees it where `damagetoenablemotion` holds it (CPhysicsProp::OnTakeDamage).
+pub(super) fn takes_damage(
+    world: &World,
+    physics: &mut Physics,
+    entity: &Entity,
+    id: usize,
+) -> bool {
+    let breaks = breaks(world, entity, id);
+    if !breaks {
+        physics.start_by_damage(id, 0.);
+    }
+    breaks
+}
+
 /// The health a breakable has left: what damage has not taken yet, from its spawn health (40
 /// without one). None when damage never breaks it, or it is gone.
 pub fn breakable_health(world: &World, scene: &Scene, id: usize) -> Option<f32> {

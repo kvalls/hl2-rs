@@ -2257,9 +2257,9 @@ impl Physics {
             Quat::from_xyzw(q.x, q.y, q.z, q.w),
         ))
     }
-    /// IPhysicsObject::ApplyForceOffset: an impulse (kg m/s, world) at a world point
-    /// (units) on the entity's body.
+    /// ApplyForceOffset: an impulse (kg m/s) at a world point (units) on the entity's body.
     pub fn impulse_at(&mut self, id: usize, impulse: Vec3, point: Vec3) {
+        self.start_by_push(id, impulse);
         if let Some(b) = self.dynamic.get(&id).and_then(|h| self.bodies.get_mut(*h)) {
             let p = vector(point);
             b.apply_impulse_at_point(Vec3::new(impulse.x, impulse.y, impulse.z), p, true);

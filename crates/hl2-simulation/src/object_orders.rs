@@ -63,6 +63,13 @@ impl Inventory {
                 Order::Move { origin, rotation } => physics.teleport_object(id, origin, rotation),
             }
         }
+        // What damage has left of those that enough of it sets moving (0 until the first hit).
+        for id in physics.held_by_health() {
+            let health = scene.states.get(id).map_or(0., |state| state.value);
+            if health > 0. {
+                physics.start_by_damage(id, health);
+            }
+        }
         for id in physics.take_started() {
             scene.fire(id, "OnMotionEnabled", id);
         }
