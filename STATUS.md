@@ -1,5 +1,11 @@
 # STATUS
 
+Replay filters (2026-12-24). Use check names such as `ONLY=movement`. Unknown or filtered-out
+names now fail before staging. On macOS the packaged build with pending simulation changes
+passed 18 of 21 selected replays. Recheck `ONLY="soundscapes monitors-breen-screen pallet-tips-off-plaza-cop"
+python3 scripts/checks/replays.py` against clean 1a630246. All 18 differing samples involved
+I/O counts only. Expected files are unchanged and the cause is unverified.
+
 Characters go when told (2026-12-24). The trash can Metrocop leaves as soon as the map orders it, the
 ration queue of `d1_trainstation_02` keeps moving, and Alyx reaches the mark of her climb in
 `ep1_citadel_00`; that map stops next at the end of the climb, which leaves her at the bottom of the

@@ -1,8 +1,27 @@
 """O52 negative controls: the console-map and campaign witness predicates pass on
 faithful evidence and fail (without raising) when a witness is removed or mutated."""
+import os
 import unittest
+from unittest.mock import patch
 
-from replays import campaign_witnesses, console_map_witnesses
+from replays import campaign_witnesses, console_map_witnesses, selected
+
+
+class ReplaySelection(unittest.TestCase):
+    def test_only_uses_check_names(self):
+        with patch.dict(os.environ, ONLY="movement attention", GROUP="gameplay"):
+            self.assertCountEqual([check.name for check in selected()], ["movement", "attention"])
+
+    def test_rejects_missing_checks_even_with_a_valid_name(self):
+        for names in ("bevy-movement", "attention bevy-movement"):
+            with self.subTest(names=names), patch.dict(os.environ, ONLY=names, GROUP=""):
+                with self.assertRaisesRegex(SystemExit, "bevy-movement"):
+                    selected()
+
+    def test_empty_group_is_an_error(self):
+        with patch.dict(os.environ, ONLY="", GROUP="unknown"):
+            with self.assertRaisesRegex(SystemExit, "No replay checks"):
+                selected()
 
 
 def sample(transition=None, time=0.0, suit=True, owned=None, player=None, **console):

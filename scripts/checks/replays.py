@@ -27,7 +27,7 @@ Categories:
   windows     Windows only, windowed (opt in: WINDOWED=1)
 
 Environment (no arguments, so the command line never changes):
-  ONLY="console options"   run these checks only
+  ONLY="console options"   use check names without the bevy- fixture prefix
   GROUP=ui | GROUP=gameplay   run one group
   JOBS=4                   run 4 checks at once, longest first (without JOBS: one game per 3 CPU
                            cores and per 4 GB of memory beyond 4 GB, three on a 10-core 16 GB Mac)
@@ -2357,6 +2357,11 @@ def selected() -> list[Check]:
         if check.category != "shared" and not windowed and not only:
             continue
         chosen.append(check)
+    missing = sorted(set(only).difference(check.name for check in chosen))
+    if missing:
+        sys.exit(f"Unmatched ONLY checks: {', '.join(missing)}. Use check names without bevy-.")
+    if not chosen:
+        sys.exit("No replay checks selected. Check GROUP and ONLY.")
     return chosen
 
 
@@ -2427,10 +2432,11 @@ def stage() -> None:
 
 
 def main() -> int:
+    checks = selected()
     OUT.mkdir(parents=True, exist_ok=True)
     build()
     stage()
-    checks, started = selected(), time.time()
+    started = time.time()
     output = ThreadOutput(sys.stdout)
     sys.stdout = output
     results = []

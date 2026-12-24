@@ -1,5 +1,17 @@
 # MODLOG
 
+## 2026-12-24 - Reject unmatched replay filters
+
+- Agent/model: Codex, GPT-6 family, exact id not recorded.
+- Changed: Validate every requested check before building or staging. Reject an empty selection.
+- Why: Passing fixture names with the `bevy-` prefix reported success with zero checks.
+- Tested how: On macOS, `python3 -m unittest discover -s scripts/checks -p 'test_replay*.py'`
+  and `NO_BUILD=1 ONLY=movement python3 scripts/checks/replays.py`.
+- Result: 29 Python tests passed and one packaged replay passed. `ONLY=bevy-movement` exited 1.
+- Still broken or not tested: Windows and Linux **not tested**. The separate simulation work
+  has three replay mismatches. No expected outcomes changed.
+- Next: Compare those failures against a clean build before attributing them to simulation edits.
+
 ## 2026-12-24 - Citizens, cops and Alyx go when told
 
 - Agent/model: Claude Code desktop, claude-opus-5-6.
