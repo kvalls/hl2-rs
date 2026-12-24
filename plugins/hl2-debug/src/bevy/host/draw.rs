@@ -16,6 +16,7 @@ impl State {
         ) else {
             return;
         };
+        self.keep_one_panel(ui);
         let sim = &*context.simulation;
         let (width, height) = (hud.source.canvas.width(), hud.source.canvas.height());
         self.lines.clear();
@@ -23,7 +24,7 @@ impl State {
         if self.dev_overlay {
             self.profiling_lines = profiling_rows(hud.profiling());
             let (triangles, materials, textures) = status.geometry_statistics();
-            let feet = sim.player.feet;
+            let feet = sim.feet();
             let (yaw, pitch) = sim.view_angles();
             self.lines = crate::overlay::developer_lines(crate::overlay::DeveloperFrame {
                 map: &game.world.name,
@@ -41,8 +42,8 @@ impl State {
                 bodies: sim.physics.bodies.len(),
             });
         }
-        // Overlays stack down from the top in the order F1, live console, viewmodel tweak, F4;
-        // hidden ones leave no gap.
+        // Overlays stack down from the top in the order F1, live console, viewmodel tweak, F4
+        // (never with the console); hidden ones leave no gap.
         {
             let stack_top = draw_debug_overlays(self, ui, sim, width, height);
             self.overlay_bottom = stack_top;
@@ -68,6 +69,18 @@ impl State {
         // Last, so its popups lie over the panels below it.
         draw_live_console(ui);
     }
+    /// The F4 panel and the console close each other: the one opened last stays.
+    pub(super) fn keep_one_panel(&mut self, ui: &mut hl2_bevy::ui_host::Console) {
+        let shown = ui.source.console_shown();
+        if shown && self.overlay.open {
+            if self.console_was_shown {
+                ui.source.close_live_console();
+            } else {
+                self.overlay.key(crate::spawn::OverlayKey::Toggle);
+            }
+        }
+        self.console_was_shown = ui.source.console_shown();
+    }
     /// `debug_geometry`: outlines and their panel, under the menus and the console.
     pub(super) fn draw_geometry(
         &mut self,
@@ -80,7 +93,10 @@ impl State {
         };
         let (width, height) = (hud.source.canvas.width(), hud.source.canvas.height());
         let view = hud.world_view();
-        let details = self.geometry.draw(game, &ui.source, view, [width, height]);
+        let details = {
+            let world = (game, &context.simulation.physics);
+            self.geometry.draw(world, &ui.source, view, [width, height])
+        };
         self.geometry_top = details.map_or(height, |d| draw_details(self, ui, &d, height));
     }
 }
@@ -198,8 +214,11 @@ fn draw_debug_overlays(
 /// The console over the game, in the colors of the other overlays.
 fn draw_live_console(ui: &hl2_bevy::ui_host::Console) {
     if ui.source.live_console_open() {
-        use crate::overlay::{PANEL_BACKING, PANEL_CURSOR};
-        ui.source
-            .draw_live_console(ui.source.clock(), PANEL_BACKING, PANEL_CURSOR);
+        let look = hl2_ui::console::LiveLook {
+            backing: crate::overlay::PANEL_BACKING,
+            popup: crate::overlay::POPUP_BACKING,
+            highlight: crate::overlay::PANEL_CURSOR,
+        };
+        ui.source.draw_live_console(ui.source.clock(), look);
     }
 }

@@ -131,6 +131,7 @@ impl Survey {
     fn item(&self, world: &World, shape: Shape, pose: Pose, distance: f32) -> Option<Item> {
         let mut item = match shape {
             Shape::Entity(id) => Item::entity(world, "entity", id, distance),
+            Shape::Npc(id) => Item::entity(world, "npc", id, distance),
             Shape::Prop(n) => match world.model_instances[n].entity {
                 Some(id) if id < world.entities.len() => {
                     Item::entity(world, "entity", id, distance)

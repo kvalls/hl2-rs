@@ -168,6 +168,7 @@ commands over the retail `-condebug` console log and `-usercon` Source RCON serv
 
 - `ui_dump`: prints UI state (mode, open windows, menus, pending map, loaded map, eye position, angles, paused/loading state) as one `ui_dump {json}` line.
 - `getpos_feet` (debug tools only): prints the player feet origin as `setpos x y z; setang pitch yaw 0`, paste-ready for playtest plans. Retail `getpos` prints the eye, so pasting it into `setpos` lifts the player by the eye height; the F1 overlay footer prints the feet line.
+- `setpos_eyes <x> <y> [z]` (debug tools only, needs `sv_cheats 1`): moves the player so that the eye is at the point, so the numbers retail `getpos` prints can be pasted as they are. Without z the eye keeps its height.
 - `npc_dump [radius|id <entity>]`: prints nearby (default 512 units) or one entity's NPC AI, actbusy, and goal state as one `npc_dump {json}` line.
 - `say_context [text]`: sends the agent a message together with a snapshot of the moment Enter was pressed (see below). Retail `say` is unchanged.
 - A map file's `entities` list (at its top or in a style) removes, moves or changes the
@@ -206,10 +207,12 @@ screen over the running game, below the F1 header or at the top without it. It i
 console: log, history, completion, selection, the Edit menu and the `chat_mode` prefix. It takes
 the keyboard and the mouse, so the player stands still, but nothing pauses and commands act at
 once. Escape closes an open list or search first, then the console; `showconsole`, `hideconsole`
-and `toggleconsole` work on it too.
+and `toggleconsole` work on it too. The console and the F4 panel never show together: opening one
+closes the other.
 
-It shows five lines of the log. The completion list has the overlay's colors, opens upwards from
-the command line and takes at most three lines, `...` ending the last when there are more.
+It shows five lines of the log. The completion list has the overlay's colors on a slightly paler
+background, opens upwards from the command line and takes at most three lines, `...` ending the
+last when there are more.
 
 `pause` opens the pause menu as always, and the console is back when the
 game goes on. In the pause menu, in the main menu and while a map loads, the key opens the
@@ -328,8 +331,14 @@ origin, turned with them. `debug_geometry 2` also outlines every other brush (di
 orange) and prop (dim cyan) on the screen, the nearest 24 with their number; after a turn
 it takes about a quarter of a second to find them all. `debug_geometry 0` turns it off;
 with no argument it prints the mode. All of it is drawn over the map and under the menus
-and the console, so it never crosses their text. A prop shows the box around its model; characters and
-terrain are not outlined.
+and the console, so it never crosses their text. A prop shows the box around its model; terrain is
+not outlined.
+
+An NPC shows its collider (the box it moves and touches with) in yellow and its hitboxes (what
+bullets hit, turned with the bones) in red, bright under the crosshair and dim elsewhere. The
+panel gives its class, name, model, origin, angles, the collider's size, the number of hitboxes,
+and the hitgroup and bone of the hitbox a shot from there would meet. An NPC whose model has no
+hitboxes shows only the collider.
 
 ## Debug objectives (timed playtests)
 

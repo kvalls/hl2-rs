@@ -28,6 +28,8 @@ pub struct State {
     /// The live console had the keyboard when this frame began: a line that closes it does not
     /// also reach the F4 panel.
     console_typing: bool,
+    /// The console was on the screen in the last frame (`keep_one_panel`).
+    console_was_shown: bool,
     repeats: crate::bevy::input::DebugRepeats,
     repeat: crate::bevy::repeat::KeyRepeat,
     hits: Vec<([f32; 4], crate::spawn::PanelTarget)>,
@@ -226,10 +228,14 @@ impl RuntimeExtension for State {
             crate::commands::Request::GetposFeet => {
                 let (yaw, pitch) = context.simulation.view_angles();
                 ui.source.log(hl2_ui::console::getpos_text(
-                    context.simulation.player.feet.to_array(),
+                    context.simulation.feet().to_array(),
                     -pitch.to_degrees(),
                     yaw.to_degrees(),
                 ));
+            }
+            crate::commands::Request::SetposEyes([x, y], z) => {
+                let sim = &mut *context.simulation;
+                sim.set_eye(glam::Vec3::new(x, y, z.unwrap_or(sim.eye().z)));
             }
             crate::commands::Request::DebugPick(pixel) => {
                 self.geometry.pick(context.gameplay.as_deref(), ui, pixel)

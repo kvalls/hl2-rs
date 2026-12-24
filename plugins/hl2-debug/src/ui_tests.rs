@@ -131,6 +131,19 @@ fn ai_enable_comes_from_the_debug_plugin() {
 }
 
 #[test]
+fn setpos_eyes_takes_a_point_and_needs_cheats() {
+    let mut console = console();
+    assert!(console.submit("setpos_eyes 1 2 3").is_empty());
+    console.submit("sv_cheats 1");
+    let moved = |z| vec![effect(Request::SetposEyes([1., -2.5], z))];
+    assert_eq!(console.submit("setpos_eyes 1 -2.5 3"), moved(Some(3.)));
+    assert_eq!(console.submit("setpos_eyes 1 -2.5"), moved(None));
+    for wrong in ["", " 1", " 1 2 3 4", " 1 2 up", " 1 2 nan"] {
+        assert!(console.submit(&format!("setpos_eyes{wrong}")).is_empty());
+    }
+}
+
+#[test]
 fn getpos_feet_comes_from_the_debug_plugin() {
     let mut console = console();
     assert_eq!(

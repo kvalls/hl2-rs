@@ -128,7 +128,7 @@ pub(super) fn install(app: &mut App) {
 fn player(sim: &Simulation) -> Player {
     let (yaw, pitch) = sim.view_angles();
     Player {
-        feet: sim.player.feet,
+        feet: sim.feet(),
         eye: sim.eye(),
         pitch: -pitch.to_degrees(),
         yaw: yaw.to_degrees(),

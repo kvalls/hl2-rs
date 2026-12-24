@@ -595,7 +595,7 @@ mod tests {
         let places = [(29., 21.), (19., 27.)].map(|(y, z)| {
             world.model_instances = vec![at(y, z)];
             let found = look(&world, &camera(), 1).1.unwrap().shape;
-            (found.is_prop(), at(y, z))
+            (matches!(found, Shape::Prop(_)), at(y, z))
         });
         assert_ne!(places[0].0, places[1].0);
         let (_, on) = places.into_iter().find(|p| p.0).unwrap();
@@ -609,5 +609,43 @@ mod tests {
         assert_eq!(lines[0], "static prop 0 models/a.mdl");
         let origin = format!("origin {} {} {}", origin.x, origin.y, origin.z);
         assert!(lines.contains(&origin), "{lines:?}");
+    }
+
+    /// An NPC shows its collider and its hitboxes, and names the one a shot would meet.
+    #[test]
+    fn an_npc_under_the_crosshair_shows_its_collider_and_hitboxes() {
+        use hl2_simulation::physics::hitboxes::{NpcBoxes, NpcHitbox};
+        let mut world = world();
+        world.entities = vec![modkit_core::Entity {
+            properties: vec![("classname".into(), "npc_citizen".into())],
+        }];
+        let head = NpcHitbox {
+            center: Vec3::new(-50., 32., 32.),
+            rotation: glam::Quat::from_rotation_z(0.5),
+            half: Vec3::splat(4.),
+            bone: 2,
+            hitgroup: 1,
+        };
+        let npc = NpcBoxes {
+            entity: 0,
+            mins: Vec3::new(-63., 19., -20.),
+            maxs: Vec3::new(-37., 45., 52.),
+            hitboxes: vec![head],
+        };
+        let mut survey = Survey::default();
+        let pose = |_: usize| Some((Vec3::new(-50., 32., -20.), glam::Quat::IDENTITY));
+        survey.set_npcs(vec![npc.clone()]);
+        let (seen, details) = survey.look(&world, &camera(), &pose, 1);
+        assert_eq!((seen[0].shape, seen[0].focus), (Shape::Npc(0), true));
+        assert_eq!((seen[0].segments.len(), seen[0].hitboxes.len()), (12, 12));
+        let lines = details.unwrap().lines;
+        assert_eq!(lines[0], "entity 0 npc_citizen");
+        assert!(lines.contains(&"collider 26 x 26 x 72".to_owned()));
+        assert_eq!(lines.last().unwrap(), "hitbox head on 2");
+        // Gone, it leaves the brush behind it.
+        survey.set_npcs(Vec::new());
+        let (seen, _) = survey.look(&world, &camera(), &pose, 1);
+        assert_eq!(seen[0].shape, Shape::Brush(0));
+        assert!(seen[0].hitboxes.is_empty());
     }
 }

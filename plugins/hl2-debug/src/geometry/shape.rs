@@ -8,6 +8,7 @@ use hl2_map_edit::{
     geometry::Aabb,
     polygon,
 };
+use hl2_simulation::physics::hitboxes::{NpcBoxes, NpcHitbox};
 use modkit_core::{Brush, ModelInstance, Surface, World, trace_brushes};
 use std::collections::BTreeMap;
 
@@ -19,12 +20,8 @@ pub enum Shape {
     Entity(usize),
     /// A prop or an item, by index in `World::model_instances`.
     Prop(usize),
-}
-
-impl Shape {
-    pub fn is_prop(self) -> bool {
-        matches!(self, Self::Prop(_))
-    }
+    /// An NPC, by entity index: its collider and hitboxes.
+    Npc(usize),
 }
 
 /// What a view ray meets first.
@@ -49,6 +46,8 @@ pub struct Index {
     entities: BTreeMap<usize, usize>,
     /// Props with their model's box and key.
     props: BTreeMap<usize, (Aabb, String)>,
+    /// The NPCs of this frame by entity, when the caller looks at them.
+    pub npcs: BTreeMap<usize, NpcBoxes>,
 }
 
 impl Index {
@@ -94,16 +93,19 @@ impl Index {
             .collect();
     }
 
-    /// Every brush entity and prop.
+    /// Every brush entity, prop and NPC.
     pub fn shapes(&self) -> impl Iterator<Item = Shape> {
         let entities = self.entities.keys().map(|&id| Shape::Entity(id));
-        entities.chain(self.props.keys().map(|&n| Shape::Prop(n)))
+        let props = self.props.keys().map(|&n| Shape::Prop(n));
+        let npcs = self.npcs.keys().map(|&id| Shape::Npc(id));
+        entities.chain(props).chain(npcs)
     }
 
     /// The frame a shape's box and edges are in; `None` when it is not there now.
     pub fn frame(&self, world: &World, shape: Shape, pose: Pose) -> Option<Mat4> {
         match shape {
-            Shape::Brush(_) => Some(Mat4::IDENTITY),
+            // An NPC's collider never turns.
+            Shape::Brush(_) | Shape::Npc(_) => Some(Mat4::IDENTITY),
             Shape::Entity(id) => {
                 let (origin, rotation) = pose(id)?;
                 Some(Mat4::from_rotation_translation(rotation, origin))
@@ -138,10 +140,15 @@ impl Index {
                 })
             }
             Shape::Prop(n) => self.props.get(&n).map(|p| p.0),
+            Shape::Npc(id) => self.npcs.get(&id).map(|n| Aabb {
+                min: n.mins,
+                max: n.maxs,
+            }),
         }
     }
 
-    /// The edges that outline it, in its frame: those of its brushes, or a prop's box.
+    /// The edges that outline it, in its frame: those of its brushes, a prop's box or
+    /// an NPC's collider.
     pub fn edges(&self, world: &World, shape: Shape) -> Vec<[Vec3; 2]> {
         match shape {
             Shape::Brush(i) => world.brushes.get(i).map_or_else(Vec::new, brush_edges),
@@ -154,14 +161,48 @@ impl Index {
                 let seen = brushes.filter(|b| b.contents & VISIBLE != 0);
                 seen.flat_map(brush_edges).collect()
             }
-            Shape::Prop(_) => self.bounds(world, shape).map_or_else(Vec::new, box_edges),
+            Shape::Prop(_) | Shape::Npc(_) => {
+                self.bounds(world, shape).map_or_else(Vec::new, box_edges)
+            }
         }
+    }
+
+    /// The edges of an NPC's hitboxes in the world; none for anything else.
+    pub fn hitbox_edges(&self, shape: Shape) -> Vec<[Vec3; 2]> {
+        let Shape::Npc(id) = shape else {
+            return Vec::new();
+        };
+        let boxes = self.npcs.get(&id).into_iter().flat_map(|n| &n.hitboxes);
+        let edges = boxes.flat_map(|b| {
+            let own = box_edges(Aabb {
+                min: -b.half,
+                max: b.half,
+            });
+            let place = |p: Vec3| b.center + b.rotation * p;
+            own.into_iter().map(move |edge| edge.map(place))
+        });
+        edges.collect()
+    }
+
+    /// The hitbox of an NPC a ray meets first.
+    pub fn hitbox(&self, id: usize, (origin, along): (Vec3, Vec3)) -> Option<NpcHitbox> {
+        let boxes = self.npcs.get(&id)?.hitboxes.iter().filter_map(|b| {
+            let turn = b.rotation.inverse();
+            let own = Aabb {
+                min: -b.half,
+                max: b.half,
+            };
+            let entry = own.ray_entry(turn * (origin - b.center), turn * along, LOOK_RANGE)?;
+            Some((entry, *b))
+        });
+        let first = boxes.min_by(|a, b| a.0.total_cmp(&b.0));
+        first.map(|(_, b)| b)
     }
 
     /// The materials of a brush entity's or a prop's faces, each once.
     pub fn materials<'a>(&self, world: &'a World, shape: Shape) -> Vec<&'a str> {
         let surfaces = match shape {
-            Shape::Brush(_) => None,
+            Shape::Brush(_) | Shape::Npc(_) => None,
             Shape::Entity(id) => (self.entities.get(&id))
                 .and_then(|&m| world.brush_models.get(m))
                 .map(|m| &m.surfaces),
@@ -222,10 +263,8 @@ impl Index {
             let along = inverse.transform_vector3(direction);
             let scale = along.length();
             let along = along / scale;
-            if b.expanded(0.1)
-                .ray_entry(from, along, limit * scale)
-                .is_none()
-            {
+            let entry = b.expanded(0.1).ray_entry(from, along, limit * scale);
+            if entry.is_none() {
                 continue;
             }
             let ray = (from, along);
@@ -239,6 +278,7 @@ impl Index {
                     let brushes = &world.brush_models[m].brushes;
                     brushes_hit(brushes, ray, limit * scale)
                 }),
+                Shape::Npc(_) => entry,
                 Shape::Brush(_) => None,
             };
             if let Some(distance) = met.map(|d| d / scale) {

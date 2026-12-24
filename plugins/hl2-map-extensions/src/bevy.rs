@@ -246,7 +246,7 @@ impl Live {
             Op::Props(radius) => match context.gameplay.as_deref() {
                 Some(game) => {
                     let radius = radius.and_then(|r| r.parse().ok()).unwrap_or(256.);
-                    let feet = context.simulation.player.feet;
+                    let feet = context.simulation.feet();
                     Ok(Done::Report(crate::props::near(&game.world, feet, radius)))
                 }
                 None => Err("map_ext props: no map is loaded".to_owned()),

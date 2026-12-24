@@ -31,6 +31,8 @@ pub enum Request {
     Prompt(String),
     PromptCancel,
     GetposFeet,
+    /// `setpos_eyes`: x and y, and z unless it stays.
+    SetposEyes([f32; 2], Option<f32>),
     NpcDump(NpcDumpQuery),
     MapDump(MapDumpQuery),
     /// What a pixel of the last screenshot shows.
@@ -162,6 +164,8 @@ pub trait Host: Context {
     fn set_background_opacity(&mut self, opacity: u8);
     fn debug_geometry(&self) -> u8;
     fn set_debug_geometry(&mut self, mode: u8);
+    /// Refuses a command that needs `sv_cheats 1`.
+    fn require_cheats(&self, command: &str) -> Result<(), String>;
     fn current_chat_mode(&self) -> Option<usize>;
     fn focus_background(&mut self);
     fn agent_status(&mut self, speaker: &str, status: AgentStatus) -> Option<String>;
@@ -282,6 +286,15 @@ const fn getpos_feet_spec<C: Host>() -> Spec<C> {
     )
 }
 
+const fn setpos_eyes_spec<C: Host>() -> Spec<C> {
+    command(
+        "setpos_eyes",
+        "setpos_eyes <x> <y> [z]: move the player so that the eye is there, as getpos prints it (cheat; setpos takes the feet)",
+        &[Arg::Free, Arg::Free, Arg::Free],
+        setpos_eyes,
+    )
+}
+
 const fn debug_pick_spec<C: Host>() -> Spec<C> {
     command(
         "debug_pick",
@@ -294,7 +307,7 @@ const fn debug_pick_spec<C: Host>() -> Spec<C> {
 const fn debug_geometry_spec<C: Host>() -> Spec<C> {
     cvar(
         "debug_geometry",
-        "debug_geometry [0|1|2]: outline and describe the brush or prop under the crosshair (1), and outline every other one on the screen (2): brushes orange, props and items cyan",
+        "debug_geometry [0|1|2]: outline and describe the brush or prop under the crosshair (1), and outline every other one on the screen (2): brushes orange, props and items cyan, NPCs yellow with red hitboxes",
         &[Arg::Values(&["0", "1", "2"])],
         debug_geometry,
         debug_geometry_value,
@@ -310,7 +323,7 @@ const fn npc_dump_spec<C: Host>() -> Spec<C> {
     )
 }
 
-pub const fn specs<C: Host>() -> [Spec<C>; 23] {
+pub const fn specs<C: Host>() -> [Spec<C>; 24] {
     [
         command(
             "viewmodel_debug_mode",
@@ -345,6 +358,7 @@ pub const fn specs<C: Host>() -> [Spec<C>; 23] {
         ),
         ui_dump_spec::<C>(),
         getpos_feet_spec::<C>(),
+        setpos_eyes_spec::<C>(),
         map_dump_spec::<C>(),
         npc_dump_spec::<C>(),
         debug_pick_spec::<C>(),
@@ -512,8 +526,6 @@ fn ui_dump<C: Host>(_console: &mut C, spec: &Spec<C>, args: &[String]) -> Outcom
     }
 }
 
-/// `getpos_feet`: the feet-origin twin of retail `getpos`, for copying into a plan's
-/// `setpos` without the eye-height lift.
 fn debug_pick<C: Host>(_console: &mut C, spec: &Spec<C>, args: &[String]) -> Outcome<C::Effect> {
     let [x, y] = args else {
         return Err(spec.usage());
@@ -563,12 +575,28 @@ fn debug_geometry<C: Host>(console: &mut C, spec: &Spec<C>, args: &[String]) -> 
     }
 }
 
+/// `getpos_feet`: the feet-origin twin of retail `getpos`, for copying into a plan's
+/// `setpos` without the eye-height lift.
 fn getpos_feet<C: Host>(_console: &mut C, spec: &Spec<C>, args: &[String]) -> Outcome<C::Effect> {
     if args.is_empty() {
         Ok(Some(C::effect(Request::GetposFeet)))
     } else {
         Err(spec.usage())
     }
+}
+
+fn setpos_eyes<C: Host>(console: &mut C, spec: &Spec<C>, args: &[String]) -> Outcome<C::Effect> {
+    let numbers: Option<Vec<f32>> = args
+        .iter()
+        .map(|v| parse::<f32>(v).ok().filter(|v| v.is_finite()))
+        .collect();
+    let (at, z) = match numbers.as_deref() {
+        Some(&[x, y]) => ([x, y], None),
+        Some(&[x, y, z]) => ([x, y], Some(z)),
+        _ => return Err(spec.usage()),
+    };
+    console.require_cheats(spec.name)?;
+    Ok(Some(C::effect(Request::SetposEyes(at, z))))
 }
 
 fn map_dump<C: Host>(_console: &mut C, spec: &Spec<C>, args: &[String]) -> Outcome<C::Effect> {
@@ -785,6 +813,12 @@ impl Host for hl2_ui::console::Console {
     fn set_debug_geometry(&mut self, mode: u8) {
         self.extensions
             .set_session_value("debug_geometry", mode.to_string());
+    }
+    fn require_cheats(&self, command: &str) -> Result<(), String> {
+        match self.cheats {
+            true => Ok(()),
+            false => Err(format!("Can't use {command} without sv_cheats 1")),
+        }
     }
     fn current_chat_mode(&self) -> Option<usize> {
         crate::chat_mode::current(self)

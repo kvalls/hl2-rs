@@ -118,7 +118,7 @@ impl State {
             }
         }
     }
-    /// Below the live console the F4 panel keeps only its own key.
+    /// While the live console has the keyboard, the F4 key still opens the panel in its place.
     fn after_live_console(&mut self, context: &mut Context<'_>, input: &UiInput<'_>) {
         for &(key, action) in crate::bevy::input::SPAWN_KEYS {
             if action == crate::spawn::OverlayKey::Toggle

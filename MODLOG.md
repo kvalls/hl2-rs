@@ -1,5 +1,23 @@
 # MODLOG
 
+## 2026-12-24 - NPC colliders and hitboxes in `debug_geometry`; `setpos_eyes`; feet in flight
+
+- Agent/model: Claude Code desktop, claude-opus-5-6. No subagents.
+- Changed: `debug_geometry` treats NPCs like brushes and props: the collider yellow, the hitboxes
+  red as posed, and a panel with the hitgroup and bone a shot would meet. `Physics::npc_boxes`
+  gives them, read only while the mode is on. New command `setpos_eyes <x> <y> [z]` (cheat)
+  places the eye, as `getpos` prints it. `getpos_feet`, the F1 footer, screenshot data, messages
+  with a snapshot and map extension reloads now give the real feet in noclip: flying moves only
+  the eye, so they gave the place where flight began. The F4 panel and the console close each
+  other. The completion list of the `gameplay_console` overlay has a slightly paler background.
+- Why: owner requests.
+- Tested how: unit tests for each; hidden packaged games on `d1_trainstation_02`: screenshots of
+  the console opened over F4, F4 opened over the console, and spawned NPCs in modes 1 and 2;
+  `getpos` and `getpos_feet` 64 units apart in noclip after `setpos_eyes`.
+- Result: works as described.
+- Still broken or not tested: the keys pressed by hand in a visible window; the frame cost of
+  mode 1 and 2 with many NPCs; Windows.
+
 ## 2026-12-24 - No pause without the window focus; a compact live console; readable overlays
 
 - Agent/model: Claude Code desktop, claude-opus-5-6. No subagents.

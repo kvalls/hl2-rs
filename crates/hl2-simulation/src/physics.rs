@@ -14,7 +14,7 @@ mod diagnostics;
 mod drag_step;
 pub mod fluid;
 pub mod friction;
-mod hitboxes;
+pub mod hitboxes;
 mod hooks;
 mod model_colliders;
 mod motion;

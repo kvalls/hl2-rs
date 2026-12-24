@@ -767,7 +767,7 @@ fn typing_in_the_live_console_presses_no_developer_shortcut() {
     sim.input_claims.keyboard = false;
     assert!(state.shortcuts_allowed(&sim, &input));
 
-    // The panel is open below it: Escape is the console's.
+    // Escape is the console's, not the panel's.
     state.overlay.open = true;
     let mut escape = ButtonInput::default();
     escape.press(KeyCode::Escape);
@@ -790,5 +790,16 @@ fn typing_in_the_live_console_presses_no_developer_shortcut() {
     };
     state.ui_before(&mut context, &frame);
     assert!(!context.simulation.input_claims.escape);
-    assert!(state.console_typing && state.overlay.open);
+    assert!(state.console_typing);
+
+    // The console and the panel close each other: the one opened last stays.
+    let ui = context.console.as_deref_mut().unwrap();
+    state.keep_one_panel(ui);
+    assert!(ui.source.console_shown() && !state.overlay.open);
+    state.overlay.open = true;
+    state.keep_one_panel(ui);
+    assert!(!ui.source.console_shown() && state.overlay.open);
+    ui.source.toggle();
+    state.keep_one_panel(ui);
+    assert!(ui.source.console_shown() && !state.overlay.open);
 }

@@ -8,6 +8,16 @@ use super::{Console, Effect, Mode};
 use source_ui::canvas::{Color, Rect, WHITE};
 use source_ui::input::Input;
 
+/// The colors a contributor draws it in.
+#[derive(Clone, Copy)]
+pub struct LiveLook {
+    pub backing: Color,
+    /// Behind its popups.
+    pub popup: Color,
+    /// Behind a popup's chosen row.
+    pub highlight: Color,
+}
+
 #[derive(Default)]
 pub(super) struct LiveConsole {
     enabled: bool,
@@ -73,7 +83,7 @@ impl Console {
         true
     }
 
-    pub(super) fn close_live_console(&mut self) {
+    pub fn close_live_console(&mut self) {
         self.live.open = false;
         self.sync_live_console();
     }
@@ -117,14 +127,14 @@ impl Console {
         true
     }
 
-    /// Draws it on `backing`, its popups too (opaque there), their chosen row on `highlight`.
-    pub fn draw_live_console(&self, time: f64, backing: Color, highlight: Color) {
+    /// Draws it in the contributor's colors.
+    pub fn draw_live_console(&self, time: f64, look: LiveLook) {
         if self.live_console_open() {
             let r = self.live_console_bounds();
-            self.canvas.rectangle(r.x, r.y, r.w, r.h, backing);
+            self.canvas.rectangle(r.x, r.y, r.w, r.h, look.backing);
             let mut theme = self.theme.focus_faded(1., true);
-            theme.menu_bg = backing;
-            theme.selection_bg = highlight;
+            theme.menu_bg = look.popup;
+            theme.selection_bg = look.highlight;
             theme.selection_text = WHITE;
             self.draw_console_panel(&theme, &theme, (true, false), time, &[]);
         }

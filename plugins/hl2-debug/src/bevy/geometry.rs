@@ -25,7 +25,7 @@ impl Geometry {
             return;
         };
         let camera = camera(view, shot.size);
-        let mut value = dump(&game.world, &camera, context.simulation.player.feet);
+        let mut value = dump(&game.world, &camera, context.simulation.feet());
         value.image = shot
             .path
             .file_name()
@@ -80,7 +80,7 @@ impl Geometry {
     /// the crosshair, for the panel (`OverlayPainter::draw_details`).
     pub fn draw(
         &mut self,
-        game: &Gameplay,
+        (game, physics): (&Gameplay, &hl2_simulation::physics::Physics),
         ui: &hl2_ui::console::Console,
         view: Option<WorldView>,
         [width, height]: [f32; 2],
@@ -88,6 +88,7 @@ impl Geometry {
         let view = view.filter(|_| self.mode > 0)?;
         let camera = camera(view, [width as u32, height as u32]);
         let pose = |id: usize| pose(game, id);
+        self.survey.set_npcs(physics.npc_boxes());
         let (outlines, details) = self.survey.look(&game.world, &camera, &pose, self.mode);
         crate::painter(ui).draw_outlines(&outlines);
         details

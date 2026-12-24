@@ -185,6 +185,18 @@ impl Simulation {
     pub fn eye(&self) -> Vec3 {
         Vec3::from_array(self.eye.to_array())
     }
+    /// Where the feet are; flying moves only the eye.
+    pub fn feet(&self) -> Vec3 {
+        match self.fly {
+            true => self.eye - Vec3::Z * self.player.eye_height,
+            false => self.player.feet,
+        }
+    }
+    /// Moves the player so that the eye is at `eye`.
+    pub fn set_eye(&mut self, eye: Vec3) {
+        self.player.feet = eye - Vec3::Z * self.player.eye_height;
+        self.eye = eye;
+    }
     /// Where the view is: the active point_viewcontrol, else the player's eye.
     pub fn view_origin(&self) -> Vec3 {
         match self.view_control {
@@ -380,7 +392,7 @@ impl Simulation {
                 self.yaw.to_degrees(),
             )),
             Effect::Setpos { x, y, z } => {
-                self.player.feet = glam::Vec3::new(x, y, z.unwrap_or(self.player.feet.z));
+                self.player.feet = glam::Vec3::new(x, y, z.unwrap_or(self.feet().z));
                 self.eye = self.player.eye();
             }
             Effect::Setang(a) => {
@@ -1162,6 +1174,20 @@ mod tests {
             .collect();
         assert!((angles[0].parse::<f32>().unwrap() - 15.).abs() < 1e-4);
         assert!((angles[1].parse::<f32>().unwrap() - 90.).abs() < 1e-4);
+    }
+    #[test]
+    fn the_feet_follow_the_eye_in_flight() {
+        let start = glam::Vec3::Z * 128.;
+        let mut sim = Simulation::new(&World::default(), start, 0., 0., true, vec![]);
+        sim.input.jump = true;
+        (0..10).for_each(|_| sim.step_player(None));
+        assert!(sim.eye.z > start.z + 10., "{}", sim.eye);
+        assert_eq!(sim.feet(), sim.eye - glam::Vec3::Z * 64.);
+        let target = glam::Vec3::new(5., 6., 700.);
+        sim.set_eye(target);
+        assert_eq!((sim.eye, sim.feet().z), (target, 636.));
+        sim.set_fly(false);
+        assert_eq!((sim.feet().z, sim.player.eye()), (636., target));
     }
     #[test]
     fn pause_does_not_advance_player_and_resume_retains_fixed_tick() {

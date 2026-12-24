@@ -20,6 +20,11 @@ const LABEL: f32 = 10.;
 const GREY: Color = Color::new(0.784, 0.784, 0.784, 1.);
 /// Behind a header or a panel across the canvas.
 pub const PANEL_BACKING: Color = Color::new(0.025, 0.045, 0.07, 0.88);
+/// An NPC's hitboxes, under the crosshair and elsewhere.
+const HITBOX: Color = Color::new(1., 0.15, 0.1, 1.);
+const HITBOX_DIM: Color = Color::new(0.75, 0.08, 0.05, 0.6);
+/// Behind a list that lies over a panel: a little paler, so it stands out.
+pub const POPUP_BACKING: Color = Color::new(0.1, 0.135, 0.18, 1.);
 /// Behind the row or tab a panel's cursor is on.
 pub const PANEL_CURSOR: Color = Color::new(0.85, 0.55, 0.15, 0.45);
 const PROFILING_COLOR: Color = Color::new(0.45, 0.85, 0.95, 1.);
@@ -139,8 +144,8 @@ impl OverlayPainter<'_> {
         self.draw_debug_lines_panel(lines, top)
     }
 
-    /// `debug_geometry`: outlines over the world, orange for brushes and cyan for props, bright
-    /// under the crosshair.
+    /// `debug_geometry`: outlines over the world, orange for brushes, cyan for props, yellow for
+    /// NPCs with red hitboxes, bright under the crosshair.
     pub fn draw_outlines(&self, outlines: &[Outline]) {
         // Far ones first, so what is under the crosshair ends on top.
         for outline in outlines.iter().rev() {
@@ -150,6 +155,10 @@ impl OverlayPainter<'_> {
             };
             for &[a, b] in &outline.segments {
                 self.line(a, b, width, colour);
+            }
+            let red = if outline.focus { HITBOX } else { HITBOX_DIM };
+            for &[a, b] in &outline.hitboxes {
+                self.line(a, b, self.scale.max(1.), red);
             }
         }
         for outline in outlines.iter().rev() {
@@ -189,16 +198,18 @@ impl OverlayPainter<'_> {
 }
 
 fn dim(shape: Shape, alpha: f32) -> Color {
-    match shape.is_prop() {
-        true => Color::new(0., 0.6, 0.65, alpha),
-        false => Color::new(0.75, 0.4, 0., alpha),
+    match shape {
+        Shape::Prop(_) => Color::new(0., 0.6, 0.65, alpha),
+        Shape::Npc(_) => Color::new(0.7, 0.65, 0., alpha),
+        Shape::Brush(_) | Shape::Entity(_) => Color::new(0.75, 0.4, 0., alpha),
     }
 }
 
 fn highlight(shape: Shape, alpha: f32) -> Color {
-    match shape.is_prop() {
-        true => Color::new(0., 0.95, 1., alpha),
-        false => Color::new(1., 0.55, 0., alpha),
+    match shape {
+        Shape::Prop(_) => Color::new(0., 0.95, 1., alpha),
+        Shape::Npc(_) => Color::new(1., 0.95, 0., alpha),
+        Shape::Brush(_) | Shape::Entity(_) => Color::new(1., 0.55, 0., alpha),
     }
 }
 

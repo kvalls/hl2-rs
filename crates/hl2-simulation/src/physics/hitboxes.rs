@@ -6,7 +6,7 @@ use super::{
     angles, mat4_pose, npc_hull, npc_trace, vector, Physics, SCALE, TRACE_ONLY_NPC_GROUPS,
 };
 use crate::npc_probe::CONTENTS_MONSTER;
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Quat, Vec3};
 use modkit_core::{animation::Rig, ModelInstance, World};
 use rapier3d::prelude::{
     ActiveCollisionTypes, ActiveHooks, ColliderBuilder, ColliderHandle, ColliderSet,
@@ -36,7 +36,60 @@ enum HitboxPose {
     },
 }
 
+/// One of an NPC's studio hitboxes, as traces meet it now.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NpcHitbox {
+    pub center: Vec3,
+    pub rotation: Quat,
+    /// Half its size along its own axes.
+    pub half: Vec3,
+    pub bone: usize,
+    pub hitgroup: i32,
+}
+
+/// An NPC's collision shapes: the box it moves and touches with, and what bullets hit.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NpcBoxes {
+    pub entity: usize,
+    pub mins: Vec3,
+    pub maxs: Vec3,
+    /// Empty when bullets hit the model itself.
+    pub hitboxes: Vec<NpcHitbox>,
+}
+
 impl Physics {
+    /// The collision shapes of every NPC that has them enabled, for debug views.
+    pub fn npc_boxes(&self) -> Vec<NpcBoxes> {
+        let place = |handle: ColliderHandle| {
+            let c = self.colliders.get(handle).filter(|c| c.is_enabled())?;
+            let at = c.position();
+            let half = c.shape().as_cuboid()?.half_extents;
+            let point = |v: rapier3d::prelude::Vector| Vec3::new(v.x, v.y, v.z) / SCALE;
+            Some((point(at.translation), at.rotation, point(half)))
+        };
+        let hulls = self.npc_hulls.iter().filter_map(|(&entity, &(hull, ..))| {
+            let (center, _, half) = place(hull)?;
+            let set = self.studio_hitboxes.get(&entity);
+            let boxes = set.into_iter().flat_map(|set| &set.boxes);
+            let hitboxes = boxes.filter_map(|&(handle, bone, ..)| {
+                let (center, rotation, half) = place(handle)?;
+                Some(NpcHitbox {
+                    center,
+                    rotation,
+                    half,
+                    bone,
+                    hitgroup: self.collider_hitgroups.get(&handle).copied().unwrap_or(0),
+                })
+            });
+            Some(NpcBoxes {
+                entity,
+                mins: center - half,
+                maxs: center + half,
+                hitboxes: hitboxes.collect(),
+            })
+        });
+        hulls.collect()
+    }
     /// Makes a collider inserted since the last step a trace collider: traces still hit it,
     /// while `TRACE_ONLY_NPC_GROUPS` keeps `BroadPhaseBvh` from forming contact pairs with it.
     pub(super) fn trace_only(&mut self, collider: ColliderHandle) {

@@ -73,6 +73,12 @@ fn traces_hit_posed_hitboxes_that_never_touch_or_wake_a_body() {
             .is_some_and(|(z, group, bone)| (z - top).abs() < 0.01 && group == 3 && bone == Some(0))
     };
     assert!(near(shot_down(&physics), 64.));
+    let boxes = physics.npc_boxes();
+    let (npc, hit) = (&boxes[0], &boxes[0].hitboxes[0]);
+    assert_eq!((boxes.len(), npc.entity, npc.hitboxes.len()), (1, 0, 1));
+    assert!(npc.mins.z.abs() < 0.01 && npc.maxs.z > npc.mins.z);
+    assert!((hit.center.z + hit.half.z - 64.).abs() < 0.01, "{hit:?}");
+    assert_eq!((hit.hitgroup, hit.bone), (3, 0));
     // A box resting inside the hitbox's reach (no gravity) falls asleep untouched.
     let body = physics.bodies.insert(
         RigidBodyBuilder::dynamic()

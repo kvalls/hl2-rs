@@ -6,6 +6,7 @@ use super::Camera;
 use super::shape::{Index, Met, Pose, Shape, corners};
 use glam::{EulerRot, Mat4, Quat, Vec2, Vec3};
 use hl2_map_edit::{brush, command, geometry::Aabb};
+use hl2_simulation::physics::hitboxes::NpcBoxes;
 use modkit_core::World;
 use std::collections::BTreeMap;
 
@@ -27,6 +28,8 @@ pub struct Outline {
     pub shape: Shape,
     /// Image segments of its edges.
     pub segments: Vec<[Vec2; 2]>,
+    /// Those of an NPC's hitboxes.
+    pub hitboxes: Vec<[Vec2; 2]>,
     /// Where its number starts (top left), and the number.
     pub label: Option<(Vec2, String)>,
     /// It is under the crosshair.
@@ -50,6 +53,11 @@ pub struct Survey {
 }
 
 impl Survey {
+    /// The NPCs of this frame, which `look` then treats like props.
+    pub fn set_npcs(&mut self, npcs: Vec<NpcBoxes>) {
+        self.index.npcs = npcs.into_iter().map(|n| (n.entity, n)).collect();
+    }
+
     /// What `debug_geometry <mode>` draws for this camera: what is under the crosshair first.
     pub fn look(
         &mut self,
@@ -91,6 +99,7 @@ impl Survey {
                 Outline {
                     shape,
                     segments,
+                    hitboxes: edges_seen(camera, self.index.hitbox_edges(shape)),
                     label: label.flatten(),
                     focus,
                 }
@@ -106,8 +115,7 @@ impl Survey {
         (shape, frame): (Shape, Mat4),
     ) -> Vec<[Vec2; 2]> {
         let edges = self.index.edges(world, shape).into_iter();
-        let edges = edges.map(|e| e.map(|p| frame.transform_point3(p)));
-        edges.filter_map(|[a, b]| segment(camera, a, b)).collect()
+        edges_seen(camera, edges.map(|e| e.map(|p| frame.transform_point3(p))))
     }
 
     /// What the crosshair is on, and the lines that describe it.
@@ -122,7 +130,10 @@ impl Survey {
         let shape = met.shape;
         let lines = match met.side {
             Some(hit) => command::info(world, hit.brush, Some((hit, "under the crosshair"))),
-            None => self.describe(world, shape, pose, (met.point, met.distance)),
+            None => match shape {
+                Shape::Npc(id) => self.describe_npc(world, id, pose, (ray, met)),
+                _ => self.describe(world, shape, pose, (met.point, met.distance)),
+            },
         };
         Some((met, Details { shape, lines }))
     }
@@ -170,8 +181,49 @@ impl Survey {
                 let materials = self.index.materials(world, Shape::Entity(id)).into_iter();
                 lines.extend(materials.map(str::to_owned));
             }
-            Shape::Brush(_) => {}
+            Shape::Brush(_) | Shape::Npc(_) => {}
         }
+        lines
+    }
+
+    /// The lines for an NPC: where it stands, its collider and the hitbox a shot would meet.
+    fn describe_npc(
+        &self,
+        world: &World,
+        id: usize,
+        pose: Pose,
+        (ray, met): ((Vec3, Vec3), Met),
+    ) -> Vec<String> {
+        let mut lines = vec![name(world, met.shape)];
+        let mut instances = world.model_instances.iter();
+        let instance = instances.find(|i| i.entity == Some(id));
+        if let Some(instance) = instance {
+            lines[0] += &format!(" {}", instance.model);
+        }
+        if let Some((origin, rotation)) = pose(id) {
+            lines.push(format!("origin {}", spaced(origin)));
+            lines.push(format!("angles {}", spaced(angles(rotation))));
+        }
+        if let Some(b) = self.index.bounds(world, met.shape) {
+            let [x, y, z] = (b.max - b.min).to_array();
+            lines.push(format!("collider {x:.0} x {y:.0} x {z:.0}"));
+        }
+        let boxes = self.index.npcs.get(&id).map_or(0, |n| n.hitboxes.len());
+        lines.push(format!("{boxes} hitboxes"));
+        lines.push(format!(
+            "under the crosshair: {}, {:.0} units away",
+            spaced(met.point),
+            met.distance
+        ));
+        lines.push(match self.index.hitbox(id, ray) {
+            Some(hit) => {
+                let rig = instance.and_then(|i| world.rigs.get(&i.asset_key()));
+                let bone = rig.and_then(|r| r.bones.get(hit.bone));
+                let bone = bone.map_or_else(|| hit.bone.to_string(), |b| b.name.clone());
+                format!("hitbox {} on {bone}", hitgroup(hit.hitgroup))
+            }
+            None => "no hitbox there".to_owned(),
+        });
         lines
     }
 
@@ -223,6 +275,23 @@ fn on_screen(camera: &Camera, picker: &brush::Picker, b: Aabb, frame: Mat4) -> b
     })
 }
 
+/// The SDK's `HITGROUP_` names.
+fn hitgroup(group: i32) -> String {
+    let name = match group {
+        0 => "generic",
+        1 => "head",
+        2 => "chest",
+        3 => "stomach",
+        4 => "left arm",
+        5 => "right arm",
+        6 => "left leg",
+        7 => "right leg",
+        10 => "gear",
+        _ => return format!("group {group}"),
+    };
+    name.to_owned()
+}
+
 fn name(world: &World, shape: Shape) -> String {
     let entity = |id: usize| {
         let e = &world.entities[id];
@@ -232,7 +301,7 @@ fn name(world: &World, shape: Shape) -> String {
     };
     match shape {
         Shape::Brush(i) => format!("brush {i}"),
-        Shape::Entity(id) => entity(id),
+        Shape::Entity(id) | Shape::Npc(id) => entity(id),
         Shape::Prop(n) => match world.model_instances[n].entity {
             Some(id) if id < world.entities.len() => entity(id),
             _ => format!("static prop {n}"),
@@ -255,6 +324,12 @@ fn spaced(v: Vec3) -> String {
 pub(super) fn angles(rotation: Quat) -> Vec3 {
     let (yaw, pitch, roll) = rotation.to_euler(EulerRot::ZYX);
     Vec3::new(pitch, yaw, roll).map(f32::to_degrees)
+}
+
+/// World edges on the image.
+fn edges_seen(camera: &Camera, edges: impl IntoIterator<Item = [Vec3; 2]>) -> Vec<[Vec2; 2]> {
+    let edges = edges.into_iter();
+    edges.filter_map(|[a, b]| segment(camera, a, b)).collect()
 }
 
 /// An edge on the image, cut at the near plane.

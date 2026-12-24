@@ -110,7 +110,7 @@ impl Live {
             return;
         };
         let pose = Pose {
-            feet: sim.player.feet,
+            feet: sim.feet(),
             yaw: sim.yaw,
             pitch: sim.pitch,
         };
