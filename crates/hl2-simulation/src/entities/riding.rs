@@ -1,5 +1,6 @@
-//! NPCs that stand on a moving func_tracktrain or lift go with it (SDK CPhysicsPushedEntities),
-//! as the player does; those parented to one move with their parent.
+//! Who stands on a moving func_tracktrain or lift, or on something that hangs on one, goes with
+//! it (SDK CPhysicsPushedEntities: the pusher is its whole hierarchy); those parented to one move
+//! with their parent. The host moves the player.
 
 use super::Scene;
 use crate::npc::Controller;
@@ -12,6 +13,32 @@ use modkit_core::World;
 const REACH: (f32, f32) = (4., 6.);
 
 impl Scene {
+    /// Whether an entity is `root` or hangs on it, by however many parents.
+    pub fn hangs_on(&self, mut entity: usize, root: usize) -> bool {
+        // Sixteen: an end for parents in a ring.
+        for _ in 0..16 {
+            if entity == root {
+                return true;
+            }
+            match self.states.get(entity).and_then(|s| s.parent.as_ref()) {
+                Some(parent) => entity = parent.entity,
+                None => return false,
+            }
+        }
+        false
+    }
+
+    /// Whether somebody (himself, his feet, half his width) stands on a pusher or on what hangs
+    /// on it.
+    pub fn stands_on(
+        &self,
+        physics: &Physics,
+        who: (Option<usize>, Vec3, f32),
+        pusher: usize,
+    ) -> bool {
+        ground(physics, who).is_some_and(|ground| self.hangs_on(ground, pusher))
+    }
+
     pub(crate) fn carry_npcs(
         &mut self,
         world: &World,
@@ -24,7 +51,13 @@ impl Scene {
             .copied()
             .collect::<Vec<_>>()
         {
-            let Some((low, high)) = physics.entity_world_bounds(push.entity) else {
+            let parts: Vec<_> = (0..self.states.len())
+                .filter(|&id| self.hangs_on(id, push.entity))
+                .filter_map(|id| physics.entity_world_bounds(id))
+                .collect();
+            let Some((low, high)) =
+                (parts.into_iter()).reduce(|(low, high), part| (low.min(part.0), high.max(part.1)))
+            else {
                 continue;
             };
             let reach = Vec3::splat(24.);
@@ -38,7 +71,7 @@ impl Scene {
                 if state.killed || !state.visible || state.parent.is_some() {
                     continue;
                 }
-                if ground(physics, id, feet) != Some(push.entity) {
+                if !self.stands_on(physics, (Some(id), feet, 13.), push.entity) {
                     continue;
                 }
                 let (feet, yaw) = push.carry(feet);
@@ -54,16 +87,16 @@ impl Scene {
     }
 }
 
-/// The entity an NPC stands on.
-fn ground(physics: &Physics, id: usize, feet: Vec3) -> Option<usize> {
+/// The entity somebody stands on: himself, his feet and half his width.
+fn ground(physics: &Physics, (id, feet, half): (Option<usize>, Vec3, f32)) -> Option<usize> {
     let (above, below) = REACH;
     let hull = Hull {
-        mins: Vec3::new(-13., -13., 0.),
-        maxs: Vec3::new(13., 13., 8.),
+        mins: Vec3::new(-half, -half, 0.),
+        maxs: Vec3::new(half, half, 8.),
     };
     let query = Query {
         contents_mask: NPC_BRUSH_ONLY_MASK,
-        excluded_entities: &[id],
+        excluded_entities: id.as_slice(),
         ..Default::default()
     };
     let (from, to) = (feet + Vec3::Z * above, feet - Vec3::Z * below);
@@ -124,5 +157,11 @@ mod tests {
         scene.carry_npcs(&world, &physics, &mut controller);
         assert_eq!(scene.states[1].origin, Vec3::new(20., 0., -4.));
         assert_eq!(scene.states[2].origin, Vec3::new(400., 0., 0.));
+
+        // The floor hangs on another entity, which is the one that moves.
+        let on = (None, Vec3::new(20., 0., 0.), 16.);
+        assert!(!scene.stands_on(&physics, on, 2));
+        scene.set_parent(&world, 0, 2, None, true);
+        assert!(scene.stands_on(&physics, on, 2) && scene.hangs_on(0, 2));
     }
 }
