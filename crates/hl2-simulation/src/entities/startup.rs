@@ -8,6 +8,15 @@ use modkit_core::{Entity, World};
 /// CLogicAuto::Activate's SetNextThink(curtime + 0.2) (Source SDK game/server/logicauto.cpp).
 const LOGIC_AUTO_THINK: f64 = 0.2;
 
+/// The value a math_counter, logic_branch or logic_compare begins with.
+fn start_value(e: &Entity) -> f32 {
+    let key = match e.class() {
+        "logic_branch" | "logic_compare" => "InitialValue",
+        _ => "startvalue",
+    };
+    number(e, key, 0.)
+}
+
 /// How a door or other mover travels, from its keyvalues.
 struct Motion {
     direction: Vec3,
@@ -311,14 +320,7 @@ impl Scene {
             touchers: Vec::new(),
             touch_armed: false,
             last_trigger: -1e6,
-            value: number(
-                e,
-                match e.class() {
-                    "logic_branch" | "logic_compare" => "InitialValue",
-                    _ => "startvalue",
-                },
-                0.,
-            ),
+            value: start_value(e),
             timer_at: if e.class() == "logic_relay" {
                 0.
             } else {
