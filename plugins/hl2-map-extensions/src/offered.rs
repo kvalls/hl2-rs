@@ -7,9 +7,12 @@ use hl2_ui::extensions::TextFiles;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-/// The name of the read-only key reference, and where it lies in a checkout.
-const REFERENCE: &str = "reference";
-const REFERENCE_PATH: &str = ".agents/skills/hl2-map-ext/SKILL.md";
+/// The read-only texts, by name, and where they lie in a checkout: the key reference and how
+/// to edit a map file.
+const READ_ONLY: [(&str, &str); 2] = [
+    ("reference", "docs/map_ext.md"),
+    ("guide", ".agents/skills/hl2-map-ext/SKILL.md"),
+];
 const MAX_BYTES: usize = crate::live::MAX_FILE_BYTES as usize;
 
 /// What may be edited now.
@@ -89,15 +92,16 @@ impl TextFiles for MapExtensions {
     fn list(&self) -> Result<Vec<String>, String> {
         let offered = self.offered()?;
         let mut names: Vec<String> = offered.files.into_keys().collect();
-        if std::path::Path::new(REFERENCE_PATH).is_file() {
-            names.push(REFERENCE.to_owned());
-        }
+        let there = READ_ONLY
+            .iter()
+            .filter(|(_, path)| std::path::Path::new(path).is_file());
+        names.extend(there.map(|(name, _)| (*name).to_owned()));
         Ok(names)
     }
 
     fn read(&self, name: &str) -> Result<String, String> {
-        if name == REFERENCE {
-            return std::fs::read_to_string(REFERENCE_PATH).map_err(|e| e.to_string());
+        if let Some((_, path)) = READ_ONLY.iter().find(|(own, _)| *own == name) {
+            return std::fs::read_to_string(path).map_err(|e| e.to_string());
         }
         let offered = self.offered()?;
         match offered.files.get(name) {

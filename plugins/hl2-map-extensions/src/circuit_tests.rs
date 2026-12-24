@@ -462,10 +462,13 @@ fn a_lamp_with_no_health_needs_no_model() {
     let catalog = crate::Catalog::parse(crate::DESCRIPTORS).unwrap();
     let tv = catalog.fixture("tv.plasma").unwrap();
     assert!(
-        tv.check_lamp((Some(&"1".to_owned()), None, Some(0)), &catalog)
+        tv.check_lamp((Some(&"1".to_owned()), None, Some(0)), false, &catalog)
             .is_ok()
     );
-    assert!(tv.check_lamp((None, None, Some(5)), &catalog).is_err());
+    assert!(
+        tv.check_lamp((None, None, Some(5)), false, &catalog)
+            .is_err()
+    );
 }
 
 #[test]

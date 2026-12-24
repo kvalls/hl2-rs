@@ -3,12 +3,12 @@
     { "id": "switch.wall", "kind": "fixture", "switch": true, "parts": [
       { "min": [-1.7, -2.6, 0], "max": [1.7, 2.6, 0.3], "material": { "base": "plaster/plasterwall034a", "tint": [226, 220, 200] }, "texture": { "repeat": 64 } },
       { "min": [-0.75, -1.35, 0.3], "max": [0.75, 1.35, 0.42], "material": "tools/toolsblack" },
-      { "min": [-0.65, -1.25, 0.42], "max": [0.65, 1.25, 0.75], "material": { "base": "plaster/plasterwall034a", "gloss": 0.2 }, "texture": { "repeat": 64 } }
+      { "min": [-0.65, -1.25, 0.42], "max": [0.65, 1.25, 0.75], "material": { "base": "plaster/plasterwall034a" }, "texture": { "repeat": 64 } }
     ] },
     { "id": "button.wall", "kind": "fixture", "switch": { "mode": "push", "delay": 20, "sound": 9 }, "parts": [
       { "min": [-2.4, -2.4, 0], "max": [2.4, 2.4, 0.8], "material": "metal/metalpipe009a" },
       { "min": [-1.35, -1.35, 0.8], "max": [1.35, 1.35, 0.95], "material": "tools/toolsblack" },
-      { "min": [-1.1, -1.1, 0.95], "max": [1.1, 1.1, 1.7], "material": { "base": "plaster/plasterwall034a", "tint": [190, 28, 22], "gloss": 0.3 }, "texture": { "repeat": 64 } }
+      { "min": [-1.1, -1.1, 0.95], "max": [1.1, 1.1, 1.7], "material": { "base": "plaster/plasterwall034a", "tint": [190, 28, 22] }, "texture": { "repeat": 64 } }
     ] }
   ]
 }

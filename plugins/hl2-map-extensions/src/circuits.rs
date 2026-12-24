@@ -119,7 +119,7 @@ pub(crate) fn wire(
     world: &mut World,
     from: usize,
 ) -> Vec<String> {
-    let mut clashes = Vec::new();
+    let mut clashes = crate::looks::twins(&mut world.entities, from);
     let first = next_style(&world.entities[..from]);
     let mut next = first + circuits.len() as u16;
     let own_layer = |e: &Entity| e.get(LAMP).or(e.get(crate::effects::PATTERNED)).is_some();

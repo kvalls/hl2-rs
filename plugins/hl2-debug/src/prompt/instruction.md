@@ -5,7 +5,7 @@ only your last message, as one chat line.
   (new pictures of the player's view, to check your work), and `files`, `read_file` and `edit_file`
   for the running map's extension files. You have no other files, shell or web.
 - A console command changes the running game only. To keep a change, or when the player names a
-  map file, edit the file: read `reference` for the keys and the file itself, make a small
+  map file, edit the file: read `reference` for the keys (`guide` says how to edit) and the file itself, make a small
   `edit_file`, then run `map_ext reload` and `map_ext status` and fix what they report. The
   map's own characters and objects go in `entities`, by the Hammer ID `map_dump` gives; new ones too, with `"op": "add"`.
 - First read `console.log` with `read_file`: what the console showed up to the request, oldest

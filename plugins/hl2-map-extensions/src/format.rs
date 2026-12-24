@@ -369,6 +369,10 @@ pub struct Fixture {
     /// when it is broken.
     #[serde(default)]
     pub off: Option<String>,
+    /// What the first `prop_dynamic` of its entities looks like while its circuit is off, and
+    /// when it is broken, over its `look`.
+    #[serde(default)]
+    pub off_look: crate::looks::ModelLook,
     /// The damage that breaks this lamp; without it, or with 0, none does.
     #[serde(default)]
     pub health: Option<u32>,
@@ -416,11 +420,13 @@ impl Fixture {
     pub(crate) fn check_lamp(
         &self,
         (circuit, off, health): (Option<&String>, Option<&String>, Option<u32>),
+        dimmed: bool,
         catalog: &crate::Catalog,
     ) -> Result<(), String> {
         let health = health.filter(|health| *health > 0);
         // Without a light, a circuit still darkens what glows.
-        let dark = self.light.is_none() && !self.parts.iter().any(FixturePart::glows);
+        let glows = self.parts.iter().any(FixturePart::glows);
+        let dark = self.light.is_none() && !glows && !dimmed;
         if let Some(circuit) = circuit.filter(|_| dark) {
             return Err(format!(
                 "circuit {circuit}: fixture {} has no light",
@@ -431,7 +437,9 @@ impl Fixture {
             return Err(format!("health {health}: fixture {} has no light", self.id));
         }
         let health = health.map(|health| format!("health {health}"));
-        match off.map(|off| format!("off {off}")).or(health) {
+        let off = off.map(|off| format!("off {off}"));
+        let off = off.or(dimmed.then(|| "off_look".to_owned()));
+        match off.or(health) {
             Some(key) if self.lamp(catalog).is_none() => Err(format!(
                 "{key}: fixture {} has no prop_dynamic among its entities",
                 self.id

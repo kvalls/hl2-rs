@@ -9,7 +9,7 @@ Edit the file, check it with one command, look at one picture. This page is enou
 
 ## Steps
 
-1. Read only the part you change: `grep -n '_id"\|"opening"' <file>`, then those lines. For the keys of one thing, read its part of the REFERENCE comment at the end of `maps/d1_trainstation_02_ext.jsonc`: `grep -n -A12 "door.hinged  " <file>`.
+1. Read only the part you change: `grep -n '_id"\|"opening"' <file>`, then those lines. For the keys of one thing, read its part of `docs/map_ext.md`: `grep -n -A12 "door.hinged  " docs/map_ext.md`.
 2. Make every change of the request in one go. Keep the player's comments and layout.
 3. `python3 .agents/skills/hl2-map-ext/scripts/map_check.py --see <place>...` loads the file in a hidden game of its own and prints errors, what changed and what stands at each place. Fix what it names; repeat.
 4. When the text is right, run it once more with `--shot` and open one picture, the one that shows the change. `--plain` leaves out the orange outline and its panel, to judge looks.
@@ -61,6 +61,7 @@ Override only what differs. Objects merge by key, so brightness keeps the inheri
 | lamps that switch | `"circuits": { "hall": { "on": true } }` beside `buildings`, `"circuit": "hall"` on each lamp; try `--do "ent_fire hall_off Trigger"` (then `hall_on`) |
 | a door that keeps light out | Use `door.plain` or a brush door without `windows`. Glazed doors such as `door.frosted` leave the bake unchanged. Compare both states with `--do "ent_fire <door> Open"` |
 | a wall switch for lamps | `{ "fixture": "switch.wall", "x": 40, "y": 48, "controls": ["hall"] }`, or `button.wall`; any other fixture with `"switch": true` too; try `--do "ent_fire <building_id>_switch.wall_<n>_button Press"` |
+| a model that changes as lamps switch | `off_look` on its fixture, or `_circuit` and `_off_look` on an added entity: `docs/map_ext.md` |
 | a lamp that breaks | `"health": 5` on it; `map_ext reload` mends it |
 | a lamp's shaft, glow, halo, sparks, flicker or cone | `"effects": { "beam": true, "glow": {}, "halo": true, "sparks": true, "pattern": true, "cone": { "outer": 30 } }` on it; `sparks` needs `health` |
 | a material all over the map, how strongly materials reflect | `materials`, `reflections` beside `buildings` |
@@ -126,4 +127,4 @@ A new facade: `--see x,y,z,yaw,pitch --do "setpos ..." --do "setang ..." --do "m
 
 ## Before a commit
 
-`cargo test --locked -p hl2-map-extensions`. New keys or names also go into the REFERENCE comment. Never commit the player's own uncommitted edits of a map file unasked.
+`cargo test --locked -p hl2-map-extensions`. New keys or names also go into `docs/map_ext.md`. Never commit the player's own uncommitted edits of a map file unasked.

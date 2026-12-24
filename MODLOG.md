@@ -1,5 +1,19 @@
 # MODLOG
 
+## 2026-12-24 - Looks change with a circuit; the key reference has its own page
+
+- Agent/model: Claude Code desktop, claude-sonnet-5-6. No subagents.
+- Changed: `off_look` on a lamp fixture or its descriptor, and `_circuit` + `_off_look` on an added
+  model, change what it looks like while the circuit is off. The switch and button lost their
+  `gloss`: a reflection is not scaled by baked light, so the rocker stayed bright in the dark.
+  The key reference moved from the end of the map file to `docs/map_ext.md`; the in-game agent's
+  `reference` is that page and `guide` the editing skill.
+- Why: owner requests.
+- Tested how: `hl2-map-extensions` tests; a hidden game on `d1_trainstation_02`: the switch and
+  the front's lamps with `corridor_off`/`corridor_on`.
+- Still broken or not tested: any other glossy look still shines in an unlit room, as retail
+  reflections do; the in-game agent reading the new names **not tested**.
+
 ## 2026-12-24 - Added cables apply live
 
 - Agent/model: Claude Code desktop, claude-sonnet-5-6. No subagents.

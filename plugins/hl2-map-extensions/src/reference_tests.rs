@@ -1,13 +1,20 @@
-//! The reference at the end of the built-in map file: it lists everything a map file can place,
+//! The reference page, `docs/map_ext.md`: it lists everything a map file can place,
 //! and each of those works with the defaults it gives.
 
 use crate::format::{Descriptor, Motion, Slide, Turn};
 use crate::tests::digest;
-use crate::{Catalog, DESCRIPTORS, MAPS, MapExtensions};
+use crate::{Catalog, DESCRIPTORS, MapExtensions};
 use modkit_core::{World, world_extension::WorldExtension};
+use std::path::Path;
+use std::sync::LazyLock;
 
 fn reference() -> &'static str {
-    MAPS[0].split("REFERENCE").nth(1).expect("a reference")
+    static PAGE: LazyLock<String> = LazyLock::new(|| {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2);
+        let page = root.expect("a checkout").join("docs/map_ext.md");
+        std::fs::read_to_string(page).expect("the reference page")
+    });
+    &PAGE
 }
 
 /// The reference's line on an opening, lamp or link.

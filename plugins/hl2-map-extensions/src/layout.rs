@@ -337,6 +337,9 @@ pub struct Fixture {
     /// Over that of its descriptor, key by key.
     #[serde(default)]
     pub look: crate::looks::ModelLook,
+    /// Over its descriptor's `off_look`, key by key.
+    #[serde(default)]
+    pub off_look: crate::looks::ModelLook,
 }
 
 /// A stairs or ladder descriptor standing in the room: its foot at `x`, `y` from the room's min corner

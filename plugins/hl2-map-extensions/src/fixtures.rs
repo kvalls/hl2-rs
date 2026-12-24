@@ -258,25 +258,28 @@ fn light_entities(light: &LampLight, name: &str, origin: Vec3) -> [Entity; 2] {
 /// The models of a lamp that goes out: the one it shows while lit, or always if it has no other,
 /// the one for while it is off, and the one for when it is broken.
 fn models(own: &Entity, placed: &RoomFixture, name: &str) -> Vec<Entity> {
-    let shown = |part: Option<Part>, model: Option<&String>| {
+    let shown = |part: Option<Part>, dark: bool| {
         let mut entity = own.clone();
         if let Some(part) = part {
             set(&mut entity, "targetname", &part.name(name));
         }
-        if let Some(model) = model {
-            set(&mut entity, "model", model);
+        if dark {
+            if let Some(model) = &placed.off {
+                set(&mut entity, "model", model);
+            }
             crate::looks::put_out(&mut entity);
+            crate::looks::give(&mut entity, placed.off_look);
         }
         entity
     };
     let (switched, breaks) = (placed.circuit.is_some(), placed.health.is_some());
-    let Some(off) = placed.off.as_ref() else {
-        return vec![shown(breaks.then_some(circuits::MODEL), None)];
-    };
-    let mut models = vec![shown(Some(circuits::LIT), None)];
-    models.extend(switched.then(|| shown(Some(circuits::UNLIT), Some(off))));
+    if placed.off.is_none() && placed.off_look.is_none() {
+        return vec![shown(breaks.then_some(circuits::MODEL), false)];
+    }
+    let mut models = vec![shown(Some(circuits::LIT), false)];
+    models.extend(switched.then(|| shown(Some(circuits::UNLIT), true)));
     if breaks {
-        let mut broken = shown(Some(circuits::BROKEN), Some(off));
+        let mut broken = shown(Some(circuits::BROKEN), true);
         set(&mut broken, "StartDisabled", "1");
         models.push(broken);
     }
@@ -345,6 +348,7 @@ mod tests {
             inset: 0.,
             circuit: Some("tv".into()),
             off: None,
+            off_look: Default::default(),
             health: None,
             effects: Default::default(),
             switch: None,
@@ -378,6 +382,7 @@ mod tests {
             inset: 0.,
             circuit: None,
             off: None,
+            off_look: Default::default(),
             health: None,
             effects: Default::default(),
             switch: None,

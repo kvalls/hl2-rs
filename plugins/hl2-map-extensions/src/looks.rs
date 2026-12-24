@@ -72,6 +72,41 @@ pub(crate) fn put_out(entity: &mut Entity) {
     set(entity, Look { glow: None, ..look });
 }
 
+/// Of an entity added to a map: what its model looks like while its circuit is off.
+const OFF_LOOK: &str = "_off_look";
+
+/// Makes each entity from `from` on that has a circuit and an [`OFF_LOOK`] the lit part of its
+/// name, with an unlit twin. Returns what is wrong.
+pub(crate) fn twins(entities: &mut Vec<Entity>, from: usize) -> Vec<String> {
+    let mut problems = Vec::new();
+    let mut added = Vec::new();
+    for entity in &mut entities[from..] {
+        let Some(changes) = entity.get(OFF_LOOK).map(str::to_owned) else {
+            continue;
+        };
+        entity.properties.retain(|(k, _)| k != OFF_LOOK);
+        let name = entity.get("targetname").unwrap_or_default().to_owned();
+        let circuit = entity.get(crate::circuits::KEY).is_some();
+        let has_model = has_model(entity.properties.iter().map(|(k, v)| (k, v)));
+        let written = format!("?{changes}");
+        let look = Look::parse(&written).ok();
+        let Some((_, over)) = look.filter(|_| circuit && has_model && !name.is_empty()) else {
+            problems.push(format!(
+                "{OFF_LOOK} {changes:?} of {name:?} needs a right look, a name, _circuit and a model"
+            ));
+            continue;
+        };
+        let mut twin = entity.clone();
+        crate::fixtures::set(entity, "targetname", &crate::circuits::LIT.name(&name));
+        crate::fixtures::set(&mut twin, "targetname", &crate::circuits::UNLIT.name(&name));
+        put_out(&mut twin);
+        give(&mut twin, ModelLook(over));
+        added.push(twin);
+    }
+    entities.extend(added);
+    problems
+}
+
 fn set(entity: &mut Entity, look: Look) {
     entity
         .properties
@@ -105,6 +140,27 @@ mod tests {
         let mut brush = entity("*3");
         give(&mut brush, read(r#"{"glow":1}"#));
         assert_eq!(brush.get(look::KEY), None);
+    }
+
+    #[test]
+    fn an_added_prop_of_a_circuit_gets_an_unlit_twin_with_its_off_look() {
+        let mut lamp = entity("models/lamp.mdl");
+        for (key, value) in [
+            ("targetname", "shade"),
+            ("_circuit", "c"),
+            ("_off_look", "glow=0"),
+        ] {
+            lamp.properties.push((key.into(), value.into()));
+        }
+        let mut entities = vec![lamp];
+        assert!(twins(&mut entities, 0).is_empty());
+        let names: Vec<_> = entities
+            .iter()
+            .map(|e| e.get("targetname").unwrap())
+            .collect();
+        assert_eq!(names, ["shade_lit", "shade_unlit"]);
+        assert_eq!(entities[0].get(look::KEY), None);
+        assert_eq!(entities[1].get(look::KEY), Some("glow=0"));
     }
 
     #[test]

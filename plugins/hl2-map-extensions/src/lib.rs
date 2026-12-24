@@ -200,7 +200,8 @@ impl Catalog {
                     part.check().map_err(|e| format!("part {n}: {e}"))?;
                 }
                 f.check_look(f.look, self)?;
-                f.check_lamp((f.circuit.as_ref(), f.off.as_ref(), f.health), self)
+                let own = (f.circuit.as_ref(), f.off.as_ref(), f.health);
+                f.check_lamp(own, !f.off_look.is_none(), self)
             }
             Descriptor::Stairs(s) => [&s.treads, &s.risers, &s.sides]
                 .into_iter()

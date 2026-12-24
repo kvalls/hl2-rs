@@ -587,7 +587,8 @@ fn lower_fixtures<'a>(
             let circuit = f.circuit.as_ref().or(kit.circuit.as_ref());
             let off = f.off.as_ref().or(kit.off.as_ref());
             let health = f.health.or(kit.health).filter(|health| *health > 0);
-            kit.check_lamp((circuit, off, health), catalog)
+            let off_look = kit.off_look.under(f.off_look);
+            kit.check_lamp((circuit, off, health), !off_look.is_none(), catalog)
                 .map_err(|e| format!("{path}: {e}"))?;
             let effects = kit.effects.under(&f.effects);
             if effects.any() && kit.light.is_none() {
@@ -618,6 +619,7 @@ fn lower_fixtures<'a>(
                 _ => [x, y],
             });
             Ok(RoomFixture {
+                off_look,
                 fixture: f.fixture.clone(),
                 surface: surface.to_owned(),
                 at,

@@ -171,6 +171,7 @@ pub struct RoomFixture {
     /// The circuit it is in and the model it shows when it is off or broken.
     pub circuit: Option<String>,
     pub off: Option<String>,
+    pub off_look: crate::looks::ModelLook,
     /// The damage that breaks it, if it can.
     pub health: Option<u32>,
     pub effects: crate::effects::Effects,
