@@ -8,15 +8,29 @@
   // The map's own entities, by Hammer ID. This is Dr. Breen, who is filmed for the screens.
   "entities": [
     { "hammerid": 944514, "op": "remove" },
+    // The city scanners' makers: each still makes its one scanner, but no replacement (32, infinite children, dropped).
+    { "hammerid": 607408, "keys": { "spawnflags": "16" } },
+    { "hammerid": 609109, "keys": { "spawnflags": "16" } },
     // The poplar's ivy decal, a little out from the wall: the frames keep it outside, not on their room side.
     { "hammerid": 674063, "op": "remove" },
     { "op": "add", "class": "infodecal", "origin": [-1287.36, -1180.88, 127.437], "keys": { "texture": "decals/ivy03" } },
     // Barney in the round room of the bay.
     { "op": "add", "class": "npc_barney", "origin": [-1040, -1296, 66], "angles": [0, 180, 0],
       "keys": { "targetname": "barney_bay", "additionalequipment": "weapon_smg1" } },
-    // He follows the player.
-    { "op": "add", "class": "ai_goal_follow", "origin": [-1040, -1296, 66],
-      "keys": { "targetname": "barney_bay_follow", "actor": "barney_bay", "goal": "!player", "SearchType": "0", "StartActive": "1" } },
+    // // He follows the player.
+    // { "op": "add", "class": "ai_goal_follow", "origin": [-1040, -1296, 66],
+    //   "keys": { "targetname": "barney_bay_follow", "actor": "barney_bay", "goal": "!player", "SearchType": "0", "StartActive": "1" } },
+    // He is friendly to the city scanners.
+    { "op": "add", "class": "logic_auto", "origin": [-1040, -1296, 66],
+      "keys": { "targetname": "barney_bay_likes_scanners", "OnMapSpawn": "barney_bay,SetRelationship,npc_cscanner D_LI 99,1,-1" } },
+    // Metrocops ignore him, those spawned later too.
+    { "op": "add", "class": "logic_timer", "origin": [-1040, -1296, 66],
+      "keys": { "targetname": "cops_ignore_barney", "RefireTime": "1", "OnTimer": "npc_metropolice,SetRelationship,barney_bay D_NU 99,0,-1" } },
+    // He ignores the Combine cameras and the metrocops.
+    { "op": "add", "class": "logic_auto", "origin": [-1040, -1296, 66],
+      "keys": { "targetname": "barney_bay_ignores_cameras", "OnMapSpawn": "barney_bay,SetRelationship,npc_combine_camera D_NU 99,1,-1" } },
+    { "op": "add", "class": "logic_auto", "origin": [-1040, -1296, 66],
+      "keys": { "targetname": "barney_bay_ignores_metrocops", "OnMapSpawn": "barney_bay,SetRelationship,npc_metropolice D_NU 99,1,-1" } },
     // The TV evening in the hall: tv_viewer walks to the plasma TV, presses it on, sits on the couch
     // for half a minute, gets up, walks back and presses it off; every 90 s again. Seats that are
     // taken are passed over for another of the group; the timer starts the evening over.
@@ -55,11 +69,25 @@
   },
   "descriptors": [
     // Over the plasma TV's screen: its whole square picture, as the widescreen image is squeezed into it.
-    { "id": "tv.screen.whole", "kind": "fixture", "parts": [
-      { "min": [-52, 2, 3.5], "max": [52, 61, 3.6], "material": "tools/toolsblack",
-        "picture": { "material": { "base": "vgui/appchooser/background_hl2_widescreen", "gloss": 0.7, "glow": 0.9 },
-                     "texture_px": [1024, 1024], "face_px": [0, 0, 1024, 1024] } }
-    ] },
+    { 
+      "id": "tv.screen.whole", 
+      "kind": "fixture", 
+      "parts": [
+        { 
+          "min": [-52, 2, 3.5], "max": [52, 61, 3.6], 
+          "material": "tools/toolsblack",
+          "picture": { 
+            "material": { 
+              "base": "vgui/appchooser/background_hl2_widescreen", 
+              "gloss": 0.02, 
+              "glow": 0.9 
+            },
+            "texture_px": [1024, 1024], 
+            "face_px": [0, 0, 1024, 1024] 
+          } 
+        }
+      ] 
+    },
     // Cap the street surface just inside the doors, up to the first riser.
     { "id": "entry.tile", "kind": "fixture", "parts": [
       { "min": [0, 0, -6], "max": [72, 128, 1], "material": "tile/tilefloor011a" }
@@ -90,7 +118,7 @@
     { "model": "models/props_foliage/tree_deciduous_03b.mdl", "origin": [-3008, -832, 0] },
     { "model": "models/props_foliage/tree_deciduous_03b.mdl", "origin": [-3008, -1040, 0] }
   ],
-  "circuits": { "hall": { "on": true }, "bathroom": { "on": true }, "tv": { "on": true } },
+  "circuits": { "corridor": { "on": true }, "hall": { "on": true }, "bathroom": { "on": true }, "tv": { "on": false } },
   "buildings": [
     {
       "building_id": "station_west",
@@ -266,11 +294,12 @@
           "style": { "walls": "wall.indoor.plaster", "floor": "floor.wood.planks", "ceiling": "floor.metal" },
           "rooms": [
             {
-              "room_id": "front",
+              "room_id": "front", "wall_min_x": { "fixtures": [{ "fixture": "switch.wall", "x": 132, "y": 52, "controls": ["corridor"] }] },
               "min": [-3424, -928],
               "max": [-3088, -768],
               "style": { "walls": "wall.indoor.plaster.faded" },
-              "wall_min_y": { "openings": [{ "opening": "door.frosted", "x": 82, "to": "side2" }] },
+              "ceiling": { "fixtures": [{ "fixture": "lamp.ceiling.dome", "circuit": "corridor" }] },
+              "wall_min_y": { "fixtures": [{ "fixture": "switch.wall", "x": 40, "y": 52, "controls": ["corridor"] }], "openings": [{ "opening": "door.frosted", "x": 82, "to": "side2" }] },
               "links": [{ "link_id": "attic", "link": "ladder.metal", "x": 0, "y": 48 }]
             },
             {
@@ -452,6 +481,8 @@
     // The pavement goes on to the station wall at the hall door: the flower bed is parted there by a cut under
     // it, so the near part keeps its baked light, and painted.
     { "op": "cut", "brush": [[-3072, -1280, -16], [-2944, -768, 0]], "hole": [[-3072, -1024, -16], [-2944, -768, -15]], "material": "tools/toolsnodraw" },
-    { "op": "paint", "brush": [[-3072, -1024, -15], [-2944, -768, 0]], "side": "+z", "material": "maps/d1_trainstation_02/concrete/concretefloor019a_-2790_-988_73" }
+    { "op": "paint", "brush": [[-3072, -1024, -15], [-2944, -768, 0]], "side": "+z",
+      // A little darker, to match the slabs beside it.
+      "material": { "base": "maps/d1_trainstation_02/concrete/concretefloor019a_-2790_-988_73", "tint": [225, 225, 225] } }
   ]
 }
