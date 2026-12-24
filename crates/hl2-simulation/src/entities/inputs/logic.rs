@@ -4,20 +4,29 @@ use super::{Delivery, Scene};
 use crate::entities::number;
 use std::collections::BTreeSet;
 
-/// Trigger, CancelPending.
+/// Trigger, CancelPending. A relay that stays does not fire again before its last delayed
+/// output is out (CLogicRelay::InputTrigger's EnableRefire), unless it allows fast retriggers
+/// (spawnflag 2).
 pub(super) fn relay(scene: &mut Scene, d: &Delivery) -> bool {
     let (id, p) = (d.id, d.pending);
     match d.input {
         "trigger" => {
-            if scene.states[id].enabled {
+            if scene.states[id].enabled && p.due >= scene.states[id].timer_at {
                 scene.fire(id, "OnTrigger", p.activator);
-                if number(d.entity, "spawnflags", 0.) as u32 & 1 != 0 {
-                    scene.states[id].enabled = false;
+                let flags = number(d.entity, "spawnflags", 0.) as u32;
+                let state = &mut scene.states[id];
+                if flags & 1 != 0 {
+                    state.enabled = false;
+                } else if flags & 2 == 0 {
+                    state.timer_at = scene.time + state.longest_delay("OnTrigger") + 0.001;
                 }
             }
         }
         // CLogicRelay::InputCancelPending: g_EventQueue.CancelEvents(this).
-        "cancelpending" => scene.queue.retain(|q| q.caller != id),
+        "cancelpending" => {
+            scene.queue.retain(|q| q.caller != id);
+            scene.states[id].timer_at = 0.;
+        }
         _ => return false,
     }
     true

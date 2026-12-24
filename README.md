@@ -231,6 +231,14 @@ cargo fmt --all --check
 .\launch-bevy.cmd --movement-script test-inputs/bevy-movement.json --capture artifacts/check-movement.png --report artifacts/check-movement.json
 ```
 
+A playtest walks a map the way a person does (docs/DESIGN.md 14z-z16). `--route` names the walk,
+`--play-log` records the player and every character per tick, `--io-trace` the map's events, and
+`--speed 4` runs the same ticks four times as fast:
+
+```powershell
+.\launch-bevy.cmd --map d1_trainstation_02 --route test-inputs/routes/d1_trainstation_02.json --play-log artifacts/play.jsonl --io-trace artifacts/io.txt --report artifacts/play.json --speed 4 --mute
+```
+
 `build-bevy.ps1` replaces the executable used by the launchers; changing source or committing it does not rebuild that executable. Use `-DebugBuild` only when deliberately packaging a debug build. `bin/build-bevy-info.json` records the packaged executable and shader fingerprints. Runtime captures/reports are written in ignored `artifacts/`.
 
 ## Research boundary

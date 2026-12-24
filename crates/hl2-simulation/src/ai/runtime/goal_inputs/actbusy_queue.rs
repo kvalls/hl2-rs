@@ -192,8 +192,8 @@ impl Queue {
 }
 
 impl AiRuntime {
-    /// The NPC holding each node (walking to it or busy on it): its busy is enabled, so the
-    /// leaving NPC (disabled) frees its node.
+    /// The NPC holding each node (walking to it or busy on it). The leaving one holds his until
+    /// his exit animation is over (the hint's user), so the line does not move up before.
     fn queue_holders(&mut self, goal: usize) -> Vec<Option<(usize, bool)>> {
         let Some(queue) = self.actbusy_ranges.queues.get(&goal) else {
             return Vec::new();
@@ -204,7 +204,7 @@ impl AiRuntime {
             let Some(busy) = actor.class.actbusy_mut() else {
                 continue;
             };
-            if busy.goal != Some(goal) || !busy.enabled || Some(id) == exiting {
+            if busy.goal != Some(goal) || !busy.enabled && Some(id) != exiting {
                 continue;
             }
             let held = busy.forced_hint.or(busy.hint.as_ref().map(|h| h.entity));
@@ -267,7 +267,12 @@ impl AiRuntime {
             .into_iter()
             .flatten()
             .find(|&(_, busy)| busy || !must_reach_front);
-        let Some((npc, _)) = front else {
+        let exiting = self
+            .actbusy_ranges
+            .queues
+            .get(&goal)
+            .and_then(|q| q.exiting);
+        let Some((npc, _)) = front.filter(|&(npc, _)| Some(npc) != exiting) else {
             return;
         };
         let now = scene.time;

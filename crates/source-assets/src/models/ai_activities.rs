@@ -239,8 +239,8 @@ pub const HUMANOID_AI_ACTIVITIES: &[&str] = &[
     "ACT_BUSY_LEAN_BACK_EXIT",
 ];
 
-/// The sequences the map's entities name: what props and scripts play, and what a
-/// scripted_sequence moves its actor with (m_iszCustomMove).
+/// The sequences the map's entities name: what props and scripts play, what a
+/// scripted_sequence moves its actor with (m_iszCustomMove), and what an output orders.
 pub fn placed_sequences(world: &World) -> BTreeSet<String> {
     const KEYS: [&str; 6] = [
         "DefaultAnim",
@@ -250,10 +250,21 @@ pub fn placed_sequences(world: &World) -> BTreeSet<String> {
         "m_iszCustomMove",
         "animation",
     ];
-    (world.entities.iter())
-        .flat_map(|e| KEYS.iter().filter_map(|key| e.get(key)))
-        .map(str::to_lowercase)
-        .collect()
+    let named = (world.entities.iter()).flat_map(|e| KEYS.iter().filter_map(|key| e.get(key)));
+    let values = world.entities.iter().flat_map(|e| &e.properties);
+    let ordered = values.filter_map(|(_, value)| ordered_sequence(value));
+    named.chain(ordered).map(str::to_lowercase).collect()
+}
+/// The sequence that an output ("target,input,parameter,delay,times") orders a prop to play.
+fn ordered_sequence(output: &str) -> Option<&str> {
+    let mut parts = output.split([',', '\u{1b}']);
+    let input = parts.nth(1)?.trim();
+    ["SetAnimation", "SetAnimationNoReset", "SetDefaultAnimation"]
+        .iter()
+        .any(|order| order.eq_ignore_ascii_case(input))
+        .then(|| parts.next())?
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
 }
 
 #[cfg(test)]
@@ -277,5 +288,30 @@ mod tests {
         assert!(wanted.contains("pace_all"), "{wanted:?}");
         assert!(wanted.contains("d1_t01_breakroom_watchclock"));
         assert_eq!(wanted.len(), 2);
+    }
+
+    /// The food dispenser's outputs order an animation that no entity names.
+    #[test]
+    fn an_ordered_animation_is_loaded() {
+        let mut world = World::default();
+        world.entities.push(modkit_core::Entity {
+            properties: [
+                ("classname", "logic_relay"),
+                (
+                    "OnTrigger",
+                    "combine_Dispenser,SetAnimation,dispense_Package,0,-1",
+                ),
+                (
+                    "OnTrigger",
+                    "door\u{1b}SetDefaultAnimation\u{1b}Open\u{1b}0\u{1b}-1",
+                ),
+                ("OnTrigger", "food_dispenser_sound,PlaySound,,0,-1"),
+                ("OnTrigger", "other,SetAnimation,,0,-1"),
+            ]
+            .map(|(k, v)| (k.into(), v.into()))
+            .into(),
+        });
+        let wanted: Vec<String> = placed_sequences(&world).into_iter().collect();
+        assert_eq!(wanted, ["dispense_package", "open"]);
     }
 }

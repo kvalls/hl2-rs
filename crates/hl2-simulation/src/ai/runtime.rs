@@ -861,12 +861,10 @@ impl AiRuntime {
         self.tick_barnacles(world, scene, controller, physics, player);
         let ids: Vec<usize> = self.actors.keys().copied().collect();
         for id in ids {
-            let state = &scene.states[id];
-            if state.killed || !state.visible || self.held_npcs.contains(&id) {
-                continue;
-            }
             // NPC_STATE_SCRIPT: scripts own the actor; the AI yields.
-            if self.yields_to_script(id, world, scene, controller) {
+            if self.out_of_play(id, scene, controller)
+                || self.yields_to_script(id, world, scene, controller)
+            {
                 continue;
             }
             let think_at = self.actors[&id].next_think;
@@ -884,7 +882,7 @@ impl AiRuntime {
             actor.events_until = now;
             actor.events_sequence = Some(current);
             let mut events = scene.ai_events(world, id, since, now);
-            self.weapon_events(id, world, now, &mut events);
+            self.weapon_events((id, controller), world, now, &mut events);
             if !events.is_empty() {
                 let knock_out = self.knock_out_player(id, world, scene, physics, player);
                 let ctx = self.context(id, world, scene, player, now, 0.);

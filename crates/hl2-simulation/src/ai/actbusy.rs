@@ -587,8 +587,9 @@ impl Behavior for ActBusy {
 }
 
 /// CAI_HintManager::FindHint(npc, HINT_WORLD_WORK_POSITION, USE_GROUP | RANDOM or
-/// NEAREST, range): the hints of the NPC's hint group (exact match) that are enabled,
-/// unlocked, within range and allow the NPC's state (1 idle .. 3 combat).
+/// NEAREST, range): the hints of the NPC's hint group (any group for an NPC without one:
+/// HintMatchesCriteria) that are enabled, unlocked, within range and allow the NPC's state
+/// (1 idle .. 3 combat).
 pub struct HintCandidate {
     pub entity: usize,
     pub origin: Vec3,
@@ -609,23 +610,22 @@ impl HintCandidate {
     fn usable(&self, kind: i32, group: &str, state: i32) -> bool {
         self.hint_type == kind
             && !self.disabled
-            && self.group.eq_ignore_ascii_case(group)
+            && (group.is_empty() || self.group.eq_ignore_ascii_case(group))
             && (self.min_state == 0 || state >= self.min_state)
             && (self.max_state == 0 || state <= self.max_state)
     }
 }
-/// SelectScheduleForLeaving's FindHintRandom: any enabled exit point of the NPC's hint
-/// group, at any range.
+/// SelectScheduleForLeaving's FindHintRandom: any enabled exit point, whatever its group
+/// and distance.
 pub fn find_exit_hint(
     hints: &[HintCandidate],
-    group: &str,
     state: i32,
     free: impl Fn(&HintCandidate) -> bool,
     random: f32,
 ) -> Option<BusyHint> {
     let exits: Vec<&HintCandidate> = hints
         .iter()
-        .filter(|h| h.usable(HINT_NPC_EXIT_POINT, group, state) && free(h))
+        .filter(|h| h.usable(HINT_NPC_EXIT_POINT, "", state) && free(h))
         .collect();
     let index = (random * exits.len() as f32) as usize;
     let pick = exits.get(index.min(exits.len().saturating_sub(1)))?;
@@ -812,7 +812,9 @@ mod tests {
             0.,
         );
         assert_eq!(unlocked.unwrap().entity, 825);
-        assert!(find_hint(&h, &anims, "", origin, 9999., 2, |_| true, false, 0.).is_none());
+        // An NPC without a group takes any hint; one with another group none of these.
+        assert!(find_hint(&h, &anims, "", origin, 9999., 2, |_| true, false, 0.).is_some());
+        assert!(find_hint(&h, &anims, "other", origin, 9999., 2, |_| true, false, 0.).is_none());
         assert!(find_hint(
             &h,
             &anims,
@@ -851,7 +853,7 @@ mod tests {
             Some("SCHED_IDLE_STAND")
         );
         assert!(a.wants_hint(0.));
-        a.candidate = find_exit_hint(&exits, "", 1, |_| true, 0.9);
+        a.candidate = find_exit_hint(&exits, 1, |_| true, 0.9);
         let exit = a.candidate.clone().unwrap();
         assert_eq!((exit.entity, exit.exit), (824, true));
         // It starts walking even right beside the exit it picks.
@@ -873,7 +875,11 @@ mod tests {
         );
         assert!(a.remove);
         assert_eq!(a.outputs, vec!["OnNPCLeft"]);
-        assert!(find_exit_hint(&exits, "other", 1, |_| true, 0.).is_none());
+        // The exits of another group serve as well (FindHintRandom gets no group): the first of
+        // d1_trainstation_02's food queue walks to a groupless one.
+        exits.iter_mut().for_each(|e| e.group = "other".into());
+        assert!(find_exit_hint(&exits, 1, |_| true, 0.).is_some());
+        assert!(find_exit_hint(&exits, 1, |_| false, 0.).is_none());
     }
 
     #[test]

@@ -151,7 +151,7 @@ impl<'a> HintSearch<'a> {
         let free = |hint: &usize| self.locks.get(hint).is_none_or(|&holder| holder == id);
         let room = |hint: &HintCandidate| hint.has_room(|at| self.clear(id, player, at));
         busy.candidate = if busy.leaving {
-            find_exit_hint(self.hints, group, state, room, roll)
+            find_exit_hint(self.hints, state, room, roll)
         } else if let Some(hint) = busy.forced_hint.filter(free) {
             named_hint(self.hints, self.anims, hint)
         } else {

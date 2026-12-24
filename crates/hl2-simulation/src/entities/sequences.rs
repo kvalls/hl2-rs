@@ -266,6 +266,43 @@ impl Scene {
         true
     }
 
+    /// The SetAnimation input. CDynamicProp::PropSetAnim: a prop also tells that it began, and
+    /// an animation that does not loop ends when AnimThink, every 0.1 s, first sees its last
+    /// frame.
+    pub(super) fn set_animation(&mut self, world: &World, id: usize, name: &str) {
+        const THINK: f64 = 0.105;
+        let prop = (self.ent(world, id).class()).starts_with("prop_dynamic");
+        if !self.animate(world, id, name, true) || !prop {
+            return;
+        }
+        let state = &mut self.states[id];
+        let instance = world.model_instances.iter().find(|i| i.entity == Some(id));
+        let clip = instance
+            .and_then(|i| world.rigs.get(&i.asset_key()))
+            .and_then(|rig| rig.clips.get(&state.animation));
+        state.animation_done = clip.filter(|clip| !clip.looping).map(|clip| {
+            let thinks = (0.999 * f64::from(clip.duration()) / THINK).ceil() + 1.;
+            self.time + thinks * THINK
+        });
+        self.fire(id, "OnAnimationBegun", usize::MAX);
+    }
+
+    /// An animation has played: its entity tells, and a prop goes back to its default
+    /// animation (CDynamicProp::AnimThink).
+    pub(super) fn animation_played(&mut self, world: &World, id: usize) {
+        self.states[id].animation_done = None;
+        self.fire(id, "OnAnimationDone", usize::MAX);
+        let class = self.ent(world, id).class();
+        if class == "npc_combine_camera" {
+            self.camera_activity(world, id, false);
+        } else if class.starts_with("prop_dynamic") {
+            let default = self.states[id].default_animation.clone();
+            if !default.is_empty() {
+                self.set_animation(world, id, &default);
+            }
+        }
+    }
+
     /// Combine camera activity for its enabled state (MaintainActivity toward the ideal
     /// activity): open idle when enabled; when disabled the close transition plays first
     /// (if `transition`), then closed idle. The reversed opening transition is not modeled.
@@ -296,21 +333,27 @@ impl Scene {
     /// CAI_ScriptedSequence::Spawn: a script without a name, or with SF_SCRIPT_START_ON_SPAWN
     /// (16), starts thinking 1 s after spawn; a named one then waits for BeginSequence.
     pub(super) fn start_scripts_on_spawn(&mut self, world: &World) {
-        for (id, e) in world.entities.iter().enumerate() {
-            if e.class() != "scripted_sequence" || self.template_pending(id) {
-                continue;
+        for id in 0..world.entities.len() {
+            if !self.template_pending(id) {
+                self.start_script_on_spawn(world, id);
             }
-            let named = e.get("targetname").is_some_and(|n| !n.is_empty());
-            if named && number(e, "spawnflags", 0.) as u32 & 16 == 0 {
-                continue;
-            }
-            let input = if named {
-                "MoveToPosition"
-            } else {
-                "BeginSequence"
-            };
-            self.queue_script_input(id, input, 1.);
         }
+    }
+
+    /// The same for one entity that a point_template spawns.
+    pub(super) fn start_script_on_spawn(&mut self, world: &World, id: usize) {
+        let e = &world.entities[id];
+        let named = e.get("targetname").is_some_and(|n| !n.is_empty());
+        if e.class() != "scripted_sequence" || named && number(e, "spawnflags", 0.) as u32 & 16 == 0
+        {
+            return;
+        }
+        let input = if named {
+            "MoveToPosition"
+        } else {
+            "BeginSequence"
+        };
+        self.queue_script_input(id, input, 1.);
     }
 
     /// Queues a script's own BeginSequence or MoveToPosition `delay` seconds from now.

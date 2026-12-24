@@ -77,6 +77,9 @@ pub struct Step {
     pub crouch: bool,
     pub sprint: bool,
     pub slow: bool,
+    /// Puts the player's feet there at once. Only for a stretch that this game cannot walk yet
+    /// (a ladder): a playtest walks everything else.
+    pub set: Option<[f32; 3]>,
     pub actions: Vec<crate::gameplay::Action>,
 }
 
@@ -157,6 +160,7 @@ impl Walker {
             };
             if !look
                 || step.place().is_some_and(|place| !place.is_finite())
+                || step.set.is_some_and(|set| !finite(&set))
                 || step.keys.is_some_and(|k| !k.iter().all(|k| k.abs() <= 1.))
                 || step.actions.iter().any(|a| !a.valid())
             {

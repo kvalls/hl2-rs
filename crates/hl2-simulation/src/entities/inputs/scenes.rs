@@ -59,6 +59,7 @@ pub(super) fn template(scene: &mut Scene, d: &Delivery) -> bool {
             state.killed = false;
             state.visible = visible;
             state.enabled = enabled;
+            scene.start_script_on_spawn(d.world, child);
         }
         scene.fire(d.id, "OnEntitySpawned", d.pending.activator);
     } else {

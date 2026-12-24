@@ -34,12 +34,14 @@ pub fn physics_step(world: &World, scene: &mut Scene, physics: &mut Physics, dt:
         .extend(added.filter(|(_, e)| tells(e)).map(|(id, _)| id));
     asleep.seen = world.entities.len();
     asleep.waiting.retain(|&id| {
-        let woke =
-            (physics.entity_rest_state(id)).is_some_and(|(_, sleeping, moves)| moves && !sleeping);
+        // One that is not in the world waits on: a point_template may still spawn it.
+        let woke = !scene.states[id].killed
+            && (physics.entity_rest_state(id))
+                .is_some_and(|(_, sleeping, moves)| moves && !sleeping);
         if woke {
             scene.fire(id, "OnAwakened", id);
         }
-        !woke && !scene.states[id].killed
+        !woke
     });
     scene.aftermath.asleep = asleep;
 }
@@ -69,7 +71,10 @@ mod tests {
             physics_step(&world, scene, physics, 0.015);
             scene.diagnostics.outputs_fired
         };
-        for _ in 0..20 {
+        // A point_template holds it back at first (d1_trainstation_01's second suitcase).
+        scene.states[0].killed = true;
+        for tick in 0..20 {
+            scene.states[0].killed &= tick < 10;
             assert_eq!(step(&mut scene, &mut physics), 0);
         }
         physics.add_entity_velocity(0, Vec3::X * 60., Vec3::ZERO);

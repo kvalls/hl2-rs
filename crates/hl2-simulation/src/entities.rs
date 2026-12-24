@@ -263,6 +263,7 @@ pub struct State {
     touch_armed: bool,
     last_trigger: f64,
     pub value: f32,
+    /// When a timer fires next, and from when on a relay fires again.
     timer_at: f64,
     outputs: Vec<Output>,
     /// Movement hierarchy parent (CBaseEntity::SetParent), optionally an attachment.
@@ -836,11 +837,7 @@ impl Scene {
                 .animation_done
                 .is_some_and(|t| t <= self.time)
             {
-                self.states[id].animation_done = None;
-                self.fire(id, "OnAnimationDone", usize::MAX);
-                if e.class() == "npc_combine_camera" {
-                    self.camera_activity(world, id, false);
-                }
+                self.animation_played(world, id);
             }
             if movers::moves(e.class()) {
                 self.advance_mover(world, id, dt);

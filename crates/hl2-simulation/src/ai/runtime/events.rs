@@ -6,6 +6,9 @@ use crate::npc_weapons::{self, NpcWeaponDef};
 use glam::Vec3;
 use modkit_core::World;
 
+/// CNPC_Citizen::HandleAnimEvent: the `takepackage` animation of a food queue's front place.
+const GET_PACKAGE: &str = "AE_CITIZEN_GET_PACKAGE";
+
 impl AiRuntime {
     /// CBaseFlex's scene entry: a scene's events do not take an NPC whose current schedule
     /// has no interrupt but COND_PROVOKED ("don't interrupt sequences that don't understand
@@ -26,6 +29,26 @@ impl AiRuntime {
                 mask.clear(super::super::conditions::COND_PROVOKED);
                 mask.0 == 0
             })
+    }
+    /// Whether the NPC does not think now: removed, hidden or held back by a template. A
+    /// removed one's walk ends with it.
+    pub(super) fn out_of_play(
+        &mut self,
+        id: usize,
+        scene: &mut Scene,
+        controller: &mut Controller,
+    ) -> bool {
+        let state = &scene.states[id];
+        let removed = state.killed;
+        let out = removed || !state.visible || self.held_npcs.contains(&id);
+        if removed {
+            if let Some(key) = self.actors.get_mut(&id).and_then(|a| a.goal.take()) {
+                controller.cancel(key);
+                controller.forget(key);
+                scene.ai_forget_move(key);
+            }
+        }
+        out
     }
     /// Whether a script or a scene has the NPC this tick; its AI then stands back.
     pub(super) fn yields_to_script(
@@ -77,14 +100,19 @@ impl AiRuntime {
         }
     }
 
-    /// The weapon's animation events due this tick, after the NPC's own.
+    /// The weapon's animation events due this tick, after the NPC's own. One of the NPC's own
+    /// gives a citizen his weapon: the food package (AE_CITIZEN_GET_PACKAGE).
     pub(super) fn weapon_events(
         &mut self,
-        id: usize,
+        (id, controller): (usize, &mut Controller),
         world: &World,
         now: f64,
         events: &mut Vec<(String, i32)>,
     ) {
+        let class = world.entities.get(id).map_or("", |e| e.class());
+        if class == "npc_citizen" && events.iter().any(|(name, _)| name == GET_PACKAGE) {
+            self.give_weapon(controller, id, class, npc_weapons::PACKAGE);
+        }
         // Move and shoot: the restarted ACT_GESTURE_RANGE_ATTACK1's fire event.
         let queued = std::mem::take(&mut self.actors.get_mut(&id).expect("actor").move_fire);
         if queued > 0 {

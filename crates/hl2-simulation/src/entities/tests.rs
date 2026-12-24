@@ -1033,7 +1033,7 @@ fn setting_default_animation_preserves_playback_and_completion() {
     scene.tick(&w, Vec3::ZERO, 0.015);
     assert!(scene.states[0].default_animation.is_empty());
     assert_eq!(scene.states[0].animation_done, due);
-    scene.tick(&w, Vec3::ZERO, 0.9);
+    scene.tick(&w, Vec3::ZERO, 1.);
     assert_eq!(scene.states[1].value, 1.);
     scene.tick(&w, Vec3::ZERO, 0.9);
     assert_eq!(scene.states[1].value, 1.);
@@ -1282,6 +1282,8 @@ fn duplicate_outputs_delays_and_fire_limits() {
     assert_eq!(s.states[1].value, 0.);
     s.tick(&w, Vec3::ZERO, 0.1);
     assert_eq!(s.states[1].value, 5.);
+    // The relay waits for its delayed outputs before it fires again (EnableRefire).
+    s.tick(&w, Vec3::ZERO, 0.015);
     s.send(0, "Trigger", "");
     s.tick(&w, Vec3::ZERO, 0.015);
     s.tick(&w, Vec3::ZERO, 0.1);

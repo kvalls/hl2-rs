@@ -1,6 +1,52 @@
 //! A static prop's VPhysics collision as the map loader reads it.
+use std::collections::{BTreeMap, BTreeSet};
+
 use crate::vpk::Vfs;
 use anyhow::{Context, Result};
+use modkit_core::{ModelInstance, World};
+
+/// Props that collide through their model's collision file (solid 6, also the editor's default)
+/// collide with nothing when the model has none: VPhysicsInitStatic makes no object. The front
+/// of d1_trainstation_02's food queue stands inside the dispenser's mesh this way.
+pub(super) fn free_shapeless_props(world: &mut World, missing: impl Fn(&str) -> bool) {
+    let mut known: BTreeMap<String, bool> = BTreeMap::new();
+    for instance in &mut world.model_instances {
+        let mode = instance.entity.map_or(instance.solid_mode, |id| {
+            let solid = world.entities.get(id)?.get("solid").unwrap_or("6");
+            solid.trim().parse().ok()
+        });
+        let shaped = matches!(
+            instance.kind.as_str(),
+            "static_prop" | "prop_dynamic" | "prop_dynamic_override" | "dynamic_prop"
+        ) && mode == Some(6);
+        if shaped && instance.solid {
+            let stem = instance.model.trim_end_matches(".mdl").to_lowercase();
+            let shapeless = *known
+                .entry(stem)
+                .or_insert_with_key(|stem| missing(&format!("{stem}.phy")));
+            instance.solid = !shapeless;
+        }
+    }
+}
+
+/// Notes a static prop whose solid mode has no collision of its own here yet, once per model.
+pub(super) fn warn_unsupported_mode(
+    instance: &ModelInstance,
+    reported: &mut BTreeSet<(String, Option<u8>)>,
+    report: &mut super::ModelReport,
+) {
+    if instance.solid
+        && instance.kind == "static_prop"
+        && !instance.background
+        && instance.solid_mode != Some(6)
+        && reported.insert((instance.asset_key(), instance.solid_mode))
+    {
+        report.collision_warnings.push(format!(
+            "{}: static-prop solid mode {:?} is unsupported; using render collision fallback",
+            instance.model, instance.solid_mode
+        ));
+    }
+}
 
 /// A static prop's convex pieces (identity root) and its first solid's surfaceprop (the .phy
 /// "solid" block, "default" without one): the static prop's VPhysics object reports it to
@@ -51,6 +97,54 @@ pub(super) fn static_collision(
 
 #[cfg(test)]
 mod tests {
+    use modkit_core::{Entity, ModelInstance, World};
+
+    #[test]
+    fn a_prop_without_a_collision_file_collides_with_nothing() {
+        let prop = |kind: &str, model: &str, solid: Option<&str>| {
+            let mut properties = vec![("classname".into(), kind.into())];
+            properties.extend(solid.map(|s| ("solid".into(), s.into())));
+            let model = ModelInstance {
+                background: false,
+                model: model.into(),
+                origin: glam::Vec3::ZERO,
+                angles: glam::Vec3::ZERO,
+                skin: 0,
+                body: 0,
+                scale: 1.,
+                kind: kind.into(),
+                solid: true,
+                solid_mode: None,
+                entity: None,
+            };
+            (Entity { properties }, model)
+        };
+        let mut world = World::default();
+        for (id, (entity, mut model)) in [
+            prop("prop_dynamic", "models/Dispenser.mdl", Some("6")),
+            prop("prop_dynamic", "models/dispenser.mdl", None),
+            prop("prop_dynamic", "models/dispenser.mdl", Some("2")),
+            prop("prop_dynamic", "models/crate.mdl", Some("6")),
+            prop("prop_physics", "models/dispenser.mdl", None),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            world.entities.push(entity);
+            model.entity = Some(id);
+            world.model_instances.push(model);
+        }
+        for mode in [6, 2] {
+            world.model_instances.push(ModelInstance {
+                solid_mode: Some(mode),
+                ..prop("static_prop", "models/dispenser.mdl", None).1
+            });
+        }
+        super::free_shapeless_props(&mut world, |file| file == "models/dispenser.phy");
+        let solid: Vec<bool> = world.model_instances.iter().map(|m| m.solid).collect();
+        assert_eq!(solid, [false, false, true, true, true, false, true]);
+    }
+
     /// Owned files: the station bench and the plaza tree report their .phy surfaceprops.
     #[test]
     #[ignore]

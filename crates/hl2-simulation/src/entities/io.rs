@@ -4,6 +4,14 @@ use super::{glob, inputs, number, Pending, PhysGunPickup, Scene};
 use glam::Vec3;
 use modkit_core::{Entity, World};
 
+impl super::State {
+    /// The longest delay among an output's remaining connections (GetMaxDelay).
+    pub(super) fn longest_delay(&self, output: &str) -> f64 {
+        (self.outputs.iter())
+            .filter(|o| o.remaining != 0 && o.name.eq_ignore_ascii_case(output))
+            .fold(0., |longest, o| longest.max(o.delay))
+    }
+}
 impl Scene {
     pub fn fire(&mut self, id: usize, name: &str, activator: usize) {
         let Some(state) = self.states.get_mut(id) else {
@@ -373,7 +381,7 @@ impl Scene {
                 self.states[id].default_animation = p.parameter.clone();
             }
             "setanimation" if class.starts_with("prop_dynamic") || class.starts_with("npc_") => {
-                self.animate(world, id, &p.parameter, true);
+                self.set_animation(world, id, &p.parameter);
             }
             _ => self.unsupported_input(class, &p.input),
         }

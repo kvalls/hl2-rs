@@ -134,7 +134,7 @@ impl super::Simulation {
                 primary: false,
                 secondary: false,
                 label: step.label.clone().filter(|_| starts),
-                eye: None,
+                eye: step.set.filter(|_| starts).map(|[x, y, z]| [x, y, z + 64.]),
                 yaw: Some(hands.yaw),
                 pitch: Some(hands.pitch),
                 fov: None,

@@ -523,6 +523,7 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
         }
     }
     append_entity_models(world, vfs);
+    collision::free_shapeless_props(world, |model| matches!(vfs.read(model), Ok(None)));
     let mut cache: BTreeMap<(String, usize, i32), Option<ModelLevels>> = BTreeMap::new();
     let mut report = ModelReport::default();
     let mut collision_attempted = BTreeSet::new();
@@ -559,17 +560,7 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
         model.store(instance, (&mut world.model_assets, &mut world.model_lods));
         // Only static props with a proved identity-root transform use PHY yet.
         // Animated doors, dynamic props and ragdolls retain explicit fallback.
-        if instance.solid
-            && instance.kind == "static_prop"
-            && !instance.background
-            && instance.solid_mode != Some(6)
-            && collision_modes_reported.insert((instance.asset_key(), instance.solid_mode))
-        {
-            report.collision_warnings.push(format!(
-                "{}: static-prop solid mode {:?} is unsupported; using render collision fallback",
-                instance.model, instance.solid_mode
-            ));
-        }
+        collision::warn_unsupported_mode(instance, &mut collision_modes_reported, &mut report);
         if instance.solid
             && instance.kind == "static_prop"
             && !instance.background

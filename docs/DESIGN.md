@@ -2254,6 +2254,30 @@ high until he first walks), one or two idle thinks between a script and the walk
 actors put at their animation's root bone at the end, the removal of one-time scripts, animation
 layers and sounds in the comparison, and the inputs that the log lists as unimplemented.
 
+Result for d1_trainstation_02, from the arrival to the alley door (150 s): the four police checks,
+both arrested citizens, the food queue and Breen's screen run in place and within 0.1 s of retail.
+The rules that were missing, each with a test:
+
+- Props with a solid mode but no collision model (`.phy`) collide with nothing: `solid 6` is the
+  editor's default, and 110 such props of 29 models stand in the campaign (food dispensers, window
+  bars, elevator shells, trees). Ours were solid by their picture and trapped the first person of
+  the food queue.
+- Animations that outputs order (`SetAnimation`, `SetAnimationNoReset`, `SetDefaultAnimation`) are
+  loaded with the map. About 330 such orders in the campaign had no animation to play: gates,
+  turrets, elevators, the citadel's machines, the food dispenser.
+- `CDynamicProp`: an ordered animation tells when it begins and, unless it loops, when it ends; the
+  prop then goes back to its default animation.
+- `logic_relay`: once triggered it takes no trigger until its last delayed output is out
+  (`EnableRefire`), unless spawnflag 2 allows it; `CancelPending` lifts that.
+- Scripts that start by themselves (spawnflag 16, or no name) do so 1 s after a point_template made
+  them too, so the police at the checkpoints play their idles.
+- Act-busy: a person without a hint group takes hints of any group; the exit is looked for in any
+  group; somebody who leaves a queue holds his place until his exit animation is over.
+- The `AE_CITIZEN_GET_PACKAGE` animation event puts the food package into the hands, and with it the
+  walk that carries one.
+- Props that a point_template holds back still tell `OnAwakened` once they are made and wake.
+- The walk of somebody who is removed ends with him.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.
