@@ -275,7 +275,7 @@ fn num_key(entity: &Entity, name: &str) -> Option<f32> {
     entity.get(name)?.trim().parse::<f32>().ok()
 }
 
-fn is_rope(entity: &Entity) -> bool {
+pub fn is_rope(entity: &Entity) -> bool {
     let class = entity.class();
     class.eq_ignore_ascii_case("move_rope") || class.eq_ignore_ascii_case("keyframe_rope")
 }

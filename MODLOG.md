@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-24 - Added cables apply live
+
+- Agent/model: Claude Code desktop, claude-sonnet-5-6. No subagents.
+- Changed: `map_ext load`/`reload` adds, removes and changes `move_rope`/`keyframe_rope` entities
+  without loading the map again; the cables are built on the worker and swapped in.
+- Why: owner report: "loading the map again: it adds a move_rope".
+- Tested how: a hidden game: a rope pair added live, shown, then removed live.
+- Still broken or not tested: a cable hung on an entity the extension added does not follow that
+  entity after a live reload; validation and replays on Windows.
+
 ## 2026-12-24 - The in-game agent gets more commands and time
 
 - Agent/model: Claude Code desktop, claude-sonnet-5-6. No subagents.

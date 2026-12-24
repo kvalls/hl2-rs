@@ -191,6 +191,14 @@ impl PreparedRopes {
         prepared
     }
 
+    /// Lets go of ends held by entities numbered `from` or above.
+    pub(crate) fn untie(&mut self, from: usize) {
+        for rope in &mut self.ropes {
+            let held = &mut rope.spec.parents;
+            held.iter_mut().for_each(|p| *p = p.filter(|&p| p < from));
+        }
+    }
+
     pub(crate) fn report(&self) -> &RopeReport {
         &self.report
     }

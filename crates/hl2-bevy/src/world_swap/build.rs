@@ -5,6 +5,7 @@ use super::entities::{
     refused,
 };
 use super::outdoors::{self, Outdoors};
+use super::ropes;
 use super::triangles::Triangles;
 use crate::assets::{
     DecalLayer,
@@ -94,6 +95,7 @@ pub(crate) struct Prepared {
     pub(crate) repainted: Repainted,
     /// The map's own sky, sun, fog and shadows.
     pub(crate) outdoors: Outdoors,
+    pub(super) ropes: Option<crate::rendering::ropes::PreparedRopes>,
     /// How the materials reflect whose strength changed.
     pub(crate) retuned: BTreeMap<String, Reflection>,
     /// Static props: those that go, and those that come.
@@ -488,6 +490,12 @@ pub(super) fn prepare(input: &Input, cancel: &Cancellation) -> Result<Prepared> 
     let come = std::iter::zip(&new.entities, &lineup.kept);
     let come = come.filter(|(_, kept)| kept.is_none()).map(|(e, _)| e);
     let outdoors = Outdoors::read(input, &new.world, &own.changed, come)?;
+    let ropes = ropes::changed(
+        &input.vfs,
+        (&old.world, &old.entities),
+        (&mut new.world, &new.entities),
+        input.quality.0,
+    );
     let before = old.entities.iter().map(|e| e.entity.class().to_owned());
     let before = before.collect();
     // Only its faces are compared from here on.
@@ -528,6 +536,7 @@ pub(super) fn prepare(input: &Input, cancel: &Cancellation) -> Result<Prepared> 
         returning,
         repainted: own.repainted,
         outdoors,
+        ropes,
         retuned,
         props,
         materials,

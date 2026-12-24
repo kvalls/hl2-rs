@@ -6,6 +6,7 @@
 mod build;
 mod entities;
 mod outdoors;
+mod ropes;
 mod triangles;
 
 pub(crate) use build::{NewFaces, Prepared};
@@ -93,6 +94,7 @@ pub(crate) struct Drawing<'w, 's> {
     meshes: ResMut<'w, Assets<Mesh>>,
     materials: ResMut<'w, Assets<SourceMaterial>>,
     outdoors: outdoors::Drawn<'w, 's>,
+    strung: ropes::Strung<'w, 's>,
 }
 
 /// Starts the swap asked for and installs the one that is ready.
@@ -210,6 +212,7 @@ fn install(
         meshes,
         materials,
         outdoors,
+        strung,
     } = drawing
     else {
         return Err("the map is not drawn yet".into());
@@ -236,6 +239,12 @@ fn install(
     game.follow_reflections(retuned);
     let assets = (&mut **images, &mut **meshes, &mut **materials);
     swapped.outdoors = std::mem::take(&mut new.outdoors).install(game, effects, outdoors, assets);
+    if let Some(ropes) = new.ropes.take() {
+        let states = &game.scene.states;
+        let poses = states.iter().map(|s| (s.origin, s.rotation)).collect();
+        let sampling = host.console.source.config.video.texture_sampling();
+        strung.replace(ropes, poses, sampling);
+    }
     pages.append(&game.world.lightmaps[first_page..], images);
     pages.forget(&follow.unused_pages);
     for (index, layer) in follow.layers {
