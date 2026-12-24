@@ -2470,7 +2470,7 @@ Branch wip/session81-20261224 off main (session 80, fast-forwarded into main at 
 - d1_trainstation_05: Barney, walking past, pushes the player 43 units aside before the teleport; retail's player stays where he is.
 - Use does nothing at chargers, levers, valve wheels and ammo crates; PR #5 has them (03ec2e68).
 
-**Validation.** On ec329b61: Clippy (release, all targets) and formatting clean, 1942 tests passed (two should_panic tests of debug assertions fail in release builds, as before), architecture check ok, 26 regression pictures without a visible change, 70 of 74 gameplay replays as expected and four recorded after review (movement, footsteps, frag-roll, carry-bottle-shove: crouch times and the legs a jump draws up), CI on Windows and macOS passed. UI replays: started 21:42 UTC, about 27 minutes, not read at the handoff (result: the last lines of artifacts/s81/v1.log); read it before main is fast-forwarded. Frame time: not measured.
+**Validation.** On ec329b61: Clippy (release, all targets) and formatting clean, 1942 tests passed (two should_panic tests of debug assertions fail in release builds, as before), architecture check ok, 26 regression pictures without a visible change, 70 of 74 gameplay replays as expected and four recorded after review (movement, footsteps, frag-roll, carry-bottle-shove: crouch times and the legs a jump draws up), CI on Windows and macOS passed. UI replays: 34 of 35 passed; background_reveal fails as in session 80. Frame time: not measured.
 
 ## Current session 80 (2026-12-24)
 
