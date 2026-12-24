@@ -174,10 +174,7 @@ fn resolve_target_slot<'a>(world: &'a World, scene: usize, name: &'a str) -> &'a
     name
 }
 fn scene_actor_class(class: &str) -> bool {
-    class.starts_with("npc_")
-        || class.starts_with("prop_dynamic")
-        // Retail cycler_actor is a CFlextalkActor, whose native hierarchy includes CBaseFlex.
-        || class == "cycler_actor"
+    modkit_core::is_actor_class(class) || class.starts_with("prop_dynamic")
 }
 #[derive(Clone)]
 pub(crate) struct Output {

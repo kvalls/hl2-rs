@@ -193,7 +193,7 @@ pub fn logo_alpha(elapsed: f32, hold: f32) -> Option<f32> {
         return Some(255.);
     }
     let out = elapsed - 5. - hold;
-    (out < 2.).then(|| 255. * (1. - out / 2.))
+    (out < 2.).then_some(255. * (1. - out / 2.))
 }
 
 impl WeaponHud {
