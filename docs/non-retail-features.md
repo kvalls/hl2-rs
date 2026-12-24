@@ -257,8 +257,8 @@ ends. Set it up once with the `.agents/skills/hl2-prompt` skill, or: `prompt_age
   turned on), except those in one table in `plugins/hl2-debug/src/prompt.rs`: `quit`, `exec`,
   `bind`, `alias`, `prompt*`, RCON settings and others that end the game, outlast the request,
   write files or get around the table. An alias of yours is refused as well.
-- One at a time. `prompt_cancel`, `prompt_time_limit` (seconds, 120), `prompt_max_commands`
-  (40) and closing the game end the agent and what it started.
+- One at a time. `prompt_cancel`, `prompt_time_limit` (seconds, 600), `prompt_max_commands`
+  (200) and closing the game end the agent and what it started.
 - Brush edits it makes are stored like yours; `brush_undo` takes them back one by one. No
   console command hangs a lit lamp on a wall, so a "lamp" it adds is a prop without light.
 

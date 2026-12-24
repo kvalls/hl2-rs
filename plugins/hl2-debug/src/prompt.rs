@@ -61,8 +61,8 @@ pub fn agent(console: &Console) -> Agent {
 pub fn limits(console: &Console) -> Limits {
     let stored = |key, default: f32| console.config.extensions.f32(key).unwrap_or(default);
     Limits {
-        seconds: stored(TIME_SETTING, 120.).max(1.) as u64,
-        commands: stored(COUNT_SETTING, 40.).max(0.) as u32,
+        seconds: stored(TIME_SETTING, 600.).max(1.) as u64,
+        commands: stored(COUNT_SETTING, 200.).max(0.) as u32,
     }
 }
 

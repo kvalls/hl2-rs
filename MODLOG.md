@@ -1,5 +1,12 @@
 # MODLOG
 
+## 2026-12-24 - The in-game agent gets more commands and time
+
+- Agent/model: Claude Code desktop, claude-sonnet-5-6. No subagents.
+- Changed: a `prompt` may run 200 commands (was 40) for 600 s (was 120); stored settings hold.
+- Why: owner report: the agent hit the limit while finding a lamp's line.
+- Tested how: `hl2-debug` tests. A request in game **not tested**.
+
 ## 2026-12-24 - light_dynamic lights the world's surfaces
 
 - Agent/model: Claude Code desktop, claude-sonnet-5-6. No subagents.
