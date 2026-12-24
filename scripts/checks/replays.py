@@ -2124,7 +2124,25 @@ def check_glass(run: Run) -> None:
     expect("four panes missing", window["broken"], 4)
 
 
+def check_passerby_progress(run: Run) -> None:
+    """The two citizens on long exit routes keep walking across the plaza."""
+    # No cleanup between these samples. Unchanged I/O counts alone would also
+    # pass if either citizen stopped moving for the rest of the replay.
+    previous = None
+    for label in ("interrogation", "hall", "outside", "done"):
+        positions = {a["entity"]: a["origin"][:2]
+                     for a in run.sample(label)["gameplay"]["animations"]
+                     if a.get("targetname") == "citizen_passerby"}
+        holds(f"{label}: two passers-by", len(positions) == 2, positions)
+        if previous is not None:
+            holds(f"{label}: both passers-by advanced",
+                  positions.keys() == previous.keys()
+                  and all(math.dist(previous[k], p) > 100 for k, p in positions.items()), positions)
+        previous = positions
+
+
 GAMEPLAY_CHECKS: dict[str, Callable[[Run], None]] = {
+    "bevy-soundscapes": check_passerby_progress,
     "bevy-glass": check_glass,
     "bevy-use-deny": check_use_deny,
     "bevy-pallet-gibs-fade": check_pallet_gibs_fade,

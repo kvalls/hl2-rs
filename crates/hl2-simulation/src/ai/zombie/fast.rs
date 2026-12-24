@@ -149,15 +149,6 @@ impl Default for FastState {
     }
 }
 
-/// CFastZombie::MaxYawSpeed.
-pub fn max_yaw_speed(activity: &str) -> f32 {
-    match activity {
-        "ACT_TURN_LEFT" | "ACT_TURN_RIGHT" => 120.,
-        "ACT_RUN" => 160.,
-        "ACT_WALK" | "ACT_IDLE" => 25.,
-        _ => 20.,
-    }
-}
 /// The fast zombie's cue for a CZombie cue name; "" where it is silent (FootscuffSound,
 /// PainSound only envelopes its patches).
 pub fn cue(classic: &'static str) -> &'static str {
@@ -771,7 +762,6 @@ mod tests {
         );
         assert_eq!(cue("Zombie.ScuffLeft"), "");
         assert_eq!(alert_cue(Some(600.)), "NPC_FastZombie.AlertFar");
-        assert_eq!(max_yaw_speed("ACT_RUN"), 160.);
     }
 
     #[test]

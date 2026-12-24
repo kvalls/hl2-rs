@@ -2,7 +2,7 @@
 //! track (SDK ai_basenpc_schedule.cpp StartScriptMoveToTargetTask: CINE_MOVETO_CUSTOM
 //! moves with GetScriptCustomMoveActivity, ACT_SCRIPT_CUSTOM_MOVE when m_iszCustomMove
 //! names a sequence, and GetScriptCustomMoveSequence plays that sequence).
-use super::{Controller, GoalBlockReason, GoalKey, Locomotion, MoveStyle};
+use super::{GoalBlockReason, Locomotion, MoveStyle};
 use glam::{Vec2, Vec3};
 use modkit_core::animation::{BlendAxis, PoseParameter, Rig, RootMotion};
 use source_assets::models::MotionSequence;
@@ -51,6 +51,23 @@ impl Strides {
     pub fn len(&self) -> usize {
         self.aim.len()
     }
+    /// The drawn plain walk or run.
+    pub fn play_plain(&mut self, style: MoveStyle, stride: Option<Arc<DirectionalStride>>) {
+        match stride {
+            Some(stride) => self.plain.insert(style, stride),
+            None => self.plain.remove(&style),
+        };
+    }
+    /// The drawn aiming walk or run.
+    pub fn play_aim(
+        &mut self,
+        style: MoveStyle,
+        name: &str,
+        stride: Option<Arc<DirectionalStride>>,
+    ) {
+        let name = name.to_owned();
+        self.aim.insert(style, Aim { name, stride });
+    }
 }
 
 /// Displacement per cycle for the same one-dimensional blend that poses the legs.
@@ -63,7 +80,7 @@ pub(crate) struct DirectionalStride {
 }
 
 impl DirectionalStride {
-    fn from_clip(rig: &Rig, name: &str, motion: &MotionSequence) -> Option<Self> {
+    pub(super) fn from_clip(rig: &Rig, name: &str, motion: &MotionSequence) -> Option<Self> {
         let clip = rig.clips.get(name)?;
         let grid = clip.layer.blend.as_ref()?;
         let [Some(axis), None] = &grid.axes else {
@@ -113,26 +130,6 @@ impl DirectionalStride {
     }
 }
 
-impl Controller {
-    /// The played walk/run's directional stride (the aiming one while move and shoot).
-    pub(crate) fn movement_stride(
-        &self,
-        key: GoalKey,
-        sequence: &str,
-    ) -> Option<(&DirectionalStride, f32)> {
-        let actor = self.actors.get(&key.actor)?;
-        let goal = self.goals.get(&key)?;
-        let stride = actor
-            .locomotion
-            .played_stride(goal.request.style, actor.aiming)?;
-        let name = actor
-            .locomotion
-            .played_name(goal.request.style, actor.aiming);
-        name.eq_ignore_ascii_case(sequence)
-            .then_some((stride, actor.scale))
-    }
-}
-
 /// CAI_BlendedMotor ground speed (GetSequenceGroundSpeed at the current move_yaw) over the
 /// central track's forward speed: sideways and backward blends travel shorter strides.
 /// 1 without directional data, so the travel follows the central track as before.
@@ -156,7 +153,11 @@ pub(super) fn ground_ratio(actor: &super::Actor, goal: &super::Goal, track: &Roo
 }
 
 impl Locomotion {
-    fn played_stride(&self, style: MoveStyle, aiming: bool) -> Option<&DirectionalStride> {
+    pub(super) fn played_stride(
+        &self,
+        style: MoveStyle,
+        aiming: bool,
+    ) -> Option<&DirectionalStride> {
         let style = self.resolved(style);
         match self.aim.get(&style).filter(|_| aiming) {
             Some(aim) => aim.stride.as_deref(),
@@ -361,15 +362,16 @@ mod tests {
             (Vec3::new(128.86829 / 2., 97.01705 / 2., 0.), 0., 0.6),
             (Vec3::new(128.86829 / 2., 97.01705 / 2., 0.), 90., 0.6),
         ] {
-            scene.states[0].ai_move_facing = Some((feet + Vec3::X * 64., 1.));
-            scene.apply_movement_with_stride(
-                key,
-                feet,
-                yaw,
-                Some((name, 0.01)),
-                false,
-                Some((stride, 1.)),
-            );
+            scene.states[0].ai_move_facing = Some(crate::entities::MoveFacing {
+                point: feet + Vec3::X * 64.,
+                until: 1.,
+                zombie: false,
+            });
+            let gait = crate::npc::Gait {
+                stride: Some((stride, 1.)),
+                ..Default::default()
+            };
+            scene.apply_gait(key, feet, yaw, Some((name, 0.01)), false, &gait);
             assert_eq!(scene.states[0].origin, feet);
             assert!((scene.animation_time(0) - expected).abs() < 1e-5);
         }

@@ -62,19 +62,6 @@ impl Kind {
             Self::Combine => common | sound::PHYSICS_DANGER | sound::MOVE_AWAY,
         }
     }
-    /// MaxYawSpeed for an activity (CNPC_Combine's table; the companions inherit
-    /// CAI_BaseNPC's 45).
-    pub fn max_yaw_speed(self, activity: &str) -> f32 {
-        match self {
-            Self::Companion { .. } => 45.,
-            Self::Combine => match activity {
-                "ACT_TURN_LEFT" | "ACT_TURN_RIGHT" => 45.,
-                "ACT_RUN" | "ACT_RUN_HURT" => 15.,
-                "ACT_WALK" | "ACT_WALK_CROUCH" => 25.,
-                _ => 35.,
-            },
-        }
-    }
 }
 
 /// npc_citizen17.cpp RPG_SAFE_DISTANCE (CMissile::EXPLOSION_RADIUS + 64).

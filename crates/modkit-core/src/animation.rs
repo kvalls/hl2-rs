@@ -625,6 +625,33 @@ pub struct Rig {
     #[serde(default)]
     pub bone_surfaces: Vec<String>,
 }
+/// Pick from model-authored activity weights without allocating a ticket table.
+/// A zero-weight entry occupies a slot but does not extend the draw interval.
+pub fn weighted_choice<T>(
+    choices: impl Iterator<Item = T> + Clone,
+    weight: impl Fn(&T) -> u32,
+    draw: impl FnOnce(u32) -> u32,
+) -> Option<T> {
+    let total = choices
+        .clone()
+        .try_fold(0u32, |sum, c| sum.checked_add(weight(&c)))?;
+    if total == 0 || total > i32::MAX as u32 {
+        return None;
+    }
+    let mut ticket = draw(total);
+    if ticket >= total {
+        return None;
+    }
+    for choice in choices {
+        let slots = weight(&choice).max(1);
+        if ticket < slots {
+            return Some(choice);
+        }
+        ticket -= slots;
+    }
+    None
+}
+
 impl Rig {
     pub fn attachment(&self, name: &str) -> Option<&Attachment> {
         self.attachments
@@ -668,7 +695,7 @@ impl Rig {
         &self,
         name: &str,
         current: Option<&str>,
-        mut draw: impl FnMut(u32) -> u32,
+        draw: impl FnMut(u32) -> u32,
     ) -> Option<&str> {
         // LookupSequence matches labels case-insensitively; clips are keyed in lowercase, so a
         // mixed-case label (LineIdle01) answers with its clip's key.
@@ -690,32 +717,11 @@ impl Rig {
         }) {
             return Some(&sequence.name);
         }
-        let choices: Vec<_> = self
+        let choices = self
             .sequences
             .iter()
-            .filter(|s| !s.activity.is_empty() && s.activity.eq_ignore_ascii_case(name))
-            .collect();
-        let total = choices
-            .iter()
-            .try_fold(0u32, |total, s| total.checked_add(s.weight.unsigned_abs()))?;
-        // The native all-zero-weight table has no valid random interval. Reject it.
-        if total == 0 || total > i32::MAX as u32 {
-            return None;
-        }
-        let mut ticket = draw(total);
-        if ticket >= total {
-            return None;
-        }
-        for sequence in choices {
-            // Native tuple construction gives a zero-weight entry one slot, while
-            // its total interval is still the sum of absolute authored weights.
-            let slots = sequence.weight.unsigned_abs().max(1);
-            if ticket < slots {
-                return Some(&sequence.name);
-            }
-            ticket -= slots;
-        }
-        None
+            .filter(|s| !s.activity.is_empty() && s.activity.eq_ignore_ascii_case(name));
+        weighted_choice(choices, |s| s.weight.unsigned_abs(), draw).map(|s| s.name.as_str())
     }
     pub fn bind_pose(&self) -> Vec<Pose> {
         self.bones.iter().map(|b| b.bind.clone()).collect()

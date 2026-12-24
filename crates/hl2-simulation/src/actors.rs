@@ -115,13 +115,14 @@ fn custom_moves(world: &World, actor: usize) -> std::collections::BTreeSet<Strin
         .filter_map(|e| e.get("m_iszCustomMove").map(|m| m.trim().to_owned()))
         .collect()
 }
-fn locomotion_variants(
-    vfs: &Vfs,
-    model: &str,
-    rig: &modkit_core::animation::Rig,
-    custom: &std::collections::BTreeSet<String>,
-) -> Result<std::collections::BTreeMap<String, crate::npc::Locomotion>> {
-    use crate::npc::MoveStyle;
+/// A sequence and its activity.
+type Named = (String, String);
+/// Walks and runs by weapon class: the plain ones and move and shoot's aiming ones.
+type WeaponGaits = (
+    Vec<(String, Named, Named)>,
+    std::collections::BTreeMap<String, (Named, Named)>,
+);
+fn weapon_gaits(rig: &modkit_core::animation::Rig) -> WeaponGaits {
     let sequence = |activity: &str| {
         rig.sequences
             .iter()
@@ -166,25 +167,39 @@ fn locomotion_variants(
         }
         if let (Some(walk), Some(run)) = (pick(weapon, "ACT_WALK_AIM"), pick(weapon, "ACT_RUN_AIM"))
         {
-            aims.insert(weapon.to_owned(), (walk.0, run.0));
+            aims.insert(weapon.to_owned(), (walk, run));
         }
     }
-    let required = choices
+    (choices, aims)
+}
+fn locomotion_variants(
+    vfs: &Vfs,
+    model: &str,
+    rig: &modkit_core::animation::Rig,
+    custom: &std::collections::BTreeSet<String>,
+) -> Result<std::collections::BTreeMap<String, crate::npc::Locomotion>> {
+    use crate::npc::MoveStyle;
+    let (choices, aims) = weapon_gaits(rig);
+    let required: std::collections::BTreeSet<String> = choices
         .iter()
-        .flat_map(|(_, walk, run)| [walk.0.clone(), run.0.clone()])
-        .chain(custom.iter().map(|name| name.to_lowercase()));
+        .flat_map(|(_, walk, run)| [&walk.1, &run.1])
+        .flat_map(|activity| crate::npc::sequences_of(rig, activity))
+        .map(|s| s.name.to_lowercase())
+        .chain(custom.iter().map(|name| name.to_lowercase()))
+        .collect();
     let wanted = required
-        .clone()
+        .iter()
+        .cloned()
         .chain(
             aims.values()
                 .flat_map(|(walk, run)| [walk, run])
-                .filter(|name| rig.clips.contains_key(*name))
-                .cloned(),
+                .flat_map(|(_, activity)| crate::npc::sequences_of(rig, activity))
+                .map(|s| s.name.to_lowercase())
+                .filter(|name| rig.clips.contains_key(name)),
         )
         .collect();
     let sequences =
         source_assets::models::read_root_motion(vfs, model, &wanted).or_else(|error| {
-            let required = required.collect();
             if required == wanted {
                 Err(error)
             } else {
@@ -202,9 +217,16 @@ fn locomotion_variants(
                 ],
             );
             locomotion.set_strides(rig, &sequences);
+            let mut activities = vec![
+                (MoveStyle::Walk, false, walk.1.as_str()),
+                (MoveStyle::Run, false, run.1.as_str()),
+            ];
             if let Some((walk, run)) = aims.get(&weapon) {
-                locomotion.set_aim((walk, run), rig, &sequences);
+                locomotion.set_aim((&walk.0, &run.0), rig, &sequences);
+                activities.push((MoveStyle::Walk, true, walk.1.as_str()));
+                activities.push((MoveStyle::Run, true, run.1.as_str()));
             }
+            locomotion.set_choices(&activities, rig, &sequences);
             for name in custom {
                 locomotion.set_custom(name, &sequences);
             }
@@ -335,6 +357,7 @@ pub fn register_prepared_actor(
             .map_err(|e| anyhow::anyhow!("{e:?}"))?;
     }
     controller.set_accel(actor, crate::npc::blended::Accel::for_class(class));
+    controller.set_turn(actor, crate::ai::turn::Turn::for_class(class));
     if let Some(eye_offset) = prepared.view_offset {
         controller
             .set_view_offset(actor, eye_offset)
@@ -493,15 +516,16 @@ pub fn tick_npcs(
             .sequence
             .as_deref()
             .map(|s| (s, update.animation_time));
-        let stride =
-            animation.and_then(|(sequence, _)| controller.movement_stride(update.key, sequence));
-        scene.apply_movement_with_stride(
+        let gait = animation
+            .map(|(sequence, _)| controller.gait(update.key, sequence))
+            .unwrap_or_default();
+        scene.apply_gait(
             update.key,
             update.feet,
             update.yaw_degrees,
             animation,
             update.state.is_arrived(),
-            stride,
+            &gait,
         );
     }
     for pose in poses {
@@ -656,6 +680,14 @@ mod tests {
         assert_eq!(v.sequence_name(MoveStyle::Custom), "walk_all_holdbroom");
         assert!(v.required_clips().contains("walk_all_holdbroom"));
     }
+    fn zombie_rig(vfs: &Vfs) -> modkit_core::animation::Rig {
+        let wanted = source_assets::models::NPC_BASE_AI_ACTIVITIES
+            .iter()
+            .chain(source_assets::models::ZOMBIE_AI_ACTIVITIES)
+            .map(|a| a.to_lowercase())
+            .collect();
+        source_assets::animation::load(vfs, "models/zombie/classic.mdl", &wanted).unwrap()
+    }
     #[test]
     #[ignore = "requires an owned installed Half-Life 2 copy"]
     fn owned_ai_movers_walk_and_run_with_their_weapon_sequences() {
@@ -698,22 +730,28 @@ mod tests {
             names(citizen, "weapon_smg1"),
             ("walkholdall1".into(), "run_holding_all".into())
         );
+        // Its other walks are in the draw, so they are loaded with it.
+        let clips = locomotion_variants(
+            &vfs,
+            "models/zombie/classic.mdl",
+            &zombie_rig(&vfs),
+            &Default::default(),
+        )
+        .unwrap()[""]
+            .required_clips();
+        assert_eq!(
+            clips,
+            ["walk", "walk2", "walk3", "walk4"]
+                .map(str::to_owned)
+                .into()
+        );
         // The classic zombie has no ACT_RUN: it walks for both (CZombie translates
         // ACT_RUN to ACT_WALK), on "walk" despite its 1e-4 sideways drift.
         let zombie = "models/zombie/classic.mdl";
         assert_eq!(names(zombie, ""), ("walk".into(), "walk".into()));
         // Burning (ACT_WALK_ON_FIRE): firewalk for both.
-        let zombie_rig = source_assets::animation::load(
-            &vfs,
-            zombie,
-            &source_assets::models::NPC_BASE_AI_ACTIVITIES
-                .iter()
-                .chain(source_assets::models::ZOMBIE_AI_ACTIVITIES)
-                .map(|a| a.to_lowercase())
-                .collect(),
-        )
-        .unwrap();
-        let variants = locomotion_variants(&vfs, zombie, &zombie_rig, &Default::default()).unwrap();
+        let variants =
+            locomotion_variants(&vfs, zombie, &zombie_rig(&vfs), &Default::default()).unwrap();
         let fire = &variants[crate::ai::zombie::WALK_ON_FIRE];
         assert_eq!(
             (

@@ -30,6 +30,7 @@ pub mod spawn;
 pub mod squad;
 pub mod state;
 pub mod talker;
+pub mod turn;
 pub mod zombie;
 
 /// The next number in [0, 1) of a class's own dice.

@@ -1,5 +1,15 @@
 # Design
 
+## NPC movement and replay timing (2026-12-24)
+
+Resolve the movement style before drawing a sequence. Keep the draw local to
+the actor and stable for the path. Use the same weight interval as rig lookup.
+Body yaw feeds the directional stride on the following tick, so a turn rate
+change can move an arrival across a think boundary. Check that separately from
+sequence selection by switching each change off in isolation. Trace the exit
+and replacement of passing citizens past the last labelled sample before
+accepting changed I/O counts.
+
 Brush reflections. Resolve unpatched LightmappedGeneric env_cubemap requests
 through the existing masked sample path. Use the brush entity's origin at
 load and check a late-added pane separately. Preserve explicit baked cubes.

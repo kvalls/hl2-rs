@@ -4,6 +4,33 @@ use crate::entities::{MovementAnimation, Scene};
 use crate::physics;
 use glam::Vec3;
 
+/// CAI_BaseNPC::AddFacingTarget: what a moving NPC's body turns to instead of its path.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MoveFacing {
+    pub point: Vec3,
+    /// Scene time it lapses at.
+    pub until: f64,
+    /// CNPC_BaseZombie::OverrideMoveFacing: only a near enemy turns the body, in full from half
+    /// of `ZOMBIE_TURNS` on.
+    pub zombie: bool,
+}
+
+/// The distance a zombie starts to turn toward its enemy at.
+const ZOMBIE_TURNS: f32 = 256.;
+
+impl MoveFacing {
+    /// The body's ideal yaw at `feet` on a path toward `path_yaw`.
+    fn ideal_yaw(self, feet: Vec3, path_yaw: f32) -> f32 {
+        let d = (self.point - feet).truncate();
+        let yaw = d.y.atan2(d.x).to_degrees();
+        if !self.zombie {
+            return yaw;
+        }
+        let share = (2. - 2. * d.length() / ZOMBIE_TURNS).clamp(0., 1.);
+        path_yaw + angle_diff(yaw, path_yaw) * share
+    }
+}
+
 impl Scene {
     pub fn apply_movement(
         &mut self,
@@ -13,17 +40,18 @@ impl Scene {
         animation: Option<(&str, f32)>,
         arrived: bool,
     ) {
-        self.apply_movement_with_stride(key, feet, yaw_degrees, animation, arrived, None);
+        let gait = crate::npc::Gait::default();
+        self.apply_gait(key, feet, yaw_degrees, animation, arrived, &gait);
     }
 
-    pub(crate) fn apply_movement_with_stride(
+    pub(crate) fn apply_gait(
         &mut self,
         key: crate::npc::GoalKey,
         feet: Vec3,
         yaw_degrees: f32,
         animation: Option<(&str, f32)>,
         arrived: bool,
-        stride: Option<(&crate::npc::DirectionalStride, f32)>,
+        gait: &crate::npc::Gait<'_>,
     ) {
         let Some(ready) = self.movement_ready.get_mut(&key) else {
             return;
@@ -49,35 +77,32 @@ impl Scene {
         }
         *ready = arrived;
         // CAI_Motor::MoveFacing/UpdateYaw: the body turns toward the path direction at
-        // MaxYawSpeed x 10 degrees per second; move_yaw keeps the legs on the path.
-        // AI goals belong to npc_metropolice (CNPC_MetroPolice::MaxYawSpeed: ACT_RUN 15,
-        // ACT_WALK 25); scene moves keep the CAI_BaseNPC default 45.
-        let yaw_speed = match animation.map(|(sequence, _)| sequence) {
-            Some("run_all") if key.scene == crate::npc::AI_SCENE => 150.,
-            Some("walk_all") if key.scene == crate::npc::AI_SCENE => 250.,
-            _ => 450.,
-        };
+        // the class's MaxYawSpeed (`ai::turn`); move_yaw keeps the legs on the path.
         let forward = self.states[key.actor].rotation * Vec3::X;
         let current = forward.y.atan2(forward.x).to_degrees();
         // CAI_BaseNPC::OverrideMoveFacing: an active facing target (move and shoot) turns
-        // the body toward it instead of the path.
+        // the body toward it instead of the path. Without a move_yaw blend the legs cannot
+        // leave the body's direction, so MoveFacing turns to the path and ignores targets.
         let facing = self.states[key.actor]
             .ai_move_facing
-            .filter(|(_, until)| self.time < *until && key.scene == crate::npc::AI_SCENE)
-            .map(|(point, _)| {
-                let d = point - feet;
-                d.y.atan2(d.x).to_degrees()
-            });
+            .filter(|f| {
+                !gait.faces_path && self.time < f.until && key.scene == crate::npc::AI_SCENE
+            })
+            .map(|f| f.ideal_yaw(feet, yaw_degrees));
         let body = if animation.is_some() {
             clamp_yaw(
-                yaw_speed * self.tick_dt,
+                gait.yaw_rate * self.tick_dt,
                 current,
                 facing.unwrap_or(yaw_degrees),
             )
         } else {
             yaw_degrees
         };
-        let move_yaw = angle_diff(yaw_degrees, body);
+        let move_yaw = if gait.faces_path {
+            0.
+        } else {
+            angle_diff(yaw_degrees, body)
+        };
         let origin = state.origin;
         self.states[key.actor].origin = feet;
         self.states[key.actor].rotation = physics::angles(Vec3::new(0., body, 0.));
@@ -87,7 +112,8 @@ impl Scene {
                 .movement_animation
                 .as_ref()
                 .filter(|m| m.sequence == sequence);
-            let elapsed = stride
+            let elapsed = gait
+                .stride
                 .and_then(|(stride, scale)| {
                     stride.seconds_for_step((feet - origin).truncate().length(), move_yaw, scale)
                 })

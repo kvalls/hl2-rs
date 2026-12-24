@@ -1,5 +1,38 @@
 # MODLOG
 
+## 2026-12-24 - NPC turns and walk selection
+
+- Agent/model: Claude Code desktop, claude-opus-5-6. Codex and review agent,
+  GPT-6 family, exact IDs not recorded.
+- Changed: Share class and activity turn rates across movement and standing.
+  Ignore facing targets for clips without a directional blend. Pick a weighted
+  walk or run per path, including walk fallback for missing custom moves. Share
+  checked weight intervals with rig lookup. Test that both passing citizens
+  keep moving between the four widely spaced soundscapes samples.
+- Why: The old moving rates depended on two sequence names. A citizen on an AI
+  walk now turns at 150°/s instead of 250°/s. Yaw changes the projected stride
+  and arrival time, which changes when the next passerby draws an exit.
+- Tested how: macOS, Apple M1 Pro. `cargo test --locked -p modkit-core -p hl2-simulation --lib`
+  passed 1,435 tests. `cargo test --locked -p hl2-simulation --lib -- --ignored`
+  passed all 57 owned-file tests. Built with `bash scripts/build-bevy.sh --no-clean`.
+  Used muted background replays and an extended 8,400-tick soundscapes run.
+- Result: Initially 3 of 21 selected checks and 13 of 84 gameplay checks differed.
+  Disabling weighted selection fixed none of the initial three. Using a flat
+  450°/s restored the event counts but missed two barrier positions. Restoring
+  only the previous blended-class moving rates, including the AI walk and run
+  exceptions, passed all 13 against unchanged expectations.
+  The first cleanup shifted from 3.12 to 3.22 s. The longer routes reached
+  cleanup at 71.23 and 76.53 s, with renewed spawns at 71.46 and 77.49 s.
+  Updated 69 samples, limited to I/O and three barrier-hum positions. At tick
+  600 the player walks out beside a citizen at (−1885, −606) instead of
+  (−1880, −608). The player returns to the same barrier. Tolerances unchanged.
+  Final `NO_BUILD=1 GROUP=gameplay python3 -u scripts/checks/replays.py` passed
+  84/84. Workspace validation passed 3,273 Rust tests (244 ignored), 195 Python
+  tests, architecture, strict Clippy and formatting.
+- Still broken or **not tested**: interactive play, native comparison, Windows,
+  exact random stream matching and frame cost.
+- Next: Compare citizen turn and exit timing during normal play.
+
 ## 2026-12-24 - Reject unmatched replay filters
 
 - Agent/model: Codex, GPT-6 family, exact id not recorded.

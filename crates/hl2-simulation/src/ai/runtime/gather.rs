@@ -381,10 +381,14 @@ pub(super) fn move_and_shoot(
     }
     let lkp = ctx.enemy_lkp.or(ctx.enemy.map(|(_, p)| p));
     motor.scene.states[id].ai_move_facing = match (out.face_enemy, lkp) {
-        (true, Some(point)) => Some((point, now + 0.8)),
+        (true, Some(point)) => Some(crate::entities::MoveFacing {
+            point,
+            until: now + 0.8,
+            zombie: false,
+        }),
         _ => motor.scene.states[id]
             .ai_move_facing
-            .filter(|(_, until)| now < *until),
+            .filter(|facing| now < facing.until),
     };
 }
 

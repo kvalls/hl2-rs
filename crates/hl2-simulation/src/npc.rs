@@ -16,6 +16,7 @@ mod doors;
 mod embedded;
 mod exclusions;
 mod extend;
+mod gait;
 mod graph;
 mod hint_limits;
 mod local_steer;
@@ -25,8 +26,8 @@ mod restrictions;
 mod simplify;
 mod steer;
 mod tracks;
+pub(crate) use gait::{sequences_of, Gait};
 pub use restrictions::NavRestrictions;
-pub(crate) use tracks::DirectionalStride;
 use tracks::{checked_track, Strides};
 pub mod links;
 mod tactical;
@@ -159,6 +160,7 @@ pub struct Locomotion {
     names: BTreeMap<MoveStyle, String>,
     /// Aiming and plain walk/run strides (legs and ground speed); travel follows `tracks`.
     aim: Strides,
+    gaits: gait::Gaits,
     /// Why the custom move's sequence could not be used (it walks instead).
     pub custom_failure: Option<GoalBlockReason>,
 }
@@ -213,6 +215,7 @@ impl Locomotion {
         self.tracks
             .keys()
             .map(|style| self.sequence_name(*style))
+            .chain(self.choice_names())
             .collect()
     }
     pub fn has_aim(&self) -> bool {
@@ -308,6 +311,8 @@ struct Actor {
     hint_nodes: Option<BTreeSet<usize>>,
     /// The blended motor's acceleration (`blended`); None moves at full speed at once.
     accel: Option<blended::Accel>,
+    turn: crate::ai::turn::Turn,
+    gait_seed: u64,
     /// Motor state preserved when a goal is cancelled and immediately replanned.
     carried: Option<(blended::MotorState, f64)>,
 }
@@ -505,6 +510,7 @@ impl Controller {
             return false;
         };
         actor.aiming = false;
+        actor.gait_seed = gait::seed(entity);
         actor.playback_rate = 1.;
         actor.pause_sequence = None;
         self.actors.insert(entity, actor);
@@ -512,18 +518,6 @@ impl Controller {
             self.headcrabs.insert(entity);
         }
         true
-    }
-    pub fn set_locomotion(&mut self, entity: usize, weapon: &str) -> bool {
-        let Some(actor) = self.actors.get_mut(&entity) else {
-            return false;
-        };
-        match actor.variants.get(weapon) {
-            Some(locomotion) => {
-                actor.locomotion = locomotion.clone();
-                true
-            }
-            None => false,
-        }
     }
     /// Whether the controller opens route doors for this actor (bits_CAP_DOORS_GROUP).
     pub fn opens_doors(&self, entity: usize) -> bool {
@@ -594,15 +588,12 @@ impl Controller {
                 nav_ignored: Vec::new(),
                 hint_nodes: None,
                 accel: None,
+                turn: Default::default(),
+                gait_seed: gait::seed(entity),
                 carried: None,
             },
         );
         Ok(())
-    }
-    pub fn set_accel(&mut self, entity: usize, accel: Option<blended::Accel>) {
-        if let Some(actor) = self.actors.get_mut(&entity) {
-            actor.accel = accel;
-        }
     }
     pub fn set_view_offset(&mut self, entity: usize, offset: Vec3) -> Result<(), GoalBlockReason> {
         if !offset.is_finite() {
@@ -689,6 +680,7 @@ impl Controller {
         let prepared = (|| {
             self.admit(key, &pose, &goal.request)?;
             self.supersede(key);
+            gait::draw(&mut self.actors, key, goal.request.style);
             let actor = self
                 .actors
                 .get(&key.actor)

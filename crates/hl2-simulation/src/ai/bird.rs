@@ -24,8 +24,6 @@ pub const TAKEOFF_SPEED: f32 = 170.;
 pub const AIR_SPEED: f32 = 220.;
 /// VIEW_FIELD_FULL: birds see all around them.
 pub const FIELD_OF_VIEW: f32 = -1.;
-/// MaxYawSpeed.
-pub const MAX_YAW_SPEED: f32 = 120.;
 /// SetViewOffset's height.
 pub const EYE_HEIGHT: f32 = 11.;
 /// SF_CROW_FLYING: in the air from the start.

@@ -4,7 +4,24 @@ import os
 import unittest
 from unittest.mock import patch
 
-from replays import campaign_witnesses, console_map_witnesses, selected
+from replays import campaign_witnesses, check_passerby_progress, console_map_witnesses, Failure, Run, selected
+
+
+class PasserbyProgress(unittest.TestCase):
+    def test_only_the_same_two_moving_citizens_pass(self):
+        samples = [
+            {"label": label, "gameplay": {"animations": [
+                {"targetname": "citizen_passerby", "entity": actor, "origin": [x, actor, 0]}
+                for actor in (1, 2)]}}
+            for label, x in zip(("interrogation", "hall", "outside", "done"), (0, 500, 900, 1300))
+        ]
+        run = Run("soundscapes", 0, {"render": {"simulation": {"samples": samples}}}, "", None)
+        last = samples[-1]["gameplay"]["animations"]
+        with patch("builtins.print"):
+            check_passerby_progress(run)
+            for change in ({"origin": [900, 1, 0]}, {"entity": 3}, {"targetname": "other"}):
+                with self.subTest(change=change), patch.dict(last[0], change), self.assertRaises(Failure):
+                    check_passerby_progress(run)
 
 
 class ReplaySelection(unittest.TestCase):

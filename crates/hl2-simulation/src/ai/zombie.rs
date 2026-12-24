@@ -258,22 +258,6 @@ pub fn add_schedules(schedules: &mut Schedules) {
     fast::add_schedules(schedules);
 }
 
-/// CNPC_BaseZombie::MaxYawSpeed (torsos turn at 60; no move_yaw pose blend).
-pub fn max_yaw_speed(activity: &str, torso: bool) -> f32 {
-    if torso {
-        return 60.;
-    }
-    match activity {
-        "ACT_TURN_LEFT" | "ACT_TURN_RIGHT" => 100.,
-        "ACT_RUN" => 15.,
-        "ACT_WALK" | "ACT_IDLE" => 25.,
-        "ACT_RANGE_ATTACK1" | "ACT_RANGE_ATTACK2" | "ACT_MELEE_ATTACK1" | "ACT_MELEE_ATTACK2" => {
-            120.
-        }
-        _ => 90.,
-    }
-}
-
 /// CNPC_BaseZombie::MeleeAttack1Conditions from the enemy's distance and the facing dot
 /// (GatherAttackConditions: origin to origin, 2D facing) and whether the claw hull
 /// (the zombie's hull made a cube, along the facing for the reach) meets the enemy.
@@ -1428,8 +1412,6 @@ mod tests {
             .0,
             Split::None
         );
-        assert_eq!(max_yaw_speed("ACT_WALK", true), 60.);
-        assert_eq!(max_yaw_speed("ACT_WALK", false), 25.);
     }
     #[test]
     #[ignore = "requires owned installed HL2"]

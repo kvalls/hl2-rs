@@ -2019,28 +2019,20 @@ impl AiRuntime {
             .offer(busy, (world, scene, id), (origin, now), npc_state, roll);
         }
         zombies::think_sounds(actor, id, world, scene, &player, now);
+        zombies::face_near_enemy(actor, id, scene, &player, now);
         zombies::poison_stage(actor, id, world, scene, &player, now);
         // MaxYawSpeed and NPC_TranslateActivity's ACT_IDLE_ANGRY by class.
         let weapon_drawn = actor.weapon.is_some();
-        let (yaw_speed, idle_angry) = match &actor.class {
-            AiClass::Metropolice(cop) => (
-                if actor.npc.activity.starts_with("ACT_WALK") {
-                    25.
-                } else if actor.npc.activity.starts_with("ACT_RUN") {
-                    15.
-                } else {
-                    45.
-                },
-                weapon_drawn && (actor.npc.state == NpcState::Combat || cop.baton_active),
-            ),
-            AiClass::Humanoid(h) => (
-                h.kind.max_yaw_speed(&actor.npc.activity),
-                weapon_drawn && h.idle_angry(actor.npc.state, now),
-            ),
-            AiClass::Zombie(z) => (z.yaw_speed(&actor.npc.activity), false),
-            AiClass::Headcrab(h) => (h.max_yaw_speed(&actor.npc.activity), false),
-            _ => (bird::MAX_YAW_SPEED, false),
-        };
+        let yaw_speed = super::turn::Turn::for_class(world.entities[id].class())
+            .max_yaw_speed(&actor.npc.activity, false);
+        let idle_angry = weapon_drawn
+            && match &actor.class {
+                AiClass::Metropolice(cop) => {
+                    actor.npc.state == NpcState::Combat || cop.baton_active
+                }
+                AiClass::Humanoid(h) => h.idle_angry(actor.npc.state, now),
+                _ => false,
+            };
         if let AiClass::Headcrab(crab) = &mut actor.class {
             crab.sees_enemy = actor.npc.conditions.has(COND_SEE_ENEMY);
         }

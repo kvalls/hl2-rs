@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 pub(super) mod control;
-mod movement;
+pub(super) mod movement;
 pub(super) mod pose;
 
 impl Scene {

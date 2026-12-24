@@ -313,6 +313,28 @@ pub(super) fn think_sounds(
     z.think_sounds(now, state, enemy_distance);
 }
 
+/// CNPC_BaseZombie::OverrideMoveFacing's enemy, renewed each think.
+pub(super) fn face_near_enemy(
+    actor: &AiActor,
+    id: usize,
+    scene: &mut Scene,
+    player: &PlayerState,
+    now: f64,
+) {
+    if !matches!(actor.class, AiClass::Zombie(_)) {
+        return;
+    }
+    let point = actor.npc.enemy.map(|e| match e {
+        PLAYER => player.center(),
+        _ => scene.states[e].origin,
+    });
+    scene.states[id].ai_move_facing = point.map(|point| crate::entities::MoveFacing {
+        point,
+        until: now + 0.8,
+        zombie: true,
+    });
+}
+
 /// CFastZombie::LeapAttackTouch when a falling fast zombie touched a solid this step (the
 /// player, an NPC, a wall or the floor it lands on): the horizontal motion stops and the
 /// leap's claw swings.

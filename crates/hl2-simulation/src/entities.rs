@@ -22,6 +22,7 @@ mod late;
 pub use io_trace::IoTrace;
 mod movers;
 mod tick_flags;
+pub use choreography::movement::MoveFacing;
 pub use tick_flags::TickFlags;
 mod next_script;
 mod parenting;
@@ -232,7 +233,7 @@ pub struct State {
     movement_animation: Option<MovementAnimation>,
     /// The AI motor's facing target while moving (AddFacingTarget: point, expiry); the
     /// body turns to it and move_yaw keeps the legs on the path.
-    pub ai_move_facing: Option<(Vec3, f64)>,
+    pub ai_move_facing: Option<MoveFacing>,
     /// A standing turn in progress (`Scene::ai_turn`); moving clears it.
     pub ai_turn: Option<turning::AiTurn>,
     /// The gun aim pose of an NPC with bits_CAP_AIM_GUN (`Scene::aim_gun`).

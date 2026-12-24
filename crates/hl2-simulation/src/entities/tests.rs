@@ -17,6 +17,7 @@ mod ambient;
 mod brush_triggers;
 mod filters;
 mod lifecycle;
+mod move_facing;
 mod next_script;
 mod outputs;
 mod root_motion;
