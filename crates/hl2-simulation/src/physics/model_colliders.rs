@@ -34,6 +34,12 @@ pub(super) fn map_pieces(instance: &ModelInstance) -> bool {
         || instance.kind == "prop_door_rotating"
 }
 
+/// A vehicle the player moves through, but +USE and shots meet.
+pub(super) fn passes_player(world: &World, instance: &ModelInstance) -> bool {
+    let entity = instance.entity.and_then(|id| world.entities.get(id));
+    entity.is_some_and(crate::entities::vehicles::passes_player)
+}
+
 pub(super) fn prevent_prop_pickup(world: &World, id: usize) -> bool {
     world
         .entities
@@ -198,7 +204,7 @@ pub(super) fn insert_model_colliders(
         Option<usize>,
     ),
 ) {
-    let (instance, static_index, prop_flags, pickup, surfaceprop) = instance_meta;
+    let (instance, static_index, prop_flags, passes_player, surfaceprop) = instance_meta;
     let entity = instance.entity;
     if let Some(body) = body {
         physics.record_body_density(body, material);
@@ -237,7 +243,7 @@ pub(super) fn insert_model_colliders(
                 super::NPC_GROUP,
                 rapier3d::geometry::Group::ALL,
             ));
-        } else if pickup {
+        } else if passes_player {
             physics.colliders[c].set_collision_groups(super::WEAPON_GROUPS);
         } else if body.is_some() && prop_flags & 4 != 0 {
             physics.colliders[c].set_collision_groups(super::DEBRIS_GROUPS);

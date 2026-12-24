@@ -5,11 +5,17 @@
 use super::{inputs::Delivery, turning::angle_diff, Scene};
 use crate::{physics, projectiles::quat_angles};
 use glam::{Mat4, Vec2, Vec3};
-use modkit_core::{animation::simple_spline, movement::CollisionWorld, World};
+use modkit_core::{animation::simple_spline, movement::CollisionWorld, Entity, World};
 use source_assets::{keyvalues, vpk::Vfs};
 use std::collections::BTreeMap;
 
 pub const CLASS: &str = "prop_vehicle_choreo_generic";
+/// `ignoreplayer`: the player moves through the vehicle, while +USE and shots meet it, also where
+/// it hangs on an animated attachment.
+pub(crate) fn passes_player(entity: &Entity) -> bool {
+    entity.class() == CLASS && entity.get("ignoreplayer") == Some("1")
+}
+
 const EYES: &str = "vehicle_driver_eyes";
 /// VEC_VIEW.
 const EYE_HEIGHT: Vec3 = Vec3::new(0., 0., 64.);

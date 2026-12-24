@@ -183,4 +183,31 @@ fn episode_one_new_game_gives_the_player_control_after_the_intro() {
         app.update();
     }
     assert!(feet(&app).distance(landed) > 60., "{landed} {}", feet(&app));
+    board_the_van(&mut app);
+}
+
+/// The Use key on the van the player looks at: nothing while it is locked, then he gets in.
+fn board_the_van(app: &mut App) {
+    for unlocked in [false, true] {
+        let mut game = app.world_mut().resource_mut::<Gameplay>();
+        let van = (game.world.entities.iter())
+            .position(|e| e.get("targetname") == Some("Van"))
+            .expect("van");
+        if unlocked {
+            game.scene.send(van, "Unlock", "");
+        }
+        app.update();
+        let mut sim = app.world_mut().resource_mut::<Simulation>();
+        let (mins, maxs) = sim.physics.entity_world_bounds(van).expect("van collider");
+        let side = glam::Vec3::new(mins.x - 40., (mins.y + maxs.y) / 2., (mins.z + maxs.z) / 2.);
+        sim.player.feet = side - glam::Vec3::Z * 64.;
+        sim.player.velocity = glam::Vec3::ZERO;
+        (sim.yaw, sim.pitch) = (0., 0.);
+        // The eye follows the feet at the end of a step.
+        app.update();
+        tap(app, KeyCode::KeyE);
+        app.update();
+        let scene = &app.world().resource::<Gameplay>().scene;
+        assert_eq!(scene.vehicles.occupied(), unlocked);
+    }
 }

@@ -362,8 +362,9 @@ impl Scene {
             outputs,
             parent: None,
             corpse: false,
-            not_solid: false,
+            not_solid: e.class() == super::vehicles::CLASS && number(e, "solid", 6.) == 0.,
             solid_unseen: false,
+            solid_attached: super::vehicles::passes_player(e),
             tick_flags: TickFlags::of(e.class()),
         };
         s.origin = s.base_origin + s.translation * s.fraction;

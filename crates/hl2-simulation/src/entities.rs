@@ -285,6 +285,8 @@ pub struct State {
     pub not_solid: bool,
     /// Solid though its `rendermode` hides it: a button over the model of one.
     pub solid_unseen: bool,
+    /// Solid on an animated attachment too (`vehicles::passes_player`).
+    pub solid_attached: bool,
 }
 impl State {
     /// A door at or going to its closed position (TS_AT_BOTTOM / TS_GOING_DOWN).
@@ -314,7 +316,7 @@ impl State {
             && !self.corpse
             && !self.not_solid
             && (self.visible || self.solid_unseen)
-            && self.parent.as_ref().is_none_or(|p| p.attachment.is_none())
+            && (self.solid_attached || self.parent.as_ref().is_none_or(|p| p.attachment.is_none()))
     }
 }
 /// A child follows its parent's origin/rotation, or one of its animated attachments,

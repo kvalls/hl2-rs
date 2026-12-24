@@ -9,6 +9,9 @@
   - `prop_vehicle_choreo_generic` (`entities::vehicles`, host side `simulation::vehicle`): enter
     and exit animations blend the view, the script limits it, `PlayerOn` and `PlayerOff` fire, +USE
     and `ExitVehicle` let the player out; no weapon, crosshair or walking meanwhile. Hits count.
+    With `ignoreplayer` the player walks through it while +USE and shots meet it, also on an
+    animated attachment (the van): colliders on attachments are off otherwise, so the Use key
+    could not find the van.
   - `point_viewcontrol` `Disable` gives the view back also when another camera took it since.
   - The `script_intro` pass stops with the intro; its last picture stayed on the screen before.
   - `point_clientcommand` works with commentary off (it gives the suit here).
@@ -18,18 +21,25 @@
   map's opening is a chain of relays whose first link is `OnSpawn` on a relay made by a template.
   Without it nothing ended the black; behind it, each further item stopped the opening or its end.
 - Tested how: macOS, Apple M1 Pro. Unit tests for the relay, the camera and the vehicle (limits,
-  lock, exits, death, removal), Dog's model. Owned files: New Game > Episode One in the dialog,
-  133 s of opening, then W walks the player (`new_game_owned_tests`); the episode's chapter title.
+  lock, exits, death, removal, solidity), Dog's model. Owned files: New Game > Episode One in the dialog,
+  133 s of opening, then W walks the player and E boards the van once it is unlocked, not before
+  (`new_game_owned_tests`); the episode's chapter title. All 119 packaged replays passed, on the
+  build before the van's collider change, which only touches this vehicle class.
   Hidden packaged game at 5x speed, with pictures: New Game from the menu to walking on the street,
-  the whole opening, gravity gun, the walk to Dog's gunship by `setpos`, the van ride, its exit and
-  the level change into `ep1_citadel_01`; the starts of `ep1_citadel_01`, `02`, `02b` and `03`.
+  the whole opening and the gravity gun; the starts of `ep1_citadel_01`, `02`, `02b` and `03`;
+  Dog in `d1_eli_02` (in his shed) and `d3_c17_02` (from his template) stands posed on his mark.
+  With help (`god`, `setpos`, scenes `lcs_ep1_intro_05` to `07` started and `07` resumed by hand, in
+  one run after the map's fall-death relay): the van ride, its exit by `ExitVehicle` and, after a
+  `setpos` into its trigger, the level change into `ep1_citadel_01`.
 - Result: a picture throughout the opening; the player gets in at 103.35 s and out at 133.27 s.
-- Still broken or not tested: scenes `lcs_ep1_intro_05` to `07` were started or resumed by hand in
-  the run with `setpos`, so walking the map without help to its end is **not tested** and may
-  stop before the van. The missing inputs are in the row of docs/retail-differences.md. Not
-  tested: the native game side by side, a visible window with a real keyboard, 1x speed, Windows,
-  frame times of the opening (about 13 to 50 fps shown at 5x speed).
-- Next: the scenes' `MOVETO` and `Interrupt` events.
+- Still broken or not tested: the map stops before the van without help. In two runs that only moved
+  the player, Alyx stayed in the pit: `ss_alyx_climb` began at 185.1 s and never ended, she stood
+  about 130 units from its mark, and later moves answered `ActorBusy`. Why the walk does not finish
+  is not established. The missing inputs are in the row of docs/retail-differences.md. Not tested:
+  the walk from the crashed van to the level change, Dog's scripts on the Half-Life 2 maps and Dog in
+  `d3_c17_01`, the native game side by side, a visible window with a real keyboard, 1x speed,
+  Windows, frame times of the opening (about 13 to 50 fps shown at 5x speed).
+- Next: Alyx's walk to `ss_alyx_climb`.
 
 ## 2026-12-24 - Lost Coast's start shows the player getting up
 

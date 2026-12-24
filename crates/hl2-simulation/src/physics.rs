@@ -1075,7 +1075,7 @@ impl Physics {
                 instance,
                 static_index,
                 motion.flags,
-                motion.pickup,
+                motion.pickup || model_colliders::passes_player(world, instance),
                 surfaceprop.as_deref(),
             ),
             (

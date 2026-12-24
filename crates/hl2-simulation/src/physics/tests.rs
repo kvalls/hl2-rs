@@ -759,6 +759,32 @@ fn authored_vphysics_props_use_phy_mass_pieces_damping_and_surface_material() {
     assert!((scaled_inertia - inertia * 0.5).length() < inertia.length() * 1e-3);
 }
 #[test]
+fn a_vehicle_that_ignores_the_player_stops_only_the_use_trace() {
+    for ignores in [false, true] {
+        let mut world = native_prop_world();
+        let class = crate::entities::vehicles::CLASS;
+        let instance = &mut world.model_instances[0];
+        instance.kind = class.into();
+        instance.entity = Some(0);
+        world.entities.push(modkit_core::Entity {
+            properties: vec![
+                ("classname".into(), class.into()),
+                ("ignoreplayer".into(), i32::from(ignores).to_string()),
+            ],
+        });
+        let mut physics = Physics::new(&world);
+        physics.tick(0.015);
+        let (mins, maxs) = physics.entity_world_bounds(0).expect("vehicle collider");
+        let center = (mins + maxs) / 2.;
+        let start = center - Vec3::X * (maxs.x - mins.x + 40.);
+        let hit = physics.use_ray(start, Vec3::X, 1000.);
+        assert_eq!(hit.map(|h| h.entity), Some(0));
+        let half = Vec3::splat(4.);
+        let moved = physics.trace_hull(start, center, -half, half);
+        assert_eq!(moved.fraction == 1., ignores, "{moved:?}");
+    }
+}
+#[test]
 fn loose_pickups_use_the_weapon_collision_group_and_disable_when_collected() {
     for class in [
         "item_battery",
