@@ -1,6 +1,6 @@
 //! The local player moved by map entities before its own move: a point_teleport, and a
 //! func_tracktrain it stands on or that moved into it (SDK CPhysicsPushedEntities: a player on
-//! a pusher, or one CPushBlockerEnum::IntersectsPushers finds inside the pusher's new pose,
+//! a pusher or on what hangs on it, or one CPushBlockerEnum::IntersectsPushers finds inside its new pose,
 //! moves with it, and FinishRotPushedEntity turns its view by the pusher's yaw). The scene
 //! also learns whether the player is off the ground (UTIL_ScreenShake skips such a player).
 //! Then that move itself, unless a barnacle or a ladder has the player.
@@ -18,25 +18,36 @@ pub(super) fn step(
     mut game: Option<&mut Gameplay>,
 ) -> Vec3 {
     let feet = sim.player.feet;
+    let depth = sim.player.water;
+    input.pitch = sim.pitch;
     if let Some(game) = game.as_deref_mut() {
         apply(sim, game);
+        let keys = !sim.scripted() || sim.route.is_some();
+        input = game.before_move(input, &sim.player, &sim.physics, keys);
     }
     let carried = sim.player.feet;
     sim.physics.carry_player_shadow(carried - feet);
+    own_move(sim, input, game.as_deref_mut());
+    if let Some(game) = game {
+        (game.body.wet).after_move(depth, &sim.player, &mut game.scene.sounds);
+    }
+    carried
+}
+
+fn own_move(sim: &mut Simulation, mut input: Input, game: Option<&mut Gameplay>) {
     if let Some(game) = game {
         let (player, physics) = (&mut sim.player, &sim.physics);
         if let Some(by) = game.ai.barnacle_hold() {
             game.scene.trains.player_ladders.cancel();
             player.carried(by, physics, TICK);
-            return carried;
+            return;
         }
         if (game.scene).climb_ladder(player, physics, &input, sim.pitch) {
-            return carried;
+            return;
         }
         input.leash = game.scene.leash(player.feet);
     }
     sim.player.step(input, &sim.physics, TICK);
-    carried
 }
 
 fn apply(sim: &mut Simulation, game: &mut Gameplay) {
@@ -55,19 +66,29 @@ fn apply(sim: &mut Simulation, game: &mut Gameplay) {
         return;
     }
     let time = game.scene.time;
-    let pushes = game.scene.trains.pushes.iter().filter(|p| p.time == time);
+    let trains = &game.scene.trains;
+    let pushes = (trains.pushes.iter().map(|push| (push, true)))
+        .chain(trains.lifts.iter().map(|push| (push, false)))
+        .filter(|(push, _)| push.time == time);
     let (mins, maxs) = (HULL_MINS, sim.player.hull_maxs());
-    for push in pushes {
+    for (push, train) in pushes {
         let ground = sim
             .physics
             .ground_ray(sim.player.feet + Vec3::Z * 2., Vec3::NEG_Z, 8.)
             .filter(|_| sim.player.grounded);
-        let standing = ground.is_some_and(|hit| hit.entity == push.entity);
-        if !standing
-            && !sim
-                .physics
-                .hull_overlaps_entity(sim.player.feet, mins, maxs, push.entity)
-        {
+        let feet = sim.player.feet;
+        let standing = ground.is_some_and(|hit| hit.entity == push.entity)
+            || sim.player.grounded
+                && (game.scene).stands_on(&sim.physics, (None, feet, maxs.x), push.entity);
+        // Only a train takes along whom it runs into: a door that comes down on somebody is
+        // another matter.
+        let taken = || {
+            train
+                && sim
+                    .physics
+                    .hull_overlaps_entity(feet, mins, maxs, push.entity)
+        };
+        if !standing && !taken() {
             continue;
         }
         let (feet, yaw) = push.carry(sim.player.feet);

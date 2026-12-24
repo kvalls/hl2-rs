@@ -142,11 +142,11 @@
   "crates/hl2-simulation/src/ai/runtime.rs": 2215,
   "crates/hl2-simulation/src/gameplay.rs": 2800,
   "crates/hl2-simulation/src/npc.rs": 1006,
-  "crates/hl2-simulation/src/physics.rs": 2561,
+  "crates/hl2-simulation/src/physics.rs": 2445,
   "crates/hl2-simulation/src/projectiles.rs": 1190,
   "crates/hl2-ui/src/gameui/options.rs": 2519,
   "crates/hl2-ui/src/hud.rs": 1150,
-  "crates/source-assets/src/models.rs": 1032,
+  "crates/source-assets/src/models.rs": 1026,
   "crates/source-ui/src/widgets.rs": 2176
  },
  "functions": {
@@ -176,9 +176,6 @@
   ],
   "crates/hl2-bevy/src/gameplay.rs::tick": [
    764
-  ],
-  "crates/hl2-bevy/src/input.rs::controls": [
-   103
   ],
   "crates/hl2-bevy/src/performance.rs::install": [
    136
@@ -280,13 +277,10 @@
    173
   ],
   "crates/hl2-simulation/src/physics.rs::add_model_instance": [
-   204
+   203
   ],
   "crates/hl2-simulation/src/physics.rs::spawn_ragdoll": [
    102
-  ],
-  "crates/hl2-simulation/src/physics.rs::trace_hull": [
-   116
   ],
   "crates/hl2-simulation/src/projectile_visuals.rs::frame": [
    198
@@ -337,13 +331,13 @@
    151
   ],
   "crates/modkit-core/src/movement.rs::step": [
-   168
+   130
   ],
   "crates/source-assets/src/animation.rs::load_sequences": [
    203
   ],
   "crates/source-assets/src/bsp.rs::model_world": [
-   459
+   450
   ],
   "crates/source-assets/src/flexes.rs::read_flexes": [
    130
@@ -352,7 +346,7 @@
    143
   ],
   "crates/source-assets/src/models.rs::append_models_lod": [
-   301
+   296
   ],
   "crates/source-assets/src/phy.rs::read_solid": [
    160

@@ -6,17 +6,13 @@
 mod controller;
 pub use controller::PlayerFlashlight;
 
+use crate::suit_power::{Device, SuitPower};
 use glam::Vec3;
 use serde::Serialize;
 
-/// Suit power device bit of the flashlight (`bits_SUIT_DEVICE_FLASHLIGHT`).
-const FLASHLIGHT_DEVICE: u32 = 2;
 /// Suit power drain of the flashlight, percent per second: HL2's, and with `hl2_episodic`.
 const DRAIN: f32 = 2.222;
 const EPISODIC_DRAIN: f32 = 1.111;
-/// Suit power recharge, percent per second, and the device-free time before it starts.
-const CHARGE_RATE: f32 = 12.5;
-const RECHARGE_DELAY: f64 = 0.5;
 /// The legacy flashlight turns off a little below one bar notch (5 %).
 const LEGACY_CUTOFF: f32 = 4.8;
 /// Episode Two's battery, percent per second.
@@ -25,78 +21,6 @@ const BATTERY_CHARGE: f32 = 50.;
 
 pub const SOUND_ON: &str = "HL2Player.FlashLightOn";
 pub const SOUND_OFF: &str = "HL2Player.FlashLightOff";
-
-/// The HEV suit's auxiliary power (`SuitPower_*`), with the devices the rewrite has (the flashlight).
-#[derive(Clone, Debug, Serialize)]
-pub struct SuitPower {
-    /// 0..100.
-    pub power: f32,
-    devices: u32,
-    load: f32,
-    all_off_at: f64,
-}
-
-impl Default for SuitPower {
-    fn default() -> Self {
-        Self {
-            power: 100.,
-            devices: 0,
-            load: 0.,
-            all_off_at: 0.,
-        }
-    }
-}
-
-impl SuitPower {
-    fn add(&mut self, device: u32, rate: f32) -> bool {
-        if self.devices & device != 0 {
-            return false;
-        }
-        self.devices |= device;
-        self.load += rate;
-        true
-    }
-
-    /// Removing a device costs a tenth of its drain rate (the engine's defence against tapping).
-    fn remove(&mut self, device: u32, rate: f32, now: f64) -> bool {
-        if self.devices & device == 0 {
-            return false;
-        }
-        self.drain(rate * 0.1);
-        self.devices &= !device;
-        self.load -= rate;
-        if self.devices == 0 {
-            self.all_off_at = now;
-        }
-        true
-    }
-
-    /// False when the power ran out.
-    fn drain(&mut self, amount: f32) -> bool {
-        self.power -= amount;
-        if self.power < 0.01 {
-            self.power = 0.;
-            return false;
-        }
-        true
-    }
-
-    /// One frame: recharge when no device has run for half a second, else drain the load; false when
-    /// it ran out.
-    fn update(&mut self, dt: f32, now: f64) -> bool {
-        if self.devices == 0 {
-            if self.power < 100. && now >= self.all_off_at + RECHARGE_DELAY {
-                self.power = (self.power + CHARGE_RATE * dt).min(100.);
-            }
-            return true;
-        }
-        self.drain(self.load * dt)
-    }
-
-    pub fn active(&self) -> bool {
-        self.devices != 0
-    }
-}
 
 /// What the flashlight's rules depend on.
 #[derive(Clone, Copy, Debug, Default)]
@@ -159,7 +83,7 @@ impl Flashlight {
         if self.battery.is_none()
             && !self
                 .suit_power
-                .add(FLASHLIGHT_DEVICE, Self::drain_rate(context))
+                .add(Device::Flashlight, Self::drain_rate(context))
         {
             return;
         }
@@ -171,7 +95,7 @@ impl Flashlight {
         if self.battery.is_none()
             && !self
                 .suit_power
-                .remove(FLASHLIGHT_DEVICE, Self::drain_rate(context), context.now)
+                .remove(Device::Flashlight, Self::drain_rate(context), context.now)
         {
             return;
         }

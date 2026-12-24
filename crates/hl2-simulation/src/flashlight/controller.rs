@@ -12,6 +12,11 @@ impl PlayerFlashlight {
         self.state.as_ref()
     }
 
+    /// The suit's power, once there is a player.
+    pub fn power(&mut self) -> Option<&mut crate::suit_power::SuitPower> {
+        self.state.as_mut().map(|state| &mut state.suit_power)
+    }
+
     /// Deferred so the host supplies the current game's drain rules, suit and clock.
     pub fn request_enabled(&mut self, enabled: bool) {
         self.enabled_requests.push(enabled);

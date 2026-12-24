@@ -12,7 +12,9 @@ impl Gameplay {
         // (d1_trainstation_01-03 and parts of 04); TakeHealth is separate.
         let invulnerable = self.scene.globals.is_on("gordon_invulnerable");
         let mut infos = std::mem::take(&mut self.scene.player_damage);
-        if let Some(speed) = player.landed {
+        // Water breaks every fall (CheckFalling).
+        let fall = player.landed.filter(|_| player.water == 0);
+        if let Some(speed) = fall {
             let damage = hl2_simulation::gameplay::fall_damage(speed);
             if damage > 0. {
                 // CMoveHelperServer::PlayerFallingDamage: the world inflicts DMG_FALL.
@@ -31,7 +33,7 @@ impl Gameplay {
             } else if !invulnerable
                 && self.player_damage.take(&mut self.inventory, info) > 0.
                 && info.kind & DMG_FALL != 0
-                && player.landed.is_some()
+                && fall.is_some()
             {
                 self.scene.sounds.push("Player.FallDamage".into());
             }
@@ -50,9 +52,7 @@ impl Gameplay {
             .check_time_based(&mut self.inventory, now);
         // PlayerFallingDamage: a landing that leaves the player dead cuts to black
         // (FlPlayerFallDeathDoesScreenFade, duration 0, hold 9999, OUT | STAYOUT).
-        if player
-            .landed
-            .is_some_and(|speed| hl2_simulation::gameplay::fall_damage(speed) > 0.)
+        if fall.is_some_and(|speed| hl2_simulation::gameplay::fall_damage(speed) > 0.)
             && self.inventory.health <= 0.
             && !player.dead
         {

@@ -227,6 +227,7 @@ impl Simulation {
             crouched: self.player.crouched,
             on_ladder: (game.as_deref())
                 .is_some_and(|game| game.scene.trains.player_ladders.climbing()),
+            water: self.player.water,
             noclip: false,
         };
         self.physics.player_shadow_feedback(&mut self.player);

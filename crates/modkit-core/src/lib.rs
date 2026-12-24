@@ -5,9 +5,11 @@ use std::collections::BTreeMap;
 pub mod animation;
 pub mod decals;
 pub mod lighting;
+mod liquids;
 pub mod movement;
 pub mod studio_decals;
 pub mod viewmodel;
+pub use liquids::{Liquid, Liquids, CONTENTS_LIQUID, CONTENTS_SLIME};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Vertex {
@@ -152,6 +154,9 @@ pub struct World {
     pub name: String,
     pub surfaces: Vec<Surface>,
     pub brushes: Vec<Brush>,
+    /// The map's water and slime (`CONTENTS_LIQUID`), which nothing collides with.
+    #[serde(default)]
+    pub water_brushes: Vec<Brush>,
     pub entities: Vec<Entity>,
     #[serde(default)]
     pub model_instances: Vec<ModelInstance>,
@@ -542,6 +547,17 @@ pub struct ModelInstance {
     pub entity: Option<usize>,
 }
 impl ModelInstance {
+    /// Whether it collides as its model's collision file says (SOLID_VPHYSICS, the editor's
+    /// default for props), not as it looks.
+    pub fn solid_as_compiled(&self, entities: &[Entity]) -> bool {
+        match self.kind.as_str() {
+            "static_prop" => self.solid_mode == Some(6),
+            "prop_dynamic" | "prop_dynamic_override" | "dynamic_prop" => (self.entity)
+                .and_then(|id| entities.get(id))
+                .is_none_or(|prop| prop.get("solid").unwrap_or("6").trim() == "6"),
+            _ => false,
+        }
+    }
     pub fn asset_key(&self) -> String {
         if self.body == 0 {
             format!("{}#{}", self.model.to_lowercase(), self.skin)

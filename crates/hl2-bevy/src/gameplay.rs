@@ -155,7 +155,7 @@ pub struct Gameplay {
     weapon_sounds: hl2_simulation::sounds::WeaponAnimationSounds,
     /// Client sound events of entity animations (NPC footsteps).
     entity_sounds: hl2_simulation::sounds::EntityAnimationSounds,
-    pub footsteps: hl2_simulation::footsteps::Footsteps,
+    pub(crate) body: steps::Body,
     /// Local player damage intake at the current skill (see [`Gameplay::set_skill`]).
     pub player_damage: hl2_simulation::player_damage::PlayerDamage,
     /// Client "Damage" messages not yet shown by the HUD.

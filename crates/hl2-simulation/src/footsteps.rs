@@ -1,6 +1,7 @@
 //! Player footstep, jump and landing sounds (SDK CBasePlayer::UpdateStepSound / PlayStepSound,
 //! CGameMovement jump and CheckFalling with the HL2_DLL constants).
 use glam::Vec3;
+use modkit_core::movement::water;
 
 /// PLAYER_FALL_PUNCH_THRESHOLD: slower landings make no sound.
 const FALL_PUNCH: f32 = 303.;
@@ -24,8 +25,20 @@ pub struct State {
     pub grounded: bool,
     pub crouched: bool,
     pub on_ladder: bool,
+    /// How deep the feet go in (`Player::water`).
+    pub water: u8,
     /// Noclip/fly: no steps.
     pub noclip: bool,
+}
+impl State {
+    /// What the steps sound like in water that does not go over his eyes.
+    pub fn water_surface(&self) -> Option<&'static str> {
+        match self.water {
+            water::FEET => Some("water"),
+            water::WAIST => Some("wade"),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -72,11 +85,17 @@ impl Footsteps {
             self.timer = 450.;
             return self.play(&surface, if state.crouched { 0.5 * 0.65 } else { 0.5 });
         }
-        self.timer = if walking { 400. } else { 300. };
+        let deep = state.water == water::WAIST;
+        self.timer = match (deep, walking) {
+            (true, _) => 600.,
+            (_, true) => 400.,
+            _ => 300.,
+        };
         if state.crouched {
             self.timer += 100.;
         }
         let mut volume = match surface.material {
+            _ if deep => 0.65,
             'D' => {
                 if walking {
                     0.25
@@ -108,16 +127,20 @@ impl Footsteps {
     pub fn jump(&mut self, surface: Option<Surface>) -> Option<Step> {
         self.play(&surface?, 1.)
     }
-    /// CheckFalling / PlayerRoughLandingEffects with the HL2 fall thresholds.
+    /// CheckFalling / PlayerRoughLandingEffects with the HL2 fall thresholds; `wet`: water
+    /// over the feet takes the edge off.
     pub fn land(
         &mut self,
         fall_speed: f32,
+        wet: bool,
         surface: impl FnOnce() -> Option<Surface>,
     ) -> Option<Step> {
         if fall_speed < FALL_PUNCH {
             return None;
         }
-        let volume = if fall_speed > MAX_SAFE_FALL {
+        let volume = if wet {
+            0.5
+        } else if fall_speed > MAX_SAFE_FALL {
             1.
         } else if fall_speed > MAX_SAFE_FALL / 2. {
             0.85
@@ -163,6 +186,7 @@ mod tests {
             grounded: true,
             crouched: false,
             on_ladder: false,
+            water: 0,
             noclip: false,
         }
     }
@@ -244,9 +268,9 @@ mod tests {
     fn jump_and_landing_volumes() {
         let mut f = Footsteps::default();
         assert_eq!(f.jump(concrete()).unwrap().volume, 1.);
-        assert!(f.land(300., concrete).is_none());
-        assert_eq!(f.land(310., concrete).unwrap().volume, 0.85);
+        assert!(f.land(300., false, concrete).is_none());
+        assert_eq!(f.land(310., false, concrete).unwrap().volume, 0.85);
         assert_eq!(f.timer, 400.);
-        assert_eq!(f.land(600., concrete).unwrap().volume, 1.);
+        assert_eq!(f.land(600., false, concrete).unwrap().volume, 1.);
     }
 }

@@ -1,5 +1,6 @@
 mod ragdolls;
 use super::*;
+use modkit_core::movement::CollisionWorld;
 #[test]
 fn a_spawned_npc_hull_blocks_rays_and_follows_its_state() {
     let world = World::default();

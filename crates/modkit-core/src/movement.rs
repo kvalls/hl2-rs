@@ -1,17 +1,26 @@
-//! Fixed-tick, Z-up movement. SDK-derived rules; surface modifiers/water/ladders remain separate work.
-use crate::{Trace, World};
+//! Fixed-tick, Z-up movement with the Source SDK's rules.
+use crate::{Liquid, Trace, World};
 use glam::Vec3;
 use serde::Serialize;
+mod ground;
 mod leash;
 mod legs;
+pub mod water;
 pub use leash::Leash;
 pub const TICK: f32 = 0.015;
 pub trait CollisionWorld {
     fn trace_hull(&self, start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3) -> Trace;
+    /// What a point is in, where the world has water.
+    fn liquid(&self, _point: Vec3) -> Option<Liquid> {
+        None
+    }
 }
 impl CollisionWorld for World {
     fn trace_hull(&self, start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3) -> Trace {
         self.trace(start, end, mins, maxs)
+    }
+    fn liquid(&self, point: Vec3) -> Option<Liquid> {
+        crate::Liquids::new(&self.water_brushes).at(point)
     }
 }
 /// The ground surface's movement data (CGameMovement::CategorizeGroundSurface): the
@@ -43,7 +52,11 @@ impl GroundSurface {
 pub struct Input {
     pub forward: f32,
     pub side: f32,
+    /// +moveup and +movedown: up or down in the water.
+    pub up: f32,
     pub yaw: f32,
+    /// Up is positive; a swimmer goes where he looks.
+    pub pitch: f32,
     pub jump: bool,
     pub crouch: bool,
     pub sprint: bool,
@@ -60,6 +73,8 @@ pub struct Input {
 /// The player's hull around his feet: VEC_HULL_MIN, VEC_HULL_MAX and VEC_DUCK_HULL_MAX.
 pub const HULL_MINS: Vec3 = Vec3::new(-16., -16., 0.);
 pub const HULL_MAXS: Vec3 = Vec3::new(16., 16., 72.);
+/// NON_JUMP_VELOCITY: whoever rises faster is off the ground.
+const JUMP_SPEED: f32 = 140.;
 const DUCKED_HULL_MAXS: Vec3 = Vec3::new(16., 16., 36.);
 #[derive(Debug, Clone, Serialize)]
 pub struct Player {
@@ -90,8 +105,15 @@ pub struct Player {
     stuck_last: usize,
     /// m_flStuckCheckTime (server slot), in simulated seconds.
     stuck_check_time: f64,
+    /// m_nWaterLevel: how deep he is in (`water::FEET`, `WAIST`, `EYES`), and in what.
+    pub water: u8,
+    pub liquid: Option<Liquid>,
+    /// This step's stroke is heard (Player.Swim).
+    pub stroke: bool,
     #[serde(skip)]
     legs: legs::Legs,
+    #[serde(skip)]
+    swim: water::Swim,
 }
 /// CreateStuckTable: 0.125-unit single and multi-axis nudges, then 2-unit moves at
 /// heights 0, 1 and 6.
@@ -154,7 +176,11 @@ impl Player {
             step_height: 0.,
             stuck_last: 0,
             stuck_check_time: f64::NEG_INFINITY,
+            water: 0,
+            liquid: None,
+            stroke: false,
             legs: legs::Legs::default(),
+            swim: water::Swim::default(),
         }
     }
     /// CGameMovement::CheckStuck (server side), run from PlayerMove every 0.2 s in
@@ -217,6 +243,8 @@ impl Player {
         self.step_height = 0.;
         (self.wish_velocity, self.swept_velocity) = (Vec3::ZERO, Vec3::ZERO);
         self.grounded = false;
+        self.stroke = false;
+        self.no_hop();
     }
     /// A tick at `velocity` and without gravity, along whatever is in the way (TryPlayerMove).
     pub fn glide(&mut self, velocity: Vec3, world: &impl CollisionWorld, dt: f32) {
@@ -224,6 +252,7 @@ impl Player {
         self.swept_velocity = velocity;
         let maxs = self.hull_maxs();
         (self.feet, self.velocity) = slide(world, self.feet, velocity, dt, HULL_MINS, maxs, false);
+        self.check_water(world);
     }
     /// Moved by whatever holds the player (a barnacle's tongue): no walking, no gravity and no
     /// landing, and a solid in the way stops him.
@@ -237,6 +266,7 @@ impl Player {
         };
         self.feet += moved;
         self.velocity = moved / dt;
+        self.check_water(world);
     }
     /// Friction: sv_friction 4 x m_surfaceFriction of the categorized ground. The share it
     /// takes also comes off where the player wanted to go.
@@ -280,9 +310,11 @@ impl Player {
     }
     pub fn step(&mut self, mut input: Input, world: &impl CollisionWorld, dt: f32) {
         self.ticks += 1;
+        self.rest_from_stroke(dt);
         if self.dead {
             input = Input {
                 yaw: input.yaw,
+                pitch: input.pitch,
                 ..Input::default()
             };
         }
@@ -300,16 +332,17 @@ impl Player {
         }
         // Classify the existing hull before changing it. New players and hosts
         // which reposition the player cannot rely on the previous ground flag.
-        let below = self.feet - Vec3::Z * 2.;
-        let old_ground = world.trace_hull(self.feet, below, mins, self.hull_maxs());
-        let was_grounded =
-            old_ground.fraction < 1. && old_ground.normal.z >= 0.7 && self.velocity.z <= 140.;
-        self.duck(input.crouch, was_grounded, world, dt);
-        let maxs = self.hull_maxs();
-        let ground = world.trace_hull(self.feet, self.feet - Vec3::Z * 2., mins, maxs);
-        self.grounded = ground.fraction < 1. && ground.normal.z >= 0.7 && self.velocity.z <= 140.;
+        self.touch_ground(world);
+        self.duck(input.crouch, self.grounded, world, dt);
+        self.touch_ground(world);
         if self.grounded {
             self.velocity.z = 0.;
+        }
+        self.check_water(world);
+        if self.water >= water::WAIST || self.swim.hopping() {
+            self.swim(&input, world, dt);
+            self.jump_held = input.jump;
+            return;
         }
         // Source starts the first gravity half-step before checking for a jump,
         // including while grounded. Ground walking clears it again below.
@@ -385,6 +418,29 @@ impl Player {
                 self.wish_velocity += gained;
             }
         }
+        let walks = self.grounded;
+        self.step_move(world, dt);
+        if walks {
+            self.stay_on_ground(world);
+        }
+        let gap = self.categorize(world);
+        // FullWalkMove categorizes the swept position before its final half-step.
+        // In particular, walking off a ledge must not retain the old ground flag.
+        // Whoever got in up to the waist meanwhile falls no faster.
+        if self.water < water::WAIST {
+            self.velocity.z -= 300. * dt;
+        }
+        if self.grounded {
+            self.velocity.z = 0.;
+            self.feet -= Vec3::Z * 2. * gap;
+            if fall_speed > 0. {
+                self.landed = Some(fall_speed);
+            }
+        }
+    }
+    /// WalkMove, AirMove: along the ground or through the air, and on the ground up a step.
+    fn step_move(&mut self, world: &impl CollisionWorld, dt: f32) {
+        let (mins, maxs) = (HULL_MINS, self.hull_maxs());
         let before = self.feet;
         self.swept_velocity = self.velocity;
         let old_velocity = self.velocity;
@@ -422,27 +478,6 @@ impl Player {
                         self.velocity.z = flat_velocity.z;
                     }
                 }
-            }
-        }
-        let ground = world.trace_hull(self.feet, self.feet - Vec3::Z * 2., mins, maxs);
-        self.grounded = self.velocity.z <= 140. && ground.fraction < 1. && ground.normal.z >= 0.7;
-        // CategorizePosition resets friction first. Its rapid-ascent return
-        // precedes the failed-ground test which assigns quarter friction.
-        // Optimized WALK carries this result into the next tick's AirAccelerate.
-        self.surface_friction = if self.velocity.z <= 140. && self.velocity.z > 0. && !self.grounded
-        {
-            0.25
-        } else {
-            1.
-        };
-        // FullWalkMove categorizes the swept position before its final half-step.
-        // In particular, walking off a ledge must not retain the old ground flag.
-        self.velocity.z -= 300. * dt;
-        if self.grounded {
-            self.velocity.z = 0.;
-            self.feet -= Vec3::Z * 2. * ground.fraction;
-            if fall_speed > 0. {
-                self.landed = Some(fall_speed);
             }
         }
     }

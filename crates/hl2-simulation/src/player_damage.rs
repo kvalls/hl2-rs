@@ -7,6 +7,7 @@
 use crate::gameplay::Inventory;
 use glam::Vec3;
 use serde::Serialize;
+mod breath;
 
 pub const DMG_CRUSH: u32 = 1 << 0;
 pub const DMG_BULLET: u32 = 1 << 1;
@@ -146,6 +147,7 @@ pub struct PlayerDamage {
     poison_ticks: u8,
     /// Poison taken since the last `check_time_based` (it stamps m_tbdPrev).
     poisoned: bool,
+    breath: breath::Breath,
 }
 impl Default for PlayerDamage {
     fn default() -> Self {
@@ -167,6 +169,7 @@ impl Default for PlayerDamage {
             tbd_prev: 0.,
             poison_ticks: 0,
             poisoned: false,
+            breath: breath::Breath::default(),
         }
     }
 }
@@ -304,18 +307,25 @@ impl PlayerDamage {
             }
         }
     }
-    /// CBasePlayer::CheckTimeBasedDamage's poison recovery (the other time-based kinds deal
-    /// no damage in HL2): every 2 s while DMG_POISON is set, TakeHealth of up to 10 of the
-    /// poison not yet restored (at most 100 health), for ten ticks.
+    /// CBasePlayer::CheckTimeBasedDamage: every 2 s what drowning took comes back, and the
+    /// poison (the other time-based kinds deal no damage in HL2): while DMG_POISON is set,
+    /// TakeHealth of up to 10 of the poison not yet restored (at most 100 health), for ten ticks.
     pub fn check_time_based(&mut self, inv: &mut Inventory, now: f64) {
         if std::mem::take(&mut self.poisoned) {
             self.tbd_prev = now;
             self.poison_ticks = 0;
         }
-        if self.bits_damage_type & DMG_POISON == 0 || (now - self.tbd_prev).abs() < 2. {
+        let due = self.bits_damage_type & (DMG_POISON | DMG_DROWNRECOVER);
+        if due == 0 || (now - self.tbd_prev).abs() < 2. {
             return;
         }
         self.tbd_prev = now;
+        if due & DMG_DROWNRECOVER != 0 {
+            self.recover_from_drowning(inv);
+        }
+        if due & DMG_POISON == 0 {
+            return;
+        }
         if self.poison_damage > self.poison_restored {
             let restore = (self.poison_damage - self.poison_restored).min(10.);
             if inv.health > 0. {

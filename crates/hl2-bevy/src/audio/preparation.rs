@@ -32,11 +32,7 @@ impl PreparedAudio {
                 .into_iter()
                 .map(|r| r.name),
         );
-        if game.scene.trains.player_ladders.has_ladders() {
-            let ladder = game.impacts.step_surface("ladder");
-            cues.extend([ladder.step_left, ladder.step_right].into_iter().flatten());
-            cues.insert(hl2_simulation::player_ladders::MOUNT_SOUND.into());
-        }
+        cues.extend(way_cues(game));
         // PhysBreakSound: every surfaceprop's break cue (a prop can break on any map).
         cues.extend(
             game.world
@@ -247,4 +243,23 @@ fn ambient(
         );
     }
     ambient
+}
+/// What the map's ladders and its water are heard with.
+fn way_cues(game: &crate::gameplay::Gameplay) -> Vec<String> {
+    let mut cues = Vec::new();
+    let steps = |name: &str| {
+        let surface = game.impacts.step_surface(name);
+        [surface.step_left, surface.step_right]
+            .into_iter()
+            .flatten()
+    };
+    if game.scene.trains.player_ladders.has_ladders() {
+        cues.extend(steps("ladder"));
+        cues.push(hl2_simulation::player_ladders::MOUNT_SOUND.into());
+    }
+    if !game.world.water_brushes.is_empty() {
+        cues.extend(steps("water").chain(steps("wade")));
+        cues.extend(hl2_simulation::swimming::SOUNDS.map(str::to_owned));
+    }
+    cues
 }

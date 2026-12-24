@@ -673,7 +673,7 @@ impl Bsp {
                 }
             }
         }
-        for id in world_brushes {
+        for &id in &world_brushes {
             let b = brushes.get(id).context("brush index")?;
             let contents = u32le(b, 8)?;
             // World brushes that block anything (MASK_PLAYERSOLID / MASK_NPCSOLID /
@@ -682,19 +682,9 @@ impl Bsp {
             if model_index == 0 && contents & (1 | 0x2 | 0x8 | 0x10000 | 0x20000) == 0 {
                 continue;
             }
-            let start = usize::try_from(i32le(b, 0)?)?;
-            let count = usize::try_from(i32le(b, 4)?)?;
-            let mut ps = Vec::new();
+            let own_sides = sides_of(b, &sides)?;
             let mut side_materials = Vec::new();
-            for side in sides
-                .get(start..start + count)
-                .context("brush side range")?
-            {
-                ps.push(
-                    *planes
-                        .get(u16le(side, 0)? as usize)
-                        .context("brush plane index")?,
-                );
+            for side in own_sides {
                 // dbrushside_t texinfo (offset 2); -1 (TEXINFO_NODE) has no material.
                 let ti = i16::from_le_bytes([side[2], side[3]]);
                 side_materials.push(if ti < 0 {
@@ -705,11 +695,12 @@ impl Bsp {
             }
             world.brush_side_materials.push(side_materials);
             world.brushes.push(Brush {
-                planes: ps,
+                planes: planes_of(own_sides, &planes)?,
                 contents,
             });
         }
         if model_index == 0 {
+            world.water_brushes = liquid_brushes(&world_brushes, &brushes, &sides, &planes)?;
             world.warnings.push(format!("{displacement_count} displacement surfaces have triangle collision; neighbor seams still need validation"));
             world.warnings.push(
                 "Source campaign fidelity remains incomplete; see README and entity diagnostics"
@@ -718,6 +709,40 @@ impl Bsp {
         }
         Ok(world)
     }
+}
+
+/// The side records (dbrushside_t) of a brush record (dbrush_t).
+fn sides_of<'a, 'b>(brush: &[u8], sides: &'a [&'b [u8]]) -> Result<&'a [&'b [u8]]> {
+    let start = usize::try_from(i32le(brush, 0)?)?;
+    let count = usize::try_from(i32le(brush, 4)?)?;
+    sides.get(start..start + count).context("brush side range")
+}
+
+fn planes_of(sides: &[&[u8]], planes: &[Plane]) -> Result<Vec<Plane>> {
+    let plane = |side: &&[u8]| {
+        let plane = planes.get(u16le(side, 0)? as usize).copied();
+        plane.context("brush plane index")
+    };
+    sides.iter().map(plane).collect()
+}
+
+/// The water and slime among the world's brushes, as @OrbitalMan's PR #5 reads them.
+fn liquid_brushes(
+    ids: &BTreeSet<usize>,
+    brushes: &[&[u8]],
+    sides: &[&[u8]],
+    planes: &[Plane],
+) -> Result<Vec<Brush>> {
+    let mut liquid = Vec::new();
+    for &id in ids {
+        let brush = brushes.get(id).context("brush index")?;
+        let contents = u32le(brush, 8)?;
+        if contents & modkit_core::CONTENTS_LIQUID != 0 {
+            let planes = planes_of(sides_of(brush, sides)?, planes)?;
+            liquid.push(Brush { planes, contents });
+        }
+    }
+    Ok(liquid)
 }
 
 /// A world brush face that info_overlays project onto.

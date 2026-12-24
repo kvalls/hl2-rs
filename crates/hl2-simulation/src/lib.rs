@@ -52,6 +52,8 @@ pub mod soundscapes;
 pub mod starfield;
 pub mod static_prop_decals;
 pub mod suit;
+pub mod suit_power;
+pub mod swimming;
 pub mod trains;
 pub mod view_punch;
 pub mod viewmodel_effects;
