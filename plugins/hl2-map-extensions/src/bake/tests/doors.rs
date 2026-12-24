@@ -224,7 +224,7 @@ fn a_model_door_shades_the_rotated_opening_like_a_closed_panel() {
 }
 
 #[test]
-fn glazed_model_doors_leave_the_light_unchanged() {
+fn glazed_doors_shut_light_out_all_but_through_their_windows() {
     let lamp = json!([{ "fixture": "lamp.ceiling.dome" }]);
     let mut file = rooms(&[lamp, json!([])], json!({}));
     let room = &mut file["buildings"][0]["storeys"][0]["rooms"][0];
@@ -235,13 +235,32 @@ fn glazed_model_doors_leave_the_light_unchanged() {
         .iter()
         .filter(|e| e.class() == crate::format::MODEL_DOOR);
     assert_eq!(leaves.count(), 2);
-    assert!(doors(&world).is_empty());
+    let names = doors(&world);
+    assert!(names.len() == 2 && names[0] == names[1], "{names:?}");
     assert!(
         world
             .entities
             .iter()
-            .all(|e| circuits::passage(e).is_none())
+            .any(|e| circuits::passage(e).is_some())
     );
+    let panel = Aabb {
+        min: Vec3::new(-1., -1., -54.),
+        max: Vec3::new(1., 29., 54.),
+    };
+    let window = [[5., -30.], [23., 40.]];
+    let parts = crate::bake::scene::around_windows(panel, &[window]);
+    let area = |b: &Aabb| (b.max.y - b.min.y) * (b.max.z - b.min.z);
+    let left: f32 = parts.iter().map(area).sum();
+    assert_eq!(left, 30. * 108. - 18. * 70.);
+}
+
+#[test]
+fn a_brush_door_with_a_window_shuts_light_out_too() {
+    let mut file = rooms(&[json!([]), json!([])], json!({}));
+    let room = &mut file["buildings"][0]["storeys"][0]["rooms"][0];
+    room["wall_max_x"]["openings"][0]["windows"] =
+        json!([{ "x": 7, "y": 43, "width": 34, "height": 56, "glass": "glass.frosted" }]);
+    assert_eq!(doors(&built(&file)).len(), 1);
 }
 
 #[test]

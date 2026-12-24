@@ -258,7 +258,7 @@ fn owned_door_leaves_fill_their_openings() {
             .map(|e| {
                 let kit = catalog.entity(e).unwrap();
                 let b = idle_bounds(&vfs, &kit.keyvalues["model"]);
-                assert_eq!(kit.closed_bounds.is_some(), id == "door.plain");
+                assert!(kit.closed_bounds.is_some(), "{id}");
                 if let Some(bounds) = kit.closed_bounds {
                     let shadow = Aabb::from_bounds(bounds);
                     assert!(shadow.min.abs_diff_eq(b.min, 0.05), "{id}: {:?}", b.min);

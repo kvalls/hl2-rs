@@ -1,5 +1,17 @@
 # MODLOG
 
+## 2026-12-24 - Glazed doors keep light out as other doors do
+
+- Agent/model: Claude Code desktop, claude-sonnet-5-6. No subagents.
+- Changed: brush doors with `windows` and `door.frosted` now have light layers as opaque doors
+  do; closed, light passes their panes alone. A model door lists its glass in `closed_windows`
+  (read from the installed model). Such a map bakes more layers.
+- Why: owner request.
+- Tested how: tests; a hidden game, the frosted door on `d1_trainstation_02` from the darkened
+  front room, against the same view without the change. The windowed brush door: tests only.
+- Still broken or not tested: the pane passes all light, with no tint; the map's own doors are
+  unchanged; Windows.
+
 ## 2026-12-24 - Looks change with a circuit; the key reference has its own page
 
 - Agent/model: Claude Code desktop, claude-sonnet-5-6. No subagents.

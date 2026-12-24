@@ -18,6 +18,8 @@ use std::collections::BTreeMap;
 
 pub(crate) const WINDOW: u32 = 2;
 pub(crate) const CLOSED_MINS: &str = "_closed_mins";
+/// Of a model door's closed panel: the windows in it, four numbers each.
+pub(crate) const CLOSED_WINDOWS: &str = "_closed_windows";
 pub(crate) const CLOSED_MAXS: &str = "_closed_maxs";
 
 /// One placed opening in world terms: its facing, tangent axes and the middle of its depth.
@@ -105,6 +107,12 @@ pub(crate) fn place_opening(
         opening.hardware.select(&mut placed_entity);
         crate::looks::give(&mut placed_entity, opening.look);
         if let Some([min, max]) = kit.closed_bounds {
+            if !kit.closed_windows.is_empty() {
+                let each = kit.closed_windows.iter().flatten().flatten();
+                let each: Vec<String> = each.map(f32::to_string).collect();
+                let windows = (CLOSED_WINDOWS.to_owned(), each.join(" "));
+                placed_entity.properties.push(windows);
+            }
             placed_entity.properties.extend([
                 (SHUTS.to_owned(), "1".to_owned()),
                 (CASTS.to_owned(), "1".to_owned()),

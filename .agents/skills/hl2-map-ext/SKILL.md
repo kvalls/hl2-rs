@@ -59,7 +59,7 @@ Override only what differs. Objects merge by key, so brightness keeps the inheri
 | stairs or a ladder inside | `links` of the lower room |
 | a lamp | `fixtures` of a wall or ceiling |
 | lamps that switch | `"circuits": { "hall": { "on": true } }` beside `buildings`, `"circuit": "hall"` on each lamp; try `--do "ent_fire hall_off Trigger"` (then `hall_on`) |
-| a door that keeps light out | Use `door.plain` or a brush door without `windows`. Glazed doors such as `door.frosted` leave the bake unchanged. Compare both states with `--do "ent_fire <door> Open"` |
+| a door that keeps light out | Every opening's door does; a glazed one, closed, lets light through its panes alone. Compare both states with `--do "ent_fire <door> Open"` |
 | a wall switch for lamps | `{ "fixture": "switch.wall", "x": 40, "y": 48, "controls": ["hall"] }`, or `button.wall`; any other fixture with `"switch": true` too; try `--do "ent_fire <building_id>_switch.wall_<n>_button Press"` |
 | a model that changes as lamps switch | `off_look` on its fixture, or `_circuit` and `_off_look` on an added entity: `docs/map_ext.md` |
 | a lamp that breaks | `"health": 5` on it; `map_ext reload` mends it |

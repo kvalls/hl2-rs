@@ -2,6 +2,8 @@
   "id": "door.frosted.right",
   "kind": "entity",
   "classname": "prop_door_rotating",
+  "closed_bounds": [[-1, -1, -54], [1, 29, 54]],
+  "closed_windows": [[[5.4, -37], [22.6, 44.8]]],
   "keyvalues": {
     "model": "models/props_c17/door02_double.mdl",
     "skin": "0",

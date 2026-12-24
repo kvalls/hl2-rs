@@ -314,7 +314,7 @@ Done 2026-12-22. Keys at the top level of a map file and in its styles; all of t
 - **First, as a trial:** two rooms, one lamp and one door. Record the bake time, the memory, and the time of the frames while the door moves. Go on only if a moving door causes no visible hitch.
 - **Done when:** behind a closed door the room equals a bake without that lamp, and with the door open one without the door; two lamps and two doors in any state equal a full bake of that state, but for light through both doors; a character in the doorway follows the walls; it holds live, after a load and after a saved game; the numbers of the trial are recorded for the station.
 
-**Status (2026-12-22).** Opaque brush and model doors (`door.plain`) change the light on walls, floors, the map’s own faces and fixed props. Glazed doors such as `door.frosted` leave the bake unchanged as they move.
+**Status (2026-12-22).** Opaque brush and model doors (`door.plain`) change the light on walls, floors, the map’s own faces and fixed props. Glazed doors do too (2026-12-24), letting light through their panes while closed.
 
 - See the door section under "Light" in [DESIGN.md](DESIGN.md) and the two-room and station trials in [performance.md](performance.md), "Light that follows doors".
 - **Characters and loose props (2026-12-23):** every added room now has light samples of its own (every 64 units, at heights 40 and 88), with the same layers as its walls. A model standing in a room, or within 16 units of it, takes its light from them; everything else reads the map's samples as before. Checked in the game (`game-tests/doorlight`): a character and a crate behind a door are black while it is shut and lit while it is open.

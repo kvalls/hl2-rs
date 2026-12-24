@@ -761,13 +761,72 @@ pub(super) fn panel(entity: &Entity) -> Option<(Aabb, f32)> {
     Some((panel, vector("angles")?.y))
 }
 
-fn closed_panel(entity: &Entity) -> Option<(Solid, Aabb)> {
-    let (panel, yaw) = panel(entity)?;
-    let mut brush = panel.brush(hl2_map_edit::brush::SOLID);
-    crate::angled::Pose::new([0., 0., yaw]).solid(&mut brush);
-    let (mut solid, bounds) = Solid::new(&brush, &[], entity.origin())?;
-    solid.prop = true;
-    Some((solid, bounds))
+/// The closed panel in boxes around its windows.
+fn closed_panel(entity: &Entity) -> Vec<(Solid, Aabb)> {
+    let Some((panel, yaw)) = panel(entity) else {
+        return Vec::new();
+    };
+    let solid = |part: Aabb| {
+        let mut brush = part.brush(hl2_map_edit::brush::SOLID);
+        crate::angled::Pose::new([0., 0., yaw]).solid(&mut brush);
+        let (mut solid, bounds) = Solid::new(&brush, &[], entity.origin())?;
+        solid.prop = true;
+        Some((solid, bounds))
+    };
+    around_windows(panel, &windows(entity))
+        .into_iter()
+        .filter_map(solid)
+        .collect()
+}
+
+fn windows(entity: &Entity) -> Vec<[[f32; 2]; 2]> {
+    let written = entity
+        .get(crate::placed::CLOSED_WINDOWS)
+        .unwrap_or_default();
+    let numbers = written.split_whitespace().filter_map(|n| n.parse().ok());
+    let numbers: Vec<f32> = numbers.collect();
+    let scale = crate::placed::model_scale(entity);
+    let corners = numbers.as_chunks::<4>().0.iter();
+    corners
+        .map(|[a, b, c, d]| [[a * scale, b * scale], [c * scale, d * scale]])
+        .collect()
+}
+
+/// What is left of a panel around its windows, which span its width and height.
+pub(super) fn around_windows(panel: Aabb, windows: &[[[f32; 2]; 2]]) -> Vec<Aabb> {
+    let size = panel.max - panel.min;
+    let along = usize::from(size.x <= size.y);
+    let mut parts = vec![panel];
+    for [low, high] in windows {
+        parts = parts
+            .into_iter()
+            .flat_map(|part| {
+                let (from, to) = (part.min[along], part.max[along]);
+                let across = (low[0].max(from), high[0].min(to));
+                let up = (low[1].max(part.min.z), high[1].min(part.max.z));
+                if across.0 >= across.1 || up.0 >= up.1 {
+                    return vec![part];
+                }
+                let cut = |width: (f32, f32), height: (f32, f32)| {
+                    let mut own = part;
+                    (own.min[along], own.max[along]) = width;
+                    (own.min.z, own.max.z) = height;
+                    (width.0 < width.1 && height.0 < height.1).then_some(own)
+                };
+                let whole = (part.min.z, part.max.z);
+                [
+                    cut((from, across.0), whole),
+                    cut((across.1, to), whole),
+                    cut(across, (part.min.z, up.0)),
+                    cut(across, (up.1, part.max.z)),
+                ]
+                .into_iter()
+                .flatten()
+                .collect()
+            })
+            .collect();
+    }
+    parts
 }
 
 /// The closed panel or brushes of an entity that casts shadows, where it stands.
@@ -776,7 +835,7 @@ fn casters(world: &World, entity: &Entity) -> Vec<(Solid, Aabb)> {
         return Vec::new();
     }
     if entity.class() == crate::format::MODEL_DOOR {
-        return closed_panel(entity).into_iter().collect();
+        return closed_panel(entity);
     }
     let id = entity.get("model").and_then(|m| m.strip_prefix('*'));
     let id = id.and_then(|id| id.parse::<usize>().ok());

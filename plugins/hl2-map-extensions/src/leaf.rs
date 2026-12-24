@@ -127,8 +127,7 @@ fn single(
     let centre = frame.point(slot, [opening.width / 2., opening.height / 2., 0.]);
     let origin = centre + pivot;
     let mut keys = keys(kit, &slot.choices, frame);
-    let shuts = panes.is_empty();
-    keys.extend(shuts.then(|| (SHUTS.to_owned(), "1".to_owned())));
+    keys.insert(SHUTS.to_owned(), "1".to_owned());
     let door = spawn_model(
         world,
         (&kit.classname, name, origin),

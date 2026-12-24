@@ -284,10 +284,13 @@ pub struct EntityKit {
     /// Degrees added to the yaw that turns the template's local +y along the opening.
     #[serde(default)]
     pub yaw: f32,
-    /// Optional local bounds of an opaque model door in its closed pose, used only to block baked
-    /// light. Omit for glazed doors.
+    /// Optional local bounds of a model door in its closed pose, used only to block baked light.
     #[serde(default)]
     pub closed_bounds: Option<[[f32; 3]; 2]>,
+    /// The glass and cutouts of that panel, which let light through: each two corners, along
+    /// the panel's width and up.
+    #[serde(default)]
+    pub closed_windows: Vec<[[f32; 2]; 2]>,
     /// What its model's materials show changed.
     #[serde(default)]
     pub look: crate::looks::ModelLook,
@@ -307,8 +310,15 @@ impl EntityKit {
 
     pub(crate) fn check_closed_bounds(&self) -> Result<(), String> {
         let Some(bounds) = self.closed_bounds else {
-            return Ok(());
+            return match self.closed_windows.is_empty() {
+                true => Ok(()),
+                false => Err("closed_windows needs closed_bounds".into()),
+            };
         };
+        let holed = |[min, max]: &[[f32; 2]; 2]| (0..2).all(|i| min[i] < max[i]);
+        if !self.closed_windows.iter().all(holed) {
+            return Err("closed_windows need min below max on each axis".into());
+        }
         if self.classname != MODEL_DOOR
             || self
                 .keyvalues

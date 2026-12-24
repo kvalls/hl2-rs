@@ -93,7 +93,7 @@ DOORS AND WINDOWS ("openings" of a facade, or of a room's wall)
     "glass"   that of the window: "glass.window" (clear); "glass.frosted", or a glass descriptor of your own
     "angle"   0; how far the pattern of the glass is turned, in degrees clockwise
               Both are for all its panes but those that name their own in the descriptor.
-  door.plain and brush doors without "windows" let light through as they open. Glazed doors leave the bake unchanged.
+  Doors let light through as they open; closed, glazed ones let it through their panes alone.
   Keys of doors that slide or turn:
     "windows"  none; a list of { "x", "y", "width", "height", "glass", "angle" }
                "x", "y"   its bottom left corner, from that of the door, inside it
