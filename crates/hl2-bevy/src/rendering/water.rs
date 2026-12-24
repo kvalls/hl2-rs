@@ -144,6 +144,12 @@ impl Plugin for WaterPlugin {
     }
 }
 
+/// The store a map with water installs into, for tests without the plugin.
+#[cfg(test)]
+pub(crate) fn init_assets(app: &mut App) {
+    app.init_resource::<Assets<WaterMaterial>>();
+}
+
 fn water_params(spec: crate::assets::water::Water, has_cube: bool) -> Params {
     Params {
         fog: Vec3::from_array(spec.fog).extend(if spec.above_water {

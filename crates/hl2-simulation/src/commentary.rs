@@ -381,6 +381,7 @@ impl CommentaryState {
             origin: v.origin,
             pitch: v.angles[0],
             yaw: v.angles[1],
+            roll: 0.,
             freeze_player: v.lock_movement,
         })
     }

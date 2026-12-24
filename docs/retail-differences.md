@@ -139,7 +139,7 @@ not do this" closes the row without code.
 
 | Map | Priority | Report | Status |
 | --- | --- | --- | --- |
-| Lost Coast, new game | P1 | The player cannot move after a new game starts. | open |
+| Lost Coast, new game | P1 | The player cannot move after a new game starts. | fixed 2026-12-24 as far as reproduced, for the owner to confirm: the map itself holds the player for 6.4 s (`blackout_viewcontroller`, a `point_viewcontrol` that takes control) while they lie on the beach and get up. The camera ignored the turning of the eyes it hangs on, so this looked like normal play with dead controls, the likely cause of the report; it now shows the getting up and ends in the player's eyes. A freeze that lasts longer did not reproduce from the menu, after another game, on a restart, over a pause or with keys held. |
 | Episode One, first maps | P1 | After the title fades in and out in the middle of the screen, the picture stays black while the audio plays. | open |
 | any door | P1 | A door that opens or closes traps the player inside its next collision box. Retail: a door pushes the player along, or refuses to move on while the player stands in its way. | open |
 | `d1_trainstation_02` | P2 | Trash can scene: once the can is in the bin, retail's Metrocop lets the player through at once. Here he stays longer, or until the player pushes him, and lets the player through after hitting them. | open |

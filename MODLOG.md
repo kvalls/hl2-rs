@@ -1,5 +1,37 @@
 # MODLOG
 
+## 2026-12-24 - Lost Coast's start shows the player getting up
+
+- Agent/model: Claude Code desktop, claude-opus-5-6. No subagents.
+- Changed: a `point_viewcontrol` without a target takes its angles, roll included, from its current
+  rotation instead of its `angles` key (`ViewControl::view`), and the world camera applies that roll.
+- Why: owner report "the player cannot move after a new game starts" (Lost Coast). `d2_lostcoast`
+  holds the player on purpose: `e3_start` enables `blackout_viewcontroller` (spawnflags 28, takes
+  control) on the `vehicle_driver_eyes` attachment of `blackout`, whose `exit1` starts at 4 s; its
+  end enables a `trigger_teleport` that moves the player to the beach and disables the camera, at
+  6.4 s. Source SDK `CTriggerCamera` without a target never runs `FollowTarget`, so the view has
+  the attachment's angles. Here it stood upright at `0 0 0`: a normal-looking view with dead
+  controls, then a jump. Now it lies looking up (pitch -69), rolls over (27 degrees), rises and
+  ends at the yaw and eye the teleport gives the player.
+- Tested how: macOS, Apple M1 Pro. Unit tests: a targetless camera takes its rotation; the world
+  camera's axes equal that rotation's. `cargo test --locked -p hl2-bevy campaign:: -- --ignored`
+  (4 pass): the new one chooses New Game in the dialog, holds W and plays the intro through the live
+  input systems. `cargo test --locked -p hl2-bevy chapter_background_levels_run -- --ignored`: all
+  15 menu backgrounds keep their view. Hidden packaged game: New Game > Lost Coast from the
+  menu and `--map d2_lostcoast`, scripted walking, strafing, jumping and looking after the intro,
+  with pictures through it; New Game > Half-Life 2 to the train, where the player walks and jumps
+  from 63 s.
+- Result: the player moves 6.4 s after the start, before and after this change; that the upright
+  view caused the report is an inference. No freeze beyond those 6.4 s reproduced: from another game, on a restart in or after the intro, over a pause, with commentary,
+  or with W, S, jump or crouch held from the first tick.
+- Still broken or not tested: the owner's own session (their build is unknown); a visible window
+  with a real keyboard; the native game side by side (its Steam client was not running); Windows.
+  `BlendTonemapScale`, the fisherman's `SpeakResponseConcept` and a harpoon's `SetParent` in this
+  intro are still unimplemented. `drone picture player` leaves the roll out.
+  `point_clientcommand` lines only run while commentary is on (`commentary::before_gameplay_tick`
+  returns first), found by reading.
+- Next: the owner starts Lost Coast once and confirms.
+
 ## 2026-12-24 - Agent drones: a view of their own for agents
 
 - Agent/model: Claude Code desktop, claude-opus-5-6. No subagents.

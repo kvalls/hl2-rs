@@ -1314,10 +1314,8 @@ mod tests {
         let mut game = crate::gameplay::Gameplay::synthetic(world.clone());
         let mut sim = Simulation::new(&world, glam::Vec3::Z * 128., 0., 0., false, script);
         sim.view_control = Some(hl2_simulation::view_control::View {
-            origin: glam::Vec3::ZERO,
-            pitch: 0.,
-            yaw: 0.,
             freeze_player: true,
+            ..Default::default()
         });
         sim.step(Some(&mut game), None);
         assert_eq!(game.scene.diagnostics.inputs_delivered, 1);

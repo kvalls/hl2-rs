@@ -208,7 +208,7 @@ fn place_world_camera(
     );
     // CViewEffects::ApplyShake, factor 1: the offset onto the origin, the angle onto the roll.
     camera.translation += crate::source_to_bevy(Vec3::from_array(view.shake.to_array()));
-    camera.rotate_local_z(view.roll.to_radians());
+    camera.rotate_local_z((view.roll - sim.view_roll()).to_radians());
     let fov = sim.world_camera_fov(sim.view_fov(view.player_fov), view.aspect);
     if let Projection::Perspective(perspective) = projection {
         let active_fov = sim
@@ -291,6 +291,47 @@ mod tests {
             "down-positive pitch"
         );
         assert_eq!(punched(0.5, 0.1, glam::Vec3::ZERO), (0.5, 0.1));
+    }
+
+    #[test]
+    fn a_leaning_map_camera_tilts_the_world_camera_as_its_rotation_does() {
+        let angles = glam::Vec3::new(-40., 130., 27.);
+        let mut sim = crate::simulation::Simulation::new(
+            &Default::default(),
+            glam::Vec3::ZERO,
+            0.,
+            0.,
+            false,
+            vec![],
+        );
+        sim.view_control = Some(hl2_simulation::view_control::View {
+            pitch: angles.x,
+            yaw: angles.y,
+            roll: angles.z,
+            ..Default::default()
+        });
+        let view = WorldView {
+            player_fov: 75.,
+            shake: glam::Vec3::ZERO,
+            roll: 0.,
+            aspect: 1.,
+            frame_time: 0.,
+            smooth_stairs: false,
+        };
+        let mut camera = Transform::default();
+        place_world_camera(
+            (&sim, None, None),
+            (&mut camera, &mut Projection::default()),
+            &view,
+            &mut Default::default(),
+        );
+        // Source's axes: x forward, y left, z up.
+        let rotation = hl2_simulation::physics::angles(angles);
+        let axis =
+            |v: glam::Vec3| crate::source_to_bevy(Vec3::from_array((rotation * v).to_array()));
+        assert!(camera.forward().distance(axis(glam::Vec3::X)) < 1e-5);
+        assert!(camera.left().distance(axis(glam::Vec3::Y)) < 1e-5);
+        assert!(camera.up().distance(axis(glam::Vec3::Z)) < 1e-5);
     }
 
     #[test]

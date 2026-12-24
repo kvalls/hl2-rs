@@ -394,6 +394,7 @@ impl RuntimeExtension for Drones {
             origin: pose.origin,
             pitch: pose.pitch,
             yaw: pose.yaw,
+            roll: 0.,
             freeze_player: true,
         })
     }

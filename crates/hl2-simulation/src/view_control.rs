@@ -1,7 +1,7 @@
 //! What the local player's view follows: SDK `CTriggerCamera` (`point_viewcontrol`) and
 //! `CEnvZoom` (`env_zoom`). Every menu background level enables a `point_viewcontrol` from a
 //! `logic_auto` and the Half-Life 2 ones lock the field of view with an `env_zoom`.
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use modkit_core::World;
 
 /// `SF_CAMERA_PLAYER_POSITION`: start at the player's eye (moves; not implemented).
@@ -25,12 +25,14 @@ pub struct Turn {
     yaw: f32,
 }
 
-/// The view of an enabled camera, in Source units and degrees (pitch positive looks down).
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// The view of an enabled camera, in Source units and degrees (pitch positive looks down,
+/// roll positive leans right).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct View {
     pub origin: Vec3,
     pub pitch: f32,
     pub yaw: f32,
+    pub roll: f32,
     /// The player takes no input while this camera is active.
     pub freeze_player: bool,
 }
@@ -132,18 +134,19 @@ impl ViewControl {
 
     /// The active camera's view: its position, looking at its `target` (or the player with
     /// `SF_CAMERA_PLAYER_TARGET`), at the target's `targetattachment` when it names one,
-    /// else along its own `angles`. `origin_of` gives an entity's current position (so
-    /// parented cameras and targets move); `attachment_of` an entity's animated attachment.
+    /// else along its own current angles. `pose_of` gives an entity's current position and
+    /// rotation (so parented cameras and targets move and turn: Lost Coast's intro camera is
+    /// on the eyes of a model that gets up); `attachment_of` an entity's animated attachment.
     /// These are the goal angles; `follow` turns a following camera toward them.
     pub fn view(
         &self,
         world: &World,
-        origin_of: impl Fn(usize) -> Option<Vec3>,
+        pose_of: impl Fn(usize) -> Option<(Vec3, Quat)>,
         attachment_of: impl Fn(usize, &str) -> Option<Vec3>,
         player_eye: Vec3,
     ) -> Option<View> {
         let (id, _) = self.camera?;
-        let origin = origin_of(id)?;
+        let (origin, rotation) = pose_of(id)?;
         let e = &world.entities[id];
         let flags = flags(world, id);
         let target = if flags & TARGET_PLAYER != 0 {
@@ -161,17 +164,22 @@ impl ViewControl {
                     e.get("targetattachment")
                         .filter(|a| !a.is_empty())
                         .and_then(|a| attachment_of(target, a))
-                        .or_else(|| origin_of(target))
+                        .or_else(|| pose_of(target).map(|(origin, _)| origin))
                 })
         };
-        let (pitch, yaw) = match target {
-            Some(target) => angles_toward(target - origin),
-            None => own_angles(e),
+        let (pitch, yaw, roll) = match target {
+            Some(target) => {
+                let (pitch, yaw) = angles_toward(target - origin);
+                (pitch, yaw, 0.)
+            }
+            // Without a target FollowTarget never runs: the view has the camera's GetAbsAngles.
+            None => crate::projectiles::quat_angles(rotation).into(),
         };
         Some(View {
             origin,
             pitch,
             yaw,
+            roll,
             freeze_player: flags & TAKE_CONTROL != 0,
         })
     }
@@ -260,16 +268,18 @@ mod tests {
             Vec3::new(100., 100., -141.42136),
             Vec3::new(1., 2., 3.),
         ];
-        let origin_of = |id: usize| origins.get(id).copied();
+        // The last camera has turned from its `angles`: it hangs on an attachment that leans.
+        let turned = crate::physics::angles(Vec3::new(-20., 60., 35.));
+        let pose_of = |id: usize| {
+            let rotation = if id == 2 { turned } else { Quat::IDENTITY };
+            origins.get(id).map(|&origin| (origin, rotation))
+        };
         let mut control = ViewControl::default();
-        assert_eq!(
-            control.view(&world, origin_of, |_, _| None, Vec3::ZERO),
-            None
-        );
+        assert_eq!(control.view(&world, pose_of, |_, _| None, Vec3::ZERO), None);
 
         assert_eq!(control.enable(0, 1.), None);
         let view = control
-            .view(&world, origin_of, |_, _| None, Vec3::ZERO)
+            .view(&world, pose_of, |_, _| None, Vec3::ZERO)
             .unwrap();
         assert!(
             (view.yaw - 45.).abs() < 1e-3 && (view.pitch - 45.).abs() < 1e-3,
@@ -281,11 +291,13 @@ mod tests {
 
         assert_eq!(control.enable(2, 2.), Some(0));
         let view = control
-            .view(&world, origin_of, |_, _| None, Vec3::ZERO)
+            .view(&world, pose_of, |_, _| None, Vec3::ZERO)
             .unwrap();
-        assert_eq!(
-            (view.origin, view.pitch, view.yaw),
-            (origins[2], -10., 295.)
+        assert_eq!(view.origin, origins[2]);
+        let angles = Vec3::new(view.pitch, view.yaw, view.roll);
+        assert!(
+            angles.distance(Vec3::new(-20., 60., 35.)) < 1e-3,
+            "{view:?}"
         );
         assert!(!control.disable(0));
         assert!(control.disable(2));
@@ -310,7 +322,12 @@ mod tests {
         assert_eq!(control.expired(&world, 12.9), None);
         assert_eq!(control.expired(&world, 13.), Some(0));
         let view = control
-            .view(&world, |_| Some(Vec3::ZERO), |_, _| None, Vec3::ZERO)
+            .view(
+                &world,
+                |_| Some(Default::default()),
+                |_, _| None,
+                Vec3::ZERO,
+            )
             .unwrap();
         assert!(!view.freeze_player);
 
@@ -349,10 +366,9 @@ mod tests {
             ..Default::default()
         };
         let goal = |yaw: f32| View {
-            origin: Vec3::ZERO,
-            pitch: 0.,
             yaw,
             freeze_player: true,
+            ..Default::default()
         };
         let mut control = ViewControl::default();
         control.enable(0, 1.);

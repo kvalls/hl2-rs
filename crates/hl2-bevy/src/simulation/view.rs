@@ -16,6 +16,11 @@ impl Simulation {
         }
     }
 
+    /// The roll of the active camera, degrees (positive leans right); the player's view has none.
+    pub(crate) fn view_roll(&self) -> f32 {
+        self.view_control.map_or(0., |view| view.roll)
+    }
+
     pub(crate) fn prepare_background_view(&mut self, game: &mut Gameplay) {
         game.scene.think_logic_autos_now(&game.world);
         game.scene.tick(&game.world, self.player.feet, 0.);
@@ -27,7 +32,12 @@ impl Simulation {
         let control = &game.scene.view_control;
         let goal = control.view(
             &game.world,
-            |id| states.get(id).filter(|s| !s.killed).map(|s| s.origin),
+            |id| {
+                states
+                    .get(id)
+                    .filter(|s| !s.killed)
+                    .map(|s| (s.origin, s.rotation))
+            },
             |id, name| attachment(game, id, name),
             self.eye,
         );
@@ -96,7 +106,7 @@ mod tests {
         assert!(sim.view_control.is_none(), "spawn I/O has not run yet");
         sim.prepare_background_view(&mut game);
         assert_eq!(sim.view_origin().to_array(), [100., 200., 300.]);
-        assert_eq!(sim.view_angles().0, 90f32.to_radians());
+        assert!((sim.view_angles().0 - 90f32.to_radians()).abs() < 1e-5);
         assert_eq!(game.scene.time, 0.);
         assert_eq!(sim.player.ticks, 0);
         assert_eq!(sim.host_tick, 0);
@@ -117,6 +127,7 @@ mod tests {
             origin: glam::Vec3::new(7., 8., 9.),
             pitch: 10.,
             yaw: 20.,
+            roll: 0.,
             freeze_player: true,
         };
         sim.extensions.push(Box::new(Watcher(watched)));

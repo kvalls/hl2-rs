@@ -8,11 +8,14 @@ use std::{
 };
 
 pub(super) fn init_map_assets(app: &mut App) -> &mut App {
+    crate::rendering::water::init_assets(app);
     app.init_resource::<Assets<Mesh>>()
         .init_resource::<Assets<crate::rendering::SourceMaterial>>()
         .init_resource::<Assets<Image>>()
         .init_resource::<Assets<crate::audio::mixer::MixerStream>>()
         .init_resource::<Assets<crate::effects::EffectMaterial>>()
+        .init_resource::<Assets<crate::rendering::detail_props::DetailMaterial>>()
+        .init_resource::<Assets<crate::rendering::ropes::RopeMaterial>>()
         .init_resource::<Assets<bevy::render::storage::ShaderBuffer>>()
         .init_resource::<Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>()
         .init_resource::<crate::material_slots::MaterialSlots>()

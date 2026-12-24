@@ -32,6 +32,8 @@ struct Request {
 mod loading;
 #[cfg(test)]
 mod loading_owned_tests;
+#[cfg(test)]
+mod new_game_owned_tests;
 
 type ResultSlot = assets::work::Work<assets::LoadedMap>;
 struct Job {
