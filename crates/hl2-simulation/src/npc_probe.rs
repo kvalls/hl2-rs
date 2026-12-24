@@ -191,10 +191,15 @@ pub fn stand<W: NpcCollisionWorld>(
             Vec3::new(contact_max.x, 0., mins.z),
         ),
     ];
-    pairs.into_iter().any(|(a, b, c, d)| {
-        supported(world.npc_trace_hull(up, down, Hull { mins: a, maxs: b }, query))
-            && supported(world.npc_trace_hull(up, down, Hull { mins: c, maxs: d }, query))
-    })
+    // Whatever the trace starts in, as long as it meets something (retail: a node just inside
+    // the floor of an elevator above the shaft's floor); whether the hull fits is `fits`.
+    let rests = |mins: Vec3, maxs: Vec3| {
+        let hit = world.npc_trace_hull(up, down, Hull { mins, maxs }, query);
+        hit.trace.fraction < 1. && !hit.transient
+    };
+    pairs
+        .into_iter()
+        .any(|(a, b, c, d)| rests(a, b) && rests(c, d))
 }
 
 /// Retail CanFitAtPosition's 0.01 upward hull check.

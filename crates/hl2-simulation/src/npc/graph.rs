@@ -121,6 +121,13 @@ fn has_usable_link(graph: &Graph, actor: &Actor, node: usize, off: &BTreeSet<usi
     links.peek().is_none()
         || links.any(|(i, l)| !off.contains(&i) && actor.caps.link_nav(l, actor.hull).is_some())
 }
+/// CAI_Navigator::CanFitAtNode: the hull fits at the node or a step above it (a node just inside
+/// the floor of an elevator that has come down to it).
+fn fits_at<W: NpcCollisionWorld>(world: &W, feet: Vec3, actor: &Actor, query: Query<'_>) -> bool {
+    let step = Vec3::Z * actor.ground.step_height;
+    let mut heights = [feet, feet + step].into_iter();
+    heights.any(|feet| npc_probe::fits(world, feet, actor.ground.hull, query))
+}
 fn candidates<W: NpcCollisionWorld>(
     world: &W,
     (graph, off): (&Graph, &BTreeSet<usize>),
@@ -167,7 +174,7 @@ fn candidates<W: NpcCollisionWorld>(
                 .fraction
                 >= 1.;
             (visible
-                && npc_probe::fits(world, feet, actor.ground.hull, query)
+                && fits_at(world, feet, actor, query)
                 && npc_probe::stand(world, feet, actor.ground, query))
             .then_some(index)
         })
