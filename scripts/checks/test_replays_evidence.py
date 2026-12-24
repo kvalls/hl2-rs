@@ -8,7 +8,7 @@ from replays import campaign_witnesses, check_passerby_progress, console_map_wit
 
 
 class PasserbyProgress(unittest.TestCase):
-    def test_only_the_same_two_moving_citizens_pass(self):
+    def test_moving_and_respawned_citizens_pass_while_stalled_ones_fail(self):
         samples = [
             {"label": label, "gameplay": {"animations": [
                 {"targetname": "citizen_passerby", "entity": actor, "origin": [x, actor, 0]}
@@ -19,7 +19,14 @@ class PasserbyProgress(unittest.TestCase):
         last = samples[-1]["gameplay"]["animations"]
         with patch("builtins.print"):
             check_passerby_progress(run)
-            for change in ({"origin": [900, 1, 0]}, {"entity": 3}, {"targetname": "other"}):
+            with patch.dict(last[0], {"entity": 3, "origin": [2000, 3, 0]}):
+                check_passerby_progress(run)
+            for change in (
+                {"origin": [900, 1, 0]},
+                {"entity": 0, "origin": [2000, 3, 0]},
+                {"entity": 3, "origin": [900, 1, 0]},
+                {"targetname": "other"},
+            ):
                 with self.subTest(change=change), patch.dict(last[0], change), self.assertRaises(Failure):
                     check_passerby_progress(run)
 

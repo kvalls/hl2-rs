@@ -1940,3 +1940,55 @@ fn player_shadow_ccd_stays_off_at_walk_speed_and_enables_when_fast() {
         "extreme velocity (> hull thickness per tick) should still enable CCD"
     );
 }
+
+#[test]
+fn fast_frag_cylinder_does_not_tunnel_through_thin_wall() {
+    // 12-sided prism like w_grenade.phy (radius 1.808, length 8.9) fired at 1200 u/s
+    // into a 2-unit-thick door-like wall at x = -100: CCD must stop it on the +X side.
+    let mut vertices = Vec::new();
+    for i in 0..12 {
+        let a = i as f32 * std::f32::consts::TAU / 12.;
+        for z in [-4.45, 4.45] {
+            vertices.push(Vec3::new(1.808 * a.cos(), 1.808 * a.sin(), z));
+        }
+    }
+    let key = "models/weapons/w_grenade.mdl#0".to_owned();
+    let world = World {
+        model_collision: BTreeMap::from([(
+            key.clone(),
+            vec![modkit_core::ConvexPiece {
+                vertices,
+                indices: Vec::new(),
+            }],
+        )]),
+        model_physics: BTreeMap::from([(
+            key.clone(),
+            modkit_core::PhysicsSolid {
+                mass: 1.,
+                inertia: 1.,
+                ..Default::default()
+            },
+        )]),
+        ..Default::default()
+    };
+    let mut physics = Physics::new(&world);
+    physics.colliders.insert(
+        ColliderBuilder::cuboid(1. * SCALE, 64. * SCALE, 64. * SCALE)
+            .translation(vector(Vec3::new(-100., 0., 0.))),
+    );
+    physics.refresh_queries();
+    let handle = physics.add_projectile_body(
+        &world,
+        &key,
+        Vec3::splat(4.),
+        Vec3::ZERO,
+        Quat::IDENTITY,
+        Vec3::new(-1200., 0., 0.),
+        Vec3::ZERO,
+    );
+    for _ in 0..15 {
+        physics.tick(0.015);
+    }
+    let x = physics.body_state(handle).unwrap().position.x;
+    assert!(x > -100., "frag tunneled past thin wall at x=-100 to x={x}");
+}

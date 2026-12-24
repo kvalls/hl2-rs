@@ -257,7 +257,6 @@ impl Simulation {
             * game
                 .as_ref()
                 .map_or(1., |g| g.scene.player_mods.time_scale());
-        self.physics.player_shadow_feedback(&mut self.player);
         let feet = self.player.feet;
         let mut carried = feet;
         if let Some(game) = game {
@@ -390,6 +389,7 @@ impl Simulation {
         if self.fly != fly {
             self.fly = fly;
             self.player = Player::new(self.eye);
+            self.physics.remove_player_shadow();
         }
     }
 
@@ -408,6 +408,7 @@ impl Simulation {
             Effect::Setpos { x, y, z } => {
                 self.player.feet = glam::Vec3::new(x, y, z.unwrap_or(self.feet().z));
                 self.eye = self.player.eye();
+                self.physics.remove_player_shadow();
             }
             Effect::Setang(a) => {
                 self.pitch = -a.x.to_radians().clamp(-1.53, 1.53);
@@ -640,6 +641,7 @@ impl Simulation {
                 (forward * self.input.forward + right * self.input.side + glam::Vec3::Z * vertical)
                     .normalize_or_zero();
             self.eye += direction * if self.input.sprint { 900. } else { 300. } * TICK;
+            self.physics.remove_player_shadow();
             return;
         }
         let water_level = game

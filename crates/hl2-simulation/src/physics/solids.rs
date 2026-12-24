@@ -1,9 +1,73 @@
 //! Shapes and masses of compiled VPhysics solids.
 
-use super::vector;
+use super::{vector, SCALE};
 use glam::Vec3;
 use modkit_core::ConvexPiece;
-use rapier3d::prelude::{MassProperties, SharedShape};
+use rapier3d::prelude::{MassProperties, Pose, SharedShape};
+
+/// A hull that is a prism of at least 10 equal-radius sides about the model z axis (the
+/// frag's w_grenade.phy: 12 sides, radius 1.808) as a smooth Rapier cylinder plus its
+/// local offset/rotation onto the model z axis. Keeping the cylinder un-compounded lets
+/// Rapier 0.36's CCD sweep it (a compound whose children have no ToiProxy skips CCD).
+pub(super) fn prism_cylinder(vertices: &[Vec3]) -> Option<(Pose, SharedShape)> {
+    let rim: Vec<_> = vertices
+        .iter()
+        .filter(|v| v.truncate().length() > 0.5)
+        .collect();
+    if rim.len() < 20 {
+        return None;
+    }
+    let radius = rim.iter().map(|v| v.truncate().length()).sum::<f32>() / rim.len() as f32;
+    if rim
+        .iter()
+        .any(|v| (v.truncate().length() - radius).abs() > 0.02 * radius)
+    {
+        return None;
+    }
+    let (low, high) = rim
+        .iter()
+        .fold((f32::MAX, f32::MIN), |(l, h), v| (l.min(v.z), h.max(v.z)));
+    if high - low < radius {
+        return None;
+    }
+    // Rapier cylinders run along their local y; turn that onto the model z axis.
+    Some((
+        Pose::new(
+            Vec3::new(0., 0., (low + high) * 0.5 * SCALE),
+            Vec3::new(std::f32::consts::FRAC_PI_2, 0., 0.),
+        ),
+        SharedShape::cylinder((high - low) * 0.5 * SCALE, radius * SCALE),
+    ))
+}
+
+/// A solid's collider shapes with their local poses: each compiled piece as a
+/// prism cylinder or hull, or the bounds cuboid when there are no usable pieces.
+pub(super) fn solid_shapes(
+    pieces: Option<&[ConvexPiece]>,
+    half_extents: Vec3,
+) -> Vec<(Pose, SharedShape)> {
+    pieces
+        .and_then(|pieces| {
+            pieces
+                .iter()
+                .map(|piece| {
+                    prism_cylinder(&piece.vertices)
+                        .or_else(|| piece_shape(piece).map(|s| (Pose::IDENTITY, s)))
+                })
+                .collect::<Option<Vec<_>>>()
+        })
+        .filter(|shapes| !shapes.is_empty())
+        .unwrap_or_else(|| {
+            vec![(
+                Pose::IDENTITY,
+                SharedShape::cuboid(
+                    half_extents.x * SCALE,
+                    half_extents.y * SCALE,
+                    half_extents.z * SCALE,
+                ),
+            )]
+        })
+}
 
 /// One compiled convex piece's hull; None for a degenerate piece.
 pub(super) fn piece_shape(piece: &ConvexPiece) -> Option<SharedShape> {

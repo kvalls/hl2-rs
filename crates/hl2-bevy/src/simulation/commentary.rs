@@ -58,6 +58,7 @@ pub(super) fn before_gameplay_tick(
         sim.player = Player::new(glam::Vec3::from_array(dest_eye.to_array()));
         sim.player.feet = glam::Vec3::from_array(dest_feet.to_array());
         sim.eye = sim.player.eye();
+        sim.physics.remove_player_shadow();
         sim.pitch = -look_angles[0].to_radians().clamp(-1.53, 1.53);
         sim.yaw = look_angles[1].to_radians();
     }

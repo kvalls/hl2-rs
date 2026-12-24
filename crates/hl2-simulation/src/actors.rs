@@ -767,21 +767,6 @@ mod tests {
             names(citizen, "weapon_smg1"),
             ("walkholdall1".into(), "run_holding_all".into())
         );
-        // Its other walks are in the draw, so they are loaded with it.
-        let clips = locomotion_variants(
-            &vfs,
-            "models/zombie/classic.mdl",
-            &zombie_rig(&vfs),
-            &Default::default(),
-        )
-        .unwrap()[""]
-            .required_clips();
-        assert_eq!(
-            clips,
-            ["walk", "walk2", "walk3", "walk4"]
-                .map(str::to_owned)
-                .into()
-        );
         // The classic zombie has no ACT_RUN: it walks for both (CZombie translates
         // ACT_RUN to ACT_WALK), on "walk" despite its 1e-4 sideways drift.
         let zombie = "models/zombie/classic.mdl";

@@ -105,6 +105,9 @@ pub(super) struct ShadowState {
     /// The velocity the shadow entered the step with, and the step's length.
     driven: Vec3,
     dt: f32,
+    /// Where `update_player_shadow` last saw `player.feet`; an external teleport before the
+    /// next feedback pass invalidates the stale shadow state so it cannot snap the player back.
+    feet: Option<Vec3>,
 }
 
 /// Half of VEC_HULL or VEC_DUCK_HULL; the body's origin is the hull's center.
@@ -220,6 +223,7 @@ impl Physics {
             sunk: 0.,
             driven: velocity,
             dt,
+            feet: Some(player.feet),
         };
         self.sync_player_shadow_body(handle, position, velocity);
     }
@@ -235,6 +239,13 @@ impl Physics {
             return;
         }
         let state = self.shadow;
+        if state
+            .feet
+            .is_some_and(|last| player.feet.distance(last) > 1.)
+        {
+            self.shadow = ShadowState::default();
+            return;
+        }
         let touched = state.touched || self.shadow_touches();
         if !touched && state.ground.is_none() {
             return;
@@ -306,6 +317,9 @@ impl Physics {
             let at = body.translation();
             body.set_translation(at + vector(by), true);
         }
+        if let Some(feet) = &mut self.shadow.feet {
+            *feet += by;
+        }
     }
 
     /// A flying player has no shadow (VPHYS_NOCLIP turns its collisions off).
@@ -315,6 +329,7 @@ impl Physics {
             self.drag_disabled.remove(&handle);
             self.world_sides.shadow.clear();
         }
+        self.shadow = ShadowState::default();
     }
 
     pub fn player_shadow_center(&self) -> Option<Vec3> {

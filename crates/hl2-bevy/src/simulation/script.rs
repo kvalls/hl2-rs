@@ -325,6 +325,7 @@ impl super::Simulation {
         if let Some(eye) = c.eye {
             self.eye = glam::Vec3::from_array(eye);
             self.player = modkit_core::movement::Player::new(self.eye);
+            self.physics.remove_player_shadow();
         }
         if let Some(yaw) = c.yaw {
             self.yaw = yaw.to_radians();

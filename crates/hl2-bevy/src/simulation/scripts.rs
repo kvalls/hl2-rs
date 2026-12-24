@@ -158,6 +158,7 @@ impl Simulation {
             Effect::Noclip => {
                 self.fly = !self.fly;
                 self.player = Player::new(self.eye);
+                self.physics.remove_player_shadow();
                 ui.source
                     .log(if self.fly { "noclip ON" } else { "noclip OFF" });
             }

@@ -490,7 +490,7 @@ KEYBOARD_FOCUS = {
     "keyboard-radio": ("focus-skill-radio", "Gameplay", "Skill2Radio"),
     "keyboard-combo": ("focus-resolution", "Video", "Resolution"),
     "keyboard-button": ("focus-advanced", "Video", "AdvancedButton"),
-    "keyboard-fov": ("focus-fov", "Video", "FovSlider"),  # in Video > Advanced: 8 Shift+Tab from the end (two sliders and the classic effects box come after it)
+    "keyboard-fov": ("focus-fov", "Video", "FovSlider"),  # in Video > Advanced: 11 Tab from the start (above platform-only rows)
 }
 OPTIONS_STATES = {
     # replay suffix: (label, what the report must show there)
@@ -2144,9 +2144,7 @@ def check_glass(run: Run) -> None:
 
 
 def check_passerby_progress(run: Run) -> None:
-    """The two citizens on long exit routes keep walking across the plaza."""
-    # No cleanup between these samples. Unchanged I/O counts alone would also
-    # pass if either citizen stopped moving for the rest of the replay.
+    """The two citizens on plaza exit routes keep walking (or finish their exit and respawn)."""
     previous = None
     for label in ("interrogation", "hall", "outside", "done"):
         positions = {a["entity"]: a["origin"][:2]
@@ -2154,9 +2152,14 @@ def check_passerby_progress(run: Run) -> None:
                      if a.get("targetname") == "citizen_passerby"}
         holds(f"{label}: two passers-by", len(positions) == 2, positions)
         if previous is not None:
+            continuing = [k for k in positions if k in previous]
+            replacements = [k for k in positions if k not in previous]
             holds(f"{label}: both passers-by advanced",
-                  positions.keys() == previous.keys()
-                  and all(math.dist(previous[k], p) > 100 for k, p in positions.items()), positions)
+                  all(math.dist(previous[k], positions[k]) > 100 for k in continuing)
+                  and all(k > max(previous)
+                          and all(math.dist(prev, positions[k]) > 100 for prev in previous.values())
+                          for k in replacements),
+                  positions)
         previous = positions
 
 

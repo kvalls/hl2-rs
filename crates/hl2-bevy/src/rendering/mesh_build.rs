@@ -230,7 +230,10 @@ fn partition_batches(
             let partition = world_partition
                 && key.0 == Owner::World
                 && loaded.materials.get(&key.1).is_none_or(|m| {
-                    matches!(alpha_mode(m), AlphaMode::Opaque | AlphaMode::Mask(_))
+                    matches!(
+                        alpha_mode(m),
+                        AlphaMode::Opaque | AlphaMode::Mask(_) | AlphaMode::AlphaToCoverage
+                    )
                 });
             let chunks = match &key.0 {
                 _ if partition => batch.spatial_chunks(),

@@ -44,6 +44,7 @@ pub(super) fn apply(sim: &mut Simulation, game: &mut Gameplay) {
         // CBasePlayer::Teleport with angles snaps the view; the velocity stays.
         sim.player.feet = teleport.feet;
         sim.eye = sim.player.eye();
+        sim.physics.remove_player_shadow();
         if let Some(angles) = teleport.angles {
             sim.pitch = (-angles.x).to_radians().clamp(-1.53, 1.53);
             sim.yaw = angles.y.to_radians();

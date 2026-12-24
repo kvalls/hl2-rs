@@ -61,52 +61,52 @@ impl Mask {
 
 impl Mode {
     fn new(m: &MaterialData) -> Self {
-        match rendering::alpha_mode(m) {
-            AlphaMode::Opaque => Self::Solid(m.two_sided),
-            AlphaMode::Mask(cutoff) => {
-                let Some(base) = &m.base else {
-                    return Self::Solid(m.two_sided);
-                };
-                let (width, height) = (usize::from(base.width), usize::from(base.height));
-                if width == 0 || height == 0 || m.opacity <= 0. {
-                    return Self::Skip;
-                }
-                let rgba = base.to_rgba8();
-                if rgba.len() / 4 < width * height {
-                    return Self::Skip;
-                }
-                let plane = |bytes: &[u8]| bytes.as_chunks::<4>().0.iter().map(|p| p[3]).collect();
-                let mut frames = vec![plane(&rgba)];
-                let mut rate = 0.;
-                if let Some(f) = &m.flipbook
-                    && let Some(images) = &f.frames
-                {
-                    rate = f.rate;
-                    for image in images.iter() {
-                        let bytes = image.to_rgba8();
-                        if image.width != base.width
-                            || image.height != base.height
-                            || bytes.len() / 4 < width * height
-                        {
-                            frames.truncate(1);
-                            break;
-                        }
-                        frames.push(plane(&bytes));
-                    }
-                }
-                Self::Mask(Arc::new(Mask {
-                    two_sided: m.two_sided,
-                    transform: m.uv_transform,
-                    scroll: Vec2::from_array(m.base_scroll),
-                    cutoff: cutoff * 255. / m.opacity,
-                    width,
-                    height,
-                    rate,
-                    frames,
-                }))
-            }
-            _ => Self::Skip,
+        let cutoff = match rendering::alpha_mode(m) {
+            AlphaMode::Opaque => return Self::Solid(m.two_sided),
+            AlphaMode::Mask(cutoff) => cutoff,
+            AlphaMode::AlphaToCoverage => m.alpha_cutoff.unwrap_or(0.5),
+            _ => return Self::Skip,
+        };
+        let Some(base) = &m.base else {
+            return Self::Solid(m.two_sided);
+        };
+        let (width, height) = (usize::from(base.width), usize::from(base.height));
+        if width == 0 || height == 0 || m.opacity <= 0. {
+            return Self::Skip;
         }
+        let rgba = base.to_rgba8();
+        if rgba.len() / 4 < width * height {
+            return Self::Skip;
+        }
+        let plane = |bytes: &[u8]| bytes.as_chunks::<4>().0.iter().map(|p| p[3]).collect();
+        let mut frames = vec![plane(&rgba)];
+        let mut rate = 0.;
+        if let Some(f) = &m.flipbook
+            && let Some(images) = &f.frames
+        {
+            rate = f.rate;
+            for image in images.iter() {
+                let bytes = image.to_rgba8();
+                if image.width != base.width
+                    || image.height != base.height
+                    || bytes.len() / 4 < width * height
+                {
+                    frames.truncate(1);
+                    break;
+                }
+                frames.push(plane(&bytes));
+            }
+        }
+        Self::Mask(Arc::new(Mask {
+            two_sided: m.two_sided,
+            transform: m.uv_transform,
+            scroll: Vec2::from_array(m.base_scroll),
+            cutoff: cutoff * 255. / m.opacity,
+            width,
+            height,
+            rate,
+            frames,
+        }))
     }
     fn covers(&self, uv: Vec2, front: bool, time: f32) -> bool {
         match self {
@@ -264,6 +264,33 @@ mod tests {
         assert!(mode.covers(Vec2::new(0.125, 0.), true, 0.));
         assert!(Mode::Solid(true).covers(Vec2::ZERO, false, 0.));
         assert!(!Mode::Skip.covers(Vec2::ZERO, true, 0.));
+    }
+
+    #[test]
+    fn alpha_to_coverage_materials_use_alpha_cutoff_mask() {
+        let mut material = crate::assets::MaterialData {
+            alpha_cutoff: Some(0.5),
+            alpha_to_coverage: true,
+            two_sided: true,
+            base: Some(std::sync::Arc::new(source_assets::vtf::GpuImage::from(
+                source_assets::vtf::Image {
+                    width: 2,
+                    height: 1,
+                    rgba: vec![0, 0, 0, 0, 255, 255, 255, 255],
+                    format: 0,
+                    translucent: true,
+                    mips: Vec::new(),
+                },
+            ))),
+            ..Default::default()
+        };
+        let mode = Mode::new(&material);
+        assert!(matches!(mode, Mode::Mask(_)));
+        assert!(!mode.covers(Vec2::new(0.25, 0.5), false, 0.));
+        assert!(mode.covers(Vec2::new(0.75, 0.5), false, 0.));
+        material.alpha_to_coverage = false;
+        let masked = Mode::new(&material);
+        assert!(matches!(masked, Mode::Mask(_)));
     }
 
     #[test]

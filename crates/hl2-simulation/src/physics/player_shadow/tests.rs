@@ -513,3 +513,27 @@ fn owned_turnstile_lets_the_player_through_as_natively() {
     // The native start is known to a tick or so.
     assert!(off < 0.05, "{off} s away from native");
 }
+
+#[test]
+fn external_teleport_off_a_prop_is_not_pulled_back_by_stale_shadow() {
+    let mut physics = floor();
+    let _box = free_box(
+        &mut physics,
+        Vec3::new(24., 24., 16.),
+        40.,
+        Vec3::new(0., 0., 16.),
+    );
+    let mut player = standing_at(Vec3::new(0., 0., 34.));
+    for _ in 0..20 {
+        tick(&mut physics, &mut player, Input::default());
+    }
+    assert!(player.grounded, "player should settle on top of the box");
+    let destination = Vec3::new(400., -300., 2.);
+    player = standing_at(destination);
+    tick(&mut physics, &mut player, Input::default());
+    assert!(
+        player.feet.truncate().distance(destination.truncate()) < 2.,
+        "stale shadow pulled teleported player back to {}",
+        player.feet
+    );
+}

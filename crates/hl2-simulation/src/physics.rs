@@ -35,7 +35,7 @@ mod solids;
 mod world_brushes;
 pub use collisions::{impact_order, PhysicsCollision};
 use drag_step::{apply_drag, drag_geometry};
-use solids::{authored_mass_properties, piece_shape, solid_masses};
+use solids::{authored_mass_properties, piece_shape, solid_masses, solid_shapes};
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RayHit {
     pub entity: usize,
@@ -399,41 +399,6 @@ fn world_material(world: &World) -> impl Fn(ColliderBuilder) -> ColliderBuilder 
 /// The body's mass properties from the authored total mass: uniform density over
 /// the convex pieces, then the whole inertia tensor times the solid's "inertia"
 /// multiplier (VPhysics scales the object's tensor, parallel-axis terms included).
-/// A hull that is a prism of at least 10 equal-radius sides about the model z axis (the
-/// frag's w_grenade.phy: 12 sides, radius 1.808) as a smooth Rapier cylinder. Native IVP
-/// rolls such a hull along the floor with little loss (lob/roll samples: ~150 u/s held for
-/// most of a second); Rapier's faceted hull loses energy on every edge impact and stops
-/// within ~1 s, so the round body stands in for IVP's rolling contact.
-fn prism_cylinder(vertices: &[Vec3]) -> Option<SharedShape> {
-    let rim: Vec<_> = vertices
-        .iter()
-        .filter(|v| v.truncate().length() > 0.5)
-        .collect();
-    if rim.len() < 20 {
-        return None;
-    }
-    let radius = rim.iter().map(|v| v.truncate().length()).sum::<f32>() / rim.len() as f32;
-    if rim
-        .iter()
-        .any(|v| (v.truncate().length() - radius).abs() > 0.02 * radius)
-    {
-        return None;
-    }
-    let (low, high) = rim
-        .iter()
-        .fold((f32::MAX, f32::MIN), |(l, h), v| (l.min(v.z), h.max(v.z)));
-    if high - low < radius {
-        return None;
-    }
-    // Rapier cylinders run along their local y; turn that onto the model z axis.
-    Some(SharedShape::compound(vec![(
-        Pose::new(
-            Vec3::new(0., 0., (low + high) * 0.5 * SCALE),
-            Vec3::new(std::f32::consts::FRAC_PI_2, 0., 0.),
-        ),
-        SharedShape::cylinder((high - low) * 0.5 * SCALE, radius * SCALE),
-    )]))
-}
 /// A prop's collider shapes and where they came from.
 struct PropShapes {
     shapes: Vec<SharedShape>,
@@ -1348,25 +1313,22 @@ impl Physics {
             .get(model_key)
             .cloned()
             .unwrap_or_default();
-        let shapes: Vec<SharedShape> = world
-            .model_collision
-            .get(model_key)
-            .and_then(|pieces| {
-                pieces
-                    .iter()
-                    .map(|piece| prism_cylinder(&piece.vertices).or_else(|| piece_shape(piece)))
-                    .collect::<Option<Vec<_>>>()
-            })
-            .filter(|shapes| !shapes.is_empty())
-            .unwrap_or_else(|| {
-                vec![SharedShape::cuboid(
-                    half_extents.x * SCALE,
-                    half_extents.y * SCALE,
-                    half_extents.z * SCALE,
-                )]
-            });
+        let shapes = solid_shapes(
+            world.model_collision.get(model_key).map(Vec::as_slice),
+            half_extents,
+        );
         let mass = solid.mass.max(0.001);
-        let masses = solid_masses(solid.compact_inertia, &shapes, mass, solid.inertia);
+        let mass_shapes: Vec<SharedShape> = shapes
+            .iter()
+            .map(|(local, shape)| {
+                if *local == Pose::IDENTITY {
+                    shape.clone()
+                } else {
+                    SharedShape::compound(vec![(*local, shape.clone())])
+                }
+            })
+            .collect();
+        let masses = solid_masses(solid.compact_inertia, &mass_shapes, mass, solid.inertia);
         let angular = rotation * (local_angular_degrees * std::f32::consts::PI / 180.);
         let body = self.bodies.insert(
             RigidBodyBuilder::dynamic()
@@ -1380,8 +1342,16 @@ impl Physics {
         self.ccd_gated.insert(body, 0.);
         let material = surface_material(world, &solid.surfaceprop);
         self.record_body_density(body, material);
-        for shape in shapes {
-            let builder = ColliderBuilder::new(shape).density(0.);
+        for (local, shape) in shapes {
+            let builder = if prop && local != Pose::IDENTITY {
+                ColliderBuilder::new(SharedShape::compound(vec![(local, shape)])).density(0.)
+            } else {
+                let mut b = ColliderBuilder::new(shape).density(0.);
+                if local != Pose::IDENTITY {
+                    b = b.position(local);
+                }
+                b
+            };
             let builder = if prop {
                 builder
                     .contact_skin(VPHYSICS_CONTACT_MARGIN * SCALE)

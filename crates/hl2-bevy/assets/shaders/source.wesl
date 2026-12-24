@@ -762,6 +762,12 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     let linear_tint_vc = pow(max(tint.rgb * vertex_color.rgb, vec3(0.0)), gamma);
     base = vec4(base.rgb * linear_tint_vc, base.a * tint.a * vertex_color.a);
     // With antialiasing, $allowalphatocoverage lets the alpha cover samples instead of cutting.
+    // The pipeline takes the samples from the output alpha: the texture's alpha sharpened around
+    // the cutoff, so edges stay as crisp as the alpha test's and only their steps are smoothed.
+    var coverage = 1.0;
+    @if(ALPHA_TO_COVERAGE) {
+        coverage = saturate((base.a - material.parameters.x) / max(fwidth(base.a), 0.0001) + 0.5);
+    }
     @if(!ALPHA_TO_COVERAGE) {
         @if(SOURCE_MAY_DISCARD) {
             if base.a < material.parameters.x { discard; }
@@ -894,7 +900,10 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     // Bevy Add uses a premultiplied pipeline. Alpha zero retains all of the
     // destination while premultiplying RGB implements Source SrcAlpha/One.
     if material.parameters.z > 0.5 { return vec4(rgb * base.a, 0.0); }
-    @if(SOURCE_OPAQUE) {
+    @if(ALPHA_TO_COVERAGE) {
+        return vec4(rgb, coverage);
+    }
+    @if(SOURCE_OPAQUE && !ALPHA_TO_COVERAGE) {
         return vec4(rgb, fog::water_depth_alpha(mesh.world_position.xyz));
     }
     @if(!SOURCE_OPAQUE) {

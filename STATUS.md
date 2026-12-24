@@ -1,5 +1,7 @@
 # STATUS
 
+Post-merge failures closed (2026-12-24). The remaining replay failures (`options`, `motion_blur_options`, `soundscapes`, `test_manhacks`) and ignored tests (`owned_frag_throws_follow_native_samples`, `owned_sun_depth`, `canals_swim`) pass: shadow feedback runs once per tick and teleports clear the shadow, the frag cylinder is un-compounded so CCD sweeps it, and `$allowalphatocoverage` foliage outputs coverage alpha (trees captured solid-quad before, cutout after). Full validation green (3,372 tests); owned ignored tests 329 passed with one pre-existing failure: `owned_props_move_ahead_of_the_player_as_natively` on `oildrum001.mdl` fails identically at its introducing upstream commit on this Mac (own 289.4 vs native 276.4). Windows and interactive play **not tested**. See MODLOG "Close the post-merge replay and owned-test failures".
+
 NPC movement (2026-12-24). The three initial Station 02 failures and ten more gameplay
 fixtures depended on the old citizen turn rate. Restoring the old moving rate alone
 reproduced all 13 original outcomes. The new routes finish beyond the soundscapes
