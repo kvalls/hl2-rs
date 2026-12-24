@@ -2444,6 +2444,34 @@ Main validation: five setup/control tests pass; workspace checks pass with **459
 
 Checkpoint: 2026-10-16 session 21 (native canals pistol comparison: metrocop pistol regulator, assault behavior, aiscripted_schedule, player hitboxes; on wip/npc-ai-20261014, not on main); 2026-10-16 session 20 (F4 overlay redesign, AI on by default + ai_disable, citizen heads, DX-level VMT blocks, RPG launch flash, grate fences/gates, combine ball rules; on wip/npc-ai-20261014, not on main); 2026-10-15 session 19 (template makers, StartNPC, NPC health/hitboxes/sneak attacks, NPC weapons in hands, muzzle flashes/tracers, stunstick glow; on wip/npc-ai-20261014, not on main); 2026-10-15 session 18 (terminal-cop policing like native; DESIGN 14w NPC weapons: equip, weapon-model events, pistol fire/reload; on wip/npc-ai-20261014, not on main); 2026-10-14 session 17 (explosions break props, explosive barrels, arsenal + physics merged to main with deferred leftovers, step 14 next); 2026-10-14 session 16 (prop data, chunk gibs, displacement and clip collision, world hinges); 2026-10-13 session 15 (stacked-prop margin, prop CCD frame drop, gibs, NPC studio decals, hinges, debris props; branch head after b0dc562 + debris); session 14 (frag pickup, stuck-on-props fix, NPC hull boxes, prop drag fractions, VPhysics contact margin, prop impact damage/break sound; branch head 5e170d0+docs); session 13 (frag rigid body default); 2026-10-12 session 12 (Claude Code desktop, claude-opus-5-5): cloud arsenal + physics branches validated and fixed locally on `wip/cloud-physics-20261010` (not merged); 2026-10-10 session 11 (arsenal WIP); main unchanged since session 10 (dedeb19 README).
 
+## Current session 81 (2026-12-24)
+
+Branch wip/session81-20261224 off main (session 80, fast-forwarded into main at the start: 7e12268b). JOBS=3. PR #5 (@OrbitalMan) was searched for every item; what came from it is credited in the commits.
+
+**The owner's report:** no ladder worked, so d1_trainstation_01 could only be left over a pile of props and d1_trainstation_02 not at all. The playtest routes of sessions 79 and 80 had been set down behind both ladders. **Rule since then: a map counts as played only when its route walks it from start to exit as a player must.**
+
+**Playtests, start to exit in both games** (route files in test-inputs/routes; a video of each game and picture pairs per map in the ignored artifacts/s81/evidence).
+
+- d1_trainstation_01 (315 s ours, 308 s retail): out by the storage room's ladder, the crate, the window and the alley's door. 669 of retail's 708 events match; what only one game has are the vortigaunt's random sweeps, retail's first 3 s (the walk starts later there) and hint timers. The jump hint's trigger did not feel the crate: fixed since.
+- d1_trainstation_02 (161.4 s ours, 161.9 s retail): over the plaza's dumpster and the white ladder to the alley door.
+- d1_trainstation_03 (138.3 s ours, 134.1 s retail at the exit): up through the raided flats and over the roof door's stairs. 18 picture pairs match but for the magenta windows (below). The runner whom the man in the doorway holds up stood still for good here: fixed since, seen in a test with the map's own files, not yet in the packaged game.
+- d1_trainstation_05, Kleiner's lab: retail from start to the next map in 535 s (plug, socket, switch, teleporter, the jump through Breen's office and the wasteland, over the platform's rail and through a door). **Ours gets as far as the last jump (512 s) and dies there:** it goes under water, the player has no water movement here, so he falls 900 units instead of sinking. This map counts as not finished.
+
+**Changed (DESIGN "14z-z21" and "14z-z22").** Player ladders; crouch times and the legs a jump draws up (57 units, as in retail's single-player game); a landing gives the crate under it the whole blow of the fall (the crate under the window breaks three ticks after the feet touch it; retail one to two ticks after its footstep); physics props and boxes whose motion is off have a body, and EnableMotion, a pickup, a blow or damage sets them moving; trigger_teleport, point_playermoveconstraint, phys_spring; triggers feel a physics object's whole box; Use reaches what FindUseEntity reaches (the teleporter's switch); a scene's walk goes on under its own sequence; Eli, Mossman, Breen, the G-Man and Grigori walk for scenes and scripts.
+
+**Open differences found by the playtests** (the lists of sessions 79 and 80 stay, without ladders).
+
+- prop_thumper exists nowhere (d2_coast_03, _04, _11, _12), nor in PR #5.
+- Ropes and cables (keyframe_rope, move_rope) and the tufts of detail grass are missing in the pictures of d1_trainstation_02; both are in PR #5.
+- d1_trainstation_02: the trash can in the sunbeam is dark green here, lit brown in retail (light on a physics prop in direct sun; cause not looked for).
+- **No swimming:** the player falls through water (d1_trainstation_05's last jump, then the canals). PR #5 has it (`simulation/swimming.rs`, 040fbfbb).
+- A model attached to a lift carries nobody: the platform of the lab's teleporter rises through the player and through Alyx (`simulation/ride.rs` carries the player on trains, `entities/riding.rs` NPCs on a lift's own brushes only).
+- d1_trainstation_03: the windows with a fake room behind them (WindowImposter, dev_windowportal) are magenta; PR #5 has the shader (3a51a752).
+- d1_trainstation_05: Barney, walking past, pushes the player 43 units aside before the teleport; retail's player stays where he is.
+- Use does nothing at chargers, levers, valve wheels and ammo crates; PR #5 has them (03ec2e68).
+
+**Validation.** On ec329b61: Clippy (release, all targets) and formatting clean, 1942 tests passed (two should_panic tests of debug assertions fail in release builds, as before), architecture check ok, 26 regression pictures without a visible change, 70 of 74 gameplay replays as expected and four recorded after review (movement, footsteps, frag-roll, carry-bottle-shove: crouch times and the legs a jump draws up), CI on Windows and macOS passed. UI replays: started 21:42 UTC, about 27 minutes, not read at the handoff (result: the last lines of artifacts/s81/v1.log); read it before main is fast-forwarded. Frame time: not measured.
+
 ## Current session 80 (2026-12-24)
 
 Branch wip/session80-20261224 off main (session 79). JOBS=3. PR #5 (@OrbitalMan, 40ae3eee, unchanged) was searched for every item.
@@ -2489,7 +2517,6 @@ Branch wip/session79-20261224 off wip/session78-20261223 (d981964e). JOBS=3 (own
 - The can lands half as far as in retail (d1_trainstation_02: env_physimpact's force on a prop with a mass scale).
 - Inputs without an effect: npc_citizen AddContext and ClearContext (response rules), StartScripting and StopScripting (PR #5 has them), npc_combine_camera SetTargetEntity and SetAngry, func_occluder Deactivate, logic_achievement FireEvent, point_viewcontrol's moveto, a scene's generic event AI_AIM.
 - The strider and the dropship of d1_trainstation_02 are not there (npc_strider is not implemented).
-- Player ladders (func_useableladder) are missing here; PR #5 has them. The route of d1_trainstation_02 is set down behind its ladder.
 - d1_trainstation_03's windows are magenta (dev_windowportal, WindowImposter); PR #5 has the shader and func_areaportalwindow's fade.
 - One-time scripts do not remove themselves.
 - The street's APC in d1_trainstation_03 does not drive (npc_vehicledriver is not implemented).

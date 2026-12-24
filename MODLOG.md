@@ -1,5 +1,16 @@
 # MODLOG
 
+## 2026-12-24 session 81: ladders, landings, frozen props; the first maps played from start to exit in both games (Claude Code desktop, claude-opus-5-6)
+
+- Agent/model: Claude Code desktop, `claude-opus-5-6`. No subagents. Taken over from @OrbitalMan's PR #5 and completed: the first ladder version, trigger_teleport, the Use search (nearly unchanged), the idea of fixed bodies for props whose motion is off.
+- Changed: wip/session81-20261224: bb34dc89 player ladders, crouch times and the legs a jump draws up; ca9affa6 landings, objects whose motion is off and what sets them moving, trigger_teleport, point_playermoveconstraint, phys_spring, boxes in the player's hands; 0c916ae6 damage and strong hits free held props, triggers feel the whole box of a physics object; a1ffd9e1 the player's Use search; 3bdd7fcb a scene's walk goes on under its own sequence; ec329b61 Eli, Mossman, Breen, the G-Man and Grigori can walk for scenes. The routes of the first maps walk from start to exit.
+- Why: the owner could not leave d1_trainstation_01 without piling up props, nor d1_trainstation_02 at all; the earlier playtests had been set down behind both ladders.
+- Tested how: the same route file in both games, with a video and picture pairs of each (retail's from its recorded demo); Source SDK 2013, the retail server's code where the SDK leaves a number open, and the installed maps for each rule; unit tests in the crate that owns it.
+- Result: see STATUS "Current session 81".
+- Frame time: not measured. 1354 props and 265 boxes of the campaign have a fixed body more; first thing to measure next.
+- Still broken or not tested: see STATUS "Current session 81". The runner of d1_trainstation_03 and the walks of Mossman, Breen, the G-Man and Grigori are not seen in the packaged game yet; the strength of phys_spring is not compared with retail.
+- Next: artifacts/s81/next-session-prompt.txt.
+
 ## 2026-12-24 session 80: Combine cameras, d1_trainstation_04 and Kleiner's lab beside retail (Claude Code desktop, claude-opus-5-6)
 
 - Agent/model: Claude Code desktop, `claude-opus-5-6`. No subagents.

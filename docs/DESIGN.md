@@ -2368,6 +2368,62 @@ these but the train's sound was seen in the packaged game yet. The largest left 
 prop_dynamic SetBodyGroup (197), env_ar2explosion (94), gunship and helicopter paths, ai_battle_line,
 ai_ally_manager, ai_goal_standoff, func_tank, env_alyxemp.
 
+14z-z21. Player ladders, crouch times and the legs of a jump (2026-12-24, bb34dc89)
+
+The owner could not leave d1_trainstation_01's storage room or d1_trainstation_02's plaza: there were
+no ladders, and the playtest routes had been set down behind them. `player_ladders.rs` has
+func_useableladder with its func_ladderendpoint pairs and info_ladder_dismount points: getting on by
+walking at a ladder or with Use, climbing at 200 units/s, dismount points, jumping off and letting go,
+parented and disabled ladders, OnPlayerGotOnLadder and OnPlayerGotOffLadder, steps and the mount sound.
+The first version is @OrbitalMan's (PR #5: 361dc5b4, df6f9ef7, 01b1d3f8), corrected and completed from
+the Source SDK (hl_gamemovement.cpp, func_ladder.cpp); its numbers equal the retail server's.
+
+`modkit-core/src/movement/legs.rs` has what CGameMovement::Duck does with the legs: 0.4 s to crouch,
+0.2 s to stand up, and in the single-player game every jump draws the legs up for 0.51 s, so that it
+clears 57 units instead of 21 (retail server, private analysis); they come down on whatever lies within
+36 units under them. Without it nobody gets onto the plaza's dumpster.
+
+Checked with one route in both games: the same jump over the dumpster's edge (feet at 57 to 58), the
+same climb, the same place at the top (-3152 -4582 224.5). Holding only Forward leaves the player
+hanging 3.5 units below the top in both.
+
+14z-z22. Landings, objects whose motion is off, and what holds Kleiner's plug (2026-12-24, ca9affa6)
+
+- A landing. The player is an 85 kg body that is led to where the player stands, so the speed it meets
+  a crate with depended on the tick. Now the impact counts the fall speed (`Physics::tell_landing`), the
+  first touch is not shortened by soft contacts, and a prop whose model gives it health takes physics
+  damage whatever its spawnflags say (SDK props_shared.cpp ParsePropFromKV). The crate under the
+  storage room's window breaks as in retail. The shadow also stops at walls: who jumps against a wall
+  onto a crate is no longer thrown back.
+- Motion off (`physics/motion.rs`). prop_physics and func_physbox with motion disabled (spawnflag 8,
+  or 0x8000 for the box) had no body at all, or could not be started. They stand on fixed bodies now
+  (the idea is @OrbitalMan's, PR #5) and are set moving by EnableMotion, a pickup or punt, a blow over
+  their mass, `damagetoenablemotion` or `forcetoenablemotion`; DisableMotion, Wake, Sleep and ForceDrop
+  answer, OnMotionEnabled fires. The scene's orders reach the physics through one queue
+  (`object_orders.rs`, `Scene::follow_objects`).
+- The plug's other parts: trigger_teleport (first version @OrbitalMan's), point_playermoveconstraint
+  (`move_constraint.rs`, `movement/leash.rs`: the player slows down in the leash's outer width),
+  phys_spring (`physics/springs.rs`; its strength is not compared with retail) and a func_physbox in
+  the player's hands with its preferred carry angles (`player_pickup.rs`, `grab.rs`).
+- Touches. A VPhysics object touched a trigger only where its origin stood in it. Retail tests the
+  object's box: the crate that is put under the window stands in a 6 units high trigger whose top is
+  below the crate's middle (the jump hint's timer). `entities/touch/solids.rs` tests the whole box.
+- Use (`player_use.rs`, @OrbitalMan's, PR #5: 03ec2e68, here without its buttons' states, chargers and
+  wheels). The key reached only what one line of 96 units hit. Now it is CBasePlayer::FindUseEntity: the
+  line, then boxes swept below and above it, then usable things beside the line of view; what has no use
+  of its own passes it on to what it is attached to. The switch of Kleiner's teleporter is a brush of 4 by
+  6 by 4 units inside its lever's model.
+- A scene's walk under its own sequence (`entities/choreography/movement.rs`). A scene that waits for a
+  walk waited for ever when its SEQUENCE event began before the actor had arrived, because the sequence
+  ended the walk. CBaseFlex::ProcessSequenceSceneEvent only fades the sequence out while the actor still
+  walks. Here the walk shows over the sequence, which shows from the arrival on (without the fade).
+  d1_trainstation_03's runner, held up by the man in the doorway, stood there for good.
+- Walkers (`actors.rs`). Only Barney, Kleiner and the classes with an AI layer could walk for a scene, so
+  one that waits for Eli never went on. npc_eli, npc_mossman, npc_breen, npc_gman and npc_monk are
+  registered too: human hull, step movement and bits_CAP_MOVE_GROUND in their Spawn (Source SDK
+  `game/server/hl2`). Eli with a parent stays in his pod.
+- Cost: 1354 props and 265 boxes of the campaign have a fixed body more. Frame time: see MODLOG.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.
