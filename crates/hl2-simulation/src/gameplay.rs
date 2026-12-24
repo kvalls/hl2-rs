@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 
 mod health;
 mod hits;
+mod pickups;
 pub use health::{npc_health, npc_max_health, npc_spawn_health};
 pub use hits::{breakable_health, prop_data_of};
 
@@ -840,6 +841,8 @@ impl Inventory {
             {
                 continue;
             }
+            // Found, whether or not he has a use for it.
+            scene.fire(id, "OnCacheInteraction", usize::MAX);
             let taken = if let Some((ammo, amount)) = ammo_pickup(e.class()) {
                 self.give_ammo(ammo, amount, weapons) > 0
             } else {
@@ -887,39 +890,7 @@ impl Inventory {
                 }
             };
             if taken {
-                scene.fire(id, "OnPlayerTouch", usize::MAX);
-                scene.states[id].killed = true;
-                scene.states[id].visible = false;
-                // CHealthKit/CHealthVial::MyTouch and CHL2_Player::ApplyBattery
-                // each emit their own installed sound. CItemSuit::MyTouch plays the
-                // suit logon sentence (UTIL_EmitSoundSuit, suitvolume 0.25):
-                // !HEV_A0 with SF_SUIT_SHORTLOGON (1), else !HEV_AAx (owned sentences.txt
-                // comments HEV_A0 out, so the short logon is silent).
-                let sound = match e.class() {
-                    "item_healthkit" => Some("HealthKit.Touch"),
-                    "item_healthvial" => Some("HealthVial.Touch"),
-                    "item_battery" => Some("ItemBattery.Touch"),
-                    "item_suit" => None,
-                    _ => Some("BaseCombatCharacter.AmmoPickup"),
-                };
-                if let Some(sound) = sound {
-                    scene.sounds.push(sound.into());
-                }
-                if e.class() == "item_suit" {
-                    let flags = e
-                        .get("spawnflags")
-                        .and_then(|v| v.parse::<u32>().ok())
-                        .unwrap_or(0);
-                    scene.sounds.push(crate::sounds::SoundRequest {
-                        volume: Some(0.25),
-                        ..if flags & 0x10000 != 0 {
-                            "!HEV_A0"
-                        } else {
-                            "!HEV_AAx"
-                        }
-                        .into()
-                    });
-                }
+                pickups::taken(scene, id, e);
             }
         }
         // Base ReloadOrSwitchWeapons clears the empty latch and requires a

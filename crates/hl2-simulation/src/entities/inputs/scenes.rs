@@ -46,6 +46,19 @@ pub(super) fn scripted_sequence(scene: &mut Scene, d: &Delivery) -> bool {
     true
 }
 
+/// ForceSpawn of an env_entity_maker, as often as it is asked.
+pub(super) fn entity_maker(scene: &mut Scene, d: &Delivery) -> bool {
+    if d.input != "forcespawn" {
+        return false;
+    }
+    let copies = crate::npc_makers::entity_makers::copy_template(d.world, scene, d.id);
+    if !copies.is_empty() {
+        scene.makers.copies.extend(copies);
+        scene.fire(d.id, "OnEntitySpawned", d.id);
+    }
+    true
+}
+
 /// ForceSpawn.
 pub(super) fn template(scene: &mut Scene, d: &Delivery) -> bool {
     if d.input != "forcespawn" {

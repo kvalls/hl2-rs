@@ -66,6 +66,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("logic_choreographed_scene", scenes::choreographed_scene),
     ("scripted_sequence", scenes::scripted_sequence),
     ("point_template", scenes::template),
+    ("env_entity_maker", scenes::entity_maker),
     ("point_viewcontrol", env::viewcontrol),
     ("env_zoom", env::zoom),
     ("env_fade", env::fade),

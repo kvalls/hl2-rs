@@ -1,6 +1,7 @@
 //! Bevy resource bridge for retained gameplay. Owned file reads occur before App::run.
 mod ai_results;
 mod empty;
+mod entity_makers;
 mod npc_death;
 mod player_outcome;
 mod shot_effect;
@@ -846,22 +847,7 @@ impl Gameplay {
             }),
             TICK,
         );
-        // Maker spawns after the first: new entities copied from the held template.
-        for request in std::mem::take(&mut self.scene.makers.copy_requests) {
-            let child = self
-                .create_from_template(
-                    request.template,
-                    request.origin,
-                    request.yaw,
-                    &request.keys,
-                    physics,
-                )
-                .ok();
-            let world = self.world.clone();
-            let mut makers = std::mem::take(&mut self.scene.makers);
-            makers.adopt(&world, &mut self.scene, &request, child);
-            self.scene.makers = makers;
-        }
+        self.make_copies(physics);
         self.inventory.advance_projectile_fire(
             &self.world,
             &mut self.scene,

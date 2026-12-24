@@ -374,7 +374,11 @@ fn prepare_models(
     }
     // Dropped NPC weapons are VPhysics objects (CBaseCombatWeapon::FallInit): their
     // world models' .phy (a model without one is not dropped).
-    for model in &weapon_models {
+    let lying: std::collections::BTreeSet<_> = (world.model_instances.iter())
+        .filter(|instance| instance.kind.starts_with("weapon_"))
+        .map(|instance| instance.model.clone())
+        .collect();
+    for model in weapon_models.iter().chain(&lying) {
         let _ = models::append_model_physics(world, vfs, model);
     }
     // The thrown frag is a VPhysics object (CGrenadeFrag::CreateVPhysics): a Rapier body

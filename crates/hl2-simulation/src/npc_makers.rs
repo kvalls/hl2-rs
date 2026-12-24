@@ -7,6 +7,7 @@
 //! (`copy_requests`, created by the host with DESIGN 14r runtime entities, then
 //! `adopt`ed). An npc_maker names a class instead: its NPCs are all copies, of that class's
 //! hidden entity (`ai::spawn`). StartNPC runs once per NPC on its first live tick.
+pub mod entity_makers;
 use std::collections::{BTreeMap, BTreeSet};
 
 use glam::Vec3;
@@ -183,6 +184,8 @@ pub struct NpcMakers {
     pub diagnostics: MakerDiagnostics,
     /// Copies waiting for the host this tick.
     pub copy_requests: Vec<CopyRequest>,
+    /// What env_entity_maker wants copied this tick.
+    pub copies: Vec<entity_makers::Copy>,
 }
 #[derive(Clone, Debug, Default, serde::Serialize)]
 pub struct MakerDiagnostics {
