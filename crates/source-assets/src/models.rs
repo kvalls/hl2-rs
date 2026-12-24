@@ -364,7 +364,6 @@ mod chunks;
 mod collision;
 pub use bodygroups::{body_variants, RUNTIME_BODYGROUPS};
 pub use chunks::used_chunk_models;
-use collision::static_collision;
 pub mod ai_activities;
 mod geometry;
 mod prop_data;
@@ -557,19 +556,14 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
             continue;
         };
         model.store(instance, (&mut world.model_assets, &mut world.model_lods));
-        // Only static props with a proved identity-root transform use PHY yet.
-        // Animated doors, dynamic props and ragdolls retain explicit fallback.
         collision::warn_unsupported_mode(instance, &mut collision_modes_reported, &mut report);
         if instance.solid
-            && instance.kind == "static_prop"
             && !instance.background
-            && instance.solid_mode == Some(6)
+            && instance.solid_as_compiled(&world.entities)
             && collision_attempted.insert(instance.asset_key())
         {
-            if let Some((pieces, prop)) = static_collision(vfs, &instance.model, &mut report) {
-                world.model_collision.insert(instance.asset_key(), pieces);
-                world.model_surfaceprops.insert(instance.asset_key(), prop);
-            }
+            let known = (&mut world.model_collision, &mut world.model_surfaceprops);
+            collision::compiled(vfs, instance, known, &mut report);
         }
         // CAI_BaseNPC::SetupVPhysicsHull sets the shadow's mass from the studio header.
         if instance

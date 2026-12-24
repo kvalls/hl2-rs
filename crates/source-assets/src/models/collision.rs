@@ -1,9 +1,9 @@
-//! A static prop's VPhysics collision as the map loader reads it.
+//! A prop's VPhysics collision as the map loader reads it.
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::vpk::Vfs;
 use anyhow::{Context, Result};
-use modkit_core::{ModelInstance, World};
+use modkit_core::{ConvexPiece, ModelInstance, World};
 
 /// Props that collide through their model's collision file (solid 6, also the editor's default)
 /// collide with nothing when the model has none: VPhysicsInitStatic makes no object. The front
@@ -67,6 +67,35 @@ pub fn read_static_collision(
         .and_then(|entries| crate::phy::first_solid(&entries))
         .map_or_else(|| "default".into(), |solid| solid.surfaceprop);
     Ok(Some((pieces, surfaceprop)))
+}
+
+/// The convex pieces of a prop that stays where it is put, and for a static prop what its
+/// collision file says it is made of. A dynamic prop's pieces are taken as they are stored
+/// (PhysModelCreateUnmoveable: whatever its root bone does); a file with several solids is not
+/// read yet, and such a prop goes on colliding as it looks.
+pub(super) fn compiled(
+    vfs: &Vfs,
+    instance: &ModelInstance,
+    (collision, surfaceprops): (
+        &mut BTreeMap<String, Vec<ConvexPiece>>,
+        &mut BTreeMap<String, String>,
+    ),
+    report: &mut super::ModelReport,
+) {
+    let key = instance.asset_key();
+    if instance.kind == "static_prop" {
+        if let Some((pieces, prop)) = static_collision(vfs, &instance.model, report) {
+            collision.insert(key.clone(), pieces);
+            surfaceprops.insert(key, prop);
+        }
+        return;
+    }
+    let read = super::read_physics(vfs, &instance.model);
+    if let Some((_, Ok(pieces))) = read.ok().flatten() {
+        report.collision_models_loaded += 1;
+        report.collision_pieces_loaded += pieces.len();
+        collision.insert(key, pieces);
+    }
 }
 
 /// A static prop's collision for the map loader, counted in `report`: None without a .phy or
