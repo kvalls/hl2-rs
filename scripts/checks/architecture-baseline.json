@@ -9,7 +9,7 @@
   "hl2-simulation": {
    "glob imports": 11,
    "mutable statics": 2,
-   "too_many_arguments allowances": 31
+   "too_many_arguments allowances": 30
   },
   "hl2-ui": {
    "glob imports": 4,
@@ -135,7 +135,7 @@
   "fed629d3999b"
  ],
  "files": {
-  "crates/hl2-bevy/src/gameplay.rs": 1533,
+  "crates/hl2-bevy/src/gameplay.rs": 1514,
   "crates/hl2-bevy/src/rendering.rs": 1331,
   "crates/hl2-bevy/src/video.rs": 1022,
   "crates/hl2-simulation/src/ai/default_schedules.rs": 1247,
@@ -175,7 +175,7 @@
    273
   ],
   "crates/hl2-bevy/src/gameplay.rs::tick": [
-   785
+   764
   ],
   "crates/hl2-bevy/src/input.rs::controls": [
    103

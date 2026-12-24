@@ -97,6 +97,20 @@ impl Physics {
     pub fn pick_ray(&self, origin: Vec3, direction: Vec3, distance: f32) -> Option<RayHit> {
         self.ray_with(origin, direction, distance, PICK_GROUPS, false)
     }
+    /// The player's Use trace: `pick_ray` with player clips, which a button may be made of.
+    pub fn use_ray(&self, origin: Vec3, direction: Vec3, distance: f32) -> Option<RayHit> {
+        self.ray_with(origin, direction, distance, PICK_GROUPS, true)
+    }
+    /// `use_ray` with a box.
+    pub fn use_hull(
+        &self,
+        origin: Vec3,
+        direction: Vec3,
+        distance: f32,
+        half: Vec3,
+    ) -> Option<RayHit> {
+        self.hull_with(origin, direction, distance, half, PICK_GROUPS, true)
+    }
     /// `impact_hull` with COLLISION_GROUP_NONE: also hits thrown frags.
     pub fn pick_hull(
         &self,

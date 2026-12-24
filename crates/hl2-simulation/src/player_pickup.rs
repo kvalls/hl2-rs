@@ -7,6 +7,7 @@ use crate::{
     gameplay::{Inventory, Weapon},
     grab::{self, GrabController, DOT_30DEGREE, HOLD_MAX_ERROR, SCALE},
     physics::{is_projectile_entity, Physics},
+    player_use::UseView,
 };
 use glam::Vec3;
 use modkit_core::World;
@@ -21,18 +22,6 @@ pub const MAX_MASS: f32 = 35.;
 pub const MAX_SIZE: f32 = 128.;
 /// player_throwforce (weapon_physcannon.cpp ConVar default).
 pub const THROW_FORCE: f32 = 1000.;
-/// PLAYER_USE_RADIUS (baseplayer_shared.h).
-pub const USE_RADIUS: f32 = 80.;
-/// FindUseEntity's down tangents after the forward line (45, 30, 20, 15, 10, -10, -15).
-const TANGENTS: [f32; 7] = [
-    1.,
-    0.577_350_26,
-    0.363_970_23,
-    0.267_949_2,
-    0.176_326_98,
-    -0.176_326_98,
-    -0.267_949_2,
-];
 
 /// CBasePlayer::CanPickupObject for our Rapier props: a dynamic (VPhysics, motion
 /// enabled) prop_physics body of at most 35 kg whose collision box is at most 128 on
@@ -55,134 +44,44 @@ pub fn can_pickup(world: &World, physics: &Physics, id: usize) -> bool {
     grab::body_mass(physics, id).is_some_and(|m| m <= MAX_MASS) && size.max_element() <= MAX_SIZE
 }
 
-/// Distance from `point` to the infinite line through `start` along `direction`
-/// (CalcDistanceToLine).
-fn distance_to_line(point: Vec3, start: Vec3, direction: Vec3) -> f32 {
-    let along = (point - start).dot(direction);
-    (point - (start + direction * along)).length()
-}
-
-/// FindUseEntity for physics props: the 1024-unit eye line (returned at once), then
-/// 16-unit hulls over 72 units at the down tangents (the last usable hit within
-/// PLAYER_USE_RADIUS of the player, vertical distance measured to the hull's height
-/// interval). Then the PLAYER_USE_RADIUS sphere for FCAP_USE_IN_RADIUS entities (thrown
-/// grenades): within the 0.8 view cone, closer to the view line than the trace pick,
-/// and not occluded. Traces use COLLISION_GROUP_NONE, so they hit grenades too.
-pub fn find_use_prop(
-    world: &World,
-    physics: &Physics,
-    eye: Vec3,
-    forward: Vec3,
-    up: Vec3,
-    feet: Vec3,
-    height: f32,
-) -> Option<usize> {
-    let mut nearest = None;
-    for i in 0..=TANGENTS.len() {
-        let hit = if i == 0 {
-            physics.pick_ray(eye, forward, 1024.)
-        } else {
-            let down = (forward - up * TANGENTS[i - 1]).normalize_or_zero();
-            physics.pick_hull(eye, down, 72., Vec3::splat(16.))
-        };
-        let Some(hit) = hit.filter(|hit| can_pickup(world, physics, hit.entity)) else {
-            continue;
-        };
-        let mut delta = hit.position - eye;
-        let below = feet.z - hit.position.z;
-        let above = hit.position.z - (feet.z + height);
-        delta.z = below.max(above).max(0.);
-        if delta.length() < USE_RADIUS {
-            if i == 0 {
-                return Some(hit.entity);
-            }
-            nearest = Some(hit.entity);
-        }
-    }
-    let closest = |id: usize| {
-        physics
-            .entity_closest_point(id, eye)
-            .or(grab::center(physics, id))
-    };
-    let mut nearest_distance = nearest
-        .and_then(closest)
-        .map_or(f32::MAX, |point| distance_to_line(point, eye, forward));
-    for &id in physics.dynamic.keys() {
-        if !is_projectile_entity(id) || !can_pickup(world, physics, id) {
-            continue;
-        }
-        let Some(point) = closest(id) else {
-            continue;
-        };
-        if point.distance(eye) > USE_RADIUS || (point - eye).normalize_or_zero().dot(forward) < 0.8
-        {
-            continue;
-        }
-        let distance = distance_to_line(point, eye, forward);
-        if distance >= nearest_distance {
-            continue;
-        }
-        let to = point - eye;
-        let length = to.length();
-        if length < 1e-3
-            || physics
-                .pick_ray(eye, to / length, length)
-                .is_none_or(|hit| hit.entity == id || hit.position.distance(point) < 0.1)
-        {
-            nearest = Some(id);
-            nearest_distance = distance;
-        }
-    }
-    nearest
-}
-
 impl Inventory {
     /// True while a prop is carried with +USE (the weapon is holstered).
     pub fn carrying(&self) -> bool {
         self.carry.is_some()
     }
     /// +USE press. While carrying: ClearUseEntity -> Use(USE_OFF) -> Shutdown (drop).
-    /// Otherwise PickupObject on the prop FindUseEntity selects. Returns true when the
-    /// press was consumed (doors and buttons are not tried then).
-    #[allow(clippy::too_many_arguments)]
+    /// Otherwise PickupObject on the prop that FindUseEntity selects. Returns what the press
+    /// goes to instead: a door, a button, a character.
     pub fn player_use(
         &mut self,
         weapons: &BTreeMap<String, Weapon>,
         world: &World,
         scene: &mut Scene,
         physics: &mut Physics,
-        eye: Vec3,
-        forward: Vec3,
-        feet: Vec3,
-        crouched: bool,
-    ) -> bool {
+        view: &UseView,
+    ) -> Option<usize> {
         if self.carry.is_some() {
             self.carry_shutdown(weapons, physics, scene, world, false);
-            return true;
+            return None;
         }
-        let right = forward.cross(Vec3::Z).normalize_or(Vec3::Y);
-        let up = right.cross(forward).normalize_or(Vec3::Z);
-        let height = if crouched { 36. } else { 72. };
-        let Some(id) = find_use_prop(world, physics, eye, forward, up, feet, height) else {
-            return false;
-        };
+        let id = scene.find_use(world, physics, view)?;
+        if !can_pickup(world, physics, id) {
+            return Some(id);
+        }
         scene.prop_player_used(world, id);
         // Can't pick up what you're standing on.
         if physics
-            .impact_ray(feet + Vec3::Z * 2., -Vec3::Z, 4.)
+            .impact_ray(view.feet + Vec3::Z * 2., -Vec3::Z, 4.)
             .is_some_and(|hit| hit.entity == id)
         {
-            return true;
+            return None;
         }
         // Init: the active weapon must holster (CanHolster; a gravity gun that holds
         // something refuses).
         if !self.can_holster() || self.physcannon.held.is_some() {
-            return true;
+            return None;
         }
-        let Some(mut grab) = GrabController::attach(physics, id, forward, true, Some(DOT_30DEGREE))
-        else {
-            return true;
-        };
+        let mut grab = GrabController::attach(physics, id, view.forward, true, Some(DOT_30DEGREE))?;
         grab.carry_angles = crate::grab::CarryAngles::for_entity(world, id);
         self.holster_hooks(weapons, scene.time);
         // AttachEntity: the object's impact sound against the player as feedback
@@ -207,7 +106,7 @@ impl Inventory {
         }
         self.carry = Some(grab);
         scene.prop_physgun_pickup(world, id, crate::entities::PhysGunPickup::Player);
-        true
+        None
     }
     /// CBasePlayer::PostThink -> CPlayerPickupController::Use(USE_SET) every tick:
     /// attack held throws (player_throwforce x mass factor), attack2 held or a hold
@@ -345,16 +244,9 @@ mod tests {
         inv.give("weapon_pistol", &weapons, 0.);
         let eye = Vec3::Z * 64.;
         let forward = Vec3::new(1., 0., -0.2).normalize();
-        assert!(inv.player_use(
-            &weapons,
-            &world,
-            &mut scene,
-            &mut physics,
-            eye,
-            forward,
-            Vec3::ZERO,
-            false
-        ));
+        let view = UseView::new(eye, forward, Vec3::ZERO, false);
+        let other = inv.player_use(&weapons, &world, &mut scene, &mut physics, &view);
+        assert_eq!(other, None);
         assert!(inv.carrying());
         // EnableSprint(false): hl2_normspeed while carrying.
         assert_eq!(inv.player_max_speed(), Some(190.));
@@ -412,52 +304,24 @@ mod tests {
         let eye = Vec3::Z * 64.;
         let mut heavy = prop(Vec3::new(50., 0., 64.), 40.);
         let mut inv = Inventory::default();
-        assert!(!inv.player_use(
-            &weapons,
-            &world,
-            &mut scene,
-            &mut heavy,
-            eye,
-            Vec3::X,
-            Vec3::ZERO,
-            false
-        ));
+        let view = UseView::new(eye, Vec3::X, Vec3::ZERO, false);
+        let other = inv.player_use(&weapons, &world, &mut scene, &mut heavy, &view);
+        assert_eq!(other, None);
         assert!(!inv.carrying());
         // Out of PLAYER_USE_RADIUS: not found.
         let mut far = prop(Vec3::new(200., 0., 64.), 5.);
-        assert!(!inv.player_use(
-            &weapons,
-            &world,
-            &mut scene,
-            &mut far,
-            eye,
-            Vec3::X,
-            Vec3::ZERO,
-            false
-        ));
+        let view = UseView::new(eye, Vec3::X, Vec3::ZERO, false);
+        let other = inv.player_use(&weapons, &world, &mut scene, &mut far, &view);
+        assert_eq!(other, None);
         let mut light = prop(Vec3::new(50., 0., 64.), 5.);
-        assert!(inv.player_use(
-            &weapons,
-            &world,
-            &mut scene,
-            &mut light,
-            eye,
-            Vec3::X,
-            Vec3::ZERO,
-            false
-        ));
+        let view = UseView::new(eye, Vec3::X, Vec3::ZERO, false);
+        let other = inv.player_use(&weapons, &world, &mut scene, &mut light, &view);
+        assert_eq!(other, None);
         assert!(inv.carrying());
         // +USE again: Use(USE_OFF) -> Shutdown, gravity restored.
-        assert!(inv.player_use(
-            &weapons,
-            &world,
-            &mut scene,
-            &mut light,
-            eye,
-            Vec3::X,
-            Vec3::ZERO,
-            false
-        ));
+        let view = UseView::new(eye, Vec3::X, Vec3::ZERO, false);
+        let other = inv.player_use(&weapons, &world, &mut scene, &mut light, &view);
+        assert_eq!(other, None);
         assert!(!inv.carrying());
         assert_eq!(light.bodies[light.dynamic[&0]].gravity_scale(), 0.);
     }
@@ -517,16 +381,9 @@ mod tests {
         // Looking down at the grenade from standing height (FindUseEntity's eye line).
         let eye = Vec3::Z * 64.;
         let forward = (Vec3::new(40., 0., 4.) - eye).normalize();
-        assert!(inv.player_use(
-            &weapons,
-            &world,
-            &mut scene,
-            &mut physics,
-            eye,
-            forward,
-            Vec3::ZERO,
-            false
-        ));
+        let view = UseView::new(eye, forward, Vec3::ZERO, false);
+        let other = inv.player_use(&weapons, &world, &mut scene, &mut physics, &view);
+        assert_eq!(other, None);
         assert!(inv.carrying());
         assert_eq!(inv.carry.as_ref().unwrap().entity, frag);
         // Held: lifted off the floor in front of the eye; the fuse keeps running and

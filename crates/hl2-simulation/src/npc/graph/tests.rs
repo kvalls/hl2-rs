@@ -1,6 +1,7 @@
 //! Routes over the installed game's maps.
 use super::super::*;
 use crate::entities::Scene;
+use crate::npc_probe::ActorHull;
 use crate::physics::Physics;
 
 /// An installed map with its physics after `seconds` in which the input was delivered.
@@ -47,6 +48,15 @@ impl Map {
     }
     /// `actor` stands at `feet` and is asked to walk to the entity `mark`.
     fn walk(&mut self, actor: &str, feet: Vec3, mark: &str, tolerance: Tolerance) -> GoalState {
+        self.go(actor, feet, mark, (MoveStyle::Walk, tolerance))
+    }
+    fn go(
+        &mut self,
+        actor: &str,
+        feet: Vec3,
+        mark: &str,
+        (style, tolerance): (MoveStyle, Tolerance),
+    ) -> GoalState {
         let entity = self.named(actor);
         let key = GoalKey {
             scene: 1,
@@ -56,7 +66,7 @@ impl Map {
         let request = MoveRequest {
             target_entity: 0,
             target_feet: self.world.entities[self.named(mark)].origin(),
-            style: MoveStyle::Walk,
+            style,
             event_distance: 0.,
             tolerance,
             arrival_yaw: None,
@@ -69,6 +79,56 @@ impl Map {
         };
         (self.controller).request(key, request, pose, &self.physics, &[])
     }
+}
+
+/// d1_trainstation_03's raid: a citizen runs from the doorway to his mark, past the one who stands
+/// just inside.
+#[test]
+#[ignore = "requires an installed owned HL2 copy"]
+fn owned_runner_goes_round_the_man_in_the_doorway() {
+    let mut map = Map::after("d1_trainstation_03", ("nobody", "Use"), 0.03);
+    let runner = map.named("fleeing_citizen_1");
+    let peeker = map.named("citizen_PreRaid_Peeker");
+    let others = [ActorHull {
+        entity: Some(peeker),
+        feet: Vec3::new(-3904., -4440., 384.03),
+        hull: map.controller.actors[&peeker].ground.hull,
+    }];
+    let mut feet = Vec3::new(-3616., -4704., 384.03);
+    let style = MoveStyle::parse("run_protected_all").unwrap();
+    let (mark, how) = ("mark_RaidRoom_02", (style, Tolerance::Event));
+    map.go("fleeing_citizen_1", feet, mark, how);
+    let mut way = Vec::new();
+    for tick in 0..600 {
+        let pose = ActorPose {
+            entity: runner,
+            feet,
+            yaw_degrees: 90.,
+            scripted_by: None,
+        };
+        for step in (map.controller).tick(&map.physics, &[pose], &others, 0.015, false) {
+            feet = step.feet;
+            if tick % 12 == 0 {
+                way.push((tick, feet.truncate().round(), format!("{:?}", step.state)));
+            }
+        }
+    }
+    let mark = Vec3::new(-4002., -4135., 384.03);
+    assert!(feet.distance(mark) < 40., "{feet}: {way:?}");
+}
+
+/// d1_trainstation_05: the teleporter's switch is a small brush in its lever's model.
+#[test]
+#[ignore = "requires an installed owned HL2 copy"]
+fn owned_switch_is_found_in_its_lever() {
+    use crate::player_use::UseView;
+    let map = Map::after("d1_trainstation_05", ("tport_switch_cover_1", "Open"), 4.);
+    let feet = Vec3::new(-7122.66, -1299.79, 0.03);
+    let eye = feet + Vec3::Z * 64.;
+    let forward = (Vec3::new(-7079., -1273., 55.) - eye).normalize();
+    let view = UseView::new(eye, forward, feet, false);
+    let used = map.scene.find_use(&map.world, &map.physics, &view);
+    assert_eq!(used, Some(map.named("tport_switch")));
 }
 
 /// d1_trainstation_05: Kleiner's lift has brought him up; he walks off it to his console.

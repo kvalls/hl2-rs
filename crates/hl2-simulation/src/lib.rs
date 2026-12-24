@@ -39,6 +39,7 @@ pub mod phys_explosion;
 pub mod player_damage;
 pub mod player_ladders;
 pub mod player_pickup;
+pub mod player_use;
 pub mod projectiles;
 pub mod ragdolls;
 pub mod rotating;

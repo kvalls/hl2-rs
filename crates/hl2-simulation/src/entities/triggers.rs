@@ -4,10 +4,16 @@ use super::{number, HurtState, Scene, PLAYER};
 use crate::object_orders::Order;
 use crate::trains::Teleport;
 use glam::Vec3;
-use modkit_core::World;
+use modkit_core::{BrushModel, Entity, World};
 
 /// SF_TELEPORT_PRESERVE_ANGLES.
 const PRESERVE_ANGLES: u32 = 0x20;
+
+/// The brush model `e` is made of.
+pub(crate) fn brush_model_of<'a>(world: &'a World, e: &Entity) -> Option<&'a BrushModel> {
+    let id = e.get("model")?.strip_prefix('*')?.parse::<usize>().ok()?;
+    world.brush_models.iter().find(|m| m.id == id)
+}
 
 impl Scene {
     /// SDK FrameUpdatePostEntityThink soundscape pass for the player's ear (eye) position,
@@ -195,15 +201,13 @@ impl Scene {
         self.touches(world, id, feet + Vec3::Z * 36., Vec3::new(16., 16., 36.))
     }
 
+    pub(crate) fn brush_model<'a>(&self, world: &'a World, id: usize) -> Option<&'a BrushModel> {
+        brush_model_of(world, self.ent(world, id))
+    }
+
     /// A box (center, half extents) overlapping the entity's brush model.
     pub(super) fn touches(&self, world: &World, id: usize, center: Vec3, half: Vec3) -> bool {
-        let e = self.ent(world, id);
-        let Some(model) = e
-            .get("model")
-            .and_then(|s| s.strip_prefix('*'))
-            .and_then(|s| s.parse::<usize>().ok())
-            .and_then(|id| world.brush_models.iter().find(|m| m.id == id))
-        else {
+        let Some(model) = self.brush_model(world, id) else {
             return false;
         };
         let state = &self.states[id];

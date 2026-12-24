@@ -4,7 +4,7 @@
 //! PhysicsTouchTriggers for a mover and everything parented to it). d1_trainstation_04's
 //! elevator takes its lighting origin from such a trigger; trams and vehicles set off others.
 use super::{is_vphysics_class, Scene};
-use crate::{brush_solidity, npc_makers::is_npc_class};
+use crate::{brush_solidity, entities::triggers::brush_model_of, npc_makers::is_npc_class};
 use glam::{Mat3, Vec3};
 use modkit_core::{Entity, World};
 
@@ -72,10 +72,7 @@ impl Scene {
 
 /// The box around an entity's brushes or collision model in its own frame.
 pub(super) fn own_box(world: &World, n: usize, e: &Entity) -> Option<(Vec3, Vec3)> {
-    let model = e.get("model").unwrap_or("");
-    let (mins, maxs) = if let Some(id) = model.strip_prefix('*') {
-        let id = id.parse::<usize>().ok()?;
-        let model = world.brush_models.iter().find(|m| m.id == id)?;
+    let (mins, maxs) = if let Some(model) = brush_model_of(world, e) {
         (model.mins, model.maxs)
     } else {
         let instance = world.model_instances.iter().find(|i| i.entity == Some(n))?;

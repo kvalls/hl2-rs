@@ -5,6 +5,7 @@ mod npc_death;
 mod player_outcome;
 mod shot_effect;
 mod steps;
+mod use_key;
 mod zombies;
 use anyhow::Result;
 use bevy::prelude::Resource;
@@ -15,6 +16,7 @@ use hl2_simulation::{
     gameplay::{Inventory, Weapon},
     npc::Controller,
     physics::Physics,
+    player_use::UseView,
     projectiles::Projectiles,
     selection::{Selection, SelectionResult},
 };
@@ -747,29 +749,8 @@ impl Gameplay {
                     continue;
                 }
                 Action::Use => {
-                    // CPlayerPickupController first (drop while carrying, pick up a
-                    // small prop), then the existing door/button use.
-                    if self.inventory.player_use(
-                        &self.weapons,
-                        &self.world,
-                        &mut self.scene,
-                        physics,
-                        eye,
-                        direction,
-                        player.feet,
-                        player.crouched,
-                    ) {
-                        continue;
-                    }
-                    if let Some((id, _)) = physics.ray(eye, direction, 96.) {
-                        let state = self.ai_player_state(player, fly, direction);
-                        if !self
-                            .ai
-                            .player_used(id, &self.world, &mut self.scene, physics, state)
-                        {
-                            self.scene.use_entity_at(&self.world, id, player.feet);
-                        }
-                    }
+                    let view = UseView::new(eye, direction, player.feet, player.crouched);
+                    self.use_key(physics, player, &view, fly);
                     continue;
                 }
                 Action::Impulse => {
