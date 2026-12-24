@@ -38,7 +38,7 @@
     ]
   },
   {
-    "tick": 120,
+    "tick": 360,
     "paused": true,
     "label": "flashlight-viewmodel-smg"
   }
