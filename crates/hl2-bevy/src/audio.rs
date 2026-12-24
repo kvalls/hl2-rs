@@ -598,6 +598,11 @@ pub fn observe(
     (mut trace, mut removed): (Option<ResMut<AudioTrace>>, RemovedComponents<SoundPlayer>),
 ) {
     if let Some(trace) = trace.as_deref_mut() {
+        if audio.frame.is_multiple_of(16) && !audio.spatial.is_empty() {
+            trace.write(
+                serde_json::json!({"event":"levels","frame":audio.frame,"placed":audio.spatial}),
+            );
+        }
         for entity in removed.read() {
             if let Some((path, seconds, position)) = trace.live.remove(&entity) {
                 trace.write(serde_json::json!({"event":"removed","path":path,"frame":audio.frame,

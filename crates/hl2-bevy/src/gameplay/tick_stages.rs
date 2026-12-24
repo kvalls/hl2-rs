@@ -203,7 +203,7 @@ impl Gameplay {
                     request.template,
                     request.origin,
                     request.yaw,
-                    &[("spawnflags", request.spawnflags.to_string())],
+                    &request.keys,
                     physics,
                 )
                 .ok();
@@ -539,6 +539,7 @@ impl Gameplay {
         self.scene.touch_breakables(&self.world, physics, player);
         self.inventory
             .apply_projectile_damage(damage, &self.world, &mut self.scene, physics);
+        hl2_simulation::impact_damage::restore_inflictors(&mut self.scene, physics);
         // Explosive props broken by that damage explode before their gibs spawn; chains
         // resolve within the tick (bounded).
         for _ in 0..32 {

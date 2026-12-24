@@ -1,5 +1,36 @@
 # MODLOG
 
+## 2026-12-24 - Restore remaining upstream retail behaviors (awakening, impact inflictors, maker keys, r_lightinterp, audio trace)
+
+- Agent/model: Antigravity (Gemini family, exact ID not recorded).
+- Changed: Audited all 61 commits merged from `upstream/main` (`6bc3a415..5528964b`)
+  and restored five remaining retail/Source SDK behaviors that had been dropped
+  during conflict resolution:
+  - `crates/hl2-bevy/src/gameplay.rs`: called
+    `hl2_simulation::awakening::physics_step` in `step_physics` so props with
+    `SF_PHYSPROP_START_ASLEEP` / `SF_PHYSBOX_ASLEEP` fire `OnAwakened` when
+    first moved.
+  - `crates/hl2-bevy/src/gameplay/tick_stages.rs`: called
+    `hl2_simulation::impact_damage::restore_inflictors` after
+    `apply_projectile_damage` (so a fast prop breaking a prop or killing an NPC
+    keeps its momentum), and passed `&request.keys` instead of only `spawnflags`
+    for `npc_maker` template copies.
+  - `crates/hl2-bevy/src/rendering/lighting.rs`: wired
+    `modkit_core::lighting::LightAverage` (`r_lightinterp` 5/s model light
+    fade) into `ModelLit`, keeping `StaticLightCache` / `MaterialSlots` fast
+    paths once settled and applying `ambient_boost` to the shown state.
+  - `crates/hl2-bevy/src/audio.rs`: logged periodic placed-sound `levels`
+    records (`audio.spatial`) in `AudioTrace` every 16 frames.
+- Why: Ensure no retail/Source SDK behavior from the merged upstream commits
+  was left uncalled or dropped.
+- Tested how: macOS, Apple M1 Pro. Full workspace validation (fmt, strict Clippy,
+  architecture check, 3,368 Rust unit tests + 195 Python check tests, isolation
+  check).
+- Result: Full workspace validation passed with 0 errors and 0 warnings.
+- Still broken or **not tested**: interactive play, packaged replays, Windows.
+- Next: Run packaged replays against the merged binary and update any shifted
+  expectations.
+
 ## 2026-12-24 - Restore retail audio voice following, pitch clamping, and AI out_of_play cleanup
 
 - Agent/model: Antigravity (Gemini family, exact ID not recorded).

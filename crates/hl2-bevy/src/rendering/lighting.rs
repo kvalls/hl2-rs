@@ -32,6 +32,8 @@ pub struct ModelLit {
     last_seen: Option<glam::Vec3>,
     /// Last unobstructed light-cache cell `(cache_cell(origin), half_lambert)`.
     last_cell: Option<([i32; 3], bool)>,
+    /// What it shows of the light there (`r_lightinterp` fade).
+    light: Option<modkit_core::lighting::LightAverage>,
     /// Entity lights (muzzle elights) lit this draw last time: relight once they end.
     dynamic: bool,
     /// The baked light it had last, whose light styles may change.
@@ -58,6 +60,7 @@ impl ModelLit {
             last: None,
             last_seen: None,
             last_cell: None,
+            light: None,
             dynamic: false,
             baked: None,
             cubemap: None,
@@ -66,6 +69,32 @@ impl ModelLit {
             origins: None,
             origins_changes: 0,
         }
+    }
+    /// Whether the model's interpolated light has caught up to its target.
+    fn settled(&self) -> bool {
+        self.light
+            .as_ref()
+            .is_none_or(modkit_core::lighting::LightAverage::settled)
+    }
+    /// The light its draw shows `now`, on the way to `target`.
+    fn average(
+        &mut self,
+        target: Option<&modkit_core::lighting::LightState>,
+        now: f64,
+    ) -> Option<modkit_core::lighting::LightState> {
+        match (&mut self.light, target) {
+            (Some(light), Some(target)) => light.follow(target),
+            (None, Some(target)) => {
+                self.light = Some(modkit_core::lighting::LightAverage::new(
+                    target.clone(),
+                    now,
+                ));
+            }
+            _ => {}
+        }
+        let light = self.light.as_mut()?;
+        light.advance(now);
+        Some(light.shown().clone())
     }
     /// The point its entity is lit at: its own illumination point unless the entity names a
     /// lighting origin (hl2_simulation::lighting_origins).
@@ -471,31 +500,25 @@ fn present_draw_lighting(
         .any(|l| modkit_core::lighting::dynamic_reaches(origin, l));
     let moved_less_than_4 = moved_within_4(ctx.data, lit, origin);
     let same_light = !lit_dynamic && !lit.dynamic && moved_less_than_4 && same_baked;
-    if lit.entity.is_some() && same_light {
-        let cached_origin = lit.last.map_or(origin, |(p, _)| p);
-        finish_skipped_draw(
-            ctx,
-            (lit, tag, cached_origin, lit_dynamic, illumination),
-            cache,
-            (materials, slots),
-            material,
-        );
-        return;
-    }
     let cell = modkit_core::lighting::cache_cell(origin);
     let reaches_center = (moved_less_than_4 && lit.last_cell == Some((cell, lit.half_lambert)))
         || ctx.data.trace(origin, cell_center(cell)).is_none();
-    if lit.entity.is_some()
-        && !lit_dynamic
+    let same_cell = !lit_dynamic
         && !lit.dynamic
         && same_baked
         && reaches_center
-        && lit.last_cell == Some((cell, lit.half_lambert))
-    {
-        lit.last = Some((origin, lit.half_lambert));
+        && lit.last_cell == Some((cell, lit.half_lambert));
+    let holds = lit.entity.is_some() && (same_light || same_cell);
+    if holds && lit.settled() {
+        let skipped_origin = if same_light {
+            lit.last.map_or(origin, |(p, _)| p)
+        } else {
+            lit.last = Some((origin, lit.half_lambert));
+            origin
+        };
         finish_skipped_draw(
             ctx,
-            (lit, tag, origin, lit_dynamic, illumination),
+            (lit, tag, skipped_origin, lit_dynamic, illumination),
             cache,
             (materials, slots),
             material,
@@ -510,7 +533,14 @@ fn present_draw_lighting(
     let uniform = compute_draw_uniform(
         ctx,
         lit,
-        (&current, origin, cell_center_ok, lit_dynamic, same_light),
+        (
+            &current,
+            origin,
+            cell_center_ok,
+            lit_dynamic,
+            same_light,
+            holds,
+        ),
         ambient,
         illumination,
         cache,
@@ -627,11 +657,12 @@ fn room_ambient(
 
 fn compute_draw_uniform(
     ctx: &LightingContext<'_>,
-    lit: &ModelLit,
-    (current, origin, cell_center_ok, lit_dynamic, same_light): (
+    lit: &mut ModelLit,
+    (current, origin, cell_center_ok, lit_dynamic, same_light, holds): (
         &ModelLighting,
         glam::Vec3,
         Option<[i32; 3]>,
+        bool,
         bool,
         bool,
     ),
@@ -639,41 +670,41 @@ fn compute_draw_uniform(
     illumination: modkit_core::lighting::ModelIllumination,
     cache: &mut StaticLightCache,
 ) -> ModelLighting {
-    if lit.entity.is_none() && same_light && current.params.w == 2. {
+    if lit.entity.is_none() && same_light && lit.settled() && current.params.w == 2. {
         let mut uniform = *current;
         uniform.basis = ctx.view;
         return uniform;
     }
-    let state = if let Some(bake) = ambient {
-        cache.scratch.ambient = lit.baked.unwrap_or(bake.cube);
-        cache.scratch.lights.clear();
-        cache.scratch.sources.clear();
-        cache.scratch.importance.clear();
-        if lit_dynamic {
-            for light in &ctx.elights[..ctx.unbaked] {
-                ctx.data.add_dynamic(&mut cache.scratch, origin, light);
+    let target = (!holds).then(|| {
+        if let Some(bake) = ambient {
+            cache.scratch.ambient = lit.baked.unwrap_or(bake.cube);
+            cache.scratch.lights.clear();
+            cache.scratch.sources.clear();
+            cache.scratch.importance.clear();
+            if lit_dynamic {
+                for light in &ctx.elights[..ctx.unbaked] {
+                    ctx.data.add_dynamic(&mut cache.scratch, origin, light);
+                }
             }
+            &cache.scratch
+        } else if lit_dynamic {
+            cache.dynamic_state(
+                ctx.data,
+                lit.entity,
+                origin,
+                cell_center_ok,
+                false,
+                ctx.elights,
+            )
+        } else {
+            cache.sample_static_state(ctx.data, lit.entity, origin, cell_center_ok, false)
         }
-        &cache.scratch
-    } else if lit_dynamic {
-        cache.dynamic_state(
-            ctx.data,
-            lit.entity,
-            origin,
-            cell_center_ok,
-            illumination.ambient_boost(),
-            ctx.elights,
-        )
-    } else {
-        cache.sample_static_state(
-            ctx.data,
-            lit.entity,
-            origin,
-            cell_center_ok,
-            illumination.ambient_boost(),
-        )
-    };
-    let mut uniform = ModelLighting::from_state(state, lit.half_lambert);
+    });
+    let mut state = lit.average(target, ctx.game.scene.time).unwrap_or_default();
+    if ambient.is_none() && illumination.ambient_boost() {
+        ctx.data.boost(&mut state, origin);
+    }
+    let mut uniform = ModelLighting::from_state(&state, lit.half_lambert);
     if let Some(bake) = ambient {
         uniform.apply_bake(bake);
     }
@@ -1054,12 +1085,20 @@ mod tests {
         };
         assert_ne!(dynamic_slot, static_expected);
 
-        // Extinguish dynamic light: static cache restores exact baseline lighting without rescan.
+        // Extinguish dynamic light and let r_lightinterp fade it out and settle back to baseline.
+        {
+            let scene = &mut app
+                .world_mut()
+                .resource_mut::<crate::gameplay::Gameplay>()
+                .scene;
+            scene.states[1].killed = true;
+            scene.time += 2.;
+        }
+        app.update();
         app.world_mut()
             .resource_mut::<crate::gameplay::Gameplay>()
             .scene
-            .states[1]
-            .killed = true;
+            .time += 0.1;
         app.update();
         let restored_slot = {
             let mats = app.world().resource::<Assets<SourceMaterial>>();
@@ -1181,11 +1220,14 @@ mod tests {
         };
 
         // Move across the leaf plane x = 0 into the dimmer leaf (-50, 0, 0).
-        app.world_mut()
-            .resource_mut::<crate::gameplay::Gameplay>()
-            .scene
-            .states[0]
-            .origin = glam::Vec3::new(-50., 0., 0.);
+        {
+            let scene = &mut app
+                .world_mut()
+                .resource_mut::<crate::gameplay::Gameplay>()
+                .scene;
+            scene.states[0].origin = glam::Vec3::new(-50., 0., 0.);
+            scene.time += 0.2;
+        }
         app.update();
         let dim = {
             let mats = app.world().resource::<Assets<SourceMaterial>>();

@@ -850,16 +850,26 @@ impl Gameplay {
             player.velocity.length() > 1.,
         );
         self.apply_explosions_and_ragdolls(physics, player);
+        self.step_physics(physics, isolation, performance);
+        self.post_physics_impacts(physics);
+        self.tick_sounds_and_decals(physics, eye, direction);
+    }
+    fn step_physics(
+        &mut self,
+        physics: &mut Physics,
+        isolation: crate::isolation::Isolation,
+        performance: Option<&crate::performance::Performance>,
+    ) {
         if isolation.no_physics_step {
             physics.last_step_ms = 0.;
             if let Some(p) = performance {
                 p.record_ms("sim_physics", 0.0);
             }
-        } else {
-            timed(performance, "sim_physics", || physics.tick(TICK));
+            return;
         }
-        self.post_physics_impacts(physics);
-        self.tick_sounds_and_decals(physics, eye, direction);
+        timed(performance, "sim_physics", || {
+            hl2_simulation::awakening::physics_step(&self.world, &mut self.scene, physics, TICK);
+        });
     }
     pub fn report(&self, physics: &Physics) -> serde_json::Value {
         let entities: Vec<_> = self.world.entities.iter().enumerate()
