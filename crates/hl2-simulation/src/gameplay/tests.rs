@@ -1,5 +1,6 @@
 mod crates;
 mod pickups;
+mod refused_hits;
 mod shotgun;
 mod underwater;
 #[test]

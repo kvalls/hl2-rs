@@ -1761,6 +1761,11 @@ pub fn apply_hit(
         }
         return false;
     }
+    // DispatchTraceAttack -> PassesDamageFilter, before TraceAttack: friends neither bleed nor lose health.
+    let kind = hits::bullet_kind(ammo_type, melee);
+    if hits::refuse_filtered_damage(world, scene, id, attacker.attacker(), kind) {
+        return false;
+    }
     hits::record_hit_location(scene, (id, e.class()), hit, melee);
     // CHalfLife2::GetAmmoDamage: the player's shots on NPCs scale by skill
     // (AdjustPlayerDamageInflicted); CAI_BaseNPC::TraceAttack then scales by the
@@ -1805,11 +1810,6 @@ pub fn apply_hit(
         damage
     };
     let damage = hits::club_damage(e, melee, scene.states[id].value, damage);
-    // TakeDamage -> PassesDamageFilter: the shooter's friends or damagefilter keep health.
-    let kind = hits::bullet_kind(ammo_type, melee);
-    if hits::refuse_filtered_damage(world, scene, id, attacker.attacker(), kind) {
-        return false;
-    }
     scene.last_npc_hit = Some(NpcHitReport {
         entity: id,
         hitgroup: hit.hitgroup,

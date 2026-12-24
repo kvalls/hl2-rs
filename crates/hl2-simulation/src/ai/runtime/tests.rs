@@ -4,6 +4,7 @@ use modkit_core::Entity;
 mod escort;
 mod scripting;
 mod squad_recall;
+mod squad_use;
 
 fn entity(pairs: &[(&str, &str)]) -> Entity {
     Entity {

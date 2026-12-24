@@ -3,6 +3,7 @@
 //! jointed physics bodies placed at the death pose, nudged by the death force, then
 //! driving the skinned mesh. Bones without a solid keep their death-pose transform
 //! relative to their parent. DESIGN 14n session 30 (11) steps (b)-(c).
+
 use crate::entities::Scene;
 use crate::physics::Physics;
 use glam::{Mat4, Quat, Vec3};
@@ -13,6 +14,7 @@ use std::sync::Arc;
 
 mod death;
 mod friction;
+mod prop_gib;
 #[cfg(test)]
 use death::physics_bone;
 use death::{body_poses, corpse_takes_frame, force_body};
@@ -69,6 +71,9 @@ pub struct Ragdoll {
     pins: Vec<RigidBodyHandle>,
     /// Render alpha once retired (C_ClientRagdoll::SUB_Remove starts FadeOut).
     fade: Option<f32>,
+    /// A breakable's piece is a server ragdoll: outside the client LRU, it fades from this
+    /// scene time, out of view (SUB_StartFadeOut; infinite without a fade time).
+    gib_fade_at: Option<f64>,
     /// C_ClientRagdoll::HandleAnimatedFriction.
     friction: AnimatedFriction,
     /// CRagdoll::CheckSettleStationaryRagdoll.
@@ -115,6 +120,7 @@ impl Ragdoll {
             born,
             pins: Vec::new(),
             fade: None,
+            gib_fade_at: None,
             friction: AnimatedFriction::default(),
             settle: Settle::new(born),
             pose_settled: false,
@@ -529,10 +535,11 @@ impl Ragdolls {
         forward: Vec3,
         dt: f32,
     ) {
+        self.fade_prop_gibs(scene, eye, forward);
         let mut lru: Vec<(u64, usize)> = self
             .active
             .iter()
-            .filter(|(_, r)| r.fade.is_none())
+            .filter(|(_, r)| r.fade.is_none() && r.gib_fade_at.is_none())
             .map(|(&id, r)| (r.serial, id))
             .collect();
         lru.sort_unstable();
@@ -559,8 +566,9 @@ impl Ragdolls {
         }
         let mut done = Vec::new();
         for (&id, r) in &mut self.active {
+            let speed = r.fade_speed(scene.time);
             if let Some(alpha) = &mut r.fade {
-                *alpha = (*alpha - FADE_SPEED * dt).max(0.);
+                *alpha = (*alpha - speed * dt).max(0.);
                 if *alpha == 0. {
                     done.push(id);
                 }
@@ -600,6 +608,7 @@ impl Ragdolls {
     pub fn simulating(&self, physics: &Physics) -> usize {
         self.active
             .values()
+            .filter(|r| r.gib_fade_at.is_none())
             .filter(|r| {
                 physics
                     .ragdoll_body_center(r.bodies[0])
@@ -1174,6 +1183,7 @@ mod tests {
                     born: 0.,
                     pins: Vec::new(),
                     fade: None,
+                    gib_fade_at: None,
                     friction: AnimatedFriction::default(),
                     settle: Settle::new(0.),
                     pose_settled: false,
@@ -1251,6 +1261,7 @@ mod tests {
             born: 0.,
             pins: Vec::new(),
             fade: None,
+            gib_fade_at: None,
             friction: AnimatedFriction::default(),
             settle: Settle::new(0.),
             pose_settled: false,

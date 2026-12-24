@@ -1671,7 +1671,6 @@ mod tests {
         game.inventory.reserve_ammo.insert("SMG1".into(), 90);
         game.inventory.pistol_ammo = 18;
         let light = game.scene.flashlight.step(
-            true,
             1,
             true,
             None,
@@ -1722,7 +1721,6 @@ mod tests {
         assert!(!game.inventory.suit);
         assert_eq!(game.inventory.armor, 0.);
         let light = game.scene.flashlight.step(
-            true,
             0,
             true,
             None,

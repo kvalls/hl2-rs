@@ -490,9 +490,8 @@ bathroom fixtures with the beam on.
 ## Sprint stamina (2026-12-05)
 
 Use the existing HEV auxiliary power model for sprint. Gate the movement speed before
-the player move, reuse the installed HUD and sounds, and retain the independent Episode
-Two flashlight battery. Check exhaustion, fresh-press recovery and shared use with the
-legacy flashlight, with a packaged movement replay and timings.
+the player move, reuse the installed HUD and sounds, and retain the flashlight's
+independent battery (every game since 2026-12-24). Check exhaustion and fresh-press recovery, with a packaged movement replay and timings.
 
 ## Retail world fidelity (2026-12-05)
 
@@ -2203,9 +2202,9 @@ panel painter; keep the new power element in its own child module and extract th
 font helper to keep the HUD file smaller. Pass the host flashlight state as a borrowed value
 and present it after its update. Do no asset reads or text lookup in frame systems.
 
-Legacy: rounded chunk count, device line, maximum-charge fade, low-charge colour and
-active-device geometry from the installed sequences. Episode Two: independent battery,
-on/off glyphs, charge bar and exhausted alpha, with no legacy flashlight device line.
+Suit power: rounded chunk count, device lines, maximum-charge fade, low-charge colour and
+active-device geometry from the installed sequences. Flashlight, in every game since
+2026-12-24: independent battery, on/off glyphs, charge bar and exhausted alpha.
 Sprint and oxygen devices remain outside this flashlight step (simulation does not yet
 supply them). Preserve suit/death/background visibility and proportional/HUD aspect layout.
 

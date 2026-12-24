@@ -3,15 +3,13 @@
 //! `UpdateLightNew` places the flashlight. `source.wesl` reads that light: it projects the installed cookie
 //! (`effects/flashlight_border`, bound in every Source material) with the engine's attenuation, Lambert term
 //! and far fade; the light's radius carries the linear attenuation (the low-power flicker). Its square
-//! depth frustum matches the cookie; the circle-bounded cookie fits the spotlight cone. Episode Two keeps
-//! its own battery; HL2, Episode One and Lost Coast run the flashlight on suit power.
+//! depth frustum matches the cookie; the circle-bounded cookie fits the spotlight cone. In
+//! every game the flashlight has its own battery.
 mod depth;
 mod viewmodel;
 pub(crate) use viewmodel::ViewmodelLight;
 
-use crate::{
-    FlyCamera, campaign::Campaign, gameplay::Gameplay, simulation::Simulation, ui_host::Console,
-};
+use crate::{FlyCamera, gameplay::Gameplay, simulation::Simulation, ui_host::Console};
 use bevy::{
     ecs::{
         entity::Entity,
@@ -77,7 +75,6 @@ fn view(camera: &Transform) -> (glam::Vec3, glam::Vec3, glam::Vec3, glam::Vec3) 
 
 type Scene<'w> = (
     Option<Res<'w, Console>>,
-    Res<'w, Campaign>,
     Option<ResMut<'w, Gameplay>>,
     ResMut<'w, Simulation>,
 );
@@ -97,7 +94,7 @@ type FlyCameraQuery<'w, 's> = Query<
 pub(crate) fn update(
     mut commands: Commands,
     time: Res<Time<Virtual>>,
-    (ui, campaign, game, mut sim): Scene,
+    (ui, game, mut sim): Scene,
     mut host: ResMut<HostFlashlight>,
     mut camera: FlyCameraQuery,
     mut lights: Query<(&mut Transform, &mut SpotLight), Without<FlyCamera>>,
@@ -106,16 +103,8 @@ pub(crate) fn update(
     let Some(mut game) = game else {
         return;
     };
-    let name = campaign
-        .loaded_map
-        .as_ref()
-        .map_or("hl2", |m| m.game.as_str());
     let context = Context {
         suit: game.inventory.suit,
-        episodic: matches!(name, "episodic" | "ep2"),
-        easy: ui
-            .as_ref()
-            .is_some_and(|ui| ui.source.config.gameplay.skill == 1),
         infinite_aux_power: ui
             .as_ref()
             .is_some_and(|ui| ui.source.cheats && ui.source.infinite_aux_power),
@@ -129,7 +118,6 @@ pub(crate) fn update(
     } = &mut *game;
     let was_on = scene.flashlight.state().is_some_and(|state| state.on);
     let state = scene.flashlight.step(
-        name != "ep2",
         std::mem::take(&mut sim.flashlight_toggles),
         !sim.player.dead,
         (!sim.paused && !sim.loading).then_some(time.delta_secs()),
@@ -139,7 +127,7 @@ pub(crate) fn update(
         host.placer.turn_on();
     }
     let on = state.on && !sim.loading;
-    let power = state.power();
+    let power = state.battery;
     for sound in state.sounds.drain(..) {
         sound_requests.push(sound.into());
     }
@@ -360,7 +348,6 @@ mod tests {
         sim.background_level = background_level;
         app.insert_resource(Time::<Virtual>::default());
         app.insert_resource(console);
-        app.insert_resource(Campaign::default());
         app.insert_resource(Gameplay::synthetic(modkit_core::World::default()));
         app.insert_resource(sim);
         app.insert_resource(HostFlashlight::default());

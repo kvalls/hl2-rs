@@ -50,6 +50,43 @@ pub struct PropBreak {
     pub brush_chunks: Option<(Vec3, Vec3, &'static str)>,
 }
 
+impl PropBreak {
+    /// Where a piece starts and how fast (PropBreakableCreateAll), without its burst.
+    fn piece_motion(&self, gib: &modkit_core::BreakModel) -> (Vec3, Vec3) {
+        // VectorTransform(offset - placementOrigin, parent matrix); placement
+        // attachments are not read (none on the HL2 props checked so far).
+        let position = self.origin + self.rotation * gib.offset;
+        let arm = position - self.center_of_mass;
+        (position, self.velocity + self.angular_velocity.cross(arm))
+    }
+}
+/// A piece's burst: away from the parent's origin; with no offset, toward its own center.
+pub(crate) fn burst(speed: f32, parent: Vec3, position: Vec3, center: Vec3) -> Vec3 {
+    let mut direction = position - parent;
+    if direction == Vec3::ZERO {
+        direction = center - parent;
+    }
+    direction.normalize_or_zero() * speed
+}
+
+/// A piece that is a ragdoll (BreakModelCreate_Ragdoll): its pose and the motion every solid gets.
+#[derive(Clone, Debug)]
+pub struct RagdollGib {
+    pub model: String,
+    /// The parent's m_nSkin.
+    pub skin: i32,
+    pub origin: Vec3,
+    pub rotation: Quat,
+    /// Units/s.
+    pub velocity: Vec3,
+    /// World-space radians/s.
+    pub angular_velocity: Vec3,
+    /// The burst speed, and the parent's origin it goes away from.
+    pub burst: (f32, Vec3),
+    /// Seconds before SUB_FadeOut; 0: it stays.
+    pub fade_time: f32,
+}
+
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Gib {
     pub id: u64,
@@ -94,7 +131,9 @@ pub struct Gibs {
     next_id: u64,
     pub spawned: usize,
     pub removed: usize,
-    /// Gib models not created (ragdoll gibs need ragdolls; models without physics).
+    /// Ragdoll gibs of this tick's breaks, for the host to create.
+    pub ragdolls: Vec<RagdollGib>,
+    /// Gib models not created (no physics, or no ragdoll).
     pub skipped: Vec<String>,
     rng: u64,
 }
@@ -107,6 +146,12 @@ pub fn render_key(model: &str, skin: i32) -> String {
     }
 }
 impl Gibs {
+    /// Notes a gib model that could not be created.
+    pub fn skip(&mut self, model: &str) {
+        if !self.skipped.iter().any(|m| m == model) {
+            self.skipped.push(model.to_string());
+        }
+    }
     /// PropBreakableCreateAll for every prop broken this tick.
     pub fn spawn(
         &mut self,
@@ -150,29 +195,28 @@ impl Gibs {
             };
             for gib in list {
                 let key = format!("{}#0", gib.model);
-                if gib.ragdoll || !world.model_physics.contains_key(&key) {
-                    if !self.skipped.contains(&gib.model) {
-                        self.skipped.push(gib.model.clone());
-                    }
+                let (position, mut velocity) = parent.piece_motion(gib);
+                let speed = gib.burst.unwrap_or(DEFAULT_BURST);
+                if gib.ragdoll {
+                    self.ragdolls.push(RagdollGib {
+                        model: gib.model.clone(),
+                        skin: parent.skin,
+                        origin: position,
+                        rotation: parent.rotation,
+                        velocity,
+                        angular_velocity: parent.angular_velocity,
+                        burst: (speed, parent.origin),
+                        fade_time: gib.fade_time,
+                    });
+                    continue;
+                }
+                if !world.model_physics.contains_key(&key) {
+                    self.skip(&gib.model);
                     continue;
                 }
                 let center = local_center(world, &key);
-                // VectorTransform(offset - placementOrigin, parent matrix); placement
-                // attachments are not read (none on the HL2 props checked so far).
-                let position = parent.origin + parent.rotation * gib.offset;
-                let mut velocity = parent.velocity
-                    + parent
-                        .angular_velocity
-                        .cross(position - parent.center_of_mass);
-                let burst = gib.burst.unwrap_or(DEFAULT_BURST);
-                if burst != 0. {
-                    // From the parent origin; with no offset, toward the piece's center.
-                    let mut direction = position - parent.origin;
-                    if direction == Vec3::ZERO {
-                        direction = position + parent.rotation * center - parent.origin;
-                    }
-                    velocity += direction.normalize_or_zero() * burst;
-                }
+                let at = position + parent.rotation * center;
+                velocity += burst(speed, parent.origin, position, at);
                 let local_angular_degrees = parent.rotation.inverse()
                     * (parent.angular_velocity * 180. / std::f32::consts::PI);
                 let body = physics.add_prop_body(
@@ -371,7 +415,6 @@ impl Gibs {
         forward: Vec3,
         held: impl Fn(usize) -> bool,
     ) {
-        let facing = Vec3::new(forward.x, forward.y, 0.).normalize_or_zero();
         let mut removed = Vec::new();
         for gib in &mut self.active {
             if let Some(state) = physics.body_state(gib.body) {
@@ -381,10 +424,7 @@ impl Gibs {
             if time < gib.next_think {
                 continue;
             }
-            let los = gib.world_center() - eye;
-            let in_view =
-                Vec3::new(los.x, los.y, 0.).normalize_or_zero().dot(facing) > PLAYER_FIELD_OF_VIEW;
-            if held(gib.entity()) || in_view {
+            if held(gib.entity()) || in_view(gib.world_center() - eye, forward) {
                 gib.next_think = time + 1.;
                 gib.alpha = 255;
                 continue;
@@ -406,6 +446,12 @@ impl Gibs {
             }
         }
     }
+}
+
+/// CBaseCombatCharacter::FInViewCone for the player: `los` from the eye against `forward`.
+pub(crate) fn in_view(los: Vec3, forward: Vec3) -> bool {
+    let flat = |v: Vec3| Vec3::new(v.x, v.y, 0.).normalize_or_zero();
+    flat(los).dot(flat(forward)) > PLAYER_FIELD_OF_VIEW
 }
 
 fn fold_bounds(mut points: impl Iterator<Item = Vec3>) -> Option<(Vec3, Vec3)> {
@@ -547,9 +593,16 @@ mod tests {
         let mut gibs = Gibs::default();
         let turned = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
         gibs.spawn(vec![parent(turned)], &world, &mut physics, 0.);
-        // Ragdoll gibs need ragdolls: skipped and reported.
         assert_eq!(gibs.active.len(), 2);
-        assert_eq!(gibs.skipped, vec!["models/box_ragdoll.mdl".to_string()]);
+        assert!(gibs.skipped.is_empty());
+        // The ragdoll piece is left to the host, with the parent's pose and motion.
+        let [ragdoll] = &gibs.ragdolls[..] else {
+            panic!("{:?}", gibs.ragdolls);
+        };
+        assert_eq!(ragdoll.model, "models/box_ragdoll.mdl");
+        assert_eq!(ragdoll.origin, Vec3::new(0., 0., 100.));
+        assert_eq!((ragdoll.rotation, ragdoll.fade_time), (turned, 2.));
+        assert!(ragdoll.velocity.distance(Vec3::new(50., 0., 0.)) < 1e-3);
         // The offset is in the parent's model space: +x turned to +y.
         let first = physics.body_state(gibs.active[0].body).unwrap();
         assert!(first.position.distance(Vec3::new(0., 10., 100.)) < 1e-3);

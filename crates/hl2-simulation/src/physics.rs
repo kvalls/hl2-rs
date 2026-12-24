@@ -27,7 +27,7 @@ mod player_trace;
 mod rays;
 mod shadow_push;
 mod world_brushes;
-use drag_step::{apply_drag, apply_water_drag, drag_geometry};
+use drag_step::{apply_drag, drag_geometry};
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RayHit {
     pub entity: usize,

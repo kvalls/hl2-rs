@@ -573,6 +573,7 @@ impl Gameplay {
             physics,
             self.scene.time,
         );
+        self.spawn_ragdoll_gibs(physics);
         self.gibs.spawn_shots(
             std::mem::take(&mut self.scene.env_shooters.shots),
             &self.world,

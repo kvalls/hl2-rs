@@ -107,6 +107,8 @@ pub struct Console {
     /// `cl_drawhud`: draw the gameplay HUD (default on; cheat to disable).
     pub draw_hud: bool,
     pub ladder_use_only: bool,
+    /// `npc_citizen_auto_player_squad_allow_use`: Use on a citizen asks it into the squad.
+    pub squad_allow_use: bool,
     /// `smoothstairs`: ease the drawn view height over steps (retail default on).
     pub smooth_stairs: bool,
     /// `rope_wind_dist`: distance from a rope within which wind gusts blow (units).
@@ -335,6 +337,7 @@ impl Default for Console {
             infinite_aux_power: false,
             draw_hud: true,
             ladder_use_only: false,
+            squad_allow_use: false,
             smooth_stairs: true,
             rope_wind_dist: hl2_simulation::ropes::WIND_DIST,
             eject_brass: true,

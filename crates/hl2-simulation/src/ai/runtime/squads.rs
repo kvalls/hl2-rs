@@ -13,6 +13,7 @@ use glam::Vec3;
 use modkit_core::World;
 
 mod autosummon;
+mod commander_use;
 
 /// PLAYER_SQUADNAME (ai_basenpc.h).
 const PLAYER_SQUAD_NAME: &str = "player_squad";
@@ -302,6 +303,8 @@ pub(super) struct CommanderState {
     anchor: Vec3,
     pub(super) recall_after: f64,
     pub(super) update_at: f64,
+    /// `npc_citizen_auto_player_squad_allow_use`: Use on a citizen asks it into the squad.
+    pub(super) allow_use: bool,
 }
 
 /// One autosquad candidate (SDK SquadCandidate_t).

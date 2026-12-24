@@ -44,18 +44,40 @@ pub(super) fn record_prop_breaks(
     }
     // CBreakableProp::Precache: whatever its health, a Break input can break it.
     if let Entry::Vacant(entry) = model_breaks.entry(asset_key) {
-        let phy = format!("{}.phy", strip_mdl_ext(&instance.model));
-        let gibs = vfs
-            .read(&phy)
-            .ok()
-            .flatten()
-            .and_then(|data| crate::phy::read_keyvalues(&data).ok())
-            .map(|entries| crate::phy::break_models(&entries))
-            .unwrap_or_default();
+        let gibs = read_breaks(vfs, &instance.model);
         if !gibs.is_empty() {
             entry.insert(gibs);
         }
     }
+}
+
+/// The `break` blocks of a model's .phy.
+fn read_breaks(vfs: &crate::vpk::Vfs, model: &str) -> Vec<modkit_core::BreakModel> {
+    vfs.read(&format!("{}.phy", strip_mdl_ext(model)))
+        .ok()
+        .flatten()
+        .and_then(|data| crate::phy::read_keyvalues(&data).ok())
+        .map(|entries| crate::phy::break_models(&entries))
+        .unwrap_or_default()
+}
+
+/// The ragdolls that `world`'s breakable props break into (a cardboard box's flattened
+/// one) with their skins, from its entities alone: they need a template before models load.
+pub fn ragdoll_gibs(world: &World, vfs: &crate::vpk::Vfs) -> BTreeSet<(String, i32)> {
+    let props = world.entities.iter().filter(|e| has_prop_data(e.class()));
+    let models: BTreeSet<(String, i32)> = props
+        .filter_map(|e| {
+            let skin = e.get("skin").and_then(|s| s.trim().parse().ok());
+            Some((e.get("model")?.to_lowercase(), skin.unwrap_or(0)))
+        })
+        .collect();
+    let pieces = models.iter().flat_map(|(model, skin)| {
+        let breaks = read_breaks(vfs, model).into_iter();
+        breaks
+            .filter(|gib| gib.ragdoll)
+            .map(|gib| (gib.model, *skin))
+    });
+    pieces.collect()
 }
 
 /// Case-insensitive check for a `.mdl` model path suffix.

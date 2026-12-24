@@ -7,6 +7,7 @@ mod npc_death;
 mod npc_spawn;
 mod player_outcome;
 mod player_use;
+mod ragdoll_gibs;
 mod shot_effect;
 mod templates;
 mod tick_stages;

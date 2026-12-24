@@ -1971,7 +1971,7 @@ bump-normal flashlight shading and native side-by-side parity are **not tested**
 ### 23f. Flashlight power HUD (2026-10-25)
 
 `hud::power` reads `HudSuitPower` and `HudFlashlight` through the running game's VFS on the
-map worker. Labels resolve `#Valve_Hud_AUX_POWER`, `#Valve_Hud_FLASHLIGHT` and `#Valve_Hud_SPRINT` at load time.
+map worker. Labels resolve `#Valve_Hud_AUX_POWER`, `#Valve_Hud_OXYGEN` and `#Valve_Hud_SPRINT` at load time.
 Font ranges, chunk geometry and colours come from the owned resources. Fixed text/icon
 quads are prepared on that worker. Resizing selects an authored font range and scales the
 prepared glyphs; frame systems do no font rasterization or text lookup for this element.
@@ -1979,8 +1979,8 @@ prepared glyphs; frame systems do no font rasterization or text lookup for this 
 The auxiliary panel shares `NumericHudEffects` with the numeric HUD: `AuxPowerColor`,
 `BgColor`, position and size are animated from the installed `SuitAuxPower*` sequences.
 Chunk rounding sets the low-power threshold. Active devices show their own labels, and full
-recharge fades the panel away. Episode Two's flashlight uses glyphs
-169/174 from its installed HUD icon font, normal/caution colours, a separate chunk bar,
+recharge fades the panel away. In every game (2026-12-24) the flashlight uses glyphs
+169/174 from the installed HUD icon font, normal/caution colours, a separate chunk bar,
 and the dim off state; it never draws the flashlight as a suit device. Both displays need
 a live suited player, draw inside the HUD aspect frame, and are hidden in background levels.
 The host presents the HUD after updating the flashlight.

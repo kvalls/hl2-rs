@@ -44,37 +44,7 @@ pub(super) fn apply_drag(
     dt: f32,
     angular: bool,
 ) {
-    drag_with(
-        body,
-        geometry,
-        density,
-        dt,
-        angular,
-        crate::drag::step_factor,
-    );
-}
-
-/// Water drag: [`apply_drag`] with the implicit step multiplier.
-pub(super) fn apply_water_drag(
-    body: &mut RigidBody,
-    geometry: &crate::drag::DragGeometry,
-    density: f32,
-    dt: f32,
-    angular: bool,
-) {
-    let factor = crate::drag::implicit_step_factor;
-    drag_with(body, geometry, density, dt, angular, factor);
-}
-
-fn drag_with(
-    body: &mut RigidBody,
-    geometry: &crate::drag::DragGeometry,
-    density: f32,
-    dt: f32,
-    angular: bool,
-    step_factor: fn(f32, f32, f32, f32) -> f32,
-) {
-    use crate::drag::{angular_query, linear_query, DEFAULT_COEFFICIENT};
+    use crate::drag::{angular_query, linear_query, step_factor, DEFAULT_COEFFICIENT};
     let props = body.mass_properties().local_mprops;
     let inertia = props.inv_principal_inertia.powf(0.5);
     let inv_inertia = Vec3::new(

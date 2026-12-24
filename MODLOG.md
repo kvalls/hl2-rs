@@ -1,5 +1,44 @@
 # MODLOG
 
+## 2026-12-24 - Six play reports: flashlight battery, blood, Use, water and cardboard boxes
+
+- Agent/model: Claude Code desktop, claude-opus-5-6. One review subagent (model not recorded).
+- Changed:
+  - Flashlight: its own battery in every game; the mode that shared suit power is gone, with its HUD line.
+  - Blood: a hit that the victim refuses ends before `record_hit_location`, so it leaves no blood.
+  - `npc_citizen_auto_player_squad_allow_use` (default 0): at 1, Use recruits a citizen
+    (`ai/runtime/squads/commander_use.rs`).
+  - Water: `physics/fluid.rs` has its own drag (`water_drag`): skin and pressure shares of
+    `density x speed^2 / 2`, density scaled by the body's buoyancy ratio, taken implicitly.
+  - Ragdoll pieces of breakable props: the loader finds them in the props' `.phy`
+    (`models::ragdoll_gibs`) and adds a hidden template per model and skin; a break creates the
+    ragdoll at the prop's pose with its velocity, the burst on the first solid only, outside the
+    client ragdoll limit, fading out of view (`ragdolls/prop_gib.rs`).
+- Why: owner play reports of 2026-12-24. Sources: Source SDK `hl2_player.cpp`
+  (`Flashlight_UseLegacyVersion`), `baseentity_shared.cpp` (`DispatchTraceAttack`), `npc_citizen17.cpp`
+  (`CommanderUse`), `props.cpp` and `props_shared.cpp` (`BreakModelCreate_Ragdoll`,
+  `PropBreakableCreateAll`), `physics_prop_ragdoll.cpp`; installed `surfaceproperties.txt`, `.phy` files.
+- Tested how: macOS, Apple M1 Pro.
+  `cargo test -p hl2-simulation -p source-assets -p hl2-ui -p hl2-bevy --lib`: 2371 passed, 0 failed.
+  Owned files, `--ignored`: `owned_cardboard` (hl2-simulation), `hud::power` (hl2-ui),
+  `simulation::swimming` (hl2-bevy; 4 of 5, see below). Strict Clippy, formatting, architecture check.
+  `ONLY='power_hud flashlight_availability hud campaign_squad' python3 scripts/checks/replays.py`: 4 passed.
+  Hidden packaged game, before and after: `d1_canals_01`, a punted box moved 3 units before, now
+  flies to the bank; released 100 units deep it was still 30 units under after 2.5 s, now it is up in
+  0.6 s; `wood_crate001a` goes down under the player. `d1_trainstation_05`: a box hit with the crowbar
+  vanished before, now folds open on the floor. `d1_trainstation_02`: a rebel hit with the crowbar
+  bled before and does not now; a Metrocop still bleeds. `d3_c17_10a`: Use leaves a rebel alone, and
+  recruits them with the cvar at 1.
+- Result: four rows fixed, two questions answered in docs/retail-differences.md.
+- Still broken or not tested: the full validation was not run. `canals_shallow_and_bottom_walking`
+  (owned) fails in its `descend_bank_shallow_to_waist` case. That case failed before this change too,
+  with another message (stuck at tick 10; now it never reaches water level 1); the cause is not
+  established. A box seen again while it fades is whole but still drawn in the blended pass. The canals swimming tests now board props where they
+  float and wait until they settle. Not tested: the native game side by side, above all how long
+  props bob; frame times; Windows. Props created by console commands have no ragdoll piece unless the
+  map holds the same one. Not implemented: citizens' answers to Use, `npc_citizen_auto_player_squad` 0.
+- Next: the owner's confirmation in play.
+
 ## 2026-12-24 - Episode One's opening shows and hands over control
 
 - Agent/model: Claude Code desktop, claude-opus-5-6. One review subagent (model not recorded).

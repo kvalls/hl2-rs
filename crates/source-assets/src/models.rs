@@ -324,8 +324,8 @@ pub use bodygroups::{
     body_value, body_variants, entity_body, set_body_value, set_bodygroup, RUNTIME_BODYGROUPS,
 };
 pub use chunks::{
-    brush_break_sound, brush_chunk_set, brush_material, has_prop_data, shoot_model, shooter_models,
-    used_chunk_models,
+    brush_break_sound, brush_chunk_set, brush_material, has_prop_data, ragdoll_gibs, shoot_model,
+    shooter_models, used_chunk_models,
 };
 use collision::append_map_collision;
 pub mod ai_activities;

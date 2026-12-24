@@ -121,21 +121,23 @@ fn draw(hud: &WeaponHud, light: &Flashlight, inv: &Inventory, time: f64) {
 #[ignore = "requires an owned installed Half-Life 2 copy"]
 fn installed_auxiliary_layout_localization_fades_and_visibility() {
     let hud = installed("hl2");
-    let mut light = Flashlight::new(true);
+    let mut light = Flashlight::default();
     let mut inv = Inventory::default();
     inv.suit = true;
     inv.health = 100.;
     draw(&hud, &light, &inv, 0.);
     draw(&hud, &light, &inv, 1.);
-    assert!(hud.canvas.drain().is_empty(), "full power has faded away");
-    light.on = true;
+    // The battery stays; full suit power has faded away.
+    let battery = hud.canvas.drain().len();
+    assert_eq!(hud.power_report()["color"][3], 0.);
+    light.sprint(true, true, true, 1.5);
     light.suit_power.power = 90.;
     draw(&hud, &light, &inv, 2.);
     draw(&hud, &light, &inv, 3.);
     let report = hud.power_report();
     assert_eq!(report["device"], true);
     assert_eq!(report["rect"], serde_json::json!([36., 877., 229., 81.]));
-    assert!(!hud.canvas.drain().is_empty());
+    assert!(hud.canvas.drain().len() > battery);
     light.suit_power.power = 24.;
     draw(&hud, &light, &inv, 4.);
     draw(&hud, &light, &inv, 5.);
@@ -170,13 +172,14 @@ fn installed_episode_two_battery_is_independent_and_draws_both_states() {
     let mut inv = Inventory::default();
     inv.suit = true;
     inv.health = 100.;
-    let mut light = Flashlight::new(false);
+    let mut light = Flashlight::default();
     let context = Context {
         suit: true,
         now: 1.,
         ..Default::default()
     };
     draw(&hud, &light, &inv, 0.);
+    draw(&hud, &light, &inv, 0.9);
     let off = hud.canvas.drain();
     assert!(!off.is_empty(), "charged off glyph");
     light.toggle(context);
@@ -199,7 +202,7 @@ fn installed_episode_two_battery_is_independent_and_draws_both_states() {
 
 #[test]
 #[ignore = "requires an owned installed Half-Life 2 copy"]
-fn installed_oxygen_device_draws_oxygen_label_and_stacks_with_sprint_and_flashlight() {
+fn installed_oxygen_device_draws_oxygen_label_and_stacks_with_sprint() {
     let hud = installed("hl2");
     let mut controller = hl2_simulation::flashlight::PlayerFlashlight::default();
     let context = Context {
@@ -207,7 +210,7 @@ fn installed_oxygen_device_draws_oxygen_label_and_stacks_with_sprint_and_flashli
         now: 1.,
         ..Default::default()
     };
-    controller.step(false, 0, true, None, context);
+    controller.step(0, true, None, context);
     assert!(controller.breather(true, 1.));
     let mut inv = Inventory::default();
     inv.suit = true;
@@ -225,13 +228,13 @@ fn installed_oxygen_device_draws_oxygen_label_and_stacks_with_sprint_and_flashli
         one_device.len()
     );
 
-    light.on = true;
     light.sprint(true, true, true, 2.5);
     draw(&hud, &light, &inv, 2.5);
     draw(&hud, &light, &inv, 3.5);
-    let three_devices = hud.canvas.drain();
-    assert!(
-        three_devices.len() > one_device.len() + 10,
-        "expected OXYGEN + FLASHLIGHT + SPRINT stacked labels"
+    let two_devices = hud.canvas.drain();
+    assert_eq!(
+        two_devices.len(),
+        one_device.len() + "SPRINT".len(),
+        "expected OXYGEN + SPRINT stacked labels"
     );
 }

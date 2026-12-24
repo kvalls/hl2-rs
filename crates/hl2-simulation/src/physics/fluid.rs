@@ -8,20 +8,23 @@
 //! - buoyancy: the water's weight over the submerged hull volume (Archimedes), the hull
 //!   volume spread over a 3 x 3 x 3 grid of the body's own box so that each cell pushes
 //!   at its submerged centre and a tilted body rights itself;
-//! - drag: the drag controller's query (`drag.rs`), which FluidStartTouch also scales
-//!   by the fluid's density. Vertical motion meets the full density, as the bottom of a
-//!   floating body is wholly in water; sideways motion and spin meet it in proportion to
-//!   the submerged volume.
-use super::{apply_water_drag, body_bounds, Physics, SCALE};
-use crate::drag::{
-    angular_query, implicit_step_factor, linear_query, DragGeometry, DEFAULT_COEFFICIENT,
-};
+//! - drag: the fluid's own, not the air drag controller's: a small share of the full
+//!   `density x speed^2 / 2` over the body's wet skin, so light props keep moving in water
+//!   and shoot up to its surface. The density is the water's times the body's buoyancy
+//!   ratio (mass over hull volume times material density), as for the lift.
+use super::{body_bounds, Physics, SCALE};
+use crate::drag::{angular_query, linear_query, DragGeometry, DEFAULT_COEFFICIENT};
 use glam::{Mat3, Vec3};
 use rapier3d::parry::bounding_volume::Aabb;
 use rapier3d::prelude::{ColliderSet, RigidBody, RigidBodyHandle};
 
 /// The `water` surfaceprop's density (kg/m^3).
 pub const WATER_DENSITY: f32 = 1000.;
+/// Drag along the leading skin and against the projected area (the maps' `damping` 0.01).
+const SKIN_DRAG: f32 = 0.05;
+const PRESSURE_DRAG: f32 = 0.01;
+/// The skin's mean arm for spin drag, of the half diagonal (exact for a cube).
+const SKIN_ARM: f32 = 0.62;
 /// Cells per axis of the buoyancy grid.
 const GRID: usize = 3;
 
@@ -54,6 +57,8 @@ pub struct BodyShape {
     pub local: Aabb,
     /// The colliders' volume (m^3).
     pub volume: f32,
+    /// That volume over the hull's own: the share of the water's density the body meets.
+    pub ratio: f32,
     /// The drag geometry water acts on: the hull's own projected areas. Brush solids
     /// store zero drag fractions (no air drag), but water still meets their faces.
     pub geometry: Option<DragGeometry>,
@@ -78,6 +83,11 @@ impl BodyShape {
         Some(Self {
             local: body_bounds::local_bounds(body, colliders)?,
             volume,
+            ratio: if hull_volume > 0. {
+                volume / hull_volume
+            } else {
+                1.
+            },
             geometry: super::drag_geometry(body, colliders),
         })
     }
@@ -150,9 +160,9 @@ impl Physics {
             }
             let submerged = submerged / pushes.len() as f32;
             if let (Some(geometry), true) = (item.shape.geometry, submerged > 0.) {
-                water_drag(body, &geometry, submerged, dt);
                 let angular = !self.angular_drag_disabled.contains(&item.body);
-                apply_water_drag(body, &geometry, WATER_DENSITY * submerged, dt, angular);
+                let density = WATER_DENSITY * item.shape.ratio * submerged;
+                water_drag(body, &geometry, density, dt, angular);
             }
         }
     }
@@ -193,20 +203,30 @@ impl Physics {
     }
 }
 
-/// Vertical water drag on a body whose bottom is in water: the drag query of its vertical
-/// velocity with the full water density.
-fn water_drag(body: &mut RigidBody, geometry: &DragGeometry, submerged: f32, dt: f32) {
+/// Water drag on a body whose `density` is the fluid's share it meets (submerged part times
+/// buoyancy ratio): half of `density x speed^2` over the body's leading skin, which for a convex
+/// body is half its surface, and over its projected area. A turning body meets it at the skin's
+/// distance from the centre. Taken implicitly, so a step slows a body and never turns it back.
+fn water_drag(body: &mut RigidBody, geometry: &DragGeometry, density: f32, dt: f32, angular: bool) {
     let props = body.mass_properties().local_mprops;
+    let faces = geometry.faces();
+    let skin = SKIN_DRAG * faces.element_sum();
+    let to_local = body.rotation().inverse();
     let v = body.linvel();
-    let local = body.rotation().inverse() * Vec3::new(0., 0., v.z);
-    let query = linear_query(
-        geometry.linear_basis(props.inv_mass),
-        local,
-        DEFAULT_COEFFICIENT,
-    );
-    // Not more than the submerged part can push: a barely wet body is barely held.
-    let factor = implicit_step_factor(query, -0.5, WATER_DENSITY, dt) * submerged.sqrt().min(1.);
-    body.set_linvel(Vec3::new(v.x, v.y, v.z * (1. + factor)), false);
+    let speed = v.length();
+    let facing = (to_local * v).abs().dot(faces);
+    let factor = 0.5 * density * (skin * speed + PRESSURE_DRAG * facing) * dt * props.inv_mass;
+    body.set_linvel(v / (1. + factor), false);
+    if !angular {
+        return;
+    }
+    // Spin about the body's principal axes.
+    let to_world = *body.rotation() * props.principal_inertia_local_frame;
+    let w = to_world.inverse() * body.angvel();
+    let arm = geometry.extents.length() * 0.5 * SKIN_ARM;
+    let torque = 0.5 * density * skin * arm.powi(3) * w.length() * dt;
+    let slowed = w / (Vec3::ONE + torque * props.inv_principal_inertia);
+    body.set_angvel(to_world * slowed, false);
 }
 
 #[cfg(test)]

@@ -36,6 +36,19 @@ sv_ladder_useonly
     value Some("0")
   1 1: error "sv_ladder_useonly [0|1]: require Use to mount an authored ladder"
     value Some("0")
+npc_citizen_auto_player_squad_allow_use
+  query: no effect
+    | "npc_citizen_auto_player_squad_allow_use" = "0"
+    value Some("0")
+  1: no effect
+    | npc_citizen_auto_player_squad_allow_use 1
+    value Some("1")
+  x: error "npc_citizen_auto_player_squad_allow_use [0|1]: let Use ask a citizen into the player's squad"
+    value Some("0")
+  9: error "npc_citizen_auto_player_squad_allow_use [0|1]: let Use ask a citizen into the player's squad"
+    value Some("0")
+  1 1: error "npc_citizen_auto_player_squad_allow_use [0|1]: let Use ask a citizen into the player's squad"
+    value Some("0")
 smoothstairs
   query: no effect
     | "smoothstairs" = "1"

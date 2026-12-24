@@ -63,6 +63,14 @@ pub(super) fn ladder_use_only_value(console: &Console) -> Option<String> {
     Some(u8::from(console.ladder_use_only).to_string())
 }
 
+pub(super) fn squad_allow_use(console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {
+    bool_cvar(console, spec, args, |c| &mut c.squad_allow_use)
+}
+
+pub(super) fn squad_allow_use_value(console: &Console) -> Option<String> {
+    Some(u8::from(console.squad_allow_use).to_string())
+}
+
 /// `smoothstairs` (retail default 1): ease the view height over steps.
 pub(super) fn smooth_stairs(console: &mut Console, spec: &Spec, args: &[String]) -> Outcome {
     bool_cvar(console, spec, args, |c| &mut c.smooth_stairs)

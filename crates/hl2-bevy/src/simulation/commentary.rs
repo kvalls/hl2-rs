@@ -20,6 +20,7 @@ pub(super) fn before_gameplay_tick(
 ) {
     if let Some(ui) = ui.as_deref() {
         game.scene.trains.player_ladders.use_only = ui.source.ladder_use_only;
+        game.ai.set_squad_allow_use(ui.source.squad_allow_use);
         game.scene
             .flashlight
             .set_infinite_aux_power(ui.source.cheats && ui.source.infinite_aux_power);

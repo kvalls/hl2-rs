@@ -1,5 +1,14 @@
 # STATUS
 
+Six play reports (2026-12-24). The flashlight has its own battery in every game; friends who refuse
+a hit do not bleed; punted and released cardboard boxes move through water and surface; hit ones
+fold open instead of vanishing; Use recruits nobody unless
+`npc_citizen_auto_player_squad_allow_use` is 1. Run
+`cargo test --locked -p hl2-simulation --lib -- --include-ignored fluid refused_hits squad_use cardboard`.
+How long props bob beside the native game, frame times and Windows **not tested**. Known failure:
+owned `canals_shallow_and_bottom_walking_has_no_stalls_or_hitches`; the same case failed before this
+work with another message, cause not established.
+
 One request to an agent (2026-12-23, map extension task 19). `prompt_agent claude`, then
 `prompt make this wall brick` in the console. Run
 `cargo test --locked -p hl2-debug --features bevy prompt`. `claude` answered a request

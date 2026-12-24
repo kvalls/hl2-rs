@@ -36,7 +36,6 @@ mod tests {
         scene.send(42, "DisableFlashlight", "");
         scene.tick(&world, Vec3::ZERO, 0.015);
         let state = scene.flashlight.step(
-            true,
             1,
             true,
             None,
@@ -64,14 +63,14 @@ mod tests {
             suit: true,
             ..Default::default()
         };
-        scene.flashlight.step(true, 1, true, None, context);
+        scene.flashlight.step(1, true, None, context);
         scene.fire(0, "OnTrigger", 0); // The relay, rather than the player, is activator.
         scene.tick(&world, Vec3::ZERO, 0.015);
-        let state = scene.flashlight.step(true, 0, true, None, context);
+        let state = scene.flashlight.step(0, true, None, context);
         assert!(state.disabled && !state.on);
         assert!(scene.send_named("!player", "EnableFlashlight", "", 0.));
         scene.tick(&world, Vec3::ZERO, 0.015);
-        assert!(scene.flashlight.step(true, 1, true, None, context).on);
+        assert!(scene.flashlight.step(1, true, None, context).on);
         assert_eq!(scene.diagnostics.inputs_delivered, 2);
     }
 

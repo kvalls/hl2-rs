@@ -45,6 +45,13 @@ impl MotionState {
 }
 
 impl Physics {
+    /// IPhysicsObject::SetVelocity: world units/s and rad/s; the body wakes.
+    pub(crate) fn launch_body(&mut self, body: RigidBodyHandle, velocity: Vec3, spin: Vec3) {
+        if let Some(b) = self.bodies.get_mut(body) {
+            b.set_linvel(super::vector(velocity), true);
+            b.set_angvel(spin, true);
+        }
+    }
     pub(crate) fn register_motion(
         &mut self,
         id: usize,

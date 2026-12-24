@@ -1032,27 +1032,26 @@ def check_hud():
 
 
 def check_power_hud():
-    """Legacy auxiliary power and Episode Two's separate flashlight battery."""
+    """The flashlight's own battery, apart from suit power, in Half-Life 2 and Episode Two."""
     def run(name: str, map_name: str, fixture: str) -> dict:
         result = game(name, "--map", map_name, "--width", "1920", "--height", "1080",
                       "--movement-script", f"test-inputs/{fixture}.json")
         holds("capture exists", result.capture is not None and result.capture.exists())
         holds("script completed", result.report["render"]["simulation"]["script_finished"])
         return result.report["render"]["presentation"]
+    def battery(drawn: dict):
+        power, state = drawn["hud"]["power"], drawn["flashlight"]["state"]
+        holds("the light drains its battery alone", power["battery_initialized"]
+              and not power["device"] and power["suit_power"] == 100
+              and 90 < state["battery"] < 100 and state["on"], power)
     on = run("power_hud_on", "d1_trainstation_02", "bevy-flashlight-hud-on")
-    power = on["hud"]["power"]
-    holds("legacy device and charge", power["device"] and 90 < power["suit_power"] < 100, power)
-    holds("auxiliary panel visible", power["color"][3] > 0.8, power)
-    expect("one-device layout", power["rect"], [36, 877, 229, 81])
+    battery(on)
     off = run("power_hud_recharged", "d1_trainstation_02", "bevy-flashlight-hud-recharged")
     power = off["hud"]["power"]
     holds("recharged and faded", not power["device"] and power["suit_power"] == 100
           and power["color"][3] == 0, power)
-    ep2 = run("power_hud_ep2", "ep2_background01", "bevy-flashlight-hud-on")
-    power = ep2["hud"]["power"]
-    state = ep2["flashlight"]["state"]
-    holds("Episode Two battery", power["battery_initialized"] and not power["device"]
-          and power["suit_power"] == 100 and 90 < state["battery"] < 100 and state["on"], power)
+    holds("battery recharged", off["flashlight"]["state"]["battery"] == 100, off["flashlight"])
+    battery(run("power_hud_ep2", "ep2_background01", "bevy-flashlight-hud-on"))
 
 
 def check_flashlight_shadows():
@@ -1252,8 +1251,8 @@ def check_flashlight_availability():
         expect(label + " light", sample["flashlight"]["on"], on)
         expect(label + " permission", sample["flashlight"]["disabled"], disabled)
     state = result.sample("reenabled-on")["gameplay"]["flashlight"]
-    holds("legacy suit power drains", state["battery"] is None
-          and 90 < state["suit_power"]["power"] < 100, state)
+    holds("the battery drains, not suit power", 90 < state["battery"] < 100
+          and state["suit_power"]["power"] == 100, state)
 
     for label in ("dead-off", "dead-blocked"):
         sample = result.sample(label)
@@ -1262,7 +1261,7 @@ def check_flashlight_availability():
     expect("permission before direct load", result.sample("disabled-before-direct")["gameplay"]["flashlight"]["disabled"], True)
     fresh = result.sample("direct-load-fresh")["gameplay"]["flashlight"]
     holds("direct load resets player flashlight", not fresh["on"] and not fresh["disabled"]
-          and fresh["suit_power"]["power"] == 100, fresh)
+          and fresh["suit_power"]["power"] == 100 and fresh["battery"] == 100, fresh)
 
 
 def check_options_status():

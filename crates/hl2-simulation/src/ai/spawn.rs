@@ -371,10 +371,26 @@ pub fn append_required_pool(
     }
     let shooters = crate::env_shooter::ragdoll_models(world);
     let gibs = dep_gibs.into_iter().map(str::to_owned).chain(shooters);
-    for gib in gibs {
-        if templates(world, &gib_label(&gib)).is_empty() {
-            world.entities.push(gib_template_entity(&gib));
+    append_gib_templates(world, gibs.map(|model| (model, 0)));
+}
+/// Append a hidden raggib template for each of `gibs` (model, skin) that has none, labelled
+/// by its render key.
+pub fn append_gib_templates(
+    world: &mut modkit_core::World,
+    gibs: impl IntoIterator<Item = (String, i32)>,
+) {
+    for (model, skin) in gibs {
+        let label = gib_label(&crate::gibs::render_key(&model, skin));
+        if !templates(world, &label).is_empty() {
+            continue;
         }
+        let mut template = gib_template_entity(&model);
+        if skin != 0 {
+            template.properties.retain(|(key, _)| key != POOL_KEY);
+            template.properties.push(("skin".into(), skin.to_string()));
+            template.properties.push((POOL_KEY.into(), label));
+        }
+        world.entities.push(template);
     }
 }
 /// Source's edict limit (MAX_EDICT_BITS 11, a compile-time constant tied to the

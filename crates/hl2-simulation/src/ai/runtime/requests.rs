@@ -607,8 +607,8 @@ impl AiRuntime {
     }
 
     /// +USE on an AI NPC (npc_metropolice's SetUse(PrecriminalUse)). False when the AI
-    /// is off or `id` is not an AI cop, so the host falls back to the ordinary use (the
-    /// companions' CommanderUse/speech is not reconstructed).
+    /// is off or `id` is not an AI cop, so the host falls back to the ordinary use (a citizen
+    /// may join the squad first; CommanderUse's speech is not reconstructed).
     pub fn player_used(
         &mut self,
         id: usize,
@@ -617,7 +617,11 @@ impl AiRuntime {
         physics: &Physics,
         player: PlayerState,
     ) -> bool {
-        if !self.enabled || self.actors.get(&id).is_none_or(|a| a.class.cop().is_none()) {
+        if !self.enabled {
+            return false;
+        }
+        if self.actors.get(&id).is_none_or(|a| a.class.cop().is_none()) {
+            self.commander_use(id, world, scene);
             return false;
         }
         if !scene.ai_scripted(id) {

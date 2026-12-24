@@ -1,4 +1,4 @@
-//! Auxiliary suit power and Episode Two's separate flashlight battery.
+//! Auxiliary suit power and the flashlight's separate battery.
 use super::font::PreparedText;
 use super::{
     number, HudFont, NumericHudEffects, NumericPanel, NumericProperty, PanelEffects, PanelLayout,
@@ -143,7 +143,6 @@ impl PowerHud {
                 ),
                 &[
                     &loc.text("#Valve_Hud_AUX_POWER"),
-                    &loc.text("#Valve_Hud_FLASHLIGHT"),
                     &loc.text("#Valve_Hud_SPRINT"),
                     &loc.text("#Valve_Hud_OXYGEN"),
                 ],
@@ -204,14 +203,13 @@ impl PowerState {
             effects.panels[NumericPanel::Flashlight as usize]
                 .set_rect(hud.power.battery_layout.rect_for(viewport));
         }
-        if light.battery.is_some() && !self.battery_initialized {
+        if !self.battery_initialized {
             start("SuitFlashlightOn", effects);
             self.battery_initialized = true;
         }
         let power = light.suit_power.power;
-        let devices = u32::from(light.suit_power.breathing())
-            + u32::from(light.battery.is_none() && light.on)
-            + u32::from(light.suit_power.sprinting());
+        let devices =
+            u32::from(light.suit_power.breathing()) + u32::from(light.suit_power.sprinting());
         let (count, enabled) = hud.power.bar.chunks(power);
         for event in self
             .transitions(power, devices, enabled <= count / 4, resized)
@@ -273,13 +271,11 @@ impl WeaponHud {
             .state
             .borrow_mut()
             .observe(self, light, time, &mut effects);
-        if let Some(battery) = light.battery {
-            self.draw_battery(
-                battery,
-                light.on,
-                effects.panels[NumericPanel::Flashlight as usize],
-            );
-        }
+        self.draw_battery(
+            light.battery,
+            light.on,
+            effects.panels[NumericPanel::Flashlight as usize],
+        );
         self.draw_auxiliary(light, effects.panels[NumericPanel::SuitPower as usize]);
     }
     fn draw_auxiliary(&self, light: &Flashlight, panel: PanelEffects) {
@@ -310,9 +306,8 @@ impl WeaponHud {
             tint,
         );
         let active_labels = [
-            (light.suit_power.breathing(), 3usize),
-            (light.battery.is_none() && light.on, 1usize),
-            (light.suit_power.sprinting(), 2usize),
+            (light.suit_power.breathing(), 2usize),
+            (light.suit_power.sprinting(), 1usize),
         ];
         let mut label = vec2(
             rect.x + self.power.device_pos.x * scale,

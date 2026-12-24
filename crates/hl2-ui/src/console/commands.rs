@@ -189,6 +189,13 @@ pub const COMMANDS: &[Spec] = &[
         cheats::ladder_use_only_value,
     ),
     cvar(
+        "npc_citizen_auto_player_squad_allow_use",
+        "npc_citizen_auto_player_squad_allow_use [0|1]: let Use ask a citizen into the player's squad",
+        BOOLEAN,
+        cheats::squad_allow_use,
+        cheats::squad_allow_use_value,
+    ),
+    cvar(
         "smoothstairs",
         "smoothstairs [0|1]: smooth the player's view height when traversing stairs",
         BOOLEAN,

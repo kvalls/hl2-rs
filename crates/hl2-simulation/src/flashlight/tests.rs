@@ -3,8 +3,6 @@ use super::*;
 fn hl2(now: f64) -> Context {
     Context {
         suit: true,
-        episodic: false,
-        easy: false,
         infinite_aux_power: false,
         now,
     }
@@ -22,82 +20,20 @@ fn run(light: &mut Flashlight, from: f64, seconds: f64, context: impl Fn(f64) ->
 
 #[test]
 fn impulse_100_toggles_with_sounds_and_needs_the_suit() {
-    let mut light = Flashlight::new(true);
+    let mut light = Flashlight::default();
     light.toggle(Context {
         suit: false,
         ..hl2(0.)
     });
     assert!(!light.on, "no suit, no flashlight");
     light.toggle(hl2(0.));
-    assert!(light.on && light.suit_power.active());
+    assert!(light.on && !light.suit_power.active());
     light.toggle(hl2(1.));
-    assert!(!light.on && !light.suit_power.active());
+    assert!(!light.on);
     assert_eq!(light.sounds, [SOUND_ON, SOUND_OFF]);
-    light.set_enabled(false, hl2(2.));
+    light.set_enabled(false);
     light.toggle(hl2(2.));
     assert!(!light.on, "disabled");
-}
-
-#[test]
-fn the_legacy_flashlight_drains_suit_power_in_45_seconds_and_turns_off_below_4_8() {
-    let mut light = Flashlight::new(true);
-    light.turn_on(hl2(0.));
-    let now = run(&mut light, 0., 10., hl2);
-    assert!(
-        (light.suit_power.power - (100. - 22.22)).abs() < 0.1,
-        "{}",
-        light.suit_power.power
-    );
-    let mut now = now;
-    while light.on && now < 60. {
-        now = run(&mut light, now, 0.015, hl2);
-    }
-    assert!(!light.on, "off below 4.8 %");
-    assert!(light.suit_power.power < LEGACY_CUTOFF);
-    assert!((now - 42.9).abs() < 0.2, "about 95.2 / 2.222 s: {now}");
-    // Episodic drains half as fast.
-    let mut episodic = Flashlight::new(true);
-    let ep1 = |now| Context {
-        episodic: true,
-        ..hl2(now)
-    };
-    episodic.turn_on(ep1(0.));
-    run(&mut episodic, 0., 10., ep1);
-    assert!((episodic.suit_power.power - (100. - 11.11)).abs() < 0.1);
-}
-
-#[test]
-fn suit_power_recharges_half_a_second_after_the_last_device_and_off_costs_a_tenth_of_the_rate() {
-    let mut light = Flashlight::new(true);
-    light.turn_on(hl2(0.));
-    let now = run(&mut light, 0., 4.5, hl2);
-    let before = light.suit_power.power;
-    light.turn_off(hl2(now));
-    assert!((light.suit_power.power - (before - 0.2222)).abs() < 1e-3);
-    let after_off = light.suit_power.power;
-    let now = run(&mut light, now, 0.45, hl2);
-    assert_eq!(
-        light.suit_power.power, after_off,
-        "no recharge within 0.5 s"
-    );
-    run(&mut light, now, 1., hl2);
-    assert!(light.suit_power.power > after_off + 10.);
-}
-
-#[test]
-fn episode_two_battery_is_its_own() {
-    let mut light = Flashlight::new(false);
-    let ep2 = |now| Context {
-        episodic: true,
-        ..hl2(now)
-    };
-    light.turn_on(ep2(0.));
-    assert!(light.on && !light.suit_power.active());
-    let now = run(&mut light, 0., 9., ep2);
-    assert!((light.power() - 90.).abs() < 0.1);
-    light.turn_off(ep2(now));
-    run(&mut light, now, 0.3, ep2);
-    assert_eq!(light.power(), 100.);
 }
 
 #[test]
@@ -144,7 +80,7 @@ fn low_power_narrows_and_flickers() {
 
 #[test]
 fn sprint_drains_only_while_moving_and_needs_a_new_press_after_exhaustion() {
-    let mut light = Flashlight::new(true);
+    let mut light = Flashlight::default();
     let mut context = Context {
         suit: true,
         ..Default::default()
@@ -175,52 +111,65 @@ fn sprint_drains_only_while_moving_and_needs_a_new_press_after_exhaustion() {
 }
 
 #[test]
-fn sprint_shares_legacy_power_but_episode_two_flashlight_has_its_own_battery() {
-    let context = Context {
-        suit: true,
-        ..Default::default()
-    };
-    for (legacy, expected_power) in [(true, 85.278), (false, 87.5)] {
-        let mut light = Flashlight::new(legacy);
-        light.turn_on(context);
-        assert!(light.sprint(true, true, true, 0.));
-        light.update(1., context);
-        assert!((light.suit_power.power - expected_power).abs() < 1e-3);
-        assert!(light.on);
-        assert!(!light.sprint(true, false, false, 1.));
-        assert!(!light.suit_power.sprinting());
+fn the_flashlight_drains_its_own_battery_in_90_seconds_and_recharges_in_two() {
+    let mut light = Flashlight::default();
+    light.turn_on(hl2(0.));
+    let mut now = run(&mut light, 0., 9., hl2);
+    assert!((light.battery - 90.).abs() < 0.1);
+    assert_eq!(light.suit_power.power, 100., "suit power is untouched");
+    while light.on && now < 120. {
+        now = run(&mut light, now, 0.015, hl2);
     }
+    assert!((now - 90.).abs() < 0.2, "off when empty: {now}");
+    assert_eq!(light.sounds, [SOUND_ON, SOUND_OFF]);
+    run(&mut light, now, 2.1, hl2);
+    assert_eq!(light.battery, 100.);
 }
 
 #[test]
-fn infinite_aux_power_halts_suit_and_episode_two_battery_drain() {
+fn sprint_and_the_flashlight_do_not_share_power() {
+    let mut light = Flashlight::default();
+    light.turn_on(hl2(0.));
+    assert!(light.sprint(true, true, true, 0.));
+    light.update(1., hl2(1.));
+    assert!((light.suit_power.power - 87.5).abs() < 1e-3);
+    assert!((light.battery - 98.8889).abs() < 1e-3);
+    let now = run(&mut light, 1., 7.2, hl2);
+    assert_eq!(light.suit_power.power, 0.);
+    assert!(light.on, "an exhausted sprint leaves the light on");
+    // Sprint ends: suit power recharges after half a second while the light still burns.
+    let now = run(&mut light, now, 2., hl2);
+    assert!(light.on && light.suit_power.power > 10., "{now}");
+}
+
+#[test]
+fn suit_power_recharges_half_a_second_after_the_last_device_and_off_costs_a_tenth_of_the_rate() {
+    let mut light = Flashlight::default();
+    assert!(light.sprint(true, true, true, 0.));
+    let now = run(&mut light, 0., 3., hl2);
+    let before = light.suit_power.power;
+    assert!(!light.sprint(false, true, true, now));
+    let after_off = light.suit_power.power;
+    assert!((after_off - (before - 1.25)).abs() < 1e-3);
+    let now = run(&mut light, now, 0.45, hl2);
+    assert_eq!(
+        light.suit_power.power, after_off,
+        "no recharge within 0.5 s"
+    );
+    run(&mut light, now, 1., hl2);
+    assert!(light.suit_power.power > after_off + 10.);
+}
+
+#[test]
+fn infinite_aux_power_halts_suit_and_battery_drain() {
     let infinite = |now| Context {
         infinite_aux_power: true,
         ..hl2(now)
     };
-    let mut legacy = Flashlight::new(true);
-    legacy.turn_on(infinite(0.));
-    assert!(legacy.sprint(true, true, true, 0.));
-    let now = run(&mut legacy, 0., 60., infinite);
-    assert_eq!(legacy.suit_power.power, 100.);
-    assert!(legacy.on);
-    legacy.turn_off(infinite(now));
-    assert!(!legacy.sprint(false, true, false, now));
-    assert_eq!(legacy.suit_power.power, 100.);
-
-    let mut ep2 = Flashlight::new(false);
-    let normal = |now| Context {
-        episodic: true,
-        ..hl2(now)
-    };
-    ep2.turn_on(normal(0.));
-    let now = run(&mut ep2, 0., 9., normal);
-    assert!((ep2.power() - 90.).abs() < 0.1);
-    run(&mut ep2, now, 0.3, |t| Context {
-        episodic: true,
-        infinite_aux_power: true,
-        ..hl2(t)
-    });
-    assert!(ep2.on);
-    assert_eq!(ep2.power(), 100.);
+    let mut light = Flashlight::default();
+    light.turn_on(infinite(0.));
+    assert!(light.sprint(true, true, true, 0.));
+    run(&mut light, 0., 60., infinite);
+    assert!(light.on);
+    assert_eq!((light.suit_power.power, light.battery), (100., 100.));
 }

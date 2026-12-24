@@ -379,6 +379,9 @@ fn prepare_world(
         .take()
         .map(|t| t.prepare(&mut world))
         .unwrap_or_default();
+    // After the props carried over from the last map are in.
+    let gibs = models::ragdoll_gibs(&world, vfs);
+    hl2_simulation::ai::spawn::append_gib_templates(&mut world, gibs);
     let commentary_enabled = config.gameplay.commentary;
     if commentary_enabled {
         hl2_simulation::commentary::append_world_commentary(&mut world, vfs, map);

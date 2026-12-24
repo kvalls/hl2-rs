@@ -5,7 +5,7 @@ use glam::{Vec2, Vec3};
 fn board_canal_prop(
     sim: &mut Simulation,
     game: &mut crate::gameplay::Gameplay,
-    (x, y, yaw, stop, model, expect_sink): (f32, f32, f32, i32, &str, bool),
+    (x, y, run_up, stop, model, expect_sink): (f32, f32, f32, i32, &str, bool),
 ) {
     let target_xy = Vec2::new(x, y);
     let prop_pos = |physics: &hl2_simulation::physics::Physics, id: usize| {
@@ -15,7 +15,8 @@ fn board_canal_prop(
             .and_then(|h| physics.body_state(*h))
             .map(|s| s.position)
     };
-    let start_prop_z = game
+    // The prop nearest (x, y), from `run_up` away along x: it drifts while it bobs.
+    let start_prop = game
         .world
         .entities
         .iter()
@@ -27,11 +28,20 @@ fn board_canal_prop(
                 .distance_squared(target_xy)
                 .total_cmp(&b.1.truncate().distance_squared(target_xy))
         })
-        .map(|(id, o)| (id, o.z));
-    sim.eye = Vec3::new(x, y, -85.);
+        .map(|(_, o)| o)
+        .expect("the prop");
+    let yaw = if run_up > 0. { 180_f32 } else { 0. };
+    // Without a run-up the player drops onto it.
+    let eye_z = if run_up == 0. {
+        start_prop.z + 94.
+    } else {
+        -85.
+    };
+    sim.eye = Vec3::new(start_prop.x + run_up, start_prop.y, eye_z);
     sim.player = Player::new(sim.eye);
     sim.yaw = yaw.to_radians();
-    assert_eq!(game.scene.trains.water_level(&sim.player), 2);
+    let level = if run_up == 0. { 0 } else { 2 };
+    assert_eq!(game.scene.trains.water_level(&sim.player), level);
     let mut supported = 0;
     let mut sunk_under_weight = false;
     for i in 0..150 {
@@ -43,10 +53,9 @@ fn board_canal_prop(
         };
         sim.step(Some(game), None);
         let p = &sim.player;
-        if i >= 80
+        if (run_up == 0. || i >= 80)
             && p.grounded
             && !p.stuck
-            && (expect_sink || p.feet.z > -96.)
             && let Some((hit_id, _, _, _)) = sim
                 .physics
                 .hull_contacts(p.feet - Vec3::Z * 2., 2.)
@@ -60,8 +69,8 @@ fn board_canal_prop(
                 })
         {
             supported += 1;
-            if let (Some(id), Some((_, z0))) = (hit_id, start_prop_z)
-                && prop_pos(&sim.physics, id).is_some_and(|o| o.z < z0 - 8.)
+            if let Some(id) = hit_id
+                && prop_pos(&sim.physics, id).is_some_and(|o| o.z < start_prop.z - 8.)
             {
                 sunk_under_weight = true;
             }
@@ -77,6 +86,19 @@ fn board_canal_prop(
             sunk_under_weight,
             "{model} should visibly sink under player weight"
         );
+    } else {
+        assert!(
+            sim.player.feet.z > -135.,
+            "{model} should carry the player: {:?}",
+            sim.player
+        );
+    }
+}
+
+/// The canal's props spawn 50 units above the water and bob for a while.
+fn settle(sim: &mut Simulation, game: &mut crate::gameplay::Gameplay) {
+    for _ in 0..1500 {
+        sim.step(Some(game), None);
     }
 }
 
@@ -94,7 +116,6 @@ fn init_suit_flashlight(game: &mut crate::gameplay::Gameplay) {
     game.inventory.suit = true;
     game.scene.flashlight = Default::default();
     game.scene.flashlight.step(
-        true,
         0,
         true,
         None,
@@ -115,10 +136,13 @@ fn canals_swim() {
         sim.step(Some(game), None);
     }
     sim.set_fly(false);
+    // Before the boat drifts under the overhang.
+    let boat = (788., 200., 0., 0, "boat001b.mdl", false);
+    board_canal_prop(&mut sim, game, boat);
+    settle(&mut sim, game);
     for case in [
-        (870., -272., 180_f32, 100, "wood_pallet001a.mdl", true),
-        (608., -436., 0., 125, "wood_crate001a.mdl", true),
-        (655., 200., 0., 100, "boat001b.mdl", false),
+        (768., -272., 102_f32, 100, "wood_pallet001a.mdl", true),
+        (708., -436., 0., 0, "wood_crate001a.mdl", true),
     ] {
         board_canal_prop(&mut sim, game, case);
     }
@@ -468,12 +492,9 @@ fn canals_physcannon_interacts_with_all_floating_props() {
     init_suit_flashlight(game);
     game.inventory
         .give("weapon_physcannon", &game.weapons, game.scene.time);
-    for _ in 0..110 {
-        sim.step(Some(game), None);
-    }
+    settle(&mut sim, game);
 
     let pallet = find_entity_by_model_and_name(&game.world, "wood_pallet001a.mdl", None, None);
-    let crate_prop = find_entity_by_model_and_name(&game.world, "wood_crate001a.mdl", None, None);
     let cardboard = find_entity_by_model_and_name(&game.world, "cardboard_box001b.mdl", None, None);
     let boat =
         find_entity_by_model_and_name(&game.world, "boat001b.mdl", Some("canal_boat_boat"), None);
@@ -485,6 +506,17 @@ fn canals_physcannon_interacts_with_all_floating_props() {
         Some("debris_boxes"),
         None,
     );
+    // Another one than the debris crate, which is punted first.
+    let crate_prop = game
+        .world
+        .entities
+        .iter()
+        .position(|e| {
+            e.get("model")
+                .is_some_and(|m| m.ends_with("wood_crate001a.mdl"))
+                && e.get("targetname").is_none()
+        })
+        .expect("a loose crate");
     let debris_cardboard = find_entity_by_model_and_name(
         &game.world,
         "cardboard_box001b.mdl",
@@ -509,7 +541,7 @@ fn canals_physcannon_interacts_with_all_floating_props() {
     // Trigger debris_boxes -> EnableMotion (just like trigger_once in d1_canals_01).
     game.scene
         .send_named("debris_boxes", "EnableMotion", "", 0.);
-    sim.step(Some(game), None);
+    settle(&mut sim, game);
 
     for (id, label) in [
         (pallet, "wood_pallet001a"),

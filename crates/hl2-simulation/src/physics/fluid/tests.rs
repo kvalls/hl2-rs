@@ -40,12 +40,12 @@ fn a_light_crate_floats_at_its_archimedes_depth_and_settles() {
     let mut physics = Physics::new(&World::default());
     // 30 kg, 32 units across: 0.537 m^3, so it floats 30 / (1000 x 0.661 m^2) = 1.79 deep.
     let handle = cube(&mut physics, 30., 16., 40., 0.);
-    float(&mut physics, handle, 6., None);
+    float(&mut physics, handle, 60., None);
     let body = &physics.bodies[handle];
     let depth = 16. - body.translation().z / SCALE;
     assert!((depth - 1.79).abs() < 0.6, "draft {depth}");
     assert!(
-        body.linvel().length() / SCALE < 2.,
+        body.linvel().length() / SCALE < 20.,
         "still bobbing: {}",
         body.linvel()
     );
@@ -64,8 +64,8 @@ fn a_dense_block_sinks_and_water_drag_bounds_its_speed() {
         body.translation()
     );
     let speed = body.linvel().length() / SCALE;
-    // Free fall for 3 s would be 1800 u/s; net weight 55% of gravity under drag stays slow.
-    assert!(speed < 400., "terminal speed {speed}");
+    // Its net weight is 45% of gravity: 810 u/s after 3 s without drag, which holds it near 540.
+    assert!((450. ..560.).contains(&speed), "terminal speed {speed}");
 }
 
 #[test]
@@ -124,6 +124,8 @@ fn plank(physics: &mut Physics, mass: f32, half: Vec3, z: f32) -> RigidBodyHandl
     handle
 }
 
+/// Steps `seconds`; the mean height (units) and the mean world-up in the body's frame over the
+/// second half, as a body bobs for a long time.
 fn step_with_player_weight(
     physics: &mut Physics,
     handle: RigidBodyHandle,
@@ -131,9 +133,11 @@ fn step_with_player_weight(
     feet_offset: Option<Vec2>,
     density: Option<f32>,
     half_z: f32,
-) {
+) -> (f32, Vec3) {
+    let steps = (seconds / 0.015) as usize;
+    let (mut height, mut lean) = (0., Vec3::ZERO);
     let shape = BodyShape::of(&physics.bodies[handle], &physics.colliders, density).unwrap();
-    for _ in 0..(seconds / 0.015) as usize {
+    for step in 0..steps {
         let immersed = Immersed {
             body: handle,
             surface: 0.,
@@ -146,25 +150,30 @@ fn step_with_player_weight(
             physics.apply_player_floating_weight(feet, true, 0.015);
         }
         physics.tick(0.015);
+        if step >= steps / 2 {
+            let body = &physics.bodies[handle];
+            height += body.translation().z / SCALE;
+            lean += body.rotation().inverse() * Vec3::Z;
+        }
     }
+    let samples = (steps - steps / 2) as f32;
+    (height / samples, lean / samples)
 }
 
 #[test]
 fn floating_plank_sinks_under_centered_player_weight_proportional_to_buoyancy() {
     let mut heavy_phys = Physics::new(&World::default());
     let wide = plank(&mut heavy_phys, 40., Vec3::new(36., 36., 6.), 0.);
-    step_with_player_weight(&mut heavy_phys, wide, 8., None, None, 6.);
-    let unloaded_wide = heavy_phys.bodies[wide].translation().z / SCALE;
-    step_with_player_weight(&mut heavy_phys, wide, 8., Some(Vec2::ZERO), None, 6.);
-    let loaded_wide = heavy_phys.bodies[wide].translation().z / SCALE;
+    let (unloaded_wide, _) = step_with_player_weight(&mut heavy_phys, wide, 20., None, None, 6.);
+    let (loaded_wide, _) =
+        step_with_player_weight(&mut heavy_phys, wide, 20., Some(Vec2::ZERO), None, 6.);
     let sink_wide = unloaded_wide - loaded_wide;
 
     let mut light_phys = Physics::new(&World::default());
     let small = plank(&mut light_phys, 40., Vec3::new(20., 20., 6.), 0.);
-    step_with_player_weight(&mut light_phys, small, 8., None, None, 6.);
-    let unloaded_small = light_phys.bodies[small].translation().z / SCALE;
-    step_with_player_weight(&mut light_phys, small, 8., Some(Vec2::ZERO), None, 6.);
-    let loaded_small = light_phys.bodies[small].translation().z / SCALE;
+    let (unloaded_small, _) = step_with_player_weight(&mut light_phys, small, 20., None, None, 6.);
+    let (loaded_small, _) =
+        step_with_player_weight(&mut light_phys, small, 20., Some(Vec2::ZERO), None, 6.);
     let sink_small = unloaded_small - loaded_small;
 
     assert!(sink_wide > 1., "wide plank sank {sink_wide}");
@@ -219,27 +228,22 @@ fn retail_surfaceprop_density_sinks_pallet_under_player_and_keeps_boat_afloat() 
     // Boat (250 kg, density 700 -> 357 kg max lift): floats and supports 85 kg player with tilt.
     let mut boat_phys = Physics::new(&World::default());
     let boat = plank(&mut boat_phys, 250., Vec3::new(36., 72., 12.), 0.);
-    step_with_player_weight(&mut boat_phys, boat, 3., None, Some(700.), 12.);
-    let boat_unloaded = boat_phys.bodies[boat].translation().z / SCALE;
+    let (boat_unloaded, _) =
+        step_with_player_weight(&mut boat_phys, boat, 20., None, Some(700.), 12.);
     assert!(boat_unloaded > -8., "boat unloaded z {boat_unloaded}");
-    step_with_player_weight(
+    let (boat_loaded, lean) = step_with_player_weight(
         &mut boat_phys,
         boat,
-        3.,
+        20.,
         Some(Vec2::new(0., 40.)),
         Some(700.),
         12.,
     );
-    let boat_loaded = boat_phys.bodies[boat].translation().z / SCALE;
     assert!(
         boat_loaded > -16. && boat_loaded < boat_unloaded,
         "boat z unloaded={boat_unloaded} loaded={boat_loaded}"
     );
-    let plus_y = boat_phys.bodies[boat].rotation() * Vec3::Y;
-    assert!(
-        plus_y.z < -0.02,
-        "boat should tilt toward stern load: {plus_y}"
-    );
+    assert!(lean.y < -0.02, "boat should tilt toward stern load: {lean}");
 }
 
 #[test]
@@ -282,4 +286,26 @@ fn metal_barrel_sinks_while_floating_metal_barrel_floats_and_held_body_is_skippe
         0.015,
     );
     assert_eq!(buoyant_phys.bodies[buoyant].linvel(), Vec3::ZERO);
+}
+
+/// A cardboard box (5 kg, 24 units across, density 500) let go or punted under water.
+#[test]
+fn a_released_or_punted_cardboard_box_moves_through_water_and_surfaces() {
+    for push in [0., 400.] {
+        let mut physics = Physics::new(&World::default());
+        let handle = cube(&mut physics, 5., 12., -60., 0.);
+        physics.bodies[handle].set_linvel(Vec3::X * push * SCALE, true);
+        float(&mut physics, handle, 0.1, Some(500.));
+        let speed = physics.bodies[handle].linvel().x / SCALE;
+        assert!(speed >= push * 0.6, "stopped dead: {push} -> {speed}");
+        let mut top = f32::MIN;
+        for _ in 0..20 {
+            float(&mut physics, handle, 0.1, Some(500.));
+            top = top.max(physics.bodies[handle].translation().z / SCALE);
+        }
+        assert!(top > 0., "still under water after 2 s: {top}");
+        float(&mut physics, handle, 40., Some(500.));
+        let rest = physics.bodies[handle].translation().z / SCALE;
+        assert!(rest.abs() < 6., "floats half submerged: {rest}");
+    }
 }

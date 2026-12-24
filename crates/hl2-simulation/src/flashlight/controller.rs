@@ -20,7 +20,7 @@ impl PlayerFlashlight {
         }
     }
 
-    /// SDK SuitDeviceBreather uses auxiliary power even with an independent light battery.
+    /// SDK SuitDeviceBreather uses auxiliary power; the light has its own battery.
     pub fn breather(&mut self, submerged: bool, now: f64) -> bool {
         const RATE: f32 = 6.7;
         let Some(state) = &mut self.state else {
@@ -41,7 +41,7 @@ impl PlayerFlashlight {
             .is_some_and(|state| state.sprint(held, allowed, moving, now))
     }
 
-    /// Deferred so the host supplies the current game's drain rules, suit and clock.
+    /// Deferred so the host supplies the suit and clock.
     pub fn request_enabled(&mut self, enabled: bool) {
         self.enabled_requests.push(enabled);
     }
@@ -49,7 +49,6 @@ impl PlayerFlashlight {
     /// Apply authored inputs, player impulses, death and optionally power progression.
     pub fn step(
         &mut self,
-        legacy: bool,
         toggles: u32,
         alive: bool,
         dt: Option<f32>,
@@ -60,10 +59,10 @@ impl PlayerFlashlight {
             infinite_aux_power: infinite,
             ..context
         };
-        let state = self.state.get_or_insert_with(|| Flashlight::new(legacy));
+        let state = self.state.get_or_insert_default();
         state.suit_power.infinite = infinite;
         for enabled in self.enabled_requests.drain(..) {
-            state.set_enabled(enabled, context);
+            state.set_enabled(enabled);
         }
         if alive && context.suit {
             for _ in 0..toggles {
@@ -71,7 +70,7 @@ impl PlayerFlashlight {
             }
         } else if state.on {
             // Death or losing the HEV suit extinguishes an active flashlight and blocks toggling.
-            state.turn_off(context);
+            state.turn_off();
         }
         if !alive || !context.suit {
             state.sprint(false, false, false, context.now);
@@ -100,14 +99,14 @@ fn breather_drains_only_auxiliary_power() {
         suit: true,
         ..Default::default()
     };
-    controller.step(false, 0, true, None, context);
+    controller.step(0, true, None, context);
     assert!(controller.breather(true, 0.));
     assert!(controller.state().unwrap().suit_power.breathing());
     assert!(controller.breather(true, 0.));
-    let light = controller.step(false, 0, true, Some(10.), context);
+    let light = controller.step(0, true, Some(10.), context);
     assert!((light.suit_power.power - 33.).abs() < 0.01);
-    assert_eq!(light.power(), 100.);
-    controller.step(false, 0, true, Some(5.), context);
+    assert_eq!(light.battery, 100.);
+    controller.step(0, true, Some(5.), context);
     assert!(!controller.breather(true, 15.));
     controller.breather(false, 16.);
     assert!(!controller.state().unwrap().suit_power.breathing());
@@ -122,9 +121,9 @@ fn infinite_aux_power_keeps_underwater_breather_charged() {
         ..Default::default()
     };
     controller.set_infinite_aux_power(true);
-    controller.step(false, 0, true, None, context);
+    controller.step(0, true, None, context);
     assert!(controller.breather(true, 0.));
-    let light = controller.step(false, 0, true, Some(20.), context);
+    let light = controller.step(0, true, Some(20.), context);
     assert_eq!(light.suit_power.power, 100.);
     assert!(!controller.breather(false, 20.));
     assert!(!controller.state().unwrap().suit_power.breathing());
@@ -132,6 +131,6 @@ fn infinite_aux_power_keeps_underwater_breather_charged() {
 
     controller.set_infinite_aux_power(false);
     assert!(controller.breather(true, 21.));
-    let light = controller.step(false, 0, true, Some(10.), context);
+    let light = controller.step(0, true, Some(10.), context);
     assert!((light.suit_power.power - 33.).abs() < 0.01);
 }

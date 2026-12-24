@@ -1043,10 +1043,10 @@ mod flashlight_tests {
             now: 100.,
             ..Default::default()
         };
-        old.scene.flashlight.step(true, 1, true, Some(1.), context);
+        old.scene.flashlight.step(1, true, Some(1.), context);
         old.scene.flashlight.request_enabled(false);
-        old.scene.flashlight.step(true, 0, true, None, context);
-        let power = old.scene.flashlight.state().unwrap().power();
+        old.scene.flashlight.step(0, true, None, context);
+        let power = old.scene.flashlight.state().unwrap().battery;
         let mut next = gameplay::Gameplay::synthetic(Default::default());
         assert!(
             next.scene.flashlight.state().is_none(),
@@ -1056,7 +1056,7 @@ mod flashlight_tests {
         assert!(old.scene.flashlight.state().is_none());
         let state = next.scene.flashlight.state().unwrap();
         assert!(state.disabled && !state.on);
-        assert_eq!(state.power(), power);
+        assert_eq!(state.battery, power);
         let context = Context {
             now: 0.25,
             ..context
@@ -1064,8 +1064,8 @@ mod flashlight_tests {
         assert_eq!(
             next.scene
                 .flashlight
-                .step(true, 1, true, Some(0.25), context)
-                .power(),
+                .step(1, true, Some(0.), context)
+                .battery,
             power
         );
     }
