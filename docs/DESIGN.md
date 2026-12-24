@@ -2335,23 +2335,38 @@ secret door; both games play it to the end. What was missing, each with a test:
 
 14z-z19. d1_trainstation_05 beside the retail game (2026-12-24)
 
-Kleiner's lab from Alyx's door to Lamarr's escape into the vent. What was missing, each with a test
-unless it says otherwise:
+Kleiner's lab from Alyx's door to the first teleport scene: all 319 events of our run are among
+retail's 460, whose walk went on for 30 s. What was missing, each with a test unless it says otherwise:
 
 - `Entity::is_actor`: generic_actor and cycler_actor (16 in the campaign, Lamarr among them) are
   loaded, drawn, scripted and moved like NPCs; their hull is the one they name (`hull_name`,
-  `ai_hull::entity_hull`). Checked in the packaged game: she pounces, runs, jumps to the locker,
-  taunts and leaves.
+  `ai_hull::entity_hull`). Seen in the packaged game: she pounces, runs, jumps to the locker, taunts
+  and leaves, at retail's places within 2 units.
 - Names have no case (`Entity::is_named`): a script that asks for "barney" finds "Barney".
 - A model of version 44 (group01/male_cheaple.mdl) keeps its movements in the same place as 48.
-- `logic_compare`; logic_branch and logic_compare start at InitialValue; a branch toggles; a
-  math_counter tells its value (GetValue).
-- A sliding door whose lip is wider than the door goes the other way (47 doors and buttons are
-  authored with such a lip; most by a unit or two): Kleiner's lift, the teleport's grates. NPCs ride
-  sliding doors and linear movers up and down (`Trains::lifts`, `entities/riding.rs`).
+- `logic_compare`; logic_branch and logic_compare start at InitialValue; a branch toggles.
+- A sliding door whose lip is wider than the door goes the other way (Kleiner's lift, the teleport's
+  grates). NPCs ride sliding doors and linear movers up and down (`Trains::lifts`).
+- The second leg of a detour begins on the floor under its corner, which may be a platform
+  (`npc_probe::floor_point`, GroundMoveLimit).
+- The map's textures went over the loader's own memory guard and the floor was drawn as missing
+  (`MAX_DECODED_BYTES`, now 1 GiB plus mips; seen in pictures only).
 
 Left to PR #5, which has them: buttons (Press; Barney opens the suit's case with it), chargers,
-skins, body groups, env_steam, env_entity_maker, breakables.
+skins, env_steam, env_entity_maker, breakables. Nobody has SetBodyGroup (Kleiner and his clipboard).
+
+14z-z20. Which authored inputs do nothing (2026-12-24)
+
+`cargo test --release -p hl2-simulation --lib -- --ignored owned_campaign_inputs --nocapture` sends
+every output of every campaign map once, without models, and prints the inputs no entity takes, the
+most frequent first. The first list had 396 kinds; about 170 of them are in PR #5. Taken from it so
+far: env_explosion.Explode (196; shares the grenades' blast, `projectiles/detonation.rs`; the smoke,
+spark and scorch flags are not told apart), info_node_hint EnableHint and DisableHint (act-busy hints
+only), FireUser1 to 4, KillHierarchy, math_counter Multiply, Divide and GetValue, math_remap,
+func_rotating StopAtStartPos. The sounds of 138 func_tracktrains are loaded with their map. None of
+these but the train's sound was seen in the packaged game yet. The largest left that nobody has:
+prop_dynamic SetBodyGroup (197), env_ar2explosion (94), gunship and helicopter paths, ai_battle_line,
+ai_ally_manager, ai_goal_standoff, func_tank, env_alyxemp.
 
 ## Paused: private decompilation coverage (passes01-14 record)
 

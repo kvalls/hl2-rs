@@ -2452,20 +2452,21 @@ Branch wip/session80-20261224 off main (session 79). JOBS=3. PR #5 (@OrbitalMan,
 
 - d1_trainstation_01 and _02, Combine cameras: they deploy, search, follow, ping and take photos at retail's times; the sounds and events of both runs agree.
 - d1_trainstation_04, attic to the secret door: played to the end in both games, 237 of our 238 events match retail's 315. The rest needs gunships, APC drivers, the player's SetHealth and breakables.
-- d1_trainstation_05, Kleiner's lab from Alyx's door to Lamarr's escape (200 s): all 177 of our events match, 11 are only retail's; from there on the story runs to the teleport room (see below).
-- Rules fixed on the way, widest first: 44 gates, elevator doors and guns collide with their animated parts (bone followers); 16 characters that are generic_actors exist at all; doors with a wide lip go the right way; NPCs ride trains and lifts; cops with guns advance, charge and hide to reload; made node links; walks of scenes that wait for one another; names without case; logic_compare.
+- d1_trainstation_05, Kleiner's lab from Alyx's door to the first teleport scene (320 s): all 319 of our events match; retail's walk went on 30 s more. Barney 20 of 20 and Kleiner 26 of 27 animations until the suit, places within 3 units. The plug, the switch and the teleport itself are **not tested**.
+- Rules fixed on the way, widest first: 44 gates, elevator doors and guns collide with their animated parts (bone followers); 16 characters that are generic_actors exist at all; doors with a wide lip go the right way; NPCs ride trains and lifts; cops with guns advance, charge and hide to reload; made node links; walks of scenes that wait for one another; names without case; logic_compare; a failed task is never forgotten between two thinks.
+- An audit lists the authored inputs that do nothing (DESIGN "14z-z20"): 396 kinds, 227 of them also not in PR #5; env_explosion and the small ones are done, not seen in the packaged game yet.
 
 **Open differences found by the playtests** (the list of session 79 stays, without its Combine cameras and used prop doors).
 
 - A camera's eye glow adds about seven times less light than retail's at the same size; two attempts, cause not found.
 - d1_trainstation_04: gunships (npc_combinegunship), APC drivers (npc_vehicledriver) and breakable windows (PR #5) are missing. Gun cops have no squad shooting slots, manhacks or bursts.
 - A prop_dynamic without bone followers still collides with its picture's triangles.
-- d1_trainstation_05: Barney does not open the suit's case (func_button Press), Kleiner holds no clipboard (SetBodyGroup, env_entity_maker), keypads and lamps keep their first skin, the charger gives nothing, steam jets do not change: all of it is in PR #5. material_modify_control does nothing.
-- Kleiner's lab after the teleport room opens: see the last lines of "14z-z19".
+- d1_trainstation_05: Barney does not open the suit's case (func_button Press), keypads and lamps keep their first skin, the charger gives nothing, steam jets do not change: all of it is in PR #5. Nobody has SetBodyGroup (Kleiner holds no clipboard); material_modify_control does nothing.
+- d1_trainstation_05: a player who stands in an NPC's way stops its walk (Alyx, 112 s); whether retail's Alyx walks round him is not tested.
 
-**For merging PR #5:** take its func_breakable, its fixed bodies for props that may not move (insert_prop_body), buttons, chargers, skins and body groups.
+**For merging PR #5:** take its func_breakable, its fixed bodies for props that may not move (insert_prop_body), buttons, chargers and skins.
 
-**Validation.** Not run yet.
+**Validation.** Validation 2 on 94c39a1c (artifacts/s80/validate2.out): strict Clippy 0, 1912 tests passed and the 2 known `--release` failures, formatting, architecture check and build exit 0, regression pictures 26, 17 and 26 of 26, 17 and 26 (the door fixture's check is read five ticks later: a used door waits for its handle), 74 gameplay replays at JOBS=3. Validation 1 found a real fault that way: a stunstick cop hit by a thrown prop stood still for good, because a task that failed on a think's last step was forgotten (fixed in 94c39a1c, older than this session). 15 outcomes changed and were recorded after I/O traces of both builds: a used door gives one swing order instead of two Opens; passers-by of d1_trainstation_02 leave at other moments. The UI group ran in validation 1: 34 of 35, background_reveal is PR #5's known failure; flashlight_viewmodel passes again (its fixture waits until the weapon has settled). After validation 2 came 0689c4ee (the loader's texture guard, plain actors among the scene actors, the recorded outcomes): Clippy, 1912 tests and the 74 gameplay replays again on its packaged build (no outcome changed; the door check of entities-weapons is read five ticks later, as above, and passes).
 
 ## Current session 79 (2026-12-24)
 

@@ -1302,7 +1302,8 @@ def check_entities_weapons(run: Run) -> None:
     holds("the open doorway can be crossed", s["open-passed"]["player"]["feet"][0] > -3199)
     expect("opening completes both leaves", g("open-passed")["io"]["door_completions"], 2)
     holds("the reclosed door blocks the ray", door("reclosed"))
-    expect("E opens both linked leaves", g("use-opened")["io"]["door_completions"], 6)
+    # A used prop door starts to move when its handle has turned, 14 ticks after the use.
+    expect("E opens both linked leaves", g("pistol-pending")["io"]["door_completions"], 6)
     holds("a selection leaves the active weapon in place", g("pistol-pending")["pending"] == "weapon_pistol"
           and g("pistol-pending")["inventory"]["active"] == "weapon_crowbar")
     holds("the pistol fires once and spends one round", g("pistol-fired")["inventory"]["shots"] == 1
