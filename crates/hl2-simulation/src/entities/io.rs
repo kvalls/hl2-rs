@@ -163,11 +163,13 @@ impl Scene {
         }
     }
 
-    /// CPhysicsProp::Use by the player: OnPlayerUse with SF_PHYSPROP_ENABLE_PICKUP_OUTPUT
-    /// (256), before the pickup attempt.
+    /// CPhysicsProp::Use and CPhysBox::Use by the player: OnPlayerUse with
+    /// SF_PHYSPROP_ENABLE_PICKUP_OUTPUT (256) or the box's (0x80000), before the pickup attempt.
     pub fn prop_player_used(&mut self, world: &World, id: usize) {
         if world.entities.get(id).is_some_and(|e| {
-            e.class().starts_with("prop_physics") && number(e, "spawnflags", 0.) as u32 & 256 != 0
+            let flags = number(e, "spawnflags", 0.) as u32;
+            e.class().starts_with("prop_physics") && flags & 256 != 0
+                || e.class() == "func_physbox" && flags & 0x8_0000 != 0
         }) {
             self.fire(id, "OnPlayerUse", usize::MAX);
         }

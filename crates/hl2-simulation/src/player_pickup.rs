@@ -36,20 +36,19 @@ const TANGENTS: [f32; 7] = [
 
 /// CBasePlayer::CanPickupObject for our Rapier props: a dynamic (VPhysics, motion
 /// enabled) prop_physics body of at most 35 kg whose collision box is at most 128 on
-/// every axis (world AABB here; the SDK uses the OBB size). Hinges and
-/// FVPHYSICS_NO_PLAYER_PICKUP are not modeled.
+/// every axis (world AABB here; the SDK uses the OBB size), or one that a pickup sets moving.
+/// A func_physbox answers the use key unless SF_PHYSBOX_IGNOREUSE.
 pub fn can_pickup(world: &World, physics: &Physics, id: usize) -> bool {
     // A thrown frag (CBaseGrenade::Use -> PickupObject) or a prop_physics.
     if physics.no_pickup.contains(&id) {
         return false;
     }
     let grenade = is_projectile_entity(id) && physics.dynamic.contains_key(&id);
-    if !grenade
-        && !world
-            .entities
-            .get(id)
-            .is_some_and(|e| e.class().starts_with("prop_physics"))
-    {
+    let usable = |e: &modkit_core::Entity| match e.class() {
+        "func_physbox" => crate::npc_makers::flags(e) & 0x2000 == 0,
+        class => class.starts_with("prop_physics"),
+    };
+    if !grenade && !world.entities.get(id).is_some_and(usable) {
         return false;
     }
     let size = grab::half_extents(physics, id) * 2.;
@@ -271,7 +270,7 @@ impl Inventory {
     }
     /// Shutdown: DetachEntity (clear the velocity when a dropped object touches
     /// something, else clamp it), then Deploy the holstered weapon again.
-    fn carry_shutdown(
+    pub(crate) fn carry_shutdown(
         &mut self,
         weapons: &BTreeMap<String, Weapon>,
         physics: &mut Physics,

@@ -228,8 +228,7 @@ impl super::Simulation {
             crouch: c.crouch,
             sprint: c.sprint,
             slow: c.slow,
-            max_speed: None,
-            surface: Default::default(),
+            ..Input::default()
         };
         if self.background_level || self.frozen() {
             // Retail ignores player input on a menu background level and under a

@@ -1,35 +1,17 @@
 //! func_physbox: a brush entity simulated as one VPhysics object.
 
 use super::{
-    authored_solid, brush_shape, piece_shape, restitution, solid_masses, surface_material, Physics,
-    DEBRIS_GROUPS, MASK_SOLID, SCALE, VPHYSICS_CONTACT_MARGIN,
+    authored_solid, brush_shape, motion, piece_shape, restitution, solid_masses, surface_material,
+    Physics, DEBRIS_GROUPS, MASK_SOLID, SCALE, VPHYSICS_CONTACT_MARGIN,
 };
 use modkit_core::{BrushModel, Entity, World};
 use rapier3d::parry::bounding_volume::BoundingVolume;
-use rapier3d::prelude::{
-    ActiveHooks, CoefficientCombineRule, ColliderBuilder, Pose, RigidBodyBuilder, SharedShape,
-};
+use rapier3d::prelude::{ActiveHooks, CoefficientCombineRule, ColliderBuilder, Pose, SharedShape};
 
 /// SDK physobj.h spawnflags.
 const ASLEEP: u32 = 0x1000;
 const DEBRIS: u32 = 0x4000;
-const MOTION_DISABLED: u32 = 0x8000;
 const NEVER_PICK_UP: u32 = 0x20_0000;
-
-fn number(e: &Entity, key: &str) -> f32 {
-    e.get(key)
-        .and_then(|v| v.trim().parse::<f32>().ok())
-        .filter(|v| v.is_finite())
-        .unwrap_or(0.)
-}
-
-/// CPhysBox::CreateVPhysics leaves the object's motion enabled unless
-/// SF_PHYSBOX_MOTIONDISABLED is set or damage or a force is needed to enable it.
-fn moves(e: &Entity, flags: u32) -> bool {
-    flags & MOTION_DISABLED == 0
-        && number(e, "damagetoenablemotion") <= 0.
-        && number(e, "forcetoenablemotion") <= 0.
-}
 
 /// ShouldDampRotation (physobj.cpp): a solid whose longest bounding-box side is more
 /// than 9 times the length of the other two sides taken as a vector is long and thin;
@@ -75,15 +57,13 @@ fn solid_pieces(world: &World, model: &BrushModel) -> (Vec<(SharedShape, u32)>, 
 }
 
 impl Physics {
-    /// func_physbox (SDK physobj.cpp CPhysBox::Spawn and CreateVPhysics): one dynamic
-    /// body at the entity's pose made from its brush model's compiled solid, with that
-    /// solid's parameters from the map's PHYSCOLLIDE text (mass times massScale, damping,
-    /// surfaceprop) and its inertia, awake unless SF_PHYSBOX_ASLEEP, in the debris
-    /// group under SF_PHYSBOX_DEBRIS. Returns false, leaving the brushes static, when
-    /// motion starts disabled or the map has no solid for the model. Not modeled: the
-    /// EnableMotion/DisableMotion inputs, damage or force enabling motion, the mass
-    /// center override, overridescript, FVPHYSICS_DMG_SLICE, the physcannon flags other
-    /// than SF_PHYSBOX_NEVER_PICK_UP.
+    /// func_physbox (SDK physobj.cpp CPhysBox::Spawn and CreateVPhysics): one body at the
+    /// entity's pose made from its brush model's compiled solid, with that solid's
+    /// parameters from the map's PHYSCOLLIDE text (mass times massScale, damping,
+    /// surfaceprop) and its inertia, awake unless SF_PHYSBOX_ASLEEP, in the debris group
+    /// under SF_PHYSBOX_DEBRIS; [`motion`] holds one whose motion starts disabled. Returns
+    /// false, leaving the brushes static, when the map has no solid for the model. Not
+    /// modeled: the mass center override, overridescript, FVPHYSICS_DMG_SLICE.
     pub(super) fn add_physbox(
         &mut self,
         world: &World,
@@ -99,7 +79,7 @@ impl Physics {
         let Some(compiled) = world.brush_model_physics.get(&model.id) else {
             return false;
         };
-        if e.class() != "func_physbox" || !moves(e, flags) {
+        if e.class() != "func_physbox" {
             return false;
         }
         let (pieces, margin) = solid_pieces(world, model);
@@ -113,8 +93,9 @@ impl Physics {
         if solid.rotdamping < 1. && long_and_thin(&shapes) {
             solid.rotdamping = 1.;
         }
+        let hold = motion::Hold::of(e);
         let body = self.bodies.insert(
-            RigidBodyBuilder::dynamic()
+            motion::builder(hold)
                 .additional_mass_properties(solid_masses(
                     solid.compact_inertia,
                     &shapes,
@@ -155,8 +136,7 @@ impl Physics {
             self.drag_fractions.insert(body, fractions);
         }
         self.prop_materials.insert(id, solid.surfaceprop);
-        self.ccd_gated.insert(body, 0.);
-        self.dynamic.insert(id, body);
+        self.add_object(id, body, hold);
         if flags & NEVER_PICK_UP != 0 {
             self.no_pickup.insert(id);
         }
@@ -348,11 +328,37 @@ mod tests {
     }
 
     #[test]
-    fn motion_needs_no_flag_damage_or_force() {
-        let e = entity;
-        assert!(moves(&e(&[]), 0));
-        assert!(!moves(&e(&[]), MOTION_DISABLED));
-        assert!(!moves(&e(&[("damagetoenablemotion", "5")]), 0));
-        assert!(!moves(&e(&[("forcetoenablemotion", "100")]), 0));
+    fn a_box_whose_motion_is_off_stands_until_it_is_turned_on() {
+        let mut physics = Physics::new(&turnstile("32768", true));
+        assert!(physics.dynamic.is_empty());
+        // The hinge holds the fixed body too, and is there once the box moves.
+        assert_eq!(physics.constraints, 1);
+        physics.impulse_at(0, Vec3::new(0., 4., 0.), Vec3::new(28., 0., 50.));
+        physics.tick(1. / 66.);
+        assert!(physics.enable_motion(0));
+        assert_eq!(physics.take_started(), [0]);
+        let body = &physics.bodies[physics.dynamic[&0]];
+        assert!((body.mass() - 35.188103).abs() < 0.01);
+        physics.impulse_at(0, Vec3::new(0., 4., 0.), Vec3::new(28., 0., 50.));
+        for _ in 0..30 {
+            physics.tick(1. / 66.);
+        }
+        let (origin, rotation) = physics.entity_pose(0).unwrap();
+        let bar = rotation * Vec3::X;
+        let yaw = bar.y.atan2(bar.x).to_degrees();
+        assert!((20. ..90.).contains(&yaw), "turned {yaw} degrees");
+        assert!(origin.distance(Vec3::new(0., 0., 50.)) < 0.5, "{origin}");
+        // DisableMotion stops it where it is.
+        physics.disable_motion(0, motion::Hold::default());
+        let turned = |physics: &Physics| {
+            let body = physics.object_body(0).unwrap();
+            physics.bodies[body].position().rotation
+        };
+        let stopped = turned(&physics);
+        for _ in 0..10 {
+            physics.tick(1. / 66.);
+        }
+        assert!(physics.dynamic.is_empty());
+        assert!(stopped.angle_between(turned(&physics)) < 1e-3);
     }
 }

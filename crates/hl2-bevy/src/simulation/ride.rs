@@ -12,7 +12,11 @@ use modkit_core::movement::{HULL_MINS, Input, TICK};
 
 /// Moves the player for one tick; returns the feet after what carried them (a train or lift) and
 /// before their own move, the ladder's or the tongue's that holds them.
-pub(super) fn step(sim: &mut Simulation, input: Input, mut game: Option<&mut Gameplay>) -> Vec3 {
+pub(super) fn step(
+    sim: &mut Simulation,
+    mut input: Input,
+    mut game: Option<&mut Gameplay>,
+) -> Vec3 {
     let feet = sim.player.feet;
     if let Some(game) = game.as_deref_mut() {
         apply(sim, game);
@@ -29,6 +33,7 @@ pub(super) fn step(sim: &mut Simulation, input: Input, mut game: Option<&mut Gam
         if (game.scene).climb_ladder(player, physics, &input, sim.pitch) {
             return carried;
         }
+        input.leash = game.scene.leash(player.feet);
     }
     sim.player.step(input, &sim.physics, TICK);
     carried
@@ -41,8 +46,10 @@ fn apply(sim: &mut Simulation, game: &mut Gameplay) {
         game.scene.trains.player_ladders.cancel();
         sim.player.feet = teleport.feet;
         sim.eye = sim.player.eye();
-        sim.pitch = (-teleport.angles.x).to_radians().clamp(-1.53, 1.53);
-        sim.yaw = teleport.angles.y.to_radians();
+        if let Some(angles) = teleport.angles {
+            sim.pitch = (-angles.x).to_radians().clamp(-1.53, 1.53);
+            sim.yaw = angles.y.to_radians();
+        }
     }
     if sim.player.dead {
         return;

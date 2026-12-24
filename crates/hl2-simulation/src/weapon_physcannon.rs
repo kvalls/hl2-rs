@@ -323,7 +323,9 @@ impl Inventory {
         let bodies = physics
             .dynamic
             .keys()
-            .filter_map(|&id| center(physics, id).map(|c| (id, c)));
+            .copied()
+            .chain(physics.waiting())
+            .filter_map(|id| center(physics, id).map(|c| (id, c)));
         for (id, c) in bodies.chain(npc::cone_candidates(scene)) {
             let los = c - eye;
             let distance = los.length();
@@ -465,7 +467,7 @@ impl Inventory {
     }
     /// DetachObject + DetachEntity: restore gravity, clear (launch) or clamp (drop) the
     /// velocity; MELEE_MISS on a plain drop.
-    fn detach(
+    pub(crate) fn detach(
         &mut self,
         physics: &mut Physics,
         scene: &mut Scene,
@@ -542,7 +544,7 @@ impl Inventory {
         self.physcannon.next_primary = time + 0.5;
         let hit = physics
             .pick_hull(eye, forward, TRACE_LENGTH, Vec3::splat(8.))
-            .filter(|h| h.entity != usize::MAX && physics.dynamic.contains_key(&h.entity))
+            .filter(|h| h.entity != usize::MAX && body_mass(physics, h.entity).is_some())
             .or_else(|| physics.pick_ray(eye, forward, TRACE_LENGTH))
             .filter(|h| h.entity != usize::MAX);
         let Some(hit) = hit else {
@@ -550,12 +552,12 @@ impl Inventory {
             return;
         };
         let id = hit.entity;
+        // Physgun_OnPhysGunPickup(PUNTED_BY_CANNON).
+        physics.physgun_pickup(id);
         if let Some(handle) = physics.dynamic.get(&id).copied() {
             // PuntVPhysics (single-object props: ratio 1).
             let mass = body_mass(physics, id).unwrap_or(1.);
             let (dv, offset) = punt_impulse(forward, mass);
-            // Physgun_OnPhysGunPickup(PUNTED_BY_CANNON).
-            physics.make_interactive_debris(id);
             scene.prop_physgun_pickup(world, id, crate::entities::PhysGunPickup::Punt);
             if let Some(body) = physics.bodies.get_mut(handle) {
                 let j = dv * mass * SCALE;

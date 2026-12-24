@@ -11,6 +11,7 @@ mod doors;
 mod env;
 mod lights;
 mod logic;
+mod objects;
 mod player;
 mod scenes;
 mod trains;
@@ -50,6 +51,11 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("path_track", trains::path_track),
     ("path_corner", trains::path_corner),
     ("point_teleport", trains::point_teleport),
+    ("point_playermoveconstraint", player::move_constraint),
+    ("prop_physics", objects::object),
+    ("prop_physics_multiplayer", objects::object),
+    ("prop_physics_override", objects::object),
+    ("func_physbox", objects::object),
     ("logic_relay", logic::relay),
     ("logic_branch", logic::branch),
     ("logic_case", logic::case),

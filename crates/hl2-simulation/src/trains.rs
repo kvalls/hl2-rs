@@ -87,11 +87,12 @@ impl Push {
     }
 }
 
-/// point_teleport's move of the local player: feet and view angles in degrees.
+/// point_teleport's and trigger_teleport's move of the local player: feet, and view angles in
+/// degrees where they change.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Teleport {
     pub feet: Vec3,
-    pub angles: Vec3,
+    pub angles: Option<Vec3>,
 }
 
 /// Each path_track's next node (its `target`) and previous node.
@@ -133,7 +134,7 @@ impl Links {
     }
 }
 
-/// The trains and ladders of a map and the player moves of this tick.
+/// The trains and ladders of a map, the player moves of this tick and what else it moves.
 #[derive(Clone, Debug, Default)]
 pub struct Trains {
     pub trains: BTreeMap<usize, Train>,
@@ -151,6 +152,9 @@ pub struct Trains {
     /// func_rotating state, created at each one's first tick (rotating.rs).
     pub rotating: BTreeMap<usize, crate::rotating::Rotating>,
     pub player_ladders: crate::player_ladders::PlayerLadders,
+    pub move_constraint: Option<crate::move_constraint::MoveConstraint>,
+    /// What the map's inputs ask of physics objects this tick.
+    pub object_orders: Vec<(usize, crate::object_orders::Order)>,
 }
 
 /// The end of a `look_ahead`: the node whose segment holds the point, the node after it,

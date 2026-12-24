@@ -461,6 +461,14 @@ pub fn restore_inflictors(scene: &mut Scene, physics: &mut Physics) {
 /// SF_PHYSPROP_DONT_TAKE_PHYSICS_DAMAGE: impacts never hurt this prop.
 const SF_NO_PHYSICS_DAMAGE: u32 = 2;
 
+/// Whether the map spares a prop from impacts. A model that gives its prop health takes the
+/// flag away again (CPropData::ParsePropFromKV), except from an override prop.
+fn spared(entity: &modkit_core::Entity, data: Option<&modkit_core::PropData>) -> bool {
+    crate::npc_makers::flags(entity) & SF_NO_PHYSICS_DAMAGE != 0
+        && (entity.class() == "prop_physics_override"
+            || data.is_none_or(|data| data.health as i32 == 0))
+}
+
 /// An impact that damaged a physics prop, for reports: the prop first, what it hit second.
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct PropHit {
@@ -494,21 +502,15 @@ fn damage_from_impact(
         angular: None,
     };
     let (own, other) = (side(index), side(1 - index));
+    let data = (world.model_instances.iter())
+        .find(|i| i.entity == Some(id))
+        .and_then(|i| world.model_prop_data.get(&i.asset_key()));
     // bDamageFromHeldObjects is false for props: what the player holds hurts none of them.
-    if crate::npc_makers::flags(entity) & SF_NO_PHYSICS_DAMAGE != 0
-        || event.entities[1 - index].is_some_and(|id| held(id).is_some())
-    {
+    if spared(entity, data) || event.entities[1 - index].is_some_and(|id| held(id).is_some()) {
         return 0.;
     }
     // CBreakableProp's damage_table (prop_data), else the NPC table.
-    let table = table_named(
-        world
-            .model_instances
-            .iter()
-            .find(|i| i.entity == Some(id))
-            .and_then(|i| world.model_prop_data.get(&i.asset_key()))
-            .and_then(|d| d.damage_table.as_deref()),
-    );
+    let table = table_named(data.and_then(|d| d.damage_table.as_deref()));
     let held_mass = held(id);
     if held_mass.is_some() && table.spares(&other) {
         return 0.;
@@ -841,6 +843,22 @@ mod tests {
         // SF_PHYSPROP_DONT_TAKE_PHYSICS_DAMAGE.
         assert_eq!(damage_to_prop("2", [None; 2], false, false), 0.);
         assert_eq!(damage_to_prop("6", [None; 2], false, false), 0.);
+        // It goes where the model gives the prop health (d1_trainstation_01's crate under the
+        // window breaks when the player lands on it), except for an override prop.
+        let prop = |class: &str| modkit_core::Entity {
+            properties: vec![
+                ("classname".into(), class.into()),
+                ("spawnflags".into(), "2".into()),
+            ],
+        };
+        let data = |health| modkit_core::PropData {
+            health,
+            ..Default::default()
+        };
+        assert!(spared(&prop("prop_physics"), None));
+        assert!(spared(&prop("prop_physics"), Some(&data(0.))));
+        assert!(!spared(&prop("prop_physics"), Some(&data(1.))));
+        assert!(spared(&prop("prop_physics_override"), Some(&data(1.))));
         // The gravity gun's launch counts tenfold, a throw does not.
         assert_eq!(damage_to_prop("0", [None; 2], false, true), 100.);
         assert_eq!(damage_to_prop("0", [None; 2], true, true), 10.);

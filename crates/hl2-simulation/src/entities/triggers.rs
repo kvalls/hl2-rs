@@ -1,8 +1,13 @@
 //! Triggers and touches: soundscapes, trigger_hurt, filters and player containment.
 
 use super::{number, HurtState, Scene, PLAYER};
+use crate::object_orders::Order;
+use crate::trains::Teleport;
 use glam::Vec3;
 use modkit_core::World;
+
+/// SF_TELEPORT_PRESERVE_ANGLES.
+const PRESERVE_ANGLES: u32 = 0x20;
 
 impl Scene {
     /// SDK FrameUpdatePostEntityThink soundscape pass for the player's ear (eye) position,
@@ -105,6 +110,49 @@ impl Scene {
             self.fire(id, "OnHurt", target);
         }
         true
+    }
+
+    /// CTriggerTeleport::Touch: whoever touches it goes to its `target`, or as far from there as
+    /// they were from its `landmark`. They keep their speed, and without a landmark they face
+    /// the way the target does (@OrbitalMan built this trigger in PR #5 first).
+    pub(super) fn trigger_teleport(&mut self, world: &World, id: usize) {
+        let e = self.ent(world, id);
+        let named = |key: &str| {
+            let name = e.get(key).map(str::trim).filter(|n| !n.is_empty())?;
+            (0..self.states.len()).find(|&n| {
+                let other = self.ent(world, n).get("targetname");
+                !self.states[n].killed && other.is_some_and(|n| n.eq_ignore_ascii_case(name))
+            })
+        };
+        let Some(target) = named("target") else {
+            return;
+        };
+        let to = self.states[target].origin;
+        let landmark = named("landmark").map(|n| self.states[n].origin);
+        let turns = landmark.is_none() && number(e, "spawnflags", 1.) as u32 & PRESERVE_ANGLES == 0;
+        let rotation = turns.then_some(self.states[target].rotation);
+        let angles = self.ent(world, target).get("angles");
+        let angles = angles.and_then(modkit_core::parse_vec3).unwrap_or_default();
+        for other in self.states[id].touchers.clone() {
+            let from = match other {
+                PLAYER => self.player_feet,
+                _ => self.states[other].origin,
+            };
+            let origin = to + landmark.map_or(Vec3::ZERO, |landmark| from - landmark);
+            if other == PLAYER {
+                self.trains.teleport = Some(Teleport {
+                    feet: origin,
+                    angles: turns.then_some(angles),
+                });
+                continue;
+            }
+            self.states[other].origin = origin;
+            if let Some(rotation) = rotation {
+                self.states[other].rotation = rotation;
+            }
+            let order = Order::Move { origin, rotation };
+            self.trains.object_orders.push((other, order));
+        }
     }
 
     /// CBaseFilter::PassesFilter for a trigger's filter entity: filter_activator_name

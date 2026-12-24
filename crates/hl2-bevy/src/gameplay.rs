@@ -847,17 +847,10 @@ impl Gameplay {
             }
             self.select(result);
         }
-        // VPhysics objects move in the physics world; scene logic (trigger touches of
-        // physics objects and their filters) reads their current pose.
-        for &id in physics.dynamic.keys() {
-            if let (Some((origin, rotation)), Some(state)) =
-                (physics.entity_pose(id), self.scene.states.get_mut(id))
-            {
-                state.origin = origin;
-                state.rotation = rotation;
-            }
-        }
+        self.scene.follow_objects(physics);
         self.scene.tick(&self.world, player.feet, TICK);
+        self.inventory
+            .carry_out_orders(&self.weapons, &self.world, &mut self.scene, physics);
         // NPC maker spawns and CAI_BaseNPC::StartNPC floor drops (DESIGN 14s).
         hl2_simulation::npc_makers::tick(
             &self.world,

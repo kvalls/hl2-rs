@@ -40,7 +40,10 @@ struct Rules<'a> {
 }
 
 fn rules(e: &Entity) -> Rules<'_> {
-    let gated = matches!(e.class(), "trigger_once" | "trigger_multiple");
+    let gated = matches!(
+        e.class(),
+        "trigger_once" | "trigger_multiple" | "trigger_teleport"
+    );
     let flags = number(e, "spawnflags", 1.) as u32;
     Rules {
         clients: !gated || flags & (1 | 0x40) != 0,
@@ -87,6 +90,9 @@ impl Scene {
                 touching.insert(0, PLAYER);
             }
             self.trigger_hurt(world, id, touching);
+        }
+        if enabled && e.class() == "trigger_teleport" {
+            self.trigger_teleport(world, id);
         }
         // SF_CHANGELEVEL_NOTOUCH (0x2) leaves the ChangeLevel input available, but must not
         // change maps when the player overlaps the brush.

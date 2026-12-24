@@ -653,12 +653,12 @@ fn hardest_impacts_come_first_and_a_freed_stuck_prop_leaves_the_wall() {
     assert!((body.translation().x / SCALE - 8.).abs() < 1e-3);
     // A punt or pickup frees it (EnableMotion) back at the position it hit the wall
     // from, as interactive debris (OnPhysGunPickup for world-stick props).
-    physics.make_interactive_debris(0);
+    physics.physgun_pickup(0);
     let body = &physics.bodies[physics.dynamic[&0]];
     assert!(body.is_dynamic());
     assert!(body.translation().x.abs() < 1e-3);
     assert!(physics.is_interactive_debris(0));
-    assert!(physics.stuck.is_empty());
+    assert!(physics.motion.stuck.is_empty());
 }
 #[test]
 fn picked_up_debris_hits_npcs_until_it_sleeps() {
@@ -684,7 +684,7 @@ fn picked_up_debris_hits_npcs_until_it_sleeps() {
         physics.colliders[body.colliders()[0]].collision_groups()
     };
     assert!(!groups(&physics).test(hull));
-    physics.make_interactive_debris(0);
+    physics.physgun_pickup(0);
     assert!(physics.is_interactive_debris(0));
     // NPC hulls collide; the player and other debris still do not.
     assert!(groups(&physics).test(hull));

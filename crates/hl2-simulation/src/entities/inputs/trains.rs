@@ -124,7 +124,7 @@ pub(super) fn point_teleport(scene: &mut Scene, d: &Delivery) -> bool {
         if target == usize::MAX {
             scene.trains.teleport = Some(Teleport {
                 feet: d.entity.origin(),
-                angles: angles(d.entity),
+                angles: Some(angles(d.entity)),
             });
         } else if let Some(state) = scene.states.get_mut(target) {
             let source = if to_spawn {

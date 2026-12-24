@@ -135,14 +135,14 @@
   "fed629d3999b"
  ],
  "files": {
-  "crates/hl2-bevy/src/gameplay.rs": 1540,
+  "crates/hl2-bevy/src/gameplay.rs": 1533,
   "crates/hl2-bevy/src/rendering.rs": 1331,
   "crates/hl2-bevy/src/video.rs": 1022,
   "crates/hl2-simulation/src/ai/default_schedules.rs": 1247,
   "crates/hl2-simulation/src/ai/runtime.rs": 2215,
   "crates/hl2-simulation/src/gameplay.rs": 2800,
   "crates/hl2-simulation/src/npc.rs": 1006,
-  "crates/hl2-simulation/src/physics.rs": 2653,
+  "crates/hl2-simulation/src/physics.rs": 2561,
   "crates/hl2-simulation/src/projectiles.rs": 1190,
   "crates/hl2-ui/src/gameui/options.rs": 2519,
   "crates/hl2-ui/src/hud.rs": 1150,
@@ -175,7 +175,7 @@
    273
   ],
   "crates/hl2-bevy/src/gameplay.rs::tick": [
-   792
+   785
   ],
   "crates/hl2-bevy/src/input.rs::controls": [
    103
@@ -280,7 +280,7 @@
    173
   ],
   "crates/hl2-simulation/src/physics.rs::add_model_instance": [
-   211
+   204
   ],
   "crates/hl2-simulation/src/physics.rs::spawn_ragdoll": [
    102

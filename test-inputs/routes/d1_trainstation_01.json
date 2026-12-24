@@ -56,5 +56,20 @@
   {"go": [-3364, -140], "wait": 0.05},
   {"label": "storage", "go": [-3362, -30]},
   {"go": [-3440, 66], "look": [-3360, -150, 30], "until": "hudhint_usepickup.showhudhint("},
-  {"label": "end", "look": [-3280, 95, 60], "wait": 5}
+  {"label": "boxes", "look": [-3280, 95, 60], "wait": 2},
+  {"go": [-3516, 44], "wait": 0.2},
+  {"label": "ladder", "go": [-3506, 93], "look": [-3458, 93, 60], "wait": 0.4},
+  {"label": "climb", "look": [0, 58], "keys": [1, 0], "wait": 1.7},
+  {"label": "platform", "go": [-3392, 90], "look": [-3264, 96, 190], "wait": 0.6},
+  {"label": "crate", "go": [-3342, 14], "look": [-3338, -34, 101], "use": true, "wait": 0.6},
+  {"go": [-3352, 60], "look": [0, -25]},
+  {"label": "carry", "go": [-3352, 96], "look": [0, -32], "wait": 0.8},
+  {"label": "put down", "look": [0, -32], "use": true, "wait": 0.9},
+  {"go": [-3412, 96], "look": [-3264, 96, 150], "wait": 0.3},
+  {"go": [-3352, 96], "look": [-3264, 96, 150]},
+  {"label": "on the crate", "go": [-3286, 96], "look": [-3264, 96, 190], "jump": true, "wait": 0.8},
+  {"label": "window", "go": [-3216, 96], "look": [-3100, 96, 120], "jump": true, "timeout": 8},
+  {"label": "alley", "go": [-3104, 20]},
+  {"label": "exit door", "go": [-3104, -92], "look": [-3104, -136, -10], "use": true, "wait": 1.2},
+  {"label": "exit", "go": [-3104, -152], "timeout": 20}
 ]

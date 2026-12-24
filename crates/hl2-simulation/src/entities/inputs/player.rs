@@ -1,4 +1,5 @@
-//! Registered inputs for the local player, which has no map entity index.
+//! Registered inputs for the local player, which has no map entity index, and of
+//! point_playermoveconstraint, which holds him.
 use super::{Delivery, Scene};
 
 pub(super) fn input(scene: &mut Scene, delivery: &Delivery) -> bool {
@@ -7,6 +8,16 @@ pub(super) fn input(scene: &mut Scene, delivery: &Delivery) -> bool {
         "disableflashlight" => scene.flashlight.request_enabled(false),
         _ => return false,
     }
+    true
+}
+
+pub(super) fn move_constraint(scene: &mut Scene, d: &Delivery) -> bool {
+    let on = match d.input {
+        "turnon" => true,
+        "turnoff" => false,
+        _ => return false,
+    };
+    scene.turn_constraint(d.id, d.entity, on);
     true
 }
 

@@ -2,7 +2,9 @@
 use crate::{Trace, World};
 use glam::Vec3;
 use serde::Serialize;
+mod leash;
 mod legs;
+pub use leash::Leash;
 pub const TICK: f32 = 0.015;
 pub trait CollisionWorld {
     fn trace_hull(&self, start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3) -> Trace;
@@ -52,6 +54,8 @@ pub struct Input {
     /// The surface under the feet, categorized at the end of the previous tick (the
     /// host's lookup at the current feet). Default: friction 0.8, factors 1.
     pub surface: GroundSurface,
+    /// The move constraint that holds the player (CBasePlayer::ActivateMovementConstraint).
+    pub leash: Option<Leash>,
 }
 /// The player's hull around his feet: VEC_HULL_MIN, VEC_HULL_MAX and VEC_DUCK_HULL_MAX.
 pub const HULL_MINS: Vec3 = Vec3::new(-16., -16., 0.);
@@ -266,7 +270,13 @@ impl Player {
         } else {
             190.
         };
-        speed * input.surface.max_speed_factor
+        let wish = Vec3::new(
+            input.yaw.cos() * input.forward + input.yaw.sin() * input.side,
+            input.yaw.sin() * input.forward - input.yaw.cos() * input.side,
+            0.,
+        );
+        let held = input.leash.map(|l| l.speed_factor(self.feet, wish));
+        speed * input.surface.max_speed_factor.min(held.unwrap_or(1.))
     }
     pub fn step(&mut self, mut input: Input, world: &impl CollisionWorld, dt: f32) {
         self.ticks += 1;

@@ -122,7 +122,7 @@ fn point_teleport_moves_the_player_to_its_origin_and_angles() {
     scene.tick(&world, Vec3::ZERO, 0.015);
     let teleport = scene.trains.teleport.expect("player teleport");
     assert_eq!(teleport.feet, Vec3::new(5., 6., 7.));
-    assert_eq!(teleport.angles, Vec3::new(0., 15., 0.));
+    assert_eq!(teleport.angles, Some(Vec3::new(0., 15., 0.)));
 }
 
 #[test]
