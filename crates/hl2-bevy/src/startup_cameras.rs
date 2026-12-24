@@ -92,6 +92,7 @@ pub(super) fn spawn(
             0,
             5,
             crate::rendering::water::WATER_LAYER,
+            crate::loose_models::LAYER,
         ]),
     ));
 }

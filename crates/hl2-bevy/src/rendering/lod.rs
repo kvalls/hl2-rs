@@ -646,12 +646,14 @@ impl View {
 
 /// Each entity draw shows the level its depth asks for in the views drawn this frame: the
 /// world camera's and, while it renders `_rt_Camera`, the monitor camera's (256 pixels
-/// tall). Source picks a level per view; a draw has one mesh here, so the finer level
+/// tall), and a point view's. Source picks a level per view; a draw has one mesh here, so the
+/// finer level
 /// wins: Breen before the broadcast camera keeps his close-up detail on the station's
 /// screens while the player is far away.
 pub(crate) fn switch_levels(
     camera: Query<Camera, With<crate::FlyCamera>>,
     monitor: Query<(Camera, &bevy::camera::Camera), With<crate::monitors::MonitorCamera>>,
+    point: Query<(Camera, &crate::point_view::PointWorldCamera)>,
     frame: Option<Res<crate::video::GameFrame>>,
     isolation: Option<Res<crate::isolation::Isolation>>,
     mut draws: Query<Draw>,
@@ -672,18 +674,17 @@ pub(crate) fn switch_levels(
                 .ok()
                 .filter(|(_, camera)| camera.is_active)
                 .and_then(|((t, p), _)| View::of(t, p, crate::monitors::SIZE as f32));
-            Some((view, monitor))
+            let point = (point.iter().next()).and_then(|((t, p), c)| View::of(t, p, c.0));
+            Some((view, [monitor, point]))
         }
     };
     for (transform, mut levels, mut mesh, animation, triangles) in &mut draws {
         let wanted = if let Some(lod) = forced {
             lod.min(levels.levels.len().saturating_sub(1))
-        } else if let Some((view, monitor)) = &views {
+        } else if let Some((view, others)) = &views {
             let at = transform.translation;
-            let wanted = view.level(&levels.switches, at);
-            monitor
-                .as_ref()
-                .map_or(wanted, |m| wanted.min(m.level(&levels.switches, at)))
+            let level = |view: &View| view.level(&levels.switches, at);
+            (others.iter().flatten().map(level)).fold(level(view), usize::min)
         } else {
             continue;
         };

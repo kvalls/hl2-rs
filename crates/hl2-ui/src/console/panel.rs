@@ -40,6 +40,11 @@ impl Console {
         }
     }
 
+    /// The live snapshot line on the console.
+    pub fn snapshot(&self) -> Option<&str> {
+        self.shell.panel.snapshot()
+    }
+
     /// Removes the current live snapshot line, if any.
     pub fn clear_snapshot(&mut self) {
         if self.remote.from_rcon {

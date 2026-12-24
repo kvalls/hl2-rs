@@ -11,6 +11,7 @@ use bevy::{
     },
     ecs::{
         component::Component,
+        query::Without,
         resource::Resource,
         system::{Query, Res, ResMut},
     },
@@ -142,7 +143,10 @@ pub(crate) struct PortalWindowDraw(pub usize);
 pub(crate) fn present_portal_windows(
     portal_windows: Option<Res<PortalWindows>>,
     warmup: Option<Res<super::variant_warmup::VariantWarmup>>,
-    cameras: Query<(&Camera, &GlobalTransform, Option<&RenderLayers>)>,
+    cameras: Query<
+        (&Camera, &GlobalTransform, Option<&RenderLayers>),
+        Without<crate::point_view::PointWorldCamera>,
+    >,
     mut draws: Query<(
         &PortalWindowDraw,
         &MeshMaterial3d<SourceMaterial>,

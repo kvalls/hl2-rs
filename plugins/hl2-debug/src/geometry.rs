@@ -13,8 +13,9 @@ mod item;
 mod outline;
 mod shape;
 pub use item::{Aim, Item};
+pub(crate) use outline::segment;
 pub use outline::{Details, Outline, Survey};
-pub use shape::Shape;
+pub use shape::{Pose, Shape};
 
 /// An image rectangle `[x0, y0, x1, y1]` in pixels.
 type Rect = [f32; 4];
@@ -60,6 +61,10 @@ impl Camera {
         let ndc = Vec2::new(pixel.x / w * 2. - 1., 1. - pixel.y / h * 2.) * self.half_extent();
         let direction = self.forward + self.right * ndc.x + self.up * ndc.y;
         (self.origin, direction.normalize_or_zero())
+    }
+    /// Whether some of a box is inside the image, whatever stands before it.
+    pub fn sees(&self, (min, max): (Vec3, Vec3)) -> bool {
+        screen_rect(Aabb { min, max }, self).is_some()
     }
     fn centre(&self) -> Vec2 {
         Vec2::new(self.size[0] as f32, self.size[1] as f32) / 2.

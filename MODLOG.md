@@ -1,5 +1,36 @@
 # MODLOG
 
+## 2026-12-24 - Agent drones: a view of their own for agents
+
+- Agent/model: Claude Code desktop, claude-opus-5-6. No subagents.
+- Changed: `drone` in `hl2-debug`: up to 8 tinted city scanners that agents fly, with names, an
+  outline through walls, lists, geometry and pictures from where they are, `drone watch`, and
+  `look` through a drone for a `prompt` agent, whose drone goes with its request. Core: pictures
+  from any point (`point_view`), models without an entity (`loose_models`),
+  `RuntimeExtension::view`; `priority::spawn_background` is public. Details: DESIGN "Agent
+  drones", docs/non-retail-features.md.
+- Why: owner request: agents look at things on their own, and debugging gets a companion.
+- Tested how: macOS, Apple M1 Pro. Unit tests; hidden games on `d1_trainstation_02` and
+  `d2_coast_01`: colours, outlines at 400-8800 units, NPCs in rooms the player cannot see posed
+  and lit as in the player's own view, watching, a typed `prompt` with a **stand-in agent**
+  answered and cancelled; hidden drones and status lines in an agent's shot and the player's;
+  three drones beside the player in a stairwell; a map change, and moving and leaving the
+  watched drone while paused.
+- Later the same day, owner requests: drones leave the frames an agent pictures of the player's
+  view; `drone picture player`; the agent's status stands under its drone's name.
+- Measured: `--profile`, 1920x1080, medians of 12 pictures, while another game ran on the machine,
+  so approximate. The frame that draws a picture takes longer by 0.8-1.6 ms (low) and 1.1-2.4 ms
+  (full) over 3.9 ms (station) and 5.2 ms (coast); the visibility pass goes from 0.03 to 0.11 ms.
+  The first picture in a new area once took 656 ms to arrive and two frames, for its shaders.
+  Each frame: no drone, nothing; one in sight 0.015 ms; each one behind walls about 0.02 ms (was
+  0.4 ms before outer edges were kept).
+- Rejected: orbiting the player instead of following (same cost, crosses the crosshair, defeats
+  `unchanged`).
+- Still broken or not tested: a real `claude`, `opencode` or session agent flying one; Windows;
+  maps with water in a full picture; low saves little frame time over full, mostly image size.
+  Low pictures seldom answer `unchanged` where NPCs walk behind the walls ahead.
+  A game ended by a signal leaves its picture folder in the temp folder.
+
 ## 2026-12-24 - NPC colliders and hitboxes in `debug_geometry`; `setpos_eyes`; feet in flight
 
 - Agent/model: Claude Code desktop, claude-opus-5-6. No subagents.

@@ -144,8 +144,15 @@ pub(super) fn npc_value(
     game: &hl2_bevy::gameplay::Gameplay,
     query: NpcDumpQuery,
 ) -> serde_json::Value {
-    let eye = sim.eye();
-    let eye = glam::Vec3::new(eye.x, eye.y, eye.z);
+    npc_value_from(sim.eye().to_array().into(), game, query)
+}
+
+/// What `npc_dump` prints with the distances taken from `eye`.
+pub(super) fn npc_value_from(
+    eye: glam::Vec3,
+    game: &hl2_bevy::gameplay::Gameplay,
+    query: NpcDumpQuery,
+) -> serde_json::Value {
     let goals: BTreeMap<usize, _> = game
         .npcs
         .snapshots()

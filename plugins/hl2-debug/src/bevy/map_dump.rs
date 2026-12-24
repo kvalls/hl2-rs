@@ -36,10 +36,16 @@ pub(super) fn dump(
         ));
         return;
     };
+    let mut result = value(sim, game, query);
+    result["game"] = json!(ui.source.loaded_map.as_ref().map(|m| &m.game));
+    ui.source.log(format!("map_dump {result}"));
+}
+
+/// What `map_dump` prints.
+pub(super) fn value(sim: &Simulation, game: &Gameplay, query: MapDumpQuery) -> serde_json::Value {
     let total = game.world.entities.len();
     let origin = |id: usize| origin(sim, game, id);
     let mut result = json!({
-        "game": ui.source.loaded_map.as_ref().map(|m| &m.game),
         "map": game.world.name, "total": total, "time": game.scene.time,
     });
     let ids: Vec<(usize, Option<f32>)> = match query {
@@ -81,5 +87,5 @@ pub(super) fn dump(
             })
             .collect::<Vec<_>>()
     );
-    ui.source.log(format!("map_dump {result}"));
+    result
 }

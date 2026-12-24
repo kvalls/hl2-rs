@@ -333,7 +333,7 @@ fn edges_seen(camera: &Camera, edges: impl IntoIterator<Item = [Vec3; 2]>) -> Ve
 }
 
 /// An edge on the image, cut at the near plane.
-fn segment(camera: &Camera, a: Vec3, b: Vec3) -> Option<[Vec2; 2]> {
+pub(crate) fn segment(camera: &Camera, a: Vec3, b: Vec3) -> Option<[Vec2; 2]> {
     let depth = |p: Vec3| (p - camera.origin).dot(camera.forward);
     let (da, db) = (depth(a), depth(b));
     if da < NEAR_PLANE && db < NEAR_PLANE {

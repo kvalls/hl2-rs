@@ -113,6 +113,10 @@ pub trait RuntimeExtension: Send + Sync + 'static {
     fn projection(&self, _simulation: &Simulation, _aspect: f32) -> Option<f32> {
         None
     }
+    /// A camera to show in place of the player's view, while no camera of the map is in use.
+    fn view(&self) -> Option<hl2_simulation::view_control::View> {
+        None
+    }
     fn hud_report(&self, _hud: &crate::canvas_renderer::Hud) -> Option<serde_json::Value> {
         None
     }

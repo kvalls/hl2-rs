@@ -280,7 +280,7 @@ ends. Set it up once with the `.agents/skills/hl2-prompt` skill, or: `prompt_age
 - Your request shows in the console as chat does (`Player: ...`) and, like chat, is kept in the
   console's history for that run only.
 - Its tools are served by the game on loopback for that one request behind its own token: run a
-  console command, take new pictures of your view (to check its work), and list, read and edit the running map's
+  console command, take new pictures of your view or of what its drone sees (to check its work), and list, read and edit the running map's
   extension files (in the folder `map_ext` uses; an edit that does not load is refused, and
   `map_ext reload` shows it). No other files, shell or web.
 - It may run every command, cheats too (after `sv_cheats 1`; the answer says if that was
@@ -291,6 +291,47 @@ ends. Set it up once with the `.agents/skills/hl2-prompt` skill, or: `prompt_age
   (200) and closing the game end the agent and what it started.
 - Brush edits it makes are stored like yours; `brush_undo` takes them back one by one. No
   console command hangs a lit lamp on a wall, so a "lamp" it adds is a prop without light.
+
+## Agent drones (`drone`)
+
+A drone is an agent's own point of view, shown to you as a tinted city scanner with its name:
+Claude orange, AGY blue, Codex white, OpenCode black. It is a ghost: it flies through walls, and
+nothing in the game notices it (no collision, damage, triggers, NPC attention or saves). Hidden
+by a wall, or farther than 1500 units, it shows as an outline in its colour with its distance;
+too small for that, as a ring. So it is found from the other end of a map.
+
+| Command | Does |
+| --- | --- |
+| `drone` | Lists the drones |
+| `drone spawn <name> [claude\|agy\|codex\|opencode] [x y z]` | A new one; the colour comes from the name when it starts with an agent's. It follows you, or stays at the given point |
+| `drone go <name> <x y z> [pitch yaw]`, `look <name> <x y z>`, `turn <name> <pitch yaw>` | Flies there, faces a point, turns (positive pitch looks down) |
+| `drone follow <name>`, `drone stay <name>` | Keeps beside you, out of your face; stops |
+| `drone pos`, `map`, `npc <name> [radius]` | Where it is, and what `map_dump` and `npc_dump` know around it |
+| `drone geometry <name> [radius] [brushes\|props\|colliders\|decals]` | The nearest 12 of each kind with their boxes, whether they are in its view (walls in between ignored), and what its middle meets |
+| `drone picture <name> [low\|full] [force]` | A PNG, 480x270 or 1280x720; the line with `done` gives its path |
+| `drone picture player [low\|full] [force]` | The same from your eyes, without the drones, your weapon and the HUD |
+| `drone status <name> [text]` | A word on what its agent is doing, under its name; without text, none |
+| `drone watch <name>`, `drone watch off` | You see through it while your player stands still |
+| `drone remove <name\|all>` | |
+
+The four steps cost more each, so an agent takes the first that settles its question: position
+and lists; geometry; a low picture (layout: flat sky, no fog, plain exposure); a full one
+(light, textures, animation). Asked the same with nothing changed, it answers `unchanged`:
+for a list, asking once more gives all of it; for a picture, the old file is named and `force`
+draws anyway, as after a change of light alone. An NPC that moves behind a wall in the direction
+of the view counts as a change of the picture. Pictures are drawn in one frame and read back
+without waiting; between requests nothing is drawn. Pictures lack the view's own water
+reflection, bloom and colour correction; sprites, ropes and particles face your camera, and
+drones are not in them. The last 50 are kept in `<temp>/hl2rs-agent-session/drones-<pid>/`.
+
+A drone without a status of its own shows its agent's `agent_status` line (`Thinking...`), as
+`prompt` sets by itself. When an agent gets a picture of your view (a `say_context` message, the
+snapshot of a `prompt`, its `look`), bodies, names and outlines are gone for those one or two
+frames. Your own `screenshot` keeps them.
+
+At most 8 drones. They come along to the next map. One spawned by a `prompt` request goes when
+the request ends, is cancelled or its map changes; one spawned from the console or by a session
+agent stays until removed.
 
 ## Screenshot geometry and the geometry overlay
 

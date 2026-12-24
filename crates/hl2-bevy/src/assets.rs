@@ -3,6 +3,7 @@ mod blend;
 pub(crate) mod cubemaps;
 mod decal_order;
 pub(crate) mod late_models;
+pub(crate) use late_models::load_materials;
 pub use late_models::prepare_model_with_options;
 pub(crate) mod detail;
 pub(crate) mod envmap_select;

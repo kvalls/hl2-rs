@@ -16,7 +16,7 @@ use source_ui::console::panel::Level;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, PoisonError};
 
-mod picture;
+pub(super) mod picture;
 mod worker;
 
 /// How far NPCs are saved.
@@ -85,6 +85,12 @@ pub(super) struct Messages {
 }
 
 impl Messages {
+    /// Whether a frame is about to be pictured.
+    pub(super) fn waiting(&self) -> bool {
+        let queue = self.queue.lock();
+        !queue.unwrap_or_else(PoisonError::into_inner).is_empty()
+    }
+
     /// Has the coming frame pictured for `prompt`; its folder follows as the request's did.
     pub(super) fn picture_for_prompt(&self, sim: &Simulation) {
         let mut queue = self.queue.lock().unwrap_or_else(PoisonError::into_inner);
@@ -106,6 +112,7 @@ pub(super) fn install(app: &mut App) {
         queue: queue.clone(),
         prompt: control.clone(),
     }));
+    super::drones::install(app, control.clone());
     prompt::install(app, control);
     app.insert_resource(Messages {
         queue,
@@ -120,13 +127,15 @@ pub(super) fn install(app: &mut App) {
         PostUpdate,
         take_message
             .run_if(waiting)
+            .run_if(super::drones::out_of_view)
             .after(TransformSystems::Propagate)
             .before(bevy::asset::AssetEventSystems),
     );
 }
 
+/// The player's own look, also while another camera is on the screen.
 fn player(sim: &Simulation) -> Player {
-    let (yaw, pitch) = sim.view_angles();
+    let (yaw, pitch) = (sim.yaw, sim.pitch);
     Player {
         feet: sim.feet(),
         eye: sim.eye(),
@@ -136,8 +145,7 @@ fn player(sim: &Simulation) -> Player {
 }
 
 fn waiting(messages: Res<Messages>) -> bool {
-    let queue = messages.queue.lock();
-    !queue.unwrap_or_else(PoisonError::into_inner).is_empty()
+    messages.waiting()
 }
 
 #[derive(SystemParam)]

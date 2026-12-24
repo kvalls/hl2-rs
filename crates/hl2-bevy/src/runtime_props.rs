@@ -35,11 +35,12 @@ struct PrebuiltProp {
 
 type Slot = Arc<Mutex<Option<Result<PrebuiltProp, String>>>>;
 
-struct Known {
+/// The materials and textures already loaded, which a worker need not read again.
+pub(crate) struct Known {
     sizes: [usize; 2],
-    defs: BTreeMap<String, MaterialData>,
-    def_names: BTreeSet<String>,
-    textures: BTreeSet<String>,
+    pub defs: BTreeMap<String, MaterialData>,
+    pub def_names: BTreeSet<String>,
+    pub textures: BTreeSet<String>,
 }
 
 /// The map's content for worker loads and the loads in flight (outcomes go to the
@@ -116,7 +117,7 @@ impl RuntimeProps {
             known: None,
         }
     }
-    fn known(&mut self, cache: &ModelCache) -> Arc<Known> {
+    pub(crate) fn known(&mut self, cache: &ModelCache) -> Arc<Known> {
         let sizes = [cache.definitions.len(), cache.textures.len()];
         if let Some(known) = self.known.as_ref().filter(|k| k.sizes == sizes) {
             return known.clone();

@@ -21,3 +21,14 @@ fn live_viewmodel_tuning_log_replaces_its_snapshot_and_keeps_other_output() {
     assert_eq!(console.shell.panel.output.len(), 1);
     assert_eq!(console.shell.panel.output[0].text, "{\"fov_offset\": 0.3}");
 }
+
+#[test]
+fn the_live_line_can_be_read_until_it_is_cleared() {
+    let mut console = Console::default();
+    assert_eq!(console.snapshot(), None);
+    console.log_snapshot("Claude: Thinking...");
+    console.log("other output");
+    assert_eq!(console.snapshot(), Some("Claude: Thinking..."));
+    console.clear_snapshot();
+    assert_eq!(console.snapshot(), None);
+}

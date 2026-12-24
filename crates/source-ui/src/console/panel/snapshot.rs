@@ -21,6 +21,11 @@ impl ConsolePanel {
         self.snapshot = Some(number);
     }
 
+    /// The text of the current snapshot line.
+    pub fn snapshot(&self) -> Option<&str> {
+        Some(&self.output[self.active_snapshot_index()?].text)
+    }
+
     pub(super) fn active_snapshot_index(&self) -> Option<usize> {
         self.snapshot.and_then(|number| {
             number

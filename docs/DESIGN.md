@@ -4828,3 +4828,28 @@ become faces where they stood, models become unsolid `prop_dynamic`s at `modelsc
 lamp reach is divided by the scale, and other entities are dropped. What is added is listed in
 `World::opened`, so the map's visibility data does not cull it. `brush_* look` and `@look` run
 against the copy when the crosshair is on the sky.
+
+## Agent drones (2026-12-24)
+
+An agent needs to look at the game without taking the player's view or a game of its own. Core
+gets three general services and names no drone; the rest is `hl2-debug`.
+
+- `point_view.rs`: one picture from any point. Cameras are spawned for a single frame, the image
+  is read back asynchronously, and the frame is repeated while shaders are being prepared (5 s at
+  most). The full view shares the player's sample count, hence its compiled shaders. What the
+  last frame culled is posed again for that frame (`SourceVisibility::prepare_view`); an eye in
+  solid borrows the PVS of the first open point ahead. It must not affect the game, so it stays
+  out of `eyes::attention_pvs`: actors only it sees do not turn their eyes.
+- `loose_models.rs`: a model without an entity, seen by the player's camera alone.
+- `RuntimeExtension::view`: a camera in place of the player's, below any camera of the map.
+
+The plugin splits as its other tools do: `drone.rs`, `drone/` (commands, roster, flight, survey,
+outline; no engine) and `bevy/drones.rs` (adapter). An order counts at once for what the drone
+sees; only the body flies there. Four steps of cost: known state, geometry query, plain picture,
+full picture. Lists are hashed without the clock; pictures by what they show (pose, visible
+entities, lights, impacts). The outline is the set of outer edges as the eye sees them, kept
+until the eye has moved by 3 % of its distance, and projected each frame.
+
+Rejected: an entity as the body (saves, triggers, NPC senses and the entity budget would all need
+exceptions); a drone that circles the player (no cheaper than following, crosses the crosshair
+and makes every answer new); a renderer of its own for the low picture (measured: not needed).

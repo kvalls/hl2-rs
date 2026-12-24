@@ -169,6 +169,38 @@ impl OverlayPainter<'_> {
         }
     }
 
+    /// A contour over the world, dark on both sides so that it shows on any ground.
+    pub fn draw_contour(&self, segments: &[[Vec2; 2]], [r, g, b]: [f32; 3]) {
+        for (width, colour) in [
+            (3., Color::new(0., 0., 0., 0.55)),
+            (1., Color::new(r, g, b, 1.)),
+        ] {
+            for &[from, to] in segments {
+                self.line(from, to, width * self.scale.max(1.), colour);
+            }
+        }
+    }
+
+    /// A name over something in the world, centred on `at`.
+    pub fn draw_tag(&self, name: &str, at: Vec2, [r, g, b]: [f32; 3]) {
+        self.centred(name, at, TITLE, Color::new(r, g, b, 1.));
+    }
+
+    /// What someone is doing, under their name (`draw_tag` at the same place), gently pulsing.
+    pub fn draw_status(&self, text: &str, at: Vec2, [r, g, b]: [f32; 3], seconds: f64) {
+        let pulse = 0.75 + 0.25 * (seconds * 4.).sin() as f32;
+        let at = at + Vec2::Y * ROW * self.scale;
+        self.centred(text, at, LABEL, Color::new(r, g, b, pulse));
+    }
+
+    fn centred(&self, text: &str, at: Vec2, size: f32, color: Color) {
+        let Some(font) = self.font else { return };
+        let start = at - vec2(font.width(text, self.em(size)) / 2., 0.);
+        let shadow = Color::new(0., 0., 0., 0.8);
+        self.text(text, start + self.scale.max(1.), size, shadow);
+        self.text(text, start, size, color);
+    }
+
     /// `debug_geometry`'s panel: what is under the crosshair, across the canvas with its lower
     /// edge at `bottom`, above the F1 footer or where that would be. Returns its top edge.
     pub fn draw_details(&self, details: &Details, bottom: f32) -> f32 {

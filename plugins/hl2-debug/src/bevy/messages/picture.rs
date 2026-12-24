@@ -97,7 +97,7 @@ impl Pictures {
 }
 
 /// The colors of a picture without its alpha and row padding.
-fn rgb(data: &[u8], [width, height]: [u32; 2]) -> Option<Vec<u8>> {
+pub(in crate::bevy) fn rgb(data: &[u8], [width, height]: [u32; 2]) -> Option<Vec<u8>> {
     let row = width as usize * 4;
     let stride = data.len().checked_div(height as usize)?;
     if stride < row || row == 0 {

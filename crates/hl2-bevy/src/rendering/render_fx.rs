@@ -10,6 +10,7 @@ use bevy::{
     },
     ecs::{
         component::Component,
+        query::Without,
         system::{Query, Res, ResMut},
     },
     pbr::MeshMaterial3d,
@@ -31,8 +32,14 @@ pub(crate) fn promote_material(material: &mut SourceMaterial, entry: RenderFxEnt
     }
 }
 
+type WorldView = (
+    &'static Camera,
+    &'static GlobalTransform,
+    Option<&'static RenderLayers>,
+);
+
 fn primary_world_view(
-    cameras: &Query<(&Camera, &GlobalTransform, Option<&RenderLayers>)>,
+    cameras: &Query<WorldView, Without<crate::point_view::PointWorldCamera>>,
 ) -> Option<(glam::Vec3, glam::Vec3)> {
     let world_layers = RenderLayers::layer(0).with(5);
     cameras.iter().find_map(|(cam, transform, layers)| {
@@ -56,7 +63,7 @@ fn primary_world_view(
 pub(crate) fn present_render_fx(
     game: Option<Res<crate::gameplay::Gameplay>>,
     warmup: Option<Res<super::variant_warmup::VariantWarmup>>,
-    cameras: Query<(&Camera, &GlobalTransform, Option<&RenderLayers>)>,
+    cameras: Query<WorldView, Without<crate::point_view::PointWorldCamera>>,
     mut draws: Query<(
         &RenderFxDraw,
         &MeshMaterial3d<SourceMaterial>,

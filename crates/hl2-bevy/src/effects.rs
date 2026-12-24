@@ -176,7 +176,7 @@ pub(crate) struct GrenadeDraw {
 /// One projectile model surface: mesh and material.
 pub(crate) type ModelPart = (Handle<Mesh>, Handle<rendering::SourceMaterial>);
 
-fn part_material(
+pub(crate) fn part_material(
     material_name: &str,
     cache: &rendering::ModelCache,
     materials: &mut Assets<rendering::SourceMaterial>,

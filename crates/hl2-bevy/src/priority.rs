@@ -123,7 +123,7 @@ mod windows {
 
 /// Spawns a named background thread at [`Priority::Background`] so it never inherits
 /// [`Priority::Frame`] QoS from the main thread on macOS.
-pub(crate) fn spawn_background<F: FnOnce() + Send + 'static>(
+pub fn spawn_background<F: FnOnce() + Send + 'static>(
     name: &str,
     work: F,
 ) -> std::io::Result<std::thread::JoinHandle<()>> {

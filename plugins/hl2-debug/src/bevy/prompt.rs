@@ -105,11 +105,17 @@ impl mcp::Tools for Bridge {
         ))
     }
 
-    fn look(&self) -> Vec<Vec<u8>> {
+    fn look(&self, drone: Option<(&str, &str)>) -> Result<Vec<Vec<u8>>, String> {
+        if let Some((name, quality)) = drone {
+            let line = format!("drone picture \"{name}\" \"{quality}\"");
+            let printed = self.ask(line, Kind::Command)?;
+            let png = std::fs::read(crate::drone::picture_file(&printed)?);
+            return Ok(vec![png.map_err(|e| e.to_string())?]);
+        }
         // Past the limit, or with the request over, the pictures of its start are left.
         let shot = self.ask("look".to_owned(), Kind::Look);
         let folder = shot.map(PathBuf::from);
-        files::pictures(folder.as_deref().unwrap_or(&self.folder))
+        Ok(files::pictures(folder.as_deref().unwrap_or(&self.folder)))
     }
 }
 
@@ -149,6 +155,8 @@ struct Job {
 struct State {
     job: Option<Job>,
     folder: Option<Result<PathBuf, String>>,
+    /// The agent's commands run now, not the player's.
+    serving: bool,
 }
 
 /// The one request that runs, shared by the console's side and the system.
@@ -182,6 +190,16 @@ impl Control {
         true
     }
 
+    /// Whether a request runs.
+    pub fn active(&self) -> bool {
+        self.state().job.is_some()
+    }
+
+    /// Whether the command being carried out comes from the request's agent.
+    pub fn serving(&self) -> bool {
+        self.state().serving
+    }
+
     /// Where the snapshot of the waiting request is.
     pub fn folder(&self, folder: Result<PathBuf, String>) {
         self.state().folder = Some(folder);
@@ -206,7 +224,7 @@ impl Control {
 }
 
 pub(super) fn install(app: &mut App, control: Control) {
-    let active = |control: Res<Control>| control.state().job.is_some();
+    let active = |control: Res<Control>| control.active();
     app.insert_resource(control)
         .add_systems(Update, drive.run_if(active));
 }
@@ -228,7 +246,7 @@ fn announce(sim: &mut Simulation, ui: &mut Console, line: String) {
     ui.source.print(Level::ChatRemote, line);
 }
 
-fn drive(
+pub(super) fn drive(
     control: Res<Control>,
     mut ui: ResMut<Console>,
     mut sim: ResMut<Simulation>,
@@ -240,6 +258,7 @@ fn drive(
     let Some(mut job) = state.job.take() else {
         return;
     };
+    state.serving = true;
     drop(state);
     let host = (messages.as_deref(), &*sim);
     let folder = job
@@ -247,6 +266,7 @@ fn drive(
         .as_mut()
         .map_or(folder.clone(), |running| running.pictured(folder, host));
     let outcome = job.step(folder, &mut ui, &mut sim, game.as_deref_mut());
+    control.state().serving = false;
     let Some(outcome) = outcome else {
         control.state().job = Some(job);
         return;

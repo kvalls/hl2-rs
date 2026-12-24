@@ -71,22 +71,9 @@ pub fn prepare_model_with_options(
     }
     let gibs = finish_models(&mut world, vfs, root_lod);
     let hull = models::read_hull(vfs, model)?;
-    let mut materials = BTreeMap::new();
-    let (mut cache, mut frames, mut decoded, mut errors) =
-        (BTreeMap::new(), BTreeMap::new(), 0usize, Vec::new());
     let names = model_materials(&world, &gibs);
-    for name in names.difference(known) {
-        let material = load_material(
-            vfs,
-            name,
-            &mut cache,
-            &mut frames,
-            &mut decoded,
-            &mut errors,
-            (picmip, hdr, allow_bc),
-        );
-        materials.insert(name.clone(), material);
-    }
+    let options = (picmip, hdr, allow_bc);
+    let (materials, errors) = load_materials(vfs, names.difference(known), options);
     world.warnings.extend(errors);
     Ok(PreparedModel {
         world,
@@ -94,4 +81,20 @@ pub fn prepare_model_with_options(
         hull,
         gibs,
     })
+}
+
+/// Materials by name with what could not be read, at (picmip, HDR, block compression).
+pub(crate) fn load_materials<'a>(
+    vfs: &Vfs,
+    names: impl Iterator<Item = &'a String>,
+    options: (i32, bool, bool),
+) -> (BTreeMap<String, MaterialData>, Vec<String>) {
+    let (mut cache, mut frames, mut decoded, mut errors) =
+        (BTreeMap::new(), BTreeMap::new(), 0usize, Vec::new());
+    let mut load = |name: &String| {
+        let read = (&mut cache, &mut frames, &mut decoded, &mut errors);
+        load_material(vfs, name, read.0, read.1, read.2, read.3, options)
+    };
+    let materials = names.map(|name| (name.clone(), load(name))).collect();
+    (materials, errors)
 }

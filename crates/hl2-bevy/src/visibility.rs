@@ -42,6 +42,8 @@ pub struct SourceVisibility {
     unrestricted: bool,
     reused: usize,
     listed: usize,
+    /// A view beside the ones of the last frame draws in the next one.
+    new_view: bool,
     /// Boxes a world extension opened in what the visibility data calls solid (Source units).
     open: Vec<modkit_core::OpenedRegion>,
 }
@@ -65,6 +67,7 @@ impl SourceVisibility {
             unrestricted: true,
             reused: 0,
             listed: 0,
+            new_view: false,
             open: Vec::new(),
         }
     }
@@ -82,6 +85,7 @@ impl SourceVisibility {
         }
         (self.checked, self.culled) = (0, 0);
         (self.reused, self.listed) = (0, 0);
+        self.new_view = false;
         if self.index.is_some() {
             self.error = None;
         }
@@ -143,9 +147,31 @@ impl SourceVisibility {
             })
         })
     }
+    /// Announces a view for this frame from `eye` along `forward` (Source units): what the last
+    /// frame culled may be seen now, so it is posed again. For an eye in solid, returns the
+    /// first point ahead whose PVS the view can borrow; without one it sees everything.
+    pub(crate) fn prepare_view(
+        &mut self,
+        eye: glam::Vec3,
+        forward: glam::Vec3,
+    ) -> Option<glam::Vec3> {
+        const STEP: f32 = 16.;
+        const STEPS: u16 = 256;
+        self.new_view = true;
+        let index = self.index.as_ref()?;
+        let open = |at: &glam::Vec3| index.cluster(*at).is_ok_and(|c| c >= 0);
+        if open(&eye) || self.open.iter().any(|r| r.overlaps(eye, eye)) {
+            return None;
+        }
+        (1..=STEPS)
+            .map(|n| eye + forward * (STEP * f32::from(n)))
+            .find(open)
+    }
+
     pub(crate) fn camera_cluster_stable(&self, eye: glam::Vec3) -> bool {
         !self.unrestricted
             && !self.disabled
+            && !self.new_view
             && self.index.as_ref().is_some_and(|idx| {
                 idx.cluster(eye)
                     .ok()
@@ -435,6 +461,19 @@ mod tests {
             .insert(GlobalTransform::from_translation(Vec3::X * 100.));
         app.world_mut().run_system_once(present).unwrap();
         assert!(app.world().resource::<SourceVisibility>().unrestricted);
+    }
+
+    #[test]
+    fn a_new_view_unsettles_one_frame_and_borrows_the_first_open_point_ahead() {
+        let mut visibility = SourceVisibility::new(Ok(tree(-1)), false);
+        let (open, solid) = (glam::Vec3::X * -100., glam::Vec3::X * 100.);
+        assert_eq!(visibility.prepare_view(open, glam::Vec3::X), None);
+        assert!(visibility.new_view);
+        visibility.begin(&[]);
+        assert!(!visibility.new_view);
+        let at = visibility.prepare_view(solid, -glam::Vec3::X).unwrap();
+        assert!(at.x <= 0. && at.x > -20., "{at}");
+        assert_eq!(visibility.prepare_view(solid, glam::Vec3::X), None);
     }
 
     #[test]

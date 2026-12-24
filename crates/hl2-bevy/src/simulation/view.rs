@@ -34,7 +34,8 @@ impl Simulation {
         let turn = &mut self.camera_turn;
         self.view_control = goal
             .map(|goal| control.follow(&game.world, turn, goal, game.scene.time))
-            .or_else(|| game.scene.commentary.view_control_override());
+            .or_else(|| game.scene.commentary.view_control_override())
+            .or_else(|| self.extensions.iter().find_map(|e| e.view()));
         // GetFOV with the player's default; a finished return to the default lets it go.
         let time = game.scene.time;
         self.zoom_fov = game.scene.view_control.zoom.clone().and_then(|mut zoom| {
@@ -99,6 +100,31 @@ mod tests {
         assert_eq!(game.scene.time, 0.);
         assert_eq!(sim.player.ticks, 0);
         assert_eq!(sim.host_tick, 0);
+        sim.prepare_background_view(&mut game);
+        assert_eq!(sim.view_origin().to_array(), [100., 200., 300.]);
+    }
+
+    #[test]
+    fn a_contributed_view_shows_until_a_camera_of_the_map_is_in_use() {
+        struct Watcher(hl2_simulation::view_control::View);
+        impl crate::extensions::RuntimeExtension for Watcher {
+            fn view(&self) -> Option<hl2_simulation::view_control::View> {
+                Some(self.0)
+            }
+        }
+        let (mut sim, mut game) = background(0.);
+        let watched = hl2_simulation::view_control::View {
+            origin: glam::Vec3::new(7., 8., 9.),
+            pitch: 10.,
+            yaw: 20.,
+            freeze_player: true,
+        };
+        sim.extensions.push(Box::new(Watcher(watched)));
+        let eye = sim.eye();
+        sim.refresh_scripted_view(&game);
+        assert_eq!(sim.view_origin().to_array(), [7., 8., 9.]);
+        // The player stays where they are.
+        assert_eq!(sim.eye(), eye);
         sim.prepare_background_view(&mut game);
         assert_eq!(sim.view_origin().to_array(), [100., 200., 300.]);
     }

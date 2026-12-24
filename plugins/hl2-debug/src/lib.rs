@@ -5,6 +5,7 @@ pub mod bevy;
 mod chat_mode;
 pub mod commands;
 pub mod console_editing;
+pub mod drone;
 mod gameplay_console;
 pub mod geometry;
 pub mod messages;
@@ -66,6 +67,7 @@ pub fn register(extensions: &mut hl2_ui::extensions::Extensions) -> Result<(), S
         objectives::command::spec::<hl2_ui::console::Console>(),
         perf_record::spec::<hl2_ui::console::Console>(),
         messages::spec::<hl2_ui::console::Console>(),
+        drone::spec::<hl2_ui::console::Console>(),
         gameplay_console::SPEC,
     ])?;
     extensions.commands(&prompt::SPECS)?;

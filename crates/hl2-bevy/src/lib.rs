@@ -26,6 +26,7 @@ mod intro_view;
 mod io_trace;
 pub mod isolation;
 mod launch;
+pub mod loose_models;
 mod map_install;
 mod material_proxies;
 mod material_slots;
@@ -33,6 +34,7 @@ mod monitor;
 mod monitors;
 mod options;
 pub mod performance;
+pub mod point_view;
 pub mod priority;
 pub mod rcon;
 pub mod rendering;
@@ -262,7 +264,11 @@ fn add_runtime_plugins(app: &mut App) {
             ),
         )
         .add_plugins(priority::RenderThreadPriorityPlugin)
-        .add_plugins(rendering::water::WaterPlugin)
+        .add_plugins((
+            rendering::water::WaterPlugin,
+            point_view::PointViewPlugin,
+            loose_models::LooseModelsPlugin,
+        ))
         .add_plugins(MaterialPlugin::<rendering::detail_props::DetailMaterial>::default())
         .add_plugins(MaterialPlugin::<rendering::ropes::RopeMaterial>::default())
         .add_plugins((

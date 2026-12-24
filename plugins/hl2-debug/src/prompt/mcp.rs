@@ -17,8 +17,8 @@ const PROTOCOL: &str = "2025-03-26";
 pub trait Tools: Send + Sync + 'static {
     /// Runs one console line and returns its answer; `Err` is told to the agent as an error.
     fn console(&self, command: &str) -> Result<String, String>;
-    /// PNG pictures.
-    fn look(&self) -> Vec<Vec<u8>>;
+    /// PNG pictures: of the player's view, or of a drone's (its name and the quality).
+    fn look(&self, drone: Option<(&str, &str)>) -> Result<Vec<Vec<u8>>, String>;
     /// The names of the files on offer.
     fn files(&self) -> Result<String, String>;
     fn read_file(&self, name: &str) -> Result<String, String>;
@@ -169,8 +169,10 @@ fn result(message: &Value, tools: &dyn Tools) -> Option<Value> {
             },
             {
                 "name": "look",
-                "description": "New pictures of the player's view as it is now, as after a change you made.",
-                "inputSchema": {"type": "object", "properties": {}}
+                "description": "New pictures as the game is now, as after a change you made: of the player's view, or of what your drone sees. A drone's low picture shows layout and is cheap; full shows light and textures.",
+                "inputSchema": {"type": "object", "properties": {
+                    "drone": {"type": "string", "description": "A drone's name; without it, the player's view."},
+                    "quality": {"type": "string", "enum": ["low", "full"]}}}
             },
             {
                 "name": "files",
@@ -212,19 +214,26 @@ fn call(params: &Value, tools: &dyn Tools) -> Value {
             answer(tools.edit_file(argument("name"), old, new))
         }
         Some("look") => {
-            let pictures: Vec<Value> = tools
-                .look()
-                .iter()
-                .map(|png| json!({"type": "image", "mimeType": "image/png", "data": base64(png)}))
-                .collect();
-            if pictures.is_empty() {
-                json!({"content": text("There is no picture.".into()), "isError": true})
-            } else {
-                json!({"content": pictures, "isError": false})
-            }
+            let quality = Some(argument("quality")).filter(|q| !q.is_empty());
+            let drone = Some(argument("drone")).filter(|name| !name.is_empty());
+            pictures(tools.look(drone.map(|name| (name, quality.unwrap_or("low")))))
         }
         _ => json!({"content": text("Unknown tool.".into()), "isError": true}),
     }
+}
+
+fn pictures(found: Result<Vec<Vec<u8>>, String>) -> Value {
+    let error = match found {
+        Ok(found) if !found.is_empty() => {
+            let content = found
+                .iter()
+                .map(|png| json!({"type": "image", "mimeType": "image/png", "data": base64(png)}));
+            return json!({"content": content.collect::<Vec<_>>(), "isError": false});
+        }
+        Ok(_) => "There is no picture.".to_owned(),
+        Err(error) => error,
+    };
+    json!({"content": [{"type": "text", "text": error}], "isError": true})
 }
 
 fn base64(bytes: &[u8]) -> String {
@@ -261,8 +270,12 @@ mod tests {
                 .ok_or_else(|| "Refused".into())
         }
 
-        fn look(&self) -> Vec<Vec<u8>> {
-            vec![b"ab".to_vec()]
+        fn look(&self, drone: Option<(&str, &str)>) -> Result<Vec<Vec<u8>>, String> {
+            match drone {
+                None => Ok(vec![b"ab".to_vec()]),
+                Some(("claude", "low")) => Ok(vec![b"abc".to_vec()]),
+                Some((name, quality)) => Err(format!("no {quality} picture of {name}")),
+            }
         }
 
         fn files(&self) -> Result<String, String> {
@@ -318,6 +331,16 @@ mod tests {
             r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"edit_file","arguments":{"name":"m_ext","old_text":"a;\"b","new_text":"c\n// d"}}}"#,
         );
         assert!(edit.contains(r#"m_ext: a;\"b to c\n// d"#), "{edit}");
+        let look = |arguments: &str| {
+            let body = format!(
+                r#"{{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{{"name":"look","arguments":{arguments}}}}}"#
+            );
+            post(&server.url, "secret", &body)
+        };
+        assert!(look("{}").contains(r#""data":"YWI=""#));
+        assert!(look(r#"{"drone":"claude"}"#).contains(r#""data":"YWJj""#));
+        let absent = look(r#"{"drone":"agy","quality":"full"}"#);
+        assert!(absent.contains("no full picture of agy"), "{absent}");
         let wrong = post(&server.url, "guess", &call("echo hi"));
         assert!(
             wrong.starts_with("HTTP/1.1 401") && !wrong.contains("ran"),

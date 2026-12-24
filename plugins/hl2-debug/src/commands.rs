@@ -52,6 +52,8 @@ pub enum Request {
     },
     Objectives(crate::objectives::command::Command),
     PerfRecord(crate::perf_record::Command),
+    /// `drone` (`crate::drone`).
+    Drone(crate::drone::Command),
 }
 /// Most positions one `spawn_at` takes.
 pub const MAX_SPAWN_BATCH: usize = 32;

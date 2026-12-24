@@ -214,10 +214,11 @@ impl RuntimeExtension for State {
             return false;
         };
         match request {
-            // `super::messages` takes these.
+            // `super::messages` and `super::drones` take these.
             crate::commands::Request::AgentMessage(_)
             | crate::commands::Request::Prompt(_)
-            | crate::commands::Request::PromptCancel => return false,
+            | crate::commands::Request::PromptCancel
+            | crate::commands::Request::Drone(_) => return false,
             crate::commands::Request::ViewmodelDebugMode(on) => {
                 self.viewmodel_debug_mode(context.simulation, ui, on)
             }

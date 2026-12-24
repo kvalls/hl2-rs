@@ -65,6 +65,17 @@ fn to_distance_fog(resolved: Option<&ResolvedFog>) -> DistanceFog {
     }
 }
 
+/// The map's fog as a view looking along `forward` (Source axes) sees it.
+pub(crate) fn of_world(game: &Gameplay, forward: glam::Vec3) -> DistanceFog {
+    let forward = bevy::math::Vec3::from_array(forward.to_array());
+    to_distance_fog(
+        game.scene
+            .fog
+            .world_sample(forward, game.scene.time)
+            .as_ref(),
+    )
+}
+
 pub(crate) fn fog_eq(a: &DistanceFog, b: &DistanceFog) -> bool {
     a.color == b.color
         && a.directional_light_color == b.directional_light_color

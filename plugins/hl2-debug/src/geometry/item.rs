@@ -104,15 +104,39 @@ impl Survey {
 
     /// Props and brush entities around a point, nearest first.
     pub fn nearby(&mut self, world: &World, from: Vec3, pose: Pose) -> Vec<Item> {
+        let mut found = self.near(world, from, NEARBY_RANGE, pose);
+        found.truncate(NEARBY_LIMIT);
+        found
+    }
+
+    /// Every prop and brush entity within `range` of a point, nearest first.
+    pub fn near(&mut self, world: &World, from: Vec3, range: f32, pose: Pose) -> Vec<Item> {
         self.index.update(world);
-        let mut found: Vec<(f32, Shape)> = (self.index.shapes())
+        let shapes = self.index.shapes().collect();
+        self.items(world, shapes, (from, range), pose)
+    }
+
+    /// The map's own visible brushes within `range` of a point, nearest first.
+    pub fn brushes_near(&self, world: &World, from: Vec3, range: f32, pose: Pose) -> Vec<Item> {
+        let seen = |i: &usize| world.brushes[*i].contents & brush::VISIBLE != 0;
+        let shapes = (0..world.brushes.len()).filter(seen).map(Shape::Brush);
+        self.items(world, shapes.collect(), (from, range), pose)
+    }
+
+    fn items(
+        &self,
+        world: &World,
+        shapes: Vec<Shape>,
+        (from, range): (Vec3, f32),
+        pose: Pose,
+    ) -> Vec<Item> {
+        let mut found: Vec<(f32, Shape)> = (shapes.into_iter())
             .filter_map(|shape| {
                 let distance = distance_to(self.world_box(world, shape, pose)?, from);
-                (distance <= NEARBY_RANGE).then_some((distance, shape))
+                (distance <= range).then_some((distance, shape))
             })
             .collect();
         found.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        found.truncate(NEARBY_LIMIT);
         found
             .into_iter()
             .filter_map(|(distance, shape)| self.item(world, shape, pose, distance))
