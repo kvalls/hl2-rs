@@ -133,6 +133,10 @@ fn a_spent_trigger_once_frees_its_touches_without_outputs() {
     assert_eq!(started, fired(&[("st", PLAYER), ("sta", PLAYER)]));
     assert!(!scene.states[0].enabled);
     assert!(touch_tick(&mut scene, &world, FAR).is_empty());
+    // It is gone: an Enable that comes later does not arm it again.
+    scene.send(0, "Enable", "");
+    assert!(touch_tick(&mut scene, &world, inside).is_empty());
+    assert!(touch_tick(&mut scene, &world, inside).is_empty());
 }
 
 #[test]

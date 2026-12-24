@@ -226,6 +226,11 @@ impl Motor for SceneMotor<'_> {
     fn path_to(&mut self, goal: Vec3, run: bool) -> bool {
         self.path_with(goal, if run { MoveStyle::Run } else { MoveStyle::Walk })
     }
+    fn arrive_facing(&mut self, yaw: f32) {
+        if let Some(key) = *self.goal {
+            self.controller.arrive_facing(key, yaw);
+        }
+    }
     fn path_with(&mut self, goal: Vec3, style: MoveStyle) -> bool {
         let style = match style {
             MoveStyle::Run if self.rules.walk_only => MoveStyle::Walk,

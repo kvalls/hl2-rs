@@ -67,8 +67,10 @@ impl Scene {
             self.fire(id, "OnTrigger", activator);
             self.states[id].last_trigger = self.time;
             if e.class() == "trigger_once" {
-                // SUB_Remove: a removed trigger frees its touches without its own outputs.
+                // SUB_Remove: a removed trigger frees its touches without its own outputs, and
+                // no Enable brings it back.
                 self.states[id].enabled = false;
+                self.states[id].killed = true;
                 self.states[id].touchers.clear();
             }
         }

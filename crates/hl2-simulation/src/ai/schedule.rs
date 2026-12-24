@@ -167,6 +167,8 @@ pub trait Motor {
     fn path_with(&mut self, goal: Vec3, style: crate::npc::MoveStyle) -> bool {
         self.path_to(goal, style == crate::npc::MoveStyle::Run)
     }
+    /// CAI_Navigator::SetArrivalDirection: the yaw the route just built is to arrive with.
+    fn arrive_facing(&mut self, _yaw: f32) {}
     fn movement(&self) -> MoveStatus;
     /// CAI_TacticalServices::FindCoverPos(threat, threat eye, min, max) from the NPC: a
     /// graph node the threat's eye cannot see. None when there is none (or no graph).
@@ -968,6 +970,8 @@ pub(crate) mod tests {
         pub finished: bool,
         pub facing_ticks: u32,
         pub path: Option<Vec3>,
+        /// The yaw the last path is to arrive with.
+        pub arrival: Option<f32>,
         pub status: Option<MoveStatus>,
         pub activities: Vec<String>,
         /// path_to fails (no route) and counts the requests.
@@ -1004,6 +1008,9 @@ pub(crate) mod tests {
         }
         fn set_tolerance(&mut self, tolerance: Tolerance) {
             self.tolerance = tolerance;
+        }
+        fn arrive_facing(&mut self, yaw: f32) {
+            self.arrival = Some(yaw);
         }
         fn path_to(&mut self, goal: Vec3, _run: bool) -> bool {
             self.walks.push(self.tolerance);

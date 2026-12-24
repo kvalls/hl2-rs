@@ -517,6 +517,7 @@ impl Behavior for ActBusy {
         Some(match task {
             "TASK_ACTBUSY_GET_PATH_TO_ACTBUSY" => match &self.hint {
                 Some(hint) if motor.path_with(hint.origin, self.move_style()) => {
+                    motor.arrive_facing(hint.yaw);
                     TaskStatus::Complete
                 }
                 _ => TaskStatus::Failed,

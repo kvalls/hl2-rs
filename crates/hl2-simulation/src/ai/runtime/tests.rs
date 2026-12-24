@@ -334,6 +334,36 @@ fn script_conditions_fire_after_their_required_time_then_disable() {
     assert_eq!(r.scene.states[1].value, 1., "fires once, then disabled");
 }
 
+/// A killed ai_script_conditions no longer thinks (d1_trainstation_03's break-in relay kills the
+/// two that would start it).
+#[test]
+fn killed_script_conditions_stay_silent() {
+    let mut conditions = entity(&[
+        ("classname", "ai_script_conditions"),
+        ("StartDisabled", "0"),
+        ("RequiredTime", "0.5"),
+        ("PlayerActorFOV", "360"),
+    ]);
+    let output = ("OnConditionsSatisfied", "count,Add,1,0,-1");
+    (conditions.properties).push((output.0.into(), output.1.into()));
+    let count = entity(&[("classname", "math_counter"), ("targetname", "count")]);
+    let world = World {
+        entities: vec![conditions, count],
+        ..Default::default()
+    };
+    let mut r = Rig {
+        scene: Scene::new(&world),
+        physics: Physics::new(&world),
+        ai: AiRuntime::new(&world, None),
+        controller: Controller::new(None, Default::default()),
+        world,
+    };
+    run(&mut r, 10, player_at(0.));
+    r.scene.send(0, "Kill", "");
+    run(&mut r, 100, player_at(0.));
+    assert_eq!(r.scene.states[1].value, 0.);
+}
+
 /// PlayerActorLOS 1 holds only while the actor sees the player: a notarget player
 /// (FL_NOTARGET, our ignore_player) fails CBaseEntity::FVisible, so nothing fires.
 #[test]

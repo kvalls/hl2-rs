@@ -2278,6 +2278,17 @@ The rules that were missing, each with a test:
 - Props that a point_template holds back still tell `OnAwakened` once they are made and wake.
 - The walk of somebody who is removed ends with him.
 
+Result for d1_trainstation_03, from the yard door to the attic (145 s): 188 of retail's 205 events
+match, the citizens' and the police's animations run at the same places within 0.1 s until the
+raid, and the walk leads through the exit into the next map. Fixed there:
+
+- A walk to a police goal, a rally or assault point or an act-busy hint arrives facing that goal's
+  way (`SetArrivalDirection`), instead of stopping first and turning then.
+- A trigger_once that has fired is gone: a later `Enable` does not arm it again.
+- A killed ai_script_conditions stops testing its conditions.
+
+Not the same yet: the APC of the street (npc_vehicledriver), the windows (`WindowImposter`).
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.

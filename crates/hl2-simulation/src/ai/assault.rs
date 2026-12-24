@@ -502,6 +502,7 @@ impl Assault {
             }
             "TASK_GET_PATH_TO_RALLY_POINT" => {
                 if motor.path_to(self.rally.origin, true) {
+                    motor.arrive_facing(self.rally.yaw);
                     Complete
                 } else {
                     Failed
@@ -509,6 +510,7 @@ impl Assault {
             }
             "TASK_GET_PATH_TO_ASSAULT_POINT" => {
                 if motor.path_to(self.point.origin, true) {
+                    motor.arrive_facing(self.point.yaw);
                     Complete
                 } else {
                     Failed

@@ -14,7 +14,7 @@
 //! Not modeled: the slowdown at an obstruction the direct trace meets, the companions' doubled
 //! acceleration when stepping out of the player's way, and the idle layer the motor blends in
 //! by 1 - speed/ideal (ours slows the move's cycle instead).
-use super::{Actor, Goal, GoalBlockReason};
+use super::{Actor, Goal, GoalBlockReason, GoalKey};
 use crate::npc_probe::{NpcCollisionWorld, Query};
 use glam::{Vec2, Vec3};
 use modkit_core::animation::RootMotion;
@@ -177,6 +177,12 @@ pub(super) fn starting(
 
 impl super::Controller {
     /// Whether this actor's walk brakes for its goal.
+    /// SetArrivalDirection: the walk of `key` turns to this yaw at its end.
+    pub fn arrive_facing(&mut self, key: GoalKey, yaw: f32) {
+        if let Some(goal) = self.goals.get_mut(&key) {
+            goal.request.arrival_yaw = Some(yaw);
+        }
+    }
     pub fn slows_for_goal(&self, entity: usize) -> bool {
         self.goals
             .iter()
