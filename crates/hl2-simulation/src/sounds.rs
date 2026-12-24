@@ -432,6 +432,7 @@ fn script_params(entry: &source_assets::keyvalues::Entry) -> ScriptParams {
 }
 
 mod library_state;
+pub mod steps;
 mod wav;
 pub use library_state::Library;
 use wav::playback_bytes;
@@ -877,7 +878,7 @@ impl EntityAnimationSounds {
             else {
                 continue;
             };
-            if !clip.events.iter().any(is_client_sound) {
+            if !clip.events.iter().any(is_sound) {
                 self.previous.remove(&id);
                 continue;
             }
@@ -916,7 +917,10 @@ impl EntityAnimationSounds {
                         _ if is_sound_event(event) => {
                             out.push(named(event.options.trim().to_owned()))
                         }
-                        _ => {}
+                        _ => {
+                            let step = steps::foot(event).and_then(|l| steps::name(world, id, l));
+                            out.extend(step.map(named));
+                        }
                     }
                 }
             }
@@ -930,8 +934,8 @@ fn is_sound_event(event: &modkit_core::animation::ClipEvent) -> bool {
     (event.id == 5004 || event.name.eq_ignore_ascii_case("AE_CL_PLAYSOUND"))
         && !event.options.trim().is_empty()
 }
-fn is_client_sound(event: &modkit_core::animation::ClipEvent) -> bool {
-    is_sound_event(event) || (6004..=6009).contains(&event.id)
+fn is_sound(event: &modkit_core::animation::ClipEvent) -> bool {
+    is_sound_event(event) || (6004..=6009).contains(&event.id) || steps::foot(event).is_some()
 }
 
 #[cfg(test)]
@@ -1087,22 +1091,25 @@ mod tests {
         }
     }
 
-    #[test]
-    fn npc_walk_sequences_play_their_footstep_events() {
-        use modkit_core::{
-            animation::{Clip, ClipEvent, Rig},
-            Entity, ModelInstance, World,
-        };
-        let step = |cycle, id: i32, options: &str| ClipEvent {
+    fn step(cycle: f32, id: i32, name: &str, options: &str) -> modkit_core::animation::ClipEvent {
+        modkit_core::animation::ClipEvent {
             cycle,
             id,
             flags: 0,
-            name: String::new(),
+            name: name.into(),
             options: options.into(),
+        }
+    }
+
+    /// One character of this class running a sequence ("runall", 1 s) with these events.
+    fn runner(class: &str, events: Vec<modkit_core::animation::ClipEvent>) -> modkit_core::World {
+        use modkit_core::{
+            animation::{Clip, Rig},
+            Entity, ModelInstance, World,
         };
         let mut world = World::default();
         world.entities.push(Entity {
-            properties: vec![("classname".into(), "npc_combine_s".into())],
+            properties: vec![("classname".into(), class.into())],
         });
         world.model_instances.push(ModelInstance {
             background: false,
@@ -1112,28 +1119,37 @@ mod tests {
             skin: 0,
             body: 0,
             scale: 1.,
-            kind: "npc_combine_s".into(),
+            kind: class.into(),
             solid: true,
             solid_mode: None,
             entity: Some(0),
         });
-        // combine_soldier runall: 6004 at 0.389, 6005 at 0.889 ("NPC_CombineS").
+        let clip = Clip {
+            layer: Default::default(),
+            fps: 2.,
+            looping: true,
+            frames: vec![vec![]; 3],
+            events,
+        };
         world.rigs.insert(
             "models/test.mdl#0".into(),
             Rig {
-                clips: [(
-                    "runall".into(),
-                    Clip {
-                        layer: Default::default(),
-                        fps: 2.,
-                        looping: true,
-                        frames: vec![vec![]; 3],
-                        events: vec![step(0.389, 6004, "NPC_CombineS"), step(0.889, 6005, "")],
-                    },
-                )]
-                .into(),
+                clips: [("runall".into(), clip)].into(),
                 ..Default::default()
             },
+        );
+        world
+    }
+
+    #[test]
+    fn npc_walk_sequences_play_their_footstep_events() {
+        // combine_soldier runall: 6004 at 0.389, 6005 at 0.889 ("NPC_CombineS").
+        let world = runner(
+            "npc_combine_s",
+            vec![
+                step(0.389, 6004, "", "NPC_CombineS"),
+                step(0.889, 6005, "", ""),
+            ],
         );
         let mut scene = crate::entities::Scene::new(&world);
         scene.states[0].animation = "runall".into();
@@ -1164,6 +1180,45 @@ mod tests {
             footstep_name("NPC_MetroPolice", false, 0.),
             "NPC_MetroPolice.FootstepRight"
         );
+    }
+
+    /// vortigaunt_anims Walk_all: AE_NPC_RIGHTFOOT and AE_NPC_LEFTFOOT, by name; other classes
+    /// leave the server's events alone.
+    #[test]
+    fn a_vortigaunt_steps_by_its_server_events() {
+        let events = || {
+            vec![
+                step(0.45, 0, "AE_NPC_RIGHTFOOT", ""),
+                step(0.97, 0, "AE_NPC_LEFTFOOT", ""),
+            ]
+        };
+        let heard = |class: &str| {
+            let world = runner(class, events());
+            let mut scene = crate::entities::Scene::new(&world);
+            scene.states[0].animation = "runall".into();
+            let mut sounds = EntityAnimationSounds::default();
+            let mut names = Vec::new();
+            for tick in 0..67 {
+                scene.time = tick as f64 * 0.015;
+                for sound in sounds.events(&world, &scene, 0.015) {
+                    match sound {
+                        AnimationSound::Named(request) => names.push(request.name),
+                        other => panic!("{other:?}"),
+                    }
+                }
+            }
+            (names, steps::names(&world).len())
+        };
+        let (names, loaded) = heard("npc_vortigaunt");
+        assert_eq!(
+            names,
+            [
+                "NPC_Vortigaunt.FootstepRight",
+                "NPC_Vortigaunt.FootstepLeft"
+            ]
+        );
+        assert_eq!(loaded, 2, "both are loaded with the map");
+        assert_eq!(heard("npc_combine_s"), (Vec::new(), 0));
     }
     #[test]
     fn viewmodel_cues_fire_once_through_pause_and_animation_restart() {

@@ -49,6 +49,7 @@ impl PreparedAudio {
         for rig in game.world.rigs.values() {
             cues.extend(hl2_simulation::sounds::animation_sound_names(rig));
         }
+        cues.extend(hl2_simulation::sounds::steps::names(&game.world));
         cues.extend(
             cues::FIXED
                 .iter()
