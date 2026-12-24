@@ -128,7 +128,7 @@ impl DirectionalStride {
 
     pub(crate) fn seconds_for_step(&self, distance: f32, yaw: f32, scale: f32) -> Option<f32> {
         let stride = self.stride(yaw)? * scale;
-        (stride > 0.1).then(|| distance * self.clip_duration / stride)
+        (stride > 0.1).then_some(distance * self.clip_duration / stride)
     }
 }
 

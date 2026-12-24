@@ -277,7 +277,7 @@ impl Fires {
             let radius = flame.size / 2.;
             let falloff = |p: Vec3| {
                 let d = p.distance(at);
-                (d < radius).then(|| RADIUS_DAMAGE * (1. - d / radius))
+                (d < radius).then_some(RADIUS_DAMAGE * (1. - d / radius))
             };
             if let Some(amount) = player_center.and_then(falloff) {
                 damage.push(Damage {
