@@ -2333,6 +2333,26 @@ secret door; both games play it to the end. What was missing, each with a test:
 - A used prop door moves when its handle has turned (`entities/door_use.rs`): the first think that
   sees AE_DOOR_OPEN passed or the animation past its last visible cycle.
 
+14z-z19. d1_trainstation_05 beside the retail game (2026-12-24)
+
+Kleiner's lab from Alyx's door to Lamarr's escape into the vent. What was missing, each with a test
+unless it says otherwise:
+
+- `Entity::is_actor`: generic_actor and cycler_actor (16 in the campaign, Lamarr among them) are
+  loaded, drawn, scripted and moved like NPCs; their hull is the one they name (`hull_name`,
+  `ai_hull::entity_hull`). Checked in the packaged game: she pounces, runs, jumps to the locker,
+  taunts and leaves.
+- Names have no case (`Entity::is_named`): a script that asks for "barney" finds "Barney".
+- A model of version 44 (group01/male_cheaple.mdl) keeps its movements in the same place as 48.
+- `logic_compare`; logic_branch and logic_compare start at InitialValue; a branch toggles; a
+  math_counter tells its value (GetValue).
+- A sliding door whose lip is wider than the door goes the other way (47 doors and buttons are
+  authored with such a lip; most by a unit or two): Kleiner's lift, the teleport's grates. NPCs ride
+  sliding doors and linear movers up and down (`Trains::lifts`, `entities/riding.rs`).
+
+Left to PR #5, which has them: buttons (Press; Barney opens the suit's case with it), chargers,
+skins, body groups, env_steam, env_entity_maker, breakables.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.

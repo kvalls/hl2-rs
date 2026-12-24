@@ -1,5 +1,5 @@
-//! NPCs that stand on a moving func_tracktrain go with it (SDK CPhysicsPushedEntities), as the
-//! player does; those parented to one move with their parent.
+//! NPCs that stand on a moving func_tracktrain or lift go with it (SDK CPhysicsPushedEntities),
+//! as the player does; those parented to one move with their parent.
 
 use super::Scene;
 use crate::npc::Controller;
@@ -19,7 +19,7 @@ impl Scene {
         controller: &mut Controller,
     ) {
         let now = self.time;
-        for push in (self.trains.pushes.iter())
+        for push in (self.trains.pushes.iter().chain(&self.trains.lifts))
             .filter(|push| push.time == now)
             .copied()
             .collect::<Vec<_>>()

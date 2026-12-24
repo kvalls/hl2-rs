@@ -1,4 +1,5 @@
-//! Logic entities: `logic_relay`, `logic_branch`, `logic_case` and `math_counter`.
+//! Logic entities: `logic_relay`, `logic_branch`, `logic_case`, `logic_compare` and
+//! `math_counter`.
 
 use super::{Delivery, Scene};
 use crate::entities::number;
@@ -32,16 +33,18 @@ pub(super) fn relay(scene: &mut Scene, d: &Delivery) -> bool {
     true
 }
 
-/// SetValue, SetValueTest, Test.
+/// SetValue, Toggle, their ...Test forms, Test.
 pub(super) fn branch(scene: &mut Scene, d: &Delivery) -> bool {
     let (input, id, p) = (d.input, d.id, d.pending);
-    if !matches!(input, "setvalue" | "setvaluetest" | "test") {
-        return false;
+    match input {
+        "setvalue" | "setvaluetest" => scene.states[id].value = d.value,
+        "toggle" | "toggletest" => {
+            scene.states[id].value = f32::from(scene.states[id].value == 0.);
+        }
+        "test" => {}
+        _ => return false,
     }
-    if input != "test" {
-        scene.states[id].value = d.value;
-    }
-    if input != "setvalue" {
+    if input.ends_with("test") {
         scene.fire(
             id,
             if scene.states[id].value != 0. {
@@ -117,9 +120,47 @@ pub(super) fn case(scene: &mut Scene, d: &Delivery) -> bool {
     true
 }
 
-/// Add, Subtract, SetValue, SetValueNoFire.
+/// SetValue, SetCompareValue, SetValueCompare, Compare: what the value is against CompareValue
+/// (CLogicCompare::DoCompare).
+pub(super) fn compare(scene: &mut Scene, d: &Delivery) -> bool {
+    const AGAINST: &str = "comparevalue";
+    let (id, activator) = (d.id, d.pending.activator);
+    match d.input {
+        "setvalue" | "setvaluecompare" => scene.states[id].value = d.value,
+        "setcomparevalue" => {
+            (scene.keyvalue_overrides).insert((id, AGAINST.into()), d.value.to_string());
+        }
+        "compare" => {}
+        _ => return false,
+    }
+    if matches!(d.input, "compare" | "setvaluecompare") {
+        let value = scene.states[id].value;
+        let set = scene.keyvalue_overrides.get(&(id, AGAINST.into()));
+        let against = set
+            .and_then(|v| v.parse().ok())
+            .unwrap_or_else(|| number(d.entity, AGAINST, 0.));
+        if value == against {
+            scene.fire_value(id, "OnEqualTo", value, activator);
+        } else {
+            scene.fire_value(id, "OnNotEqualTo", value, activator);
+            let side = if value > against {
+                "OnGreaterThan"
+            } else {
+                "OnLessThan"
+            };
+            scene.fire_value(id, side, value, activator);
+        }
+    }
+    true
+}
+
+/// Add, Subtract, SetValue, SetValueNoFire, GetValue.
 pub(super) fn counter(scene: &mut Scene, d: &Delivery) -> bool {
     let (input, id, p, value) = (d.input, d.id, d.pending, d.value);
+    if input == "getvalue" {
+        scene.fire_value(id, "OnGetValue", scene.states[id].value, p.activator);
+        return true;
+    }
     if !matches!(input, "add" | "subtract" | "setvalue" | "setvaluenofire") {
         return false;
     }

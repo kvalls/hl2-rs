@@ -50,6 +50,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("logic_relay", logic::relay),
     ("logic_branch", logic::branch),
     ("logic_case", logic::case),
+    ("logic_compare", logic::compare),
     ("math_counter", logic::counter),
     ("trigger_changelevel", triggers::changelevel),
     ("logic_choreographed_scene", scenes::choreographed_scene),

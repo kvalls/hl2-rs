@@ -134,3 +134,63 @@ fn a_prop_returns_to_its_default_animation() {
     assert_eq!(play("open", 1.3), ("idle".into(), 103.));
     assert_eq!(play("spin", 3.), ("spin".into(), 104.));
 }
+
+/// Kleiner's lab goes on when a logic_compare finds that nobody took the suit yet; a counter
+/// asked for its value hands it to one (d2_coast_01's jump).
+#[test]
+fn a_compare_tells_how_its_value_stands_and_a_branch_toggles() {
+    let world = World {
+        entities: vec![
+            entity(
+                "logic_compare",
+                "compare",
+                &[
+                    ("InitialValue", "0"),
+                    ("CompareValue", "1"),
+                    ("OnEqualTo", "count,Add,1,0,-1"),
+                    ("OnNotEqualTo", "count,Add,10,0,-1"),
+                    ("OnGreaterThan", "count,Add,100,0,-1"),
+                    ("OnLessThan", "count,Add,1000,0,-1"),
+                ],
+            ),
+            entity("math_counter", "count", &[]),
+            entity(
+                "math_counter",
+                "asked",
+                &[
+                    ("startvalue", "7"),
+                    ("OnGetValue", "compare,SetValueCompare,,0,-1"),
+                ],
+            ),
+            entity(
+                "logic_branch",
+                "branch",
+                &[
+                    ("InitialValue", "1"),
+                    ("OnTrue", "count,Add,1,0,-1"),
+                    ("OnFalse", "count,Add,5,0,-1"),
+                ],
+            ),
+        ],
+        ..Default::default()
+    };
+    let counted = |sent: &[(&str, &str, &str)]| {
+        let mut scene = Scene::new(&world);
+        for (target, input, value) in sent {
+            assert!(scene.send_named(target, input, value, 0.));
+            scene.tick(&world, Vec3::ZERO, 0.015);
+        }
+        scene.tick(&world, Vec3::ZERO, 0.015);
+        scene.states[1].value
+    };
+    assert_eq!(counted(&[("compare", "Compare", "")]), 1010.);
+    assert_eq!(counted(&[("compare", "SetValueCompare", "1")]), 1.);
+    let raised = [
+        ("compare", "SetCompareValue", "0"),
+        ("compare", "Compare", ""),
+    ];
+    assert_eq!(counted(&raised), 1.);
+    assert_eq!(counted(&[("asked", "GetValue", "")]), 110.);
+    assert_eq!(counted(&[("branch", "Test", "")]), 1.);
+    assert_eq!(counted(&[("branch", "ToggleTest", "")]), 5.);
+}

@@ -69,8 +69,14 @@ pub(in crate::npc) fn apex<W: NpcCollisionWorld>(
     for _ in 0..2 {
         for j in [1, 0] {
             let first = npc_probe::ground_move(world, start, apexes[j], actor.ground, query);
-            if first.completed && connector(world, actor, apexes[j], end, query) {
-                return Some(apexes[j]);
+            if first.completed {
+                // The second leg begins on the floor under the apex, which may lie in a platform
+                // that the way climbs onto (d1_trainstation_05: Kleiner steps off his lift).
+                let floor = npc_probe::floor_point(world, apexes[j], actor.ground, query);
+                let apex = floor.unwrap_or(apexes[j]);
+                if connector(world, actor, apex, end, query) {
+                    return Some(apex);
+                }
             }
             if !first.completed {
                 let reached = (first.end - start).dot(forward);

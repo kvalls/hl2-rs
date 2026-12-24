@@ -2444,6 +2444,29 @@ Main validation: five setup/control tests pass; workspace checks pass with **459
 
 Checkpoint: 2026-10-16 session 21 (native canals pistol comparison: metrocop pistol regulator, assault behavior, aiscripted_schedule, player hitboxes; on wip/npc-ai-20261014, not on main); 2026-10-16 session 20 (F4 overlay redesign, AI on by default + ai_disable, citizen heads, DX-level VMT blocks, RPG launch flash, grate fences/gates, combine ball rules; on wip/npc-ai-20261014, not on main); 2026-10-15 session 19 (template makers, StartNPC, NPC health/hitboxes/sneak attacks, NPC weapons in hands, muzzle flashes/tracers, stunstick glow; on wip/npc-ai-20261014, not on main); 2026-10-15 session 18 (terminal-cop policing like native; DESIGN 14w NPC weapons: equip, weapon-model events, pistol fire/reload; on wip/npc-ai-20261014, not on main); 2026-10-14 session 17 (explosions break props, explosive barrels, arsenal + physics merged to main with deferred leftovers, step 14 next); 2026-10-14 session 16 (prop data, chunk gibs, displacement and clip collision, world hinges); 2026-10-13 session 15 (stacked-prop margin, prop CCD frame drop, gibs, NPC studio decals, hinges, debris props; branch head after b0dc562 + debris); session 14 (frag pickup, stuck-on-props fix, NPC hull boxes, prop drag fractions, VPhysics contact margin, prop impact damage/break sound; branch head 5e170d0+docs); session 13 (frag rigid body default); 2026-10-12 session 12 (Claude Code desktop, claude-opus-5-5): cloud arsenal + physics branches validated and fixed locally on `wip/cloud-physics-20261010` (not merged); 2026-10-10 session 11 (arsenal WIP); main unchanged since session 10 (dedeb19 README).
 
+## Current session 80 (2026-12-24)
+
+Branch wip/session80-20261224 off main (session 79). JOBS=3. PR #5 (@OrbitalMan, 40ae3eee, unchanged) was searched for every item.
+
+**Playtests (DESIGN "14z-z17" to "14z-z19").** The owner's first priority: the campaign level by level in both games.
+
+- d1_trainstation_01 and _02, Combine cameras: they deploy, search, follow, ping and take photos at retail's times; the sounds and events of both runs agree.
+- d1_trainstation_04, attic to the secret door: played to the end in both games, 237 of our 238 events match retail's 315. The rest needs gunships, APC drivers, the player's SetHealth and breakables.
+- d1_trainstation_05, Kleiner's lab from Alyx's door to Lamarr's escape (200 s): all 177 of our events match, 11 are only retail's; from there on the story runs to the teleport room (see below).
+- Rules fixed on the way, widest first: 44 gates, elevator doors and guns collide with their animated parts (bone followers); 16 characters that are generic_actors exist at all; doors with a wide lip go the right way; NPCs ride trains and lifts; cops with guns advance, charge and hide to reload; made node links; walks of scenes that wait for one another; names without case; logic_compare.
+
+**Open differences found by the playtests** (the list of session 79 stays, without its Combine cameras and used prop doors).
+
+- A camera's eye glow adds about seven times less light than retail's at the same size; two attempts, cause not found.
+- d1_trainstation_04: gunships (npc_combinegunship), APC drivers (npc_vehicledriver) and breakable windows (PR #5) are missing. Gun cops have no squad shooting slots, manhacks or bursts.
+- A prop_dynamic without bone followers still collides with its picture's triangles.
+- d1_trainstation_05: Barney does not open the suit's case (func_button Press), Kleiner holds no clipboard (SetBodyGroup, env_entity_maker), keypads and lamps keep their first skin, the charger gives nothing, steam jets do not change: all of it is in PR #5. material_modify_control does nothing.
+- Kleiner's lab after the teleport room opens: see the last lines of "14z-z19".
+
+**For merging PR #5:** take its func_breakable, its fixed bodies for props that may not move (insert_prop_body), buttons, chargers, skins and body groups.
+
+**Validation.** Not run yet.
+
 ## Current session 79 (2026-12-24)
 
 Branch wip/session79-20261224 off wip/session78-20261223 (d981964e). JOBS=3 (owner, 2026-12-24). PR #5 (@OrbitalMan, 40ae3eee) was fetched and searched for every item at the start.

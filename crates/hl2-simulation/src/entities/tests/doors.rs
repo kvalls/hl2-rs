@@ -150,3 +150,37 @@ fn a_silent_door_makes_no_sound() {
     scene.send(0, "Open", "");
     assert_eq!(heard(&world, &mut scene, 3.), [""; 0]);
 }
+
+/// Kleiner's lift: "down", but its lip is wider than it is thick, so it goes up.
+#[test]
+fn a_lip_wider_than_the_door_sends_it_the_other_way() {
+    let lift = |lip| World {
+        entities: vec![entity(
+            "func_door",
+            "lift",
+            &[
+                ("model", "*1"),
+                ("movedir", "90 0 0"),
+                ("lip", lip),
+                ("speed", "50"),
+                ("wait", "-1"),
+            ],
+        )],
+        brush_models: vec![modkit_core::BrushModel {
+            id: 1,
+            mins: Vec3::new(-52., -12., -2.),
+            maxs: Vec3::new(4., 40., 6.),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    for (lip, seconds, height) in [("96", 0.9, 44.), ("96", 2., 88.), ("4", 2., -4.)] {
+        let world = lift(lip);
+        let mut scene = Scene::new(&world);
+        scene.send(0, "Open", "");
+        run(&world, &mut scene, seconds);
+        let state = &scene.states[0];
+        let at = (state.origin.z, state.fraction);
+        assert!((at.0 - height).abs() < 2., "lip {lip}: {at:?}");
+    }
+}

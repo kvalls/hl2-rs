@@ -1185,8 +1185,7 @@ impl Physics {
         }
         // SOLID_BBOX NPCs: movement and physics collide with the class hull box at
         // the entity origin (never rotated); the model shape stays for traces.
-        if let (Some(id), Some((mins, maxs))) = (entity, npc_shadow::instance_hull(world, instance))
-        {
+        if let (Some(id), Some((mins, maxs))) = (entity, npc_shadow::named_hull(world, instance)) {
             for c in self.entity_colliders.get(&id).cloned().unwrap_or_default() {
                 if let Some(collider) = self.colliders.get_mut(c) {
                     collider.set_active_collision_types(ActiveCollisionTypes::empty());

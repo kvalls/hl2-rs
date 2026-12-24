@@ -21,7 +21,7 @@ pub(super) struct NpcShadow {
 }
 
 /// The hull box of an instance's entity: its class's, or the one a plain actor names.
-pub(super) fn instance_hull(
+pub(super) fn named_hull(
     world: &modkit_core::World,
     instance: &modkit_core::ModelInstance,
 ) -> Option<(Vec3, Vec3)> {

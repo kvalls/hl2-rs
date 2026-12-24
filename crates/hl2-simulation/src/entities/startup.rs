@@ -43,8 +43,10 @@ impl Motion {
         // CFuncMoveLinear::Spawn sizes a MoveDistance of 0 or less from the brush.
         let travel = Some(number(e, "movedistance", 0.))
             .filter(|d| *d > 0.)
-            .unwrap_or(sized)
-            .max(0.01);
+            .unwrap_or(sized);
+        // A lip wider than the brush sends it the other way (the lift that takes Kleiner up:
+        // "down", 8 units thick, lip 96); one just as wide leaves it where it is.
+        let travel = if travel.abs() < 0.01 { 0.01 } else { travel };
         let rotating = matches!(e.class(), "func_door_rotating" | "prop_door_rotating");
         let prop_door = (e.class() == "prop_door_rotating").then(|| prop_door_start(e, flags));
         let angle = prop_door.map_or_else(
@@ -293,7 +295,7 @@ impl Scene {
             rate: if rotating {
                 speed.to_radians() / angle.abs().max(0.001)
             } else {
-                speed / travel
+                speed / travel.abs()
             },
             locked: flags & 2048 != 0 || e.get("locked") == Some("1"),
             return_at: None,
@@ -309,7 +311,14 @@ impl Scene {
             touchers: Vec::new(),
             touch_armed: false,
             last_trigger: -1e6,
-            value: number(e, "startvalue", 0.),
+            value: number(
+                e,
+                match e.class() {
+                    "logic_branch" | "logic_compare" => "InitialValue",
+                    _ => "startvalue",
+                },
+                0.,
+            ),
             timer_at: if e.class() == "logic_relay" {
                 0.
             } else {

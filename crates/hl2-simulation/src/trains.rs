@@ -143,6 +143,9 @@ pub struct Trains {
     pub path_enabled: BTreeMap<usize, bool>,
     /// The pushers that moved in the latest scene tick.
     pub pushes: Vec<Push>,
+    /// The sliding doors and linear movers that rose or sank in the latest scene tick: lifts for
+    /// the NPCs on them (the player's own move follows the floor).
+    pub lifts: Vec<Push>,
     /// A point_teleport of the local player, applied before its next move.
     pub teleport: Option<Teleport>,
     /// func_rotating state, created at each one's first tick (rotating.rs).

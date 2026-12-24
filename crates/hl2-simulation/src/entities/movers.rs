@@ -88,10 +88,21 @@ impl Scene {
         let flags = super::number(e, "spawnflags", 0.) as u32;
         let no_auto_return = e.class().starts_with("func_door") && flags & 32 != 0;
         let s = &mut self.states[id];
+        let from = (s.origin, s.rotation);
         if (s.target - s.fraction).abs() > 0.00001 {
             s.fraction += (s.target - s.fraction).clamp(-s.rate * dt, s.rate * dt);
             s.origin = s.base_origin + s.translation * s.fraction;
             s.rotation = s.base_rotation * Quat::from_axis_angle(s.axis, s.angle * s.fraction);
+            if s.angle == 0. && s.origin.z != from.0.z {
+                let (time, to) = (self.time, (s.origin, s.rotation));
+                self.trains.lifts.retain(|lift| lift.time == time);
+                self.trains.lifts.push(crate::trains::Push {
+                    entity: id,
+                    time,
+                    from,
+                    to,
+                });
+            }
             if (s.target - s.fraction).abs() < 0.00001 {
                 let open = s.target > 0.;
                 if open && s.wait >= 0. && !no_auto_return {

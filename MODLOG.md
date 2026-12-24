@@ -1,5 +1,16 @@
 # MODLOG
 
+## 2026-12-24 session 80: Combine cameras, d1_trainstation_04 and Kleiner's lab beside retail (Claude Code desktop, claude-opus-5-6)
+
+- Agent/model: Claude Code desktop, `claude-opus-5-6`. No subagents.
+- Changed: wip/session80-20261224: 742c54bd Combine cameras; 57697865 used prop doors; e0e83079 waiting walks and bone followers; then made node links, NPCs on trains and lifts, cops with guns, short steps; names without case, plain actors (Lamarr), movements of version 44 models, logic_compare, doors with a wide lip.
+- Why: the owner's first priority: every level beside the retail game until ours is the same.
+- Tested how: one route file per map in both games; entity I/O with times, each character's animation and place per tick, the sounds each game started; Source SDK 2013 for each rule; unit tests in the crate that owns it.
+- Result: see STATUS "Current session 80" and DESIGN "14z-z17" to "14z-z19".
+- Frame time: the cost of cameras, bone followers and riding is **not measured** yet.
+- Still broken or not tested: STATUS "Open differences found by the playtests".
+- Next: artifacts/s80/next-session-prompt.txt.
+
 ## 2026-12-24 session 79: the first maps played beside retail; scenes, scripts, props and queues follow its rules (Claude Code desktop, claude-opus-5-6)
 
 - Agent/model: Claude Code desktop, `claude-opus-5-6`. No subagents.

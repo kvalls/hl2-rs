@@ -265,6 +265,26 @@ pub fn ground_move<W: NpcCollisionWorld>(
     ground_steps(world, start, desired_end, config, query, shaky)
 }
 
+/// CAI_MoveProbe::IterativeFloorPoint: the floor under a point that may lie up to a step inside it,
+/// where a ground move begins (GroundMoveLimit).
+pub fn floor_point<W: NpcCollisionWorld>(
+    world: &W,
+    at: Vec3,
+    config: GroundConfig,
+    query: Query<'_>,
+) -> Option<Vec3> {
+    const DOWN: f32 = 12. * 60.;
+    let base = Hull {
+        maxs: config.hull.maxs.with_z(config.hull.mins.z),
+        ..config.hull
+    };
+    let up = config.step_height * config.step_down_multiplier + 0.1;
+    let from = at + Vec3::Z * up;
+    let trace = (world.npc_trace_hull(from, at - Vec3::Z * DOWN, base, query)).trace;
+    let floor = !trace.start_solid && trace.fraction < 1.;
+    floor.then(|| from - Vec3::Z * (up + DOWN) * trace.fraction)
+}
+
 /// Whether a ground move from `start` gets to `end` (MoveLimit): all the way across the floor, and
 /// to half the hull's height above or below it at most, at least a step (TestGroundMove). A mark
 /// may hang over its floor; a ledge over or under the goal does not count.
