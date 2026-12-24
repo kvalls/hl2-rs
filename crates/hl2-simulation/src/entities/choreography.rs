@@ -245,6 +245,7 @@ impl Scene {
         }
         result.extend(self.commentary.required_sound_requests());
         result.extend(super::door_sounds::required(world));
+        result.extend(super::tracktrain::required_sounds(world));
         result
     }
 

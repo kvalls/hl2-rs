@@ -12,6 +12,7 @@ use super::*;
 use glam::Mat4;
 use source_assets::scenes::EventType;
 use source_assets::vpk::Vfs;
+mod audit;
 mod doors;
 mod idles;
 mod lifecycle;

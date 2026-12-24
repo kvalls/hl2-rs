@@ -2,12 +2,23 @@
 //! every tick; MOVETYPE_PUSH integrates its velocity and angular velocity).
 
 use super::{number, Scene};
+use crate::sounds::SoundRequest;
 use crate::trains::{
     angle_distance, Links, Push, Train, FIXED_ORIENTATION, NO_CONTROL, NO_PITCH, PATH_DISABLE_TRAIN,
 };
 use crate::view_control::angles_toward;
 use glam::Vec3;
 use modkit_core::World;
+
+/// The sounds the map's trains play (Lamarr's scurrying in the vent of Kleiner's lab is one).
+pub(super) fn required_sounds(world: &World) -> impl Iterator<Item = SoundRequest> + '_ {
+    let trains = (world.entities.iter()).filter(|e| e.class() == "func_tracktrain");
+    trains
+        .flat_map(|e| ["StartSound", "MoveSound", "StopSound"].map(|key| e.get(key)))
+        .flatten()
+        .filter(|name| !name.is_empty())
+        .map(SoundRequest::from)
+}
 
 impl Scene {
     /// The entity's move parent is a func_tracktrain.

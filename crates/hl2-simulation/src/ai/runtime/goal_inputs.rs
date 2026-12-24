@@ -127,6 +127,10 @@ impl AiRuntime {
                 self.apply_relationship(world, scene, target, input == "applyrelationship");
                 continue;
             }
+            if class == "info_node_hint" {
+                self.switch_hint(target, input == "enablehint");
+                continue;
+            }
             if matches!(class, "info_node_link" | "info_node_link_controller") {
                 self.dynamic_link_input(controller, target, &input);
                 continue;

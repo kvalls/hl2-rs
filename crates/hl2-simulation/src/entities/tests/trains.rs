@@ -242,3 +242,12 @@ fn owned_intro_light_trains_carry_their_dynamic_lights() {
     assert!((origin - carrier - Vec3::new(-16., -6., -14.)).length() < 0.01);
     assert!((carrier - Vec3::new(-14538., -13880., -1200.)).length() < 4.);
 }
+
+/// Playback reads no files: what a train may play is loaded with the map.
+#[test]
+fn the_sounds_of_trains_are_loaded_with_the_map() {
+    let world = line_world();
+    let wanted = Scene::new(&world).required_sound_requests(&world);
+    let names: Vec<_> = wanted.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(names, ["Trainyard.train_move", "Trainyard.train_stop"]);
+}

@@ -7,6 +7,7 @@ use crate::{
 use glam::Vec3;
 
 mod detonation;
+pub use detonation::EnvExplosion;
 mod effects;
 pub use effects::{Effect, EffectKind};
 use modkit_core::World;
@@ -419,6 +420,11 @@ impl Projectiles {
                 });
             }
         }
+        self.explode_entities(
+            (world, scene, physics),
+            (player_feet, player_ducked),
+            &mut damage,
+        );
         damage
     }
     /// Advance only on simulation ticks. Returns damage to be applied through
@@ -859,78 +865,14 @@ impl Projectiles {
             magnitude,
             radius,
         });
-        let origin = position + Vec3::Z;
-        if radius <= 0. {
-            return;
-        }
-        for (id, entity) in world.entities.iter().enumerate() {
-            let state = &scene.states[id];
-            if state.killed || !state.enabled {
-                continue;
-            }
-            // prop_physics health comes from prop_data or the health keyvalue; the
-            // entity damage dispatch resolves both and skips unbreakable props.
-            let damageable = entity.class().starts_with("npc_")
-                || matches!(entity.class(), "func_breakable" | "func_physbox")
-                || entity.class().starts_with("prop_physics");
-            // BodyTarget, damage filters, water partition and blocked fraction
-            // differ among native classes; supported collision shapes supply a
-            // real closest point rather than an arbitrary origin-only radius.
-            let target = physics.entity_closest_point(id, origin).unwrap_or(
-                state.origin
-                    + if entity.class().starts_with("npc_") {
-                        Vec3::Z * 36.
-                    } else {
-                        Vec3::ZERO
-                    },
-            );
-            let delta = target - origin;
-            let mut amount = magnitude * (1. - delta.length() / radius);
-            if amount <= 0. {
-                continue;
-            }
-            match blast_blocked_fraction(world, physics, origin, target, id) {
-                Some(blocked) => amount -= amount * blocked,
-                None => {
-                    self.diagnostics.occluded_blast_targets += 1;
-                    continue;
-                }
-            }
-            physics.impulse(id, delta.normalize_or_zero(), amount);
-            if damageable {
-                if entity
-                    .get("damagefilter")
-                    .is_some_and(|name| !name.is_empty())
-                {
-                    self.diagnostics.unsupported_damage_filters += 1;
-                } else {
-                    damage.push(Damage {
-                        target: DamageTarget::Entity(id),
-                        amount,
-                        kind: crate::player_damage::DMG_BLAST,
-                        dissolve: false,
-                        direction: delta.normalize_or_zero(),
-                        origin,
-                        attacker,
-                    });
-                }
-            }
-        }
-        let maxs = player_feet + Vec3::new(16., 16., if player_ducked { 36. } else { 72. });
-        let mins = player_feet - Vec3::new(16., 16., 0.);
-        let target = origin.clamp(mins, maxs);
-        let amount = magnitude * (1. - origin.distance(target) / radius);
-        if amount > 0. && physics.projectile_ray(origin, target, &[]).is_none() {
-            damage.push(Damage {
-                target: DamageTarget::Player,
-                amount,
-                kind: crate::player_damage::DMG_BLAST,
-                dissolve: false,
-                direction: (target - origin).normalize_or_zero(),
-                origin,
-                attacker,
-            });
-        }
+        let blast = detonation::Blast {
+            position,
+            magnitude,
+            radius,
+            attacker,
+        };
+        let player = (player_feet, player_ducked);
+        self.radius_damage(blast, (world, scene, physics), player, damage);
     }
 }
 /// CGameRules::RadiusDamage line of sight (MASK_RADIUS_DAMAGE, then the CONTENTS_SOLID

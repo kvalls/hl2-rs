@@ -231,6 +231,20 @@ pub(super) fn color_correction(scene: &mut Scene, d: &Delivery) -> bool {
         .input(d.id, d.input, d.value, scene.time)
 }
 
+/// Explode. CEnvExplosion::Smoke removes one that is not repeatable 0.3 s later.
+pub(super) fn explosion(scene: &mut Scene, d: &Delivery) -> bool {
+    if d.input != "explode" {
+        return false;
+    }
+    let origin = scene.states[d.id].origin;
+    let explosion = crate::projectiles::EnvExplosion::of(d.entity, origin);
+    if !explosion.repeats() {
+        scene.send_delayed(d.id, "Kill", "", 0.3);
+    }
+    scene.env_explosions.push(explosion);
+    true
+}
+
 /// Explode.
 pub(super) fn physexplosion(scene: &mut Scene, d: &Delivery) -> bool {
     if d.input != "explode" {

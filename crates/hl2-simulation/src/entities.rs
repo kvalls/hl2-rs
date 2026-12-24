@@ -392,6 +392,8 @@ pub struct Scene {
     /// Explosive props broken this tick (CBreakableProp::Break -> ExplosionCreate):
     /// world-space center, integer magnitude and radius, PropaneTank.Burst, attacker.
     pub prop_explosions: Vec<(Vec3, f32, f32, bool, crate::projectiles::Attacker)>,
+    /// env_explosions told to explode this tick.
+    pub env_explosions: Vec<crate::projectiles::EnvExplosion>,
     /// PROPINTER_PHYSGUN_BREAK_EXPLODE breaks this tick: the break origin, m_explodeRadius
     /// and the attacker whose damage filter the ignition passes (`ignite_near`).
     pub prop_ignitions: Vec<(Vec3, f32, crate::projectiles::Attacker)>,
@@ -703,6 +705,7 @@ impl Scene {
             impact_effects: Vec::new(),
             prop_breaks: Vec::new(),
             prop_explosions: Vec::new(),
+            env_explosions: Vec::new(),
             prop_ignitions: Vec::new(),
             phys_explosions: Vec::new(),
             phys_impacts: Vec::new(),

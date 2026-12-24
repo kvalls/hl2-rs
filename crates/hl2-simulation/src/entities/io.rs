@@ -279,10 +279,10 @@ impl Scene {
             "setlightingorigin" | "setlightingoriginhack" => {
                 crate::lighting_origins::input(self, world, id, &input, &p.parameter);
             }
-            "kill" => {
-                self.states[id].killed = true;
-                self.states[id].visible = false;
-                self.states[id].enabled = false;
+            "kill" => self.remove(id),
+            "killhierarchy" => self.kill_hierarchy(id),
+            "fireuser1" | "fireuser2" | "fireuser3" | "fireuser4" => {
+                self.fire(id, &format!("OnUser{}", &input[8..]), p.activator);
             }
             "enable" => {
                 self.states[id].enabled = true;
@@ -433,6 +433,23 @@ impl Scene {
 }
 
 impl Scene {
+    fn remove(&mut self, id: usize) {
+        let state = &mut self.states[id];
+        (state.killed, state.visible, state.enabled) = (true, false, false);
+    }
+
+    /// CBaseEntity::InputKillHierarchy: the entity and everything parented to it.
+    fn kill_hierarchy(&mut self, id: usize) {
+        let mut parents = vec![id];
+        while let Some(parent) = parents.pop() {
+            self.remove(parent);
+            parents.extend((0..self.states.len()).filter(|&child| {
+                let state = &self.states[child];
+                !state.killed && state.parent.as_ref().is_some_and(|p| p.entity == parent)
+            }));
+        }
+    }
+
     /// Delivers an event to its targets; a Kill whose target names no entity may name an
     /// NPC's weapon.
     pub(super) fn deliver_all(
@@ -537,6 +554,7 @@ fn is_ai_input(class: &str, input: &str) -> bool {
                 | "playerstoppedblocking"
         ),
         "info_node_link" | "info_node_link_controller" => matches!(input, "turnon" | "turnoff"),
+        "info_node_hint" => matches!(input, "enablehint" | "disablehint"),
         "ai_relationship" => matches!(input, "applyrelationship" | "revertrelationship"),
         "ai_changehintgroup" => input == "activate",
         "ai_script_conditions" => matches!(input, "enable" | "disable"),

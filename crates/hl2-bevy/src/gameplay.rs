@@ -1333,7 +1333,7 @@ impl Gameplay {
         // Explosive props broken by that damage explode before their gibs spawn; chains
         // resolve within the tick (bounded).
         for _ in 0..32 {
-            if self.scene.prop_explosions.is_empty() {
+            if !self.scene.explosions_wait() {
                 break;
             }
             let blast = self.projectiles.explode_props(
