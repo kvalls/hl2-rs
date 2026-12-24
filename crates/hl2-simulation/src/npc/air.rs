@@ -367,8 +367,7 @@ mod tests {
         let game = source_assets::install::discover().unwrap();
         let vfs = source_assets::vpk::Vfs::mount(&game).unwrap();
         let bytes = vfs.read("maps/graphs/d1_town_01.ain").unwrap().unwrap();
-        let revision = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
-        let graph = Graph::parse(&bytes, revision).unwrap();
+        let graph = Graph::parse(&bytes).unwrap();
         let air = AirGraph::build(&graph, HullType::Tiny);
         let air_nodes = graph.nodes.iter().filter(|n| n.node_type == 3).count();
         let links: usize = air.neighbors.iter().map(Vec::len).sum();

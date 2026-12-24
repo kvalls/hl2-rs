@@ -66,11 +66,12 @@ fn table_end(data: &[u8], start: usize, count: usize, stride: usize) -> Result<u
 }
 
 impl Graph {
-    /// Requires the caller's BSP revision. Shipped-game revision exceptions in
-    /// the native loader are deliberately not guessed by this bounded reader.
-    /// Only PC packed records are decoded. The header has no platform marker;
+    /// The graph may be a few revisions behind its map, as those of d1_trainstation_06,
+    /// d1_canals_03, d2_coast_07, d2_prison_01, _06 and _08 are: the Source SDK takes the graphs
+    /// the games came with as they are (`CAI_NetworkManager::LoadNetworkGraph`). A caller that
+    /// cares compares `map_revision`. Only PC packed records are decoded. The header has no platform marker;
     /// callers must supply PC graph files, not Xbox padded-node variants.
-    pub fn parse(data: &[u8], expected_bsp_revision: u32) -> Result<Self> {
+    pub fn parse(data: &[u8]) -> Result<Self> {
         if data.len() > MAX_FILE {
             bail!("AIN file exceeds reader budget");
         }
@@ -79,9 +80,6 @@ impl Graph {
             bail!("unsupported PC AIN version {version}");
         }
         let map_revision = u32le(data, 4)?;
-        if map_revision != expected_bsp_revision {
-            bail!("AIN/BSP revision mismatch: graph {map_revision}, BSP {expected_bsp_revision}");
-        }
         let node_count = count(data, 8, MAX_NODES, "node")?;
         let links_count_at = table_end(data, 12, node_count, NODE_BYTES)?;
         let link_count = count(data, links_count_at, MAX_LINKS, "link")?;
@@ -180,7 +178,7 @@ mod tests {
 
     #[test]
     fn mixed_hulls_and_raw_metadata_are_preserved() {
-        let graph = Graph::parse(&fixture(), 42).unwrap();
+        let graph = Graph::parse(&fixture()).unwrap();
         assert_eq!((graph.version, graph.map_revision), (37, 42));
         assert_eq!(graph.nodes.len(), 2);
         assert_eq!(graph.nodes[0].origin, Vec3::new(12.5, -2.25, 6.));
@@ -230,7 +228,7 @@ mod tests {
     fn every_truncation_of_known_tables_is_rejected() {
         let data = fixture();
         for end in 0..data.len() {
-            assert!(Graph::parse(&data[..end], 42).is_err(), "cut at {end}");
+            assert!(Graph::parse(&data[..end]).is_err(), "cut at {end}");
         }
     }
 
@@ -240,7 +238,7 @@ mod tests {
             for value in [-1, i32::MIN, maximum as i32 + 1, i32::MAX] {
                 let mut data = fixture();
                 data[at..at + 4].copy_from_slice(&value.to_le_bytes());
-                assert!(Graph::parse(&data, 42).is_err(), "count {value} at {at}");
+                assert!(Graph::parse(&data).is_err(), "count {value} at {at}");
             }
         }
     }
@@ -254,7 +252,7 @@ mod tests {
                 for value in [-1i16, i16::MIN, 2, i16::MAX] {
                     let mut data = fixture();
                     data[at..at + 2].copy_from_slice(&value.to_le_bytes());
-                    assert!(Graph::parse(&data, 42).is_err(), "endpoint {value} at {at}");
+                    assert!(Graph::parse(&data).is_err(), "endpoint {value} at {at}");
                 }
             }
         }
@@ -268,23 +266,22 @@ mod tests {
                 for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
                     let mut data = fixture();
                     data[at..at + 4].copy_from_slice(&value.to_le_bytes());
-                    assert!(Graph::parse(&data, 42).is_err(), "float at {at}");
+                    assert!(Graph::parse(&data).is_err(), "float at {at}");
                 }
             }
         }
     }
 
     #[test]
-    fn version_revision_and_file_budget_are_guarded() {
-        assert!(Graph::parse(&fixture(), 41).is_err());
+    fn version_and_file_budget_are_guarded() {
         for version in [0u32, 36, 38, u32::MAX] {
             let mut data = fixture();
             data[..4].copy_from_slice(&version.to_le_bytes());
-            assert!(Graph::parse(&data, 42).is_err());
+            assert!(Graph::parse(&data).is_err());
         }
         let mut oversized = fixture();
         oversized.resize(MAX_FILE + 1, 0);
-        assert!(Graph::parse(&oversized, 42).is_err());
+        assert!(Graph::parse(&oversized).is_err());
     }
 
     #[test]
@@ -293,11 +290,11 @@ mod tests {
         for value in [37i32, 42, 0, 0] {
             empty.extend(value.to_le_bytes());
         }
-        let graph = Graph::parse(&empty, 42).unwrap();
+        let graph = Graph::parse(&empty).unwrap();
         assert!(graph.nodes.is_empty() && graph.links.is_empty() && graph.hammer_ids.is_empty());
         let mut data = fixture();
         data.extend([0xde, 0xad, 0xbe, 0xef]);
-        let graph = Graph::parse(&data, 42).unwrap();
+        let graph = Graph::parse(&data).unwrap();
         assert_eq!(graph.trailing_bytes, [0xde, 0xad, 0xbe, 0xef]);
         assert_eq!(graph.hammer_ids, [-1, 314]);
     }

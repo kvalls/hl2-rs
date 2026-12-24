@@ -234,7 +234,7 @@ fn load_graph(
     let parsed = vfs
         .read(&format!("maps/graphs/{map}.ain"))
         .and_then(|data| {
-            data.map(|d| source_assets::navigation::Graph::parse(&d, revision))
+            data.map(|d| source_assets::navigation::Graph::parse(&d))
                 .transpose()
         });
     let mut graph = parsed.unwrap_or_else(|error| {
@@ -242,6 +242,12 @@ fn load_graph(
         None
     });
     if let Some(graph) = &mut graph {
+        if graph.map_revision != revision {
+            let behind = format!("of map revision {}, not {revision}", graph.map_revision);
+            world
+                .warnings
+                .push(format!("NPC graph {behind}: taken as shipped"));
+        }
         crate::npc::made_links::add(world, graph);
     }
     graph

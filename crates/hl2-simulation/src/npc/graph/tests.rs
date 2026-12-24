@@ -179,3 +179,15 @@ fn owned_elevator_has_a_route_once_it_is_open() {
         GoalState::Moving
     );
 }
+
+/// Barney runs from his room, through its door, to the railing where he throws the crowbar. The
+/// graph of this map is two revisions behind the map, as it came with the game.
+#[test]
+#[ignore = "requires an installed owned HL2 copy"]
+fn owned_graph_older_than_its_map_leads_barney_to_the_railing() {
+    let mut map = Map::after("d1_trainstation_06", ("nobody", "Use"), 0.03);
+    let feet = Vec3::new(-9552., -3668., 464.03);
+    let how = (MoveStyle::parse("ACT_RUN").unwrap(), Tolerance::Event);
+    let way = map.go("barney", feet, "hint_railing", how);
+    assert!(way.is_moving(), "{way:?}");
+}
