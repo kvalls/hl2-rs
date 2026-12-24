@@ -14,7 +14,7 @@ impl Scene {
         at: f64,
     ) -> bool {
         scene.events.iter().enumerate().any(|(event, e)| {
-            if !e.active() || !e.resume_condition() || f64::from(e.start) > at {
+            if !e.resume_condition() || f64::from(e.start) > at {
                 return false;
             }
             let Some(actor) = e.actor.and_then(|a| play.actors[a]) else {

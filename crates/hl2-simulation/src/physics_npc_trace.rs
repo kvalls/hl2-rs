@@ -84,7 +84,8 @@ fn merge_actors(result: &mut HullTrace, sweep: &Sweep, query: Query<'_>) {
         hull: actor_hull,
     } in query.transients
     {
-        if entity.is_some_and(|id| query.excluded_entities.contains(&id)) {
+        let id = entity.unwrap_or(crate::npc_probe::PLAYER);
+        if query.excluded_entities.contains(&id) {
             continue;
         }
         let min = *feet + actor_hull.mins;

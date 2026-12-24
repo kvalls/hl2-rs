@@ -825,18 +825,6 @@ impl AiRuntime {
         self.random ^= self.random << 17;
         (self.random >> 40) as f32 / (1u32 << 24) as f32
     }
-    /// OnTakeDamage_Alive: hits since the last tick, per victim.
-    fn take_damage_reports(&mut self, world: &World, scene: &mut Scene, player: PlayerState) {
-        for report in std::mem::take(&mut scene.npc_damage) {
-            if let Some(actor) = self.actors.get_mut(&report.victim) {
-                actor.damage_taken = actor.damage_taken.max(report.damage);
-                actor.damaged_by_player |= report.by_player;
-                actor.class.hurt(&report, scene);
-            }
-            self.barnacle_hurt(report.victim);
-            self.pain_or_death_sound(report.victim, world, scene, player);
-        }
-    }
     /// One fixed tick of the NPC stage (before the movement controller tick).
     pub fn tick(
         &mut self,

@@ -12,11 +12,14 @@ use super::*;
 use glam::Mat4;
 use source_assets::scenes::EventType;
 use source_assets::vpk::Vfs;
+mod doors;
+mod idles;
 mod lifecycle;
 mod next_script;
 mod outputs;
 mod parenting;
 mod scenes;
+mod script_play;
 mod touch;
 mod trains;
 #[test]

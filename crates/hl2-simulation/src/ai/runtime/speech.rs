@@ -383,6 +383,24 @@ impl AiRuntime {
         });
         true
     }
+    /// OnTakeDamage_Alive: hits since the last tick, per victim.
+    pub(super) fn take_damage_reports(
+        &mut self,
+        world: &World,
+        scene: &mut Scene,
+        player: PlayerState,
+    ) {
+        for report in std::mem::take(&mut scene.npc_damage) {
+            scene.hurt_in_script(world, report.victim);
+            if let Some(actor) = self.actors.get_mut(&report.victim) {
+                actor.damage_taken = actor.damage_taken.max(report.damage);
+                actor.damaged_by_player |= report.by_player;
+                actor.class.hurt(&report, scene);
+            }
+            self.barnacle_hurt(report.victim);
+            self.pain_or_death_sound(report.victim, world, scene, player);
+        }
+    }
 
     /// CAI_BaseNPC::OnTakeDamage_Alive -> PainSound, or Event_Killed -> DeathSound
     /// (CNPC_MetroPolice/CNPC_Combine): pain at most once a second, the first light and

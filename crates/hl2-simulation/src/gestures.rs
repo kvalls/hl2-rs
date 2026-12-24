@@ -293,7 +293,6 @@ mod tests {
                 speech: None,
                 actor: Some(0),
                 channel: Some(0),
-                enabled: true,
             }],
             ramp: Vec::new(),
             ignore_phonemes: false,

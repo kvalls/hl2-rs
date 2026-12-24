@@ -118,7 +118,7 @@ impl Scene {
         let Some(state) = self.states.get(id) else {
             return;
         };
-        if state.killed || state.locked || state.target != 0. {
+        if state.killed || state.locked || state.target >= 1. {
             return;
         }
         match self.ent(world, id).class() {
@@ -141,9 +141,9 @@ impl Scene {
             return;
         };
         if entity.class() == "prop_door_rotating" {
-            let opening = self.states[id].target == 0.;
+            let opening = self.states[id].target < 1.;
             if opening && self.states[id].locked {
-                self.send(id, "Open", "");
+                self.fire(id, "OnLockedUse", usize::MAX);
                 return;
             }
             if !opening && number(entity, "spawnflags", 0.) as u32 & 8192 == 0 {
@@ -169,7 +169,11 @@ impl Scene {
                 self.queue.last_mut().expect("queued door use").opener = opener;
             }
         } else if matches!(entity.class(), "func_door" | "func_door_rotating") {
-            self.send(id, "Toggle", "");
+            if self.states[id].locked {
+                self.fire(id, "OnLockedUse", usize::MAX);
+            } else {
+                self.send(id, "Toggle", "");
+            }
         } else if entity.class() == "func_button" {
             self.fire(id, "OnPressed", usize::MAX);
         } else {

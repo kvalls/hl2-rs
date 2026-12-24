@@ -46,17 +46,11 @@ impl Motion {
             .unwrap_or(sized)
             .max(0.01);
         let rotating = matches!(e.class(), "func_door_rotating" | "prop_door_rotating");
-        let angle = if e.class() == "prop_door_rotating" {
-            let distance = number(e, "distance", 90.).abs();
-            (if distance == 0. { 90. } else { distance }).to_radians()
-                * if number(e, "opendir", 0.) as i32 == 2 {
-                    1.
-                } else {
-                    -1.
-                }
-        } else {
-            number(e, "distance", 90.).to_radians() * if flags & 2 != 0 { -1. } else { 1. }
-        };
+        let prop_door = (e.class() == "prop_door_rotating").then(|| prop_door_start(e, flags));
+        let angle = prop_door.map_or_else(
+            || number(e, "distance", 90.).to_radians() * if flags & 2 != 0 { -1. } else { 1. },
+            |(angle, _)| angle,
+        );
         let axis = if flags & 64 != 0 {
             Vec3::X
         } else if flags & 128 != 0 {
@@ -64,8 +58,8 @@ impl Motion {
         } else {
             Vec3::Z
         };
-        let fraction = if e.class() == "prop_door_rotating" {
-            number(e, "spawnpos", 0.).min(1.)
+        let fraction = if let Some((_, open)) = prop_door {
+            open
         } else if matches!(e.class(), "func_door" | "func_door_rotating") && flags & 1 != 0 {
             1.
         } else {
@@ -82,6 +76,31 @@ impl Motion {
             speed,
         }
     }
+}
+/// CPropDoorRotating::DoorTeleportToSpawnPosition: the angle a swinging door opens to
+/// (negative is forward, positive back) and the part of it that is open at the start. The
+/// start-open flag (1) beats `spawnpos`: 1 open forward, 2 open back, 3 ajar at `ajarangles`.
+fn prop_door_start(e: &Entity, flags: u32) -> (f32, f32) {
+    let distance = Some(number(e, "distance", 90.).abs())
+        .filter(|d| *d > 0.)
+        .unwrap_or(90.);
+    let position = if flags & 1 != 0 {
+        1
+    } else {
+        number(e, "spawnpos", 0.) as i32
+    };
+    let (degrees, open) = match position {
+        1 => (-distance, 1.),
+        2 => (distance, 1.),
+        3 => {
+            let yaw = |key| parse_vec3(e.get(key).unwrap_or("0 0 0")).map_or(0., |a| a.y);
+            let ajar = (yaw("ajarangles") - yaw("angles") + 180.).rem_euclid(360.) - 180.;
+            (distance.copysign(ajar), ajar.abs() / distance)
+        }
+        _ if number(e, "opendir", 0.) as i32 == 2 => (distance, 0.),
+        _ => (-distance, 0.),
+    };
+    (degrees.to_radians(), open)
 }
 /// The entity's outputs; malformed ones are counted.
 fn entity_outputs(e: &Entity, diagnostics: &mut Diagnostics) -> Vec<super::Output> {

@@ -401,6 +401,8 @@ pub struct Aftermath {
     /// Player-thrown or launched props that hit an NPC this tick (prop, NPC):
     /// g_interactionHitByPlayerThrownPhysObj for the AI.
     pub thrown_hits: Vec<(usize, usize)>,
+    /// The props that tell when something first moves them.
+    pub asleep: crate::awakening::Asleep,
     inflictors: Vec<Inflictor>,
 }
 /// A body that damaged something, as it was before the impact (inflictorstate_t).

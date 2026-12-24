@@ -550,7 +550,10 @@ impl Controller {
     /// Stop one goal (the AI's TASK_STOP_MOVING); the actor keeps its pose.
     pub fn cancel(&mut self, key: GoalKey) {
         if let Some(goal) = self.goals.get_mut(&key) {
-            if goal.state != GoalState::Canceled {
+            // One refused for another goal's sake never had the actor.
+            if goal.state == GoalState::Blocked(GoalBlockReason::ActorBusy) {
+                goal.state = GoalState::Canceled;
+            } else if goal.state != GoalState::Canceled {
                 blended::carry(self.actors.get_mut(&key.actor), goal, self.clock);
                 goal.state = GoalState::Canceled;
                 self.pending.push(update::of(key, goal, &self.doors, None));
@@ -762,17 +765,6 @@ impl Controller {
         }
         self.goals.insert(key, goal);
         self.status(key).cloned().unwrap()
-    }
-    pub fn cancel_scene(&mut self, scene: usize) {
-        for (key, goal) in &mut self.goals {
-            if key.scene == scene && goal.state != GoalState::Canceled {
-                let owned = goal.state != GoalState::Blocked(GoalBlockReason::ActorBusy);
-                goal.state = GoalState::Canceled;
-                if owned {
-                    self.pending.push(update::of(*key, goal, &self.doors, None));
-                }
-            }
-        }
     }
     pub fn tick<W: NpcCollisionWorld>(
         &mut self,
@@ -1288,7 +1280,7 @@ pub(crate) mod tests {
         let after = &controller.snapshots()[0];
         assert_eq!(after.feet, before.feet);
         assert_eq!(after.animation_time, before.animation_time);
-        controller.cancel_scene(1);
+        controller.cancel(key(1));
         let canceled = tick(&mut controller, &physics, &mut feet, 0.25, false);
         assert_eq!(canceled.last().unwrap().state, GoalState::Canceled);
         assert!(canceled.last().unwrap().sequence.is_none());
@@ -1399,6 +1391,32 @@ pub(crate) mod tests {
         assert!(!blocked(true));
     }
     #[test]
+    fn an_npc_the_player_gives_way_to_walks_on_through_them() {
+        let physics = Physics::new(&corridor());
+        let mut controller = make_controller(None);
+        controller.overlook_player(7, true);
+        let mut feet = Vec3::ZERO;
+        controller.request(key(1), request(Vec3::X * 200.), pose(feet), &physics, &[]);
+        let player = [ActorHull {
+            entity: None,
+            feet: Vec3::X * 50.,
+            hull: normal_human(1., 18., 1.).unwrap().hull,
+        }];
+        for _ in 0..80 {
+            let updates = controller.tick(&physics, &[pose(feet)], &player, 0.05, false);
+            feet = updates.last().map_or(feet, |update| update.feet);
+        }
+        assert!(controller.status(key(1)).unwrap().is_arrived(), "{feet}");
+        // Out of the script it stops at the player again.
+        controller.overlook_player(7, false);
+        controller.request(key(2), request(Vec3::ZERO), pose(feet), &physics, &player);
+        for _ in 0..80 {
+            let updates = controller.tick(&physics, &[pose(feet)], &player, 0.05, false);
+            feet = updates.last().map_or(feet, |update| update.feet);
+        }
+        assert!(!controller.status(key(2)).unwrap().is_arrived(), "{feet}");
+    }
+    #[test]
     fn player_obstruction_holds_idle_then_retries_actual_ground_travel() {
         // In a corridor too narrow to walk around the player.
         let physics = Physics::new(&corridor());
@@ -1447,7 +1465,7 @@ pub(crate) mod tests {
             assert!(updates.iter().all(|u| u.key != key(2)));
         }
         assert!(feet.x > 200., "a competing scene must not reset actor feet");
-        controller.cancel_scene(2);
+        controller.cancel(key(2));
         assert!(tick(&mut controller, &physics, &mut feet, 0.1, false)
             .iter()
             .all(|u| u.key != key(2)));

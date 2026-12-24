@@ -72,6 +72,10 @@ impl Controller {
         let walking = self.goals.iter().filter(|(_, g)| g.state.is_moving());
         self.walking.extend(walking.map(|(key, _)| key.actor));
     }
+    /// Whether the actor walked somewhere in the last tick (CAI_BaseNPC::IsMoving).
+    pub fn is_walking(&self, entity: usize) -> bool {
+        self.walking.contains(&entity)
+    }
 }
 
 /// A substep's outcome.

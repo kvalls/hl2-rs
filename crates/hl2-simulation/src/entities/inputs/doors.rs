@@ -2,8 +2,21 @@
 //! `func_movelinear` (Open, Close, Toggle, OpenAwayFrom, SetPosition).
 
 use super::{Delivery, Scene};
-use crate::entities::number;
+use crate::entities::{number, State};
 use glam::Vec3;
+
+/// Where an input sends the door, None when it does nothing in its state (InputOpen: open or
+/// opening; InputClose: closed; InputToggle: moving or ajar).
+fn target_of(state: &State, input: &str) -> Option<f32> {
+    let rests = (state.target - state.fraction).abs() < 0.00001;
+    let (closed, open) = (rests && state.target == 0., state.target >= 1.);
+    match input {
+        "close" => (!closed).then_some(0.),
+        "toggle" if closed => Some(1.),
+        "toggle" => (rests && open).then_some(0.),
+        _ => (!open).then_some(1.),
+    }
+}
 
 /// Open / Close / Toggle, and OpenAwayFrom on `prop_door_rotating`.
 pub(super) fn door(scene: &mut Scene, d: &Delivery) -> bool {
@@ -13,24 +26,15 @@ pub(super) fn door(scene: &mut Scene, d: &Delivery) -> bool {
     {
         return false;
     }
-    if scene.states[id].locked && input != "close" {
-        scene.fire(id, "OnLockedUse", p.activator);
+    let prop = class == "prop_door_rotating";
+    let Some(target) = target_of(&scene.states[id], input) else {
         return true;
-    }
-    if class == "prop_door_rotating"
-        && matches!(input, "open" | "openawayfrom")
-        && scene.states[id].target > 0.
-    {
-        return true;
-    }
-    let target = if input == "open" || input == "openawayfrom" {
-        1.
-    } else if input == "close" {
-        0.
-    } else {
-        1. - scene.states[id].target
     };
-    if class == "prop_door_rotating" && target > 0. && scene.states[id].fraction.abs() < 0.00001 {
+    // A locked door does not open; Toggle does not close a locked func_door either.
+    if scene.states[id].locked && (target > 0. || input == "toggle" && !prop) {
+        return true;
+    }
+    if prop && target > 0. {
         // Resolve the named opener when the deferred input is delivered,
         // using its current origin and the original caller/activator.
         let opener = if input == "openawayfrom" {
@@ -61,7 +65,12 @@ pub(super) fn door(scene: &mut Scene, d: &Delivery) -> bool {
             _ => opener
                 .is_some_and(|origin| (state.rotation * Vec3::X).dot(origin - state.origin) > 0.),
         };
-        state.angle = state.angle.abs() * if back { 1. } else { -1. };
+        // BeginOpening picks the way it swings anew, also for a door that stands ajar or is
+        // closing.
+        if back != (state.angle > 0.) {
+            state.angle = -state.angle;
+            state.fraction = -state.fraction;
+        }
     }
     scene.states[id].target = target;
     scene.states[id].return_at = None;

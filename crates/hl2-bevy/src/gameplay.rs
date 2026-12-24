@@ -1366,7 +1366,7 @@ impl Gameplay {
         );
         self.ragdolls
             .spawn_props(&self.world, &mut self.scene, physics);
-        physics.tick(TICK);
+        hl2_simulation::awakening::physics_step(&self.world, &mut self.scene, physics, TICK);
         self.ragdolls.update(&mut self.scene, physics);
         // VPhysicsShadowCollision impact damage to NPCs (queued for the next tick).
         let held = |id: usize| self.inventory.held_mass(id);

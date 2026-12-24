@@ -11,6 +11,8 @@ mod npc_damage;
 pub use npc_damage::NpcDamage;
 mod color_correction;
 mod facing_queue;
+mod giving_way;
+mod idles;
 mod inputs;
 mod io;
 mod io_trace;
@@ -89,7 +91,7 @@ pub enum SceneMoveCommand {
         key: crate::npc::GoalKey,
         request: crate::npc::MoveRequest,
     },
-    CancelScene(usize),
+    Cancel(crate::npc::GoalKey),
 }
 
 #[derive(Clone)]
@@ -800,6 +802,7 @@ impl Scene {
         self.gestures
             .advance(dt, |id| states.get(id).is_some_and(|s| !s.killed));
         self.tick_choreography(world, dt);
+        self.pick_standing_idles(world);
         self.update_heads(world, dt);
         self.lipsync.cleanup(self.time);
         // ProcessSceneEvents decays every flex controller by 0.95 per NPC think (0.1 s)
@@ -817,20 +820,10 @@ impl Scene {
             if self.states[id].killed {
                 continue;
             }
-            if let Some((due, actor)) = self.states[id].post_idle_done {
-                if due <= self.time {
-                    self.states[id].post_idle_done = None;
-                    // PostIdleDone: CineCleanup unless the script loops its post idle.
-                    if number(e, "spawnflags", 0.) as u32 & 256 == 0
-                        && self.states[actor].script_post_idle == Some(id)
-                    {
-                        self.states[actor].script_post_idle = None;
-                    }
-                    self.fire(id, "OnPostIdleEndSequence", actor);
-                }
-            }
             if e.class() == "scripted_sequence" {
+                self.finish_post_idle(world, id);
                 self.finish_script_move(world, id);
+                self.script_motion(world, id);
                 self.script_events(world, id);
             }
             if self.states[id]

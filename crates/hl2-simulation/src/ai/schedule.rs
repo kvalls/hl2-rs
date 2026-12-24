@@ -163,6 +163,10 @@ pub trait Motor {
     fn set_tolerance(&mut self, _tolerance: Tolerance) {}
     /// Build a route; false when there is none.
     fn path_to(&mut self, goal: Vec3, run: bool) -> bool;
+    /// The same with a movement of its own (SetMovementActivity after the route is built).
+    fn path_with(&mut self, goal: Vec3, style: crate::npc::MoveStyle) -> bool {
+        self.path_to(goal, style == crate::npc::MoveStyle::Run)
+    }
     fn movement(&self) -> MoveStatus;
     /// CAI_TacticalServices::FindCoverPos(threat, threat eye, min, max) from the NPC: a
     /// graph node the threat's eye cannot see. None when there is none (or no graph).

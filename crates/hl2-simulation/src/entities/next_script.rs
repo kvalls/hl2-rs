@@ -1,12 +1,67 @@
-//! A scripted_sequence's "Next Script" (`m_iszNextScript`; SDK scripted.cpp
-//! CAI_ScriptedSequence::Activate, SequenceDone and PostIdleDone).
-use super::{number, Scene};
+//! What follows a scripted_sequence's action: its post idle and its "Next Script"
+//! (`m_iszNextScript`; SDK scripted.cpp CAI_ScriptedSequence::Activate, SequenceDone and
+//! PostIdleDone).
+use super::{number, sequence_finish, Scene};
 use modkit_core::World;
 
 /// SF_SCRIPT_REPEATABLE: the script may run again (and so may name itself as its next).
 const SF_SCRIPT_REPEATABLE: u32 = 4;
+/// SF_SCRIPT_LOOP_IN_POST_IDLE: the actor stays in the post idle.
+const SF_SCRIPT_LOOP_IN_POST_IDLE: u32 = 256;
+
+/// SF_SCRIPT_NOINTERRUPT.
+pub(super) const SF_SCRIPT_NOINTERRUPT: u32 = 32;
 
 impl Scene {
+    /// CAI_BaseNPC::SelectScriptIdealState: an actor that is hurt leaves its script (CancelScript),
+    /// unless the script does not allow it.
+    pub(crate) fn hurt_in_script(&mut self, world: &World, actor: usize) {
+        let state = &self.states[actor];
+        let walk = |s: &super::State| s.script_move.is_some_and(|key| key.actor == actor);
+        let script = (state.scripted_by.or(state.script_post_idle))
+            .or_else(|| self.states.iter().position(walk));
+        let Some(script) = script.filter(|_| !state.killed) else {
+            return;
+        };
+        let flags = number(self.ent(world, script), "spawnflags", 0.) as u32;
+        if flags & SF_SCRIPT_NOINTERRUPT == 0 {
+            self.end_sequence(world, script, true);
+        }
+    }
+
+    /// The script's post idle (`m_iszPostIdle`).
+    pub(super) fn post_idle<'w>(&self, world: &'w World, id: usize) -> Option<&'w str> {
+        (world.entities[id].get("m_iszPostIdle")).filter(|name| !name.is_empty())
+    }
+
+    /// PostIdleDone once the post idle has played (or at once without one): a looping post idle
+    /// starts again, any other lets the actor go (CineCleanup).
+    pub(super) fn finish_post_idle(&mut self, world: &World, id: usize) {
+        let Some((due, actor)) = self.states[id].post_idle_done else {
+            return;
+        };
+        if due > self.time {
+            return;
+        }
+        self.states[id].post_idle_done = None;
+        let flags = number(self.ent(world, id), "spawnflags", 0.) as u32;
+        if self.states[actor].script_post_idle == Some(id) {
+            match self.post_idle(world, id) {
+                Some(idle) if flags & SF_SCRIPT_LOOP_IN_POST_IDLE != 0 => {
+                    let clip = self.playing_clip(world, actor);
+                    // SetActivityAndSequence keeps the cycle of a sequence that loops.
+                    if clip.is_some_and(|c| !c.looping) {
+                        self.animate(world, actor, idle, false);
+                    }
+                    let finish = clip.map_or(0.1, sequence_finish);
+                    self.states[id].post_idle_done = Some((self.time + finish, actor));
+                }
+                _ => self.states[actor].script_post_idle = None,
+            }
+        }
+        self.fire(id, "OnPostIdleEndSequence", actor);
+    }
+
     /// The script named by `m_iszNextScript`: the first entity of that name (Activate's lookup),
     /// when it is a live scripted_sequence.
     fn next_script(&self, world: &World, id: usize) -> Option<usize> {

@@ -1,6 +1,7 @@
 //! What scenes make their actors look at and face. A LOOKAT event refreshes a look target. A FACE
 //! event (CAI_BaseActor::ProcessSceneEvent) leads with the spine and torso; the feet follow in the
 //! second half of its ramp, unless the event locks the body or the NPC's AI keeps it.
+use super::super::next_script::SF_SCRIPT_NOINTERRUPT;
 use super::super::{angle_diff, clamp_yaw, number, Choreography, Playback, Scene};
 use crate::attention::{scene_importance, Target};
 use crate::physics;
@@ -14,8 +15,6 @@ const TWIST: f32 = 30.;
 const THINK: f32 = 0.1;
 /// What a think leaves of a twist no event asks for.
 const TWIST_DECAY: f32 = 0.8;
-/// SF_SCRIPT_NOINTERRUPT of a scripted_sequence.
-const SCRIPT_NO_INTERRUPT: u32 = 32;
 
 /// How far an actor's upper body is turned from its feet (m_goalSpineYaw, m_goalBodyYaw).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -60,7 +59,7 @@ impl Scene {
     pub(super) fn process_looks(&mut self, id: usize, scene: &Choreography, play: &Playback) {
         for &index in scene.order.iter().take(play.next) {
             let event = &scene.data.events[index];
-            if event.kind != EventType::LookAt || !event.active() || !event.covers(play.elapsed) {
+            if event.kind != EventType::LookAt || !event.covers(play.elapsed) {
                 continue;
             }
             let Some(target) = play.look_targets.get(&index).copied() else {
@@ -85,7 +84,7 @@ impl Scene {
     /// keeps them.
     fn scene_turns(&self, world: &World, actor: usize) -> bool {
         let interruptable = |script: usize| {
-            number(self.ent(world, script), "spawnflags", 0.) as u32 & SCRIPT_NO_INTERRUPT == 0
+            number(self.ent(world, script), "spawnflags", 0.) as u32 & SF_SCRIPT_NOINTERRUPT == 0
         };
         !self.scene_refused(actor) && self.states[actor].scripted_by.is_none_or(interruptable)
     }
@@ -112,7 +111,7 @@ impl Scene {
         let mut turns: Vec<(usize, f32, f32)> = Vec::new();
         for &index in scene.order.iter().take(play.next) {
             let event = &scene.data.events[index];
-            if event.kind != EventType::Face || !event.active() || !event.covers(play.elapsed) {
+            if event.kind != EventType::Face || !event.covers(play.elapsed) {
                 continue;
             }
             let (Some(target), Some(actor)) = (

@@ -68,6 +68,14 @@ impl Physics {
         collider
     }
 
+    /// The NPCs whose boxes the player's moves go through until this is called again
+    /// (COLLISION_GROUP_NPC_ACTOR).
+    pub fn player_passes(&mut self, npcs: impl Iterator<Item = usize>) {
+        self.player_passes.clear();
+        let hulls = npcs.filter_map(|id| self.npc_hulls.get(&id));
+        self.player_passes.extend(hulls.map(|hull| hull.collider));
+    }
+
     /// Queries see the hull at `origin` at once; what physics moves meets it on its way there
     /// in the next step.
     pub(super) fn move_npc_shadow(&mut self, id: usize, origin: Vec3, enabled: bool) {
@@ -124,6 +132,23 @@ mod tests {
         }
         let speed = physics.bodies[body].linvel().x / SCALE;
         assert!((70. ..110.).contains(&speed), "{speed}");
+    }
+
+    #[test]
+    fn the_player_goes_through_an_npc_that_passes() {
+        use modkit_core::movement::CollisionWorld;
+        let (mut physics, _) = walker();
+        physics.refresh_queries();
+        let (mins, maxs) = (Vec3::new(-16., -16., 0.), Vec3::new(16., 16., 72.));
+        let walk = |physics: &Physics| {
+            let from = Vec3::new(0., 200., 1.);
+            physics.trace_hull(from, from + Vec3::X * 40., mins, maxs)
+        };
+        assert!(walk(&physics).fraction < 1.);
+        physics.player_passes([1].into_iter());
+        assert_eq!(walk(&physics).fraction, 1.);
+        physics.player_passes(std::iter::empty());
+        assert!(walk(&physics).fraction < 1.);
     }
 
     #[test]

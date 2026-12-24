@@ -100,7 +100,8 @@ fn move_caps(
     Ok(crate::npc::MoveCaps::for_class(class, &motion))
 }
 /// The sequences the scripted_sequences naming an actor (m_iszEntity) move it with under
-/// CINE_MOVETO_CUSTOM (m_iszCustomMove naming a sequence, not ACT_WALK).
+/// CINE_MOVETO_CUSTOM (m_iszCustomMove naming a sequence, not ACT_WALK), and those
+/// ForceNPCToActBusy sends it to a hint with.
 fn custom_moves(world: &World, actor: usize) -> std::collections::BTreeSet<String> {
     let Some(name) = world.entities[actor].get("targetname") else {
         return Default::default();
@@ -113,6 +114,7 @@ fn custom_moves(world: &World, actor: usize) -> std::collections::BTreeSet<Strin
         })
         .filter(|e| !crate::entities::custom_move_walks(e))
         .filter_map(|e| e.get("m_iszCustomMove").map(|m| m.trim().to_owned()))
+        .chain(crate::ai::actbusy::orders::move_sequences(world, name))
         .collect()
 }
 fn locomotion_variants(
@@ -245,7 +247,7 @@ pub fn prepare_npcs(
         .unwrap_or_default();
     let mut controller = crate::npc::Controller::new(graph, restrictions);
     controller.set_doors(world);
-    let mut clips = std::collections::BTreeMap::new();
+    let mut clips = std::collections::BTreeMap::<String, std::collections::BTreeSet<_>>::new();
     // Normal human hull, step movement and ground/door capabilities are verified per factory:
     // Barney (owned executable) and Kleiner (retail CNPC_Kleiner::Spawn, matching SDK 2013).
     // Other NPC factories need their own hull/motor evidence before being registered here.
@@ -318,9 +320,8 @@ pub fn prepare_npcs(
             Ok(wanted)
         })();
         match loaded {
-            Ok(wanted) => {
-                clips.insert(instance.asset_key(), wanted);
-            }
+            // Actors that share a model each bring their own moves.
+            Ok(wanted) => (clips.entry(instance.asset_key()).or_default()).extend(wanted),
             Err(error) => world
                 .warnings
                 .push(format!("NPC {}: {error:#}", instance.model)),
@@ -424,9 +425,10 @@ pub fn tick_npcs(
             },
         });
     }
+    scene.overlook_player(world, controller);
     for command in scene.movement_commands.drain(..) {
         match command {
-            crate::entities::SceneMoveCommand::CancelScene(owner) => controller.cancel_scene(owner),
+            crate::entities::SceneMoveCommand::Cancel(key) => controller.cancel(key),
             crate::entities::SceneMoveCommand::Start { key, request } => {
                 if let Some(pose) = poses.iter().find(|p| p.entity == key.actor) {
                     controller.request(key, request, *pose, physics, &transients);
@@ -444,6 +446,8 @@ pub fn tick_npcs(
         scene.apply_motor_step(update.key, &controller.motor_step(&update));
     }
     scene.follow_walkers(world);
+    let on_foot = (!fly).then_some(player);
+    scene.meet_player(world, (&mut *controller, &mut *physics), &poses, on_foot);
     for pose in poses {
         let s = &scene.states[pose.entity];
         physics.set_entity(pose.entity, s.origin, s.rotation, s.collides());

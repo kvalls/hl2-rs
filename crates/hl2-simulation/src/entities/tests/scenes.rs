@@ -1,7 +1,7 @@
 //! Scene playback: speech, actors, sections and sequences.
 use super::*;
 
-fn choreography(events: &[(EventType, f32, &str)]) -> Arc<ChoreoScene> {
+pub(super) fn choreography(events: &[(EventType, f32, &str)]) -> Arc<ChoreoScene> {
     let mut data = b"bvcd\x04".to_vec();
     data.extend(0u32.to_le_bytes());
     data.push(events.len() as u8);
@@ -102,7 +102,6 @@ fn scene_speech_captions_reach_the_player_through_a_microphone_speaker() {
             Arc::unwrap_or_clone(choreography(&[(EventType::Speak, 0., "EP_01.KL_Line")]));
         data.actors.push(source_assets::scenes::Actor {
             name: "kleiner".into(),
-            active: true,
             channels: Vec::new(),
         });
         data.events[0].actor = Some(0);
@@ -161,7 +160,6 @@ fn facing_scene(events: &[(EventType, f32, u8)]) -> (World, Scene) {
     let mut data = Arc::unwrap_or_clone(choreography(&all));
     data.actors.push(source_assets::scenes::Actor {
         name: "actor".into(),
-        active: true,
         channels: Vec::new(),
     });
     for (event, (_, end, flags)) in data.events.iter_mut().zip(events) {
@@ -305,7 +303,6 @@ fn lookat_binds_target_alias_once_and_reports_missing_target_for_npcs_and_cycler
     for name in ["actor", "cycler"] {
         data.actors.push(source_assets::scenes::Actor {
             name: name.into(),
-            active: true,
             channels: Vec::new(),
         });
     }
@@ -379,7 +376,6 @@ fn cycler_actor_named_and_target_aliases_deliver_real_actor_events() {
     for name in ["GmAn", "!TaRgEt1"] {
         data.actors.push(source_assets::scenes::Actor {
             name: name.into(),
-            active: true,
             channels: Vec::new(),
         });
     }
@@ -560,7 +556,6 @@ fn scene_actor_conditions_hold_section_until_explicit_resume() {
     data.events[0].flags |= 1;
     data.actors.push(source_assets::scenes::Actor {
         name: "!target1".into(),
-        active: true,
         channels: Vec::new(),
     });
     let mut scene = Scene::new(&world);
@@ -610,7 +605,6 @@ fn movement_arrival_resolves_section_and_cancel_restores_body_animation() {
     data.events[0].end = Some(1.);
     data.actors.push(source_assets::scenes::Actor {
         name: "!target1".into(),
-        active: true,
         channels: Vec::new(),
     });
     let mut scene = Scene::new(&world);
@@ -675,7 +669,7 @@ fn movement_arrival_resolves_section_and_cancel_restores_body_animation() {
     assert!(scene
         .movement_commands
         .iter()
-        .any(|c| matches!(c, SceneMoveCommand::CancelScene(0))));
+        .any(|c| matches!(c, SceneMoveCommand::Cancel(k) if *k == key)));
     scene.apply_movement(key, Vec3::new(100., 0., 0.), 0., None, true);
     assert_eq!(scene.states[1].origin.x, 20.);
     // The scene goes on before the arrival once the rest of the walk fits into the event's own
@@ -752,7 +746,6 @@ fn scene_sequence_uses_installed_clip_scene_clock_and_restores_baseline() {
     ]));
     data.actors.push(source_assets::scenes::Actor {
         name: "!target1".into(),
-        active: true,
         channels: Vec::new(),
     });
     for event in &mut data.events[..2] {
@@ -812,7 +805,6 @@ fn scene_sequence_uses_installed_clip_scene_clock_and_restores_baseline() {
         Arc::unwrap_or_clone(choreography(&[(EventType::Sequence, 0., "missing_clip")]));
     missing.actors.push(source_assets::scenes::Actor {
         name: "actor".into(),
-        active: true,
         channels: Vec::new(),
     });
     missing.events[0].actor = Some(0);
@@ -883,7 +875,6 @@ fn a_scene_finds_an_actor_created_after_its_start_and_skips_a_dead_one() {
     ]));
     data.actors.push(source_assets::scenes::Actor {
         name: "Alyx".into(),
-        active: true,
         channels: Vec::new(),
     });
     for event in &mut data.events[..3] {
@@ -925,7 +916,6 @@ fn a_scene_move_may_name_a_sequence_as_its_style() {
     ]));
     data.actors.push(source_assets::scenes::Actor {
         name: "Alyx".into(),
-        active: true,
         channels: Vec::new(),
     });
     data.events[0].actor = Some(0);

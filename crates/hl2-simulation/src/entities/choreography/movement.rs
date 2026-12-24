@@ -1,9 +1,10 @@
 //! Publishes the ground motor step and advances the locomotion pose.
 use super::{angle_diff, clamp_yaw};
-use crate::entities::{MovementAnimation, Scene};
-use crate::npc::MotorStep;
+use crate::entities::{MovementAnimation, Scene, SceneMoveCommand};
+use crate::npc::{GoalKey, MotorStep};
 use crate::physics;
 use glam::Vec3;
+use source_assets::scenes::ChoreoScene;
 
 impl Scene {
     /// A step without a stride of its own, by an actor that turns 45 degrees a think.
@@ -73,11 +74,8 @@ impl Scene {
         } else {
             planned
         };
-        let body = if animation.is_some() {
-            clamp_yaw(yaw_speed * self.tick_dt, current, ideal)
-        } else {
-            yaw_degrees
-        };
+        // The step that arrives has no animation; it turns on like the others.
+        let body = clamp_yaw(yaw_speed * self.tick_dt, current, ideal);
         let move_yaw = angle_diff(yaw_degrees, body);
         let origin = state.origin;
         self.states[key.actor].origin = feet;
@@ -110,7 +108,74 @@ impl Scene {
                 m.elapsed = elapsed;
                 m.move_yaw = move_yaw;
             }
-        } else {
+        } else if !(progress.arrived && self.script_awaits(key)) {
+            self.restore_movement_animation(key.actor);
+        }
+        if progress.arrived && self.outlasts_scene(key) {
+            self.stop_scene_walk(key);
+        }
+    }
+
+    pub(in crate::entities) fn restore_movement_animation(&mut self, actor: usize) {
+        let state = &mut self.states[actor];
+        if let Some(previous) = state.movement_animation.take() {
+            // A full-body sequence or scripted owner may have taken over since the last update.
+            if state.animation == previous.sequence
+                && state.scene_animation.is_none()
+                && state.scripted_by.is_none()
+            {
+                state.animation = previous.previous;
+                state.animation_started = previous.previous_started;
+                state.animation_done = previous.previous_done;
+            }
+        }
+    }
+
+    /// CBaseFlex::ClearSceneEvent of a MOVETO: a canceled scene stops its walks; one that is over
+    /// (`over`) only those that end at a distance from their target, the others go on to their
+    /// mark (d1_trainstation_01's Barney runs back to his desk after security_04).
+    pub(super) fn end_scene_walks(&mut self, owner: usize, over: Option<&ChoreoScene>) {
+        let ends: Vec<GoalKey> = (self.movement_ready.iter())
+            .filter(|(key, walk)| {
+                let goes_on =
+                    |scene: &ChoreoScene| !walk.arrived && scene.events[key.event].distance <= 0.;
+                key.scene == owner && !over.is_some_and(goes_on)
+            })
+            .map(|(key, _)| *key)
+            .collect();
+        for key in ends {
+            self.stop_scene_walk(key);
+        }
+    }
+
+    /// Whether the scene of this walk is over (scripts and the AI end their own).
+    fn outlasts_scene(&self, key: GoalKey) -> bool {
+        (self.choreography.get(&key.scene)).is_some_and(|scene| scene.playback.is_none())
+    }
+
+    /// A scene's walk is about to be asked for.
+    pub(in crate::entities) fn await_walk(&mut self, key: GoalKey) {
+        self.stop_leftover_walks(key.actor);
+        self.movement_ready.insert(key, Default::default());
+    }
+
+    /// The actor's next scene or script takes over from a walk that outlasted its scene.
+    pub(in crate::entities) fn stop_leftover_walks(&mut self, actor: usize) {
+        let left: Vec<GoalKey> = (self.movement_ready.keys())
+            .filter(|key| key.actor == actor && self.outlasts_scene(**key))
+            .copied()
+            .collect();
+        for key in left {
+            self.stop_scene_walk(key);
+        }
+    }
+
+    fn stop_scene_walk(&mut self, key: GoalKey) {
+        self.movement_ready.remove(&key);
+        self.movement_commands.push(SceneMoveCommand::Cancel(key));
+        let walks =
+            (self.states[key.actor].movement_animation.as_ref()).is_some_and(|m| m.key == key);
+        if walks {
             self.restore_movement_animation(key.actor);
         }
     }

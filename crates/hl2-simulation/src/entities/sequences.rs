@@ -12,7 +12,13 @@ pub(super) const SCRIPT_THINK: &str = "ScriptThink";
 /// 15 ms ticks). Native (owned game, npc_task_text with point_proximity_sensor positions,
 /// d1_trainstation_01's vortigaunt): on the mark at 105.96 and 119.17 s, planted (and
 /// OnBeginSequence) at 106.17 and 119.40 s.
-const SCRIPT_ARRIVAL_THINKS: f64 = 2. * 0.105;
+const SCRIPT_ARRIVAL_THINKS: f64 = 2. * SCRIPT_THINK_TIME;
+/// One think of the AI in ticks of 15 ms.
+const SCRIPT_THINK_TIME: f64 = 0.105;
+/// What the clock, a sum of single precision ticks, may be off by.
+const TICK_ROUNDING: f64 = 1e-6;
+/// m_fMoveTo of a move with its own sequence (CINE_MOVETO_CUSTOM).
+const MOVE_TO_CUSTOM: i32 = 3;
 
 impl Scene {
     /// The actor belongs to a script: a scripted_sequence, a choreographed scene (as an
@@ -28,6 +34,7 @@ impl Scene {
             return true;
         };
         state.scripted_by.is_some()
+            || state.script_post_idle.is_some()
             || state.scene_animation.is_some()
             || state
                 .movement_animation
@@ -375,6 +382,7 @@ impl Scene {
             self.queue_script_input(id, input, 0.25);
             return;
         }
+        self.stop_leftover_walks(actor);
         let movement = number(script, "m_fMoveTo", 0.) as i32;
         match movement {
             // CINE_MOVETO_TELEPORT.
@@ -459,18 +467,10 @@ impl Scene {
         if !self.movement_ready.get(&key).is_some_and(|w| w.arrived) {
             return;
         }
-        let now = self.time;
-        let plant_at = match self.states[id].script_plant_at {
-            Some(at) => at,
-            None => {
-                // The walk ends on arrival; the plant waits for the AI's thinks.
-                self.restore_movement_animation(key.actor);
-                *self.states[id]
-                    .script_plant_at
-                    .insert(now + SCRIPT_ARRIVAL_THINKS)
-            }
-        };
-        if plant_at > now + 1e-9 {
+        let arrived = self.time + SCRIPT_ARRIVAL_THINKS;
+        let left = *self.states[id].script_plant_at.get_or_insert(arrived) - self.time;
+        if left > TICK_ROUNDING {
+            self.stand_on_script_mark(world, id, key.actor, left);
             return;
         }
         self.states[id].script_plant_at = None;
@@ -480,6 +480,36 @@ impl Scene {
         self.states[key.actor].origin = self.states[id].origin;
         self.states[key.actor].rotation = self.states[id].rotation;
         self.start_script_play(world, id, key.actor);
+    }
+
+    /// Whether the walk `key` belongs to a scripted_sequence, which ends the walk's sequence.
+    pub(super) fn script_awaits(&self, key: crate::npc::GoalKey) -> bool {
+        self.states
+            .get(key.scene)
+            .is_some_and(|script| script.script_move == Some(key))
+    }
+
+    /// The thinks between the arrival and the plant. The walk's sequence goes on until
+    /// TASK_FACE_SCRIPT, a think before the plant, takes the turn activity; a custom move keeps
+    /// it to the end (SCRIPT_CUSTOM_MOVE_TO_MARK). That last think turns the body to the mark's
+    /// angles. Native (owned game, a recorded walk through d1_trainstation_01): the luggage
+    /// citizen idles from 116.19 to its action at 116.30 s, the break room's pacer plays pace_all
+    /// up to his action at 145.83 s and turns the last seven degrees with it.
+    fn stand_on_script_mark(&mut self, world: &World, id: usize, actor: usize, left: f64) {
+        let (last, dt) = (left <= SCRIPT_THINK_TIME + TICK_ROUNDING, self.tick_dt);
+        let custom = number(self.ent(world, id), "m_fMoveTo", 0.) as i32 == MOVE_TO_CUSTOM;
+        if last && !custom {
+            self.restore_movement_animation(actor);
+        }
+        if let Some(walk) = &mut self.states[actor].movement_animation {
+            walk.elapsed += dt;
+        }
+        if last {
+            let yaw = |id| crate::ai::host::yaw_of(self, id);
+            let turn = crate::ai::host::angle_diff(yaw(id), yaw(actor));
+            let share = (f64::from(dt) / left).min(1.) as f32;
+            self.ai_set_yaw(actor, yaw(actor) + turn * share);
+        }
     }
 
     /// TASK_WAIT_FOR_SCRIPT: the actor owned by a waiting script plays its m_iszIdle.
@@ -517,18 +547,35 @@ impl Scene {
         if !self.animate(world, actor, play, false) {
             return;
         }
-        let duration = world
-            .model_instances
-            .iter()
-            .find(|i| i.entity == Some(actor))
-            .and_then(|i| world.rigs.get(&i.asset_key()))
-            .and_then(|r| r.clips.get(&self.states[actor].animation))
-            .map(|c| c.duration())
-            .unwrap_or(0.);
+        let finish = self
+            .playing_clip(world, actor)
+            .map_or(0.015, sequence_finish);
         self.states[actor].scripted_by = Some(id);
         self.states[id].script_actor = Some(actor);
-        self.states[id].script_finish = Some(self.time + duration.max(0.015) as f64);
+        self.states[id].script_finish = Some(self.time + finish);
         self.fire(id, "OnBeginSequence", actor);
+    }
+
+    /// The clip of the entity's current sequence.
+    pub(super) fn playing_clip<'w>(
+        &self,
+        world: &'w World,
+        id: usize,
+    ) -> Option<&'w modkit_core::animation::Clip> {
+        let instance = (world.model_instances.iter()).find(|i| i.entity == Some(id))?;
+        let rig = world.rigs.get(&instance.asset_key())?;
+        rig.clips.get(&self.states.get(id)?.animation)
+    }
+
+    /// TASK_PLAY_SCRIPT's AutoMovement: the action sequence moves and turns its actor by its
+    /// own root motion (d1_trainstation_01's passengers turn by 90 degrees as they drop their
+    /// luggage).
+    pub(super) fn script_motion(&mut self, world: &World, id: usize) {
+        if let (Some(actor), Some(_)) =
+            (self.states[id].script_actor, self.states[id].script_finish)
+        {
+            self.ai_auto_movement(world, actor, false);
+        }
     }
 
     /// SCRIPT_EVENT_FIREEVENT (1003) animation events crossed this tick by the actor's
@@ -538,13 +585,7 @@ impl Scene {
             return;
         };
         let state = &self.states[actor];
-        let Some(clip) = world
-            .model_instances
-            .iter()
-            .find(|i| i.entity == Some(actor))
-            .and_then(|i| world.rigs.get(&i.asset_key()))
-            .and_then(|r| r.clips.get(&state.animation))
-        else {
+        let Some(clip) = self.playing_clip(world, actor) else {
             return;
         };
         let duration = clip.duration().max(0.015);
@@ -575,8 +616,7 @@ impl Scene {
         self.states[id].post_idle_done = None;
         if let Some(key) = self.states[id].script_move.take() {
             self.movement_ready.remove(&key);
-            self.movement_commands
-                .push(SceneMoveCommand::CancelScene(id));
+            self.movement_commands.push(SceneMoveCommand::Cancel(key));
             self.restore_movement_animation(key.actor);
         }
         if let Some(actor) = actor {
@@ -624,24 +664,11 @@ impl Scene {
                 return;
             }
             if !cancel {
-                let duration = if animated
-                    && self
-                        .ent(world, id)
-                        .get("m_iszPostIdle")
-                        .is_some_and(|n| !n.is_empty())
-                {
-                    world
-                        .model_instances
-                        .iter()
-                        .find(|i| i.entity == Some(actor))
-                        .and_then(|i| world.rigs.get(&i.asset_key()))
-                        .and_then(|r| r.clips.get(&self.states[actor].animation))
-                        .map_or(0., |c| c.duration())
-                } else {
-                    0.
-                };
-                self.states[id].post_idle_done = Some((self.time + duration as f64, actor));
-                if duration > 0. {
+                let idles = animated && self.post_idle(world, id).is_some();
+                let finish = (idles.then(|| self.playing_clip(world, actor)).flatten())
+                    .map_or(0., sequence_finish);
+                self.states[id].post_idle_done = Some((self.time + finish, actor));
+                if idles {
                     self.states[actor].script_post_idle = Some(id);
                 }
             }

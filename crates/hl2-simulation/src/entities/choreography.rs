@@ -233,10 +233,7 @@ impl Scene {
         let mut result = Vec::new();
         for (id, scene) in &self.choreography {
             for event in &scene.data.events {
-                if !event.active()
-                    || event.kind != EventType::Speak
-                    || event.parameters[0].is_empty()
-                {
+                if event.kind != EventType::Speak || event.parameters[0].is_empty() {
                     continue;
                 }
                 let request = event.actor.and_then(|actor| {
@@ -261,8 +258,7 @@ impl Scene {
         let mut result: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         for (id, scene) in &self.choreography {
             for event in &scene.data.events {
-                if !event.active()
-                    || !matches!(event.kind, EventType::Sequence | EventType::Gesture)
+                if !matches!(event.kind, EventType::Sequence | EventType::Gesture)
                     || event.name.eq_ignore_ascii_case("NULL")
                     || event.parameters[0].is_empty()
                 {
@@ -409,6 +405,15 @@ impl Scene {
 
     /// Named supported actor samples, including whether an installed rig supplies the clip.
     pub fn animation_states(&self, world: &World) -> Vec<SceneAnimationState> {
+        let named = |state: &SceneAnimationState| !state.targetname.is_empty();
+        self.actor_states(world).filter(named).collect()
+    }
+
+    /// Every supported actor's sample, named or not (play logs).
+    pub fn actor_states<'a>(
+        &'a self,
+        world: &'a World,
+    ) -> impl Iterator<Item = SceneAnimationState> + 'a {
         world
             .entities
             .iter()
@@ -417,7 +422,7 @@ impl Scene {
                 if !scene_actor_class(entity.class()) {
                     return None;
                 }
-                let targetname = entity.get("targetname").filter(|n| !n.is_empty())?;
+                let targetname = entity.get("targetname").unwrap_or("");
                 let state = &self.states[id];
                 if state.killed || state.animation.is_empty() {
                     return None;
@@ -443,7 +448,6 @@ impl Scene {
                     },
                 })
             })
-            .collect()
     }
 
     fn restore_scene_animation(&mut self, actor: usize) {
@@ -455,43 +459,20 @@ impl Scene {
         }
     }
 
-    fn clear_scene_animations(&mut self, owner: usize, canceled: bool) {
-        if canceled {
+    /// The scene lets go of its actors: canceled, or (`over`) at its end.
+    fn clear_scene_animations(&mut self, owner: usize, over: Option<&ChoreoScene>) {
+        if over.is_none() {
             self.cancel_scene_locks(owner);
         }
-        self.gestures.release(owner, None, canceled);
-        self.movement_commands
-            .push(SceneMoveCommand::CancelScene(owner));
-        self.movement_ready.retain(|key, _| key.scene != owner);
+        self.gestures.release(owner, None, over.is_none());
+        self.end_scene_walks(owner, over);
         for actor in 0..self.states.len() {
-            if self.states[actor]
-                .movement_animation
-                .as_ref()
-                .is_some_and(|m| m.key.scene == owner)
-            {
-                self.restore_movement_animation(actor);
-            }
             if self.states[actor]
                 .scene_animation
                 .as_ref()
                 .is_some_and(|s| s.owner == owner)
             {
                 self.restore_scene_animation(actor);
-            }
-        }
-    }
-
-    pub(super) fn restore_movement_animation(&mut self, actor: usize) {
-        let state = &mut self.states[actor];
-        if let Some(previous) = state.movement_animation.take() {
-            // A full-body sequence or scripted owner may have taken over since the last update.
-            if state.animation == previous.sequence
-                && state.scene_animation.is_none()
-                && state.scripted_by.is_none()
-            {
-                state.animation = previous.previous;
-                state.animation_started = previous.previous_started;
-                state.animation_done = previous.previous_done;
             }
         }
     }
@@ -540,7 +521,6 @@ impl Scene {
             };
             let duration = end - event.start;
             if event.kind != EventType::Gesture
-                || !event.active()
                 || event.parameters[0].is_empty()
                 || duration <= 0.
                 || play.elapsed < event.start as f64
@@ -574,7 +554,6 @@ impl Scene {
         for &index in scene.order.iter().take(play.next) {
             let event = &scene.data.events[index];
             if event.kind != EventType::FlexAnimation
-                || !event.active()
                 || play.elapsed < event.start as f64
                 || play.elapsed > event.end.unwrap_or(event.start) as f64
             {
@@ -610,7 +589,7 @@ impl Scene {
             .get_mut(&id)
             .is_some_and(|s| s.playback.take().is_some())
         {
-            self.clear_scene_animations(id, true);
+            self.clear_scene_animations(id, None);
             self.fire(id, "OnCanceled", id);
         }
     }
@@ -622,7 +601,7 @@ impl Scene {
             let mut scene = self.choreography.remove(&id).unwrap();
             if self.states[id].killed {
                 scene.playback = None;
-                self.clear_scene_animations(id, true);
+                self.clear_scene_animations(id, None);
             }
             if let Some(mut play) = scene.playback.take() {
                 let mut canceled = false;
@@ -641,7 +620,7 @@ impl Scene {
                     }
                 }
                 if canceled {
-                    self.clear_scene_animations(id, true);
+                    self.clear_scene_animations(id, None);
                     self.fire(id, "OnCanceled", id);
                 } else {
                     if play.pause.is_none() {
@@ -652,7 +631,7 @@ impl Scene {
                                 break;
                             }
                             play.next += 1;
-                            if !event.active() || event.name.eq_ignore_ascii_case("NULL") {
+                            if event.name.eq_ignore_ascii_case("NULL") {
                                 continue;
                             }
                             self.find_event_actor(world, id, &scene.data, event, &mut play.actors);
@@ -781,7 +760,7 @@ impl Scene {
                                             crate::npc::MoveStyle::parse(&event.parameters[1]),
                                         ) {
                                             (Some(target), Ok(style)) => {
-                                                self.movement_ready.insert(key, Default::default());
+                                                self.await_walk(key);
                                                 self.movement_commands.push(
                                                     SceneMoveCommand::Start {
                                                         key,
@@ -865,8 +844,7 @@ impl Scene {
                                         .iter()
                                         .enumerate()
                                         .any(|(event_index, e)| {
-                                            e.active()
-                                                && e.resume_condition()
+                                            e.resume_condition()
                                                 && e.start <= event.start
                                                 && e.actor.and_then(|a| play.actors[a]).is_some_and(
                                                     |actor| {
@@ -927,7 +905,7 @@ impl Scene {
                             self.diagnostics.scene_completions += 1;
                             self.fire(id, "OnCompletion", id);
                         }
-                        self.clear_scene_animations(id, false);
+                        self.clear_scene_animations(id, Some(&scene.data));
                     } else {
                         for actor in 0..self.states.len() {
                             if self.states[actor]

@@ -9,6 +9,7 @@
 //! SDK behavior; sounds, see entities, combat actbusies and the hints' hull-clear check are not
 //! reconstructed.
 mod interrupts;
+pub(crate) mod orders;
 mod teleport;
 
 use super::conditions::COND_PROVOKED;
@@ -143,7 +144,7 @@ pub fn load_busy_anims(vfs: &source_assets::vpk::Vfs) -> Vec<BusyAnim> {
         .map(|text| parse_busy_anims(&String::from_utf8_lossy(&text)))
         .unwrap_or_default()
 }
-/// The busy/entry/exit sequences (and entry/exit activities) the map's hints can play,
+/// The busy, entry and exit sequences and activities the map's hints can play,
 /// lowercase, for the NPC models' clip preload.
 pub fn hint_sequences(
     world: &modkit_core::World,
@@ -157,6 +158,7 @@ pub fn hint_sequences(
         .flat_map(|anim| {
             [
                 anim.sequence.as_str(),
+                anim.activity.as_str(),
                 anim.entry_sequence.as_str(),
                 anim.exit_sequence.as_str(),
                 anim.entry_activity.as_str(),
@@ -233,6 +235,8 @@ pub struct ActBusy {
     pub leaving: bool,
     /// ForceNPCToActBusy's named hint node: taken without a search while it is free.
     pub forced_hint: Option<usize>,
+    /// m_ForcedActivity: what ForceNPCToActBusy's "$name" moves the NPC to its hint with.
+    pub movement: Option<String>,
     /// The NPC reached its exit: the host removes it.
     #[serde(skip)]
     pub remove: bool,
@@ -245,6 +249,7 @@ impl ActBusy {
             self.goal = goal;
         }
         self.forced_hint = None;
+        self.movement = None;
         self.enabled = true;
         self.busy = false;
         self.moving_to_busy = false;
@@ -253,8 +258,8 @@ impl ActBusy {
         self.end_busy_at = 0.;
         self.search_range = range;
     }
-    /// ForceActBusy (no see entity or forced activity; the caller sets the named hint and
-    /// the teleport).
+    /// ForceActBusy (no see entity; the caller sets the named hint, the teleport and the forced
+    /// activity).
     pub fn force(
         &mut self,
         goal: Option<usize>,
@@ -311,6 +316,7 @@ impl ActBusy {
         }
         self.end_busy_at = now;
         self.forced = false;
+        self.movement = None;
         self.teleport = false;
         self.use_nearest = false;
         self.moving_to_busy = false;
@@ -472,6 +478,7 @@ impl ActBusy {
             motor.reselect_activity(label);
         }
         self.forced = false;
+        self.movement = None;
         self.teleport = false;
         self.use_nearest = false;
         TaskStatus::Running
@@ -509,12 +516,13 @@ impl Behavior for ActBusy {
         let _ = arg;
         Some(match task {
             "TASK_ACTBUSY_GET_PATH_TO_ACTBUSY" => match &self.hint {
-                Some(hint) if motor.path_to(hint.origin, false) => TaskStatus::Complete,
+                Some(hint) if motor.path_with(hint.origin, self.move_style()) => {
+                    TaskStatus::Complete
+                }
                 _ => TaskStatus::Failed,
             },
             "TASK_ACTBUSY_WALK_PATH_TO_BUSY" => {
-                npc.activity = "ACT_WALK".into();
-                motor.set_activity("ACT_WALK");
+                self.start_walk_task(npc, motor);
                 TaskStatus::Complete
             }
             "TASK_FACE_HINTNODE" => match &self.hint {
@@ -751,7 +759,8 @@ mod tests {
         assert_eq!((seq.busy_label(), seq.activity.as_str()), ("x", ""));
         assert_eq!(anims[0].busy_label(), "ACT_BUSY_STAND");
         assert!(find_busy_anim(&anims, "").is_none());
-        // Hints naming the sequence entry preload its clip; activity hints need none.
+        // Hints naming the sequence entry preload its clip, one naming an activity every clip of it
+        // (the waiting line's four LineIdle).
         let hint = |activity: &str| modkit_core::Entity {
             properties: vec![
                 ("classname".into(), "info_node_hint".into()),
@@ -762,7 +771,8 @@ mod tests {
             entities: vec![hint("seq_only"), hint("ACT_BUSY_STAND")],
             ..Default::default()
         };
-        assert_eq!(hint_sequences(&world, &anims), ["x".to_string()].into());
+        let wanted = ["act_busy_stand", "x"].map(String::from).into();
+        assert_eq!(hint_sequences(&world, &anims), wanted);
         let origin = Vec3::new(-3740., -932., 72.);
         let h = hints();
         // Nearest picks the closest; random spreads over the three; locks and groups apply.
@@ -998,6 +1008,7 @@ mod tests {
         assert_eq!(
             hint_sequences(&world, &anims),
             [
+                "act_busy_sit_chair",
                 "act_busy_sit_chair_entry",
                 "act_busy_sit_chair_exit",
                 "enter_bench",

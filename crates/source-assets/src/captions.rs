@@ -256,7 +256,7 @@ mod tests {
         for n in 1..=13 {
             let path = format!("scenes/episode_1/c17/kleinercast{n:02}.vcd");
             let scene = cache.scene(&path).unwrap().expect(&path);
-            for event in scene.events.iter().filter(|e| e.active()) {
+            for event in &scene.events {
                 let Some(speech) = &event.speech else {
                     continue;
                 };

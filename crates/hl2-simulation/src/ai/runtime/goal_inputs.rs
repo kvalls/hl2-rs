@@ -2,6 +2,7 @@
 //! aiscripted_schedule and the other inputs the runtime takes.
 
 use super::{assault, yaw_keyvalue, AiClass, AiRuntime, Disposition, Policing, PLAYER};
+use crate::ai::actbusy::orders::Order;
 use crate::entities::Scene;
 use crate::npc::Controller;
 use glam::Vec3;
@@ -221,8 +222,8 @@ impl AiRuntime {
     }
 
     /// ai_goal_actbusy inputs: Activate (EnableGoal on its actors), Deactivate,
-    /// ForceNPCToActBusy ("<npc> [hint] [teleport] [nearest] [$activity] [max time]";
-    /// forced activities and see entities are not reconstructed) and SetBusySearchRange.
+    /// ForceNPCToActBusy (`actbusy::orders`; see entities are not reconstructed) and
+    /// SetBusySearchRange.
     /// Metrocops, player companions and soldiers host the behavior so far.
     fn actbusy_goal_input(
         &mut self,
@@ -253,42 +254,27 @@ impl AiRuntime {
                 }
             }
             "forcenpctoactbusy" => {
-                let mut tokens = parameter.split_whitespace();
-                let name = tokens.next().unwrap_or("").to_lowercase();
-                let mut nearest = false;
-                let mut max_time = None;
+                let (name, order) = Order::parse(parameter);
+                let name = name.to_lowercase();
+                let mut unknown: Vec<String> = order
+                    .see
+                    .iter()
+                    .map(|e| format!("actbusy see:{e}"))
+                    .collect();
                 let mut hint = None;
-                let mut teleport = false;
-                for token in tokens {
-                    match token {
-                        "nearest" => nearest = true,
-                        t if t.starts_with("teleport") => teleport = true,
-                        t if t.starts_with('$') || t.starts_with("see:") => {
-                            *self
-                                .diagnostics
-                                .unknown_goals
-                                .entry(format!("actbusy {t}"))
-                                .or_default() += 1;
-                        }
-                        t => match t.parse::<f32>() {
-                            Ok(v) => max_time = Some(v),
-                            // A hint node name (FindEntityByName; a non-hint is refused).
-                            Err(_) => {
-                                hint = world.entities.iter().position(|e| {
-                                    e.class() == "info_node_hint"
-                                        && e.get("targetname")
-                                            .is_some_and(|n| n.eq_ignore_ascii_case(t))
-                                });
-                                if hint.is_none() {
-                                    *self
-                                        .diagnostics
-                                        .unknown_goals
-                                        .entry(format!("actbusy hint {t}"))
-                                        .or_default() += 1;
-                                }
-                            }
-                        },
+                for named in &order.hints {
+                    // A hint node name (FindEntityByName; a non-hint is refused).
+                    hint = world.entities.iter().position(|e| {
+                        e.class() == "info_node_hint"
+                            && e.get("targetname")
+                                .is_some_and(|n| n.eq_ignore_ascii_case(named))
+                    });
+                    if hint.is_none() {
+                        unknown.push(format!("actbusy hint {named}"));
                     }
+                }
+                for goal in unknown {
+                    *self.diagnostics.unknown_goals.entry(goal).or_default() += 1;
                 }
                 let target = self.actors.keys().copied().find(|&id| {
                     world.entities.get(id).is_some_and(|e| {
@@ -307,9 +293,11 @@ impl AiRuntime {
                     return;
                 };
                 if let Some(busy) = actor.class.actbusy_mut() {
-                    busy.force(Some(goal), range, max_time, nearest, &mut actor.npc, now);
+                    let npc = &mut actor.npc;
+                    busy.force(Some(goal), range, order.max_time, order.nearest, npc, now);
                     busy.forced_hint = hint;
-                    busy.teleport = teleport;
+                    busy.teleport = order.teleport;
+                    busy.movement = order.movement.map(str::to_owned);
                 }
             }
             "setbusysearchrange" => {

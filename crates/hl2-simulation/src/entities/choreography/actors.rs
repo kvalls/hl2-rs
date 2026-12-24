@@ -35,7 +35,6 @@ impl Scene {
             for event in &scene.data.events {
                 let style = event.parameters[1].split_whitespace().next().unwrap_or("");
                 if event.kind == EventType::MoveTo
-                    && event.active()
                     && matches!(MoveStyle::parse(style), Ok(MoveStyle::Custom(_)))
                     && event.actor.is_some_and(|a| {
                         let name = &scene.data.actors[a].name;

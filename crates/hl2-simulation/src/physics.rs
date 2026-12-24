@@ -561,6 +561,8 @@ pub struct Physics {
     shadow: player_shadow::ShadowState,
     /// NPC hull box collider and its (mins, maxs) per entity.
     npc_hulls: BTreeMap<usize, npc_shadow::NpcShadow>,
+    /// `player_passes`.
+    player_passes: Vec<ColliderHandle>,
     /// Model-shaped colliders of NPCs that have a hull box: hitboxes for traces only,
     /// not solid to player movement and without contacts.
     npc_hitboxes: std::collections::HashSet<ColliderHandle>,
@@ -2572,15 +2574,8 @@ impl CollisionWorld for Physics {
         {
             if collider.is_enabled()
                 && !collider.is_sensor()
-                && !matches!(
-                    collider.collision_groups().memberships,
-                    PROJECTILE_GROUP
-                        | SHADOW_GROUP
-                        | DEBRIS_GROUP
-                        | INTERACTIVE_DEBRIS_GROUP
-                        | RAGDOLL_GROUP
-                        | WEAPON_GROUP
-                )
+                && PLAYER_GROUPS.test(collider.collision_groups())
+                && !self.player_passes.contains(&handle)
                 && !self.world_brush_contents.contains_key(&handle)
                 && !self.npc_hitboxes.contains(&handle)
             {
@@ -2658,4 +2653,4 @@ fn angular_motion(body: &RigidBody, w: &Vec3) -> (f32, f32) {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

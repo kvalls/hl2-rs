@@ -11,9 +11,13 @@ const EVENT_LOCK: f32 = 2.;
 /// What remains of the lock past the scene's end, while a sequence plays and after a cancel.
 const LAST_LOCK: f32 = 0.2;
 
-/// What the running scenes do to their actors.
+/// What the running scenes do to their actors, and what those without one do meanwhile.
 #[derive(Default)]
 pub(in crate::entities) struct SceneActors {
+    /// The characters that only stand, and when they pick another idle.
+    pub standing: crate::entities::idles::Standing,
+    /// The NPCs near the player, who gives way to some of them.
+    pub near: Vec<crate::entities::giving_way::Near>,
     /// The map's env_microphones, which hear what the actors say.
     pub microphones: Vec<crate::entities::microphones::Mic>,
     /// m_flSceneTime per NPC, and the scene that set it.
@@ -60,8 +64,7 @@ impl Scene {
     pub(super) fn lock_scene_actors(&mut self, id: usize, scene: &Choreography, play: &Playback) {
         for &index in scene.order.iter().take(play.next) {
             let event = &scene.data.events[index];
-            if !event.active()
-                || !event.covers(play.elapsed)
+            if !event.covers(play.elapsed)
                 || event.kind == EventType::Face && !play.face_targets.contains_key(&index)
             {
                 continue;

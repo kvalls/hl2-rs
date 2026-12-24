@@ -264,7 +264,10 @@ impl Simulation {
                 ..Input::default()
             }
         } else {
-            self.input
+            // Out of the way of the NPCs that scripts walk through them.
+            game.as_deref().map_or(self.input, |game| {
+                (game.scene).give_way(self.input, &self.player, &self.physics)
+            })
         };
         let carried = self.move_player(input, game.as_deref_mut());
         self.eye = self.player.eye();

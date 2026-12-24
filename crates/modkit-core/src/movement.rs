@@ -223,6 +223,27 @@ impl Player {
             self.wish_velocity -= self.velocity * (1. - retained);
         }
     }
+    /// m_flMaxSpeed: how fast this input can move the player.
+    pub fn max_speed(&self, input: &Input) -> f32 {
+        let speed = if let Some(speed) = input.max_speed {
+            if input.slow && !self.crouched {
+                speed.min(150.)
+            } else {
+                speed
+            }
+        } else if self.crouched {
+            // Settled duck keeps normal maxspeed; the command crop is separate.
+            // Full suit/sprint/walk transition gating remains outside this model.
+            190.
+        } else if input.sprint {
+            320.
+        } else if input.slow {
+            150.
+        } else {
+            190.
+        };
+        speed * input.surface.max_speed_factor
+    }
     pub fn step(&mut self, mut input: Input, world: &impl CollisionWorld, dt: f32) {
         self.ticks += 1;
         if self.dead {
@@ -310,23 +331,7 @@ impl Player {
         let forward_move = input.forward / input_length;
         let side_move = input.side / input_length;
         let wish = forward * forward_move + right * side_move;
-        let max_speed = if let Some(speed) = input.max_speed {
-            if input.slow && !self.crouched {
-                speed.min(150.)
-            } else {
-                speed
-            }
-        } else if self.crouched {
-            // Settled duck keeps normal maxspeed; the command crop is separate.
-            // Full suit/sprint/walk transition gating remains outside this model.
-            190.
-        } else if input.sprint {
-            320.
-        } else if input.slow {
-            150.
-        } else {
-            190.
-        } * input.surface.max_speed_factor;
+        let max_speed = self.max_speed(&input);
         // HandleDuckingSpeedCrop scales command components only while already
         // ducked on ground. It does not scale m_flMaxSpeed, and air ducking has
         // the full command speed for AirAccelerate (including strafe input).

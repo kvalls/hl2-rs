@@ -28,6 +28,9 @@ impl Hull {
     }
 }
 
+/// The player among a query's `excluded_entities`.
+pub const PLAYER: usize = usize::MAX;
+
 /// Explicit current actor bounds; the player has no rigid-body collider.
 #[derive(Clone, Copy, Debug)]
 pub struct ActorHull {

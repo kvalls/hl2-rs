@@ -1703,7 +1703,7 @@ mod tests {
                 .events
                 .iter()
                 .enumerate()
-                .filter(|(_, event)| event.active() && event.kind == EventType::Speak)
+                .filter(|(_, event)| event.kind == EventType::Speak)
             {
                 speech_instances += 1;
                 definition_events.insert((path.clone(), event_id));

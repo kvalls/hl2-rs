@@ -224,7 +224,13 @@ impl Motor for SceneMotor<'_> {
         self.tolerance = tolerance;
     }
     fn path_to(&mut self, goal: Vec3, run: bool) -> bool {
-        let run = run && !self.rules.walk_only;
+        self.path_with(goal, if run { MoveStyle::Run } else { MoveStyle::Walk })
+    }
+    fn path_with(&mut self, goal: Vec3, style: MoveStyle) -> bool {
+        let style = match style {
+            MoveStyle::Run if self.rules.walk_only => MoveStyle::Walk,
+            style => style,
+        };
         // Goal entities often float above the floor (the d1_canals_01 rally point is 32
         // units up); ground routes end on the floor below (CAI_MoveProbe::FloorPoint over
         // the step height and a little more), else at the goal as given.
@@ -254,7 +260,7 @@ impl Motor for SceneMotor<'_> {
             MoveRequest {
                 target_entity: self.entity,
                 target_feet: goal,
-                style: if run { MoveStyle::Run } else { MoveStyle::Walk },
+                style,
                 event_distance: 0.,
                 tolerance: self.tolerance,
                 arrival_yaw: None,
