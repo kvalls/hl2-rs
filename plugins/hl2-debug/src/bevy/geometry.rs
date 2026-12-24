@@ -89,11 +89,7 @@ impl Geometry {
         let camera = camera(view, [width as u32, height as u32]);
         let pose = |id: usize| pose(game, id);
         let (outlines, details) = self.survey.look(&game.world, &camera, &pose, self.mode);
-        crate::overlay::OverlayPainter {
-            canvas: &ui.canvas,
-            font: ui.overlay_font(),
-        }
-        .draw_outlines(&outlines);
+        crate::painter(ui).draw_outlines(&outlines);
         details
     }
 

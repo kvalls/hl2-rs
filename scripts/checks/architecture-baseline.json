@@ -143,7 +143,7 @@
    156
   ],
   "crates/hl2-bevy/src/ui_system.rs::update_ui": [
-   162
+   160
   ],
   "crates/hl2-simulation/src/ai/enemy_choice.rs::best_enemy": [
    103
@@ -306,7 +306,7 @@
   "hl2-ui": 396,
   "modkit-core": 110,
   "source-assets": 179,
-  "source-ui": 171
+  "source-ui": 172
  },
  "test_files": {
   "crates/hl2-ui/src/console/tests.rs": 4458,

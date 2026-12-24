@@ -1,7 +1,14 @@
 //! The panel without its dialog (SDK `CConsolePanel` outside a `CConsoleDialog`): the history,
 //! the entry and the Submit button fill an area the app chooses and paints. Output, command
 //! line and history are the dialog's own, and its placement stays as it is.
-use super::{mouse::WordAnchor, ConsolePanel, Rect};
+use super::{mouse::WordAnchor, ConsolePanel, DialogLayout, HistoryView, Rect};
+use super::{CONSOLE_ROW, HISTORY_PAD};
+use crate::canvas::Canvas;
+
+/// Output rows a docked panel shows.
+const DOCKED_ROWS: usize = 5;
+/// The most lines its completion list takes, command help included.
+pub(super) const DOCKED_COMPLETION_ROWS: usize = 3;
 
 impl ConsolePanel {
     /// Shows the panel in `area` (canvas pixels), or in its dialog again with `None`. Changing
@@ -21,12 +28,25 @@ impl ConsolePanel {
     pub fn docked(&self) -> bool {
         self.dock.is_some()
     }
+
+    /// How tall an area it needs, in canvas pixels.
+    pub fn docked_height(&self, canvas: &Canvas) -> f32 {
+        let rows = DOCKED_ROWS as f32 * CONSOLE_ROW + 2. * HISTORY_PAD;
+        DialogLayout::docked_height(self.frame(canvas).scale, rows)
+    }
+
+    /// Rows Page Up and Page Down scroll: never past rows not yet seen.
+    pub(super) fn page_rows(&self, canvas: &Canvas) -> usize {
+        match self.dock {
+            Some(_) => HistoryView::new(&self.dialog_layout(canvas)).rows,
+            None => 10,
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::canvas::Canvas;
     use crate::console::panel::test_helpers::Nothing;
     use crate::console::panel::tests::SCALING;
     use crate::console::panel::{Action, Level};
@@ -64,6 +84,19 @@ mod tests {
         assert!(!panel.placement.take_changed());
         panel.set_dock(None);
         assert_eq!(panel.dialog_layout(&canvas), dialog);
+    }
+
+    #[test]
+    fn its_height_shows_five_rows_on_every_screen() {
+        for (w, h) in [(640., 480.), (1280., 720.), (1920., 1080.), (3456., 2168.)] {
+            let canvas = Canvas::default();
+            canvas.resize(w, h);
+            let mut panel = ConsolePanel::new(SCALING);
+            let area = Rect::new(0., 7., canvas.width(), panel.docked_height(&canvas));
+            panel.set_dock(Some(area));
+            let layout = panel.dialog_layout(&canvas);
+            assert_eq!(HistoryView::new(&layout).rows, DOCKED_ROWS, "{w}x{h}");
+        }
     }
 
     #[test]

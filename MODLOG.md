@@ -1,5 +1,21 @@
 # MODLOG
 
+## 2026-12-24 - No pause without the window focus; a compact live console; readable overlays
+
+- Agent/model: Claude Code desktop, claude-opus-5-6. No subagents.
+- Changed: losing the window focus no longer opens the pause menu: the mouse is freed, the game
+  goes on, and the mouse is taken again with the focus. The `gameplay_console` overlay shows five
+  log lines; its completion list opens upwards, takes at most three lines and has the overlay's
+  colors; Page Up and Down scroll by what it shows. F1, F4, the tuning panels and `debug_geometry`
+  use the console's font, size and scaling instead of fixed pixels.
+- Why: owner requests.
+- Tested how: unit tests, among them focus loss with and without the overlay through the host's
+  input systems (simulated window); screenshots of all overlays together on `d1_trainstation_02`
+  at 1280x720 and 3456x2168, and at 1920x1080 before the last text-width fix.
+- Result: the F1 header is 64 pixels at 720 (105 before), 96 at 1080 (105), 193 at 2168 (105).
+- Still broken or not tested: switching windows by hand; the tuning panels on a screenshot; the
+  text cost of the overlays was not measured again; Windows.
+
 ## 2026-12-24 - The console opens over the running game (`gameplay_console`)
 
 - Agent/model: Claude Code desktop, claude-opus-5-6. No subagents.
@@ -18,7 +34,7 @@
   0.014 ms closed, 0.25 ms open (0.33 ms before the single build); frame mean 3.49/3.61 ms closed,
   3.51/3.58 ms open. Per-frame pointer input is not in these numbers.
 - Still broken or not tested: a person's keyboard, mouse and window switching in a visible window
-  (losing the focus with it open keeps the game running: simulated window only); Windows.
+  (simulated window only); Windows.
 
 ## 2026-12-24 - Glazed doors keep light out as other doors do
 

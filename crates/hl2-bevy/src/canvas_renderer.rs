@@ -251,7 +251,7 @@ pub struct Hud {
     scratch_quads: Vec<Quad>,
     pub quads: usize,
     timing: FrameTiming,
-    diagnostic_font: Option<std::sync::Arc<source_ui::bitmap_text::BitmapFont>>,
+    diagnostic_font: Option<source_ui::bitmap_text::BitmapFont>,
     /// This frame's profiler status, when a profiler runs.
     profiling: Option<crate::performance::status::ProfilingSnapshot>,
     /// The world camera this frame, for overlays drawn over world points.
@@ -288,8 +288,7 @@ impl Hud {
         serde_json::json!({"quads":self.quads,"pooled_meshes":self.pool.len(),"owned_textures":self.textures.len(),"atlas_pages":self.atlas.pages(),"viewport":[self.source.canvas.width(),self.source.canvas.height()], "frame":serde_json::Value::Null, "panels":serde_json::Value::Null, "power":serde_json::Value::Null, "captions":captions})
     }
     pub fn new(canvas: source_ui::canvas::Canvas, weapon: Option<hl2_ui::hud::WeaponHud>) -> Self {
-        let diagnostic_font =
-            source_ui::bitmap_text::BitmapFont::load(18.).map(std::sync::Arc::new);
+        let diagnostic_font = source_ui::bitmap_text::BitmapFont::load(18.);
         Self {
             source: HudSource { canvas, weapon },
             textures: HashMap::new(),
@@ -304,9 +303,6 @@ impl Hud {
             profiling: None,
             world_view: None,
         }
-    }
-    pub fn bitmap_font(&self) -> Option<std::sync::Arc<source_ui::bitmap_text::BitmapFont>> {
-        self.diagnostic_font.clone()
     }
     pub fn frame_statistics(&self) -> (f64, f64, serde_json::Value) {
         (

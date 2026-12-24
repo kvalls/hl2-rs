@@ -389,9 +389,9 @@ mod tests {
     /// The trace events a test app's `TraceSwitch` received.
     type TraceEvents = std::sync::Arc<std::sync::Mutex<Vec<&'static str>>>;
 
-    /// An app with the status installed for a trace build, a primary window (`focused` or not)
+    /// An app with the status installed for a trace build, a primary window without the focus
     /// and a `TraceSwitch` that records each command it gets.
-    fn trace_app(focused: bool) -> (bevy::prelude::App, bevy::prelude::Entity, TraceEvents) {
+    fn trace_app() -> (bevy::prelude::App, TraceEvents) {
         use bevy::prelude::*;
         use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow, WindowResolution};
 
@@ -427,23 +427,20 @@ mod tests {
             })));
         super::install(&mut app, false, Some(TraceRecording::default()));
 
-        let window = app
-            .world_mut()
-            .spawn((
-                Window {
-                    resolution: WindowResolution::new(1024, 768),
-                    focused,
-                    ..default()
-                },
-                CursorOptions {
-                    grab_mode: CursorGrabMode::None,
-                    visible: true,
-                    ..default()
-                },
-                PrimaryWindow,
-            ))
-            .id();
-        (app, window, events)
+        app.world_mut().spawn((
+            Window {
+                resolution: WindowResolution::new(1024, 768),
+                focused: false,
+                ..default()
+            },
+            CursorOptions {
+                grab_mode: CursorGrabMode::None,
+                visible: true,
+                ..default()
+            },
+            PrimaryWindow,
+        ));
+        (app, events)
     }
 
     fn trace_state(app: &bevy::prelude::App) -> RecorderState {
@@ -463,20 +460,8 @@ mod tests {
     }
 
     #[test]
-    fn trace_stays_idle_while_ui_paused_or_window_unfocused_and_starts_on_gameplay() {
-        let (mut app, window, events) = trace_app(false);
-
-        // Unfocused window: `update_ui` pauses before `status::update` inspects gameplay.
-        app.update();
-        assert!(events.lock().unwrap().is_empty());
-        assert_eq!(trace_state(&app), RecorderState::Idle);
-
-        // Focused window with console open: trace still stays idle.
-        app.world_mut()
-            .entity_mut(window)
-            .get_mut::<bevy::prelude::Window>()
-            .unwrap()
-            .focused = true;
+    fn trace_stays_idle_while_ui_paused_and_starts_on_gameplay_without_the_focus() {
+        let (mut app, events) = trace_app();
         set_console_mode(&mut app, hl2_ui::console::Mode::Console);
         app.update();
         assert!(events.lock().unwrap().is_empty());
@@ -491,7 +476,7 @@ mod tests {
 
     #[test]
     fn the_simulation_finish_request_finishes_the_trace_once() {
-        let (mut app, _, events) = trace_app(true);
+        let (mut app, events) = trace_app();
         set_console_mode(&mut app, hl2_ui::console::Mode::Gameplay);
         app.update();
         assert_eq!(*events.lock().unwrap(), vec!["start"]);

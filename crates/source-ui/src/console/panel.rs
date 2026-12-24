@@ -436,10 +436,12 @@ impl ConsolePanel {
         extra_handled: bool,
     ) -> Action {
         if input.pressed(Key::PageUp) {
-            self.scroll = (self.scroll + 10).min(self.history_rows(canvas).len().saturating_sub(1));
+            let page = self.page_rows(canvas);
+            self.scroll =
+                (self.scroll + page).min(self.history_rows(canvas).len().saturating_sub(1));
         }
         if input.pressed(Key::PageDown) {
-            self.scroll = self.scroll.saturating_sub(10);
+            self.scroll = self.scroll.saturating_sub(self.page_rows(canvas));
         }
         // Completion follows the edited line before Tab/Up/Down step through it.
         self.editor.refresh(completer);
@@ -791,7 +793,8 @@ impl ConsolePanel {
 
     /// The completion popup (SDK `CConsolePanel` completion list, VGUI menu colors): a help
     /// line for the command being typed, then up to `COMPLETION_ROWS` items, cvars with their
-    /// value. It opens below the entry when it fits, else above it.
+    /// value. It opens below the entry when it fits, else above it; docked it is shorter
+    /// ([`dock::DOCKED_COMPLETION_ROWS`] with the help) and always above.
     /// The completion popup's rows and where it is drawn, if it shows.
     fn completion<C: Context>(
         &self,
@@ -804,7 +807,6 @@ impl ConsolePanel {
     ) -> Option<Completion> {
         let cvar_value = |name: &str| command::find(commands, name)?.value?(context);
         let mut rows: Vec<Vec<(String, Color)>> = Vec::new();
-        let mut highlighted = None;
         if self.editor.search().is_none() && !self.editor.browsing_history() {
             if let Some(help) = complete::arg_help(self.editor.text(), commands) {
                 let mut runs = vec![(help.name.to_owned(), theme.text)];
@@ -826,35 +828,7 @@ impl ConsolePanel {
             }
         }
         let help_rows = rows.len();
-        if let Some((items, index)) = self.editor.popup() {
-            let more = items.len() > COMPLETION_ROWS;
-            let shown = if more {
-                COMPLETION_ROWS - 1
-            } else {
-                items.len()
-            };
-            // Keep the item stepped to in view.
-            let first = index.map_or(0, |i| (i + 1).saturating_sub(shown));
-            for (i, item) in items.iter().enumerate().skip(first).take(shown) {
-                let mut runs = vec![(item.text.clone(), theme.text)];
-                if let Some(value) = command::find(commands, &item.text)
-                    .filter(|spec| spec.is_cvar())
-                    .and_then(|spec| cvar_value(spec.name))
-                {
-                    runs.push((format!(" {value}"), self.style.dev_text));
-                }
-                if !item.detail.is_empty() {
-                    runs.push((format!("   {}", item.detail), theme.label_text));
-                }
-                if index == Some(i) {
-                    highlighted = Some(rows.len());
-                }
-                rows.push(runs);
-            }
-            if more {
-                rows.push(vec![("...".to_owned(), theme.text_dull)]);
-            }
-        }
+        let highlighted = self.completion_items(theme, commands, &cvar_value, &mut rows);
         if rows.is_empty() {
             return None;
         }
@@ -875,7 +849,7 @@ impl ConsolePanel {
         let row = CONSOLE_ROW * scale;
         let h = rows.len() as f32 * row + 4. * scale;
         let below = entry_y + entry_h;
-        let y = if below + h <= canvas.height() {
+        let y = if self.dock.is_none() && below + h <= canvas.height() {
             below
         } else {
             (entry_y - h).max(0.)
@@ -886,6 +860,54 @@ impl ConsolePanel {
             help_rows,
             rect: Rect::new(x, y, w, h),
         })
+    }
+
+    /// Adds the completion list's items below the help in `rows`; returns the highlighted row.
+    fn completion_items<C: Context>(
+        &self,
+        theme: &Theme,
+        commands: &[Spec<C>],
+        cvar_value: &impl Fn(&str) -> Option<String>,
+        rows: &mut Vec<Vec<(String, Color)>>,
+    ) -> Option<usize> {
+        let (items, index) = self.editor.popup()?;
+        let mut highlighted = None;
+        let docked = self.dock.is_some();
+        let most = if docked {
+            dock::DOCKED_COMPLETION_ROWS - rows.len()
+        } else {
+            COMPLETION_ROWS
+        };
+        let more = items.len() > most;
+        // Docked, "..." ends the last item instead of taking a line.
+        let own_line = usize::from(more && !docked);
+        let shown = items.len().min(most) - own_line;
+        // Keep the item stepped to in view.
+        let first = index.map_or(0, |i| (i + 1).saturating_sub(shown));
+        for (i, item) in items.iter().enumerate().skip(first).take(shown) {
+            let mut runs = vec![(item.text.clone(), theme.text)];
+            if let Some(value) = command::find(commands, &item.text)
+                .filter(|spec| spec.is_cvar())
+                .and_then(|spec| cvar_value(spec.name))
+            {
+                runs.push((format!(" {value}"), self.style.dev_text));
+            }
+            if !item.detail.is_empty() {
+                runs.push((format!("   {}", item.detail), theme.label_text));
+            }
+            if index == Some(i) {
+                highlighted = Some(rows.len());
+            }
+            rows.push(runs);
+        }
+        if more {
+            let dots = ("...".to_owned(), theme.text_dull);
+            match rows.last_mut().filter(|_| docked) {
+                Some(last) => last.extend([("   ".to_owned(), theme.text), dots]),
+                None => rows.push(vec![dots]),
+            }
+        }
+        highlighted
     }
 
     /// Shared popup painting, including command help, completion and the TextEntry menu.

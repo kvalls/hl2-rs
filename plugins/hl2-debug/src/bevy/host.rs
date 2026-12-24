@@ -30,7 +30,6 @@ pub struct State {
     console_typing: bool,
     repeats: crate::bevy::input::DebugRepeats,
     repeat: crate::bevy::repeat::KeyRepeat,
-    font: Option<crate::spawn_panel::PanelFont>,
     hits: Vec<([f32; 4], crate::spawn::PanelTarget)>,
     rows: usize,
     lines: Vec<String>,

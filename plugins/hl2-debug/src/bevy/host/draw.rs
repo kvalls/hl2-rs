@@ -18,9 +18,6 @@ impl State {
         };
         let sim = &*context.simulation;
         let (width, height) = (hud.source.canvas.width(), hud.source.canvas.height());
-        if self.font.is_none() {
-            self.font = hud.bitmap_font().map(crate::spawn_panel::PanelFont);
-        }
         self.lines.clear();
         self.profiling_lines.clear();
         if self.dev_overlay {
@@ -56,15 +53,15 @@ impl State {
                 .overlay
                 .open
                 .then(|| self.overlay.panel(game.ai.enabled, game.ai.ignore_player));
-            let hits = if let (Some(font), Some(panel)) = (&self.font, &panel) {
+            let font = crate::spawn_panel::PanelFont::of(&crate::painter(&ui.source));
+            let hits = if let (Some(font), Some(panel)) = (&font, &panel) {
                 let message = footer_message(&mut self.loading_status, &game.spawn_log);
                 font.draw(&hud.source.canvas, panel, message, stack_top)
             } else {
                 vec![]
             };
             self.hits = hits;
-            self.rows = self
-                .font
+            self.rows = font
                 .as_ref()
                 .map_or(0, |font| font.rows_fit(stack_top, self.geometry_top));
         }
@@ -144,11 +141,8 @@ fn draw_details(
     details: &crate::geometry::Details,
     height: f32,
 ) -> f32 {
-    let painter = crate::overlay::OverlayPainter {
-        canvas: &ui.source.canvas,
-        font: ui.source.overlay_font(),
-    };
-    let bottom = match crate::overlay::footer_height(&state.lines) {
+    let painter = crate::painter(&ui.source);
+    let bottom = match painter.footer_height(&state.lines) {
         0. => height,
         footer => height - footer - OVERLAY_GAP,
     };
@@ -201,12 +195,11 @@ fn draw_debug_overlays(
     }
     stack_top
 }
-/// The console over the game, on the backing of the other overlays.
+/// The console over the game, in the colors of the other overlays.
 fn draw_live_console(ui: &hl2_bevy::ui_host::Console) {
     if ui.source.live_console_open() {
-        let r = ui.source.live_console_bounds();
-        let backing = crate::overlay::PANEL_BACKING;
-        ui.source.canvas.rectangle(r.x, r.y, r.w, r.h, backing);
-        ui.source.draw_live_console(ui.source.clock());
+        use crate::overlay::{PANEL_BACKING, PANEL_CURSOR};
+        ui.source
+            .draw_live_console(ui.source.clock(), PANEL_BACKING, PANEL_CURSOR);
     }
 }

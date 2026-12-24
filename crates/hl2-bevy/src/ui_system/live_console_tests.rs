@@ -144,21 +144,31 @@ fn escape_gives_the_devices_back_and_then_pauses() {
 }
 
 #[test]
-fn losing_the_focus_pauses_only_without_it() {
-    let mut game = Game::new();
-    game.frame(&[TILDE], &[]);
-    game.focus(false);
-    for _ in 0..2 {
+fn losing_the_focus_frees_the_mouse_and_the_game_goes_on() {
+    for console in [false, true] {
+        let mut game = Game::new();
+        if console {
+            game.frame(&[TILDE], &[]);
+        }
+        game.focus(false);
+        for _ in 0..2 {
+            let look = game.sim().yaw;
+            game.frame(&[], &[]);
+            assert_eq!(game.console().source.live_console_open(), console);
+            assert_eq!(game.grab(), CursorGrabMode::None);
+            let sim = game.sim();
+            assert!(!sim.paused && !sim.transition && sim.yaw == look);
+        }
+        game.focus(true);
         game.frame(&[], &[]);
-        assert!(game.console().source.live_console_open());
-        let sim = game.sim();
-        assert!(sim.focused && !sim.paused && !sim.transition);
+        let play = if console {
+            CursorGrabMode::None
+        } else {
+            CursorGrabMode::Locked
+        };
+        assert_eq!(game.grab(), play);
+        assert!(!game.sim().paused && !game.sim().transition);
     }
-    game.focus(true);
-    game.frame(&[ESCAPE], &[]);
-    game.focus(false);
-    game.frame(&[], &[]);
-    assert!(game.sim().paused && !game.sim().focused);
 }
 
 #[test]

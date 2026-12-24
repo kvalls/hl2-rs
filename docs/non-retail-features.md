@@ -208,10 +208,23 @@ the keyboard and the mouse, so the player stands still, but nothing pauses and c
 once. Escape closes an open list or search first, then the console; `showconsole`, `hideconsole`
 and `toggleconsole` work on it too.
 
-While it is open the game also goes on when another window has the focus, at the frame rate and
-sound volume set for that. `pause` opens the pause menu as always, and the console is back when the
+It shows five lines of the log. The completion list has the overlay's colors, opens upwards from
+the command line and takes at most three lines, `...` ending the last when there are more.
+
+`pause` opens the pause menu as always, and the console is back when the
 game goes on. In the pause menu, in the main menu and while a map loads, the key opens the
 usual console window. Loading a map closes the console.
+
+### Losing the window focus
+
+The game does not pause when another window gets the focus: it frees the mouse and goes on, at the
+`engine_no_focus_sleep` frame rate and silent while mute-when-unfocused is on. The mouse is the
+game's again when the focus is back.
+
+### Size of the developer overlays
+
+F1, F4, the viewmodel and background tuning values and `debug_geometry` use the developer
+console's font and size, which follow the screen height: 12 pixels at 720, 18 at 1080.
 
 ### Messages with a snapshot (`say_context`)
 

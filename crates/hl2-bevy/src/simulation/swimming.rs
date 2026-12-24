@@ -86,7 +86,6 @@ fn load_canals_01_sim(eye: Vec3) -> (crate::assets::LoadedMap, Simulation) {
     map.gameplay.scene.commentary.enabled = false;
     let mut sim = Simulation::new(&Default::default(), eye, 0., 0., true, vec![]);
     sim.physics = map.physics.take().unwrap();
-    sim.focused = true;
     sim.transition = false;
     (map, sim)
 }

@@ -90,10 +90,15 @@ pub fn register(extensions: &mut hl2_ui::extensions::Extensions) -> Result<(), S
         .extend(["agent_status", "say_as", messages::COMMAND]);
     Ok(())
 }
+/// Draws the overlays in the console's font at its size, which follows the screen height.
 pub fn painter(console: &hl2_ui::console::Console) -> overlay::OverlayPainter<'_> {
     overlay::OverlayPainter {
         canvas: &console.canvas,
         font: console.overlay_font(),
+        scale: hl2_ui::proportional::dialog_scale(glam::vec2(
+            console.canvas.width(),
+            console.canvas.height(),
+        )),
     }
 }
 

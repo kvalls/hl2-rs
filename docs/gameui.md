@@ -754,8 +754,8 @@ Limitations:
   `docs/DESIGN.md` "Closed captions".)
 - Raw input has no separate effect: Bevy's accumulated mouse motion is already the raw device delta.
 - The retail engine's smoothed music factor (ducking) is not modeled; only `snd_musicvolume`.
-- The game pauses all sounds while it is paused or unfocused, so mute-when-unfocused is mostly
-  inaudible today; it matters for sounds that keep playing (none at present).
+- The game goes on without the window focus (owner, 2026-12-24); mute-when-unfocused, on by
+  default, silences it there.
 - Full screen keeps the desktop video mode; the game frame is rendered at the configured
   resolution and scaled to it (section 10). Real monitor mode switching is not implemented.
 - `--borderless` on macOS gives the native full-screen Space (Windowed (No Border)).
@@ -1744,7 +1744,7 @@ observed retail behavior, so nothing is implemented).
 | Aim-Assist `m_autoaim_mode` and its scale `m_autoaim_scale` | `mouse.aim_assist`, `mouse.aim_assist_scale` | nothing | unclear (see below) |
 | Audio: Sound effects volume | `audio.volume` | `hl2-bevy::audio::queue` (global volume, existing sounds included) | complete |
 | Audio: Music volume `snd_musicvolume` | `audio.music_volume` | `audio::queue` (dry-mix `#` channels at soundlevel 0) | complete (the engine's smoothed music factor is not modeled) |
-| Audio: Mute when unfocused `snd_mute_losefocus` | `audio.mute_losefocus` | `audio::output_muted` | partial: honored, but losing focus pauses the whole game (`ui_system`), so "off" cannot keep sounds playing; whether retail pauses single player on focus loss is not established |
+| Audio: Mute when unfocused `snd_mute_losefocus` | `audio.mute_losefocus` | `audio::output_muted` | honored: the game goes on without the focus, with sound when this is off; whether retail pauses single player on focus loss is not established |
 | Audio: Closed captioning | `audio.captions` | `hl2_ui::closecaption` | complete |
 | Audio: Speaker configuration `snd_surround_speakers` | `audio.speakers` | nothing: the output is the stereo stream of `bevy_audio` | unclear: the engine mixer is not in the SDK, multi-channel output cannot be tested here |
 | Audio: Sound quality `dsp_slow_cpu`, `snd_pitchquality` | `audio.quality` | nothing | unclear: both live in the engine mixer; the soundscape DSP is not modeled |

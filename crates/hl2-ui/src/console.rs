@@ -520,10 +520,11 @@ impl Console {
             scale,
         }
     }
+    /// The font of the developer overlays: the console's, else the bundled one.
     pub fn overlay_font(&self) -> Option<&FontFace> {
-        self.developer_font
+        self.mono
             .as_ref()
-            .or(self.mono.as_ref())
+            .or(self.developer_font.as_ref())
             .or(self.font.as_ref())
     }
     pub fn focus_base(&mut self) {

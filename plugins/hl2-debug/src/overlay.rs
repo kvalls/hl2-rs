@@ -3,39 +3,31 @@ use crate::geometry::{Details, Outline, Shape};
 use glam::{Vec2, vec2};
 use source_ui::{
     canvas::{Canvas, Color, WHITE},
+    console::panel::CONSOLE_ROW,
     font::FontFace,
 };
-const DEBUG_HEADER_HEIGHT: f32 = 105.;
-/// Height of one profiling row added below the header's four rows.
-const PROFILING_ROW: f32 = 20.;
+/// Sizes in layout units; `OverlayPainter::scale` maps them to canvas pixels.
+/// The developer console's text size and row height, and where in a row the baseline is.
+pub const TEXT: f32 = 12.;
+pub const ROW: f32 = CONSOLE_ROW;
+pub const BASELINE: f32 = 11.;
+const TITLE: f32 = 14.;
+/// Space left of the text, and above and below the rows of a panel.
+const LEFT: f32 = 14.;
+const PAD: f32 = 4.;
+const HEADER_ROWS: usize = 4;
+const LABEL: f32 = 10.;
+const GREY: Color = Color::new(0.784, 0.784, 0.784, 1.);
 /// Behind a header or a panel across the canvas.
 pub const PANEL_BACKING: Color = Color::new(0.025, 0.045, 0.07, 0.88);
+/// Behind the row or tab a panel's cursor is on.
+pub const PANEL_CURSOR: Color = Color::new(0.85, 0.55, 0.15, 0.45);
 const PROFILING_COLOR: Color = Color::new(0.45, 0.85, 0.95, 1.);
-/// Height of one footer row; the footer holds the fifth and later lines, the last at the bottom.
-const FOOTER_ROW: f32 = 26.;
 pub struct OverlayPainter<'a> {
     pub canvas: &'a Canvas,
     pub font: Option<&'a FontFace>,
-}
-fn text(
-    _canvas: &Canvas,
-    value: &str,
-    origin: Vec2,
-    size: f32,
-    scale: f32,
-    font: Option<&FontFace>,
-    color: Color,
-) {
-    if let Some(font) = font {
-        font.draw_baseline(value, origin, size, scale, color);
-    }
-}
-/// The height of the F1 footer for these lines; 0 without one.
-pub fn footer_height(lines: &[String]) -> f32 {
-    match lines.len().saturating_sub(4) {
-        0 => 0.,
-        rows => 12. + FOOTER_ROW * rows as f32,
-    }
+    /// Canvas pixels per layout unit, as in the console.
+    pub scale: f32,
 }
 
 /// Joins lines into rows no wider than `limit`, in order; the first one stays alone.
@@ -55,77 +47,82 @@ fn packed(lines: &[String], limit: f32, width: impl Fn(&str) -> f32) -> Vec<Stri
 
 impl OverlayPainter<'_> {
     /// Four compact header rows and a footer of the remaining lines, the last at the bottom.
-    /// Font data is bundled under its own MIT license, independent of installed game content.
     /// Returns the height the overlay occupies at the top of the canvas.
     /// `profiling` rows extend the header below its four rows.
     pub fn draw_debug(&self, lines: &[String], profiling: &[String]) -> f32 {
-        let header = DEBUG_HEADER_HEIGHT + PROFILING_ROW * profiling.len() as f32;
-        self.canvas
-            .rectangle(0., 0., self.canvas.width(), header, PANEL_BACKING);
-        let rows = [
-            (vec2(22., 30.), 27., WHITE),
-            (vec2(22., 55.), 19., Color::new(0.784, 0.784, 0.784, 1.)),
-            (vec2(22., 78.), 17., Color::new(0.784, 0.784, 0.784, 1.)),
-            (vec2(22., 98.), 16., Color::from_rgba(240, 180, 90, 255)),
-        ];
-        let draw = |line: &str, origin: Vec2, size: f32, color| {
-            if let Some(font) = self.font {
-                font.draw_baseline(line, origin, size, 1., color);
-            } else {
-                text(self.canvas, line, origin, size, 1., self.font, color);
-            }
-        };
-        for (line, (origin, size, color)) in lines.iter().take(4).zip(rows) {
-            draw(line, origin, size, color);
+        let colors = [WHITE, GREY, GREY, Color::from_rgba(240, 180, 90, 255)];
+        let header = self.panel(0., HEADER_ROWS + profiling.len(), PANEL_BACKING);
+        for (row, (line, color)) in lines.iter().zip(colors).enumerate() {
+            let size = if row == 0 { TITLE } else { TEXT };
+            self.row(line, 0., row, size, color);
         }
         for (row, line) in profiling.iter().enumerate() {
-            let baseline = DEBUG_HEADER_HEIGHT - 7. + PROFILING_ROW * (row + 1) as f32;
-            draw(line, vec2(22., baseline), 16., PROFILING_COLOR);
+            self.row(line, 0., HEADER_ROWS + row, TEXT, PROFILING_COLOR);
         }
-        let footer = lines.get(4..).unwrap_or_default();
+        let footer = lines.get(HEADER_ROWS..).unwrap_or_default();
         if !footer.is_empty() {
-            let height = footer_height(lines);
-            let top = self.canvas.height() - height;
-            let colour = Color::new(0.025, 0.045, 0.07, 0.85);
-            self.canvas
-                .rectangle(0., top, self.canvas.width(), height, colour);
+            let top = self.canvas.height() - self.footer_height(lines);
+            self.panel(top, footer.len(), PANEL_BACKING);
             for (row, line) in footer.iter().enumerate() {
-                let baseline = top + FOOTER_ROW * (row + 1) as f32;
-                draw(line, vec2(20., baseline), 18., WHITE);
+                self.row(line, top, row, TEXT, WHITE);
             }
         }
         header
     }
 
-    fn draw_debug_lines_panel(&self, lines: &[String], top: f32, max_lines: usize) -> f32 {
-        let count = lines.len().min(max_lines);
-        let height = 20. + count as f32 * 22. + 10.;
-        self.canvas.rectangle(
-            0.,
-            top,
-            self.canvas.width(),
-            height,
-            Color::new(0.025, 0.045, 0.07, 0.9),
+    /// The height of the F1 footer for these lines; 0 without one.
+    pub fn footer_height(&self, lines: &[String]) -> f32 {
+        match lines.len().saturating_sub(HEADER_ROWS) {
+            0 => 0.,
+            rows => self.panel_height(rows),
+        }
+    }
+
+    fn panel_height(&self, rows: usize) -> f32 {
+        ((rows as f32 * ROW + 2. * PAD) * self.scale).round()
+    }
+
+    /// The backing of `rows` rows across the canvas from `top`; returns its height.
+    fn panel(&self, top: f32, rows: usize, color: Color) -> f32 {
+        let height = self.panel_height(rows);
+        self.canvas
+            .rectangle(0., top, self.canvas.width(), height, color);
+        height
+    }
+
+    /// The text of row `row` of the panel at `top`.
+    fn row(&self, line: &str, top: f32, row: usize, size: f32, color: Color) {
+        let y = PAD + row as f32 * ROW + BASELINE;
+        self.text(
+            line,
+            vec2(0., top) + vec2(LEFT, y) * self.scale,
+            size,
+            color,
         );
-        let draw = |line: &str, origin: Vec2, color| {
-            if let Some(font) = self.font {
-                font.draw_baseline(line, origin, 16., 1., color);
-            } else {
-                text(self.canvas, line, origin, 16., 1., self.font, color);
-            }
-        };
-        let normal = Color::new(0.784, 0.784, 0.784, 1.);
-        let last_idx = count.saturating_sub(1);
-        for (i, line) in lines.iter().take(count).enumerate() {
-            let y = top + 20. + i as f32 * 22.;
-            let color = if i == last_idx {
+    }
+
+    /// `line` from its baseline at `origin` (canvas pixels).
+    fn text(&self, line: &str, origin: Vec2, size: f32, color: Color) {
+        if let Some(font) = self.font {
+            font.draw_baseline(line, origin, self.em(size), 1., color);
+        }
+    }
+
+    fn em(&self, size: f32) -> f32 {
+        (size * self.scale).floor()
+    }
+
+    fn draw_debug_lines_panel(&self, lines: &[String], top: f32) -> f32 {
+        let height = self.panel(top, lines.len(), PANEL_BACKING);
+        for (i, line) in lines.iter().enumerate() {
+            let color = if i + 1 == lines.len() {
                 Color::from_rgba(240, 180, 90, 255)
             } else if i == 0 {
                 WHITE
             } else {
-                normal
+                GREY
             };
-            draw(line, vec2(22., y), color);
+            self.row(line, top, i, TEXT, color);
         }
         top + height
     }
@@ -133,13 +130,13 @@ impl OverlayPainter<'_> {
     /// Draws the live viewmodel tuning values with their top edge at `top`; returns the bottom
     /// edge.
     pub fn draw_viewmodel_debug(&self, lines: &[String], top: f32) -> f32 {
-        self.draw_debug_lines_panel(lines, top, lines.len())
+        self.draw_debug_lines_panel(lines, top)
     }
 
     /// Draws the live background visual debug values with their top edge at `top`; returns the bottom
     /// edge.
     pub fn draw_background_debug(&self, lines: &[String], top: f32) -> f32 {
-        self.draw_debug_lines_panel(lines, top, lines.len())
+        self.draw_debug_lines_panel(lines, top)
     }
 
     /// `debug_geometry`: outlines over the world, orange for brushes and cyan for props, bright
@@ -148,17 +145,17 @@ impl OverlayPainter<'_> {
         // Far ones first, so what is under the crosshair ends on top.
         for outline in outlines.iter().rev() {
             let (colour, width) = match outline.focus {
-                true => (highlight(outline.shape, 1.), 3.),
-                false => (dim(outline.shape, 0.5), 1.),
+                true => (highlight(outline.shape, 1.), 2. * self.scale),
+                false => (dim(outline.shape, 0.5), self.scale.max(1.)),
             };
             for &[a, b] in &outline.segments {
                 self.line(a, b, width, colour);
             }
         }
         for outline in outlines.iter().rev() {
-            if let (Some(font), Some((at, text))) = (self.font, &outline.label) {
-                let colour = dim(outline.shape, 1.);
-                font.draw_baseline(text, *at + vec2(3., 12.), 13., 1., colour);
+            if let Some((at, text)) = &outline.label {
+                let origin = *at + vec2(2., LABEL) * self.scale;
+                self.text(text, origin, LABEL, dim(outline.shape, 1.));
             }
         }
     }
@@ -169,21 +166,17 @@ impl OverlayPainter<'_> {
         let Some(font) = self.font else {
             return bottom;
         };
-        let (left, size, row) = (20., 16., 22.);
-        let limit = self.canvas.width() - 2. * left;
-        let rows = packed(&details.lines, limit, |text| font.width(text, size));
-        let height = 12. + row * rows.len() as f32;
-        let top = bottom - height;
-        let backing = Color::new(0.025, 0.045, 0.07, 0.85);
-        self.canvas
-            .rectangle(0., top, self.canvas.width(), height, backing);
+        let limit = self.canvas.width() - 2. * LEFT * self.scale;
+        let em = self.em(TEXT);
+        let rows = packed(&details.lines, limit, |text| font.width_em(text, em));
+        let top = bottom - self.panel_height(rows.len());
+        self.panel(top, rows.len(), PANEL_BACKING);
         for (n, text) in rows.iter().enumerate() {
             let colour = match n {
                 0 => highlight(details.shape, 1.),
                 _ => WHITE,
             };
-            let baseline = vec2(left, top + row * (n + 1) as f32);
-            font.draw_baseline(text, baseline, size, 1., colour);
+            self.row(text, top, n, TEXT, colour);
         }
         top
     }
@@ -333,6 +326,18 @@ fn location_line(frame: &DeveloperFrame<'_>) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn overlays_take_the_same_small_share_of_every_screen() {
+        for (w, h) in [(1280., 720.), (1920., 1080.), (3456., 2168.)] {
+            let console = hl2_ui::console::Console::default();
+            console.canvas.resize(w, h);
+            let lines = vec![String::new(); 6];
+            let painter = crate::painter(&console);
+            let share = (painter.draw_debug(&lines, &[]) + painter.footer_height(&lines)) / h;
+            assert!((0.12..0.15).contains(&share), "{w}x{h}: {share}");
+        }
+    }
+
     use super::{
         DeveloperFrame, ProfilerState, StageProfiler, TraceProfiler, developer_lines,
         profiling_lines,

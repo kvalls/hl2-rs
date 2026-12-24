@@ -80,7 +80,6 @@ pub struct Simulation {
     /// The env_zoom field of view (from the latest world tick), overriding `fov`.
     pub zoom_fov: Option<f32>,
     pub loading: bool,
-    pub focused: bool,
     pub jump_suppressed: bool,
     pub transition: bool,
     pub commands: Vec<Command>,
@@ -157,7 +156,6 @@ impl Simulation {
             camera_turn: None,
             zoom_fov: None,
             loading: false,
-            focused: true,
             jump_suppressed: false,
             transition: false,
             commands,
@@ -617,7 +615,7 @@ impl Simulation {
             game.consume_attacks();
         }
         self.spawn_hold = (game.as_deref()).is_some_and(|g| g.scene.logic_autos_pending());
-        if self.world_running() && (self.focused || !self.commands.is_empty()) && !self.transition {
+        if self.world_running() && !self.transition {
             if let Some(game) = game.as_deref_mut() {
                 commentary::before_gameplay_tick(self, game, ui.as_deref_mut());
             }
@@ -1312,7 +1310,7 @@ mod tests {
     fn config_key_bindings_and_mouse_sensitivity_are_respected() {
         use bevy::ecs::system::RunSystemOnce;
         let mut app = App::new();
-        let mut sim = Simulation::new(
+        let sim = Simulation::new(
             &World::default(),
             glam::Vec3::Z * 128.,
             0.,
@@ -1320,7 +1318,6 @@ mod tests {
             false,
             vec![],
         );
-        sim.focused = true;
         let mut custom_config = hl2_ui::config::Config::default();
         custom_config.mouse.sensitivity = 6.0;
         custom_config.mouse.invert = true;

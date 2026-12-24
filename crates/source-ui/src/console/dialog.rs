@@ -138,7 +138,7 @@ impl DialogLayout {
     /// frame around them and nothing to close or drag.
     pub fn docked(scale: f32, area: Rect) -> Self {
         let size = vec2(area.w, area.h) / scale;
-        let bottom = size.y - INSET - ENTRY_TALL;
+        let bottom = size.y - ENTRY_INSET - ENTRY_TALL;
         let submit_x = size.x - INSET - SUBMIT_WIDE;
         Self {
             origin: vec2(area.x, area.y),
@@ -146,9 +146,9 @@ impl DialogLayout {
             size,
             history: Rect::new(
                 INSET,
-                INSET,
+                ENTRY_INSET,
                 (size.x - 2. * INSET).max(0.),
-                (bottom - INSET - ENTRY_INSET).max(0.),
+                (bottom - 2. * ENTRY_INSET).max(0.),
             ),
             entry: Rect::new(
                 INSET,
@@ -160,6 +160,12 @@ impl DialogLayout {
             // Holds no point.
             close: Rect::new(0., 0., -1., -1.),
         }
+    }
+
+    /// How tall (canvas pixels) [`Self::docked`] is with `history` layout units of it.
+    pub fn docked_height(scale: f32, history: f32) -> f32 {
+        // One pixel over, so rounding never costs a row.
+        ((history + 3. * ENTRY_INSET + ENTRY_TALL) * scale).ceil() + 1.
     }
 
     /// A frame-relative layout rectangle in canvas pixels.

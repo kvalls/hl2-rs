@@ -1,15 +1,12 @@
 //! The live console: the developer console docked over the running game. It takes the keyboard
 //! and the pointer as the console window does, but the mode stays [`Mode::Gameplay`], so nothing
-//! pauses. Off unless a contributor enables it; the contributor says where it starts, paints
-//! behind it and draws it. While it can show, every way to open or close the console
+//! pauses. Off unless a contributor enables it; the contributor says where it starts, and
+//! draws it in its colors. While it can show, every way to open or close the console
 //! ([`Console::toggle`], `toggleconsole`, `showconsole`, `hideconsole`) means this one.
 
 use super::{Console, Effect, Mode};
-use source_ui::canvas::Rect;
+use source_ui::canvas::{Color, Rect, WHITE};
 use source_ui::input::Input;
-
-/// The share of the canvas height it takes.
-const HEIGHT: f32 = 0.35;
 
 #[derive(Default)]
 pub(super) struct LiveConsole {
@@ -50,7 +47,7 @@ impl Console {
 
     /// Where it is, in canvas pixels.
     pub fn live_console_bounds(&self) -> Rect {
-        let height = (self.canvas.height() * HEIGHT).round();
+        let height = self.shell.panel.docked_height(&self.canvas);
         Rect::new(0., self.live.top, self.canvas.width(), height)
     }
 
@@ -120,10 +117,16 @@ impl Console {
         true
     }
 
-    /// Draws it, over what the contributor painted behind it.
-    pub fn draw_live_console(&self, time: f64) {
+    /// Draws it on `backing`, its popups too (opaque there), their chosen row on `highlight`.
+    pub fn draw_live_console(&self, time: f64, backing: Color, highlight: Color) {
         if self.live_console_open() {
-            self.draw_console_panel(&self.theme.focus_faded(1., true), (true, false), time, &[]);
+            let r = self.live_console_bounds();
+            self.canvas.rectangle(r.x, r.y, r.w, r.h, backing);
+            let mut theme = self.theme.focus_faded(1., true);
+            theme.menu_bg = backing;
+            theme.selection_bg = highlight;
+            theme.selection_text = WHITE;
+            self.draw_console_panel(&theme, &theme, (true, false), time, &[]);
         }
     }
 }
@@ -223,6 +226,14 @@ mod tests {
             ..Default::default()
         });
         assert!(console.shell.panel.editor.can_dismiss());
+        // The list stays above the entry, inside the overlay.
+        let (popup, all) = (
+            console.completion_bounds().unwrap(),
+            console.live_console_bounds(),
+        );
+        let layout = console.shell.panel.dialog_layout(&console.canvas);
+        assert_eq!(popup.y + popup.h, layout.canvas(layout.entry).y);
+        assert!(popup.y >= all.y, "{popup:?} {all:?}");
         console.escape_pressed();
         console.escape_released();
         assert!(console.live_console_open());
