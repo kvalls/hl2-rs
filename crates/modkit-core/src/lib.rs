@@ -203,6 +203,9 @@ pub struct World {
     /// damage table, propdata chunk sets).
     #[serde(default)]
     pub model_prop_data: std::collections::BTreeMap<String, PropData>,
+    /// What each door entity sounds like.
+    #[serde(default)]
+    pub door_sounds: std::collections::BTreeMap<usize, DoorSounds>,
     /// scripts/propdata.txt "BreakableModels": chunk set name -> chunk models (smallest
     /// first), each model's physics under its skin-0 key when a map prop can use it.
     #[serde(default)]
@@ -236,6 +239,17 @@ pub struct PhysicsSolid {
     /// The collision file's stored drag fractions (VPHY header, stored order), when read.
     #[serde(default)]
     pub drag_fractions: Option<Vec3>,
+}
+/// A door's sounds, by soundscript name or wave path; an empty one is silent.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct DoorSounds {
+    pub opening: String,
+    pub closing: String,
+    pub opened: String,
+    pub closed: String,
+    /// The handle of a locked door, and of one that opens.
+    pub locked: String,
+    pub unlocked: String,
 }
 /// A prop's prop_data after CPropData::ParsePropFromKV: the propdata.txt "base" chain
 /// first, then the model's own block. Defaults follow CBreakableProp (modifiers 1).

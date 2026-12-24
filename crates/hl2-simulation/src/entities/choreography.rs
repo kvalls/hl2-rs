@@ -249,6 +249,7 @@ impl Scene {
             }
         }
         result.extend(self.commentary.required_sound_requests());
+        result.extend(super::door_sounds::required(world));
         result
     }
 

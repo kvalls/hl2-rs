@@ -2,7 +2,7 @@
 //! `func_movelinear` (Open, Close, Toggle, OpenAwayFrom, SetPosition).
 
 use super::{Delivery, Scene};
-use crate::entities::{number, State};
+use crate::entities::{door_sounds::DoorSound, number, State};
 use glam::Vec3;
 
 /// Where an input sends the door, None when it does nothing in its state (InputOpen: open or
@@ -72,8 +72,17 @@ pub(super) fn door(scene: &mut Scene, d: &Delivery) -> bool {
             state.fraction = -state.fraction;
         }
     }
-    scene.states[id].target = target;
-    scene.states[id].return_at = None;
+    let state = &mut scene.states[id];
+    let moving = (state.target - state.fraction).abs() > 0.00001;
+    let closed = state.target <= 0. && !moving;
+    state.target = target;
+    state.return_at = None;
+    if target > 0. && closed {
+        scene.door_sound(d.world, id, DoorSound::Handle { locked: false });
+    }
+    if prop || !moving {
+        scene.door_sound(d.world, id, DoorSound::Moves { open: target > 0. });
+    }
     scene.fire(
         id,
         if target > 0. { "OnOpen" } else { "OnClose" },
@@ -90,6 +99,9 @@ pub(super) fn movelinear(scene: &mut Scene, d: &Delivery) -> bool {
     if d.input != "setposition" {
         return false;
     }
-    scene.states[d.id].target = d.value.clamp(0., 1.);
+    let target = d.value.clamp(0., 1.);
+    let open = target > scene.states[d.id].fraction;
+    scene.states[d.id].target = target;
+    scene.door_sound(d.world, d.id, DoorSound::Moves { open });
     true
 }

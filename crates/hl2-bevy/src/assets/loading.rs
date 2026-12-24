@@ -336,6 +336,7 @@ fn prepare_models(
     root_lod: usize,
 ) -> (models::ModelReport, Vec<String>) {
     let model_report = models::append_models_lod(world, vfs, root_lod);
+    source_assets::door_sounds::resolve(world, vfs);
     let _gibs_without_physics = models::append_break_physics(world, vfs);
     // NPC weapon world models: their sequence events fire NPC weapons (DESIGN 14w).
     let weapon_models: Vec<String> = hl2_simulation::npc_weapons::definitions(vfs)

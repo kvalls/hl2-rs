@@ -85,3 +85,69 @@ fn inputs_without_effect_fire_nothing() {
     run(&world, &mut scene, 2.);
     assert_eq!(counts(&scene), [1., 0., 0., 0.]);
 }
+
+/// A door named `door` with a sound for everything it does.
+fn sounding(class: &str, more: &[(&str, &str)]) -> (World, Scene) {
+    let mut pairs = vec![
+        ("speed", "100"),
+        ("wait", "-1"),
+        ("lip", "0"),
+        ("distance", "90"),
+    ];
+    pairs.extend(more);
+    let sounds = modkit_core::DoorSounds {
+        opening: "opening".into(),
+        closing: "closing".into(),
+        opened: "opened".into(),
+        closed: "closed".into(),
+        locked: "locked".into(),
+        unlocked: "unlocked".into(),
+    };
+    let world = World {
+        entities: vec![entity(class, "door", &pairs)],
+        door_sounds: BTreeMap::from([(0, sounds)]),
+        ..Default::default()
+    };
+    let scene = Scene::new(&world);
+    (world, scene)
+}
+
+/// The sounds of the next `seconds`; one that is stopped has a "-".
+fn heard(world: &World, scene: &mut Scene, seconds: f32) -> Vec<String> {
+    scene.sounds.clear();
+    for _ in 0..(seconds / 0.015) as usize {
+        scene.tick(world, Vec3::ZERO, 0.015);
+    }
+    let name =
+        |s: &crate::sounds::SoundRequest| format!("{}{}", if s.stop { "-" } else { "" }, s.name);
+    scene.sounds.iter().map(name).collect()
+}
+
+#[test]
+fn a_prop_door_is_heard_at_its_handle_on_its_way_and_at_its_end() {
+    let (world, mut scene) = sounding("prop_door_rotating", &[("spawnflags", "8192")]);
+    scene.use_entity_at(&world, 0, Vec3::new(50., 0., 0.));
+    assert_eq!(
+        heard(&world, &mut scene, 3.),
+        ["unlocked", "opening", "opened"]
+    );
+    scene.use_entity_at(&world, 0, Vec3::new(50., 0., 0.));
+    assert_eq!(
+        heard(&world, &mut scene, 3.),
+        ["closing", "-closing", "closed"]
+    );
+    scene.send(0, "Lock", "");
+    heard(&world, &mut scene, 0.1);
+    scene.sounds.clear();
+    scene.use_entity_at(&world, 0, Vec3::new(50., 0., 0.));
+    scene.use_entity_at(&world, 0, Vec3::new(50., 0., 0.));
+    let locked = scene.sounds.iter().filter(|s| s.name == "locked").count();
+    assert_eq!(locked, 1, "the handle rattles once a second");
+}
+
+#[test]
+fn a_silent_door_makes_no_sound() {
+    let (world, mut scene) = sounding("func_door_rotating", &[("spawnflags", "4096")]);
+    scene.send(0, "Open", "");
+    assert_eq!(heard(&world, &mut scene, 3.), [""; 0]);
+}

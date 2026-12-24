@@ -151,7 +151,7 @@ impl Scene {
         if entity.class() == "prop_door_rotating" {
             let opening = self.states[id].target < 1.;
             if opening && self.states[id].locked {
-                self.fire(id, "OnLockedUse", usize::MAX);
+                self.locked_use(world, id);
                 return;
             }
             if !opening && number(entity, "spawnflags", 0.) as u32 & 8192 == 0 {
@@ -178,7 +178,7 @@ impl Scene {
             }
         } else if matches!(entity.class(), "func_door" | "func_door_rotating") {
             if self.states[id].locked {
-                self.fire(id, "OnLockedUse", usize::MAX);
+                self.locked_use(world, id);
             } else {
                 self.send(id, "Toggle", "");
             }

@@ -2287,6 +2287,15 @@ raid, and the walk leads through the exit into the next map. Fixed there:
 - A trigger_once that has fired is gone: a later `Enable` does not arm it again.
 - A killed ai_script_conditions stops testing its conditions.
 
+What each game plays (retail's sounds from its demo, ours from `--audio-trace`) was compared last.
+Doors were silent on every map. `World::door_sounds` now names what each door sounds like: the
+mapper's keys, else a prop door's `door_options` in its model by skin and hardware
+(`CBasePropDoor::CalcDoorSounds`), else the class's default (`CBaseDoor::Precache`);
+`entities/door_sounds.rs` plays the handle, the start and the end of each way, and a locked handle's
+rattle, at most once a second. Still silent: Combine cameras (their servo and ping, once a second
+for each camera that sees the player; npc_combine_camera does not track anybody yet), the sweeping
+vortigaunt's steps, the player's use click (PR #5 has it), props that are kicked about.
+
 Not the same yet: the APC of the street (npc_vehicledriver), the windows (`WindowImposter`).
 
 ## Paused: private decompilation coverage (passes01-14 record)
