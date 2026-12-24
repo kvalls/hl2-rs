@@ -107,6 +107,7 @@ pub(super) struct Frame<'a> {
     pub profiling: &'a Profiling,
     pub recent: &'a [(usize, Outcome, Instant)],
     pub now: Instant,
+    pub virtual_now: Duration,
     pub hud: &'a WeaponHud,
     pub loc: &'a Localization,
     pub keys: &'a BTreeMap<String, String>,
@@ -135,7 +136,7 @@ impl Card {
             return;
         };
         let viewport = frame.hud.canvas.screen_size();
-        let header = session.header(frame.now);
+        let header = session.header(frame.virtual_now);
         let signature = (header.phase, header.closed, header.step, frame.recent.len());
         let due = self.viewport != viewport
             || self.signature != Some(signature)
@@ -230,7 +231,7 @@ impl Card {
             );
         }
         for optional in [true, false] {
-            for task in session.step_tasks(step, frame.now, optional) {
+            for task in session.step_tasks(step, frame.virtual_now, optional) {
                 if self.task_visible(task) {
                     self.live_task_row(frame, session, task, step, resized, &mut shown);
                 }
@@ -256,7 +257,7 @@ impl Card {
         resized: bool,
         shown: &mut usize,
     ) {
-        let active = session.active_elapsed(frame.now);
+        let active = session.active_elapsed(frame.virtual_now);
         for &(index, outcome, _) in frame.recent.iter().rev() {
             if outcome == Outcome::Completed && self.completions[index].is_some() {
                 let task = session.task_row(index, active);
@@ -333,7 +334,7 @@ impl Card {
         }
         hud_text::finished_summary(&mut self.text, frame.words, header);
         self.row(frame, Tone::Normal, resized, Section::Summary);
-        let active = session.active_elapsed(frame.now);
+        let active = session.active_elapsed(frame.virtual_now);
         let optional_completions = frame
             .recent
             .iter()

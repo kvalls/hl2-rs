@@ -248,11 +248,11 @@ impl Session {
     pub fn finish_reason(&self) -> Option<FinishReason> {
         self.finished
     }
-    /// Wall time since the start (the capture budget).
-    pub fn session_elapsed(&self, now: std::time::Instant) -> Duration {
+    /// Virtual time since the start (the session budget).
+    pub fn session_elapsed(&self, now: Duration) -> Duration {
         self.clock.map_or(Duration::ZERO, |c| c.elapsed(now))
     }
-    pub fn active_elapsed(&self, now: std::time::Instant) -> Duration {
+    pub fn active_elapsed(&self, now: Duration) -> Duration {
         self.active.elapsed(now)
     }
     pub fn timeline(&self) -> &Timeline {

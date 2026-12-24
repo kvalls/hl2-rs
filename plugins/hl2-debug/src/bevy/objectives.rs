@@ -17,7 +17,7 @@ use hl2_bevy::simulation::Simulation;
 use hl2_bevy::ui_host::Console;
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// The preloaded UI wave played when a task completes.
 const COMPLETE_SOUND: &str = "ui/buttonclickrelease.wav";
@@ -41,6 +41,9 @@ pub struct Objectives {
     profiling: Profiling,
     fps: Option<f64>,
     frame: u64,
+    /// Monotonic virtual time fed to the runner, accumulated from scene seconds.
+    virtual_now: Duration,
+    last_scene_time: Option<f64>,
     /// Recently completed, failed and timed-out tasks.
     recent: Vec<(usize, Outcome, Instant)>,
     words: Option<Words>,
@@ -50,15 +53,10 @@ pub struct Objectives {
     finished_at: Option<Instant>,
 }
 
-fn stamp(frame: u64) -> Stamp {
-    let unix_seconds = std::time::SystemTime::now()
+fn unix_seconds() -> f64 {
+    std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0., |d| d.as_secs_f64());
-    Stamp {
-        now: Instant::now(),
-        unix_seconds,
-        frame,
-    }
+        .map_or(0., |d| d.as_secs_f64())
 }
 
 /// Reads and validates a plan file on a background thread.
@@ -99,6 +97,25 @@ fn navigation_key(phase: Phase, input: &hl2_bevy::extensions::Input<'_>) -> Opti
 }
 
 impl Objectives {
+    /// Advances the virtual clock by the scene time since the last stamp (a decrease is a
+    /// new map's restarted clock, counted from zero, like `CounterFold`) and stamps now.
+    fn stamp(&mut self, scene_time: Option<f64>) -> Stamp {
+        if let Some(t) = scene_time.filter(|t| t.is_finite()) {
+            let delta = match self.last_scene_time {
+                Some(last) if t >= last => t - last,
+                Some(_) => t,
+                None => 0.,
+            };
+            self.virtual_now += Duration::from_secs_f64(delta.max(0.));
+            self.last_scene_time = Some(t);
+        }
+        Stamp {
+            now: self.virtual_now,
+            unix_seconds: unix_seconds(),
+            frame: self.frame,
+        }
+    }
+
     pub(super) fn navigation(
         &mut self,
         context: &mut Context<'_>,
@@ -137,7 +154,8 @@ impl Objectives {
         }
         let sim = &mut *context.simulation;
         let game = context.gameplay.as_deref_mut();
-        let stamp = stamp(self.frame);
+        let scene_time = game.as_deref().map(|game| game.scene.time);
+        let stamp = self.stamp(scene_time);
         match game {
             Some(game) if !sim.loading => {
                 self.sample(game);
@@ -164,11 +182,11 @@ impl Objectives {
                     entities: &poses,
                 };
                 self.runner.update(stamp, Some(&world), &self.profiling);
-                self.drain(ui, sim, Some(game), stamp.now);
+                self.drain(ui, sim, Some(game));
             }
             game => {
                 self.runner.update(stamp, None, &self.profiling);
-                self.drain(ui, sim, game, stamp.now);
+                self.drain(ui, sim, game);
             }
         }
     }
@@ -233,9 +251,9 @@ impl Objectives {
                 self.names_world_len = None;
                 self.runner.map_loaded(map);
             } else {
-                let now = stamp(self.frame);
+                let now = self.stamp(None);
                 if self.runner.map_load_failed(map, now) {
-                    self.drain(ui, sim, None, now.now);
+                    self.drain(ui, sim, None);
                 }
             }
             return;
@@ -268,10 +286,12 @@ impl Objectives {
         }
         if std::mem::take(&mut self.death_reload)
             && let Some(map) = incoming_gameplay_map
-            && self.runner.respawn(map, stamp(self.frame))
         {
-            self.recent.clear();
-            return;
+            let stamp = self.stamp(None);
+            if self.runner.respawn(map, stamp) {
+                self.recent.clear();
+                return;
+            }
         }
         if incoming_gameplay_map.is_some_and(|map| {
             self.transition_map
@@ -290,13 +310,7 @@ impl Objectives {
     }
     /// Applies what the runner asked for: console lines (deferred, so every contributor's
     /// effects dispatch outside this hook), log lines, completion feedback and the finish action.
-    fn drain(
-        &mut self,
-        ui: &mut Console,
-        sim: &mut Simulation,
-        game: Option<&mut Gameplay>,
-        now: Instant,
-    ) {
+    fn drain(&mut self, ui: &mut Console, sim: &mut Simulation, game: Option<&mut Gameplay>) {
         let Some(outputs) = self.runner.outputs() else {
             return;
         };
@@ -324,6 +338,8 @@ impl Objectives {
             }
         }
         let completed = !outputs.completed.is_empty();
+        // Card fades are presentation time (wall clock), unlike the runner's virtual stamps.
+        let now = Instant::now();
         self.recent.retain(|&(_, outcome, at)| {
             card::recent_visible(outcome, now.saturating_duration_since(at))
         });
@@ -360,7 +376,8 @@ impl Objectives {
         ui: &mut Console,
         command: Command,
     ) {
-        let stamp = stamp(self.frame);
+        let scene_time = game.as_deref().map(|game| game.scene.time);
+        let stamp = self.stamp(scene_time);
         let result = match command {
             Command::Load(path) => {
                 let line = format!("objectives: loading {path}");
@@ -402,10 +419,10 @@ impl Objectives {
             Ok(Some(line)) | Err(line) => ui.source.log(line),
             Ok(None) => {}
         }
-        self.drain(ui, sim, game, stamp.now);
+        self.drain(ui, sim, game);
     }
     /// `objectives status`: the session's lines, or what is loading.
-    fn status(&self, now: Instant) -> Vec<String> {
+    fn status(&self, now: Duration) -> Vec<String> {
         match (self.runner.session(), &self.pending, &self.awaiting_map) {
             (Some(session), _, _) => session
                 .localized_status_lines(now, self.words.as_ref().expect("loaded plan's words")),
@@ -468,6 +485,7 @@ impl Objectives {
             profiling: &self.profiling,
             recent: &self.recent,
             now,
+            virtual_now: self.virtual_now,
             hud: weapon,
             loc: &ui.source.resources().localization,
             keys: &ui.source.config.keys,
@@ -479,7 +497,7 @@ impl Objectives {
     pub fn report(&self) -> Option<serde_json::Value> {
         self.runner
             .session()
-            .map(|session| session.report(Instant::now()))
+            .map(|session| session.report(self.virtual_now))
     }
 }
 

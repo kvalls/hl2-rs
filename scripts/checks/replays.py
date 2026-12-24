@@ -209,7 +209,7 @@ MENU = ("--map", "background01", "--main-menu", "--width", "1024", "--height", "
 def check_submenus():
     """Episode One, back, Half-Life 2, back, Extras > Lost Coast: each game's background loads."""
     run = game("submenus", "--map", "background01", "--main-menu", "--frames", "2400",
-               "--movement-script", "test-inputs/bevy-menu-submenus.json")
+               "--movement-script", "test-inputs/bevy-menu-submenus.json", capture=False)
     expect("loaded", run.loaded(), ["hl2/background01", "episodic/ep1_background01",
                                     "hl2/background01", "lostcoast/background01"])
     expect("mode", run.console()["mode"], "MainMenu")
@@ -218,7 +218,7 @@ def check_submenus():
 def check_return_menu():
     """Episode Two menu, `map d1_trainstation_02`, Return to main menu: back over hl2/background01."""
     run = game("return_menu", "--map", "background01", "--main-menu", "--frames", "3200",
-               "--movement-script", "test-inputs/bevy-menu-return.json")
+               "--movement-script", "test-inputs/bevy-menu-return.json", capture=False)
     expect("loaded", run.loaded(), ["hl2/background01", "ep2/ep2_background01",
                                     "hl2/d1_trainstation_02", "hl2/background01"])
     expect("mode", run.console()["mode"], "NewGame")
@@ -231,7 +231,8 @@ def check_return_menu():
 def check_chapter_menu():
     """Leaving d2_coast_01 shows hl2/background04 (chapter 7), d3_c17_10a hl2/background06."""
     run = game("chapter_menu", "--map", "background01", "--main-menu", "--frames", "4400",
-               "--movement-script", "test-inputs/bevy-menu-chapter-return.json", timeout=300)
+               "--movement-script", "test-inputs/bevy-menu-chapter-return.json", timeout=300,
+               capture=False)
     expect("loaded", run.loaded(), ["hl2/background01", "hl2/d2_coast_01", "hl2/background04",
                                     "hl2/d3_c17_10a", "hl2/background06"])
 
@@ -244,14 +245,37 @@ def check_chapter_selection():
         ("ep2", 7, "2", "ep2_outland_02"),
         ("lostcoast", 1, "1", "d2_lostcoast"),
     ]:
-        args = (*MENU[:-2], "--frames", "1800", "--movement-script")
-        preview = game(f"chapters_{game_name}_preview", *args,
-                       f"test-inputs/bevy-chapters-{game_name}-preview.json")
-        cancelled = preview.sample("cancelled")["console"]
+        # Stitch preview (open -> cancel -> reopen -> browser-settled) with the chapter
+        # selection tail of bevy-chapters-<game>.json so each expansion runs in one launch.
+        preview_steps = json.loads(
+            (REPO / f"test-inputs/bevy-chapters-{game_name}-preview.json").read_text(encoding="utf-8")
+        )
+        select_steps = json.loads(
+            (REPO / f"test-inputs/bevy-chapters-{game_name}.json").read_text(encoding="utf-8")
+        )
+        settled_idx = next((i for i, s in enumerate(select_steps) if s.get("label") == "browser-settled"), None)
+        if settled_idx is not None:
+            pivot_tick = select_steps[settled_idx]["tick"]
+            tail = select_steps[settled_idx + 1:]
+        else:
+            sel_idx = next(i for i, s in enumerate(select_steps) if s.get("label") == "selected-chapter")
+            pivot_tick = select_steps[sel_idx]["tick"] - 1
+            tail = select_steps[sel_idx:]
+        base = preview_steps[-1]["tick"]
+        combined = list(preview_steps)
+        for step in tail:
+            copy = dict(step)
+            copy["tick"] = base + (step["tick"] - pivot_tick)
+            combined.append(copy)
+        merged = OUT / f"chapters_{game_name}_merged.json.script"
+        merged.write_text(json.dumps(combined), encoding="utf-8")
+        run = game(f"chapters_{game_name}", *MENU[:-2], "--frames", "1800",
+                   "--movement-script", str(merged), timeout=300, capture=False)
+        cancelled = run.sample("cancelled")["console"]
         expect(f"{game_name}: Cancel returns to menu", cancelled["mode"], "MainMenu")
         expect(f"{game_name}: Cancel closes browser", cancelled["chapters"], None)
         holds(f"{game_name}: Cancel retains background", cancelled["background_level"])
-        browser = preview.sample("browser-settled")["console"]
+        browser = run.sample("browser-settled")["console"]
         expect(f"{game_name}: browser mode", browser["mode"], "NewGame")
         chapters = browser["chapters"]
         expect(f"{game_name}: chapter count", len(chapters["entries"]), count)
@@ -260,8 +284,6 @@ def check_chapter_selection():
         holds(f"{game_name}: localized names", all("_chapter" not in e["title"].lower()
               for e in chapters["entries"]), chapters["entries"])
         holds(f"{game_name}: opening does not load gameplay", browser["background_level"])
-        run = game(f"chapters_{game_name}", *args,
-                   f"test-inputs/bevy-chapters-{game_name}.json", timeout=300)
         selected = run.sample("selected-chapter")["console"]["chapters"]
         expect(f"{game_name}: selected key", selected["entries"][selected["selected"]]["key"], key)
         pointer = run.sample("pointer-selected")["console"]["chapters"]
@@ -279,7 +301,7 @@ def check_chapter_selection():
 def check_menu_options():
     """Options is not modal: the menu beside it works, the menu under it gets nothing."""
     run = game("menu_options", *MENU[:-2], "--frames", "800",
-               "--movement-script", "test-inputs/bevy-menu-options-nonmodal.json")
+               "--movement-script", "test-inputs/bevy-menu-options-nonmodal.json", capture=False)
     beside = run.sample("menu-beside-clicked")["console"]
     expect("a click beside Options focuses the menu", beside["mode"], "MainMenu")
     expect("Options stays open", beside.get("windows"), ["Options"])
@@ -293,7 +315,7 @@ def check_menu_options():
     # settings again: the drag above saved the dialog's new place.)
     reset_settings()
     run = game("menu_options-list", *MENU[:-2], "--frames", "400",
-               "--movement-script", "test-inputs/bevy-menu-options-list.json")
+               "--movement-script", "test-inputs/bevy-menu-options-list.json", capture=False)
     expect("the Resolution list opened",
            (run.sample("list-opened")["console"].get("options") or {}).get("list_open"), True)
     after = run.sample("menu-clicked-with-list")["console"]
@@ -346,10 +368,15 @@ def check_video_keep():
     """Options > Video: a new aspect ratio (Normal 4:3 by keyboard on a faked 1920 x 1080
     monitor, so 1440 x 1080) applies at once and asks to keep it. The timeout and Escape put
     back 1280 x 720; OK keeps the change past the timeout."""
-    def run(name):
+    def run(name, real_time=True):
         reset_settings()
-        result = game(f"video_keep_{name}", *MENU[:-2], "--frames", "2000", "--fake-monitor", "1920x1080",
-                      "--movement-script", f"test-inputs/bevy-menu-video-keep-{name}.json")
+        previous = SETTINGS.real_time
+        SETTINGS.real_time = real_time
+        try:
+            result = game(f"video_keep_{name}", *MENU[:-2], "--frames", "2000", "--fake-monitor", "1920x1080",
+                          "--movement-script", f"test-inputs/bevy-menu-video-keep-{name}.json", capture=False)
+        finally:
+            SETTINGS.real_time = previous
         asked = result.sample("asked")
         expect(f"{name}: Normal picked", (result.sample("picked-normal")["console"].get("options") or {}).get("changed"), True)
         expect(f"{name}: the keep box asks", (asked["console"].get("confirm") or {}).get("kind"), "keep_video")
@@ -366,7 +393,7 @@ def check_video_keep():
     expect("ok: the box closed", ok.sample("kept")["console"].get("confirm"), None)
     expect("ok: kept past the timeout", ok.sample("still-kept").get("frame"), [1440, 1080])
     expect("ok: saved", saved_size(), [1440, 1080])
-    escape = run("escape")
+    escape = run("escape", real_time=False)
     expect("escape: the box closed", escape.sample("escaped")["console"].get("confirm"), None)
     expect("escape: reverted", escape.sample("reverted").get("frame"), [1280, 720])
     expect("escape: saved reverted", saved_size(), [1280, 720])
@@ -377,22 +404,38 @@ def check_narrow_layout():
     landscape as the reference: rows keep a readable size and fit the width, the console is
     bounded to the design area and stays unchanged on landscape (report `console.menu`,
     `console.console_frame`)."""
-    sizes = {"portrait": (1080, 1920), "square": (1080, 1080), "landscape": (1920, 1080),
-             "ultrawide": (3440, 1440), "super_ultrawide": (5120, 1440)}
-    for name, (w, h) in sizes.items():
-        reset_settings()
-        run = game(f"narrow_{name}", "--map", "background01", "--main-menu", "--width", str(w),
-                   "--height", str(h), "--frames", "200",
-                   "--movement-script", "test-inputs/bevy-console-open.json")
-        console = run.sample("console")["console"]
+    sizes = [("portrait", (1080, 1920)), ("square", (1080, 1080)), ("landscape", (1920, 1080)),
+             ("ultrawide", (3440, 1440)), ("super_ultrawide", (5120, 1440))]
+    # Cycle all five sizes in one launch via mat_setvideomode, starting from bevy-console-open.
+    base_steps = json.loads((REPO / "test-inputs/bevy-console-open.json").read_text(encoding="utf-8"))
+    steps = [dict(s, label="portrait" if s.get("label") == "console" else s.get("label"))
+             for s in base_steps if s.get("label") != "settle"]
+    tick = steps[-1]["tick"]
+    for name, (w, h) in sizes[1:]:
+        tick += 20
+        steps.append({"tick": tick, "ui": [{"action": "command", "command": f"mat_setvideomode {w} {h} 1"}]})
+        tick += 20
+        steps.append({"tick": tick, "ui": [{"action": "command", "command": f"echo {name}"}], "label": name})
+    tick += 20
+    steps.append({"tick": tick, "ui": [{"action": "command", "command": "echo settled"}], "label": "settle"})
+    script = OUT / "narrow_layout.json.script"
+    script.write_text(json.dumps(steps), encoding="utf-8")
+    reset_settings()
+    run = game("narrow_layout", "--map", "background01", "--main-menu", "--width", "1080",
+               "--height", "1920", "--frames", "400", "--movement-script", str(script), capture=False)
+    menus = {}
+    for name, (w, h) in sizes:
+        sample = run.sample(name)
+        console = sample["console"]
         menu, frame = console["menu"], console["console_frame"]
+        menus[name] = menu
         design = min(h, w / 1.25)
         holds(f"{name}: menu rows fit the width", menu["x"] + menu["row_wide"] <= w, menu)
         # A menu background keeps the vertical view of 4:3 up to 16:9 (cropping the sides below
         # 4:3), and cuts the top and bottom of the 16:9 frame on ultrawide screens.
         expected_bg_fov = {"ultrawide": 46.37, "super_ultrawide": 32.11}.get(name, 59.84)
         holds(f"{name}: menu background vertical FOV is {expected_bg_fov} degrees",
-              abs(run.sample("console")["camera"][0] - expected_bg_fov) < 0.05, run.sample("console")["camera"])
+              abs(sample["camera"][0] - expected_bg_fov) < 0.05, sample["camera"])
         if name in ("landscape", "ultrawide", "super_ultrawide"):
             p = lambda units: units * h // 480
             holds(f"{name}: retail console origin", (round(frame[0]), round(frame[1])) == (w // 2 - p(16), p(64)), frame)
@@ -403,12 +446,12 @@ def check_narrow_layout():
             holds(f"{name}: the console spans the width", frame[0] > 0 and frame[0] + frame[2] > w * 0.9
                   and frame[0] + frame[2] < w, frame)
             holds(f"{name}: the console stays in the design area", frame[1] + frame[3] <= design, frame)
-    portrait_menu = game_report("narrow_portrait")["menu"]
+    portrait_menu = menus["portrait"]
     holds("portrait: rows are larger than at the design height", portrait_menu["item_tall"] > 38, portrait_menu)
     # Wide screens: the menu grows (relative to the height) and stays inside the screen.
-    retail = game_report("narrow_landscape")["menu"]
-    for name, (w, h) in (("ultrawide", sizes["ultrawide"]), ("super_ultrawide", sizes["super_ultrawide"])):
-        menu = game_report(f"narrow_{name}")["menu"]
+    retail = menus["landscape"]
+    for name, (_, h) in (("ultrawide", (3440, 1440)), ("super_ultrawide", (5120, 1440))):
+        menu = menus[name]
         holds(f"{name}: rows are larger relative to the height than on 16:9",
               menu["item_tall"] / h > 1.15 * retail["item_tall"] / 1080, (menu, retail))
         holds(f"{name}: the stack stays inside the screen", 0 < menu["y"] and menu["y"] + 7 * menu["item_tall"] <= h, menu)
@@ -427,23 +470,37 @@ def check_fov_settings():
     vertical fish-eye on portrait and peripheral stretching on ultrawide), an explicit vertical
     value replaces it, the viewmodel value moves the viewmodel camera, and aspect-adaptive
     framing in `tuning.json` adjusts the viewmodel outside 5:4..=16:9."""
-    def camera(name, size, **video):
-        reset_settings()
-        settings(video=video)
-        run = game(name, "--map", "d1_trainstation_02", "--width", str(size[0]), "--height", str(size[1]),
-                   "--movement-script", "test-inputs/bevy-hud.json")
-        return run.sample("hud-final")["camera"]
     near = lambda got, want: all(abs(a - b) < 0.05 for a, b in zip(got, want))
-    default = camera("fov_default", (1920, 1080))
+    # Automatic aspects (landscape, portrait, super-ultrawide) share one launch via mat_setvideomode.
+    auto_steps = [
+        {"tick": 1, "fly": True},
+        {"tick": 20, "label": "default"},
+        {"tick": 25, "ui": [{"action": "command", "command": "mat_setvideomode 1080 1920 1"}]},
+        {"tick": 75, "label": "portrait"},
+        {"tick": 80, "ui": [{"action": "command", "command": "mat_setvideomode 5120 1440 1"}]},
+        {"tick": 130, "label": "ultrawide"},
+    ]
+    auto_script = OUT / "fov_auto.json.script"
+    auto_script.write_text(json.dumps(auto_steps), encoding="utf-8")
+    reset_settings()
+    auto = game("fov_auto", "--map", "d1_trainstation_02", "--width", "1920", "--height", "1080",
+                "--movement-script", str(auto_script), capture=False)
+    default = auto.sample("default")["camera"]
     holds("default: 59.84 degrees vertical, 41.83 for the viewmodel", near(default, [59.84, 41.83]), default)
-    custom = camera("fov_custom", (1920, 1080), vertical_fov=90.0, viewmodel_fov=70.0)
+    custom_steps = [{"tick": 1, "fly": True}, {"tick": 20, "label": "custom"}]
+    custom_script = OUT / "fov_custom.json.script"
+    custom_script.write_text(json.dumps(custom_steps), encoding="utf-8")
+    reset_settings()
+    settings(video={"vertical_fov": 90.0, "viewmodel_fov": 70.0})
+    custom = game("fov_custom", "--map", "d1_trainstation_02", "--width", "1920", "--height", "1080",
+                  "--movement-script", str(custom_script), capture=False).sample("custom")["camera"]
     holds("custom: 90 degrees vertical, 55.41 for the viewmodel", near(custom, [90.0, 55.41]), custom)
-    portrait = camera("fov_portrait", (1080, 1920))
+    portrait = auto.sample("portrait")["camera"]
     # The portrait profiles change only the viewmodel offset (fov_offset 0), so the viewmodel
     # keeps its 54 degree 4:3 horizontal view: 84.34 degrees vertical at 9:16.
     holds("portrait: taller vertical view without extreme fish-eye (89.16), viewmodel keeps its 4:3 width (84.34)",
           near(portrait, [89.16, 84.34]), portrait)
-    ultrawide = camera("fov_ultrawide", (5120, 1440))
+    ultrawide = auto.sample("ultrawide")["camera"]
     # Likewise ultrawide (fov_offset 0): wider than 4:3 the viewmodel keeps its 41.83 vertical view.
     holds("super-ultrawide: world trims to 50.22 vertical (116.19 horizontal), viewmodel keeps its 41.83 vertical view",
           near(ultrawide, [50.22, 41.83]), ultrawide)
@@ -476,7 +533,7 @@ def check_resolution_stress():
 def check_chapter_quit():
     """Loading a gameplay map saves its chapter's background, so a mid-game quit relaunches over it."""
     settings(gameplay={"background_game": "hl2", "background_map": "background01"})
-    game("chapter_quit", "--map", "d2_coast_01", "--frames", "600", timeout=180)
+    game("chapter_quit", "--map", "d2_coast_01", "--frames", "600", timeout=180, capture=False)
     gameplay = saved()["gameplay"]
     expect("saved menu background", f"{gameplay.get('background_game')}/{gameplay.get('background_map')}",
            "hl2/background04")
@@ -511,7 +568,7 @@ def check_options():
             raise Failure(f"{script.name}: no expectation in replays.py")
         reset_settings()
         run = game(f"options-{suffix or 'keyboard-advanced'}", *MENU,
-                   "--movement-script", str(script.relative_to(REPO)))
+                   "--movement-script", str(script.relative_to(REPO)), capture=False)
         if suffix == "keyboard-credits":
             check_credits_keys(run)
         elif suffix in KEYBOARD_FOCUS:
@@ -689,7 +746,7 @@ def check_console():
     """Console: cheats, setpos/ent_fire while paused, Unicode editing, weapon selection vs Escape,
     the pause menu and the console over it (test-inputs/bevy-console.json)."""
     run = game("console", "--map", "d1_trainstation_02", "--width", "1280", "--height", "720",
-               "--movement-script", "test-inputs/bevy-console.json")
+               "--movement-script", "test-inputs/bevy-console.json", capture=False)
     s = run.samples()
     out = lambda label: s[label]["console"]["output"]
     mode = lambda label: s[label]["console"]["mode"]
@@ -920,7 +977,8 @@ def check_campaign():
 def check_campaign_transfer():
     """Station 01 exit with a wounded citizen, a crate and two outside controls."""
     run = game("campaign_transfer", "--map", "d1_trainstation_01", "--width", "1280", "--height", "720",
-               "--movement-script", "test-inputs/bevy-campaign-transfer.json")
+               "--movement-script", "test-inputs/bevy-campaign-transfer.json",
+               "--timescale", os.environ.get("TIMESCALE", "8"), capture=False)
     campaign = run.campaign()
     expect("transition committed", run.sample("exit")["gameplay"]["transition"],
            ["d1_trainstation_02", "trainstation_01_to_02"])
@@ -1335,7 +1393,8 @@ def check_hud_aspect():
         reset_settings()
         settings(video={"hud_aspect": aspect})
         run = game(f"hud_aspect_{name}", "--map", "d1_trainstation_02", "--width", str(width),
-                   "--height", str(height), "--movement-script", "test-inputs/bevy-hud.json")
+                   "--height", str(height), "--movement-script", "test-inputs/bevy-hud.json",
+                   capture=False)
         return run.report["render"]["presentation"]["hud"]
     h = 1440
     fit = hud("fit_ultrawide", "fit", 3440, h)
@@ -1562,7 +1621,8 @@ def check_movement(run: Run) -> None:
 def check_spawn_at():
     """The debug coordinate command accepts model and NPC spawn requests in world space."""
     script = REPO / "test-inputs/bevy-spawn-at.json"
-    run = game("spawn_at", "--map", "d1_trainstation_02", "--movement-script", str(script))
+    run = game("spawn_at", "--map", "d1_trainstation_02", "--movement-script", str(script),
+               "--timescale", os.environ.get("TIMESCALE", "8"))
     check_report(run, json.loads(script.read_text(encoding="utf-8")), "d1_trainstation_02")
     game_report = run.sample("complete")["gameplay"]
     props = {entry.get("name"): entry for entry in game_report["npc_spawns"] if "prop" in entry}
@@ -1606,7 +1666,8 @@ def check_objectives_rerun():
     """Loading cfg/manhack_trilogy.json again after its plan finished: reloading the map clears
     the old session (and its card), and the standalone plan loads and starts a fresh session."""
     script = REPO / "test-inputs/bevy-objectives-rerun.json"
-    run = game("objectives_rerun", "--map", "d1_trainstation_02", "--movement-script", str(script))
+    run = game("objectives_rerun", "--map", "d1_trainstation_02", "--movement-script", str(script),
+               "--timescale", os.environ.get("TIMESCALE", "8"))
     check_report(run, json.loads(script.read_text(encoding="utf-8")), "d1_trainstation_02")
     output = run.console()["output"]
     holds("the first plan was stopped", any("stopped by command" in line for line in output))
@@ -1624,7 +1685,8 @@ def check_test_manhacks():
     sets up the player (mortal, suit, crowbar, .357 6+6, full armor) and 10 manhacks in on_start,
     awards reserve SMG ammo alongside the SMG, and strips weapons/ammo/suit + restores invulnerability on completion."""
     script = REPO / "test-inputs/bevy-test-manhacks.json"
-    run = game("test_manhacks", "--map", "d1_trainstation_02", "--movement-script", str(script))
+    run = game("test_manhacks", "--map", "d1_trainstation_02", "--movement-script", str(script),
+               "--timescale", os.environ.get("TIMESCALE", "8"))
     check_report(run, json.loads(script.read_text(encoding="utf-8")), "d1_trainstation_02")
     output = run.console()["output"]
     holds("manhack_trilogy loaded and armed without console errors",
@@ -1771,7 +1833,8 @@ def check_manhack_rebel_departure(run: Run, seats: dict) -> None:
 def check_supply_physics():
     """Loose pickups fall on their authored bodies and collecting one disables its collider."""
     script = REPO / "test-inputs/bevy-supply-physics.json"
-    run = game("supply_physics", "--map", "d1_trainstation_02", "--movement-script", str(script))
+    run = game("supply_physics", "--map", "d1_trainstation_02", "--movement-script", str(script),
+               "--timescale", os.environ.get("TIMESCALE", "8"))
     check_report(run, json.loads(script.read_text(encoding="utf-8")), "d1_trainstation_02")
     settled = run.sample("settled")["gameplay"]
     spawns = {entry["class"]: entry for entry in settled["npc_spawns"] if "class" in entry}
@@ -2353,15 +2416,15 @@ CHECKS = [
     Check("campaign", check_campaign, "shared"),
     Check("escort", check_escort, "shared", "gameplay"),
     Check("campaign_squad", check_campaign_squad, "shared", "gameplay"),
-    Check("campaign_transfer", check_campaign_transfer, "shared", "gameplay", real_time=True),
-    Check("supply_physics", check_supply_physics, "shared", "gameplay", real_time=True),
-    Check("spawn_at", check_spawn_at, "shared", "gameplay", real_time=True),
-    Check("debug_objectives", check_debug_objectives, "shared", "gameplay", real_time=True),
-    Check("objectives_rerun", check_objectives_rerun, "shared", "gameplay", real_time=True),
-    Check("test_manhacks", check_test_manhacks, "shared", "gameplay", real_time=True),
+    Check("campaign_transfer", check_campaign_transfer, "shared", "gameplay"),
+    Check("supply_physics", check_supply_physics, "shared", "gameplay"),
+    Check("spawn_at", check_spawn_at, "shared", "gameplay"),
+    Check("debug_objectives", check_debug_objectives, "shared", "gameplay"),
+    Check("objectives_rerun", check_objectives_rerun, "shared", "gameplay"),
+    Check("test_manhacks", check_test_manhacks, "shared", "gameplay"),
     Check("dev_overlay", check_dev_overlay, "shared"),
     Check("hud", check_hud, "shared"),
-    Check("hud_aspect", check_hud_aspect, "shared", real_time=True),
+    Check("hud_aspect", check_hud_aspect, "shared"),
     Check("power_hud", check_power_hud, "shared"),
     Check("flashlight_shadows", check_flashlight_shadows, "shared", own_game=True),
     Check("flashlight_availability", check_flashlight_availability, "shared", real_time=True),

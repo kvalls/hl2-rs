@@ -13,7 +13,7 @@ use super::world::{
 };
 use glam::{Quat, Vec3};
 use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[derive(Default)]
 struct Poses {
@@ -59,7 +59,7 @@ impl EntityPoses for Poses {
 /// A fake world, a hand-driven clock and the profiler facts.
 struct Rig {
     runner: Runner,
-    base: Instant,
+    base: Duration,
     seconds: f64,
     frame: u64,
     live: bool,
@@ -81,7 +81,7 @@ impl Rig {
         runner.load(Plan::parse(plan).expect("plan"));
         Self {
             runner,
-            base: Instant::now(),
+            base: Duration::ZERO,
             seconds: 0.,
             frame: 0,
             live: true,
@@ -136,7 +136,7 @@ impl Rig {
             self.frame(dt);
         }
     }
-    fn now(&self) -> Instant {
+    fn now(&self) -> Duration {
         self.stamp().now
     }
     fn phase(&self) -> Phase {

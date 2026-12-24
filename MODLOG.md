@@ -1,5 +1,21 @@
 # MODLOG
 
+## 2026-12-24 - Accelerate the packaged replay suite: virtual objectives clock, deterministic scripted spawns, merged UI launches
+
+- Agent/model: Muse Ember 1.1 Free (OpenCode) — initial virtual-clock implementation; completed, fixed, verified and committed by Antigravity (Gemini Neon).
+- Changed:
+  - `plugins/hl2-debug/src/objectives/{world,clock,runner,report,status}.rs`, `plugins/hl2-debug/src/bevy/objectives.rs`, `plugins/hl2-debug/src/bevy/objectives/card.rs`, and objective test modules: switched `Stamp.now` and the objectives clocks (`ActiveClock`, `SessionClock`) from wall-clock `Instant` to a monotonic virtual `Duration` accumulated from `game.scene.time` across map resets, while keeping HUD card fades/flashes on wall-clock `Instant`. Added unit test `virtual_stamp_accumulates_scene_time_and_handles_map_resets`.
+  - `crates/hl2-bevy/src/{runtime_npcs,runtime_props,simulation}.rs`: added `has_pending()` on `RuntimeNpcs` and `RuntimeProps` and made `fixed_step` wait for in-flight runtime NPC/prop loads when `sim.scripted()` is true (normal gameplay untouched), eliminating the async-spawn race with delayed `ent_fire` inputs under `--timescale`.
+  - `scripts/checks/replays.py`:
+    - Removed `real_time=True` from `test_manhacks`, `objectives_rerun`, `debug_objectives`, `hud_aspect`, `campaign_transfer`, `supply_physics`, and `spawn_at`, and passed `--timescale` (`TIMESCALE`, default 8) to the gameplay-tick checks (`test_manhacks`, `objectives_rerun`, `campaign_transfer`, `supply_physics`, `spawn_at`).
+    - Merged `chapter_selection` (8 → 4 launches by stitching each expansion's preview and selection scripts), `narrow_layout` (5 → 1 launch cycling resolutions with `mat_setvideomode`), and `fov_settings` (4 → 2 short launches via `mat_setvideomode`), ran `video_keep`'s `escape` branch without `real_time=True`, and passed `capture=False` on report-only UI launches that never read PNGs.
+- Why: Cut the replay suite's critical path (`test_manhacks` alone took 189 s) and redundant launch/PNG-encode overhead without sacrificing any assertions or coverage.
+- Rejected approach: Same-map gameplay packing (`PACK_SIZE=8` separated by in-process `sv_cheats 0; map <same map>` reloads) passed 8/8 identically solo (28 s vs 33 s, -15%), but under 3-way parallel execution (`JOBS=3` on 16 GB Apple M1 Pro) repeated in-process map reloads accumulated memory/swap and slowed progressively (9 s → 19 s → 25 s → 44 s per reload, ~4× slower than fresh processes), so gameplay packing was reverted.
+- Tested how: macOS, Apple M1 Pro. Targeted: `cargo test --locked -p hl2-debug --all-features objectives` (81 passed); targeted replay checks (`debug_objectives`, `objectives_rerun`, `test_manhacks`, `spawn_at`, `campaign_transfer`, `supply_physics`, `hud_aspect`, `fov_settings`, `narrow_layout`, `chapter_selection`, `video_keep`, `options`, `submenus`, `return_menu`, `chapter_menu`, `menu_options`, `chapter_quit`, `console`). Full validation: 3,373 Rust tests + 195 Python tests passed, 0 failed (core-only, per-plugin, combined builds, Clippy, rustfmt, architecture, isolation). Full packaged replay suite (`scripts/checks/replays.py`, `JOBS=3`): 120 checks, 0 failed, 390 s wall time (down from 444 s baseline; `test_manhacks` 189 s → 34 s, `objectives_rerun` 34 s → 17 s, `debug_objectives` 10 s → 6 s, `hud_aspect` 57 s → 38 s, `fov_settings` 21 s → 8 s, `narrow_layout` 13 s → 2 s, `chapter_selection` 49 s → 39 s, `supply_physics` 8 s → 5 s, `spawn_at` 6 s → 5 s).
+- Result: All 120 replay checks and full validation pass; critical-path longest check halved (189 s → 96 s `viewmodel_motion_blur`) and total wall time reduced by 54 s even with background game instances active.
+- Still broken or **not tested**: Windows and interactive play **not tested**; in-process `map` reload memory retention across many consecutive reloads remains a separate investigation.
+- Next: Resume retail fidelity / optimization backlog in a fresh session (or investigate GPU/asset retention across consecutive `map` reloads if in-process map cycling is needed later).
+
 ## 2026-12-24 - Close the post-merge replay and owned-test failures: single shadow feedback, frag CCD, foliage coverage
 
 - Agent/model: Antigravity (Gemini Neon); finished, verified and committed by Muse Ember 1.1 Free (OpenCode).

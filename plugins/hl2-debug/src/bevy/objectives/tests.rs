@@ -292,7 +292,7 @@ fn standalone_plan_loads_its_map_and_arms_once_the_map_finishes_loading() {
     );
     let step = |objectives: &mut Objectives, ui: &mut Console, sim: &mut Simulation, shots: u64| {
         objectives.frame += 1;
-        let now_stamp = super::stamp(objectives.frame);
+        let now_stamp = objectives.stamp(None);
         let world = crate::objectives::world::WorldSnapshot {
             map: "d1_trainstation_02",
             live: true,
@@ -315,7 +315,7 @@ fn standalone_plan_loads_its_map_and_arms_once_the_map_finishes_loading() {
         objectives
             .runner
             .update(now_stamp, Some(&world), &profiling);
-        objectives.drain(ui, sim, None, now_stamp.now);
+        objectives.drain(ui, sim, None);
     };
     step(&mut objectives, &mut ui, &mut sim, 0);
     step(&mut objectives, &mut ui, &mut sim, 1);
@@ -370,4 +370,35 @@ fn navigation_requires_a_running_plan_and_focused_gameplay_key_edge() {
         keys.clear();
         assert_eq!(check(&keys, Phase::Running, true, true), None);
     }
+}
+
+#[test]
+fn virtual_stamp_accumulates_scene_time_and_handles_map_resets() {
+    let mut objectives = Objectives::default();
+    assert_eq!(objectives.stamp(None).now, std::time::Duration::ZERO);
+    // First scene timestamp establishes baseline without jumping.
+    assert_eq!(objectives.stamp(Some(10.0)).now, std::time::Duration::ZERO);
+    // Normal advance adds delta.
+    assert_eq!(
+        objectives.stamp(Some(12.5)).now,
+        std::time::Duration::from_millis(2500)
+    );
+    // None or non-finite holds steady.
+    assert_eq!(
+        objectives.stamp(None).now,
+        std::time::Duration::from_millis(2500)
+    );
+    assert_eq!(
+        objectives.stamp(Some(f64::NAN)).now,
+        std::time::Duration::from_millis(2500)
+    );
+    // A decrease (new map's restarted clock) counts from zero on the new map.
+    assert_eq!(
+        objectives.stamp(Some(0.5)).now,
+        std::time::Duration::from_millis(3000)
+    );
+    assert_eq!(
+        objectives.stamp(Some(1.0)).now,
+        std::time::Duration::from_millis(3500)
+    );
 }

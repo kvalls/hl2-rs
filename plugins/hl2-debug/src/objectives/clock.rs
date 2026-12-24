@@ -1,53 +1,53 @@
-//! The two clocks: the capture budget (wall time, never pauses) and objective time (live frames).
-use std::time::{Duration, Instant};
+//! The two clocks over virtual time: the session budget (never pauses once started) and
+//! objective time (only while running). Both read the adapter's monotonic virtual `now`
+//! (scene seconds), so a 5 s hold is 5 s of game time under frame drops, `--timescale`
+//! and across pauses or map loads, without jumping.
+use std::time::Duration;
 
-/// Objective time: real monotonic time accumulated only while running. A pause folds the
-/// running span into `accumulated`; a resume starts a new span. Real time, not scene time, so
-/// a 5 s hold is 5 s under frame drops, without jumping across pauses or map loads.
+/// Objective time: virtual time accumulated only while running. A pause folds the
+/// running span into `accumulated`; a resume starts a new span.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ActiveClock {
     accumulated: Duration,
-    running_since: Option<Instant>,
+    running_since: Option<Duration>,
 }
 impl ActiveClock {
     pub fn running(&self) -> bool {
         self.running_since.is_some()
     }
-    pub fn resume(&mut self, now: Instant) {
+    pub fn resume(&mut self, now: Duration) {
         self.running_since.get_or_insert(now);
     }
-    pub fn pause(&mut self, now: Instant) {
+    pub fn pause(&mut self, now: Duration) {
         if let Some(since) = self.running_since.take() {
-            self.accumulated += now.saturating_duration_since(since);
+            self.accumulated += now.saturating_sub(since);
         }
     }
-    pub fn elapsed(&self, now: Instant) -> Duration {
+    pub fn elapsed(&self, now: Duration) -> Duration {
         self.accumulated
             + self
                 .running_since
-                .map_or(Duration::ZERO, |since| now.saturating_duration_since(since))
+                .map_or(Duration::ZERO, |since| now.saturating_sub(since))
     }
 }
 
-/// The capture budget: wall time from the start, frozen when the session finishes.
+/// The session budget: virtual time from the start, frozen when the session finishes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SessionClock {
-    started: Instant,
-    finished: Option<Instant>,
+    started: Duration,
+    finished: Option<Duration>,
 }
 impl SessionClock {
-    pub fn start(now: Instant) -> Self {
+    pub fn start(now: Duration) -> Self {
         Self {
             started: now,
             finished: None,
         }
     }
-    pub fn finish(&mut self, now: Instant) {
+    pub fn finish(&mut self, now: Duration) {
         self.finished.get_or_insert(now);
     }
-    pub fn elapsed(&self, now: Instant) -> Duration {
-        self.finished
-            .unwrap_or(now)
-            .saturating_duration_since(self.started)
+    pub fn elapsed(&self, now: Duration) -> Duration {
+        self.finished.unwrap_or(now).saturating_sub(self.started)
     }
 }

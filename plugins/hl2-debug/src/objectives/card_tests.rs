@@ -9,7 +9,7 @@ use crate::objectives::world::{
 };
 use glam::Vec3;
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 fn words() -> Words {
     Words::resolve(|token| {
@@ -34,17 +34,22 @@ impl EntityPoses for Alive {
     }
 }
 
-fn frame(runner: &mut Runner, start: Instant, seconds: u64, kills: &[(String, String)]) -> Instant {
+fn frame(
+    runner: &mut Runner,
+    start: Duration,
+    seconds: u64,
+    kills: &[(String, String)],
+) -> Duration {
     frame_with(runner, start, seconds, kills, &NoEntities)
 }
 
 fn frame_with(
     runner: &mut Runner,
-    start: Instant,
+    start: Duration,
     seconds: u64,
     kills: &[(String, String)],
     entities: &dyn EntityPoses,
-) -> Instant {
+) -> Duration {
     let now = start + Duration::from_secs(seconds);
     runner.update(
         Stamp {
@@ -72,7 +77,7 @@ fn frame_with(
     now
 }
 
-fn live_text(session: &Session, now: Instant, words: &Words) -> Vec<String> {
+fn live_text(session: &Session, now: Duration, words: &Words) -> Vec<String> {
     let mut text = String::new();
     let facts = session.header(now);
     header(&mut text, words, &facts);
@@ -111,7 +116,7 @@ fn trilogy() -> Runner {
 #[test]
 fn trilogy_card_shows_the_current_step_and_all_task_counts() {
     let mut runner = trilogy();
-    let start = Instant::now();
+    let start = Duration::ZERO;
     let words = words();
     let revolver_kill = ("weapon_357".into(), "npc_manhack".into());
     let mut kills = vec![("weapon_crowbar".into(), "npc_manhack".into())];
@@ -193,7 +198,7 @@ impl EntityPoses for TrashFrame {
 fn trilogy_keeps_cleanup_in_step_two_and_delays_the_boss_until_no_manhacks_are_alive() {
     for survivors in [0, 2] {
         let mut runner = trilogy();
-        let start = Instant::now();
+        let start = Duration::ZERO;
         let mut kills = vec![("weapon_crowbar".into(), "npc_manhack".into())];
         kills.extend(std::iter::repeat_n(
             ("weapon_357".into(), "npc_manhack".into()),
@@ -303,7 +308,7 @@ fn single_task_card_hides_a_count_of_one_and_omits_the_step_number() {
         )
         .unwrap(),
     );
-    let start = Instant::now();
+    let start = Duration::ZERO;
     frame(&mut runner, start, 0, &[]);
     let now = frame(&mut runner, start, 1, &[]);
     assert_eq!(
@@ -326,7 +331,7 @@ fn finished_card_names_the_stopping_task_and_reached_step() {
         )
         .unwrap(),
     );
-    let start = Instant::now();
+    let start = Duration::ZERO;
     frame(&mut runner, start, 0, &[]);
     let warning_at = frame(&mut runner, start, 32, &[]);
     let words = words();

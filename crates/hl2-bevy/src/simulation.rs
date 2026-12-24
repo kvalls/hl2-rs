@@ -786,7 +786,24 @@ pub(crate) fn fixed_step(
     mut exit: MessageWriter<AppExit>,
     performance: Option<Res<crate::performance::Performance>>,
     isolation: Option<Res<crate::isolation::Isolation>>,
+    runtime_spawns: (
+        Option<Res<crate::runtime_npcs::RuntimeNpcs>>,
+        Option<Res<crate::runtime_props::RuntimeProps>>,
+    ),
 ) {
+    // Scripted runs wait for in-flight runtime NPC/prop loads so delayed entity inputs
+    // remain deterministic under --timescale instead of racing background workers.
+    if sim.scripted()
+        && (runtime_spawns.0.as_deref().is_some_and(|n| n.has_pending())
+            || runtime_spawns.1.as_deref().is_some_and(|p| p.has_pending())
+            || game.as_deref().is_some_and(|g| {
+                !g.npc_requests.is_empty()
+                    || !g.prop_requests.is_empty()
+                    || !g.pickup_requests.is_empty()
+            }))
+    {
+        return;
+    }
     let _timing = crate::performance::scope(performance.as_deref(), "fixed_simulation");
     let started = std::time::Instant::now();
     sim.step_with(

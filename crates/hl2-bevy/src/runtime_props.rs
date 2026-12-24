@@ -117,6 +117,10 @@ impl RuntimeProps {
             known: None,
         }
     }
+
+    pub(crate) fn has_pending(&self) -> bool {
+        !self.jobs.is_empty()
+    }
     pub(crate) fn known(&mut self, cache: &ModelCache) -> Arc<Known> {
         let sizes = [cache.definitions.len(), cache.textures.len()];
         if let Some(known) = self.known.as_ref().filter(|k| k.sizes == sizes) {

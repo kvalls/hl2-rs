@@ -4,7 +4,7 @@ use super::plan::{Condition, Group};
 use super::runner::{FinishReason, Member, Outcome, Phase, Session, Slot};
 use super::timeline::Subject;
 use serde_json::{Value, json};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The HUD header's facts.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -93,7 +93,7 @@ impl Session {
     pub fn task(&self, index: usize) -> &super::plan::Task {
         &self.tasks[index].spec
     }
-    pub fn header(&self, now: Instant) -> Header {
+    pub fn header(&self, now: Duration) -> Header {
         let phase = self.phase();
         let step = if phase == Phase::Finished {
             self.nodes
@@ -147,7 +147,7 @@ impl Session {
         })
     }
     /// The tasks active now, in plan order.
-    pub fn active_tasks(&self, now: Instant) -> impl Iterator<Item = TaskRow<'_>> + '_ {
+    pub fn active_tasks(&self, now: Duration) -> impl Iterator<Item = TaskRow<'_>> + '_ {
         let active = self.active.elapsed(now);
         self.tasks
             .iter()
@@ -181,7 +181,7 @@ impl Session {
     pub fn step_tasks(
         &self,
         step: usize,
-        now: Instant,
+        now: Duration,
         optional: bool,
     ) -> impl Iterator<Item = TaskRow<'_>> + '_ {
         let active = self.active.elapsed(now);
@@ -290,7 +290,7 @@ impl Session {
         }
     }
     /// `render.simulation.debug_objectives` in the run report.
-    pub fn report(&self, now: Instant) -> Value {
+    pub fn report(&self, now: Duration) -> Value {
         let active = self.active_elapsed(now);
         let tasks: Vec<Value> = self
             .tasks

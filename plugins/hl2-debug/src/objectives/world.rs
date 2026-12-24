@@ -145,10 +145,13 @@ pub struct TraceFacts {
     pub bytes: Option<u64>,
 }
 
-/// When something happened: the runner never reads a clock itself.
+/// When something happened: the runner never reads a clock itself. `now` is monotonic
+/// virtual time (scene seconds accumulated by the adapter across maps), so deadlines and
+/// holds measure game time and follow `--timescale`; it never advances while the world is
+/// frozen, paused or loading because scene time does not either.
 #[derive(Clone, Copy, Debug)]
 pub struct Stamp {
-    pub now: std::time::Instant,
+    pub now: std::time::Duration,
     pub unix_seconds: f64,
     /// Frames the adapter has seen.
     pub frame: u64,

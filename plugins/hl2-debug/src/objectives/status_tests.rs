@@ -4,7 +4,7 @@ use super::super::runner::{Outcome, Runner};
 use super::super::world::{Counters, NoEntities, Profiling, Stamp, WorldSnapshot};
 use super::test_words;
 use glam::Vec3;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const TIMED_GROUP: &str = r#"{"title":"Drill","id":"draft_test","continue_on_failure":true,"sequence":[{
     "id":"drill", "title":"drill","deadline_s":40,"on_timeout":"stop","parallel":[{
@@ -15,7 +15,7 @@ const TIMED_GROUP: &str = r#"{"title":"Drill","id":"draft_test","continue_on_fai
     }]
 }]}"#;
 
-fn frame(runner: &mut Runner, start: Instant, seconds: u64, shots: u64) -> Instant {
+fn frame(runner: &mut Runner, start: Duration, seconds: u64, shots: u64) -> Duration {
     let now = start + Duration::from_secs(seconds);
     let world = WorldSnapshot {
         live: true,
@@ -54,7 +54,7 @@ fn status_keeps_task_progress_and_time_at_completion() {
     let serialized = serde_json::to_string(&plan).unwrap();
     assert_eq!(Plan::parse(&serialized).unwrap(), plan);
     runner.load(plan);
-    let start = Instant::now();
+    let start = Duration::ZERO;
     frame(&mut runner, start, 0, 0);
     let now = frame(&mut runner, start, 33, 2);
     assert_eq!(
@@ -79,7 +79,7 @@ fn status_keeps_task_progress_and_time_at_completion() {
 fn group_timeout_keeps_the_task_result_for_the_finished_card() {
     let mut runner = Runner::default();
     runner.load(Plan::parse(TIMED_GROUP).unwrap());
-    let start = Instant::now();
+    let start = Duration::ZERO;
     frame(&mut runner, start, 0, 0);
     frame(&mut runner, start, 38, 3);
     let now = frame(&mut runner, start, 40, 3);
@@ -117,7 +117,7 @@ fn a_required_failure_that_advances_still_leaves_the_plan_incomplete() {
         "fail_if":{"shots_fired":{"count":3}}
     }]}"#;
     runner.load(Plan::parse(plan).unwrap());
-    let start = Instant::now();
+    let start = Duration::ZERO;
     frame(&mut runner, start, 0, 0);
     let now = frame(&mut runner, start, 3, 3);
     let session = runner.session().unwrap();
@@ -146,7 +146,7 @@ fn an_unmet_group_threshold_leaves_the_plan_incomplete() {
         }]
     }]}"#;
     runner.load(Plan::parse(plan).unwrap());
-    let start = Instant::now();
+    let start = Duration::ZERO;
     frame(&mut runner, start, 0, 0);
     let now = frame(&mut runner, start, 1, 0);
     let session = runner.session().unwrap();

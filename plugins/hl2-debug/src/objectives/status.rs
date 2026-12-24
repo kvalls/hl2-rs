@@ -6,7 +6,7 @@ use super::plan::{Condition, Task};
 use super::report::TaskTime;
 use super::runner::{FinishReason, Member, Outcome, Phase, Session, Slot};
 use std::fmt::Write;
-use std::time::Instant;
+use std::time::Duration;
 
 fn phase(phase: Phase) -> &'static str {
     match phase {
@@ -45,12 +45,12 @@ fn state(slot: Slot) -> &'static str {
 
 impl Session {
     #[cfg(test)]
-    pub fn status_lines(&self, now: Instant) -> Vec<String> {
+    pub fn status_lines(&self, now: Duration) -> Vec<String> {
         self.localized_status_lines(now, &test_words())
     }
 
     /// The status lines, first the plan's own.
-    pub fn localized_status_lines(&self, now: Instant, words: &Words) -> Vec<String> {
+    pub fn localized_status_lines(&self, now: Duration, words: &Words) -> Vec<String> {
         let header = self.header(now);
         let mut line = format!(
             "objectives: {} · {} · {}/{} done · ",

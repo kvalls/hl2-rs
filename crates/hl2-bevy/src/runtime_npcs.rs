@@ -82,6 +82,10 @@ impl RuntimeNpcs {
         }
     }
 
+    pub(crate) fn has_pending(&self) -> bool {
+        !self.jobs.is_empty()
+    }
+
     fn known(&mut self, cache: &ModelCache, world: &modkit_core::World) -> Arc<Known> {
         let sizes = [
             cache.definitions.len(),
