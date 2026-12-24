@@ -1,5 +1,6 @@
 //! Read owned Source assets before constructing the Bevy app; no system performs file I/O.
 pub(crate) mod cubemaps;
+pub(crate) mod envmap_select;
 mod faces;
 pub(crate) mod loading;
 mod loading_auxiliary;
@@ -93,6 +94,8 @@ pub fn map_metadata(loaded: &LoadedMap) -> serde_json::Value {
 
 #[derive(Clone, Debug)]
 pub struct MaterialData {
+    /// `WindowImposter`: drawn as its cubemap along the view ray, with no base texture.
+    pub window_imposter: bool,
     pub base: Option<Arc<Image>>,
     /// Normalized VTF key shared by both decoded textures and GPU image handles.
     pub base_path: Option<String>,
@@ -167,6 +170,7 @@ pub fn color_key(path: &str, linear_light: bool) -> String {
 impl Default for MaterialData {
     fn default() -> Self {
         Self {
+            window_imposter: false,
             base: None,
             base_path: None,
             iris: None,
@@ -591,16 +595,7 @@ fn envmap_mask(definition: &Definition) -> Option<(&str, EnvmapMask)> {
     }
 }
 
-/// Whether a material reflects the cubemap sample near its model.
-fn reflects_sample(definition: &Definition) -> bool {
-    definition.shader.eq_ignore_ascii_case("vertexlitgeneric")
-        && definition
-            .properties
-            .get("$envmap")
-            .is_some_and(|name| name.eq_ignore_ascii_case("env_cubemap"))
-}
-
-/// The $envmap cubemap of a LightmappedGeneric material. `env_cubemap` (resolved by the
+/// The $envmap cubemap of a LightmappedGeneric or WindowImposter material. `env_cubemap` (resolved by the
 /// engine at runtime for entities) is not supported yet; map compiles bake world faces into
 /// patch VMTs naming a sample. HDR mode loads the .hdr.vtf variant when present.
 fn load_envmap(
@@ -609,17 +604,9 @@ fn load_envmap(
     decoded_bytes: &mut usize,
     (picmip, hdr): (i32, bool),
 ) -> Result<Option<(String, source_assets::vtf::Cube)>> {
-    if !definition.shader.eq_ignore_ascii_case("lightmappedgeneric") {
-        return Ok(None);
-    }
-    let Some(name) = definition.properties.get("$envmap") else {
+    let Some((path, hdr_path)) = envmap_select::named_cube(definition)? else {
         return Ok(None);
     };
-    if name.eq_ignore_ascii_case("env_cubemap") {
-        return Ok(None);
-    }
-    let path = asset_path(name, ".vtf")?;
-    let hdr_path = format!("{}.hdr.vtf", path.trim_end_matches(".vtf"));
     // An LDR frame reads the plain cubemap and keeps the HDR copy only as a fallback.
     let preferred = if hdr { hdr_path.clone() } else { path.clone() };
     let (path, data) = match vfs.read(&preferred)? {
@@ -661,7 +648,7 @@ fn reflection(
 ) -> Result<()> {
     let envmap = envmap_parameters(definition, material)
         .and_then(|()| load_envmap(vfs, definition, decoded_bytes, quality));
-    let from_sample = reflects_sample(definition);
+    let from_sample = envmap_select::reflects_sample(definition);
     let envmap = envmap.and_then(|cube| {
         if cube.is_none() && !from_sample {
             return Ok(None);
@@ -702,6 +689,23 @@ fn reflection(
     Ok(())
 }
 
+fn base_image(
+    vfs: &Vfs,
+    definition: &Definition,
+    cache: &mut BTreeMap<String, Arc<Image>>,
+    decoded_bytes: &mut usize,
+    picmip: i32,
+) -> Result<(String, Arc<Image>)> {
+    let named = |key: &str| definition.properties.get(key);
+    let base = named("$basetexture").or_else(|| named("$refracttinttexture"));
+    let path = asset_path(base.context("VMT has no supported base texture")?, ".vtf")?;
+    let image = cached_texture(cache, decoded_bytes, &path, picmip, || {
+        vfs.read(&path)?
+            .with_context(|| format!("VTF absent: {path}"))
+    })?;
+    Ok((path, image))
+}
+
 fn load_material(
     vfs: &Vfs,
     name: &str,
@@ -725,6 +729,7 @@ fn load_material(
             MaterialData::default()
         }
     };
+    material.window_imposter = envmap_select::window_imposter(&definition);
     if definition
         .properties
         .get("$basetexture")
@@ -846,24 +851,12 @@ fn load_material(
         }
         return material;
     }
-    let image = (|| -> Result<(String, Arc<Image>)> {
-        let base = definition
-            .properties
-            .get("$basetexture")
-            .or_else(|| definition.properties.get("$refracttinttexture"))
-            .context("VMT has no supported base texture")?;
-        let path = asset_path(base, ".vtf")?;
-        let image = cached_texture(cache, decoded_bytes, &path, picmip, || {
-            vfs.read(&path)?
-                .with_context(|| format!("VTF absent: {path}"))
-        })?;
-        Ok((path, image))
-    })();
-    match image {
+    match base_image(vfs, &definition, cache, decoded_bytes, picmip) {
         Ok((path, image)) => {
             material.base_path = Some(path);
             material.base = Some(image);
         }
+        Err(_) if material.window_imposter => {}
         Err(error) => errors.push(format!("{name}: {error:#}")),
     }
     match self_illum(&definition, material.base.as_deref()) {

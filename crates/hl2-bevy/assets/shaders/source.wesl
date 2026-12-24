@@ -201,6 +201,13 @@ fn mod2x_factor(texel: vec3<f32>) -> vec3<f32> {
 }
 @fragment
 fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
+    // WindowImposter (Source SDK windowimposter_ps2x.fxc): the cubemap along the eye-to-vertex
+    // ray, scaled like the other cubemap samples, alpha 1. No base, lighting or reflection.
+    if material.envmap_tint.w > 0.5 && (u32(material.envmap_saturation.w + 0.5) & 16u) != 0u {
+        let ray = mesh.world_position.xyz - view.world_position;
+        let room = textureSample(envmap_texture, envmap_sampler, vec3(ray.x, -ray.z, ray.y)).rgb;
+        return vec4(min(room, vec3(16.0)) * view.exposure, 1.0);
+    }
     // Linear light: the sampler decodes sRGB before it filters (SDK EnableSRGBRead), except for
     // DecalModulate, whose texture stays in gamma.
     var base = textureSample(base_texture, base_sampler, mesh.uv);

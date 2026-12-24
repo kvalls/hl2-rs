@@ -151,7 +151,7 @@
  },
  "functions": {
   "crates/hl2-bevy/src/assets.rs::load_material": [
-   203
+   192
   ],
   "crates/hl2-bevy/src/audio.rs::queue": [
    271
