@@ -2300,6 +2300,40 @@ that are kicked about.
 
 Not the same yet: the APC of the street (npc_vehicledriver), the windows (`WindowImposter`).
 
+14z-z17. Plan: Combine cameras (2026-12-24, not started)
+
+The most heard and seen difference on the first three maps: retail's npc_combine_camera deploys,
+sweeps or follows somebody, pings and hums once a second and takes photos; ours stands still and
+silent. Source npc_combinecamera.cpp:
+
+- State: enabled unless spawn flag 128. Enable deploys (deploy animation, then open idle, Move sound,
+  height 64), Disable retires (closed idle, height 24, eye disabled). `camera_activity` in
+  entities/sequences.rs has the activities; the deploy animation is skipped at the map's start.
+- Searching, every 0.05 s: goal pitch 15, goal yaw = its own yaw + sin(2 time) x 45, Ping once a
+  second, eye idle. With an enemy, every 0.1 s: the goal points from the eyes at the enemy's center.
+- Enemy: none with flag 64; else the best one it senses within the outer radius, in its view cone
+  (0.5) and visible (cone 0.707). outerradius defaults to 300, innerradius to 450; swapped when the
+  outer one is smaller. SetTargetEntity is to be checked in retail.
+- A new enemy within the inner radius: OnFoundEnemy; the player: eye found, OnFoundPlayer, and Active
+  or with flag 32 SetAngry; anybody else: eye happy for 2 s, neutral from then on. Enemy lost:
+  BecomeIdle, not angry any more.
+- Facing: per think aim_pitch and aim_yaw each move at most 0.1 x (180 with an enemy, else 60)
+  degrees / 1.5 towards the goal; the Move sound at most once a second while one moved over 0.1.
+- Angry: Angry sound, 0.4 s later up to four photos 0.5 s apart: flash sprite (light_glow03,
+  attachment 2) at 255 for 0.1 s, gone over 0.25 s, Click sound.
+- Eye glow (glow1, attachment 2; scale/brightness): idle green 0.4/164; seeking orange, blinking
+  0.25/164 and 0.2/64; found orange 0.45/220; happy green 0.5/255; angry red 0.4/164; disabled green
+  0.1/0.
+- 50 health, Die sound; no shadow; nobody can stand on it.
+
+Where it goes: `ai/scanner` is the closest NPC to follow (its `pose.rs` sets pose parameters, which
+`entities/choreography/pose.rs` puts into the drawn pose; `ai/host.rs` answers sight queries).
+
+Steps: (1) state and thinks in a simulation module, with tests (sweep, ping rate, view cone, photos);
+(2) pose parameters, glow and flash in the host; (3) packaged comparison with the retail runs of the
+three maps (count and times of deploy.wav and ping.wav, OnFoundPlayer, the gate's SetAngry); (4) frame
+time with the cameras of d1_trainstation_01 in view, before and after.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.

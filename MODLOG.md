@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-24 session 79: the first maps played beside retail; scenes, scripts, props and queues follow its rules (Claude Code desktop, claude-opus-5-6)
+
+- Agent/model: Claude Code desktop, `claude-opus-5-6`. No subagents.
+- Changed: wip/session79-20261224: b745b745 scenes, scripts and doors of the first map; edb69f0f `--route`, `--play-log`, `--speed`; 7bbca10c the second map's checkpoints, food queue, ordered animations and relays; 2a7ddef5 walks arrive facing their goal's way, spent triggers and conditions stay gone. Routes for the first three maps in test-inputs/routes. b8684cbc doors are heard; 16394b6d vortigaunts are heard walking.
+- Why: the owner's new first priority: play the campaign level by level in this build and in the installed game, and make every animation, sequence and event the same.
+- Tested how: the same route file in both games; entity I/O with times, and each character's animation, place and heading per tick (retail from its demo); Source SDK 2013 for each rule; unit tests in the crate that owns each rule.
+- Result: see STATUS "Current session 79" and DESIGN "14z-z16".
+- Still broken or not tested: STATUS "Open differences found by the playtests"; gestures, captions and pictures of the two runs are not compared yet; an elevator ride with the shells that no longer collide.
+- Next: artifacts/s79/next-session-prompt.txt.
+
 ## 2026-12-23 session 78: the owner's d1_trainstation_01 leftovers; pictures and decals closer to Source; allies step aside (Claude Code desktop, claude-opus-5-6)
 
 - Agent/model: Claude Code desktop, `claude-opus-5-6`. No subagents. Three commits by @OrbitalMan are picked from PR #5 with their author: d8fce26f, 58a34972, 3fad2e01.
