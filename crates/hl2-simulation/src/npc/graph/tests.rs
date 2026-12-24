@@ -117,6 +117,16 @@ fn owned_runner_goes_round_the_man_in_the_doorway() {
     assert!(feet.distance(mark) < 40., "{feet}: {way:?}");
 }
 
+/// d1_trainstation_05: Eli's walk to his workstation begins 1.7 units from it.
+#[test]
+#[ignore = "requires an installed owned HL2 copy"]
+fn owned_eli_is_at_his_workstation_already() {
+    let mut map = Map::after("d1_trainstation_05", ("nobody", "Use"), 0.03);
+    let feet = Vec3::new(-11505.6, -610.299, 0.03);
+    let state = map.walk("eli", feet, "marks_eli_workstation_1", Tolerance::Event);
+    assert_eq!(state, GoalState::Arrived);
+}
+
 /// d1_trainstation_05: the teleporter's switch is a small brush in its lever's model.
 #[test]
 #[ignore = "requires an installed owned HL2 copy"]

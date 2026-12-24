@@ -57,7 +57,7 @@ pub const GROUND_HUMANS: [&str; 2] = ["npc_barney", "npc_kleiner"];
 /// Human-hull NPC classes registered for AI goals (step 14); scenes and scripted_sequences
 /// move them too while they own the actor. SetHullType(HULL_HUMAN) in CNPC_MetroPolice,
 /// CNPC_Combine and CNPC_PlayerCompanion (npc_citizen, npc_alyx) Spawn.
-pub const AI_GROUND_HUMANS: [&str; 17] = [
+pub const AI_GROUND_HUMANS: [&str; 22] = [
     "npc_metropolice",
     "npc_combine_s",
     "npc_citizen",
@@ -77,6 +77,13 @@ pub const AI_GROUND_HUMANS: [&str; 17] = [
     "npc_vortigaunt",
     // CGenericActor (d1_trainstation_05's Lamarr runs to her jump); no AI layer.
     "generic_actor",
+    // HULL_HUMAN, MOVETYPE_STEP, bits_CAP_MOVE_GROUND (their Spawn in Source SDK game/server/hl2):
+    // moved by scenes and scripts (d1_trainstation_05 waits for Eli's walk); no AI layer.
+    "npc_eli",
+    "npc_mossman",
+    "npc_breen",
+    "npc_gman",
+    "npc_monk",
 ];
 /// AI movers' walk/run per weapon class ("" unarmed): Weapon_TranslateActivity of
 /// ACT_WALK/ACT_RUN when the model has the result (else the base activity), played as
@@ -239,9 +246,14 @@ fn load_graph(
     }
     graph
 }
-/// A plain actor whose model has neither a walk nor a run (a face on a screen).
+/// A plain actor whose model has neither a walk nor a run (a face on a screen), or Eli in his pod
+/// (CNPC_Eli::Spawn: with a parent he cannot move).
 fn stands_only(world: &World, instance: &modkit_core::ModelInstance) -> bool {
     let actor = instance.entity.map(|id| &world.entities[id]);
+    let held = |e: &modkit_core::Entity| e.get("parentname").is_some_and(|name| !name.is_empty());
+    if actor.is_some_and(|e| e.class() == "npc_eli" && held(e)) {
+        return true;
+    }
     actor.is_some_and(modkit_core::Entity::is_plain_actor)
         && !world.rigs.get(&instance.asset_key()).is_some_and(|rig| {
             (rig.sequences.iter()).any(|s| matches!(s.activity.as_str(), "ACT_WALK" | "ACT_RUN"))
