@@ -2,6 +2,7 @@
 //! `func_movelinear` (Open, Close, Toggle, OpenAwayFrom, SetPosition).
 
 use super::{Delivery, Scene};
+use crate::entities::door_use::{SWING_OPEN, SWING_SHUT};
 use crate::entities::{door_sounds::DoorSound, number, State};
 use glam::Vec3;
 
@@ -11,7 +12,7 @@ fn target_of(state: &State, input: &str) -> Option<f32> {
     let rests = (state.target - state.fraction).abs() < 0.00001;
     let (closed, open) = (rests && state.target == 0., state.target >= 1.);
     match input {
-        "close" => (!closed).then_some(0.),
+        "close" | SWING_SHUT => (!closed).then_some(0.),
         "toggle" if closed => Some(1.),
         "toggle" => (rests && open).then_some(0.),
         _ => (!open).then_some(1.),
@@ -21,17 +22,19 @@ fn target_of(state: &State, input: &str) -> Option<f32> {
 /// Open / Close / Toggle, and OpenAwayFrom on `prop_door_rotating`.
 pub(super) fn door(scene: &mut Scene, d: &Delivery) -> bool {
     let (input, class, id, p) = (d.input, d.class, d.id, d.pending);
-    if !matches!(input, "open" | "close" | "toggle" | "openawayfrom")
-        || input == "openawayfrom" && class != "prop_door_rotating"
+    let prop = class == "prop_door_rotating";
+    if !matches!(input, "open" | "close" | "toggle")
+        && !(prop && matches!(input, "openawayfrom" | SWING_OPEN | SWING_SHUT))
     {
         return false;
     }
-    let prop = class == "prop_door_rotating";
     let Some(target) = target_of(&scene.states[id], input) else {
         return true;
     };
-    // A locked door does not open; Toggle does not close a locked func_door either.
-    if scene.states[id].locked && (target > 0. || input == "toggle" && !prop) {
+    // A locked door does not open, unless its handle was turned before (DoorActivate does not
+    // ask); Toggle does not close a locked func_door either.
+    let stays = target > 0. && input != SWING_OPEN || input == "toggle" && !prop;
+    if scene.states[id].locked && stays {
         return true;
     }
     if prop && target > 0. {
@@ -77,7 +80,8 @@ pub(super) fn door(scene: &mut Scene, d: &Delivery) -> bool {
     let closed = state.target <= 0. && !moving;
     state.target = target;
     state.return_at = None;
-    if target > 0. && closed {
+    // PlayLockSounds: a prop door's Toggle and a turned handle do without it.
+    if target > 0. && closed && !(prop && matches!(input, "toggle" | SWING_OPEN)) {
         scene.door_sound(d.world, id, DoorSound::Handle { locked: false });
     }
     if prop || !moving {

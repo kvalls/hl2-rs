@@ -112,15 +112,14 @@ fn sounding(class: &str, more: &[(&str, &str)]) -> (World, Scene) {
     (world, scene)
 }
 
-/// The sounds of the next `seconds`; one that is stopped has a "-".
+/// The sounds since the last call and of the next `seconds`; one that is stopped has a "-".
 fn heard(world: &World, scene: &mut Scene, seconds: f32) -> Vec<String> {
-    scene.sounds.clear();
     for _ in 0..(seconds / 0.015) as usize {
         scene.tick(world, Vec3::ZERO, 0.015);
     }
     let name =
         |s: &crate::sounds::SoundRequest| format!("{}{}", if s.stop { "-" } else { "" }, s.name);
-    scene.sounds.iter().map(name).collect()
+    std::mem::take(&mut scene.sounds).iter().map(name).collect()
 }
 
 #[test]
@@ -134,7 +133,7 @@ fn a_prop_door_is_heard_at_its_handle_on_its_way_and_at_its_end() {
     scene.use_entity_at(&world, 0, Vec3::new(50., 0., 0.));
     assert_eq!(
         heard(&world, &mut scene, 3.),
-        ["closing", "-closing", "closed"]
+        ["unlocked", "closing", "-closing", "closed"]
     );
     scene.send(0, "Lock", "");
     heard(&world, &mut scene, 0.1);

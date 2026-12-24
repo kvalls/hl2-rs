@@ -149,33 +149,7 @@ impl Scene {
             return;
         };
         if entity.class() == "prop_door_rotating" {
-            let opening = self.states[id].target < 1.;
-            if opening && self.states[id].locked {
-                self.locked_use(world, id);
-                return;
-            }
-            if !opening && number(entity, "spawnflags", 0.) as u32 & 8192 == 0 {
-                return;
-            }
-            let group = entity
-                .get("slavename")
-                .filter(|s| !s.is_empty())
-                .or_else(|| entity.get("targetname").filter(|s| !s.is_empty()));
-            let ids: Vec<_> = world
-                .entities
-                .iter()
-                .enumerate()
-                .filter(|(other, e)| {
-                    *other == id
-                        || e.class() == "prop_door_rotating"
-                            && group.is_some_and(|name| e.get("targetname") == Some(name))
-                })
-                .map(|(i, _)| i)
-                .collect();
-            for door in ids {
-                self.send(door, if opening { "Open" } else { "Close" }, "");
-                self.queue.last_mut().expect("queued door use").opener = opener;
-            }
+            self.use_prop_door(world, id, opener);
         } else if matches!(entity.class(), "func_door" | "func_door_rotating") {
             if self.states[id].locked {
                 self.locked_use(world, id);

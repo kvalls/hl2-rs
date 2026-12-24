@@ -11,6 +11,7 @@ mod npc_damage;
 pub use npc_damage::NpcDamage;
 mod color_correction;
 mod door_sounds;
+mod door_use;
 mod facing_queue;
 mod giving_way;
 mod idles;
