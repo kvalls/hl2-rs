@@ -39,10 +39,11 @@ pub fn present_weapons(
     mut draws: Query<(&WeaponMesh, Option<&WeaponSkin>, &mut Visibility)>,
 ) {
     let skin = game.inventory.viewmodel_skin();
+    // The +USE carry (CPlayerPickupController::Init) and a vehicle holster the weapon.
+    let holstered = game.inventory.carrying() || game.scene.vehicles.occupied();
     for (weapon, variant, mut visibility) in &mut draws {
-        // The +USE carry holsters the weapon (CPlayerPickupController::Init).
         let target = if weapon.0 == game.inventory.active
-            && !game.inventory.carrying()
+            && !holstered
             && variant.is_none_or(|v| v.0 == skin)
         {
             Visibility::Inherited

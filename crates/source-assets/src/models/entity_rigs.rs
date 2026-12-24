@@ -48,6 +48,8 @@ struct Job {
     instance: usize,
     model: String,
     raggib: bool,
+    /// A vehicle's few sequences are all played by code.
+    vehicle: bool,
     wanted: BTreeSet<String>,
 }
 
@@ -94,6 +96,7 @@ pub(super) fn load(
             instance: index,
             model: instance.model.clone(),
             raggib: instance.kind == "raggib",
+            vehicle: instance.kind == "prop_vehicle_choreo_generic",
             wanted: wanted(world, instance, &map_sequences),
         })
         .collect();
@@ -111,6 +114,10 @@ fn load_one(vfs: &Vfs, job: &Job) -> anyhow::Result<Rig> {
         if let Ok(Some(first)) = crate::animation::first_sequence_name(vfs, &job.model) {
             wanted.insert(first.to_lowercase());
         }
+    }
+    if job.vehicle {
+        let names = crate::animation::sequence_names(vfs, &job.model)?;
+        wanted.extend(names.iter().map(|name| name.to_lowercase()));
     }
     crate::animation::load(vfs, &job.model, &wanted)
 }

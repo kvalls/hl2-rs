@@ -45,7 +45,8 @@ impl Simulation {
         self.view_control = goal
             .map(|goal| control.follow(&game.world, turn, goal, game.scene.time))
             .or_else(|| game.scene.commentary.view_control_override())
-            .or_else(|| self.extensions.iter().find_map(|e| e.view()));
+            .or_else(|| self.extensions.iter().find_map(|e| e.view()))
+            .or_else(|| self.vehicle.as_ref().map(|seat| seat.view));
         // GetFOV with the player's default; a finished return to the default lets it go.
         let time = game.scene.time;
         self.zoom_fov = game.scene.view_control.zoom.clone().and_then(|mut zoom| {
@@ -53,6 +54,7 @@ impl Simulation {
             let done = zoom.target == 0 && time >= zoom.time + f64::from(zoom.rate);
             (!done).then(|| zoom.get(time))
         });
+        self.zoom_fov = (self.zoom_fov).or_else(|| self.vehicle.as_ref()?.fov);
     }
 }
 

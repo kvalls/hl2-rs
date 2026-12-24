@@ -69,6 +69,17 @@ impl Inventory {
         self.carry_shutdown(weapons, physics, scene, world, false);
         carried
     }
+    /// ForceDropOfCarriedPhysObjects: out of the hands or the gravity gun.
+    pub fn force_drop(
+        &mut self,
+        weapons: &BTreeMap<String, Weapon>,
+        world: &World,
+        scene: &mut Scene,
+        physics: &mut Physics,
+    ) {
+        self.drop_carried(weapons, world, scene, physics);
+        self.physcannon_release(physics, scene, world, false);
+    }
     /// PickupObject on the prop `id` the player used. `false` for what is not carried.
     pub fn pick_up(
         &mut self,

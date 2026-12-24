@@ -42,7 +42,13 @@ impl Gameplay {
             self.primary_consumed |= self.primary;
             self.secondary_consumed |= self.secondary;
         }
-        self.attack_stage(carrying, physics, player, eye, direction);
+        self.attack_stage(
+            carrying || self.scene.vehicles.occupied(),
+            physics,
+            player,
+            eye,
+            direction,
+        );
         for class in self.inventory.owned.keys() {
             if !self.precached_weapons.contains(class)
                 && !self.weapon_load_failed.contains(class)
@@ -79,14 +85,14 @@ impl Gameplay {
     /// The active weapon: attack input, its frame, then the secondary or primary attack.
     fn attack_stage(
         &mut self,
-        carrying: bool,
+        holstered: bool,
         physics: &mut Physics,
         player: &Player,
         eye: Vec3,
         direction: Vec3,
     ) {
         let allowed =
-            self.selection.pending.is_none() && !carrying && !self.inventory.is_suit_zooming();
+            self.selection.pending.is_none() && !holstered && !self.inventory.is_suit_zooming();
         let primary = allowed && (self.primary || self.queued_primary) && !self.primary_consumed;
         let secondary = allowed
             && (self.secondary || self.queued_secondary)

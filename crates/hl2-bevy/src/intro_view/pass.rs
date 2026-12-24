@@ -168,11 +168,20 @@ fn prepare_groups(
     }
 }
 
-fn intro_composite(
-    view: ViewQuery<(&ViewTarget, &IntroPipeline, &IntroGroup)>,
-    cache: Res<PipelineCache>,
-    mut ctx: RenderContext,
-) {
+/// Only while the view has its composite: the pipeline and the groups outlive it, and would
+/// hold the intro's last picture on the screen.
+type IntroPassView<'w, 's> = ViewQuery<
+    'w,
+    's,
+    (
+        &'static ViewTarget,
+        &'static IntroPipeline,
+        &'static IntroGroup,
+    ),
+    With<IntroComposite>,
+>;
+
+fn intro_composite(view: IntroPassView, cache: Res<PipelineCache>, mut ctx: RenderContext) {
     let (target, pipeline, groups) = view.into_inner();
     let Some(pipeline) = cache.get_render_pipeline(pipeline.0) else {
         return;

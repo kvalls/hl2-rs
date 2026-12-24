@@ -70,6 +70,15 @@ pub(super) fn load_localization(vfs: &Vfs) -> Localization {
             loc.add_resource(loc_path, &bytes);
         }
     }
+    // The strings of the game that runs (`resource/episodic_english.txt`): of the installed
+    // games' files, a mount finds those on its own search path.
+    let games = vfs.game_root().map(source_assets::install::games);
+    for game in games.unwrap_or_default() {
+        let path = format!("resource/{game}_english.txt");
+        if let Ok(Some(bytes)) = vfs.read(&path) {
+            loc.add_resource(&path, &bytes);
+        }
+    }
     loc
 }
 
@@ -172,5 +181,19 @@ impl CommentaryHud {
                 Color::from_rgba(255, 220, 150, 255),
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires owned HL2 installation"]
+    fn an_episodes_chapter_titles_come_from_its_own_file() {
+        let root = source_assets::install::discover().expect("owned install");
+        let vfs = Vfs::mount_game(&root, "episodic").expect("mount");
+        let title = load_localization(&vfs).text("#episodic_Chapter1_Title");
+        assert!(!title.is_empty() && !title.contains("Chapter1"), "{title}");
     }
 }

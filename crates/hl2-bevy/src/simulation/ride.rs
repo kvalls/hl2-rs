@@ -8,12 +8,8 @@ use super::Simulation;
 use crate::gameplay::Gameplay;
 use glam::Vec3;
 
-pub(super) fn apply(sim: &mut Simulation, game: &mut Gameplay) {
-    game.scene.shakes.player_airborne = !sim.player.grounded;
-    sim.player.base_velocity = Vec3::ZERO;
-    if let Some(g) = game.scene.trains.player_gravity.take() {
-        sim.player.gravity_scale = g;
-    }
+/// The physics props that trigger_teleport and trigger_push moved this tick.
+pub(super) fn move_bodies(sim: &mut Simulation, game: &mut Gameplay) {
     for bt in game.scene.trains.body_teleports.drain(..) {
         sim.physics.teleport_body(
             bt.id,
@@ -30,6 +26,15 @@ pub(super) fn apply(sim: &mut Simulation, game: &mut Gameplay) {
         };
         sim.physics.add_entity_velocity(bp.id, dv, Vec3::ZERO);
     }
+}
+
+pub(super) fn apply(sim: &mut Simulation, game: &mut Gameplay) {
+    game.scene.shakes.player_airborne = !sim.player.grounded;
+    sim.player.base_velocity = Vec3::ZERO;
+    if let Some(g) = game.scene.trains.player_gravity.take() {
+        sim.player.gravity_scale = g;
+    }
+    move_bodies(sim, game);
     if let Some(teleport) = game.scene.trains.teleport.take() {
         game.scene.trains.player_ladders.cancel();
         sim.player.grounded = false;

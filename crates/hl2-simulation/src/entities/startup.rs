@@ -98,7 +98,8 @@ fn entity_outputs(e: &Entity, diagnostics: &mut Diagnostics) -> Vec<super::Outpu
     let mut outputs = Vec::new();
     for (k, v) in &e.properties {
         let position = k.eq_ignore_ascii_case("Position") && e.class() == "momentary_rot_button";
-        if k.starts_with("On") || k.starts_with("Out") || position {
+        let passenger = k.starts_with("PlayerO") && e.class() == super::vehicles::CLASS;
+        if k.starts_with("On") || k.starts_with("Out") || position || passenger {
             match output(k, v) {
                 Some(o) => outputs.push(o),
                 None => diagnostics.malformed_outputs += 1,
@@ -165,6 +166,7 @@ impl Scene {
                     .spawn_one(world, &mut self.states, id, self.time)
             }
             "npc_launcher" => self.launchers.spawn_one(world, id),
+            "logic_relay" => self.spawn_relay(id),
             _ => {}
         }
     }
@@ -339,7 +341,9 @@ impl Scene {
             } else {
                 speed / travel
             },
-            locked: flags & 2048 != 0 || e.get("locked") == Some("1"),
+            locked: flags & 2048 != 0
+                || e.get("locked") == Some("1")
+                || e.get("VehicleLocked") == Some("1"),
             return_at: None,
             wait: number(
                 e,

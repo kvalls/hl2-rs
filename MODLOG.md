@@ -1,5 +1,36 @@
 # MODLOG
 
+## 2026-12-24 - Episode One's opening shows and hands over control
+
+- Agent/model: Claude Code desktop, claude-opus-5-6. One review subagent (model not recorded).
+- Changed:
+  - `logic_relay` fires `OnSpawn` 0.01 s after it comes to be, with the map or out of a template,
+    disabled or not; one that fires once is then removed (`CLogicRelay::Think`).
+  - `prop_vehicle_choreo_generic` (`entities::vehicles`, host side `simulation::vehicle`): enter
+    and exit animations blend the view, the script limits it, `PlayerOn` and `PlayerOff` fire, +USE
+    and `ExitVehicle` let the player out; no weapon, crosshair or walking meanwhile. Hits count.
+  - `point_viewcontrol` `Disable` gives the view back also when another camera took it since.
+  - The `script_intro` pass stops with the intro; its last picture stayed on the screen before.
+  - `point_clientcommand` works with commentary off (it gives the suit here).
+  - `npc_dog` gets its model and `HULL_WIDE_HUMAN`; an installed game's own
+    `resource/<game>_english.txt` gives the chapter title.
+- Why: owner report "the first maps of Episode One start with only a black screen and audio". The
+  map's opening is a chain of relays whose first link is `OnSpawn` on a relay made by a template.
+  Without it nothing ended the black; behind it, each further item stopped the opening or its end.
+- Tested how: macOS, Apple M1 Pro. Unit tests for the relay, the camera and the vehicle (limits,
+  lock, exits, death, removal), Dog's model. Owned files: New Game > Episode One in the dialog,
+  133 s of opening, then W walks the player (`new_game_owned_tests`); the episode's chapter title.
+  Hidden packaged game at 5x speed, with pictures: New Game from the menu to walking on the street,
+  the whole opening, gravity gun, the walk to Dog's gunship by `setpos`, the van ride, its exit and
+  the level change into `ep1_citadel_01`; the starts of `ep1_citadel_01`, `02`, `02b` and `03`.
+- Result: a picture throughout the opening; the player gets in at 103.35 s and out at 133.27 s.
+- Still broken or not tested: scenes `lcs_ep1_intro_05` to `07` were started or resumed by hand in
+  the run with `setpos`, so walking the map without help to its end is **not tested** and may
+  stop before the van. The missing inputs are in the row of docs/retail-differences.md. Not
+  tested: the native game side by side, a visible window with a real keyboard, 1x speed, Windows,
+  frame times of the opening (about 13 to 50 fps shown at 5x speed).
+- Next: the scenes' `MOVETO` and `Interrupt` events.
+
 ## 2026-12-24 - Lost Coast's start shows the player getting up
 
 - Agent/model: Claude Code desktop, claude-opus-5-6. No subagents.

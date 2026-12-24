@@ -14,7 +14,7 @@ impl Gameplay {
         player: &Player,
         (eye, direction, fly): (Vec3, Vec3, bool),
     ) {
-        if player.dead {
+        if player.dead || self.scene.use_from_seat() {
             return;
         }
         let speed = self.inventory.player_max_speed().unwrap_or(190.);
@@ -60,7 +60,7 @@ impl Gameplay {
         player: &Player,
         (eye, direction, fly): (Vec3, Vec3, bool),
     ) {
-        if player.dead || self.inventory.carrying() {
+        if player.dead || self.inventory.carrying() || self.scene.vehicles.occupied() {
             return;
         }
         let view = UseView::of(player, eye, direction, fly);

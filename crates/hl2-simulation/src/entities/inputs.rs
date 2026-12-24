@@ -77,6 +77,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("npc_launcher", spawners::launcher),
     ("CAI_BaseNPC", scenes::npc),
     ("point_viewcontrol", env::viewcontrol),
+    (super::vehicles::CLASS, super::vehicles::input),
     ("env_zoom", env::zoom),
     ("env_fade", env::fade),
     ("env_fog_controller", env::fog_controller),

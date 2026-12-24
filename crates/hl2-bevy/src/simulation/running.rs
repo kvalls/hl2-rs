@@ -16,11 +16,12 @@ impl Simulation {
             && !(self.background_level && self.background_audio_pending)
             && (!self.paused || self.background_level || self.spawn_hold)
     }
-    /// The player takes no input: a menu background level, a paused spawn hold, or a
-    /// point_viewcontrol with `SF_CAMERA_PLAYER_TAKECONTROL`.
+    /// The player takes no input: a menu background level, a paused spawn hold, a vehicle's
+    /// seat, or a point_viewcontrol with `SF_CAMERA_PLAYER_TAKECONTROL`.
     pub(super) fn frozen(&self) -> bool {
         self.background_level
             || (self.paused && self.spawn_hold)
+            || self.vehicle.is_some()
             || self.view_control.is_some_and(|v| v.freeze_player)
     }
     pub fn loading(&self) -> bool {

@@ -143,6 +143,47 @@ fn render_mode_and_zero_alpha_hide_entities_across_enable_and_toggle() {
     assert!(scene.states[6].enabled && !scene.states[6].visible);
 }
 
+/// CLogicRelay::Think: OnSpawn once, 0.01 s after the relay comes to be.
+#[test]
+fn a_relay_fires_on_spawn_when_it_comes_to_be() {
+    let marks = |output: &str| ("OnSpawn", format!("{output},Kill,,0,-1"));
+    let relay = |name: &str, mark: &str, more: &[(&str, &str)]| {
+        let (key, value) = marks(mark);
+        let mut keys = vec![(key, value.as_str())];
+        keys.extend(more);
+        entity("logic_relay", name, &keys)
+    };
+    let world = World {
+        entities: vec![
+            entity("info_target", "a", &[]),
+            entity("info_target", "b", &[]),
+            entity("info_target", "c", &[]),
+            relay("placed", "a", &[("StartDisabled", "1")]),
+            relay("once", "b", &[("spawnflags", "1")]),
+            relay("stored", "c", &[]),
+            entity("point_template", "maker", &[("Template01", "stored")]),
+            entity("logic_relay", "plain", &[("spawnflags", "1")]),
+        ],
+        ..Default::default()
+    };
+    let mut scene = Scene::new(&world);
+    scene.send(3, "CancelPending", "");
+    for _ in 0..3 {
+        scene.tick(&world, Vec3::ZERO, 0.015);
+    }
+    let gone = |scene: &Scene| scene.states.iter().map(|s| s.killed).collect::<Vec<_>>();
+    // A disabled relay fires too; one that fires once is removed; a template's waits.
+    assert_eq!(
+        gone(&scene),
+        [true, true, false, false, true, true, false, false]
+    );
+    scene.send(6, "ForceSpawn", "");
+    for _ in 0..3 {
+        scene.tick(&world, Vec3::ZERO, 0.015);
+    }
+    assert!(scene.states[2].killed && !scene.states[5].killed);
+}
+
 #[test]
 fn point_template_force_spawn_restores_parentname() {
     let world = World {

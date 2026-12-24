@@ -100,14 +100,15 @@ fn class_gibs(models: &[&str]) -> Vec<modkit_core::BreakModel> {
         .collect()
 }
 
-/// The class model of a map entity without a `model` key. Only classes with AI here: the rest of
-/// `default_model` would stand on the map as statues.
+/// The class model of a map entity without a `model` key. Only classes with AI here, and Dog, whom
+/// the maps' scripts move: the rest of `default_model` would stand on the map as statues.
 pub fn map_default_model(class: &str) -> Option<&'static str> {
-    let has_ai = matches!(
+    let moves = matches!(
         class,
         "npc_barney"
             | "npc_metropolice"
             | "npc_citizen"
+            | "npc_dog"
             | "npc_combine_camera"
             | "npc_barnacle"
             | "npc_cscanner"
@@ -124,7 +125,7 @@ pub fn map_default_model(class: &str) -> Option<&'static str> {
             | "npc_headcrab_black"
             | "npc_headcrab_poison"
     );
-    has_ai.then(|| default_model(class)).flatten()
+    moves.then(|| default_model(class)).flatten()
 }
 
 #[cfg(test)]
@@ -134,6 +135,8 @@ mod tests {
     #[test]
     fn a_placed_manhack_gets_its_class_model() {
         assert_eq!(map_default_model("npc_manhack"), Some("models/manhack.mdl"));
+        // CNPC_Dog::Spawn sets the model itself; maps name none.
+        assert_eq!(map_default_model("npc_dog"), Some("models/dog.mdl"));
     }
 
     #[test]

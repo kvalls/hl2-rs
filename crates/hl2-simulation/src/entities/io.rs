@@ -201,6 +201,8 @@ impl Scene {
             }
         } else if super::buttons::is_button(entity.class()) {
             self.use_button(world, id, usize::MAX);
+        } else if entity.class() == super::vehicles::CLASS {
+            self.send(id, "Use", "");
         } else {
             self.tell_use(world, id);
             if crate::brush_solidity::is_breakable_prop(entity.class())
@@ -516,8 +518,7 @@ impl Scene {
         }
         for id in targets {
             // AcceptInput's developer-2 line: only an existing entity takes the input.
-            let exists = (id >= self.states.len() || !self.states[id].killed)
-                && p.input != super::sequences::SCRIPT_THINK;
+            let exists = (id >= self.states.len() || !self.states[id].killed) && !is_think(p);
             if let Some(trace) = self.io_trace.as_mut().filter(|_| exists) {
                 trace.record_input(self.time, (p.caller, id), &p.input, &p.parameter);
             }
@@ -548,12 +549,18 @@ impl Scene {
 }
 
 impl Scene {
-    /// One delivered entity input (a scripted_sequence's search think is not one).
+    /// One delivered entity input (a think is not one).
     fn count_input(&mut self, p: &Pending) {
-        if p.input != super::sequences::SCRIPT_THINK {
+        if !is_think(p) {
             self.diagnostics.inputs_delivered += 1;
         }
     }
+}
+
+/// Whether this is an entity's think riding the input queue (a scripted_sequence's search, a
+/// relay's OnSpawn), under a name no entity input has.
+fn is_think(p: &Pending) -> bool {
+    p.input.starts_with('\0')
 }
 
 /// Whether an input belongs to the AI runtime (`Scene::ai_inputs`).

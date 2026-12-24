@@ -411,6 +411,7 @@ fn append_entity_models(world: &mut World, vfs: &Vfs) {
                     | "prop_door_rotating"
                     | "prop_ragdoll"
                     | "raggib"
+                    | "prop_vehicle_choreo_generic"
             )
         {
             continue;

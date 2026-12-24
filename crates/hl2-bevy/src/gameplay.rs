@@ -443,6 +443,7 @@ impl Gameplay {
     ) -> Result<Self> {
         let mut scene = Scene::with_campaign(&world, new_game);
         scene.load_choreography(&world, vfs)?;
+        scene.load_vehicles(&world, vfs);
         actors::prepare_choreography_animations(&mut world, vfs, &scene);
         let map = world.name.clone();
         let npcs = actors::prepare_npcs(&mut world, vfs, &map, revision);

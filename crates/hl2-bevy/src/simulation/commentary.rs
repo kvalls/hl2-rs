@@ -25,6 +25,8 @@ pub(super) fn before_gameplay_tick(
             .set_infinite_aux_power(ui.source.cheats && ui.source.infinite_aux_power);
     }
     if !game.scene.commentary.enabled {
+        let commands = std::mem::take(&mut game.scene.player_mods.client_commands);
+        run_commands(sim, game, ui, commands);
         return;
     }
     let use_pressed = game.actions.iter().any(|a| matches!(a, Action::Use));
@@ -59,13 +61,23 @@ pub(super) fn before_gameplay_tick(
         sim.yaw = look_angles[1].to_radians();
     }
     let mut commands = std::mem::take(&mut game.scene.commentary.pending_commands);
-    // point_clientcommand lines run as the player's own console input.
     commands.append(&mut game.scene.player_mods.client_commands);
-    if let Some(ui) = ui {
-        for cmd in commands {
-            let effects = ui.source.submit(&cmd);
-            sim.console_effects(ui, game, effects);
-        }
+    run_commands(sim, game, ui, commands);
+}
+
+/// Lines of commentary nodes and `point_clientcommand` run as the player's own console input.
+fn run_commands(
+    sim: &mut Simulation,
+    game: &mut Gameplay,
+    ui: Option<&mut Console>,
+    commands: Vec<String>,
+) {
+    let Some(ui) = ui else {
+        return;
+    };
+    for line in commands {
+        let effects = ui.source.submit(&line);
+        sim.console_effects(ui, game, effects);
     }
 }
 
@@ -76,6 +88,11 @@ pub(super) fn finish_ground_step(
     feet: glam::Vec3,
 ) {
     game.step_sounds(&sim.physics, before, feet, &sim.player);
+    player_hurt(sim, game);
+}
+
+/// This tick's damage, and what the player says and hears of it.
+pub(super) fn player_hurt(sim: &mut Simulation, game: &mut Gameplay) {
     if game.scene.commentary.enabled {
         game.scene.player_damage.clear();
         sim.player.landed = None;

@@ -8,8 +8,9 @@ pub(super) fn draw(hud: &Hud, game: &Gameplay, ui: &Console) {
     let hint = game.scene.intro.key_hint.as_ref();
     hud.source.set_key_hint(hint, &ui.source.config.keys);
     let scene = &game.scene;
-    let camera =
-        scene.view_control.active().is_some() || scene.commentary.view_control_override().is_some();
+    let camera = scene.view_control.active().is_some()
+        || scene.commentary.view_control_override().is_some()
+        || scene.vehicles.occupied();
     if !ui.source.paused() && !camera {
         hud.source.draw_zoom(&game.inventory, game.scene.time);
     }

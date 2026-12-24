@@ -37,6 +37,7 @@ pub use gun_aim::GunAim;
 pub use triggers::WATERY_DEATH_SOUNDS;
 mod turning;
 mod types;
+pub mod vehicles;
 use turning::{angle_diff, clamp_yaw};
 pub use types::{ChoreographyState, PhysGunPickup, SceneAnimationState};
 
@@ -469,6 +470,7 @@ pub struct Scene {
     pub color_correction: crate::color_correction::ColorCorrection,
     /// The point_viewcontrol and env_zoom the local player's view follows.
     pub view_control: crate::view_control::ViewControl,
+    pub vehicles: vehicles::Vehicles,
     /// func_tracktrain trains and the moves they and point_teleport give the player.
     pub trains: crate::trains::Trains,
     pub buttons: buttons::Buttons,

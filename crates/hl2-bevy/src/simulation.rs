@@ -9,6 +9,7 @@ pub(crate) mod script;
 mod scripts;
 #[cfg(test)]
 mod swimming;
+mod vehicle;
 mod view;
 use hl2_simulation::physics::Physics;
 use modkit_core::{
@@ -79,6 +80,8 @@ pub struct Simulation {
     pub camera_turn: Option<hl2_simulation::view_control::Turn>,
     /// The env_zoom field of view (from the latest world tick), overriding `fov`.
     pub zoom_fov: Option<f32>,
+    /// The seat of the vehicle the player is in.
+    vehicle: Option<vehicle::Seat>,
     pub loading: bool,
     pub jump_suppressed: bool,
     pub transition: bool,
@@ -155,6 +158,7 @@ impl Simulation {
             view_control: None,
             camera_turn: None,
             zoom_fov: None,
+            vehicle: None,
             loading: false,
             jump_suppressed: false,
             transition: false,
@@ -331,6 +335,7 @@ impl Simulation {
         self.eye = eye;
         self.player = Player::new(eye);
         self.view_control = None;
+        self.vehicle = None;
         self.zoom_fov = None;
         self.with_extensions(|extension, simulation| extension.map_changed(simulation));
         if direct {
@@ -686,6 +691,9 @@ impl Simulation {
     }
 
     fn step_player(&mut self, mut game: Option<&mut crate::gameplay::Gameplay>) {
+        if (game.as_deref_mut()).is_some_and(|game| self.ride_vehicle(game)) {
+            return;
+        }
         if self.fly {
             if let Some(game) = game {
                 game.scene.trains.player_ladders.cancel();

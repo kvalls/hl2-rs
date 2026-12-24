@@ -45,6 +45,8 @@ pub type Zoom = crate::weapon_crossbow::FovRamp;
 pub struct ViewControl {
     /// The enabled `point_viewcontrol` and when it was enabled.
     camera: Option<(usize, f64)>,
+    /// Every camera that had the view (SDK `m_hPlayer` is set for good).
+    used: std::collections::BTreeSet<usize>,
     pub zoom: Option<Zoom>,
 }
 
@@ -84,16 +86,19 @@ impl ViewControl {
     pub fn enable(&mut self, id: usize, time: f64) -> Option<usize> {
         let previous = self.camera.map(|(c, _)| c).filter(|&c| c != id);
         self.camera = Some((id, time));
+        self.used.insert(id);
         previous
     }
 
-    /// `Disable`: returns whether `id` was the active camera (it then fires `OnEndFollow`).
+    /// `Disable`: the player gets his view back, also from another camera that took it after
+    /// this one (Episode One's intro ends so). Returns whether `id` ever had the view; one that
+    /// did fires `OnEndFollow`.
     pub fn disable(&mut self, id: usize) -> bool {
-        let active = self.camera.is_some_and(|(c, _)| c == id);
-        if active {
+        let used = self.used.contains(&id);
+        if used {
             self.camera = None;
         }
-        active
+        used
     }
 
     pub fn active(&self) -> Option<usize> {
@@ -299,8 +304,13 @@ mod tests {
             angles.distance(Vec3::new(-20., 60., 35.)) < 1e-3,
             "{view:?}"
         );
-        assert!(!control.disable(0));
+        assert!(!control.disable(1), "never had the view");
         assert!(control.disable(2));
+        assert_eq!(control.active(), None);
+        // Episode One's intro ends with Disable to a camera that another one took over from.
+        control.enable(0, 3.);
+        control.enable(2, 4.);
+        assert!(control.disable(0));
         assert_eq!(control.active(), None);
     }
 

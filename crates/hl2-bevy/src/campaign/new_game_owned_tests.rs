@@ -141,3 +141,46 @@ fn lost_coast_new_game_gives_the_player_control_after_the_intro() {
     assert!(landed.distance(start) > 200., "{landed}");
     assert!(feet(&app).distance(landed) > 200., "{}", feet(&app));
 }
+
+/// Episode One opens on `script_intro` views, then puts the player into the vehicle `blackout`
+/// that Dog digs out; its exit hands him over to himself on the street.
+#[test]
+#[ignore = "requires owned HL2 installation"]
+fn episode_one_new_game_gives_the_player_control_after_the_intro() {
+    let root = source_assets::install::discover().expect("owned install");
+    let mut app = menu(&root);
+    new_game(&mut app, "episodic", "ep1_citadel_00");
+    let mut rode = None;
+    let mut freed = None;
+    for tick in 0..10_000 {
+        app.update();
+        let occupied = (app.world().resource::<Gameplay>().scene.vehicles).occupied();
+        if occupied {
+            rode.get_or_insert(tick);
+        } else if rode.is_some() {
+            freed = Some(tick);
+            break;
+        }
+    }
+    // At 103.35 s and, with the 0.97 s of its exit animation, 133.27 s.
+    let (rode, freed) = (rode.expect("gets in"), freed.expect("gets out"));
+    assert!((6880..6900).contains(&rode), "{rode}");
+    assert!((8875..8895).contains(&freed), "{freed}");
+    assert!(app.world().resource::<Simulation>().view_control.is_none());
+    let intro = &app.world().resource::<Gameplay>().scene.intro.script;
+    assert!(intro.frame(1000.).is_none(), "the intro still has the view");
+    // `point_clientcommand` gave the suit, with commentary off.
+    assert!(app.world().resource::<Gameplay>().inventory.suit);
+    for _ in 0..20 {
+        app.update();
+    }
+    let landed = feet(&app);
+    assert!((landed.z + 143.).abs() < 2., "not on the street: {landed}");
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::KeyW);
+    for _ in 0..100 {
+        app.update();
+    }
+    assert!(feet(&app).distance(landed) > 60., "{landed} {}", feet(&app));
+}
