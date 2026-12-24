@@ -240,7 +240,10 @@ pub fn prepare_npcs(
     revision: u32,
     scene: &crate::entities::Scene,
 ) -> crate::npc::Controller {
-    let graph = load_graph(world, vfs, map, revision);
+    let mut graph = load_graph(world, vfs, map, revision);
+    if let Some(graph) = &mut graph {
+        crate::npc::made_links::add(world, graph);
+    }
     let restrictions = graph
         .as_ref()
         .map(|g| crate::npc::NavRestrictions::from_world(world, g))

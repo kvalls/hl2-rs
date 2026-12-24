@@ -42,7 +42,8 @@ pub(super) fn node_feet(graph: &Graph, node: usize, hull: HullType) -> Option<Ve
 /// `node_feet`, with a ladder's climb nodes (their info holds the climb bits) for climbers.
 pub(super) fn route_feet(graph: &Graph, node: usize, hull: HullType, climbs: bool) -> Option<Vec3> {
     let value = graph.nodes.get(node)?;
-    let ground = value.node_type == NODE_GROUND && value.info == 0;
+    // A ground node's info (bits_DONT_DROP, forced hulls) only told the graph's builder things.
+    let ground = value.node_type == NODE_GROUND;
     let climb = climbs && value.node_type == NODE_CLIMB;
     if !(ground || climb) {
         return None;
@@ -147,10 +148,12 @@ fn candidates<W: NpcCollisionWorld>(
         .take(10)
         .filter_map(|(index, _)| {
             let feet = node_feet(graph, index, actor.hull)?;
+            // From the point to the node: a point inside a thin floor (a mark under
+            // d1_trainstation_04's elevator) sees out of it.
             let visible = world
                 .npc_trace_hull(
-                    feet + view,
                     point + Vec3::Z,
+                    feet + view,
                     Hull {
                         mins: Vec3::ZERO,
                         maxs: Vec3::ZERO,
@@ -160,7 +163,9 @@ fn candidates<W: NpcCollisionWorld>(
                         ..query
                     },
                 )
-                .clear_path();
+                .trace
+                .fraction
+                >= 1.;
             (visible
                 && npc_probe::fits(world, feet, actor.ground.hull, query)
                 && npc_probe::stand(world, feet, actor.ground, query))
@@ -517,3 +522,6 @@ impl Planner<'_> {
         route
     }
 }
+
+#[cfg(test)]
+mod owned_tests;

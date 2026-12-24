@@ -1,4 +1,6 @@
 //! Graph links and nodes no actor may use: unusable links, CAI_DynamicLink states.
+pub mod made_links;
+
 use glam::Vec3;
 use modkit_core::World;
 use source_assets::navigation::Graph;
@@ -12,8 +14,8 @@ pub struct NavRestrictions {
     pub dynamic: BTreeMap<usize, Vec<usize>>,
     /// Links whose dynamic link is LINK_OFF (bits_LINK_OFF).
     pub off_links: BTreeSet<usize>,
-    /// info_node_link entities whose nodes or link are not in the graph (the SDK creates
-    /// a missing link when hull bits are set; not modeled).
+    /// info_node_link entities whose nodes or link are not in the graph (`made_links` adds a
+    /// missing link for the hulls in their flags).
     pub missing_dynamic: usize,
 }
 /// MAX_NODE_LINK_DIST / MAX_AIR_NODE_LINK_DIST (ai_node.h).

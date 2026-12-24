@@ -25,7 +25,7 @@ mod tracks;
 mod turning;
 mod update;
 mod waiting;
-pub use restrictions::NavRestrictions;
+pub use restrictions::{made_links, NavRestrictions};
 pub use tolerance::Tolerance;
 pub(crate) use tracks::DirectionalStride;
 use tracks::Strides;
@@ -1182,6 +1182,39 @@ pub(crate) mod tests {
         assert!(r.set_dynamic(0, true) && r.off_links.is_empty());
         assert!(r.set_dynamic(1, false) && r.off_links == [0].into());
         assert!(!r.set_dynamic(2, true));
+    }
+    /// d1_trainstation_04's elevator_link: no such link is in the graph file, and it is off until
+    /// the doors open.
+    #[test]
+    fn a_node_link_with_hulls_is_added_to_the_graph() {
+        let mut g = graph(&[Vec3::ZERO, Vec3::X * 40.], &[]);
+        g.hammer_ids = vec![1388, 1454];
+        let link = |flags: &str| {
+            let pairs = [
+                ("classname", "info_node_link"),
+                ("StartNode", "1388"),
+                ("EndNode", "1454"),
+                ("linktype", "1"),
+                ("initialstate", "0"),
+                ("spawnflags", flags),
+            ];
+            let own = |(k, v): (&str, &str)| (k.to_owned(), v.to_owned());
+            World {
+                entities: vec![modkit_core::Entity {
+                    properties: pairs.map(own).into(),
+                }],
+                ..Default::default()
+            }
+        };
+        made_links::add(&link("0"), &mut g);
+        assert!(g.links.is_empty());
+        let world = link("5");
+        made_links::add(&world, &mut g);
+        assert_eq!(g.links.len(), 1);
+        assert_eq!(g.links[0].accepted_move_types[..4], [1, 0, 1, 0]);
+        let mut r = NavRestrictions::from_world(&world, &g);
+        assert_eq!((r.missing_dynamic, r.off_links.len()), (0, 1));
+        assert!(r.set_dynamic(0, true) && r.off_links.is_empty());
     }
     fn graph(points: &[Vec3], edges: &[(usize, usize)]) -> Graph {
         Graph {
