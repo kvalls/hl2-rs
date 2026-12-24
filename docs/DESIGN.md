@@ -2300,39 +2300,38 @@ that are kicked about.
 
 Not the same yet: the APC of the street (npc_vehicledriver), the windows (`WindowImposter`).
 
-14z-z17. Plan: Combine cameras (2026-12-24, not started)
+14z-z17. Combine cameras (2026-12-24)
 
-The most heard and seen difference on the first three maps: retail's npc_combine_camera deploys,
-sweeps or follows somebody, pings and hums once a second and takes photos; ours stands still and
-silent. Source npc_combinecamera.cpp:
+`ai/combine_camera` is npc_combinecamera.cpp as recorded demos of the retail game show it: it
+deploys and retracts through its transitions ("deploy", "retract"), thinks every 3 ticks while it
+searches and every 7 while it follows somebody (SetNextThink rounds to ticks), sweeps 45 degrees to
+each side at 4 degrees a think, pings every 69 ticks, finds the player within its inner radius,
+accepts anybody else until an ai_relationship is applied anew, and takes four photos 35 ticks apart
+when angry. `ai/runtime/cameras` gives it whom it senses and where its lens looks (the attachment
+"eyes" steers a closed loop, as UpdateFacing does); its lens, scanners' parts and manhacks' panels
+are `Scene::parts`. SetTargetEntity is an unhandled input in retail too. Open: retail's eye glow adds
+about seven times the light of ours at the same size.
 
-- State: enabled unless spawn flag 128. Enable deploys (deploy animation, then open idle, Move sound,
-  height 64), Disable retires (closed idle, height 24, eye disabled). `camera_activity` in
-  entities/sequences.rs has the activities; the deploy animation is skipped at the map's start.
-- Searching, every 0.05 s: goal pitch 15, goal yaw = its own yaw + sin(2 time) x 45, Ping once a
-  second, eye idle. With an enemy, every 0.1 s: the goal points from the eyes at the enemy's center.
-- Enemy: none with flag 64; else the best one it senses within the outer radius, in its view cone
-  (0.5) and visible (cone 0.707). outerradius defaults to 300, innerradius to 450; swapped when the
-  outer one is smaller. SetTargetEntity is to be checked in retail.
-- A new enemy within the inner radius: OnFoundEnemy; the player: eye found, OnFoundPlayer, and Active
-  or with flag 32 SetAngry; anybody else: eye happy for 2 s, neutral from then on. Enemy lost:
-  BecomeIdle, not angry any more.
-- Facing: per think aim_pitch and aim_yaw each move at most 0.1 x (180 with an enemy, else 60)
-  degrees / 1.5 towards the goal; the Move sound at most once a second while one moved over 0.1.
-- Angry: Angry sound, 0.4 s later up to four photos 0.5 s apart: flash sprite (light_glow03,
-  attachment 2) at 255 for 0.1 s, gone over 0.25 s, Click sound.
-- Eye glow (glow1, attachment 2; scale/brightness): idle green 0.4/164; seeking orange, blinking
-  0.25/164 and 0.2/64; found orange 0.45/220; happy green 0.5/255; angry red 0.4/164; disabled green
-  0.1/0.
-- 50 health, Die sound; no shadow; nobody can stand on it.
+14z-z18. d1_trainstation_04 beside the retail game (2026-12-24)
 
-Where it goes: `ai/scanner` is the closest NPC to follow (its `pose.rs` sets pose parameters, which
-`entities/choreography/pose.rs` puts into the drawn pose; `ai/host.rs` answers sight queries).
+The route leads from the attic over the roofs and through the knockout to Alyx's elevator and the
+secret door; both games play it to the end. What was missing, each with a test:
 
-Steps: (1) state and thinks in a simulation module, with tests (sweep, ping rate, view cone, photos);
-(2) pose parameters, glow and flash in the host; (3) packaged comparison with the retail runs of the
-three maps (count and times of deploy.wav and ping.wav, OnFoundPlayer, the gate's SetAngry); (4) frame
-time with the cameras of d1_trainstation_01 in view, before and after.
+- A scene's walk ordered while its actor still walks for another event waits for him to stand
+  (`npc/waiting.rs`, ProcessMoveToSceneEvent).
+- `World::bone_followers`: a prop_dynamic whose model lists bone_followers (44 gates, elevator doors
+  and guns of the campaign) has a collider per bone (`physics/followers.rs`) that `posed_colliders`
+  moves with the animation, as it moves NPCs' hitboxes.
+- prop_physics that may not move collide with their .phy, not with their picture's triangles.
+- info_node_link adds the link its hulls ask for (`npc/restrictions/made_links.rs`); a ground node's
+  info bits do not exclude it; a node sees a goal along a line from the goal; a node may also fit a
+  step higher; a place to stand only needs something below it.
+- NPCs on a moving func_tracktrain go with it (`entities/riding.rs`).
+- Cops with guns: `ai/metropolice/gun.rs` (advance, charge, line of fire, hide and reload). Squad
+  shooting slots, manhacks, bursts and airboats are not modeled.
+- A tick's step may end on an edge when the whole 16-unit step stands (`npc_probe::short_step`).
+- A used prop door moves when its handle has turned (`entities/door_use.rs`): the first think that
+  sees AE_DOOR_OPEN passed or the animation past its last visible cycle.
 
 ## Paused: private decompilation coverage (passes01-14 record)
 

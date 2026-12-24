@@ -102,10 +102,8 @@
   "b018ebaf47db",
   "b1f6bf83d509",
   "b2794ce5c815",
-  "b37979a42461",
   "b49ec7f1774a",
   "b5d102b845ac",
-  "b834caf3ed6c",
   "ba26c28f42a7",
   "ba5494309285",
   "bd75b3a27c29",
@@ -142,9 +140,9 @@
   "crates/hl2-bevy/src/video.rs": 1022,
   "crates/hl2-simulation/src/ai/default_schedules.rs": 1247,
   "crates/hl2-simulation/src/ai/runtime.rs": 2215,
-  "crates/hl2-simulation/src/gameplay.rs": 2825,
-  "crates/hl2-simulation/src/npc.rs": 1009,
-  "crates/hl2-simulation/src/physics.rs": 2654,
+  "crates/hl2-simulation/src/gameplay.rs": 2800,
+  "crates/hl2-simulation/src/npc.rs": 1006,
+  "crates/hl2-simulation/src/physics.rs": 2653,
   "crates/hl2-simulation/src/projectiles.rs": 1248,
   "crates/hl2-ui/src/gameui/options.rs": 2519,
   "crates/hl2-ui/src/hud.rs": 1150,
@@ -207,7 +205,7 @@
    103
   ],
   "crates/hl2-simulation/src/ai/metropolice.rs::select_inner": [
-   126
+   111
   ],
   "crates/hl2-simulation/src/ai/runtime.rs::think": [
    1103
@@ -282,7 +280,7 @@
    173
   ],
   "crates/hl2-simulation/src/physics.rs::add_model_instance": [
-   214
+   211
   ],
   "crates/hl2-simulation/src/physics.rs::spawn_ragdoll": [
    102
