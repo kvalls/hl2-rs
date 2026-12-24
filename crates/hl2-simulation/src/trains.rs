@@ -133,7 +133,7 @@ impl Links {
     }
 }
 
-/// The trains of a map and the player moves of this tick.
+/// The trains and ladders of a map and the player moves of this tick.
 #[derive(Clone, Debug, Default)]
 pub struct Trains {
     pub trains: BTreeMap<usize, Train>,
@@ -150,6 +150,7 @@ pub struct Trains {
     pub teleport: Option<Teleport>,
     /// func_rotating state, created at each one's first tick (rotating.rs).
     pub rotating: BTreeMap<usize, crate::rotating::Rotating>,
+    pub player_ladders: crate::player_ladders::PlayerLadders,
 }
 
 /// The end of a `look_ahead`: the node whose segment holds the point, the node after it,

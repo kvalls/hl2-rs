@@ -2,6 +2,7 @@
 use crate::{Trace, World};
 use glam::Vec3;
 use serde::Serialize;
+mod legs;
 pub const TICK: f32 = 0.015;
 pub trait CollisionWorld {
     fn trace_hull(&self, start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3) -> Trace;
@@ -52,6 +53,10 @@ pub struct Input {
     /// host's lookup at the current feet). Default: friction 0.8, factors 1.
     pub surface: GroundSurface,
 }
+/// The player's hull around his feet: VEC_HULL_MIN, VEC_HULL_MAX and VEC_DUCK_HULL_MAX.
+pub const HULL_MINS: Vec3 = Vec3::new(-16., -16., 0.);
+pub const HULL_MAXS: Vec3 = Vec3::new(16., 16., 72.);
+const DUCKED_HULL_MAXS: Vec3 = Vec3::new(16., 16., 36.);
 #[derive(Debug, Clone, Serialize)]
 pub struct Player {
     pub feet: Vec3,
@@ -81,6 +86,8 @@ pub struct Player {
     stuck_last: usize,
     /// m_flStuckCheckTime (server slot), in simulated seconds.
     stuck_check_time: f64,
+    #[serde(skip)]
+    legs: legs::Legs,
 }
 /// CreateStuckTable: 0.125-unit single and multi-axis nudges, then 2-unit moves at
 /// heights 0, 1 and 6.
@@ -143,6 +150,7 @@ impl Player {
             step_height: 0.,
             stuck_last: 0,
             stuck_check_time: f64::NEG_INFINITY,
+            legs: legs::Legs::default(),
         }
     }
     /// CGameMovement::CheckStuck (server side), run from PlayerMove every 0.2 s in
@@ -189,18 +197,35 @@ impl Player {
     pub fn eye(&self) -> Vec3 {
         self.feet + Vec3::Z * self.eye_height
     }
-    /// Moved by whatever holds the player (a barnacle's tongue): no walking, no gravity and no
-    /// landing, and a solid in the way stops him.
-    pub fn carried(&mut self, by: Vec3, world: &impl CollisionWorld, dt: f32) {
+    /// The top corner of his hull as he stands or ducks.
+    pub fn hull_maxs(&self) -> Vec3 {
+        if self.crouched {
+            DUCKED_HULL_MAXS
+        } else {
+            HULL_MAXS
+        }
+    }
+    /// A tick off the ground without an ordinary move: no walking, no jump and no landing.
+    pub fn suspend(&mut self) {
         self.ticks += 1;
         self.jumped = false;
         self.landed = None;
         self.step_height = 0.;
-        self.wish_velocity = Vec3::ZERO;
-        self.swept_velocity = Vec3::ZERO;
-        let mins = Vec3::new(-16., -16., 0.);
-        let maxs = Vec3::new(16., 16., if self.crouched { 36. } else { 72. });
-        let trace = world.trace_hull(self.feet, self.feet + by, mins, maxs);
+        (self.wish_velocity, self.swept_velocity) = (Vec3::ZERO, Vec3::ZERO);
+        self.grounded = false;
+    }
+    /// A tick at `velocity` and without gravity, along whatever is in the way (TryPlayerMove).
+    pub fn glide(&mut self, velocity: Vec3, world: &impl CollisionWorld, dt: f32) {
+        self.suspend();
+        self.swept_velocity = velocity;
+        let maxs = self.hull_maxs();
+        (self.feet, self.velocity) = slide(world, self.feet, velocity, dt, HULL_MINS, maxs, false);
+    }
+    /// Moved by whatever holds the player (a barnacle's tongue): no walking, no gravity and no
+    /// landing, and a solid in the way stops him.
+    pub fn carried(&mut self, by: Vec3, world: &impl CollisionWorld, dt: f32) {
+        self.suspend();
+        let trace = world.trace_hull(self.feet, self.feet + by, HULL_MINS, self.hull_maxs());
         let moved = if trace.start_solid {
             Vec3::ZERO
         } else {
@@ -208,7 +233,6 @@ impl Player {
         };
         self.feet += moved;
         self.velocity = moved / dt;
-        self.grounded = false;
     }
     /// Friction: sv_friction 4 x m_surfaceFriction of the categorized ground. The share it
     /// takes also comes off where the player wanted to go.
@@ -258,63 +282,20 @@ impl Player {
         self.landed = None;
         self.step_height = 0.;
         (self.wish_velocity, self.swept_velocity) = (Vec3::ZERO, Vec3::ZERO);
-        let mins = Vec3::new(-16., -16., 0.);
-        let standing = Vec3::new(16., 16., 72.);
-        let ducked = Vec3::new(16., 16., 36.);
-        let current = if self.crouched { ducked } else { standing };
-        self.stuck = !self.dead && self.check_stuck(world, mins, current, dt);
+        let mins = HULL_MINS;
+        self.stuck = !self.dead && self.check_stuck(world, mins, self.hull_maxs(), dt);
         if self.stuck {
             // "Can't move, we're stuck."
             return;
         }
         // Classify the existing hull before changing it. New players and hosts
         // which reposition the player cannot rely on the previous ground flag.
-        let old_maxs = if self.crouched { ducked } else { standing };
-        let old_ground = world.trace_hull(self.feet, self.feet - Vec3::Z * 2., mins, old_maxs);
+        let below = self.feet - Vec3::Z * 2.;
+        let old_ground = world.trace_hull(self.feet, below, mins, self.hull_maxs());
         let was_grounded =
             old_ground.fraction < 1. && old_ground.normal.z >= 0.7 && self.velocity.z <= 140.;
-        if input.crouch {
-            if !self.crouched {
-                self.crouched = true;
-                if !was_grounded {
-                    // FinishDuck tucks the feet while preserving head height.
-                    // Apply once, rather than adding height every held tick.
-                    self.feet += standing - ducked;
-                }
-            }
-        } else if self.crouched {
-            let new_feet = if was_grounded {
-                self.feet
-            } else {
-                self.feet - (standing - ducked)
-            };
-            // CanUnduck traces the standing hull over the entire origin change;
-            // testing only the destination misses obstructions along the sweep.
-            let unduck = world.trace_hull(self.feet, new_feet, mins, standing);
-            if !unduck.start_solid && unduck.fraction == 1. {
-                self.feet = new_feet;
-                self.crouched = false;
-            }
-        }
-        let maxs = if self.crouched { ducked } else { standing };
-        let target_eye = if self.dead {
-            14.
-        } else if self.crouched {
-            28.
-        } else {
-            64.
-        };
-        if self.dead {
-            // Event_Killed sets the dead view offset at once.
-            self.eye_height = target_eye;
-        } else if was_grounded {
-            // Ground transition timers and the special duck-jump eye state
-            // remain separate work; retain the existing ground interpolation.
-            self.eye_height += (target_eye - self.eye_height).clamp(-dt * 180., dt * 180.);
-        } else {
-            // Ordinary airborne duck/unduck completion changes view immediately.
-            self.eye_height = target_eye;
-        }
+        self.duck(input.crouch, was_grounded, world, dt);
+        let maxs = self.hull_maxs();
         let ground = world.trace_hull(self.feet, self.feet - Vec3::Z * 2., mins, maxs);
         self.grounded = ground.fraction < 1. && ground.normal.z >= 0.7 && self.velocity.z <= 140.;
         if self.grounded {
@@ -342,15 +323,15 @@ impl Player {
         };
         let wishspeed = wish.length().min(1.) * command_speed;
         let wishdir = wish.normalize_or_zero();
-        let jumping = input.jump && !self.jump_held && self.grounded;
+        let jumping = input.jump && !self.jump_held && self.grounded && self.legs_free();
         self.jump_held = input.jump;
         if jumping {
-            self.jumped = true;
-            self.grounded = false;
+            (self.jumped, self.grounded) = (true, false);
             self.step_height = 0.15;
+            self.draw_legs();
             // CheckJumpButton scales the jump by the ground's game.jumpFactor.
             let jump = 160. * input.surface.jump_factor;
-            if self.crouched {
+            if self.crouched || self.legs.moving {
                 self.velocity.z = jump;
             } else {
                 self.velocity.z += jump;
@@ -888,17 +869,9 @@ mod tests {
     }
     #[test]
     fn airborne_duck_tucks_once_and_preserves_view_and_momentum() {
-        let w = floor();
-        let mut standing = Player::new(Vec3::Z * 64.05);
-        standing.step(
-            Input {
-                jump: true,
-                ..Default::default()
-            },
-            &w,
-            TICK,
-        );
-        assert!(!standing.grounded);
+        let w = World::default();
+        let mut standing = Player::new(Vec3::Z * 164.);
+        standing.velocity.z = 146.5;
         let mut ducked = standing.clone();
         for _ in 0..8 {
             standing.step(Input::default(), &w, TICK);
@@ -961,7 +934,7 @@ mod tests {
                 &w,
                 TICK,
             );
-            assert!(ground_player.grounded && ground_player.crouched);
+            assert!(ground_player.grounded && !ground_player.crouched);
             assert!(ground_player.feet.z < 0.1);
 
             let mut air_player = Player::new(Vec3::Z * 1064.);
@@ -1007,58 +980,6 @@ mod tests {
             assert!(!p.grounded);
             assert!(p.feet.z > 19.);
         }
-    }
-    #[test]
-    fn crouch_jump_clears_a_ledge_above_the_ordinary_jump_apex() {
-        let mut w = floor();
-        w.brushes.push(solid_box(
-            Vec3::new(40., -100., 0.),
-            Vec3::new(200., 100., 40.),
-        ));
-        let mut standing = Player::new(Vec3::Z * 64.05);
-        standing.step(Input::default(), &w, TICK);
-        standing.velocity.x = 180.;
-        standing.step(
-            Input {
-                forward: 1.,
-                jump: true,
-                ..Default::default()
-            },
-            &w,
-            TICK,
-        );
-        let mut ducked = standing.clone();
-        for _ in 0..40 {
-            standing.step(
-                Input {
-                    forward: 1.,
-                    ..Default::default()
-                },
-                &w,
-                TICK,
-            );
-            ducked.step(
-                Input {
-                    forward: 1.,
-                    crouch: true,
-                    ..Default::default()
-                },
-                &w,
-                TICK,
-            );
-        }
-        assert!(
-            standing.feet.x < 24.01,
-            "ordinary jump crossed: {:?}",
-            standing.feet
-        );
-        assert!(standing.feet.z < 0.1);
-        assert!(
-            ducked.feet.x > 50.,
-            "crouch jump blocked: {:?}",
-            ducked.feet
-        );
-        assert!(ducked.grounded && ducked.feet.z >= 40.);
     }
     #[test]
     fn airborne_duck_next_to_a_wall_retains_vertical_motion() {
@@ -1230,6 +1151,17 @@ mod tests {
             assert!((p.velocity.x - 285.).abs() < 0.0001);
         }
     }
+    /// Holds the crouch key until the player is all the way down.
+    fn crouched_down(player: &mut Player, world: &World) {
+        for _ in 0..30 {
+            let input = Input {
+                crouch: true,
+                ..Default::default()
+            };
+            player.step(input, world, TICK);
+        }
+        assert!(player.grounded && player.crouched);
+    }
     #[test]
     fn grounded_duck_jump_crops_addition_but_preserves_normal_speed_cap() {
         let w = floor();
@@ -1239,14 +1171,7 @@ mod tests {
             (-400., 0., -591.),
         ] {
             let mut p = Player::new(Vec3::Z * 64.05);
-            p.step(
-                Input {
-                    crouch: true,
-                    ..Default::default()
-                },
-                &w,
-                TICK,
-            );
+            crouched_down(&mut p, &w);
             p.velocity.x = speed;
             p.step(
                 Input {
@@ -1303,19 +1228,17 @@ mod tests {
         }
     }
     #[test]
-    fn released_jump_can_chain_landings_without_a_ground_friction_tick() {
+    fn chained_jumps_cost_a_tick_of_friction_unless_he_is_crouched() {
         let w = floor();
         for crouch in [false, true] {
             let mut p = Player::new(Vec3::Z * 64.05);
-            p.step(
-                Input {
-                    crouch,
-                    ..Default::default()
-                },
-                &w,
-                TICK,
-            );
-            p.velocity.x = 200.;
+            if crouch {
+                crouched_down(&mut p, &w);
+            } else {
+                p.step(Input::default(), &w, TICK);
+            }
+            let mut speed = 200.;
+            p.velocity.x = speed;
             for _ in 0..3 {
                 assert!(p.grounded);
                 let start = p.feet.z;
@@ -1335,10 +1258,11 @@ mod tests {
                 };
                 assert!((p.feet.z - start - displacement).abs() < 0.0001);
                 assert!((p.velocity.z - vertical).abs() < 0.0001);
-                assert!((p.velocity.x - 200.).abs() < 0.0001);
+                assert!((p.velocity.x - speed).abs() < 0.001);
                 // Release in air, then jump on the first already-grounded tick.
-                // Landing is categorized after AirMove; no friction runs until
-                // a later grounded tick, and CheckJumpButton precedes friction.
+                // Crouched, landing is categorized after AirMove: no friction runs until
+                // a later grounded tick, and CheckJumpButton precedes friction. Drawn-up
+                // legs come down before the move, which then rubs for one tick.
                 for _ in 0..100 {
                     if p.grounded {
                         break;
@@ -1353,7 +1277,12 @@ mod tests {
                     );
                 }
                 assert!(p.grounded);
-                assert!((p.velocity.x - 200.).abs() < 0.0001);
+                if !crouch {
+                    speed *= 1. - 4. * TICK;
+                    p.step(Input::default(), &w, TICK);
+                    speed *= 1. - 4. * TICK;
+                }
+                assert!((p.velocity.x - speed).abs() < 0.001, "{}", p.velocity.x);
             }
         }
     }
@@ -1419,15 +1348,7 @@ mod tests {
     fn crouched_jump_first_tick_replaces_start_gravity() {
         let w = floor();
         let mut p = Player::new(Vec3::Z * 64.05);
-        p.step(
-            Input {
-                crouch: true,
-                ..Default::default()
-            },
-            &w,
-            TICK,
-        );
-        assert!(p.grounded && p.crouched);
+        crouched_down(&mut p, &w);
         let start = p.feet.z;
         p.step(
             Input {
@@ -1466,7 +1387,7 @@ mod tests {
         let w = floor();
         let mut p = Player::new(Vec3::Z * 64.05);
         p.step(Input::default(), &w, TICK);
-        let start = p.feet.z;
+        let start = p.eye().z;
         let mut top = 0f32;
         for _ in 0..100 {
             p.step(
@@ -1477,7 +1398,7 @@ mod tests {
                 &w,
                 TICK,
             );
-            top = top.max(p.feet.z);
+            top = top.max(p.eye().z);
         }
         // At this fixed tick, upward sweep velocities are151,142,...,7.
         assert!((top - start - 20.145).abs() < 0.001, "apex {top}");

@@ -218,25 +218,6 @@ impl Simulation {
             && !(self.background_level && self.background_audio_pending)
             && (!self.paused || self.background_level)
     }
-    /// Moves the player for one tick (their own move, or the tongue that holds them); returns
-    /// the feet after what carried them (a train or lift) and before that move.
-    fn move_player(
-        &mut self,
-        input: Input,
-        mut game: Option<&mut crate::gameplay::Gameplay>,
-    ) -> glam::Vec3 {
-        let feet = self.player.feet;
-        if let Some(game) = game.as_deref_mut() {
-            ride::apply(self, game);
-        }
-        let carried = self.player.feet;
-        self.physics.carry_player_shadow(carried - feet);
-        match game.and_then(|game| game.ai.barnacle_hold()) {
-            Some(by) => self.player.carried(by, &self.physics, TICK),
-            None => self.player.step(input, &self.physics, TICK),
-        }
-        carried
-    }
     /// One tick of a player on foot: what the physics step did to their shadow, their own
     /// move and where the shadow goes next.
     fn walk(&mut self, mut game: Option<&mut crate::gameplay::Gameplay>) {
@@ -244,6 +225,8 @@ impl Simulation {
             velocity: self.player.velocity,
             grounded: self.player.grounded,
             crouched: self.player.crouched,
+            on_ladder: (game.as_deref())
+                .is_some_and(|game| game.scene.trains.player_ladders.climbing()),
             noclip: false,
         };
         self.physics.player_shadow_feedback(&mut self.player);
@@ -273,7 +256,7 @@ impl Simulation {
                 (game.scene).give_way(self.input, &self.player, &self.physics)
             })
         };
-        let carried = self.move_player(input, game.as_deref_mut());
+        let carried = ride::step(self, input, game.as_deref_mut());
         self.eye = self.player.eye();
         // The player's VPhysics shadow pushes and weighs down movable props.
         let held = game.as_deref().and_then(|game| {

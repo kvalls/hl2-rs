@@ -3,15 +3,42 @@
 //! a pusher, or one CPushBlockerEnum::IntersectsPushers finds inside the pusher's new pose,
 //! moves with it, and FinishRotPushedEntity turns its view by the pusher's yaw). The scene
 //! also learns whether the player is off the ground (UTIL_ScreenShake skips such a player).
+//! Then that move itself, unless a barnacle or a ladder has the player.
 
 use super::Simulation;
 use crate::gameplay::Gameplay;
 use glam::Vec3;
+use modkit_core::movement::{HULL_MINS, Input, TICK};
 
-pub(super) fn apply(sim: &mut Simulation, game: &mut Gameplay) {
+/// Moves the player for one tick; returns the feet after what carried them (a train or lift) and
+/// before their own move, the ladder's or the tongue's that holds them.
+pub(super) fn step(sim: &mut Simulation, input: Input, mut game: Option<&mut Gameplay>) -> Vec3 {
+    let feet = sim.player.feet;
+    if let Some(game) = game.as_deref_mut() {
+        apply(sim, game);
+    }
+    let carried = sim.player.feet;
+    sim.physics.carry_player_shadow(carried - feet);
+    if let Some(game) = game {
+        let (player, physics) = (&mut sim.player, &sim.physics);
+        if let Some(by) = game.ai.barnacle_hold() {
+            game.scene.trains.player_ladders.cancel();
+            player.carried(by, physics, TICK);
+            return carried;
+        }
+        if (game.scene).climb_ladder(player, physics, &input, sim.pitch) {
+            return carried;
+        }
+    }
+    sim.player.step(input, &sim.physics, TICK);
+    carried
+}
+
+fn apply(sim: &mut Simulation, game: &mut Gameplay) {
     game.scene.shakes.player_airborne = !sim.player.grounded;
     if let Some(teleport) = game.scene.trains.teleport.take() {
         // CBasePlayer::Teleport with angles snaps the view; the velocity stays.
+        game.scene.trains.player_ladders.cancel();
         sim.player.feet = teleport.feet;
         sim.eye = sim.player.eye();
         sim.pitch = (-teleport.angles.x).to_radians().clamp(-1.53, 1.53);
@@ -22,8 +49,7 @@ pub(super) fn apply(sim: &mut Simulation, game: &mut Gameplay) {
     }
     let time = game.scene.time;
     let pushes = game.scene.trains.pushes.iter().filter(|p| p.time == time);
-    let height = if sim.player.crouched { 36. } else { 72. };
-    let (mins, maxs) = (Vec3::new(-16., -16., 0.), Vec3::new(16., 16., height));
+    let (mins, maxs) = (HULL_MINS, sim.player.hull_maxs());
     for push in pushes {
         let ground = sim
             .physics

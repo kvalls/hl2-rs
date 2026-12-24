@@ -32,6 +32,11 @@ impl PreparedAudio {
                 .into_iter()
                 .map(|r| r.name),
         );
+        if game.scene.trains.player_ladders.has_ladders() {
+            let ladder = game.impacts.step_surface("ladder");
+            cues.extend([ladder.step_left, ladder.step_right].into_iter().flatten());
+            cues.insert(hl2_simulation::player_ladders::MOUNT_SOUND.into());
+        }
         // PhysBreakSound: every surfaceprop's break cue (a prop can break on any map).
         cues.extend(
             game.world
