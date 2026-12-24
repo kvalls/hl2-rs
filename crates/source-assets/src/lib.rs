@@ -1,5 +1,6 @@
 pub mod animation;
 pub mod bink;
+pub mod bone_followers;
 pub mod bsp;
 pub mod captions;
 pub mod door_sounds;

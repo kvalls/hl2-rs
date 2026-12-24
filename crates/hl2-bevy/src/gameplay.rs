@@ -1048,8 +1048,8 @@ impl Gameplay {
         for (id, state) in self.scene.states.iter().enumerate() {
             physics.set_entity(id, state.origin, state.rotation, state.collides());
         }
-        // Studio hitboxes follow each NPC's animated skeleton (bullet hitgroups).
-        hl2_simulation::gameplay::pose_npc_hitboxes(&self.world, &self.scene, physics);
+        // NPCs' hitboxes and animated props' solids follow their skeletons.
+        hl2_simulation::posed_colliders::pose(&self.world, &self.scene, physics);
         // weapon_frag throws from this tick's animation events.
         if !self.inventory.frag.pending.is_empty() {
             let ground = physics

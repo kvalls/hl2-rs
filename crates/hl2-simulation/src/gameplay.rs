@@ -2264,31 +2264,6 @@ pub struct NpcHitReport {
     pub distance: f32,
     pub sneak_attack: bool,
 }
-/// Studio hitbox poses for this tick (the entity collider pose stage): every NPC with
-/// hitboxes takes its animated skeleton; dead/hidden ones are disabled.
-pub fn pose_npc_hitboxes(world: &World, scene: &Scene, physics: &mut Physics) {
-    for (id, key) in physics.studio_hitbox_entities() {
-        let Some(state) = scene.states.get(id) else {
-            continue;
-        };
-        let enabled = state.collides();
-        let skin = if enabled {
-            world
-                .rigs
-                .get(&key)
-                .map(|rig| scene.actor_matrices(rig, id))
-                .unwrap_or_default()
-        } else {
-            Vec::new()
-        };
-        physics.set_npc_hitboxes(
-            id,
-            glam::Mat4::from_rotation_translation(state.rotation, state.origin),
-            &skin,
-            enabled,
-        );
-    }
-}
 /// CBaseEntity::TraceBleed for a bullet/club hit on an NPC: 1/2/4 traces (damage
 /// < 10 / < 25 / more) continuing the shot direction with +/-0.1/0.2/0.3 noise per
 /// axis for 172 units (MASK_SOLID_BRUSHONLY minus grates, ignoring the NPC); each hit

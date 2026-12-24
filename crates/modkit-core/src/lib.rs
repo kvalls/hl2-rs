@@ -203,6 +203,10 @@ pub struct World {
     /// damage table, propdata chunk sets).
     #[serde(default)]
     pub model_prop_data: std::collections::BTreeMap<String, PropData>,
+    /// The bones of an animated prop that carry a solid, each with its pieces in the bone's
+    /// space, per model asset key.
+    #[serde(default)]
+    pub bone_followers: std::collections::BTreeMap<String, Vec<(usize, Vec<ConvexPiece>)>>,
     /// What each door entity sounds like.
     #[serde(default)]
     pub door_sounds: std::collections::BTreeMap<usize, DoorSounds>,

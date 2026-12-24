@@ -513,3 +513,22 @@ fn owned_turnstile_lets_the_player_through_as_natively() {
     // The native start is known to a tick or so.
     assert!(off < 0.05, "{off} s away from native");
 }
+
+/// Two planks that may not move bridge the gap between d1_trainstation_04's roofs. By their
+/// pictures' triangles they held the player where he stepped onto them.
+#[test]
+#[ignore = "requires an installed owned HL2 copy"]
+fn owned_planks_carry_the_player_over_the_street() {
+    let mut physics = Physics::new(&owned_map("d1_trainstation_04"));
+    let mut player = standing_at(Vec3::new(-5224., -4200., 545.));
+    let south = Input {
+        yaw: -std::f32::consts::FRAC_PI_2,
+        ..walk(0.)
+    };
+    for n in 0..110 {
+        tick(&mut physics, &mut player, south);
+        assert!(!player.stuck, "stuck at tick {n}");
+    }
+    let feet = player.feet;
+    assert!(feet.y < -4400. && feet.z > 505., "{feet}");
+}

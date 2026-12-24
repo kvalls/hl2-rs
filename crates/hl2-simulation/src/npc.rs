@@ -24,6 +24,7 @@ mod tolerance;
 mod tracks;
 mod turning;
 mod update;
+mod waiting;
 pub use restrictions::NavRestrictions;
 pub use tolerance::Tolerance;
 pub(crate) use tracks::DirectionalStride;
@@ -679,11 +680,7 @@ impl Controller {
         if pose.scripted_by.is_some() {
             return Err(GoalBlockReason::ScriptOwned);
         }
-        if self.goals.iter().any(|(other, g)| {
-            other.actor == key.actor
-                && *other != key
-                && !matches!(g.state, GoalState::Arrived | GoalState::Canceled)
-        }) {
+        if self.taken(key) {
             return Err(GoalBlockReason::ActorBusy);
         }
         Ok(())
@@ -781,7 +778,7 @@ impl Controller {
             self.clock += f64::from(dt);
         }
         let mut updates = std::mem::take(&mut self.pending);
-        self.note_walking();
+        self.begin_tick(world, poses, transients, dt);
         for (key, goal) in &mut self.goals {
             let busy = matches!(goal.state, GoalState::Blocked(GoalBlockReason::ActorBusy));
             if busy || matches!(goal.state, GoalState::Arrived | GoalState::Canceled) {
@@ -1449,6 +1446,27 @@ pub(crate) mod tests {
         }
         assert!(controller.status(key(1)).unwrap().is_arrived());
         assert!(feet.x >= 187.);
+    }
+    /// Alyx on her way to d1_trainstation_04's elevator: the scene orders the second walk before
+    /// the first is over.
+    #[test]
+    fn a_walk_ordered_during_another_begins_when_that_one_is_over() {
+        let physics = Physics::new(&world(vec![]));
+        let mut controller = make_controller(None);
+        let mut feet = Vec3::ZERO;
+        controller.request(key(1), request(Vec3::X * 100.), pose(feet), &physics, &[]);
+        controller.request(key(2), request(Vec3::X * 300.), pose(feet), &physics, &[]);
+        let mut stood = 0;
+        for _ in 0..80 {
+            tick(&mut controller, &physics, &mut feet, 0.1, false);
+            let first = controller.status(key(1)).unwrap().is_arrived();
+            stood += u32::from(first && !controller.status(key(2)).unwrap().is_moving());
+            if controller.status(key(2)).unwrap().is_arrived() {
+                break;
+            }
+        }
+        assert!(feet.x > 280., "{feet}");
+        assert!((2..=4).contains(&stood), "stands for two thinks: {stood}");
     }
     #[test]
     fn scene_ownership_and_script_animation_cannot_be_stolen_by_retry() {

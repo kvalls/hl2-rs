@@ -65,6 +65,7 @@ pub mod explosion_particles;
 pub mod impacts;
 pub mod pcf_runtime;
 pub mod point_spotlight;
+pub mod posed_colliders;
 pub mod projectile_visuals;
 
 pub mod attention;

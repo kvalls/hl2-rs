@@ -9,6 +9,7 @@ use std::sync::Mutex;
 mod brush_entities;
 mod collisions;
 mod diagnostics;
+mod followers;
 mod hooks;
 mod npc_shadow;
 #[path = "physics_npc_trace.rs"]
@@ -568,6 +569,7 @@ pub struct Physics {
     npc_hitboxes: std::collections::HashSet<ColliderHandle>,
     /// NPCs whose traces use their animated studio hitboxes.
     studio_hitboxes: BTreeMap<usize, StudioHitboxSet>,
+    followers: BTreeMap<usize, followers::Followers>,
     collider_hitgroups: HashMap<ColliderHandle, i32>,
     collider_hitbox_bones: HashMap<ColliderHandle, usize>,
     /// Diagnostics: wall-clock milliseconds of the last tick.
@@ -1002,10 +1004,7 @@ impl Physics {
         instance: &modkit_core::ModelInstance,
         shape_cache: &mut BTreeMap<(String, bool, Option<String>, bool), PropShapes>,
     ) {
-        if instance.background {
-            return;
-        }
-        if !instance.solid {
+        if instance.background || !instance.solid || self.add_followers(world, instance) {
             return;
         }
         let Some(asset) = world.model_assets.get(&instance.asset_key()) else {
@@ -1032,10 +1031,10 @@ impl Physics {
                 .unwrap_or("idle")
                 .to_lowercase()
         });
-        // VPhysics props use their authored .phy pieces once the model loader
-        // read the solid parameters (CPhysicsProp::CreateVPhysics); otherwise
-        // the prior render-hull policy stays.
-        let authored = dynamic
+        // VPhysics props, also those that may not move, use their authored .phy pieces once
+        // the model loader read the solid parameters (CPhysicsProp::CreateVPhysics);
+        // otherwise the prior render-hull policy stays.
+        let authored = (instance.kind.starts_with("prop_physics"))
             .then(|| world.model_physics.get(&instance.asset_key()))
             .flatten();
         let native_eligible = (instance.kind == "static_prop" && instance.solid_mode == Some(6))
