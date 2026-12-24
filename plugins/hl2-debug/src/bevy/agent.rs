@@ -52,6 +52,10 @@ pub(super) fn resume_line(
     ui: &hl2_bevy::ui_host::Console,
 ) -> String {
     let eye = sim.eye();
+    let mut windows = ui.source.open_windows();
+    if ui.source.live_console_open() {
+        windows.push(hl2_ui::console::Window::Console);
+    }
     let resume = crate::agent::Resume {
         map: ui.source.loaded_map.as_ref().map(|map| map.map.as_str()),
         background_level: sim.background_level,
@@ -59,7 +63,7 @@ pub(super) fn resume_line(
         yaw: sim.yaw.to_degrees(),
         pitch: sim.pitch.to_degrees(),
         mode: ui.source.mode(),
-        windows: ui.source.open_windows(),
+        windows,
     };
     let mut args = crate::agent::resume_args(&resume);
     if !sim.background_level

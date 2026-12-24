@@ -134,6 +134,34 @@ impl DialogLayout {
         }
     }
 
+    /// The history over the entry and Submit button filling `area` (canvas pixels), with no
+    /// frame around them and nothing to close or drag.
+    pub fn docked(scale: f32, area: Rect) -> Self {
+        let size = vec2(area.w, area.h) / scale;
+        let bottom = size.y - INSET - ENTRY_TALL;
+        let submit_x = size.x - INSET - SUBMIT_WIDE;
+        Self {
+            origin: vec2(area.x, area.y),
+            scale,
+            size,
+            history: Rect::new(
+                INSET,
+                INSET,
+                (size.x - 2. * INSET).max(0.),
+                (bottom - INSET - ENTRY_INSET).max(0.),
+            ),
+            entry: Rect::new(
+                INSET,
+                bottom,
+                (submit_x - INSET - ENTRY_INSET).max(0.),
+                ENTRY_TALL,
+            ),
+            submit: Rect::new(submit_x, bottom, SUBMIT_WIDE, ENTRY_TALL),
+            // Holds no point.
+            close: Rect::new(0., 0., -1., -1.),
+        }
+    }
+
     /// A frame-relative layout rectangle in canvas pixels.
     pub fn canvas(&self, rect: Rect) -> Rect {
         Rect::new(

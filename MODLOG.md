@@ -1,5 +1,25 @@
 # MODLOG
 
+## 2026-12-24 - The console opens over the running game (`gameplay_console`)
+
+- Agent/model: Claude Code desktop, claude-opus-5-6. No subagents.
+- Changed: `gameplay_console 1` (`hl2-debug`, off by default, saved) docks the console below the
+  F1 header, or at the top without it. It takes keyboard and mouse as the window does, but the
+  game never pauses and commands act at once. In the pause menu, the main menu and while loading,
+  the console key opens the usual window. Core gained the docked panel (`ConsolePanel::set_dock`)
+  and the live console (`hl2_ui::console::live`), off until a contributor enables it.
+  Console drawing builds the wrapped log once a frame instead of twice (the window too).
+- Why: owner request, for agent sessions.
+- Tested how: unit tests in the four crates, among them simulated keyboard and mouse through the
+  host's input systems; hidden packaged games on `d1_trainstation_02`: the game clock ran on with
+  it open, `pause` and resume, the regular window with 0, the saved choice after a restart, a map
+  change, Escape with a completion list, and screenshots without F1, with F1 and with F1 and F4.
+- Result: `d1_canals_03`, uncapped, full log, M1 Pro, another game running: HUD time about
+  0.014 ms closed, 0.25 ms open (0.33 ms before the single build); frame mean 3.49/3.61 ms closed,
+  3.51/3.58 ms open. Per-frame pointer input is not in these numbers.
+- Still broken or not tested: a person's keyboard, mouse and window switching in a visible window
+  (losing the focus with it open keeps the game running: simulated window only); Windows.
+
 ## 2026-12-24 - Glazed doors keep light out as other doors do
 
 - Agent/model: Claude Code desktop, claude-sonnet-5-6. No subagents.

@@ -83,6 +83,7 @@ impl Console {
             }
             Layer::Base => self.base,
         };
+        self.sync_live_console();
     }
 
     /// Synchronizes sub-dialog and confirmation modal windows in `self.shell.windows`.
@@ -270,6 +271,9 @@ impl Console {
             self.deferred.extend(effects);
             return;
         }
+        if self.escape_live_console() {
+            return;
+        }
         shell::escape_pressed(self);
     }
 
@@ -279,7 +283,9 @@ impl Console {
     }
 
     pub fn escape(&mut self) {
-        shell::escape(self);
+        if !self.escape_live_console() {
+            shell::escape(self);
+        }
     }
 
     /// Opens the console on top with the focus, or closes it (focused or not); it opens only
@@ -288,6 +294,7 @@ impl Console {
         let closes_menu = self.console_escape_to_base();
         self.toggle_console_window();
         if closes_menu && !self.console_open() {
+            self.close_live_console();
             self.base = Mode::Gameplay;
             self.sync_mode();
         }
@@ -298,7 +305,9 @@ impl Console {
             self.deferred.extend(effects);
             return;
         }
-        shell::toggle(self);
+        if !self.toggle_live_console() {
+            shell::toggle(self);
+        }
     }
 
     pub fn input(&mut self, input: &Input) -> Vec<Effect> {
@@ -409,7 +418,7 @@ impl Host for Console {
         if self.confirm_box.is_some() {
             return Some(self.confirm_input(input));
         }
-        None
+        self.live_console_input(input)
     }
 
     /// A modal layer inside Options (sub-dialog, its confirmation box, an open list, a key

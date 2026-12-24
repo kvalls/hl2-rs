@@ -5,6 +5,7 @@
 //! command table, and turns the panel's [`Action`]s into what they do.
 
 mod clipboard;
+mod dock;
 mod entry;
 mod mouse;
 mod printed;
@@ -287,6 +288,8 @@ pub struct ConsolePanel {
     drag_word: mouse::WordAnchor,
     /// Where the dialog was dragged or resized.
     pub placement: Placement,
+    /// Where the panel is shown without its dialog, in canvas pixels ([`Self::set_dock`]).
+    dock: Option<Rect>,
     /// Text the copy shortcut put on the clipboard, until the app takes it.
     copied: Option<String>,
     clipboard_menu: Option<clipboard::ClipboardMenu>,
@@ -340,6 +343,7 @@ impl ConsolePanel {
             click_streak: mouse::ClickStreak::default(),
             drag_word: mouse::WordAnchor::None,
             placement: Placement::default(),
+            dock: None,
             copied: None,
             clipboard_menu: None,
             clipboard_labels: Default::default(),
@@ -385,8 +389,9 @@ impl ConsolePanel {
             return Action::None;
         }
         let frame = self.frame(canvas);
-        let placing =
-            self.placement
+        let placing = self.dock.is_none()
+            && self
+                .placement
                 .input(&frame, input.pointer, input.click, input.held, input.time);
         if !placing {
             if let Some(action) = self.pointer_input(canvas, input) {
@@ -527,6 +532,9 @@ impl ConsolePanel {
     /// Where the dialog and its controls are, after dragging and resizing.
     pub fn dialog_layout(&self, canvas: &Canvas) -> DialogLayout {
         let frame = self.frame(canvas);
+        if let Some(area) = self.dock {
+            return DialogLayout::docked(frame.scale, area);
+        }
         let placed = self.placement.place(&frame);
         DialogLayout::at(frame.scale, placed.origin, placed.size)
     }
@@ -701,7 +709,9 @@ impl ConsolePanel {
         let spec = FrameSpec::new(layout.size, look.title);
 
         // Frame background (unclipped):
-        painter.frame_background(&spec);
+        if self.dock.is_none() {
+            painter.frame_background(&spec);
+        }
 
         // Push occluders for console content:
         for occ in occluders {
@@ -709,21 +719,18 @@ impl ConsolePanel {
         }
 
         // Frame foreground (title, close button):
-        painter.frame_foreground(
-            &spec,
-            Some(self.button_state(ConsoleButton::Close, look.closing, look.focused)),
-        );
+        if self.dock.is_none() {
+            let close = self.button_state(ConsoleButton::Close, look.closing, look.focused);
+            painter.frame_foreground(&spec, Some(close));
+        }
 
         // History (`RichText`, `DepressedButtonBorder`): filtered, wrapped, scrolled, one color
         // per level, selected characters highlighted.
         painter.fill(layout.history, self.style.entry);
         painter.sunken(layout.history);
         let view = HistoryView::new(&layout);
-        let history_len = self.history_rows(canvas).len();
-        let rows = view.rows.min(history_len);
-        let scroll = self.scroll.min(history_len - rows);
-        let first = history_len - rows - scroll;
-        selection::draw_history_rows(self, canvas, &layout, &view, &text);
+        let (first, history_len) =
+            selection::draw_history_rows(self, canvas, &layout, &view, &text);
         painter.scroll_bar(
             view.bar,
             first,

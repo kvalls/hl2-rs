@@ -378,7 +378,7 @@ pub(crate) fn controls(
     real_time: Option<Res<Time<Real>>>,
 ) {
     let mut ui = ui;
-    sim.input_claims = Default::default();
+    sim.input_claims = crate::extensions::InputClaims::of_console(ui.as_deref());
     let input = crate::extensions::Input {
         keys: &keys,
         buttons: &buttons,

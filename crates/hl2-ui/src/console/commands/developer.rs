@@ -82,7 +82,7 @@ fn set_console_open(console: &mut Console, spec: &Spec, args: &[String], open: b
     if !args.is_empty() {
         return Err(spec.usage());
     }
-    if console.console_open() != open {
+    if console.console_shown() != open {
         console.toggle_console_window();
     }
     Ok(None)

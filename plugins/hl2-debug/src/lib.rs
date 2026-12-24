@@ -5,6 +5,7 @@ pub mod bevy;
 mod chat_mode;
 pub mod commands;
 pub mod console_editing;
+mod gameplay_console;
 pub mod geometry;
 pub mod messages;
 pub mod objectives;
@@ -65,6 +66,7 @@ pub fn register(extensions: &mut hl2_ui::extensions::Extensions) -> Result<(), S
         objectives::command::spec::<hl2_ui::console::Console>(),
         perf_record::spec::<hl2_ui::console::Console>(),
         messages::spec::<hl2_ui::console::Console>(),
+        gameplay_console::SPEC,
     ])?;
     extensions.commands(&prompt::SPECS)?;
     chat_mode::install(extensions)?;
@@ -75,7 +77,10 @@ pub fn register(extensions: &mut hl2_ui::extensions::Extensions) -> Result<(), S
         Some(console_editing::CONSOLE_REVERSE_SEARCH),
     )?;
     extensions.bindings.extend_from_slice(DEFAULT_BINDINGS);
-    extensions.initialize.push(drop_retired_bindings);
+    extensions.initialize.extend([
+        drop_retired_bindings as fn(&mut _),
+        gameplay_console::restore,
+    ]);
     // `exec` and `objectives load` find scenario files (such as `cfg/manhack_trilogy.json`) beside the launch folder.
     extensions.script_folders.push(".".into());
     // The session watcher sets the agent status on every message: not worth a log line each.

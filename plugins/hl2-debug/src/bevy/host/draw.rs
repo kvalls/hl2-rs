@@ -44,7 +44,8 @@ impl State {
                 bodies: sim.physics.bodies.len(),
             });
         }
-        // Overlays stack down the left edge in the order F1, viewmodel tweak, F4; hidden ones leave no gap.
+        // Overlays stack down from the top in the order F1, live console, viewmodel tweak, F4;
+        // hidden ones leave no gap.
         {
             let stack_top = draw_debug_overlays(self, ui, sim, width, height);
             self.overlay_bottom = stack_top;
@@ -67,6 +68,8 @@ impl State {
                 .as_ref()
                 .map_or(0, |font| font.rows_fit(stack_top, self.geometry_top));
         }
+        // Last, so its popups lie over the panels below it.
+        draw_live_console(ui);
     }
     /// `debug_geometry`: outlines and their panel, under the menus and the console.
     pub(super) fn draw_geometry(
@@ -153,20 +156,22 @@ fn draw_details(
 }
 fn draw_debug_overlays(
     state: &State,
-    ui: &hl2_bevy::ui_host::Console,
+    ui: &mut hl2_bevy::ui_host::Console,
     _sim: &hl2_bevy::simulation::Simulation,
 
     width: f32,
     height: f32,
 ) -> f32 {
-    let painter = crate::overlay::OverlayPainter {
-        canvas: &ui.source.canvas,
-        font: ui.source.overlay_font(),
-    };
     let mut stack_top = 0.;
     if !state.lines.is_empty() {
-        stack_top = painter.draw_debug(&state.lines, &state.profiling_lines) + OVERLAY_GAP;
+        stack_top = crate::painter(&ui.source).draw_debug(&state.lines, &state.profiling_lines)
+            + OVERLAY_GAP;
     }
+    ui.source.place_live_console(stack_top);
+    if ui.source.live_console_open() {
+        stack_top += ui.source.live_console_bounds().h + OVERLAY_GAP;
+    }
+    let painter = crate::painter(&ui.source);
     if state.viewmodel_debug.enabled
         && let Some(profile) = state.viewmodel_debug.profile
     {
@@ -195,4 +200,13 @@ fn draw_debug_overlays(
         stack_top = painter.draw_background_debug(&lines, stack_top) + OVERLAY_GAP;
     }
     stack_top
+}
+/// The console over the game, on the backing of the other overlays.
+fn draw_live_console(ui: &hl2_bevy::ui_host::Console) {
+    if ui.source.live_console_open() {
+        let r = ui.source.live_console_bounds();
+        let backing = crate::overlay::PANEL_BACKING;
+        ui.source.canvas.rectangle(r.x, r.y, r.w, r.h, backing);
+        ui.source.draw_live_console(ui.source.clock());
+    }
 }

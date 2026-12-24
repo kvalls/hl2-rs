@@ -10,6 +10,7 @@ mod effect;
 mod focus;
 pub(crate) mod fonts;
 pub mod frame_rate;
+mod live;
 mod loading;
 mod scheme;
 use fonts::load_ui_fonts;
@@ -95,6 +96,7 @@ pub struct Console {
     /// What the windows are over: the main menu, the pause menu or the game.
     base: Mode,
     restore_console_on_pause: bool,
+    live: live::LiveConsole,
     /// The window stack and focus (the Options dialog and the console), the console dialog,
     /// Escape held over a dialog, key repeat and the latest pointer.
     pub shell: Shell<Window>,
@@ -321,6 +323,7 @@ impl Default for Console {
             mode: Mode::Gameplay,
             base: Mode::Gameplay,
             restore_console_on_pause: false,
+            live: Default::default(),
             // `Frame.FocusTransitionEffectTime` of the installed desktop scheme.
             shell: Shell::new(
                 0.3,
@@ -497,6 +500,7 @@ impl Console {
             }
         }
         self.sync_dialog_windows();
+        self.sync_live_console();
         std::mem::take(&mut self.deferred)
     }
 

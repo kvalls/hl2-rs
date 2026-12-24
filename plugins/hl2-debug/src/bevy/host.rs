@@ -25,6 +25,9 @@ pub struct State {
     viewmodel_debug: ViewmodelDebug,
     background_debug: crate::bevy::background::BackgroundDebug,
     overlay: Overlay,
+    /// The live console had the keyboard when this frame began: a line that closes it does not
+    /// also reach the F4 panel.
+    console_typing: bool,
     repeats: crate::bevy::input::DebugRepeats,
     repeat: crate::bevy::repeat::KeyRepeat,
     font: Option<crate::spawn_panel::PanelFont>,
@@ -108,6 +111,7 @@ impl State {
             && !sim.paused()
             && !sim.transition
             && !self.overlay.typing
+            && !sim.input_claims.keyboard
             && (input.cursor_grabbed || self.overlay.open)
     }
     /// What the F4 panel takes from gameplay input while a game is loaded.
@@ -152,7 +156,11 @@ impl RuntimeExtension for State {
         }
         self.adopt_finished_usable();
         self.adopt_finished_props();
-        if !self.overlay.open && !self.viewmodel_debug.enabled && !self.background_debug.enabled {
+        if !self.overlay.open
+            && !self.viewmodel_debug.enabled
+            && !self.background_debug.enabled
+            && !context.simulation.input_claims.keyboard
+        {
             self.objectives.navigation(context, input);
         }
         self.objectives.input(context);

@@ -134,7 +134,7 @@ pub fn update_ui(
     if cancel_selection && let Some(game) = game.as_deref_mut() {
         game.actions.push(crate::gameplay::Action::Cancel);
     }
-    sim.input_claims = Default::default();
+    sim.input_claims = crate::extensions::InputClaims::of_console(ui.as_deref());
     macro_rules! extension_input {
         () => {
             crate::extensions::UiInput {
@@ -163,7 +163,7 @@ pub fn update_ui(
     let cancel_selection = cancel_selection || sim.input_claims.escape;
     let overlay_open = sim.input_claims.pointer;
     if let Some(ui) = ui.as_deref_mut() {
-        let before = ui.source.mode();
+        let before = (ui.source.mode(), ui.source.live_console_open());
         resize_canvas(&ui.source.canvas, video_viewport.as_deref(), &window);
         if keys.just_pressed(KeyCode::Escape) && !cancel_selection {
             ui.source.escape_pressed();
@@ -174,10 +174,8 @@ pub fn update_ui(
         if keys.just_pressed(KeyCode::Backquote) {
             ui.source.toggle();
         }
-        if !window.focused && !ui.source.paused() {
-            ui.source.set_mode(hl2_ui::console::Mode::Pause);
-        }
-        if ui.source.mode() == before
+        pause_without_focus(&mut sim, ui);
+        if (ui.source.mode(), ui.source.live_console_open()) == before
             && let Some(game) = game.as_deref_mut()
         {
             let pointer =
@@ -226,44 +224,9 @@ pub fn update_ui(
         // Applied video settings (`sim.pending_video_config`) are carried out by
         // `video::apply_video_settings`.
         native_text::sync_console_focus(&mut window, &ui.source);
-        sim.transition = ui.source.mode() != before;
+        sim.transition = ui.source.mode() != before.0;
         sim.paused = ui.source.paused();
-        let cfg = Some(&ui.source.config);
-        if sim.transition || sim.paused {
-            cursor.grab_mode = if sim.paused {
-                CursorGrabMode::None
-            } else {
-                CursorGrabMode::Locked
-            };
-            cursor.visible = sim.paused;
-            sim.jump_suppressed |= crate::input::action_pressed("+jump", &keys, &buttons, cfg);
-        } else if !sim.paused
-            && !overlay_open
-            && buttons.just_pressed(MouseButton::Left)
-            && cursor.grab_mode == CursorGrabMode::None
-        {
-            sim.transition = true;
-            cursor.grab_mode = CursorGrabMode::Locked;
-            cursor.visible = false;
-            sim.jump_suppressed |= crate::input::action_pressed("+jump", &keys, &buttons, cfg);
-        }
-        if !sim.paused && window.focused {
-            if overlay_open {
-                let grab = if buttons.pressed(MouseButton::Right) {
-                    CursorGrabMode::Locked
-                } else {
-                    CursorGrabMode::None
-                };
-                if cursor.grab_mode != grab {
-                    cursor.grab_mode = grab;
-                    cursor.visible = grab == CursorGrabMode::None;
-                }
-            } else if sim.pointer_capture_was_active {
-                cursor.grab_mode = CursorGrabMode::Locked;
-                cursor.visible = false;
-            }
-        }
-        sim.pointer_capture_was_active = overlay_open;
+        capture_pointer(&mut sim, ui, (&mut cursor, &window), (&keys, &buttons));
         if ui.quit_requested {
             exit.write(AppExit::Success);
         }
@@ -296,6 +259,63 @@ pub fn update_ui(
             &extension_input,
         )
     });
+}
+
+/// Losing the window focus opens the pause menu, unless the live console is open: under it the
+/// game goes on while another window has the focus.
+fn pause_without_focus(sim: &mut crate::simulation::Simulation, ui: &mut crate::ui_host::Console) {
+    sim.focused |= ui.source.live_console_open();
+    if !sim.focused && !ui.source.paused() {
+        ui.source.set_mode(hl2_ui::console::Mode::Pause);
+    }
+}
+
+/// Locks the cursor for play and frees it for a menu, or for what claimed the pointer: there the
+/// right button locks it to look around, unless the live console has it (its Edit menu).
+fn capture_pointer(
+    sim: &mut crate::simulation::Simulation,
+    ui: &crate::ui_host::Console,
+    (cursor, window): (&mut CursorOptions, &Window),
+    (keys, buttons): (&ButtonInput<KeyCode>, &ButtonInput<MouseButton>),
+) {
+    let live = ui.source.live_console_open();
+    let overlay_open = live || sim.input_claims.pointer;
+    let cfg = Some(&ui.source.config);
+    if sim.transition || sim.paused {
+        cursor.grab_mode = if sim.paused {
+            CursorGrabMode::None
+        } else {
+            CursorGrabMode::Locked
+        };
+        cursor.visible = sim.paused;
+        sim.jump_suppressed |= crate::input::action_pressed("+jump", keys, buttons, cfg);
+    } else if !sim.paused
+        && !overlay_open
+        && buttons.just_pressed(MouseButton::Left)
+        && cursor.grab_mode == CursorGrabMode::None
+    {
+        sim.transition = true;
+        cursor.grab_mode = CursorGrabMode::Locked;
+        cursor.visible = false;
+        sim.jump_suppressed |= crate::input::action_pressed("+jump", keys, buttons, cfg);
+    }
+    if !sim.paused && window.focused {
+        if overlay_open {
+            let grab = if buttons.pressed(MouseButton::Right) && !live {
+                CursorGrabMode::Locked
+            } else {
+                CursorGrabMode::None
+            };
+            if cursor.grab_mode != grab {
+                cursor.grab_mode = grab;
+                cursor.visible = grab == CursorGrabMode::None;
+            }
+        } else if sim.pointer_capture_was_active {
+            cursor.grab_mode = CursorGrabMode::Locked;
+            cursor.visible = false;
+        }
+    }
+    sim.pointer_capture_was_active = overlay_open;
 }
 
 struct UiInputContext<'a> {
@@ -400,6 +420,9 @@ fn prepare_ui_input(ctx: UiInputContext) -> source_ui::input::Input {
         time: ctx.time,
     }
 }
+
+#[cfg(test)]
+mod live_console_tests;
 
 #[cfg(test)]
 mod tests {

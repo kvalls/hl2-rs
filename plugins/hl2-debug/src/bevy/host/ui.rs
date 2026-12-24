@@ -2,9 +2,18 @@ use super::State;
 use bevy::prelude::{KeyCode, MouseButton};
 use bevy::window::CursorGrabMode;
 use hl2_bevy::extensions::{Context, UiInput};
+fn console_live(context: &Context<'_>) -> bool {
+    let ui = context.console.as_deref();
+    ui.is_some_and(|ui| ui.source.live_console_open())
+}
 impl State {
     pub(super) fn before_ui(&mut self, context: &mut Context<'_>, input: &UiInput<'_>) {
         self.overlay.rows_visible = self.rows;
+        // It takes Escape and every key before the panel.
+        self.console_typing = console_live(context);
+        if self.console_typing {
+            return;
+        }
         // The panel belongs to a loaded game: without one it neither takes Escape nor the pointer.
         if context.gameplay.is_none() {
             return;
@@ -22,6 +31,10 @@ impl State {
         !paused && !selection_cancelled && self.overlay.escape()
     }
     pub(super) fn after_ui(&mut self, context: &mut Context<'_>, input: &UiInput<'_>) {
+        if self.console_typing || console_live(context) {
+            self.after_live_console(context, input);
+            return;
+        }
         let sim = &mut *context.simulation;
         let game = context.gameplay.as_deref_mut();
         let ui = context.console.as_deref_mut();
@@ -102,6 +115,18 @@ impl State {
                 for message in messages {
                     ui.source.log(message);
                 }
+            }
+        }
+    }
+    /// Below the live console the F4 panel keeps only its own key.
+    fn after_live_console(&mut self, context: &mut Context<'_>, input: &UiInput<'_>) {
+        for &(key, action) in crate::bevy::input::SPAWN_KEYS {
+            if action == crate::spawn::OverlayKey::Toggle
+                && input.keys.just_pressed(key)
+                && !context.simulation.paused
+                && let Some(game) = context.gameplay.as_deref_mut()
+            {
+                self.spawn_overlay_key(context.simulation, game, action);
             }
         }
     }

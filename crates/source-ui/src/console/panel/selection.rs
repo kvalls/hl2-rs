@@ -211,13 +211,14 @@ impl ConsolePanel {
     }
 }
 
+/// Draws the rows in view; returns the first one's index and how many there are in all.
 pub(super) fn draw_history_rows(
     panel: &ConsolePanel,
     canvas: &Canvas,
     layout: &DialogLayout,
     view: &HistoryView,
     text: &impl Fn(&str, f32, f32, Color),
-) {
+) -> (usize, usize) {
     let history = panel.history_rows(canvas);
     let rows = view.rows.min(history.len());
     let scroll = panel.scroll.min(history.len() - rows);
@@ -242,6 +243,7 @@ pub(super) fn draw_history_rows(
             text,
         );
     }
+    (first, history.len())
 }
 
 #[cfg(test)]

@@ -8,6 +8,8 @@ use source_ui::{
 const DEBUG_HEADER_HEIGHT: f32 = 105.;
 /// Height of one profiling row added below the header's four rows.
 const PROFILING_ROW: f32 = 20.;
+/// Behind a header or a panel across the canvas.
+pub const PANEL_BACKING: Color = Color::new(0.025, 0.045, 0.07, 0.88);
 const PROFILING_COLOR: Color = Color::new(0.45, 0.85, 0.95, 1.);
 /// Height of one footer row; the footer holds the fifth and later lines, the last at the bottom.
 const FOOTER_ROW: f32 = 26.;
@@ -58,13 +60,8 @@ impl OverlayPainter<'_> {
     /// `profiling` rows extend the header below its four rows.
     pub fn draw_debug(&self, lines: &[String], profiling: &[String]) -> f32 {
         let header = DEBUG_HEADER_HEIGHT + PROFILING_ROW * profiling.len() as f32;
-        self.canvas.rectangle(
-            0.,
-            0.,
-            self.canvas.width(),
-            header,
-            Color::new(0.025, 0.045, 0.07, 0.88),
-        );
+        self.canvas
+            .rectangle(0., 0., self.canvas.width(), header, PANEL_BACKING);
         let rows = [
             (vec2(22., 30.), 27., WHITE),
             (vec2(22., 55.), 19., Color::new(0.784, 0.784, 0.784, 1.)),

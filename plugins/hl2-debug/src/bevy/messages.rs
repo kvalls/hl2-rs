@@ -167,7 +167,7 @@ fn take_message(mut messages: ResMut<Messages>, mut scene: Scene, mut camera: pi
         .and_then(|(at, projection)| WorldView::of(at, projection))
         .filter(|_| scene.gameplay.is_some());
     let menu = menu_open(&scene.console.source);
-    let world_only = menu || scene.console.source.console_open();
+    let world_only = menu || scene.console.source.console_shown();
     let pictures = camera.take(picture::Wanted {
         world: view.is_some() && world_only,
         screen: menu || !world_only,

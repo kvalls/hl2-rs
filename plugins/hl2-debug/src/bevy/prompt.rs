@@ -222,7 +222,7 @@ fn say(ui: &mut Console, token: &str) {
 
 /// A line that reaches the player with the console open or closed.
 fn announce(sim: &mut Simulation, ui: &mut Console, line: String) {
-    if !ui.source.console_open() {
+    if !ui.source.console_shown() {
         sim.with_extensions(|extension, _| extension.remote_console_chat(&line));
     }
     ui.source.print(Level::ChatRemote, line);
@@ -294,7 +294,7 @@ impl Job {
             }
             let thinking = localized(ui, "#HL2RS_AgentThinking");
             let line = format!("{}: {thinking}", self.agent.speaker());
-            if !ui.source.console_open() {
+            if !ui.source.console_shown() {
                 sim.with_extensions(|extension, _| extension.remote_console_chat(&line));
             }
             ui.source.log_snapshot_with_level(Level::ChatRemote, line);

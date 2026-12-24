@@ -199,6 +199,20 @@ session helper uses it for greetings and for `--speaker <speaker> "say <message>
 The name labels the message in the console and captions. Plain remote `say` uses
 `Console`. Names are display labels supplied by the authenticated client.
 
+### Console over the running game (`gameplay_console`)
+
+`gameplay_console 1` (off by default, saved) makes the console key open the console across the
+screen over the running game, below the F1 header or at the top without it. It is the same
+console: log, history, completion, selection, the Edit menu and the `chat_mode` prefix. It takes
+the keyboard and the mouse, so the player stands still, but nothing pauses and commands act at
+once. Escape closes an open list or search first, then the console; `showconsole`, `hideconsole`
+and `toggleconsole` work on it too.
+
+While it is open the game also goes on when another window has the focus, at the frame rate and
+sound volume set for that. `pause` opens the pause menu as always, and the console is back when the
+game goes on. In the pause menu, in the main menu and while a map loads, the key opens the
+usual console window. Loading a map closes the console.
+
 ### Messages with a snapshot (`say_context`)
 
 The agent often reads a message a minute later, when you have walked on. `say_context make this

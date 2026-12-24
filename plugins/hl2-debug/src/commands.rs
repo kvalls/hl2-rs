@@ -814,7 +814,7 @@ impl Host for hl2_ui::console::Console {
         };
         let line = format!("{speaker}: {text}");
         self.log_snapshot_with_level(source_ui::console::panel::Level::ChatRemote, line.clone());
-        (self.remote.from_rcon && !self.console_open()).then_some(line)
+        (self.remote.from_rcon && !self.console_shown()).then_some(line)
     }
     fn focus_background(&mut self) {
         self.focus_base();

@@ -30,7 +30,7 @@ pub(super) fn read<'a>(
 pub(super) fn sync_console_focus(window: &mut Mut<Window>, console: &hl2_ui::console::Console) {
     if cfg!(target_os = "macos") {
         let enabled = window.focused
-            && console.mode() == hl2_ui::console::Mode::Console
+            && (console.mode() == hl2_ui::console::Mode::Console || console.live_console_open())
             && !console.modal_dialog_open();
         if window.ime_enabled != enabled {
             window.ime_enabled = enabled;

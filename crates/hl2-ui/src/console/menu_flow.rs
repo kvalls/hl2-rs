@@ -173,6 +173,7 @@ impl Console {
             self.main_menu.back(&self.gameui.localization);
         }
         self.clear_menu_hover();
+        self.close_live_console();
         if self.loaded_map.is_none() && background {
             self.loaded_map = self.background();
         }

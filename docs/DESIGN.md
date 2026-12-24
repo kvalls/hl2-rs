@@ -4,6 +4,18 @@ Brush reflections. Resolve unpatched LightmappedGeneric env_cubemap requests
 through the existing masked sample path. Use the brush entity's origin at
 load and check a late-added pane separately. Preserve explicit baked cubes.
 
+## Console over the running game: `gameplay_console` (2026-12-24, owner request)
+
+One console, two places. `ConsolePanel::set_dock` lays the same panel out in a given area with
+no frame, so the log, command line, history, completion and selection are shared and the
+window's saved placement is untouched. `hl2_ui::console::live` decides when it shows: the mode
+stays `Gameplay` and no window opens, so everything that pauses or hides on a window keeps
+working unchanged. It is off until a contributor enables it. `toggle_console_window` is the one
+place that picks between the two. The host gives it every input claim before the extensions
+make theirs. `hl2-debug` owns the command, the saved choice, the place below F1 and the backing.
+Validation: unit tests of each layer, the real devices through `update_ui` and `controls`, a
+packaged run, and frame times with it closed and open on a full log.
+
 ## One request to an agent: `prompt` (2026-12-23)
 
 Map extension backlog task 19, all in `hl2-debug` (`prompt/` portable, `bevy/prompt*`). The

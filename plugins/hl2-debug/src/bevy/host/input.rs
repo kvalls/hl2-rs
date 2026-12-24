@@ -90,7 +90,8 @@ pub(super) fn process_debug_tuning_keys(
         let profiles = sim.video_policy.0.framing_profiles();
         let profile = profiles.profile_at(input.aspect);
         select_viewmodel_debug_target(&mut state.viewmodel_debug, &weapon, profile, profiles);
-        let adjusting = !sim.paused() && !sim.transition;
+        let typing = ui.as_ref().is_some_and(|ui| ui.source.live_console_open());
+        let adjusting = !sim.paused() && !sim.transition && !typing;
         let reset = std::mem::take(&mut state.viewmodel_debug.reset_pending)
             || (adjusting && crate::bevy::input::reset_key_pressed(input.keys));
         let changed = if reset {

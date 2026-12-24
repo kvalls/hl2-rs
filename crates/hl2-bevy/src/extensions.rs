@@ -12,6 +12,19 @@ pub struct InputClaims {
     pub escape: bool,
 }
 
+impl InputClaims {
+    /// Before any extension's claims: a live console takes the whole of the input.
+    pub(crate) fn of_console(ui: Option<&Console>) -> Self {
+        let live = ui.is_some_and(|ui| ui.source.live_console_open());
+        Self {
+            attacks: live,
+            keyboard: live,
+            pointer: live,
+            escape: false,
+        }
+    }
+}
+
 pub struct Input<'a> {
     pub keys: &'a ButtonInput<KeyCode>,
     pub buttons: &'a ButtonInput<MouseButton>,

@@ -7,6 +7,7 @@ use source_ui::canvas::Rect;
 use source_ui::console::command;
 use source_ui::console::panel::{Action, Level, Look};
 use source_ui::input::Input;
+use source_ui::widgets::Theme;
 use source_ui::windows::Layer;
 
 impl Console {
@@ -240,6 +241,19 @@ impl Console {
     /// `occluders` (windows above it).
     pub(super) fn draw_console_with_occluders(&self, time: f64, occluders: &[Rect]) {
         let theme = self.window_theme(Window::Console, time);
+        let focused = self.shell.windows.focus() == Layer::Window(Window::Console);
+        let closing = self.shell.escape_held && self.shell.windows.top() == Some(Window::Console);
+        self.draw_console_panel(&theme, (focused, closing), time, occluders);
+    }
+
+    /// The console with HL2's texts in the look of `theme`; `closing` shows Close pressed.
+    pub(super) fn draw_console_panel(
+        &self,
+        theme: &Theme,
+        (focused, closing): (bool, bool),
+        time: f64,
+        occluders: &[Rect],
+    ) {
         let localization = &self.gameui.localization;
         let title = localization.text("#Console_Title");
         let submit = localization.text("#Console_Submit");
@@ -250,13 +264,13 @@ impl Console {
             .unwrap_or_default();
         let look = Look {
             fonts: &self.widget_fonts,
-            theme: &theme,
+            theme,
             popup_theme: &self.theme,
             title: &title,
             submit: &submit,
             reverse_search: &reverse_search,
-            focused: self.shell.windows.focus() == Layer::Window(Window::Console),
-            closing: self.shell.escape_held && self.shell.windows.top() == Some(Window::Console),
+            focused,
+            closing,
             commands: self.commands(),
             context: self,
         };

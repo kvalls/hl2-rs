@@ -747,3 +747,48 @@ fn loading_status_stays_active_until_spawn_log_grows() {
     state.record_spawn_status(2, 3, "Created npc_metropolice (entity 3)");
     assert!(state.loading_status.is_none());
 }
+
+#[test]
+fn typing_in_the_live_console_presses_no_developer_shortcut() {
+    let (mut state, mut sim, mut ui) = (State::default(), simulation(), console());
+    ui.source.enable_live_console(true);
+    ui.source.toggle();
+    sim.input_claims.keyboard = true;
+    let keys = held_keys(&[]);
+    let input = hl2_bevy::extensions::Input {
+        keys: &keys,
+        buttons: &ButtonInput::default(),
+        focused: true,
+        cursor_grabbed: true,
+        aspect: ASPECT,
+        time: Some(0.),
+    };
+    assert!(!state.shortcuts_allowed(&sim, &input));
+    sim.input_claims.keyboard = false;
+    assert!(state.shortcuts_allowed(&sim, &input));
+
+    // The panel is open below it: Escape is the console's.
+    state.overlay.open = true;
+    let mut escape = ButtonInput::default();
+    escape.press(KeyCode::Escape);
+    let window = bevy::window::Window::default();
+    let cursor = bevy::window::CursorOptions::default();
+    let frame = hl2_bevy::extensions::UiInput {
+        keys: &escape,
+        buttons: &ButtonInput::default(),
+        text: "",
+        wheel: 0.,
+        delta: 0.,
+        window: &window,
+        cursor: &cursor,
+        selection_cancelled: false,
+    };
+    let mut context = Context {
+        simulation: &mut sim,
+        gameplay: None,
+        console: Some(&mut ui),
+    };
+    state.ui_before(&mut context, &frame);
+    assert!(!context.simulation.input_claims.escape);
+    assert!(state.console_typing && state.overlay.open);
+}

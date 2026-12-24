@@ -206,7 +206,7 @@ pub fn run_captured(
     let lines = ui.source.shell.panel.finish_redirect(redirect);
     ui.source.remote.from_rcon = false;
     ui.source.flush_remote_snapshot();
-    let console_open = ui.source.console_open();
+    let console_open = ui.source.console_shown();
     for line in std::mem::take(&mut ui.source.remote.broadcast) {
         if !console_open {
             sim.with_extensions(|extension, _| extension.remote_console_chat(&line));
