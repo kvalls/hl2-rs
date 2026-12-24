@@ -228,10 +228,14 @@ fn load_graph(
             data.map(|d| source_assets::navigation::Graph::parse(&d, revision))
                 .transpose()
         });
-    parsed.unwrap_or_else(|error| {
+    let mut graph = parsed.unwrap_or_else(|error| {
         world.warnings.push(format!("NPC graph: {error:#}"));
         None
-    })
+    });
+    if let Some(graph) = &mut graph {
+        crate::npc::made_links::add(world, graph);
+    }
+    graph
 }
 pub fn prepare_npcs(
     world: &mut World,
@@ -240,10 +244,7 @@ pub fn prepare_npcs(
     revision: u32,
     scene: &crate::entities::Scene,
 ) -> crate::npc::Controller {
-    let mut graph = load_graph(world, vfs, map, revision);
-    if let Some(graph) = &mut graph {
-        crate::npc::made_links::add(world, graph);
-    }
+    let graph = load_graph(world, vfs, map, revision);
     let restrictions = graph
         .as_ref()
         .map(|g| crate::npc::NavRestrictions::from_world(world, g))

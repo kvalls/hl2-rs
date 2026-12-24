@@ -531,4 +531,4 @@ impl Planner<'_> {
 }
 
 #[cfg(test)]
-mod owned_tests;
+mod tests;

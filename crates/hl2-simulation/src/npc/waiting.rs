@@ -1,7 +1,11 @@
 //! Walks that a scene or script asks for while the actor still walks for another of its events
 //! (Source SDK baseflex.cpp ProcessMoveToSceneEvent): they begin once the actor stands.
 
-use super::*;
+use super::{
+    ActorPose, Controller, Goal, GoalBlockReason, GoalKey, GoalState, NpcCollisionWorld, AI_SCENE,
+};
+use crate::npc_probe::ActorHull;
+use glam::Vec3;
 
 /// The actor stands for two thinks between the walks (retail: Alyx on her way to
 /// d1_trainstation_04's elevator, 0.21 s).
