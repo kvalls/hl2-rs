@@ -47,6 +47,26 @@ impl AiRuntime {
                 mask.0 == 0
             })
     }
+    /// Whether the NPC does not think now: removed, hidden or held back by a template. A
+    /// removed one's walk ends with it.
+    pub(super) fn out_of_play(
+        &mut self,
+        id: usize,
+        scene: &mut Scene,
+        controller: &mut Controller,
+    ) -> bool {
+        let state = &scene.states[id];
+        let removed = state.killed;
+        let out = removed || !state.visible || self.held_npcs.contains(&id);
+        if removed {
+            if let Some(key) = self.actors.get_mut(&id).and_then(|a| a.goal.take()) {
+                controller.cancel(key);
+                controller.forget(key);
+                scene.ai_forget_move(key);
+            }
+        }
+        out
+    }
     /// Whether a script or a scene has the NPC this tick; its AI then stands back.
     pub(super) fn yields_to_script(
         &mut self,

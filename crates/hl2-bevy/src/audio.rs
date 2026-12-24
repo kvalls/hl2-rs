@@ -249,8 +249,8 @@ pub struct SoundPlayer {
     spatial: Option<(glam::Vec3, f32)>,
     /// The ambient_generic entity this sound belongs to.
     ambient: Option<usize>,
-    /// Moving `SourceEntityName` entity index for `ambient_generic` voices.
-    source_entity: Option<usize>,
+    /// Entity and origin offset this spatial sound follows (walking actors, `SourceEntityName`).
+    follows: Option<(usize, glam::Vec3)>,
     /// The soundscape loop handle this sound belongs to.
     soundscape: Option<u64>,
     /// Mixer classname (`"Player"`, `"NPC"`, or `""`), script channel, and resolved soundlevel.

@@ -57,8 +57,7 @@ impl AiRuntime {
         sight: &PhysicsSight<'_>,
         player: PlayerState,
     ) -> bool {
-        let state = &scene.states[id];
-        if state.killed || !state.visible || self.held_npcs.contains(&id) {
+        if self.out_of_play(id, scene, controller) {
             return false;
         }
         // NPC_STATE_SCRIPT: the scene owns the actor.

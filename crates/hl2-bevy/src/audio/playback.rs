@@ -39,6 +39,19 @@ struct Wave {
     pcm: mixer::Pcm,
     trace_key: String,
     preset: Option<u16>,
+    follows: Option<(usize, glam::Vec3)>,
+}
+
+/// Where a sound is now that began at `origin` (walking speakers and `SourceEntityName`).
+fn follow_position(
+    origin: glam::Vec3,
+    follows: Option<(usize, glam::Vec3)>,
+    states: &[hl2_simulation::entities::State],
+) -> glam::Vec3 {
+    follows
+        .and_then(|(id, offset)| Some((states.get(id)?, offset)))
+        .filter(|(state, _)| !state.killed)
+        .map_or(origin, |(state, offset)| state.origin + offset)
 }
 impl Audio {
     pub(super) fn emit_world(
@@ -54,6 +67,11 @@ impl Audio {
         let (path, dry_mix, pcm, trace_key) = self.resolve_wave_pcm(request, spatial)?;
         let volume = request.volume.unwrap_or(volume);
         let paused = paused && !request.ui;
+        let actor = request.actor.as_ref().and_then(|a| a.entity);
+        let follows = actor
+            .and_then(|id| Some((id, game.scene.states.get(id)?)))
+            .zip(request.origin)
+            .map(|((id, state), origin)| (id, origin - state.origin));
         let wave = Wave {
             volume,
             pitch,
@@ -66,18 +84,19 @@ impl Audio {
             pcm,
             trace_key,
             preset: None,
+            follows,
         };
         let mut swallow = false;
         let mut played = false;
         if let Some(origin) = request.origin.filter(|_| !request.ui) {
-            let actor = request.actor.as_ref().and_then(|a| a.entity).or_else(|| {
+            let source = actor.or_else(|| {
                 request
                     .emitter
                     .and_then(|id| usize::try_from(id).ok())
                     .filter(|&id| id < game.world.entities.len())
             });
             let scene = &mut game.scene;
-            for speaker in scene.speakers(&game.world, actor, origin, level) {
+            for speaker in scene.speakers(&game.world, source, origin, level) {
                 if self
                     .start_wave(
                         commands,
@@ -86,6 +105,7 @@ impl Audio {
                             volume: volume * speaker.gain,
                             spatial: Some((speaker.origin, level)),
                             preset: Some(speaker.preset),
+                            follows: None,
                             ..wave.clone()
                         },
                     )
@@ -276,7 +296,7 @@ impl Audio {
             }
             AmbientControl::Change { id, volume, pitch } => {
                 self.ambient_overrides.insert(id, (volume, pitch));
-                let speed = pitch.clamp(1., 255.) / 100.;
+                let speed = super::wav::playback_speed(pitch);
                 for (_, p, voice) in players {
                     if p.ambient == Some(id)
                         && let Some(voice) = voice
@@ -352,6 +372,7 @@ impl Audio {
                 pcm,
                 trace_key,
                 preset: None,
+                follows: None,
             },
         )?;
         Some(path)
@@ -374,6 +395,7 @@ impl Audio {
             paused,
             ambient,
             soundscape,
+            follows,
         } = wave;
         // Positioned channels use their own soundlevel; others the script's.
         let soundlevel =
@@ -419,12 +441,15 @@ impl Audio {
                 gains,
                 room_send,
                 fold_mono,
-                speed: pitch / 100.,
+                speed: super::wav::playback_speed(pitch),
                 paused,
             },
         );
-        let source_entity =
-            ambient.and_then(|id| self.ambient.get(&id).and_then(|a| a.source_entity));
+        let follows = follows.or_else(|| {
+            ambient
+                .and_then(|id| self.ambient.get(&id)?.source_entity)
+                .map(|id| (id, glam::Vec3::ZERO))
+        });
         let player = commands
             .spawn((
                 crate::campaign::MapOwned,
@@ -436,7 +461,7 @@ impl Audio {
                     volume,
                     spatial,
                     ambient,
-                    source_entity,
+                    follows,
                     soundscape,
                     mix_class,
                     channel,
@@ -533,7 +558,7 @@ impl Audio {
                     volume,
                     spatial,
                     ambient: None,
-                    source_entity: None,
+                    follows: None,
                     soundscape: None,
                     mix_class,
                     channel: channels::CHAN_VOICE,
@@ -688,7 +713,7 @@ pub(super) fn update_player(
         });
         if let Some(sink) = sink {
             audio.apply_mix(sink, volume, spatial, player, ctx.listener);
-            sink.set_speed(pitch.max(1.) / 100.);
+            sink.set_speed(super::wav::playback_speed(pitch));
         }
         patched = true;
     }
@@ -706,15 +731,13 @@ pub(super) fn update_player(
             |(vol, _)| vol,
         );
         if let Some((_, pitch)) = ambient_override {
-            sink.set_speed(pitch.max(1.) / 100.);
+            sink.set_speed(super::wav::playback_speed(pitch));
         }
         let spatial = player.spatial.map(|(origin, soundlevel)| {
-            let live = player
-                .source_entity
-                .and_then(|src| ctx.states.get(src))
-                .filter(|s| !s.killed)
-                .map_or(origin, |s| glam::Vec3::from_array(s.origin.to_array()));
-            (live, soundlevel)
+            (
+                follow_position(origin, player.follows, ctx.states),
+                soundlevel,
+            )
         });
         if let Some((distance, level)) = audio.apply_mix(sink, base, spatial, player, ctx.listener)
         {
@@ -723,5 +746,32 @@ pub(super) fn update_player(
     }
     if let Some(sink) = sink.filter(|_| !player.ui) {
         sink.set_paused(ctx.paused);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::follow_position;
+
+    #[test]
+    fn a_walking_speakers_voice_goes_with_it() {
+        let world = modkit_core::World {
+            entities: vec![modkit_core::Entity {
+                properties: vec![
+                    ("classname".into(), "npc_citizen".into()),
+                    ("origin".into(), "100 0 0".into()),
+                ],
+            }],
+            ..Default::default()
+        };
+        let mut scene = hl2_simulation::entities::Scene::new(&world);
+        let began = glam::Vec3::new(100., 0., 64.);
+        let follows = Some((0, glam::Vec3::Z * 64.));
+        scene.states[0].origin.x = 300.;
+        let at = glam::Vec3::new(300., 0., 64.);
+        assert_eq!(follow_position(began, follows, &scene.states), at);
+        assert_eq!(follow_position(began, None, &scene.states), began);
+        scene.states[0].killed = true;
+        assert_eq!(follow_position(began, follows, &scene.states), began);
     }
 }

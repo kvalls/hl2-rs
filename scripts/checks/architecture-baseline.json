@@ -1,22 +1,10 @@
 {
  "counts": {
-  "hl2-advanced-options": {
-   "glob imports": 0
-  },
   "hl2-bevy": {
    "dead_code allowances": 11,
    "glob imports": 27,
    "mutable statics": 4,
    "too_many_arguments allowances": 5
-  },
-  "hl2-debug": {
-   "glob imports": 0
-  },
-  "hl2-map-edit": {
-   "glob imports": 0
-  },
-  "hl2-map-extensions": {
-   "glob imports": 0
   },
   "hl2-simulation": {
    "glob imports": 11,
@@ -26,12 +14,6 @@
   "hl2-ui": {
    "glob imports": 4,
    "too_many_arguments allowances": 2
-  },
-  "hl2rs": {
-   "glob imports": 0
-  },
-  "modkit-core": {
-   "glob imports": 0
   },
   "source-assets": {
    "glob imports": 1
@@ -315,7 +297,7 @@
  },
  "min_tests": {
   "hl2-advanced-options": 62,
-  "hl2-bevy": 502,
+  "hl2-bevy": 504,
   "hl2-debug": 204,
   "hl2-map-edit": 41,
   "hl2-map-extensions": 290,

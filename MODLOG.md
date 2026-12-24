@@ -1,5 +1,37 @@
 # MODLOG
 
+## 2026-12-24 - Restore retail audio voice following, pitch clamping, and AI out_of_play cleanup
+
+- Agent/model: Antigravity (Gemini family, exact ID not recorded).
+- Changed: Audited five items dropped during the `upstream/main` merge against
+  Source SDK and retail behavior, and wired in the three with genuine retail
+  fidelity value:
+  - `crates/hl2-simulation/src/ai/runtime/events.rs` & `sleep.rs`: restored
+    `AiRuntime::out_of_play` and called it from `actor_runs_ai` so killed/removed
+    NPCs cancel and forget their active walk goals in `Controller` and `Scene`.
+  - `crates/hl2-bevy/src/audio.rs` & `audio/playback.rs`: replaced
+    `SoundPlayer::source_entity` with `follows: Option<(usize, Vec3)>` and
+    `follow_position`, so walking speakers' voices follow their entity's live
+    origin plus offset (and stop if killed), unifying `SourceEntityName` and
+    actor voices, with `a_walking_speakers_voice_goes_with_it` restored.
+  - `crates/hl2-bevy/src/audio/wav.rs` & `audio/playback.rs`: restored
+    `playback_speed` (Source's 1-byte whole-percent `1..=255` pitch clamping
+    without the rodio-specific `.next_up()` workaround) and used it across all
+    four mixer speed call sites, with `playback_speed_clamps_to_whole_source_percents`.
+  - Confirmed `rendering/material.rs::texture_image` (fully superseded by
+    `gpu_image_filtered` / `mip_image_with_format` with sRGB and authored mip
+    chains) and `entities.rs::microphones` (duplicate of `scene_actors.microphones`)
+    remain unnecessary.
+- Why: Preserve retail Source SDK fidelity for moving NPC voices, 1-byte pitch
+  clamping, and removed-NPC navigation cleanup after the upstream merge.
+- Tested how: macOS, Apple M1 Pro. Full workspace validation (fmt, strict Clippy,
+  architecture check, 3,368 Rust unit tests + 195 Python check tests, isolation
+  check).
+- Result: Full workspace validation passed with 0 errors and 0 warnings.
+- Still broken or **not tested**: interactive play, packaged replays, Windows.
+- Next: Run packaged replays against the merged binary and update any shifted
+  expectations.
+
 ## 2026-12-24 - Merge upstream/main (5528964b, sessions 76-79)
 
 - Agent/model: Antigravity (Gemini family, exact ID not recorded).

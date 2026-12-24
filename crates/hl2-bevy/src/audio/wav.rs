@@ -16,6 +16,12 @@ fn catmull_rom(p0: f32, p1: f32, p2: f32, p3: f32, t: f32) -> f32 {
         * (p2 - p0 + t * (2. * p0 - 5. * p1 + 4. * p2 - p3 + t * (3. * (p1 - p2) + p3 - p0)))
 }
 
+/// Playback speed of a Source pitch (percent). Source plays whole percents only: `CSoundPatch`
+/// casts its envelope to an integer and a channel's pitch is one byte (`1..=255`).
+pub fn playback_speed(pitch: f32) -> f32 {
+    pitch.trunc().clamp(1., 255.) / 100.
+}
+
 /// Resample interleaved samples with Catmull-Rom interpolation (each channel separately).
 pub fn resample(samples: &[f32], channels: usize, from: u32, to: u32) -> Vec<f32> {
     let frames = samples.len() / channels;
@@ -197,8 +203,18 @@ pub fn wav_bytes(pcm: &[f32], channels: u16) -> Result<Vec<u8>> {
 mod tests {
     use super::{
         BACKEND_FILLER_SAMPLES, BACKEND_RATE, DISTANCE_VARIANT_STEPS, backend_wav_from_pcm,
-        catmull_rom, distance_variant_mixes, distance_variant_mixes_from_pcm, resample, wav_bytes,
+        catmull_rom, distance_variant_mixes, distance_variant_mixes_from_pcm, playback_speed,
+        resample, wav_bytes,
     };
+
+    #[test]
+    fn playback_speed_clamps_to_whole_source_percents() {
+        assert_eq!(playback_speed(0.), 0.01);
+        assert_eq!(playback_speed(-10.), 0.01);
+        assert_eq!(playback_speed(100.9), 1.0);
+        assert_eq!(playback_speed(186.4229), 1.86);
+        assert_eq!(playback_speed(300.), 2.55);
+    }
 
     fn pcm16_wav(channels: u16, rate: u32, pcm: &[f32]) -> Vec<u8> {
         let data_bytes = (pcm.len() * 2) as u32;
