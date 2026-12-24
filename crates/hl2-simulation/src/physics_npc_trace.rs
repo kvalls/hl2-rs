@@ -113,6 +113,7 @@ impl Physics {
         let entity = entity_of(collider);
         collider.is_enabled()
             && !collider.is_sensor()
+            && !self.hidden_from_pushed(handle)
             // Client ragdolls never block server traces (the convex path below does
             // not apply QUERY_GROUPS).
             && !matches!(

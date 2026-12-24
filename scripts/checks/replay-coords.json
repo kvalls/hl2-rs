@@ -44,7 +44,7 @@
 "bevy-effect-explosion d1_trainstation_02 fly -3330 -2024 128",
 "bevy-effect-grenade d1_trainstation_02 fly -3260 -2010 128",
 "bevy-effect-grenade d1_trainstation_02 fly -3260 -2048 128",
-"bevy-entities-weapons d1_trainstation_02 walk -3260 -2048 128",
+"bevy-entities-weapons d1_trainstation_02 walk -3270 -2048 128",
 "bevy-entities-weapons d1_trainstation_02 walk -3296 -2048 128",
 "bevy-escort d3_c17_09 walk 7990 7168 65",
 "bevy-escort d3_c17_09 walk 8060 7168 65",

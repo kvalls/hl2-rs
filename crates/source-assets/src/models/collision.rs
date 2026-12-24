@@ -2,7 +2,7 @@
 use super::{read_physics, ModelReport};
 use crate::vpk::Vfs;
 use anyhow::{Context, Result};
-use modkit_core::{ConvexPiece, ModelInstance};
+use modkit_core::{ConvexPiece, Entity, ModelInstance};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A static prop's convex pieces (identity root) and its first solid's surfaceprop (the .phy
@@ -26,20 +26,32 @@ pub fn read_static_collision(
     Ok(Some((pieces, surfaceprop)))
 }
 
+/// A SOLID_VPHYSICS `prop_dynamic` that moves with its parent.
+pub fn moving_part(entity: &Entity) -> bool {
+    entity.class().starts_with("prop_dynamic")
+        && entity.get("solid") == Some("6")
+        && entity
+            .get("parentname")
+            .is_some_and(|name| !name.is_empty())
+}
+
 /// The collision a map instance takes from its `.phy` as it loads. A static prop with solid
 /// mode 6 takes its pieces and surfaceprop; other solid modes warn once. A rotating door
 /// takes its pieces (CBasePropDoor::Spawn is SOLID_VPHYSICS), so hardware drawn on the
-/// panel, such as handles, does not block; one without a `.phy` keeps its drawn mesh.
+/// panel, such as handles, does not block; one without a `.phy` keeps its drawn mesh. So does a
+/// `moving_part`.
 pub(super) fn append_map_collision(
     collision: &mut BTreeMap<String, Vec<ConvexPiece>>,
     surfaceprops: &mut BTreeMap<String, String>,
     vfs: &Vfs,
-    instance: &ModelInstance,
+    (instance, entities): (&ModelInstance, &[Entity]),
     report: &mut ModelReport,
     collision_modes_reported: &mut BTreeSet<(String, Option<u8>)>,
     collision_attempted: &mut BTreeSet<String>,
 ) {
-    let door = instance.kind == "prop_door_rotating";
+    let entity = instance.entity.and_then(|id| entities.get(id));
+    let part = entity.is_some_and(moving_part);
+    let door = instance.kind == "prop_door_rotating" || part;
     if !instance.solid || !(door || instance.kind == "static_prop") || instance.background {
         return;
     }
@@ -61,6 +73,8 @@ pub(super) fn append_map_collision(
                 collision.insert(instance.asset_key(), pieces);
             }
             Ok(None) => (),
+            // One solid per bone (CDynamicProp's bone followers): it keeps its drawn mesh.
+            Err(_) if part => (),
             Err(error) => report
                 .collision_warnings
                 .push(format!("{}: {error:#}", instance.model)),
@@ -133,7 +147,7 @@ mod tests {
             &mut collision,
             &mut BTreeMap::new(),
             &vfs,
-            &door,
+            (&door, &[]),
             &mut ModelReport::default(),
             &mut BTreeSet::new(),
             &mut BTreeSet::new(),
@@ -143,6 +157,52 @@ mod tests {
             .flat_map(|piece| &piece.vertices)
             .fold(0f32, |most, vertex| most.max(vertex.x.abs()));
         assert!((0.9..1.1).contains(&thickness), "{thickness}");
+    }
+
+    #[test]
+    #[ignore = "requires installed Half-Life 2"]
+    fn an_attached_model_takes_its_pieces_or_keeps_its_mesh() {
+        use super::{append_map_collision, Entity, ModelInstance, ModelReport, Vfs};
+        let root = crate::install::discover().unwrap();
+        let vfs = Vfs::mount_game(&root, "hl2").unwrap();
+        let part = |model: &str| ModelInstance {
+            kind: "prop_dynamic".into(),
+            model: model.into(),
+            solid: true,
+            entity: Some(0),
+            ..Default::default()
+        };
+        let keys = |solid: &str| Entity {
+            properties: [
+                ("classname", "prop_dynamic"),
+                ("parentname", "lift"),
+                ("solid", solid),
+            ]
+            .map(|(key, value)| (key.into(), value.into()))
+            .into(),
+        };
+        let read = |model: &str, solid: &str| {
+            let parent = keys(solid);
+            let (part, mut collision) = (part(model), Default::default());
+            let mut report = ModelReport::default();
+            append_map_collision(
+                &mut collision,
+                &mut Default::default(),
+                &vfs,
+                (&part, std::slice::from_ref(&parent)),
+                &mut report,
+                &mut Default::default(),
+                &mut Default::default(),
+            );
+            assert!(report.collision_warnings.is_empty(), "{model}");
+            collision
+                .remove(&part.asset_key())
+                .map(|pieces| pieces.len())
+        };
+        assert_eq!(read("models/props_lab/elevatordoor.mdl", "6"), None);
+        let panel = "models/props_debris/metal_panel01a.mdl";
+        assert!(read(panel, "6") > Some(0));
+        assert_eq!(read(panel, "2"), None);
     }
 
     /// Owned files: the station bench and the plaza tree report their .phy surfaceprops.

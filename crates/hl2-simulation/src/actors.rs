@@ -487,7 +487,7 @@ pub fn tick_npcs(
             .door
             .filter(|_| controller.opens_doors(update.key.actor))
         {
-            scene.npc_open_door(world, door, update.feet);
+            scene.npc_open_door(world, door, (update.key.actor, update.feet));
         }
         let animation = update
             .sequence

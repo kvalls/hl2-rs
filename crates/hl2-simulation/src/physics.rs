@@ -633,13 +633,13 @@ pub struct Physics {
     /// position they return to when freed (SetEnableMotionPosition: before the embed).
     pub stuck: HashMap<usize, Vec3>,
     /// Props the player threw from a +USE carry (CPhysicsProp m_bThrownByPlayer): the
-    /// next NPC they hit gets g_interactionHitByPlayerThrownPhysObj; cleared then or
-    /// when the body sleeps.
+    /// next NPC they hit gets g_interactionHitByPlayerThrownPhysObj, once and until they sleep.
     pub thrown_by_player: std::collections::HashSet<usize>,
     /// Props with SF_PHYSPROP_PREVENT_PICKUP (0x200).
     pub no_pickup: std::collections::HashSet<usize>,
     pub(super) fluids: fluid::FluidState,
     motion: motion::MotionState,
+    hidden: brush_entities::pushers::Hidden,
 }
 impl Physics {
     pub fn new(world: &World) -> Self {
@@ -972,7 +972,7 @@ impl Physics {
         let authored = (motion.has_body || motion.pickup)
             .then(|| world.model_physics.get(&instance.asset_key()))
             .flatten();
-        let native_eligible = model_colliders::map_pieces(instance) || authored.is_some();
+        let native_eligible = model_colliders::map_pieces(world, instance) || authored.is_some();
         let key = (
             instance.asset_key(),
             motion.has_body,

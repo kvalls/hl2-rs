@@ -155,6 +155,18 @@ pub struct Buttons {
 }
 
 impl Buttons {
+    /// The share of its way a button that moves is at after this tick.
+    pub(super) fn next_fraction(&self, id: usize, now: f32, dt: f32) -> Option<f32> {
+        let button = self.items.get(&id).filter(|b| b.valve.is_none())?;
+        let to = match button.phase {
+            Phase::GoingIn => 1.,
+            Phase::GoingOut => 0.,
+            _ => return None,
+        };
+        let step = button.rate.unwrap_or(f32::MAX) * dt;
+        (now != to).then(|| now + (to - now).clamp(-step, step))
+    }
+
     /// Whether some button works for as long as the Use key is held.
     pub(crate) fn any_held(&self) -> bool {
         self.items
@@ -511,16 +523,14 @@ impl Scene {
         };
         let to = match button.phase {
             Phase::GoingIn => 1.,
-            Phase::GoingOut => 0.,
-            _ => return,
+            _ => 0.,
         };
-        let step = button.rate.unwrap_or(f32::MAX) * dt;
-        let state = &mut self.states[id];
-        if state.fraction == to {
-            // Locked on its way, or without a way.
+        // Locked on its way, or without a way.
+        let Some(next) = (self.buttons).next_fraction(id, self.states[id].fraction, dt) else {
             return;
-        }
-        state.fraction += (to - state.fraction).clamp(-step, step);
+        };
+        let state = &mut self.states[id];
+        state.fraction = next;
         movers::take_pose(state);
         if (to - state.fraction).abs() < 1e-5 {
             state.fraction = to;

@@ -1,5 +1,56 @@
 # MODLOG
 
+## 2026-12-24 - Doors push or stop, and their handles turn
+
+- Agent/model: Claude Code desktop, claude-opus-5-6. One review subagent (model not recorded).
+- Changed:
+  - `entities::pushers`: before the scene's tick each mover on its way tries its next step. The player,
+    NPCs and riders in its way are moved along, only as far as needed, or the mover keeps its place and
+    does what its class does when blocked (`prop_door_rotating`, `func_door`, `func_door_rotating`,
+    `func_movelinear`, `func_rotating`, buttons, and what is attached to them). `OnBlockedOpening`,
+    `OnBlockedClosing`, `OnUnblockedOpening` and `OnUnblockedClosing` fire. A pushed player's view turns
+    with the door. Doors of one name turn back together, once.
+  - `prop_door_rotating`: closing by itself needs a clear doorway; used without room behind it, it opens
+    toward the player; NPCs use only a closed one; the leaf with a `slavename` is the master.
+  - Spawnflag 8 doors are not solid; spawnflag 4 doors are not solid to the player.
+  - A `prop_dynamic` with solid 6 attached to something collides with its `.phy` pieces, as SOLID_VPHYSICS
+    does, instead of its drawn mesh, which a mover cannot push with. One with a solid per bone keeps its
+    mesh; the installed maps hang those only on trains and pods, never on a door.
+  - Use plays the door model's `ACT_DOOR_OPEN` and the door starts at its event (0.27 s for the common
+    models), or `ACT_DOOR_LOCKED` on a locked one (`pushers::door_use`).
+  - Tests: `canals_shallow_and_bottom_walking` starts its last case at y 260. At y 100 the bed is waist
+    deep from the first settled tick, so water level 1 could not come up: the player was never stuck
+    there, the test was wrong. The door of `a_door_of_the_map_goes_and_comes_back` has spawnflag 8 and is
+    compared with the untouched map's.
+  - Replays: `bevy-entities-weapons` waits for the doors before it walks (they pushed the player and
+    turned the aim) and stands 10 units further back, out of the doorway the closing doors check.
+    Recorded again after review: that one, `bevy-soundscapes` (the entrance waits for the citizen in it;
+    it used to close through them) and six `security` ones (an NPC's door gets one Open, not two).
+- Why: owner play reports of 2026-12-24. Sources: Source SDK `game/server/physics_main.cpp`, `doors.cpp`,
+  `props.cpp`, `func_movelinear.cpp`, `bmodels.cpp`, `buttons.cpp`; installed door models and maps.
+- Tested how: macOS, Apple M1 Pro.
+  `cargo test -p hl2-simulation --lib pushers`: 17 passed; one sweeps ten kinds of door, single and
+  double, over positions, stances and rooms, and fails if the player is ever inside anything.
+  Full `scripts/checks` validation: 3263 passed, 0 failed, 191 Python tests. Owned files, `--ignored`:
+  hl2-simulation 57 and source-assets 79 passed, hl2-bevy 68 of 69 (see below).
+  `python3 scripts/checks/replays.py`: 119 checks, 0 failed (after recording the eight reviewed ones).
+  Hidden packaged game: 74 free starts (a spot, opening or closing) by the double doors of `d1_trainstation_02`,
+  `d3_breen_01` and `d3_c17_07`: the player pushed 32 times, able to walk away every time. The same in 43
+  starts by doors beside walls (`d1_trainstation_02`, where the door stops on the player, and `_03`, only one
+  start) and tilting ones (the plank of `d3_c17_06b`; the crate lid of `d1_trainstation_05` never met
+  the player). These checks
+  found two bugs, both now covered by tests: two leaves pushing the player into each other in one tick,
+  and the plank's attached metal panel.
+  Handles on `d1_trainstation_02` turn down on Use and jiggle when locked.
+  Cost on `d1_canals_01` (1270 entities, test build): 7.6 us a tick with every mover at rest, 37 us with
+  a door moving; there was no such pass before.
+- Result: both door rows and the failing swimming test are closed.
+- Still broken or not tested: `owned_frag_throws_follow_native_samples` fails (lob, best RMS 92.1, bound 35);
+  it fails the same at 24e1588b, cause not established. Not modeled: `m_bDoorGroup` lining up, the
+  door blocker entity, lock sounds; debris never stops a door. An attached model with a solid per bone
+  (on trains and pods) does not push. Not tested: the native game side by side, saved games, Windows.
+- Next: the owner's confirmation in play.
+
 ## 2026-12-24 - Six play reports: flashlight battery, blood, Use, water and cardboard boxes
 
 - Agent/model: Claude Code desktop, claude-opus-5-6. One review subagent (model not recorded).

@@ -1,6 +1,6 @@
 //! Entity I/O: firing outputs, resolving targets, queuing and delivering inputs, and +USE.
 
-use super::{glob, inputs, number, Pending, PhysGunPickup, Scene};
+use super::{glob, inputs, number, pushers::Blocker, Pending, PhysGunPickup, Scene};
 use glam::Vec3;
 use modkit_core::{Entity, World};
 
@@ -122,7 +122,7 @@ impl Scene {
     }
 
     /// An NPC blocked by a closed door opens it away from itself; locked doors stay shut.
-    pub fn npc_open_door(&mut self, world: &World, id: usize, opener: Vec3) {
+    pub fn npc_open_door(&mut self, world: &World, id: usize, (npc, opener): (usize, Vec3)) {
         let Some(state) = self.states.get(id) else {
             return;
         };
@@ -130,8 +130,9 @@ impl Scene {
             return;
         }
         match self.ent(world, id).class() {
-            "prop_door_rotating" => {
-                self.use_with_opener(world, id, Some(opener));
+            // NPCOpenDoor: one that is still closing is left alone.
+            "prop_door_rotating" if state.fraction.abs() < 0.00001 => {
+                self.use_prop_door(world, id, Some(opener), Blocker::Entity(npc));
             }
             "func_door_rotating" => {
                 let linked = self
@@ -163,40 +164,21 @@ impl Scene {
         let Some(entity) = world.entities.get(id) else {
             return false;
         };
-        let slavename = entity.get("slavename").filter(|s| !s.is_empty());
-        let grouped = entity.class() == "prop_door_rotating"
-            || (entity.class() == "func_door_rotating" && slavename.is_some());
-        if grouped {
-            let opening = self.states[id].target == 0.;
-            if opening && self.states[id].locked {
-                self.send(id, "Open", "");
-                return true;
-            }
-            if !opening
-                && entity.class() == "prop_door_rotating"
-                && number(entity, "spawnflags", 0.) as u32 & 8192 == 0
-            {
-                return true;
-            }
-            let group = slavename.or_else(|| entity.get("targetname").filter(|s| !s.is_empty()));
-            let ids: Vec<_> = world
-                .entities
-                .iter()
-                .enumerate()
-                .filter(|(other, e)| {
-                    *other == id
-                        || e.class() == entity.class()
-                            && group.is_some_and(|name| e.get("targetname") == Some(name))
-                })
-                .map(|(i, _)| i)
-                .collect();
-            for door in ids {
-                self.send(door, if opening { "Open" } else { "Close" }, "");
-                self.queue.last_mut().expect("queued door use").opener = opener;
-            }
+        let linked = entity.get("slavename").is_some_and(|s| !s.is_empty());
+        if entity.class() == "prop_door_rotating" {
+            self.use_prop_door(world, id, opener, Blocker::Player);
         } else if matches!(entity.class(), "func_door" | "func_door_rotating") {
-            self.send(id, "Toggle", "");
-            if entity.class() == "func_door_rotating" {
+            // CBaseDoor::Use.
+            if self.states[id].locked {
+                self.fire(id, "OnLockedUse", usize::MAX);
+            } else if entity.class() == "func_door_rotating" && linked {
+                let opening = self.states[id].target == 0.;
+                for door in self.door_leaves(world, id) {
+                    self.send(door, if opening { "Open" } else { "Close" }, "");
+                    self.queue.last_mut().expect("queued door use").opener = opener;
+                }
+            } else {
+                self.send(id, "Toggle", "");
                 self.queue.last_mut().expect("queued door use").opener = opener;
             }
         } else if super::buttons::is_button(entity.class()) {

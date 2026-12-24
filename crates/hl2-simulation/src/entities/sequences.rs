@@ -138,6 +138,16 @@ impl Scene {
             .collect()
     }
 
+    /// Seconds into the entity's current sequence at which it has an event, if it has it.
+    pub(super) fn event_time(&self, world: &World, id: usize, event: i32) -> Option<f64> {
+        let mut instances = world.model_instances.iter();
+        let instance = instances.find(|i| i.entity == Some(id))?;
+        let rig = world.rigs.get(&instance.asset_key())?;
+        let clip = rig.clips.get(&self.states.get(id)?.animation)?;
+        let found = clip.events.iter().find(|e| e.id == event)?;
+        Some(f64::from(found.cycle * clip.duration()))
+    }
+
     /// SequenceDuration of the actor's current sequence (0 without a clip).
     pub fn ai_sequence_duration(&self, world: &World, id: usize) -> f32 {
         world

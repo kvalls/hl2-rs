@@ -362,7 +362,8 @@ impl Scene {
             outputs,
             parent: None,
             corpse: false,
-            not_solid: e.class() == super::vehicles::CLASS && number(e, "solid", 6.) == 0.,
+            not_solid: e.class() == super::vehicles::CLASS && number(e, "solid", 6.) == 0.
+                || super::pushers::passable(e),
             solid_unseen: false,
             solid_attached: super::vehicles::passes_player(e),
             tick_flags: TickFlags::of(e.class()),

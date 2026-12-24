@@ -100,8 +100,12 @@ impl Physics {
         }
         self.world_sides.hitboxes.insert(collider);
     }
+    /// Colliders the player's movement passes: hitboxes, doors that are not solid to him, and
+    /// a pusher while it moves him.
     pub(super) fn is_trace_only(&self, collider: ColliderHandle) -> bool {
         self.world_sides.hitboxes.contains(&collider)
+            || self.hidden.passed.contains(&collider)
+            || self.hidden_from_pushed(collider)
     }
     /// An NPC whose model has studio hitboxes traces against them alone: its hull and hitboxes
     /// are added directly, without the render-mesh trimesh that `use_studio_hitboxes` would

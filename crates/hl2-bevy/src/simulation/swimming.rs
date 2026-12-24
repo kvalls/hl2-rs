@@ -373,7 +373,9 @@ fn canals_shallow_and_bottom_walking_has_no_stalls_or_hitches() {
             "shallow_along_bank_south",
         ),
         (
-            Vec3::new(855., 100., -50.),
+            // The bed is at -124 here (level 1) and falls to waist depth westward; at y 100
+            // it is waist deep from the start.
+            Vec3::new(850., 260., -50.),
             180_f32,
             35,
             false,

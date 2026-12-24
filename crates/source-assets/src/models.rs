@@ -328,6 +328,7 @@ pub use chunks::{
     shooter_models, used_chunk_models,
 };
 use collision::append_map_collision;
+pub use collision::moving_part;
 pub mod ai_activities;
 mod entity_rigs;
 mod geometry;
@@ -644,7 +645,7 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
             &mut world.model_collision,
             &mut world.model_surfaceprops,
             vfs,
-            instance,
+            (instance, &world.entities),
             &mut report,
             &mut collision_modes_reported,
             &mut collision_attempted,

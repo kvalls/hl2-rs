@@ -7,7 +7,7 @@ use modkit_core::Trace;
 use modkit_core::World;
 use rapier3d::prelude::{ActiveHooks, ColliderBuilder};
 
-mod pushers;
+pub(super) mod pushers;
 
 impl Physics {
     /// One collider per brush of each solid brush entity, at its spawn pose. A brush with no
@@ -59,6 +59,7 @@ impl Physics {
         if self.add_physbox(world, id, e, model, position) {
             return;
         }
+        let passed = crate::entities::pushers::passes_player(e);
         for b in &model.brushes {
             let Some(shape) = brush_shape(b) else {
                 continue;
@@ -79,6 +80,9 @@ impl Physics {
                 if b.contents & PLAYER_BRUSH_MASK != 0 {
                     self.entity_player_clips.push(c);
                 }
+            }
+            if passed {
+                self.hidden.passed.insert(c);
             }
             self.entity_colliders.entry(id).or_default().push(c);
             self.npc_collider_contents.insert(c, b.contents);
@@ -103,6 +107,9 @@ impl Physics {
             let Some(collider) = self.colliders.get(handle).filter(|c| c.is_enabled()) else {
                 continue;
             };
+            if self.is_trace_only(handle) {
+                continue;
+            }
             let aabb = collider.compute_aabb();
             let (lo, hi) = (aabb.mins / super::SCALE, aabb.maxs / super::SCALE);
             if lo.x > high.x || lo.y > high.y || lo.z > high.z {

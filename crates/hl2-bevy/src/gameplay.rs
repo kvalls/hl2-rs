@@ -782,6 +782,7 @@ impl Gameplay {
             }
         }
         timed(performance, "sim_scene", || {
+            (self.scene).clear_the_way(&self.world, physics, player, TICK);
             self.scene.tick(&self.world, player.feet, TICK);
         });
         self.apply_motion_changes(physics);

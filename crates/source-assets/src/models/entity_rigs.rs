@@ -148,6 +148,11 @@ fn wanted(
     if super::charger_model(&instance.kind).is_some() {
         wanted.insert("emptyclick".into());
     }
+    // The handle, which CBasePropDoor::OnUse turns.
+    if instance.kind == "prop_door_rotating" {
+        wanted.insert("act_door_open".into());
+        wanted.insert("act_door_locked".into());
+    }
     if instance.kind == "item_ammo_crate" {
         wanted.insert("open".into());
         wanted.insert("close".into());

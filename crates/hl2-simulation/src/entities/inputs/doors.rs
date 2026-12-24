@@ -15,7 +15,6 @@ pub(super) fn door(scene: &mut Scene, d: &Delivery) -> bool {
         return false;
     }
     if scene.states[id].locked && input != "close" {
-        scene.fire(id, "OnLockedUse", p.activator);
         return true;
     }
     if class == "prop_door_rotating"
@@ -36,7 +35,7 @@ pub(super) fn door(scene: &mut Scene, d: &Delivery) -> bool {
             opens_away(scene, d.world, id, opener);
         }
     }
-    if class == "prop_door_rotating" && target > 0. && scene.states[id].fraction.abs() < 0.00001 {
+    if class == "prop_door_rotating" && target > 0. {
         // Resolve the named opener when the deferred input is delivered,
         // using its current origin and the original caller/activator.
         let opener = if input == "openawayfrom" {
@@ -60,22 +59,9 @@ pub(super) fn door(scene: &mut Scene, d: &Delivery) -> bool {
         } else {
             p.opener
         };
-        let state = &mut scene.states[id];
-        let back = match number(d.entity, "opendir", 0.) as i32 {
-            1 => false,
-            2 => true,
-            _ => opener
-                .is_some_and(|origin| (state.rotation * Vec3::X).dot(origin - state.origin) > 0.),
-        };
-        state.angle = state.angle.abs() * if back { 1. } else { -1. };
+        scene.open_leaf_away(d.world, id, opener);
     }
-    scene.states[id].target = target;
-    scene.states[id].return_at = None;
-    scene.fire(
-        id,
-        if target > 0. { "OnOpen" } else { "OnClose" },
-        p.activator,
-    );
+    scene.send_door(id, target, p.activator);
     true
 }
 

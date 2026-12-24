@@ -449,7 +449,8 @@ fn a_door_of_the_map_goes_and_comes_back_without_a_load() {
     assert_eq!(solid(&fresh), solid(&whole));
     let door = *fresh.extended.returned.values().next().unwrap();
     let door = &fresh.game.scene.states[door];
-    assert!(!door.killed && door.collides());
+    let own = &whole.game.scene.states[own];
+    assert_eq!((door.killed, door.collides()), (false, own.collides()));
 }
 
 /// Another material on faces and brush entities of the map is what a load gives, and goes again.

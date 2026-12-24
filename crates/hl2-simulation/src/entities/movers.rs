@@ -73,8 +73,13 @@ impl Scene {
     /// One tick of a `func_door`, `func_door_rotating`, `prop_door_rotating` or
     /// `func_movelinear`: a door that waited long enough closes, the pose follows the target.
     pub(super) fn advance_mover(&mut self, world: &World, id: usize, dt: f32) {
+        if world.entities[id].class() == "func_tracktrain" {
+            return self.advance_train(world, id, dt);
+        }
+        if self.held_back(world, id) {
+            return;
+        }
         match world.entities[id].class() {
-            "func_tracktrain" => return self.advance_train(world, id, dt),
             "func_rotating" => {
                 let time = self.time;
                 let rotating = self.rotating_state(world, id);
@@ -88,6 +93,7 @@ impl Scene {
             }
             _ => {}
         }
+        self.start_used_door(world, id);
         if self.states[id].return_at.is_some_and(|t| t <= self.time) {
             self.send(id, "Close", "");
             self.states[id].return_at = None;
@@ -97,8 +103,8 @@ impl Scene {
         let flags = super::number(e, "spawnflags", 0.) as u32;
         let no_auto_return = e.class().starts_with("func_door") && flags & 32 != 0;
         let s = &mut self.states[id];
-        if (s.target - s.fraction).abs() > 0.00001 {
-            s.fraction += (s.target - s.fraction).clamp(-s.rate * dt, s.rate * dt);
+        if let Some(next) = super::pushers::next_fraction(s, dt) {
+            s.fraction = next;
             take_pose(s);
             if (s.target - s.fraction).abs() < 0.00001 {
                 let open = s.target > 0.;
@@ -107,7 +113,11 @@ impl Scene {
                     return;
                 }
                 if open && s.wait >= 0. && !no_auto_return {
-                    s.return_at = Some(self.time + s.wait);
+                    let margin = match e.class() {
+                        "prop_door_rotating" => super::pushers::door_use::RETURN_MARGIN,
+                        _ => 0.,
+                    };
+                    s.return_at = Some(self.time + s.wait + margin);
                 }
                 self.diagnostics.door_completions += 1;
                 self.fire(

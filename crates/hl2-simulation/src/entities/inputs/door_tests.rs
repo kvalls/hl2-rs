@@ -106,7 +106,7 @@ fn linked_rotating_func_doors_open_together_from_npc_and_close_together_for_play
     };
     for leaf in 0..2 {
         let mut s = Scene::new(&w);
-        s.npc_open_door(&w, leaf, Vec3::Y * 64.);
+        s.npc_open_door(&w, leaf, (9, Vec3::Y * 64.));
         for _ in 0..70 {
             s.tick(&w, Vec3::ZERO, 0.015);
         }

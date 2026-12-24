@@ -4,6 +4,24 @@ Brush reflections. Resolve unpatched LightmappedGeneric env_cubemap requests
 through the existing masked sample path. Use the brush entity's origin at
 load and check a late-added pane separately. Preserve explicit baked cubes.
 
+## Movers push what is in their way (2026-12-24)
+
+Source SDK `physics_main.cpp`: a pusher moves everybody in its way, or nobody and stays. Here
+`Scene::clear_the_way` (`entities::pushers`) runs in the host right before the scene's tick. For
+each mover on its way it computes the step the tick is going to take, lets the physics world move
+the bodies out of it (`physics::brush_entities::pushers`: along the leading corner's path, only as
+far as needed), and holds the mover for that tick when one has no room. The tick then moves the
+movers that are not held; a held one does what its class does when blocked. Later movers of the
+same tick see where earlier ones went, so two leaves cannot push the player into each other. NPCs
+are moved at once; the player's push is handed to the host, which applies it where riding is
+applied. Trains keep their own code. Movers at rest cost one scan of the entity states.
+
+The Use key on a `prop_door_rotating` (`pushers::door_use`) plays the handle animation, and the
+door starts at that animation's event; the doorway is checked when the handle is down.
+Validation: a sweep of every kind of door, single and double, over positions, stances and rooms,
+in which the player may never end inside anything; one test per class rule; the packaged game
+beside real sliding, turning and tilting doors; every replay.
+
 ## Console over the running game: `gameplay_console` (2026-12-24, owner request)
 
 One console, two places. `ConsolePanel::set_dock` lays the same panel out in a given area with

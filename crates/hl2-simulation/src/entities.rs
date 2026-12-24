@@ -25,6 +25,7 @@ mod tick_flags;
 pub use tick_flags::TickFlags;
 mod next_script;
 mod parenting;
+pub mod pushers;
 mod sequences;
 pub(crate) use sequences::custom_move_walks;
 mod startup;
@@ -476,6 +477,7 @@ pub struct Scene {
     /// func_tracktrain trains and the moves they and point_teleport give the player.
     pub trains: crate::trains::Trains,
     pub buttons: buttons::Buttons,
+    pub pushers: pushers::Pushers,
     pub lightstyles: crate::lightstyles::LightStyles,
     pub dynamic_lights: crate::dynamic_lights::DynamicLights,
     pub beams: crate::env_beam::EnvBeams,

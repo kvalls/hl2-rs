@@ -138,6 +138,7 @@ impl Physics {
             false,
         );
         self.world_sides.clip_brushes.remove(&c);
+        self.hidden.passed.remove(&c);
         self.world_sides.sides.remove(&c);
         self.world_brush_contents.remove(&c);
         self.entity_player_clips.retain(|&p| p != c);

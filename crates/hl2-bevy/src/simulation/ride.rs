@@ -1,7 +1,8 @@
 //! The local player moved by map entities before its own move: a point_teleport, and a
 //! func_tracktrain it stands on or that moved into it (SDK CPhysicsPushedEntities: a player on
 //! a pusher, or one CPushBlockerEnum::IntersectsPushers finds inside the pusher's new pose,
-//! moves with it, and FinishRotPushedEntity turns its view by the pusher's yaw). The scene
+//! moves with it, and FinishRotPushedEntity turns its view by the pusher's yaw), or a door
+//! that pushed it aside. The scene
 //! also learns whether the player is off the ground (UTIL_ScreenShake skips such a player).
 
 use super::Simulation;
@@ -35,7 +36,9 @@ pub(super) fn apply(sim: &mut Simulation, game: &mut Gameplay) {
         sim.player.gravity_scale = g;
     }
     move_bodies(sim, game);
-    if let Some(teleport) = game.scene.trains.teleport.take() {
+    let teleport = game.scene.trains.teleport.take();
+    let teleported = teleport.is_some();
+    if let Some(teleport) = teleport {
         game.scene.trains.player_ladders.cancel();
         sim.player.grounded = false;
         // CBasePlayer::Teleport with angles snaps the view; the velocity stays.
@@ -46,8 +49,14 @@ pub(super) fn apply(sim: &mut Simulation, game: &mut Gameplay) {
             sim.yaw = angles.y.to_radians();
         }
     }
+    let pushed = game.scene.pushers.player.take();
     if sim.player.dead {
         return;
+    }
+    if let Some(push) = pushed.filter(|_| !teleported) {
+        sim.player.feet += push.moved;
+        sim.eye = sim.player.eye();
+        sim.yaw += push.yaw.to_radians();
     }
     let push_impulse = game.scene.trains.player_push_impulse;
     if push_impulse != Vec3::ZERO {
