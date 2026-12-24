@@ -51,9 +51,13 @@ impl Scene {
             *ready = progress;
             return;
         }
+        // CBaseFlex::ProcessSequenceSceneEvent: a scene's sequence fades out while its actor still
+        // walks for the scene and shows once he has arrived.
+        let posed = (state.scene_animation.as_ref())
+            .is_some_and(|sequence| sequence.owner != key.scene || ready.arrived);
         if state.killed
             || state.scripted_by.is_some()
-            || state.scene_animation.is_some()
+            || posed
             || !feet.is_finite()
             || !yaw_degrees.is_finite()
         {
@@ -119,11 +123,9 @@ impl Scene {
     pub(in crate::entities) fn restore_movement_animation(&mut self, actor: usize) {
         let state = &mut self.states[actor];
         if let Some(previous) = state.movement_animation.take() {
-            // A full-body sequence or scripted owner may have taken over since the last update.
-            if state.animation == previous.sequence
-                && state.scene_animation.is_none()
-                && state.scripted_by.is_none()
-            {
+            // A full-body sequence (it ends the walk's animation first) or a scripted owner may
+            // have taken over since the last update.
+            if state.animation == previous.sequence && state.scripted_by.is_none() {
                 state.animation = previous.previous;
                 state.animation_started = previous.previous_started;
                 state.animation_done = previous.previous_done;

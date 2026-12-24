@@ -450,9 +450,22 @@ impl Scene {
     fn restore_scene_animation(&mut self, actor: usize) {
         let state = &mut self.states[actor];
         if let Some(animation) = state.scene_animation.take() {
-            state.animation = animation.previous;
-            state.animation_started = animation.previous_started;
-            state.animation_done = animation.previous_done;
+            // A walk that the scene still waits for shows over its sequence.
+            let (shown, started, done) = match &mut state.movement_animation {
+                Some(m) => (
+                    &mut m.previous,
+                    &mut m.previous_started,
+                    &mut m.previous_done,
+                ),
+                None => (
+                    &mut state.animation,
+                    &mut state.animation_started,
+                    &mut state.animation_done,
+                ),
+            };
+            *shown = animation.previous;
+            *started = animation.previous_started;
+            *done = animation.previous_done;
         }
     }
 
