@@ -8,6 +8,13 @@ use super::*;
 const STANDS: f32 = 0.2;
 
 impl Controller {
+    /// The ground moved the actor `by` this much; its walk goes on from there.
+    pub(crate) fn carried(&mut self, actor: usize, by: Vec3) {
+        for (_, goal) in self.goals.iter_mut().filter(|(key, _)| key.actor == actor) {
+            goal.feet += by;
+        }
+    }
+
     /// Whether another goal than `key` has its actor.
     pub(super) fn taken(&self, key: GoalKey) -> bool {
         self.goals.iter().any(|(other, g)| {

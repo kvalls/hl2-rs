@@ -38,7 +38,7 @@
   {"wait": 2},
   {"label": "elevator", "go": [-7640, -3960], "timeout": 14},
   {"go": [-7750, -3930], "look": [-7730, -4000, 440], "until": "elevator_path_3", "timeout": 60},
-  {"label": "out", "wait": 5},
-  {"go": [-7600, -3960], "timeout": 10},
-  {"label": "end", "wait": 5}
+  {"label": "out", "wait": 3},
+  {"go": [-7620, -3950], "timeout": 10},
+  {"label": "end", "go": [-7620, -4040], "look": [-7680, -4110, -200], "wait": 14}
 ]

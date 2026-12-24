@@ -26,6 +26,7 @@ mod movers;
 mod next_script;
 mod parenting;
 mod parts;
+mod riding;
 pub use parenting::Parent;
 mod sequences;
 pub(crate) use sequences::custom_move_walks;

@@ -388,6 +388,7 @@ pub fn tick_npcs(
     player: &Player,
     fly: bool,
 ) {
+    scene.carry_npcs(world, physics, controller);
     let poses: Vec<_> = world
         .entities
         .iter()
