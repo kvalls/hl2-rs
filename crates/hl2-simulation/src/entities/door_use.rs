@@ -64,8 +64,7 @@ impl Scene {
         let group = named("slavename").or_else(|| named("targetname"));
         let linked = |(other, e): &(usize, &modkit_core::Entity)| {
             *other == id
-                || e.class() == "prop_door_rotating"
-                    && group.is_some_and(|name| e.get("targetname") == Some(name))
+                || e.class() == "prop_door_rotating" && group.is_some_and(|name| e.is_named(name))
         };
         let doors = world.entities.iter().enumerate().filter(linked);
         for door in doors.map(|(i, _)| i).collect::<Vec<_>>() {

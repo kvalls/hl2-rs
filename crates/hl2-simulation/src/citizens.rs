@@ -135,7 +135,9 @@ pub fn select_models(world: &mut World, late_key: &str) -> usize {
             SF_CITIZEN_RANDOM_HEAD | SF_CITIZEN_RANDOM_HEAD_MALE | SF_CITIZEN_RANDOM_HEAD_FEMALE;
         let (name, head) = if spawnflags & random_flags != 0 || model.is_empty() {
             if spawnflags & SF_NPC_START_EFFICIENT != 0 {
-                set_model(world, id, "models/humans/male_cheaple.mdl");
+                // The SDK names it without its group; retail (d1_trainstation_05's citizen on
+                // the security screen) has it here, and nowhere else.
+                set_model(world, id, "models/humans/group01/male_cheaple.mdl");
                 chosen += 1;
                 continue;
             }

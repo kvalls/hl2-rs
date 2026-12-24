@@ -383,8 +383,8 @@ impl Scene {
             .enumerate()
             .filter(|(i, e)| {
                 !self.states[*i].killed
-                    && e.class().starts_with("npc_")
-                    && (e.get("targetname") == Some(name) || e.class() == name)
+                    && is_actor(e.class())
+                    && (e.is_named(name) || e.class().eq_ignore_ascii_case(name))
             })
             .min_by(|(a, _), (b, _)| {
                 self.states[*a]
@@ -772,4 +772,10 @@ pub(crate) fn custom_move_walks(script: &modkit_core::Entity) -> bool {
         .get("m_iszCustomMove")
         .map(str::trim)
         .is_none_or(|m| m.is_empty() || m.eq_ignore_ascii_case("ACT_WALK"))
+}
+
+/// What a script may take: NPCs, and the actors without a mind of their own (Lamarr in Kleiner's
+/// lab is a generic_actor).
+fn is_actor(class: &str) -> bool {
+    class.starts_with("npc_") || matches!(class, "generic_actor" | "cycler_actor")
 }

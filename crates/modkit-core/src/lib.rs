@@ -83,6 +83,11 @@ pub struct Entity {
     pub properties: Vec<(String, String)>,
 }
 impl Entity {
+    /// Whether this is its targetname; names have no case in Source.
+    pub fn is_named(&self, name: &str) -> bool {
+        self.get("targetname")
+            .is_some_and(|own| own.eq_ignore_ascii_case(name))
+    }
     pub fn get(&self, key: &str) -> Option<&str> {
         self.properties
             .iter()

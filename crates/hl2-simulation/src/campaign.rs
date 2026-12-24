@@ -6,7 +6,7 @@ pub fn arrival(old: &World, new: &World, eye: Vec3, landmark: &str) -> Vec3 {
         world
             .entities
             .iter()
-            .find(|e| e.class() == "info_landmark" && e.get("targetname") == Some(landmark))
+            .find(|e| e.class() == "info_landmark" && e.is_named(landmark))
             .map(|e| e.origin())
     };
     find(old)
