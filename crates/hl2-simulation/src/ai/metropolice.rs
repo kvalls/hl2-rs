@@ -6,12 +6,14 @@
 //! chase; others call a nearby one), the prechase return, the physics-object assault
 //! reaction (g_interactionHitByPlayerThrownPhysObj) and the stunstick melee
 //! (weapon_stunstick.cpp), with CAI_PolicingBehavior hosted when SetPoliceGoal enables it.
-//! Out of scope: pistol/SMG combat, stitching, manhacks, arrests, fire, airboats, squads.
+//! Guns are in `gun`. Out of scope: stitching, manhacks, arrests, airboats, squads.
 //! SDK behavior, retail not compared.
+mod gun;
+
 use super::assault::Assault;
 use super::conditions::{
-    Cond, Conditions, COND_CAN_MELEE_ATTACK1, COND_CAN_RANGE_ATTACK1, COND_HEAR_DANGER,
-    COND_HEAR_PHYSICS_DANGER, COND_NO_PRIMARY_AMMO, LAST_SHARED_CONDITION,
+    Cond, Conditions, COND_CAN_MELEE_ATTACK1, COND_HEAR_DANGER, COND_HEAR_PHYSICS_DANGER,
+    LAST_SHARED_CONDITION,
 };
 use super::police::Policing;
 use super::schedule::{
@@ -64,7 +66,8 @@ const SCHEDULES: &[(&str, &str)] = &[
     ),
     (
         "SCHED_METROPOLICE_CHASE_ENEMY",
-        "Tasks TASK_STOP_MOVING 0 TASK_SET_FAIL_SCHEDULE SCHEDULE:SCHED_COMBAT_FACE \
+        "Tasks TASK_STOP_MOVING 0 \
+         TASK_SET_FAIL_SCHEDULE SCHEDULE:SCHED_METROPOLICE_ESTABLISH_LINE_OF_FIRE \
          TASK_SET_TOLERANCE_DISTANCE 24 TASK_GET_CHASE_PATH_TO_ENEMY 300 TASK_SPEAK_SENTENCE 6 \
          TASK_RUN_PATH 0 TASK_METROPOLICE_RESET_LEDGE_CHECK_TIME 0 TASK_WAIT_FOR_MOVEMENT 0 \
          TASK_FACE_ENEMY 0 Interrupts COND_NEW_ENEMY COND_ENEMY_DEAD COND_ENEMY_UNREACHABLE \
@@ -84,13 +87,13 @@ const SCHEDULES: &[(&str, &str)] = &[
         "Tasks TASK_STOP_MOVING 0 TASK_SET_ACTIVITY ACTIVITY:ACT_IDLE TASK_FACE_ENEMY 0 Interrupts",
     ),
 ];
-/// Add the class schedules (SCHED_METROPOLICE_CHASE_ENEMY's fail schedule
-/// ESTABLISH_LINE_OF_FIRE is a pistol schedule: SCHED_COMBAT_FACE stands in).
+/// Add the class schedules.
 pub fn add_schedules(schedules: &mut Schedules) {
     for (name, text) in SCHEDULES {
         let schedule = Schedule::parse(name, text).expect("metropolice schedule");
         schedules.0.insert((*name).into(), schedule);
     }
+    gun::add_schedules(schedules);
     // CreateBehaviors: the assault behavior's schedules (rappel, follow, actbusy,
     // standoff and functank are not reconstructed).
     super::assault::add_schedules(schedules);
@@ -227,6 +230,7 @@ pub struct Metropolice {
     /// NPC_TranslateActivity's angry idle (weapon drawn, in combat or baton on) as
     /// last applied to the idle activity.
     pub idle_angry: bool,
+    gun: gun::Gun,
     /// The cop's own pre-translated activity for TASK_METROPOLICE_ACTIVATE_BATON.
     baton_task: Option<bool>,
     #[serde(skip)]
@@ -669,23 +673,8 @@ impl Metropolice {
         if self.keep_facing_player && !self.player_is_criminal() {
             return "SCHED_TARGET_FACE".into();
         }
-        if npc.state == NpcState::Combat && npc.shot_regulator.is_some() {
-            // SelectCombatSchedule with a gun: reload an empty clip (SCHED_RELOAD while
-            // healthy), face the enemy during the shot regulator's rest, else the base
-            // combat selection (SCHED_RANGE_ATTACK1 on COND_CAN_RANGE_ATTACK1).
-            // npc_metropolice's own pistol/SMG schedules (burst attack, manhacks) are not
-            // reconstructed yet.
-            if npc.conditions.has(COND_NO_PRIMARY_AMMO) {
-                return "SCHED_RELOAD".into();
-            }
-            if npc
-                .shot_regulator
-                .as_ref()
-                .is_some_and(|r| r.is_in_rest_interval(ctx.now))
-                && npc.conditions.has(COND_CAN_RANGE_ATTACK1)
-            {
-                return "SCHED_COMBAT_FACE".into();
-            }
+        if npc.state == NpcState::Combat && !self.has_baton && npc.shot_regulator.is_some() {
+            return self.gun.select(npc, ctx).into();
         }
         if npc.state == NpcState::Combat {
             // SelectCombatSchedule (stunstick cops): the baton first, then melee when
@@ -767,9 +756,13 @@ impl Behavior for Metropolice {
             .unwrap_or_else(|| "SCHED_FAIL".into())
     }
     /// TranslateSchedule.
-    fn translate_schedule(&mut self, name: &str, _npc: &AiNpc, _ctx: &Context) -> String {
+    fn translate_schedule(&mut self, name: &str, npc: &AiNpc, ctx: &Context) -> String {
+        if let Some(name) = self.gun.translate(name, npc, ctx) {
+            return name.into();
+        }
         let running = self.running_behavior || self.running_assault;
         let name = match name {
+            "SCHED_ESTABLISH_LINE_OF_FIRE" => gun::LINE_OF_FIRE,
             "SCHED_CHASE_ENEMY" if !running => "SCHED_METROPOLICE_CHASE_ENEMY",
             "SCHED_WAKE_ANGRY" => "SCHED_METROPOLICE_WAKE_ANGRY",
             other => other,
@@ -912,7 +905,7 @@ impl Behavior for Metropolice {
                 motor.set_activity("ACT_MELEE_ATTACK1");
                 TaskStatus::Running
             }
-            _ => return None,
+            _ => return gun::start_task(npc, task, motor),
         })
     }
     fn run_task(
@@ -953,7 +946,7 @@ impl Behavior for Metropolice {
             } else {
                 TaskStatus::Running
             }),
-            _ => None,
+            _ => gun::run_task(npc, (task, arg), ctx, motor),
         }
     }
 }

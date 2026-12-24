@@ -293,6 +293,31 @@ pub fn ground_move_from_valid<W: NpcCollisionWorld>(
     ground_steps(world, start, desired_end, config, query, false)
 }
 
+/// A step of one tick. GroundMoveLimit asks for a place to stand every LOCAL_STEP_SIZE only, and
+/// the game moves a think's way at once: where a shorter step ends on an edge (the side of a
+/// stair), it counts if the whole one from here stands again.
+pub fn short_step<W: NpcCollisionWorld>(
+    world: &W,
+    start: Vec3,
+    (direction, amount): (Vec3, f32),
+    config: GroundConfig,
+    query: Query<'_>,
+    validated: bool,
+) -> GroundMove {
+    let end = start + direction * amount;
+    let moved = if validated {
+        ground_move_from_valid(world, start, end, config, query)
+    } else {
+        ground_move(world, start, end, config, query)
+    };
+    let edge = moved.reason == Some(BlockReason::UnsupportedGround) && amount < LOCAL_STEP_SIZE;
+    let whole = start + direction * LOCAL_STEP_SIZE;
+    if edge && ground_move(world, start, whole, config, query).completed {
+        return ground_steps(world, start, end, config, query, true);
+    }
+    moved
+}
+
 /// How far a ground move from `start` would get, and at what height (without the stand tests).
 pub fn ground_ahead<W: NpcCollisionWorld>(
     world: &W,

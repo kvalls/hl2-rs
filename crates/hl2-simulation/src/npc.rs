@@ -1480,6 +1480,24 @@ pub(crate) mod tests {
         assert!(controller.status(key(1)).unwrap().is_arrived());
         assert!(feet.x >= 187.);
     }
+    /// A gap that no whole step of 16 units ends in does not stop who walks over it, though a
+    /// tick's way does end there (the side of the stairs to d1_trainstation_04's attic).
+    #[test]
+    fn a_tick_that_ends_on_an_edge_does_not_stop_a_walk() {
+        let mut world = world(vec![]);
+        world.brushes = vec![
+            cube(Vec3::new(-200., -50., -16.), Vec3::new(0., 50., 0.)),
+            cube(Vec3::new(8., -50., -16.), Vec3::new(400., 50., 0.)),
+        ];
+        let physics = Physics::new(&world);
+        let mut controller = make_controller(None);
+        let mut feet = Vec3::X * -100.;
+        controller.request(key(1), request(Vec3::X * 100.), pose(feet), &physics, &[]);
+        for _ in 0..400 {
+            tick(&mut controller, &physics, &mut feet, 0.015, false);
+        }
+        assert!(feet.x > 80., "{feet}");
+    }
     /// Alyx on her way to d1_trainstation_04's elevator: the scene orders the second walk before
     /// the first is over.
     #[test]
