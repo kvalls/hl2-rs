@@ -329,7 +329,7 @@ pub(crate) fn controls(
     let Ok((_window, cursor)) = windows.single() else {
         return;
     };
-    if !sim.commands.is_empty() {
+    if sim.scripted() {
         return;
     }
     let overlay_open = sim.input_claims.attacks;

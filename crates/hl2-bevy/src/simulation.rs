@@ -4,6 +4,7 @@ use bevy::{app::RunFixedMainLoopSystems, prelude::*};
 pub(crate) mod commentary;
 pub(crate) mod movie;
 mod ride;
+pub(crate) mod route;
 pub(crate) mod script;
 mod view;
 use hl2_simulation::physics::Physics;
@@ -76,6 +77,8 @@ pub struct Simulation {
     pub jump_suppressed: bool,
     pub transition: bool,
     pub commands: Vec<Command>,
+    /// `--route`: plays the map like a person.
+    pub route: Option<route::Walker>,
     next: usize,
     host_tick: u64,
     samples: Vec<Sample>,
@@ -143,6 +146,7 @@ impl Simulation {
             jump_suppressed: false,
             transition: false,
             commands,
+            route: None,
             next: 0,
             host_tick: 0,
             samples: vec![],
@@ -595,85 +599,6 @@ impl Simulation {
         );
         game.request_spawn(request, &mut self.physics, self.eye, forward)
     }
-    fn apply_script_command(
-        &mut self,
-        c: Command,
-        mut game: Option<&mut crate::gameplay::Gameplay>,
-        ui: Option<&mut crate::ui_host::Console>,
-    ) -> Option<String> {
-        if let Some(eye) = c.eye {
-            self.eye = glam::Vec3::from_array(eye);
-            self.player = Player::new(self.eye);
-        }
-        if let Some(yaw) = c.yaw {
-            self.yaw = yaw.to_radians();
-        }
-        if let Some(pitch) = c.pitch {
-            self.pitch = pitch.to_radians();
-        }
-        if let Some(fov) = c.fov {
-            self.fov = fov;
-        }
-        if let Some(fly) = c.fly {
-            self.set_fly(fly);
-        }
-        if let Some(event) = &c.extension {
-            self.script_extension(event);
-        }
-        if let Some(paused) = c.paused {
-            self.paused = paused;
-        }
-        self.input = Input {
-            forward: c.forward,
-            side: c.side,
-            yaw: self.yaw,
-            jump: c.jump,
-            crouch: c.crouch,
-            sprint: c.sprint,
-            slow: c.slow,
-            max_speed: None,
-            surface: Default::default(),
-        };
-        if self.background_level || self.frozen() {
-            // Retail ignores player input on a menu background level and under a
-            // point_viewcontrol that takes control (SDK `EnableControl(FALSE)`).
-            self.input = Input {
-                yaw: self.yaw,
-                ..Input::default()
-            };
-            if let Some(game) = game.as_deref_mut() {
-                if game.scene.commentary.enabled {
-                    game.buttons(c.primary, c.secondary);
-                    game.actions.extend(c.actions);
-                } else {
-                    game.actions
-                        .extend(c.actions.into_iter().filter(|a| a.entity_setup()));
-                }
-            }
-        } else if let Some(game) = game.as_deref_mut() {
-            game.buttons(c.primary, c.secondary);
-            game.actions.extend(c.actions);
-        }
-        if let (Some(ui), Some(game)) = (ui, game) {
-            let before = ui.source.mode();
-            for action in &c.ui {
-                self.ui_action(ui, game, action);
-            }
-            if ui.source.mode() != before {
-                self.paused = ui.source.paused();
-                self.transition = true;
-                self.jump_suppressed |= c.jump;
-                game.consume_attacks();
-            }
-        }
-        if !c.jump {
-            self.jump_suppressed = false;
-        }
-        self.input.jump &= !self.jump_suppressed;
-        self.next += 1;
-        c.label
-    }
-
     pub(crate) fn step(
         &mut self,
         mut game: Option<&mut crate::gameplay::Gameplay>,
@@ -682,28 +607,20 @@ impl Simulation {
         if (self.finished && !self.run_after_script) || self.loading {
             return;
         }
-        if !self.commands.is_empty() {
+        if self.scripted() {
             self.transition = false;
         }
         if let Some(ui) = ui.as_deref() {
             self.background_level = ui.source.background_level();
         }
         self.host_tick += 1;
-        let mut label = None;
-        if let Some(c) = self
-            .commands
-            .get(self.next)
-            .filter(|c| c.tick == self.host_tick)
-            .cloned()
-        {
-            label = self.apply_script_command(c, game.as_deref_mut(), ui.as_deref_mut());
-        }
+        let label = self.scripted_input(game.as_deref_mut(), ui.as_deref_mut());
         if (self.paused() || self.transition)
             && let Some(game) = game.as_deref_mut()
         {
             game.consume_attacks();
         }
-        if self.world_running() && (self.focused || !self.commands.is_empty()) && !self.transition {
+        if self.world_running() && (self.focused || self.scripted()) && !self.transition {
             if let Some(game) = game.as_deref_mut() {
                 commentary::before_gameplay_tick(self, game, ui.as_deref_mut());
             }
@@ -789,7 +706,7 @@ impl Simulation {
                     .map(|(id, _)| id),
             });
         }
-        self.finished = !self.commands.is_empty() && self.next == self.commands.len();
+        self.finished = self.script_done();
     }
 }
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
@@ -819,7 +736,7 @@ impl Plugin for MovementPlugin {
     }
 }
 
-fn fixed_step(
+pub(crate) fn fixed_step(
     mut sim: ResMut<Simulation>,
     mut game: Option<ResMut<crate::gameplay::Gameplay>>,
     mut ui: Option<ResMut<crate::ui_host::Console>>,

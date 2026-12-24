@@ -2206,6 +2206,54 @@ Owner report: a citizen shoves d1_trainstation_01's turnstile too hard. Measured
 - hl2-simulation `physics/npc_shadow.rs`: a kinematic body that goes to the NPC's place within the next step; farther than half the hull's width it is put there (SetTeleportDistance). A citizen walking straight through now peaks at 1770 degrees a second and turns the turnstile by 540.
 - Left out: the shadow's own mass (it gives way a little to heavy objects) and CPhysicsNPCSolver, which lets an NPC and an object it overlaps pass each other for a second.
 
+14z-z16. Playtests beside the retail game (2026-12-24)
+
+Plan. The campaign is played map by map in the packaged build and in the owned retail game
+with the same route, and everything both games do is compared: entity I/O with its times, every
+NPC's animation, place and heading, and selected pictures. A route
+(`test-inputs/routes/<map>.json`, `--route FILE`, `simulation/route.rs`) is a list of steps: walk
+to a place with the view on something, use it, wait for an event of the map. The walker presses
+the movement keys a person would, strafes while it looks at something else, eases the view like a
+hand on a mouse (230 degrees/s and 1500 degrees/s^2 at most) and never teleports or snaps.
+`--play-log FILE` writes one JSON object per tick: the player, the camera, and each NPC whose
+animation, place or heading changed. `--speed N` runs the fixed step N times as fast; the results
+are the same. The retail side is driven from outside by the same walker over the game's own
+console and recorded as a demo, whose entity data gives sequence, cycle, position and heading per
+tick. Both logs share one clock after a constant offset (retail time = ours + 0.97 s). Neither
+option does any work while it is off.
+
+Result for d1_trainstation_01, from the train to Barney's door (300 s): 655 of retail's 662 I/O
+events match. Differences that were rules of ours, each now with a test in the crate that owns it:
+
+- Scenes: the "active" bits of events, channels and actors only mute them in the scene editor. The
+  Source SDK (`choreoscene.cpp`, `sceneentity.cpp`) reads them and has no use for them at run time;
+  retail plays such events (the interrogation-room cop walks to the door's slot at the time of a
+  muted MOVETO). We skipped 850 events of the 664 scenes that campaign maps name: 24 walks,
+  34 spoken lines, 121 turns, 134 gestures, 476 looks, 39 face tracks, 17 triggers, 4 sequences,
+  1 generic event.
+- A scene's walk goes on to its mark after the scene's end unless it was canceled or is to stop at
+  a distance from its target (`CBaseFlex::ClearSceneEvent`); the actor's next walk ends it.
+- An NPC belongs to its script until its post-idle animation is over (`CineCleanup`), and being
+  hurt frees it unless the script has SF_SCRIPT_NOINTERRUPT (`SelectScriptIdealState`).
+- A script's action animation carries its actor along as recorded (AutoMovement) and ends at the
+  last visible cycle; a looping post idle stays until the script is ended.
+- prop_door_rotating starts at the angle its mapper chose (`DoorTeleportToSpawnPosition`) and picks
+  its direction anew at every opening (`BeginOpening`).
+- Act-busy goals: `ForceNPCToActBusy` takes a hint by name, a `$movement` animation and a teleport
+  flag; an act-busy with an activity picks one of its sequences by weight (`PlayAnimForActBusy`),
+  so the people in the queue no longer all stand alike.
+- An idle NPC picks its idle animation anew every 5 s (`SCHED_IDLE_STAND`), by weight
+  (`SelectWeightedSequence`), instead of looping one.
+- The player gives way to NPCs in a script or a locked scene (`CNPC_PlayerCompanion::
+  ShouldPlayerAvoid`, `CHL2_Player`'s avoidance): they walk through him and he is pushed aside.
+- OnAwakened: a prop made asleep tells once when something first moves it
+  (`CPhysicsProp::VPhysicsUpdate`, `CPhysBox::VPhysicsUpdate`; `awakening.rs`).
+
+Not covered: a pen camera's deploy animation, the settling of placed NPCs (Kleiner stands 4 units
+high until he first walks), one or two idle thinks between a script and the walk after it, scripted
+actors put at their animation's root bone at the end, the removal of one-time scripts, animation
+layers and sounds in the comparison, and the inputs that the log lists as unimplemented.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.

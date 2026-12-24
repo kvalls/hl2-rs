@@ -23,6 +23,8 @@
 !/scripts/checks/architecture-baseline.json
 !/test-inputs/*.json
 !/test-inputs/expected/*.json
+!/test-inputs/routes/
+!/test-inputs/routes/*.json
 !/docs/*.md
 !/docs/images/hl2-rs-trainstation.png
 !/plugins/*/Cargo.toml

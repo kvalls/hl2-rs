@@ -26,6 +26,7 @@ mod monitor;
 mod monitors;
 mod options;
 pub mod performance;
+mod play_log;
 pub mod rendering;
 pub mod runtime_props;
 mod setup;
@@ -85,6 +86,12 @@ struct Options {
     follows_window: bool,
     fly: bool,
     movement_script: Option<PathBuf>,
+    /// Play the map along this route like a person (`--route`).
+    route: Option<PathBuf>,
+    /// Game time runs this much faster than the clock (`--speed`, for long playtests).
+    speed: f32,
+    /// The player's and every NPC's state per tick (`--play-log`).
+    play_log: Option<PathBuf>,
     /// Master volume, like Source's `volume` convar (0..1).
     volume: f32,
     /// Silence the output for this run without touching the Audio settings (`--mute`).
@@ -191,6 +198,8 @@ pub fn run(application: extensions::Application) -> Result<()> {
         options.fly,
         movement_commands,
     );
+    let route = options.route.as_deref().map(simulation::route::read);
+    simulation.route = route.transpose()?;
     simulation.extensions = application.runtime;
     simulation.apply_startup_settings(&options, &target);
     let status = Status::default();
@@ -202,6 +211,10 @@ pub fn run(application: extensions::Application) -> Result<()> {
     }
     if let Some(path) = &options.io_trace {
         app.insert_resource(io_trace::IoTraceFile::create(path)?);
+    }
+    if let Some(path) = &options.play_log {
+        app.insert_resource(play_log::PlayLog::create(path)?)
+            .add_systems(FixedUpdate, play_log::write.after(simulation::fixed_step));
     }
     app.insert_resource(extensions::UiContributions(application.ui))
         .insert_resource(options.clone())
@@ -233,6 +246,9 @@ pub fn run(application: extensions::Application) -> Result<()> {
         >::default())
         .add_plugins(ui_system::UiPlugin)
         .add_plugins(simulation::MovementPlugin);
+    app.world_mut()
+        .resource_mut::<Time<Virtual>>()
+        .set_relative_speed(options.speed);
     launch::add_video_systems(&mut app);
     launch::add_presentation_systems(&mut app);
     if options.profile {

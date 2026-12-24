@@ -129,7 +129,7 @@ pub fn update_ui(
             sim.console_effects(ui, game, effects);
         }
     }
-    if !sim.commands.is_empty() {
+    if sim.scripted() {
         return;
     }
     sim.transition = false;

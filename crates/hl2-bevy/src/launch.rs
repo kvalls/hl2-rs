@@ -336,12 +336,12 @@ pub(super) fn finish(
     if !matches!(exit, AppExit::Success) {
         bail!("Bevy runner exited with {exit:?}");
     }
-    if options.movement_script.is_some()
+    if options.scripted()
         && !status.simulation["script_finished"]
             .as_bool()
             .unwrap_or(false)
     {
-        bail!("movement script did not finish; inspect report/log");
+        bail!("movement script or route did not finish; inspect report/log");
     }
     if let Some(rejected) = status.simulation["extension_rejected"]
         .as_array()
