@@ -117,8 +117,7 @@ fn prepend_avoidance<W: NpcCollisionWorld>(
             points.push(from);
         }
     }
-    let Some(apex) = triangulate::apex(world, actor, (from, waypoint), goal.tolerance, query)
-    else {
+    let Some(apex) = triangulate::apex(world, actor, (from, waypoint), query) else {
         return false;
     };
     points.push(apex);

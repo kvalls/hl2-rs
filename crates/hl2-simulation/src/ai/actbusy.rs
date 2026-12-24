@@ -569,17 +569,12 @@ impl HintCandidate {
             && (self.max_state == 0 || state <= self.max_state)
     }
 }
-/// SelectScheduleForLeaving's FindHintRandom: any enabled exit point of the NPC's hint
-/// group, at any range.
-pub fn find_exit_hint(
-    hints: &[HintCandidate],
-    group: &str,
-    state: i32,
-    random: f32,
-) -> Option<BusyHint> {
+/// SelectScheduleForLeaving's FindHintRandom: any enabled exit point at any range, whatever its
+/// hint group (the search asks for a group match but never names the group).
+pub fn find_exit_hint(hints: &[HintCandidate], state: i32, random: f32) -> Option<BusyHint> {
     let exits: Vec<&HintCandidate> = hints
         .iter()
-        .filter(|h| h.usable(HINT_NPC_EXIT_POINT, group, state))
+        .filter(|h| h.usable(HINT_NPC_EXIT_POINT, &h.group, state))
         .collect();
     let index = (random * exits.len() as f32) as usize;
     let pick = exits.get(index.min(exits.len().saturating_sub(1)))?;
@@ -771,9 +766,7 @@ mod tests {
     fn a_forced_leave_walks_to_an_exit_point_and_asks_for_removal() {
         let mut exits = hints();
         exits[0].hint_type = HINT_NPC_EXIT_POINT;
-        exits[0].group = String::new();
         exits[1].hint_type = HINT_NPC_EXIT_POINT;
-        exits[1].group = String::new();
         exits[1].disabled = true;
         let mut npc = AiNpc::new(0);
         let mut a = ActBusy {
@@ -791,7 +784,7 @@ mod tests {
             Some("SCHED_IDLE_STAND")
         );
         assert!(a.wants_hint(0.));
-        a.candidate = find_exit_hint(&exits, "", 1, 0.9);
+        a.candidate = find_exit_hint(&exits, 1, 0.9);
         let exit = a.candidate.clone().unwrap();
         assert_eq!((exit.entity, exit.exit), (824, true));
         assert_eq!(
@@ -807,7 +800,9 @@ mod tests {
         );
         assert!(a.remove);
         assert_eq!(a.outputs, vec!["OnNPCLeft"]);
-        assert!(find_exit_hint(&exits, "other", 1, 0.).is_none());
+        // The hints' groups do not matter; a disabled exit does.
+        exits[0].disabled = true;
+        assert!(find_exit_hint(&exits, 1, 0.).is_none());
     }
 
     #[test]

@@ -1,5 +1,11 @@
 # STATUS
 
+Characters go when told (2026-12-24). The trash can Metrocop leaves as soon as the map orders it, the
+ration queue of `d1_trainstation_02` keeps moving, and Alyx reaches the mark of her climb in
+`ep1_citadel_00`; that map stops next at the end of the climb, which leaves her at the bottom of the
+pit. Run `cargo test --locked -p hl2-simulation --lib`. The native game side by side and Windows are
+**not tested**.
+
 Doors push or stop (2026-12-24). A door moves the player and NPCs out of its way, or waits, turns
 back or keeps pressing by its class's rule; none of these kinds leaves the player inside it (lift
 doors on trains with a solid per bone do not push). Door handles turn on Use. Run `cargo test --locked -p hl2-simulation --lib pushers`. The native game side by side and
@@ -1498,8 +1504,9 @@ The debug plugin supplies `chat_mode 1` for local Player chat and
 existing console log, and authenticated remote commands stay available.
 After the watcher is ready, the greeting helper enables chat mode in a
 separate RCON command. The packaged macOS editor and greeting checks
-verified both routes. A later Station 02 queue exit can still fail with
-`NoRoute`, including when the player stays clear of the exit.
+verified both routes. (The Station 02 queue exit that failed with `NoRoute`
+here did not fail in a 255 s run on 2026-12-24; the replay with a
+blocked exit was not tested again.)
 
 ## Station 02 queue collision (2026-11-26)
 

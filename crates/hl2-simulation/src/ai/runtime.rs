@@ -10,11 +10,11 @@
 use super::assault;
 use super::bird;
 use super::conditions::{
-    clear_range_complaints, Conditions, COND_CAN_MELEE_ATTACK1, COND_CAN_RANGE_ATTACK1,
-    COND_ENEMY_DEAD, COND_ENEMY_OCCLUDED, COND_ENEMY_UNREACHABLE, COND_ENEMY_WENT_NULL,
-    COND_HEAVY_DAMAGE, COND_LIGHT_DAMAGE, COND_LOST_ENEMY, COND_LOW_PRIMARY_AMMO, COND_NEW_ENEMY,
-    COND_NONE, COND_NOT_FACING_ATTACK, COND_NO_PRIMARY_AMMO, COND_NO_SECONDARY_AMMO, COND_PROVOKED,
-    COND_SEE_ENEMY, COND_SEE_FEAR, COND_SEE_HATE, COND_SEE_PLAYER, COND_TOO_CLOSE_TO_ATTACK,
+    clear_range_complaints, COND_CAN_MELEE_ATTACK1, COND_CAN_RANGE_ATTACK1, COND_ENEMY_DEAD,
+    COND_ENEMY_OCCLUDED, COND_ENEMY_UNREACHABLE, COND_ENEMY_WENT_NULL, COND_HEAVY_DAMAGE,
+    COND_LIGHT_DAMAGE, COND_LOST_ENEMY, COND_LOW_PRIMARY_AMMO, COND_NEW_ENEMY, COND_NONE,
+    COND_NOT_FACING_ATTACK, COND_NO_PRIMARY_AMMO, COND_NO_SECONDARY_AMMO, COND_SEE_ENEMY,
+    COND_SEE_FEAR, COND_SEE_HATE, COND_SEE_PLAYER, COND_TOO_CLOSE_TO_ATTACK,
     COND_TOO_FAR_TO_ATTACK, COND_WEAPON_HAS_LOS, COND_WEAPON_SIGHT_OCCLUDED,
 };
 use super::headcrab::{self, Headcrab};
@@ -1276,18 +1276,13 @@ impl AiRuntime {
             .get(my_class, classify("player", precriminal))
             .1;
         let actor = self.actors.get_mut(&id).expect("actor");
-        actor.npc.conditions = Conditions::default();
+        gather::start_gather(actor);
         // CheckAmmo: an empty clip (NPCs have unlimited reserve ammunition), and
         // CAI_BaseHumanoid::CheckAmmo's low clip (below a quarter of the clip plus one).
         if gun.is_some_and(|(_, clip, _, _)| clip == 0) {
             actor.npc.conditions.set(COND_NO_PRIMARY_AMMO);
         } else if low_clip {
             actor.npc.conditions.set(COND_LOW_PRIMARY_AMMO);
-        }
-        if let Some(assault) = actor.class.assault_mut().as_mut() {
-            if std::mem::take(&mut assault.provoke) {
-                actor.npc.conditions.set(COND_PROVOKED);
-            }
         }
         // The class's view of the player and its relationship toward him.
         let class_hates_player = match &mut actor.class {

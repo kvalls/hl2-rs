@@ -64,7 +64,7 @@ impl HintSearch<'_> {
         let free =
             |hint: &usize| !gone(*hint) && self.locks.get(hint).is_none_or(|&holder| holder == id);
         busy.candidate = if busy.leaving {
-            find_exit_hint(self.hints, group, state, roll)
+            find_exit_hint(self.hints, state, roll)
         } else if let Some(hint) = busy.forced_hint.filter(free) {
             named_hint(self.hints, self.anims, hint)
         } else {
@@ -83,6 +83,15 @@ impl HintSearch<'_> {
     }
 }
 
+/// CAI_Hint::Unlock for the hints a behavior has let go of.
+pub(super) fn unlock_released(busy: &mut ActBusy, id: usize, locks: &mut BTreeMap<usize, usize>) {
+    for hint in busy.released.drain(..) {
+        if locks.get(&hint) == Some(&id) {
+            locks.remove(&hint);
+        }
+    }
+}
+
 /// After a think: CAI_Hint::Lock/Unlock (exit points are never locked), goal outputs, and
 /// the SUB_Remove of an NPC that reached its exit (makers see it through DeathNotice).
 pub(super) fn settle(
@@ -91,11 +100,7 @@ pub(super) fn settle(
     locks: &mut BTreeMap<usize, usize>,
     scene: &mut Scene,
 ) {
-    for hint in busy.released.drain(..) {
-        if locks.get(&hint) == Some(&id) {
-            locks.remove(&hint);
-        }
-    }
+    unlock_released(busy, id, locks);
     if let Some(hint) = busy.hint.as_ref().filter(|h| !h.exit) {
         locks.insert(hint.entity, id);
     }

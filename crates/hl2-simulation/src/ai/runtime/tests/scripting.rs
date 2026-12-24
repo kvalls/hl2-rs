@@ -1,4 +1,5 @@
-use super::{npc_rig, player_at, run, NpcState, Rig, Vec3};
+use super::{npc_rig, player_at, rig, run, NpcState, Rig, Vec3};
+use crate::ai::conditions::COND_PROVOKED;
 
 fn send(r: &mut Rig, input: &str) {
     r.scene.send(0, input, "");
@@ -78,4 +79,23 @@ fn ally_speech_override_is_independent_of_both_script_states() {
     send(&mut r, "EnableSpeakWhileScripting");
     check(&mut r, false);
     assert!(r.scene.diagnostics.unsupported.is_empty());
+}
+
+#[test]
+fn a_provocation_between_thinks_waits_for_a_schedule_that_answers_it() {
+    let mut r = rig();
+    r.ai.enabled = true;
+    let provoked = |r: &Rig| r.ai.actors[&0].npc.conditions.has(COND_PROVOKED);
+    let start = |r: &mut Rig, schedule: &str| {
+        let npc = &mut r.ai.actors.get_mut(&0).unwrap().npc;
+        npc.force_schedule(schedule);
+        npc.conditions.set(COND_PROVOKED);
+    };
+    // SCHED_FAIL waits a second and does not mind being provoked.
+    start(&mut r, "SCHED_FAIL");
+    run(&mut r, 30, player_at(3000.));
+    assert!(provoked(&r));
+    start(&mut r, "SCHED_IDLE_STAND");
+    run(&mut r, 30, player_at(3000.));
+    assert!(!provoked(&r));
 }

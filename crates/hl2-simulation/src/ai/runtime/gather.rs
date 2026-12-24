@@ -1,6 +1,6 @@
 //! Stages of `AiRuntime::think` that only need the actor and what surrounds it: the zombies'
 //! door and swat conditions, the soldiers' grenade and alt-fire probes, move and shoot.
-use super::super::conditions::{COND_NO_PRIMARY_AMMO, COND_SEE_ENEMY};
+use super::super::conditions::{Conditions, COND_NO_PRIMARY_AMMO, COND_PROVOKED, COND_SEE_ENEMY};
 use super::super::host::{PhysicsSight, SceneMotor};
 use super::super::humanoid::{self, Humanoid};
 use super::super::relationships::{classify, Class};
@@ -33,6 +33,18 @@ pub(super) struct ThinkView<'a> {
     pub viewer: &'a Viewer,
     pub player: PlayerState,
     pub precriminal: bool,
+}
+
+/// The gather sets every condition anew except a provocation from between two thinks (a forced
+/// busy, an assault cue), which waits for a new schedule to clear it.
+pub(super) fn start_gather(actor: &mut AiActor) {
+    let assault = actor.class.assault_mut().as_mut();
+    let cued = assault.is_some_and(|a| std::mem::take(&mut a.provoke));
+    let provoked = cued || actor.npc.conditions.has(COND_PROVOKED);
+    actor.npc.conditions = Conditions::default();
+    if provoked {
+        actor.npc.conditions.set(COND_PROVOKED);
+    }
 }
 
 /// The zombies' GatherConditions.

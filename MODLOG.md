@@ -1,5 +1,61 @@
 # MODLOG
 
+## 2026-12-24 - Citizens, cops and Alyx go when told
+
+- Agent/model: Claude Code desktop, claude-opus-5-6.
+- Changed:
+  - `ai/runtime/gather.rs` `start_gather`: a provocation set between two thinks (a forced busy, a busy
+    that is switched off) stays until a new schedule clears it. From upstream commit c49abd56, that part
+    only.
+  - `npc_probe::walks_to`: a walk gets to its goal when it ends at most half the hull's height over or
+    under it; every direct walk of a route uses it. From upstream commit 00d4b176, that part only.
+  - `npc/ownership.rs`: a goal that found no route, or was turned away, no longer keeps a scene or a
+    script from walking the actor; the new walk replaces it. A walk under way still holds the actor, and
+    the AI still leaves him to a waiting scene.
+  - `goal_inputs/actbusy_queue.rs`: a citizen taking his package keeps the front node until the
+    animation has ended; `mustreachfront` only sends off the front one; the line closes all its gaps in
+    one think (upstream commit eea73bec, whole). A citizen sent on gives up his old node at once, so the
+    one behind him does not find it locked and step back.
+  - `find_exit_hint`: an exit point counts whatever its hint group.
+  - 33 replay outcomes of `d1_trainstation_02` recorded again after review.
+- Why: the trash can Metrocop, Alyx's climb in `ep1_citadel_00` and the ration queue
+  (docs/retail-differences.md). Sources: Source SDK `game/server/hl2/ai_behavior_actbusy.cpp`,
+  `game/server/ai_hint.cpp`, `game/server/baseflex.cpp`, `game/server/ai_moveprobe.cpp`.
+- Tested how: macOS, Apple M1 Pro.
+  `cargo test --locked -p hl2-simulation --lib`: 1321 passed; with `-- --ignored` (owned files) 57 passed.
+  A test for each cause. Strict Clippy for the workspace, formatting, architecture check.
+  `scripts/checks/replays.py` with `ONLY` set to the station 01 and 02 fixtures and the campaign,
+  console map, objectives, manhack and supply checks: 78 checks, 0 failed after recording. Before that
+  33 differed. Two were compared with a build of the commit before (I/O trace, positions): the
+  passers-by set off up to 3 s earlier and draw another exit, so one no longer opens the station
+  entrance in `bevy-soundscapes`, and the player meets them elsewhere in `bevy-barrier-hum`. The other
+  31 differ only in I/O counts and in one idle gesture more or less.
+  Hidden packaged game:
+  - trash can: the can picked up and dropped in the bin with Use; it is in at 25.77 s, the map's order
+    comes at 27.78 s and he walks at 27.97 s. With the can set into the bin: order to first step 2.5 s
+    before, 0.15 s after.
+  - ration queue: all four citizens get a package (20, 43, 65 and 88 s), walk to an exit and are
+    removed; the maker's next one sets off for the queue at 212 s.
+  - `ep1_citadel_00`: Alyx reaches the mark at 185.6 s and plays the climb; with the player moved out of
+    the pit `lcs_ep1_intro_04` completes (332.1 s) and `lcs_ep1_intro_04b` starts, but does not
+    complete within the 510 s watched.
+  - `d1_trainstation_01`'s customs queue, spawned and started by map inputs, against a build of the commit
+    before: citizens leave from the front and the line closes up in one go. The third walks into others at
+    the exit in both builds.
+  The player was placed by the replay, not walked there; nobody walked past the Metrocop afterwards.
+  One review of the diff; it asked for the station 01 run, which found the locked node.
+- Result: the Metrocop and queue rows are closed; Alyx reaches her mark.
+- Still broken or not tested: `ep1_citadel_00` stops next at the end of the climb: Alyx stands at the
+  bottom of the pit again and her next walks find no route; `lcs_ep1_intro_04b` waits for one of them.
+  The script asks for no teleport at its end, and nothing here moves an actor by a sequence's own motion;
+  whether `alyx_climbup` has any was not checked. A scene's walk without a route that another scene or a
+  script replaces is not tried again either, so a section that waits for it stays (the SDK counts it as
+  done once a script has the actor). `npc_dog` has no movement, so Dog never walks to `ss_dog_climb`. A walk turned away by
+  one under way is still not tried again. Exit points are not checked for room
+  (`bits_HINT_NODE_CLEAR`). Not tested: the native game side by side, the full validation, the other
+  replays, Windows.
+- Next: check `alyx_climbup` for its own motion, and move the actor along with it.
+
 ## 2026-12-24 - Doors push or stop, and their handles turn
 
 - Agent/model: Claude Code desktop, claude-opus-5-6. One review subagent (model not recorded).

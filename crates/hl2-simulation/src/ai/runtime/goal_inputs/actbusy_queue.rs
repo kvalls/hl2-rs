@@ -9,11 +9,12 @@
 //! 5 s an empty front node moves the queue up too. NPCs outside the line join at its back
 //! (steer_newcomers). The map's client-only triggers on the nodes send PlayerStartedBlocking and
 //! PlayerStoppedBlocking: a node the player stands on counts as held, its NPC and those it
-//! displaces move back, and the line never moves up past the player (player_blocking). Not in:
-//! OnQueueMoved's count value, OnNPCStartedLeavingQueue waiting for an exit animation (ours has
-//! none: it fires with MoveQueueUp).
+//! displaces move back, and the line never moves up past the player (player_blocking). The
+//! leaving NPC keeps its node until its exit animation has ended (d1_trainstation_02's citizens
+//! take a ration package). OnNPCStartedLeavingQueue fires with MoveQueueUp, a think early.
+use super::super::actbusy_host::unlock_released;
 use super::AiRuntime;
-use crate::ai::actbusy::{HintCandidate, HINT_WORLD_WORK_POSITION};
+use crate::ai::actbusy::{ActBusy, HintCandidate, HINT_WORLD_WORK_POSITION};
 use crate::entities::Scene;
 use modkit_core::World;
 use serde::Serialize;
@@ -63,6 +64,23 @@ fn line_count(holders: &[Option<(usize, bool)>], blocked: &[bool]) -> usize {
         .map_or(0, |i| i + 1)
 }
 
+/// The node an NPC of the queue holds: the one it is sent to or uses. One that is leaving
+/// (disabled) holds the node it uses until its exit animation has ended (NotifyBusyEnding).
+fn held_node(busy: &ActBusy) -> Option<usize> {
+    let used = busy.hint.as_ref().map(|h| h.entity);
+    busy.forced_hint.filter(|_| busy.enabled).or(used)
+}
+
+/// InputMoveQueueUp's NPC, the first in line. A queue whose members have to reach the front
+/// (mustreachfront) only tries the front node, and not while its NPC is still on the way.
+fn first_in_line(holders: &[Option<(usize, bool)>], must_reach_front: bool) -> Option<usize> {
+    if must_reach_front {
+        let front = holders.first().copied().flatten();
+        return front.filter(|h| h.1).map(|h| h.0);
+    }
+    holders.iter().flatten().next().map(|h| h.0)
+}
+
 /// PushNPCBackInQueue's moves as (NPC, node index): the NPC holding `node` takes the next node
 /// back the player does not block, displacing that node's NPC in turn, until a free node.
 fn push_back_moves(
@@ -80,6 +98,30 @@ fn push_back_moves(
         moves.push((id, next));
         npc = holder(next).filter(|&d| d != id);
         from = next;
+    }
+    moves
+}
+
+/// MoveQueueUpThink's moves as (NPC, node index): each empty node from the front takes the
+/// nearest NPC behind it, but nobody from the far side of the player. The node that NPC held is
+/// empty at once (ForceActBusy unlocks it), so one think moves the whole line up.
+fn move_up_moves(
+    holders: &[Option<(usize, bool)>],
+    nodes: &[Option<usize>],
+    blocked: &[bool],
+) -> Vec<(usize, usize)> {
+    let mut held: Vec<Option<usize>> = holders.iter().map(|h| h.map(|h| h.0)).collect();
+    let is_blocked = |i: usize| blocked.get(i) == Some(&true);
+    let mut moves = Vec::new();
+    for empty in 0..held.len().saturating_sub(1) {
+        if held[empty].is_some() || nodes[empty].is_none() || is_blocked(empty) {
+            continue;
+        }
+        let npc = (empty + 1..held.len())
+            .take_while(|&i| !is_blocked(i))
+            .find_map(|i| held[i].take());
+        moves.extend(npc.map(|npc| (npc, empty)));
+        held[empty] = npc;
     }
     moves
 }
@@ -173,22 +215,21 @@ impl Queue {
 }
 
 impl AiRuntime {
-    /// The NPC holding each node (walking to it or busy on it): its busy is enabled, so the
-    /// leaving NPC (disabled) frees its node.
+    /// The NPC holding each node and whether it is busy there (false: still on its way).
     fn queue_holders(&mut self, goal: usize) -> Vec<Option<(usize, bool)>> {
         let Some(queue) = self.actbusy_ranges.queues.get(&goal) else {
             return Vec::new();
         };
-        let (nodes, exiting) = (queue.nodes.clone(), queue.exiting);
+        let nodes = queue.nodes.clone();
         let mut holders = vec![None; nodes.len()];
         for (&id, actor) in &mut self.actors {
             let Some(busy) = actor.class.actbusy_mut() else {
                 continue;
             };
-            if busy.goal != Some(goal) || !busy.enabled || Some(id) == exiting {
+            if busy.goal != Some(goal) {
                 continue;
             }
-            let held = busy.forced_hint.or(busy.hint.as_ref().map(|h| h.entity));
+            let held = held_node(busy);
             if let Some(slot) = nodes.iter().position(|n| n.is_some() && *n == held) {
                 holders[slot] = Some((id, busy.busy));
             }
@@ -243,14 +284,13 @@ impl AiRuntime {
             .queues
             .get(&goal)
             .is_some_and(|q| q.must_reach_front);
-        let front = self
-            .queue_holders(goal)
-            .into_iter()
-            .flatten()
-            .find(|&(_, busy)| busy || !must_reach_front);
-        let Some((npc, _)) = front else {
+        let Some(npc) = first_in_line(&self.queue_holders(goal), must_reach_front) else {
             return;
         };
+        // Still in its exit animation: a second input changes nothing.
+        if self.actbusy_ranges.queues[&goal].exiting == Some(npc) {
+            return;
+        }
         let now = scene.time;
         if let Some(actor) = self.actors.get_mut(&npc) {
             if let Some(busy) = actor.class.actbusy_mut() {
@@ -360,34 +400,22 @@ impl AiRuntime {
         queue.move_up_at.get_or_insert(now + jitter);
     }
 
-    /// MoveQueueUpThink: for each empty node from the front, the nearest NPC behind it (in this
-    /// think's snapshot) is forced onto it; the node it leaves counts as held until the next
-    /// think, so each NPC moves one gap per think.
+    /// MoveQueueUpThink: the line closes its gaps.
     fn move_queue_up(&mut self, goal: usize, holders: &[Option<(usize, bool)>], now: f64) {
         let queue = &self.actbusy_ranges.queues[&goal];
-        let (nodes, blocked) = (queue.nodes.clone(), queue.player_blocked.clone());
-        let is_blocked = |i: usize| blocked.get(i) == Some(&true);
-        let mut moved = BTreeSet::new();
-        for empty in 0..holders.len().saturating_sub(1) {
-            if holders[empty].is_some() || nodes[empty].is_none() || is_blocked(empty) {
-                continue;
-            }
-            // Nobody comes forward from the far side of the player.
-            let behind = (empty + 1..holders.len())
-                .take_while(|&i| !is_blocked(i))
-                .filter_map(|i| holders[i])
-                .map(|h| h.0)
-                .find(|id| !moved.contains(id));
-            let Some(npc) = behind else {
-                continue;
-            };
-            moved.insert(npc);
+        let nodes = queue.nodes.clone();
+        for (npc, empty) in move_up_moves(holders, &nodes, &queue.player_blocked) {
             self.force_onto_node(goal, npc, nodes[empty], now);
         }
     }
 
     /// ForceActBusy(goal, node): the NPC walks to `node` (None: a hint the goal offers).
+    /// One that is leaving the queue finishes that first.
     fn force_onto_node(&mut self, goal: usize, npc: usize, node: Option<usize>, now: f64) {
+        let queue = self.actbusy_ranges.queues.get(&goal);
+        if queue.is_some_and(|q| q.exiting == Some(npc)) {
+            return;
+        }
         let range = self.actbusy_ranges.get(&goal).copied().unwrap_or(2048.);
         let Some(actor) = self.actors.get_mut(&npc) else {
             return;
@@ -395,6 +423,8 @@ impl AiRuntime {
         if let Some(busy) = actor.class.actbusy_mut() {
             busy.force(Some(goal), range, None, false, &mut actor.npc, now);
             busy.forced_hint = node;
+            // Its old node is free at once: the next in line may think first.
+            unlock_released(busy, npc, &mut self.hint_locks);
             // A busy NPC's looping busy schedule ignores the provocation: select anew.
             actor.npc.schedule = None;
         }
@@ -461,6 +491,31 @@ mod tests {
         assert_eq!(types, [(0, false), (0, false), (12, false), (0, true)]);
     }
 
+    #[test]
+    fn one_think_moves_the_whole_line_up() {
+        // d1_trainstation_01's customs queue after its first citizen has left: natively the
+        // second and the third set off 0.07 s apart.
+        let holders = [
+            None,
+            Some((7, true)),
+            Some((8, true)),
+            Some((9, false)),
+            None,
+        ];
+        let nodes = [Some(1), Some(2), Some(3), Some(4), None];
+        let free = [false; 5];
+        assert_eq!(
+            move_up_moves(&holders, &nodes, &free),
+            [(7, 0), (8, 1), (9, 2)]
+        );
+        // Nobody passes the player, who stands on the second node.
+        let blocked = [false, true, false, false, false];
+        assert!(move_up_moves(&holders, &nodes, &blocked).is_empty());
+        // Two gaps: each citizen comes up to the front-most one left.
+        let gaps = [None, None, Some((8, true)), Some((9, true)), None];
+        assert_eq!(move_up_moves(&gaps, &nodes, &free), [(8, 0), (9, 1)]);
+    }
+
     /// The player standing on node 2 of a line of three: the node counts as held, its NPC moves
     /// to node 3 and node 3's to node 4 (a free node ends the chain); with nodes 2 and 3 both
     /// blocked, node 2's NPC skips to node 4. A blocked node past the line extends the count.
@@ -476,6 +531,60 @@ mod tests {
         let past = [false, false, false, false, true];
         assert_eq!(line_count(&holders, &past), 5);
         assert_eq!(line_count(&[None, None], &[]), 0);
+    }
+
+    /// d1_trainstation_02's ration queue: the citizen taking its package keeps the front node
+    /// until it has it, and a queue that must reach the front never sends off a later citizen.
+    #[test]
+    fn a_leaving_npc_keeps_its_node_and_only_the_front_one_is_sent_off() {
+        let hint = |entity| crate::ai::actbusy::BusyHint {
+            entity,
+            origin: glam::Vec3::ZERO,
+            yaw: 0.,
+            anim: Default::default(),
+            exit: false,
+        };
+        let mut busy = ActBusy {
+            enabled: true,
+            forced_hint: Some(10),
+            hint: Some(hint(11)),
+            ..Default::default()
+        };
+        assert_eq!(held_node(&busy), Some(10));
+        busy.enabled = false;
+        assert_eq!(held_node(&busy), Some(11));
+        busy.hint = None;
+        assert_eq!(held_node(&busy), None);
+
+        let second = [None, Some((8, true))];
+        assert_eq!(first_in_line(&second, true), None);
+        assert_eq!(first_in_line(&second, false), Some(8));
+        let walking = [Some((7, false)), Some((8, true))];
+        assert_eq!(first_in_line(&walking, true), None);
+        assert_eq!(first_in_line(&walking, false), Some(7));
+        assert_eq!(first_in_line(&[Some((7, true))], true), Some(7));
+    }
+
+    /// d1_trainstation_01's customs queue: the third citizen thinks before the second, whose node
+    /// he is sent to. A node still locked then sent him to the back of the line.
+    #[test]
+    fn an_npc_sent_on_frees_its_node_at_once() {
+        let world = World {
+            entities: vec![entity(&[("classname", "npc_citizen"), ("origin", "0 0 0")])],
+            ..Default::default()
+        };
+        let mut ai = AiRuntime::new(&world, None);
+        let busy = ai.actors.get_mut(&0).unwrap().class.actbusy_mut().unwrap();
+        busy.hint = Some(crate::ai::actbusy::BusyHint {
+            entity: 11,
+            origin: glam::Vec3::ZERO,
+            yaw: 0.,
+            anim: Default::default(),
+            exit: false,
+        });
+        ai.hint_locks.insert(11, 0);
+        ai.force_onto_node(5, 0, Some(10), 1.);
+        assert!(ai.hint_locks.is_empty());
     }
 
     /// d1_trainstation_01's customs queue: nodes in node01.. order, the exit target, and a queue

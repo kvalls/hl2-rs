@@ -9,6 +9,9 @@ use glam::Vec3;
 use source_assets::navigation::{Graph, Node};
 use std::collections::{BTreeMap, BTreeSet};
 
+#[cfg(test)]
+mod tests;
+
 pub(super) mod triangulate;
 
 /// Usable node feet and each node's usable neighbors.
@@ -115,21 +118,15 @@ pub(super) fn ground_link(link: &source_assets::navigation::Link, hull: HullType
         .get(hull.index())
         .is_some_and(|types| types & 1 != 0)
 }
+/// BuildComplexRoute's direct walk.
 fn connector<W: NpcCollisionWorld>(
     world: &W,
     actor: &Actor,
     start: Vec3,
     end: Vec3,
-    tolerance: f32,
     query: Query<'_>,
 ) -> bool {
-    if !npc_probe::fits(world, end, actor.ground.hull, query)
-        || !npc_probe::stand(world, end, actor.ground, query)
-    {
-        return false;
-    }
-    let moved = npc_probe::ground_move(world, start, end, actor.ground, query);
-    moved.completed && moved.end.distance(end) <= tolerance
+    npc_probe::walks_to(world, start, end, actor.ground, query)
 }
 /// CAI_Pathfinder::RouteFromNode (bits_BUILD_GET_CLOSE, bits_WP_TO_GOAL): the last stretch
 /// from a node to the goal also succeeds when the move is blocked within the goal tolerance,
@@ -142,7 +139,7 @@ fn goal_connector<W: NpcCollisionWorld>(
     tolerance: f32,
     query: Query<'_>,
 ) -> bool {
-    connector(world, actor, node, end, tolerance, query) || {
+    connector(world, actor, node, end, query) || {
         let moved = npc_probe::ground_move(world, node, end, actor.ground, query);
         !moved.completed && moved.end.distance(end) <= tolerance
     }
@@ -263,7 +260,7 @@ fn plan<W: NpcCollisionWorld>(
         excluded_entities: &excluded,
         ..Default::default()
     };
-    if let Some(route) = triangulate::local_route(world, actor, (start, end), tolerance, query) {
+    if let Some(route) = triangulate::local_route(world, actor, (start, end), query) {
         return Ok(route);
     }
     let graph = graph.ok_or(GoalBlockReason::MissingGraph)?;
@@ -278,7 +275,7 @@ fn plan<W: NpcCollisionWorld>(
     let start_node = starts
         .into_iter()
         .take(4)
-        .find(|n| connector(world, actor, start, feet_of(*n), 0.1, query))
+        .find(|n| connector(world, actor, start, feet_of(*n), query))
         .ok_or(GoalBlockReason::NoRoute)?;
     let end_node = ends
         .into_iter()
@@ -314,7 +311,7 @@ fn plan<W: NpcCollisionWorld>(
             rechecked = true;
             *probes += 1;
             if !actor.caps.walks(&graph.links[link], actor.hull)
-                || connector(world, actor, from, to, 0.1, query)
+                || connector(world, actor, from, to, query)
                 || door_link(world, actor, from, to, query, doors)
             {
                 links.remove(&link);
