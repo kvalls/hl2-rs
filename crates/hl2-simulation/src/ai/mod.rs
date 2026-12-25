@@ -5,7 +5,9 @@
 pub mod actbusy;
 pub mod ally_speech;
 pub mod assault;
+pub mod attack_helicopter;
 pub mod barnacle;
+pub mod base_helicopter;
 pub mod bird;
 pub mod combine_camera;
 pub mod conditions;
@@ -30,6 +32,7 @@ pub mod spawn;
 pub mod squad;
 pub mod state;
 pub mod talker;
+pub mod track_pather;
 pub mod zombie;
 
 /// The next number in [0, 1) of a class's own dice.
