@@ -61,6 +61,9 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("item_item_crate", objects::object),
     ("func_physbox", objects::object),
     ("func_breakable", objects::breakable),
+    ("func_breakable_surf", |scene, d| {
+        scene.window_input(d.world, d.id, d.input, d.pending.activator)
+    }),
     ("prop_dynamic", objects::breakable),
     ("prop_dynamic_override", objects::breakable),
     ("logic_relay", logic::relay),

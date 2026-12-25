@@ -82,11 +82,12 @@ impl Scene {
         true
     }
 
-    /// OnTakeDamage of what no damage breaks: a button is pushed, and the player's crowbar opens
-    /// an ammo crate. False for everything else.
+    /// OnTakeDamage of what does without health: a button is pushed, a window breaks, and the
+    /// player's crowbar opens an ammo crate. False for everything else.
     pub(super) fn answers_hit(&mut self, world: &World, id: usize, damage: &Damage) -> bool {
+        let by = activator(damage.attacker);
         if !self.is_ammo_crate(id) {
-            return self.hit_button(world, id, activator(damage.attacker));
+            return self.hit_button(world, id, by) || self.hit_window(world, id, damage.kind, by);
         }
         if damage.kind & crate::player_damage::DMG_CLUB != 0 && damage.attacker == Attacker::Player
         {
@@ -108,6 +109,26 @@ impl Scene {
     }
 }
 
+/// CBreakable::Die's sound of a brush, by its `material`: one out of range is wood (KeyValue). From
+/// @OrbitalMan's PR #5.
+pub fn brush_break_sound(brush: &Entity) -> Option<&'static str> {
+    if !matches!(brush.class(), "func_breakable" | "func_physbox") {
+        return None;
+    }
+    let material = brush.get("material").map(|v| v.trim().parse());
+    Some(match material.map_or(0, |number| number.unwrap_or(0)) {
+        0 => "Breakable.Glass",
+        2 => "Breakable.Metal",
+        3 | 9 => "Breakable.Flesh",
+        4 | 8 => "Breakable.Concrete",
+        5 => "Breakable.Ceiling",
+        6 => "Breakable.Computer",
+        // Unbreakable glass and web have none.
+        7 | 10 => return None,
+        _ => "Breakable.Crate",
+    })
+}
+
 /// Break: the sound of its surface, an explosive prop's blast and the pieces.
 pub(super) fn fall_apart(
     world: &World,
@@ -124,6 +145,11 @@ pub(super) fn fall_apart(
         scene.sounds.push(crate::sounds::SoundRequest {
             origin: Some(origin),
             ..name.as_str().into()
+        });
+    } else if let Some(name) = brush_break_sound(&world.entities[id]) {
+        scene.sounds.push(crate::sounds::SoundRequest {
+            origin: Some(scene.brush_center(world, id)),
+            ..name.into()
         });
     }
     // An explosive prop (prop_data explosive_damage/radius over the ExplodeDamage/ExplodeRadius

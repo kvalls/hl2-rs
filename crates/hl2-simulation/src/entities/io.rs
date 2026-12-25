@@ -444,7 +444,7 @@ impl Scene {
 }
 
 impl Scene {
-    fn remove(&mut self, id: usize) {
+    pub(super) fn remove(&mut self, id: usize) {
         let state = &mut self.states[id];
         (state.killed, state.visible, state.enabled) = (true, false, false);
     }

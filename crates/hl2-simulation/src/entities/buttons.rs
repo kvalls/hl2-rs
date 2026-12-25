@@ -286,7 +286,7 @@ impl Scene {
     }
 
     /// The middle of a brush entity's box as it stands, where its sounds and sparks are.
-    fn brush_center(&self, world: &World, id: usize) -> Vec3 {
+    pub(crate) fn brush_center(&self, world: &World, id: usize) -> Vec3 {
         let state = &self.states[id];
         let model = self.brush_model(world, id);
         let middle = model.map_or(Vec3::ZERO, |m| (m.mins + m.maxs) / 2.);

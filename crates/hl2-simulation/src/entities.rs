@@ -10,6 +10,7 @@ mod choreography;
 mod npc_damage;
 pub use npc_damage::NpcDamage;
 pub use parts::MovingParts;
+pub mod brush_triggers;
 pub mod buttons;
 pub mod charging;
 mod color_correction;
@@ -40,6 +41,7 @@ mod tracktrain;
 mod triggers;
 mod turning;
 mod types;
+mod windows;
 use turning::{angle_diff, clamp_yaw};
 pub use types::{ChoreographyState, PhysGunPickup, SceneAnimationState};
 
@@ -415,6 +417,7 @@ pub struct Scene {
     /// ScreenFade messages for the local player (env_fade).
     pub screen_fades: Vec<crate::player_damage::ScreenFade>,
     hurt: BTreeMap<usize, HurtState>,
+    watery_deaths: BTreeMap<usize, brush_triggers::WateryDeath>,
     unsupported: BTreeSet<String>,
     choreography: BTreeMap<usize, Choreography>,
     pub movement_commands: Vec<SceneMoveCommand>,
@@ -727,6 +730,7 @@ impl Scene {
             self.fire(camera, "OnEndFollow", usize::MAX);
         }
         self.player_feet = player_feet;
+        self.trains.player_push = Default::default();
         self.think_logic_autos(world);
         self.monitors.tick(&self.states, self.time);
         self.update_color_correction(world);

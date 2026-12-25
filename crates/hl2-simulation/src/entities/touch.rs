@@ -46,7 +46,12 @@ struct Rules<'a> {
 fn rules(e: &Entity) -> Rules<'_> {
     let gated = matches!(
         e.class(),
-        "trigger_once" | "trigger_multiple" | "trigger_teleport"
+        "trigger_once"
+            | "trigger_multiple"
+            | "trigger_teleport"
+            | "trigger_push"
+            | "trigger_remove"
+            | "trigger_waterydeath"
     );
     let flags = number(e, "spawnflags", 1.) as u32;
     Rules {
@@ -95,8 +100,13 @@ impl Scene {
             }
             self.trigger_hurt(world, id, touching);
         }
-        if enabled && e.class() == "trigger_teleport" {
-            self.trigger_teleport(world, id);
+        match e.class() {
+            "trigger_teleport" if enabled => self.trigger_teleport(world, id),
+            "trigger_push" if enabled => self.trigger_push(world, id),
+            "trigger_remove" if enabled => self.trigger_remove(id),
+            // Also when it was just turned off: the leeches fall silent.
+            "trigger_waterydeath" => self.trigger_waterydeath(world, id),
+            _ => {}
         }
         // SF_CHANGELEVEL_NOTOUCH (0x2) leaves the ChangeLevel input available, but must not
         // change maps when the player overlaps the brush.
@@ -141,7 +151,7 @@ impl Scene {
 
     /// An NPC or object that has not moved since the last trigger pass: its touches are not
     /// re-tested (the player's are, every tick).
-    fn resting(&self, other: usize) -> bool {
+    pub(super) fn resting(&self, other: usize) -> bool {
         other != PLAYER
             && self
                 .states

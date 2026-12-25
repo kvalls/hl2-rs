@@ -27,6 +27,7 @@ pub fn solid(e: &Entity) -> bool {
             | "func_movelinear"
             | "func_rotating"
             | "func_breakable"
+            | "func_breakable_surf"
             | "func_physbox"
             | "func_detail"
             | "func_tracktrain"
@@ -42,7 +43,10 @@ pub fn solid(e: &Entity) -> bool {
 
 /// The brushes that damage reaches: what breaks, and the buttons that take a hit as a push.
 pub fn takes_damage(e: &Entity) -> bool {
-    matches!(e.class(), "func_breakable" | "func_physbox") || buttons::takes_damage(e)
+    matches!(
+        e.class(),
+        "func_breakable" | "func_breakable_surf" | "func_physbox"
+    ) || buttons::takes_damage(e)
 }
 
 /// Everything but characters that damage reaches; an ammo crate only notices it

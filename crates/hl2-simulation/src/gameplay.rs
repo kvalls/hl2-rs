@@ -16,7 +16,7 @@ mod breaking;
 mod health;
 mod hits;
 mod pickups;
-pub use breaking::Breakables;
+pub use breaking::{brush_break_sound, Breakables};
 pub use health::{npc_health, npc_max_health, npc_spawn_health};
 pub use hits::{breakable_health, prop_data_of};
 

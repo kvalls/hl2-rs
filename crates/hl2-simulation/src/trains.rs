@@ -149,6 +149,8 @@ pub struct Trains {
     pub lifts: Vec<Push>,
     /// A point_teleport of the local player, applied before its next move.
     pub teleport: Option<Teleport>,
+    /// What this tick's trigger_pushes do to the local player.
+    pub player_push: crate::entities::brush_triggers::PlayerPush,
     /// func_rotating state, created at each one's first tick (rotating.rs).
     pub rotating: BTreeMap<usize, crate::rotating::Rotating>,
     pub player_ladders: crate::player_ladders::PlayerLadders,
