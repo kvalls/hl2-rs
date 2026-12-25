@@ -205,11 +205,12 @@ fn a_constraint_breaks_when_its_load_is_over_its_limit() {
     }
 }
 
-/// A box fixed 40 units beside it turns the joint with 10 kg x 15.24 m/s^2 x 1.016 m x 0.015 s =
-/// 2.32 kg m^2/s a step, 293 pounds as kg degrees.
+/// A box that hangs still beside the joint is not turned by it, whatever its weight: a sign on a
+/// post of d2_coast_04 stays there. A blow that spins it with 10 or 30 radians/s takes 1.5 or 4.6
+/// kg m^2/s to stop; 330 pounds as kg degrees are 2.6.
 #[test]
-fn a_constraint_breaks_when_its_load_turns_it_over_its_limit() {
-    for (limit, holds) in [("330", true), ("260", false)] {
+fn a_constraint_breaks_when_a_blow_turns_its_load_over_its_limit() {
+    for (limit, blow, holds) in [("30", 0., true), ("330", 10., true), ("330", 30., false)] {
         let mut map = Map::new(&[
             ("classname", "phys_constraint"),
             ("attach1", "load"),
@@ -217,7 +218,25 @@ fn a_constraint_breaks_when_its_load_turns_it_over_its_limit() {
             ("torquelimit", limit),
         ]);
         map.run(40);
-        assert_eq!(!map.told(), holds, "{limit}");
+        assert!(!map.told(), "{limit} at rest");
+        map.body(0).set_angvel(Vec3::X * blow, true);
+        map.run(4);
+        assert_eq!(!map.told(), holds, "{limit} {blow}");
+    }
+}
+
+/// The blow of a crowbar: the speed it gives the box times the root of its mass counts.
+#[test]
+fn a_constraint_breaks_under_a_blow() {
+    for (speed, holds) in [(0.2, true), (1., false)] {
+        let mut keys = SOCKET.to_vec();
+        // 0.8 kg m/s.
+        keys.push(("forcelimit", "70"));
+        let mut map = Map::new(&keys);
+        map.run(10);
+        map.body(0).set_linvel(Vec3::X * speed, true);
+        map.run(4);
+        assert_eq!(!map.told(), holds, "{speed} m/s");
     }
 }
 
@@ -444,4 +463,33 @@ fn what_hangs_on_an_object_does_not_touch_it() {
         (beside.length() - 2.).abs() < 0.2 && beside.y < 1.9,
         "{beside}"
     );
+}
+
+/// d2_coast_04's road signs: the constraint at the foot of the post bears less than the sign
+/// weighs, which nobody notices until something wakes the sleeping sign.
+#[test]
+fn an_overloaded_constraint_holds_what_sleeps() {
+    let sign: &[(&str, &str)] = &[
+        ("classname", "func_physbox"),
+        ("targetname", "sign"),
+        ("model", "*3"),
+        ("origin", "0 100 100"),
+        // SF_PHYSBOX_ASLEEP.
+        ("spawnflags", "4096"),
+    ];
+    let keys = [
+        ("classname", "phys_constraint"),
+        ("attach1", "sign"),
+        ("origin", "0 100 90"),
+        ("forcelimit", "30"),
+    ];
+    let mut map = Map::with(&keys, &[sign]);
+    for tick in 0..60 {
+        map.run(1);
+        let (told, sleeps) = (map.told(), map.body(4).is_sleeping());
+        assert!(!told && sleeps, "{tick}: told {told}, sleeps {sleeps}");
+    }
+    map.scene.send(4, "Wake", "");
+    map.run(5);
+    assert!(map.told());
 }

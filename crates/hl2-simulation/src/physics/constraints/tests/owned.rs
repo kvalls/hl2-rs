@@ -70,7 +70,8 @@ impl Map {
 }
 
 /// How far each constrained object of a map is from where it was built after some seconds with
-/// nobody there. HL2RS_MAPS names the maps (commas); without it the canals and the first maps.
+/// nobody there, which constraints broke meanwhile, and what the devices cost a tick. HL2RS_MAPS
+/// names the maps (commas); without it the canals and the first maps.
 #[test]
 #[ignore = "requires an installed owned HL2 copy; prints a report"]
 fn owned_constrained_objects_after_some_seconds() {
@@ -83,20 +84,34 @@ fn owned_constrained_objects_after_some_seconds() {
         let mut map = load(name);
         let held = map.held();
         let start: Vec<_> = held.iter().map(|id| map.place(*id)).collect();
+        let whole: Vec<usize> = map.physics.constraint_ids().collect();
         map.run(400);
         let (made, errors) = (map.physics.constraints, &map.physics.constraint_errors);
         eprintln!("== {name}: {made} constraints, not made: {errors:?}");
+        for id in whole {
+            if map.scene.states[id].killed && !map.scene.template_pending(id) {
+                let named = map.world.entities[id].get("attach1");
+                eprintln!("  constraint {id} of {named:?} broke");
+            }
+        }
         for (id, (at, turned)) in held.iter().zip(start) {
             let (now, rotation) = map.place(*id);
             let turn = rotation.angle_between(turned).to_degrees();
-            let e = &map.world.entities[*id];
-            let object = e.get("targetname").unwrap_or("");
-            let killed = map.scene.states[*id].killed;
+            let object = map.world.entities[*id].get("targetname").unwrap_or("");
             let moved = now.distance(at);
             if moved > 0.5 || turn > 1. {
-                eprintln!("  {id} {object}: {moved:.1} units {turn:.0} degrees, killed {killed}, at {now:.0}");
+                eprintln!("  {id} {object}: {moved:.1} units {turn:.0} degrees, at {now:.0}");
             }
         }
+        let begun = std::time::Instant::now();
+        for _ in 0..200 {
+            let gravity = Vec3::Z * -600. * SCALE;
+            map.physics.work_devices(gravity, TICK);
+            map.physics.rest_devices();
+            map.scene.hear_devices(&map.world, &mut map.physics);
+        }
+        let micros = begun.elapsed().as_secs_f64() * 1e6 / 200.;
+        eprintln!("  the devices take {micros:.1} microseconds a tick");
     }
 }
 
@@ -286,6 +301,43 @@ fn owned_constrained_things_stay_where_they_were_built() {
                 moved <= far && turn <= wide,
                 "{name} {object}: {moved} units, {turn} degrees"
             );
+        }
+    }
+}
+
+/// Road signs, doors and boards that break under a blow hold until one comes.
+#[test]
+#[ignore = "requires an installed owned HL2 copy"]
+fn owned_breakable_constraints_hold_by_themselves() {
+    for name in [
+        "d1_town_01a",
+        "d2_coast_01",
+        "d2_coast_03",
+        "d2_coast_04",
+        "d2_coast_07",
+        "d2_coast_09",
+        "d2_coast_11",
+    ] {
+        let mut map = load(name);
+        let whole: Vec<usize> = map.physics.constraint_ids().collect();
+        map.run(300);
+        let gone = whole.iter().filter(|id| map.scene.states[**id].killed);
+        let gone: Vec<_> = gone
+            .map(|id| map.world.entities[*id].get("attach1"))
+            .collect();
+        // The one post that starts awake: it hangs an inch above the ground, and its constraint
+        // bears 100 pounds, less than it weighs with its sign.
+        let gone: Vec<_> = (gone.into_iter())
+            .filter(|post| *post != Some("sign_post_4"))
+            .collect();
+        assert!(gone.is_empty(), "{name}: {gone:?}");
+        if name == "d2_coast_04" {
+            // The buggy hits a post.
+            let post = map.id("sign_post_2");
+            map.body(post).set_linvel(Vec3::X * 5., true);
+            map.run(3);
+            let broken = whole.iter().any(|id| map.scene.states[*id].killed);
+            assert!(broken, "a blow breaks it");
         }
     }
 }

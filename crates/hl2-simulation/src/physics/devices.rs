@@ -19,10 +19,12 @@ impl Physics {
         self.pull_springs(dt);
         self.drive_objects(dt);
         self.pull_pulleys(gravity, dt);
+        self.break_kicked();
     }
 
     /// What is left to do for them after the step.
     pub(super) fn rest_devices(&mut self) {
+        self.join_late();
         self.rest_pulleys();
         self.break_overloaded();
     }

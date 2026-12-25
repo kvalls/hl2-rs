@@ -40,7 +40,7 @@ impl Scene {
 
     /// CPhysConstraint::OnBreak (`breaksound`, the output OnBreak, and the constraint is gone), the
     /// outputs of the sensors, and the devices whose entities came or went.
-    pub(super) fn hear_devices(&mut self, world: &World, physics: &mut Physics) {
+    pub(crate) fn hear_devices(&mut self, world: &World, physics: &mut Physics) {
         for (id, at) in physics.take_broken() {
             let sound = (world.entities.get(id)).and_then(|e| e.get("breaksound"));
             if let Some(sound) = sound.map(str::trim).filter(|s| !s.is_empty()) {

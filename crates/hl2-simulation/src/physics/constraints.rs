@@ -8,13 +8,13 @@ use super::{angles, pose, vector, Physics, SCALE};
 use glam::{Quat, Vec3};
 use modkit_core::{parse_vec3, Entity, World};
 use rapier3d::prelude::{
-    ActiveHooks, GenericJoint, GenericJointBuilder, ImpulseJoint, ImpulseJointHandle,
-    IntegrationParameters, JointAxesMask, JointAxis, MassProperties, RigidBody, RigidBodyBuilder,
-    RigidBodyHandle, RopeJointBuilder,
+    ActiveHooks, GenericJoint, GenericJointBuilder, ImpulseJointHandle, JointAxesMask, JointAxis,
+    MassProperties, Pose, RigidBody, RigidBodyBuilder, RigidBodyHandle, RopeJointBuilder,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
 mod movers;
+mod overload;
 mod pulley;
 use pulley::Pulley;
 
@@ -57,6 +57,8 @@ pub enum Input {
 /// What holds the two objects of a constraint.
 pub(super) enum Hold {
     Joint(ImpulseJointHandle),
+    /// A joint for what sleeps (`join_late`).
+    Later(Box<GenericJoint>),
     Pulley(Pulley),
 }
 
@@ -66,12 +68,14 @@ pub(super) struct Constraint {
     entities: [Option<usize>; 2],
     hold: Hold,
     on: bool,
-    /// What it breaks at (see [`Given::breaks`]); 0: never.
+    /// What it breaks at (see `overload`); 0: never.
     limits: [f32; 2],
     /// Its objects pass through each other (PhysDisableEntityCollisions).
     apart: bool,
     /// SetVelocity gave its slide a speed.
     driven: bool,
+    /// Its object leans on something fixed (see `break_overloaded`).
+    leans: bool,
 }
 
 #[derive(Default)]
@@ -83,6 +87,8 @@ pub(super) struct Constraints {
     broken: Vec<(usize, Vec3)>,
     /// The fixed body that stands for the world.
     world: Option<RigidBodyHandle>,
+    /// No step has seen it yet.
+    world_is_new: bool,
     movers: BTreeMap<usize, RigidBodyHandle>,
     /// The root solids of the map's ragdolls, which a constraint holds.
     ragdolls: BTreeMap<usize, RigidBodyHandle>,
@@ -105,26 +111,6 @@ struct Attached {
     ends: [End; 2],
     /// attach1 is the object and attach2 the world (hl_constraint_info_t swapped).
     swapped: bool,
-}
-
-/// What a constraint gave an object in one step: a push (kg m/s) and a turn around its mass
-/// center (kg m^2/s).
-struct Given {
-    push: Vec3,
-    turn: Vec3,
-    mass: f32,
-}
-
-impl Given {
-    /// Retail's rule (vphysics FUN_1000a410 and FUN_1002bf50): a constraint breaks when the speed
-    /// it gives one of its objects in a step times the root of the object's mass reaches the force
-    /// limit (pounds as kg, inches as meters), or the turn reaches the torque limit (pounds as kg,
-    /// degrees as radians).
-    fn breaks(&self, limits: [f32; 2]) -> bool {
-        let force = self.push.length() / self.mass.max(1e-6).sqrt();
-        let over = |limit: f32, load: f32| limit > 0. && load >= limit;
-        over(limits[0], force) || over(limits[1], self.turn.length())
-    }
 }
 
 pub(super) fn number(e: &Entity, key: &str) -> f32 {
@@ -204,6 +190,7 @@ impl Physics {
             limits,
             apart: false,
             driven: false,
+            leans: false,
         };
         self.insert_constraint(id, constraint, flags & DISABLE_COLLISION != 0);
     }
@@ -237,20 +224,49 @@ impl Physics {
         let constraint = Constraint {
             bodies: [world, body],
             entities: [None, Some(object)],
-            hold: Hold::Joint(self.impulses.insert(world, body, joint, true)),
+            hold: Hold::Joint(self.impulses.insert(world, body, joint, false)),
             on: true,
             limits: [0.; 2],
             apart: false,
             driven: false,
+            leans: false,
         };
         self.insert_constraint(id, constraint, apart);
     }
 
     /// The fixed body that stands for the world.
     fn world_body(&mut self) -> RigidBodyHandle {
-        let bodies = &mut self.bodies;
-        let make = || bodies.insert(RigidBodyBuilder::fixed());
-        *self.joints.world.get_or_insert_with(make)
+        if let Some(world) = self.joints.world {
+            return world;
+        }
+        let world = self.bodies.insert(RigidBodyBuilder::fixed());
+        (self.joints.world, self.joints.world_is_new) = (Some(world), true);
+        world
+    }
+
+    /// Joins what sleeps to the world's body, once a step has seen that: Rapier wakes whatever is
+    /// joined to a fixed body that it sees for the first time.
+    pub(super) fn join_late(&mut self) {
+        if !std::mem::take(&mut self.joints.world_is_new) {
+            return;
+        }
+        let late = self.joints.made.iter();
+        let late: Vec<usize> = late
+            .filter(|(_, c)| matches!(c.hold, Hold::Later(_)))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in late {
+            let Some(constraint) = self.joints.made.get_mut(&id) else {
+                continue;
+            };
+            let [a, b] = constraint.bodies;
+            if let Hold::Later(joint) = &constraint.hold {
+                let mut joint = **joint;
+                joint.set_contacts_enabled(!constraint.apart);
+                constraint.hold = Hold::Joint(self.impulses.insert(a, b, joint, false));
+            }
+            self.refresh_constraint(id);
+        }
     }
 
     /// FindPhysicsAnchor: the first object of the name `key` gives, or the parent of the
@@ -304,7 +320,7 @@ impl Physics {
         &self,
         locked: JointAxesMask,
         bodies: [RigidBodyHandle; 2],
-        frame: rapier3d::prelude::Pose,
+        frame: Pose,
     ) -> GenericJointBuilder {
         let local = |handle: RigidBodyHandle| {
             (self.bodies.get(handle)).map_or(frame, |body| body.position().inv_mul(&frame))
@@ -324,7 +340,12 @@ impl Physics {
         }
         let [a, b] = attached.ends.map(|end| end.body);
         let joint = self.joint(e, attached, flags)?;
-        Ok(Hold::Joint(self.impulses.insert(a, b, joint, true)))
+        // What starts asleep stays asleep: d2_coast_04's signs are heavier than their posts bear.
+        let sleeps = self.bodies.get(b).is_some_and(RigidBody::is_sleeping);
+        if self.joints.world_is_new && attached.ends[0].entity.is_none() && sleeps {
+            return Ok(Hold::Later(Box::new(joint)));
+        }
+        Ok(Hold::Joint(self.impulses.insert(a, b, joint, false)))
     }
 
     fn joint(
@@ -626,49 +647,6 @@ impl Physics {
         std::mem::take(&mut self.joints.broken)
     }
 
-    /// Breaks what the last step loaded over its limits.
-    pub(super) fn break_overloaded(&mut self) {
-        let mut over = Vec::new();
-        for (id, constraint) in &self.joints.made {
-            if constraint.on && constraint.limits != [0.; 2] {
-                let given = self.given(constraint);
-                if given.iter().any(|given| given.breaks(constraint.limits)) {
-                    over.push(*id);
-                }
-            }
-        }
-        for id in over {
-            self.break_constraint(id, Vec3::ZERO);
-        }
-    }
-
-    /// What a constraint gave its movable objects in the last step. Rapier keeps the impulses of
-    /// the last of its substeps, which stands for all of them.
-    fn given(&self, constraint: &Constraint) -> Vec<Given> {
-        let (push, turn, at) = match &constraint.hold {
-            Hold::Joint(joint) => {
-                let Some(joint) = self.impulses.get(*joint).filter(|j| j.data.is_enabled()) else {
-                    return Vec::new();
-                };
-                let Some(first) = self.bodies.get(joint.body1()) else {
-                    return Vec::new();
-                };
-                let frame = first.position() * joint.data.local_frame1;
-                let [push, turn] = joint_impulses(joint).map(|part| frame.rotation * part);
-                (push, turn, Some(frame.translation))
-            }
-            Hold::Pulley(pulley) => (Vec3::X * pulley.pulled(), Vec3::ZERO, None),
-        };
-        let objects = constraint.bodies.into_iter();
-        let objects = objects.filter_map(|body| self.bodies.get(body).filter(|b| b.is_dynamic()));
-        let given = |body: &RigidBody| Given {
-            push,
-            turn: turn + at.map_or(Vec3::ZERO, |at| (at - body.center_of_mass()).cross(push)),
-            mass: body.mass(),
-        };
-        objects.map(given).collect()
-    }
-
     /// masscenteroverride_t::SnapToAxis: move a body's mass center to the closest point
     /// on the line through `point` along `axis` (world space), keeping mass and inertia.
     fn snap_mass_center_to_axis(&mut self, handle: RigidBodyHandle, point: Vec3, axis: Vec3) {
@@ -691,21 +669,13 @@ impl Physics {
         );
         // Map props carry their mass as additional properties over zero-density
         // colliders, so replacing them moves the center.
-        body.set_additional_mass_properties(snapped_props, true);
+        body.set_additional_mass_properties(snapped_props, false);
         body.recompute_mass_properties_from_colliders(&self.colliders);
     }
 }
 
 /// gpGlobals->interval_per_tick.
 const TICK: f32 = 0.015;
-
-/// A joint's push and turn in a step, along the axes of its first frame.
-fn joint_impulses(joint: &ImpulseJoint) -> [Vec3; 2] {
-    let substeps = IntegrationParameters::default().num_solver_iterations as f32;
-    let (limits, motors) = (&joint.data.limits, &joint.data.motors);
-    let along = |i: usize| joint.impulses[i] + limits[i].impulse + motors[i].impulse;
-    [0, 3].map(|i| Vec3::new(along(i), along(i + 1), along(i + 2)) * substeps)
-}
 
 /// SF_SLIDE_LIMIT_ENDS: the object's origin stays between the constraint and `slideaxis`, or where
 /// it stands if that is outside; from its place now, in meters.

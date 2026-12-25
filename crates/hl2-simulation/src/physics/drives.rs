@@ -105,7 +105,7 @@ pub(super) struct Drives {
 }
 
 /// The inertia of a body along a world direction (kg m^2).
-fn inertia_along(body: &RigidBody, axis: Vec3) -> f32 {
+pub(super) fn inertia_along(body: &RigidBody, axis: Vec3) -> f32 {
     let props = body.mass_properties().local_mprops;
     let frame = *body.rotation() * props.principal_inertia_local_frame;
     (props.principal_inertia() * (frame.inverse() * axis))
@@ -114,7 +114,7 @@ fn inertia_along(body: &RigidBody, axis: Vec3) -> f32 {
 }
 
 /// What a torque impulse around a body's mass center does to its spin.
-fn spin_by(body: &RigidBody, torque: Vec3) -> Vec3 {
+pub(super) fn spin_by(body: &RigidBody, torque: Vec3) -> Vec3 {
     let props = body.mass_properties().local_mprops;
     let frame = *body.rotation() * props.principal_inertia_local_frame;
     let (turn, inertia) = (frame.inverse() * torque, props.principal_inertia());
