@@ -259,6 +259,8 @@ pub struct Humanoid {
     pub assault: Option<Assault>,
     /// The assault behavior selected the current schedule.
     pub running_assault: bool,
+    /// CAI_FuncTankBehavior, when a mounted gun calls him.
+    pub gunner: super::gunner::Gunner,
     /// CAI_ActBusyBehavior (CNPC_PlayerCompanion::CreateBehaviors).
     pub actbusy: super::actbusy::ActBusy,
     /// The time of this think (custom interrupts read it).
@@ -348,6 +350,7 @@ impl Humanoid {
             kind,
             requests: Vec::new(),
             assault: None,
+            gunner: Default::default(),
             actbusy: Default::default(),
             running_assault: false,
             now: 0.,
@@ -475,6 +478,9 @@ impl Humanoid {
                 assault.end_selection();
             }
         }
+        if self.running_assault || self.actbusy.running {
+            self.gunner.stop(ctx.now);
+        }
         schedule
     }
     /// CNPC_PlayerCompanion::SelectSchedule after CNPC_Citizen's train ride (no heals,
@@ -486,12 +492,15 @@ impl Humanoid {
         if let Some(schedule) = self.leave_furniture(npc, ctx) {
             return schedule;
         }
+        // At a gun he only ever holds its pose, so nothing here moves him.
+        let at_gun = self.gunner.mounted;
         // SelectScheduleDanger.
-        if npc.conditions.has(COND_HEAR_DANGER) && ctx.best_sound.is_some() {
+        if npc.conditions.has(COND_HEAR_DANGER) && ctx.best_sound.is_some() && !at_gun {
             return "SCHED_TAKE_COVER_FROM_BEST_SOUND".into();
         }
         // The latter is SelectSchedulePriorityAction's SelectSchedulePlayerPush.
-        if npc.conditions.has(COND_HEAR_MOVE_AWAY) || npc.conditions.has(COND_PLAYER_PUSHING) {
+        let asked = npc.conditions.has(COND_HEAR_MOVE_AWAY);
+        if (asked || npc.conditions.has(COND_PLAYER_PUSHING)) && !at_gun {
             return "SCHED_MOVE_AWAY".into();
         }
         if let Some(schedule) = self.behavior_select(npc, ctx) {
@@ -513,10 +522,12 @@ impl Humanoid {
             return "SCHED_COMBINE_BURNING_STAND".into();
         }
         if npc.state != NpcState::Script {
-            if npc.conditions.has(COND_HEAR_MOVE_AWAY) {
+            // At a gun he only ever holds its pose, so no danger moves him.
+            let at_gun = self.gunner.mounted;
+            if npc.conditions.has(COND_HEAR_MOVE_AWAY) && !at_gun {
                 return "SCHED_MOVE_AWAY".into();
             }
-            if !matches!(npc.state, NpcState::Dead | NpcState::Prone) {
+            if !matches!(npc.state, NpcState::Dead | NpcState::Prone) && !at_gun {
                 if npc.conditions.has(COND_HEAR_PHYSICS_DANGER) {
                     return "SCHED_FLINCH_PHYSICS".into();
                 }

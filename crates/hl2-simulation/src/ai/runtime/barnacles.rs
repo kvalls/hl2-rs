@@ -204,6 +204,7 @@ impl AiRuntime {
         self.tick_barnacles(world, scene, controller, physics, player);
         self.tick_cameras(world, scene, physics, player);
         self.tick_helicopters(world, scene, physics, player);
+        self.tick_gunners(world, scene, physics, player);
     }
 
     fn tick_barnacles(

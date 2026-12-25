@@ -55,9 +55,6 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("func_rotating", trains::rotating),
     ("func_train", trains::func_train),
     ("func_tank", |scene, d| scene.tank_input(d.world, d.id, d.input, &d.pending.parameter)),
-    ("func_tankairboatgun", |scene, d| {
-        scene.tank_input(d.world, d.id, d.input, &d.pending.parameter)
-    }),
     ("path_track", trains::path_track),
     ("path_corner", trains::path_corner),
     ("point_teleport", trains::point_teleport),

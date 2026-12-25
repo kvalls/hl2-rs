@@ -81,6 +81,8 @@ pub struct ActivityRules {
     pub walk_only: bool,
     /// CNPC_Manhack with its blades active: idling, walking and running are all its flight.
     pub flies: bool,
+    /// CAI_FuncTankBehavior at its gun: whatever he does, he holds it.
+    pub mans_gun: bool,
 }
 /// CNPC_Manhack::IsFlyingActivity.
 const FLYING: [&str; 4] = ["ACT_FLY", "ACT_IDLE", "ACT_RUN", "ACT_WALK"];
@@ -100,7 +102,9 @@ impl SceneMotor<'_> {
         let weapon = self.weapon.as_deref().unwrap_or("");
         // CNPC_Combine::NPC_TranslateActivity: nothing changes the activity while it
         // burns (ACT_COMBINE_BUGBAIT).
-        let activity = if self.rules.combine && self.on_fire {
+        let activity = if self.rules.mans_gun {
+            "ACT_IDLE_MANNEDGUN"
+        } else if self.rules.combine && self.on_fire {
             "ACT_COMBINE_BUGBAIT"
         } else if self.rules.flies && FLYING.contains(&activity) {
             "ACT_FLY"

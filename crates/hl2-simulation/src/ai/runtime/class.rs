@@ -1,6 +1,7 @@
 //! What each AI class answers for itself: its goals, requests, senses and schedule hooks.
 
 use super::super::bird::{self, Bird};
+use super::super::gunner::Gunner;
 use super::super::host::ActivityRules;
 use super::super::manhack::{self, Manhack};
 use super::super::scanner::{self, Scanner};
@@ -46,6 +47,21 @@ impl AiClass {
     pub fn humanoid(&self) -> Option<&Humanoid> {
         match self {
             Self::Humanoid(h) => Some(h),
+            _ => None,
+        }
+    }
+    /// The hosted CAI_FuncTankBehavior.
+    pub fn gunner(&self) -> Option<&Gunner> {
+        match self {
+            Self::Metropolice(cop) => Some(&cop.gunner),
+            Self::Humanoid(h) => Some(&h.gunner),
+            _ => None,
+        }
+    }
+    pub fn gunner_mut(&mut self) -> Option<&mut Gunner> {
+        match self {
+            Self::Metropolice(cop) => Some(&mut cop.gunner),
+            Self::Humanoid(h) => Some(&mut h.gunner),
             _ => None,
         }
     }
@@ -106,6 +122,7 @@ impl AiClass {
             combine: matches!(self, Self::Humanoid(h) if h.kind == humanoid::Kind::Combine),
             walk_only: matches!(self, Self::Zombie(z) if z.kind != zombie::Kind::Fast),
             flies: matches!(self, Self::Manhack(m) if !m.blade_shut),
+            mans_gun: self.gunner().is_some_and(|g| g.mounted),
         }
     }
     /// m_flFieldOfView.

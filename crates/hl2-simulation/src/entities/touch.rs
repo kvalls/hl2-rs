@@ -119,6 +119,12 @@ impl Scene {
         }
     }
 
+    /// CBaseTrigger::IsTouching the player.
+    pub(crate) fn player_touches(&self, trigger: usize) -> bool {
+        let state = self.states.get(trigger).filter(|s| !s.killed);
+        state.is_some_and(|s| s.touchers.contains(&PLAYER))
+    }
+
     fn refresh_candidates(&mut self, world: &World) {
         let mut candidates = std::mem::take(&mut self.touch_candidates);
         candidates.npcs.clear();

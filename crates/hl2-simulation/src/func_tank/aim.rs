@@ -59,8 +59,9 @@ impl Mount {
     }
 
     /// AimBarrelAt: pitch and yaw that put `target` (in the mount's frame) on the line out of the
-    /// barrel, which lies beside the point the gun turns about. A target nearer than the barrel
-    /// is long leaves the gun as it is.
+    /// barrel, which lies above the point the gun turns about. A target nearer than the barrel
+    /// is long leaves the gun as it is. (To the side the SDK adds the barrel's offset where it
+    /// would have to take it away; the campaign's guns have none.)
     pub fn aim_at(&self, target: Vec3) -> (f32, f32) {
         let to = target - self.origin;
         let distance = to.length_squared();
@@ -85,6 +86,10 @@ impl Mount {
         let pitch = self.pitch.head_for(pitch, limited);
         let yaw = self.yaw.head_for(yaw, limited);
         (pitch, yaw, limited)
+    }
+
+    pub fn turning(&self) -> bool {
+        self.pitch.speed != 0. || self.yaw.speed != 0.
     }
 
     pub fn stop(&mut self) {

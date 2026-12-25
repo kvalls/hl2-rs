@@ -44,6 +44,7 @@ pub(super) fn class_schedules() -> Schedules {
     scanner::add_schedules(&mut schedules);
     super::super::manhack::add_schedules(&mut schedules);
     actbusy::add_schedules(&mut schedules);
+    super::super::gunner::add_schedules(&mut schedules);
     schedules
 }
 

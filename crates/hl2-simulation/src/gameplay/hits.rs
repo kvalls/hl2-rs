@@ -327,7 +327,9 @@ pub(super) fn meets_player(
     player: Option<f32>,
     world: f32,
 ) -> Option<f32> {
-    let spared = scene.parts.helicopters.spares_player(shot.attacker);
+    // The player at a mounted gun does not shoot himself.
+    let spared =
+        shot.attacker == usize::MAX || scene.parts.helicopters.spares_player(shot.attacker);
     player.filter(|t| *t < world && !spared)
 }
 
@@ -338,7 +340,14 @@ pub(super) fn strike_player(scene: &mut Scene, shot: &crate::npc_weapons::NpcSho
     if shot.ammo_type == "HelicopterGun" {
         return scene.skill.get("sk_npc_dmg_helicopter_to_plr", 3.);
     }
-    shot.damage
+    shot.gun.map_or(shot.damage, |gun| gun.player_damage)
+}
+
+/// Whether an NPC's bullet hit an NPC, who then remembers him; the player's hits are reported on
+/// their own.
+pub(super) fn by_an_npc(world: &World, shot: &crate::npc_weapons::NpcShot, struck: usize) -> bool {
+    let struck = world.entities.get(struck);
+    shot.attacker != usize::MAX && struck.is_some_and(|e| e.class().starts_with("npc_"))
 }
 
 /// A bullet or club's damage kind.

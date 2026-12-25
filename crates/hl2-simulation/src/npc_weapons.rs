@@ -814,6 +814,27 @@ pub struct NpcShot {
     pub tracer: bool,
     /// An RPG launch (CMissile::Create along `directions[0]`) instead of bullets.
     pub missile: bool,
+    /// A func_tank fired it; its attacker is who mans the gun, `usize::MAX` for the player.
+    pub gun: Option<MountedGun>,
+}
+
+/// What a func_tank's bullets have of their own.
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct MountedGun {
+    pub tank: usize,
+    /// What it hangs on, which its bullets pass.
+    pub model: Option<usize>,
+    /// What one takes of the player (`bullet_damage_vs_player`).
+    pub player_damage: f32,
+}
+
+impl NpcShot {
+    /// The entities its bullets pass: the shooter, and a mounted gun with its model.
+    pub fn passes(&self) -> [usize; 3] {
+        let gun = self.gun.map_or(self.attacker, |gun| gun.tank);
+        let model = self.gun.and_then(|gun| gun.model).unwrap_or(gun);
+        [self.attacker, gun, model]
+    }
 }
 
 /// GetActualShootTrajectory for a shot from `origin` at a target point (the enemy's
@@ -922,6 +943,7 @@ impl NpcWeapon {
             ammo_type: definition.ammo_type.clone(),
             tracer: spec.tracer_freq > 0 && self.shots.is_multiple_of(spec.tracer_freq),
             missile,
+            gun: None,
         });
         WeaponEvent::Fired
     }

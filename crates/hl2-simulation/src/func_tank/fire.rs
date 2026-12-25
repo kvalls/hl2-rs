@@ -1,14 +1,57 @@
 //! What a mounted gun fires, and when: CFuncTankGun::Fire, FiringSequence and NPC_Fire.
 
-use super::{Bullet, Effects, FuncTank, Gunner, TankShot};
+use super::{FuncTank, Gunner, Orders, CAN_CONTROL};
 use crate::entities::Scene;
-use crate::npc_weapons::NpcShot;
-use crate::sounds::SoundRequest;
-use glam::{Mat4, Quat, Vec3};
+use crate::npc_weapons::{MountedGun, NpcShot};
+use crate::sounds::{entity_emitter, SoundRequest};
+use glam::{Mat4, Vec3};
 use modkit_core::World;
 
 /// gTankSpread: the cones `firespread` chooses from.
 const SPREADS: [f32; 5] = [0., 0.025, 0.05, 0.1, 0.25];
+
+/// The `bullet` key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Bullet {
+    None,
+    Small,
+    Medium,
+    Large,
+}
+
+/// The `effecthandling` key: whose flash, tracer and sound the gun has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Effects {
+    /// The sprites the map names, which the campaign never does.
+    Own,
+    Ar2,
+    CombineCannon,
+}
+
+impl Effects {
+    pub(super) fn from_key(value: f32) -> Self {
+        match value as i32 {
+            1 => Self::Ar2,
+            2 => Self::CombineCannon,
+            _ => Self::Own,
+        }
+    }
+}
+
+/// Where the barrel points (AngleVectors of the gun's own angles).
+pub(super) fn barrel_forward(scene: &Scene, id: usize) -> Vec3 {
+    scene.states[id].rotation * Vec3::X
+}
+
+/// CAI_BaseNPC::PointInSpread for the 2048 units a gunner looks down his barrel: a friend nearer
+/// than that, in front of it and within eight feet of its line as seen from above.
+pub(super) fn in_line_of_fire(from: Vec3, forward: Vec3, friend: Vec3, cone: f32) -> bool {
+    let to = friend - from;
+    let (flat, line) = (to.truncate(), forward.truncate().normalize_or_zero());
+    let beside = flat.distance(line * flat.dot(line));
+    let ahead = to.normalize_or_zero().truncate().dot(forward.truncate());
+    to.length() < 2048. && beside < 96. && ahead > cone
+}
 
 /// The cone of a `firespread` value; one past the table shoots straight.
 pub(super) fn spread(firespread: f32) -> f32 {
@@ -56,48 +99,42 @@ impl Bullet {
 
 impl FuncTank {
     /// CFuncTankGun::Fire and CFuncTank::Fire: `count` bullets out of the barrel, the flash and
-    /// sound of the effects it handles, and OnFire.
+    /// sound of the effects it handles, and OnFire. The gunner is who did it.
     pub(super) fn fire(
         &mut self,
         (id, count): (usize, u32),
         (barrel, forward): (Mat4, Vec3),
-        straight: bool,
         scene: &mut Scene,
-        shots: &mut Vec<TankShot>,
+        out: &mut Orders,
     ) {
-        let origin = barrel.w_axis.truncate();
-        let cone = if straight { 0. } else { self.spread };
-        let bullets = self.bullet.ammo().map_or(0, |_| count);
-        let mut directions = Vec::new();
-        for _ in 0..bullets {
-            directions.push(scatter(forward, cone, &mut || self.uniform()));
-        }
-        if !directions.is_empty() {
-            let by = match self.gunner {
-                Some(Gunner::Player) => usize::MAX,
-                Some(Gunner::Npc(npc)) => npc,
-                None => id,
-            };
-            shots.push(TankShot {
-                tank: id,
-                player_damage: if self.damage_player > 0. {
-                    self.damage_player
-                } else {
-                    self.damage
+        let cone = self.spread;
+        if let Some(ammo) = self.bullet.ammo() {
+            let directions = (0..count).map(|_| scatter(forward, cone, &mut || self.uniform()));
+            let directions = directions.collect();
+            // Without an `effecthandling` its tracers and impacts are the ammunition's own.
+            let ar2 = self.effects == Effects::Ar2;
+            out.shots.push(NpcShot {
+                attacker: match self.crew.gunner.filter(|_| self.crew.manned) {
+                    Some(Gunner::Player) => usize::MAX,
+                    Some(Gunner::Npc(npc)) => npc,
+                    None => id,
                 },
-                shot: NpcShot {
-                    attacker: by,
-                    weapon: match self.effects {
-                        Effects::Ar2 => "weapon_ar2".into(),
-                        _ => String::new(),
+                weapon: if ar2 { "weapon_ar2" } else { "" }.into(),
+                origin: barrel.w_axis.truncate(),
+                directions,
+                damage: self.damage,
+                ammo_type: ammo.into(),
+                tracer: true,
+                missile: false,
+                gun: Some(MountedGun {
+                    tank: id,
+                    model: self.parent(),
+                    player_damage: if self.damage_player > 0. {
+                        self.damage_player
+                    } else {
+                        self.damage
                     },
-                    origin,
-                    directions,
-                    damage: self.damage,
-                    ammo_type: self.bullet.ammo().unwrap_or_default().into(),
-                    tracer: true,
-                    missile: false,
-                },
+                }),
             });
         }
         let sound = match self.effects {
@@ -106,9 +143,13 @@ impl FuncTank {
             Effects::CombineCannon => Some("NPC_Combine_Cannon.FireBullet"),
         };
         if let Some(sound) = sound {
-            self.flash = Some(barrel);
+            // DoMuzzleFlash: on the model whose gun it is.
+            let model = self.parent().filter(|_| self.hold.pose.is_some());
+            if let Some((model, muzzle)) = model.zip(self.hold.barrel.as_ref()) {
+                out.flashes.push((model, format!("COMBINE {muzzle}")));
+            }
             scene.sounds.push(SoundRequest {
-                emitter: Some(id as u64),
+                emitter: Some(entity_emitter(id)),
                 origin: Some(scene.states[id].origin),
                 ..sound.into()
             });
@@ -185,7 +226,7 @@ impl FuncTank {
         }
         self.ammo -= 1;
         if self.ammo == 0 {
-            self.flags &= !super::CAN_CONTROL;
+            self.flags &= !CAN_CONTROL;
         }
         self.ammo == 0
     }
@@ -193,7 +234,7 @@ impl FuncTank {
     /// WorldBarrelPosition: the barrel attachment of the model it hangs on, else the end of its
     /// own barrel; the frame also places the flash.
     pub(super) fn barrel(&self, world: &World, scene: &Scene, id: usize) -> Mat4 {
-        let on_model = (self.parent.zip(self.barrel_attachment.as_deref()))
+        let on_model = (self.parent().zip(self.hold.barrel.as_deref()))
             .and_then(|(parent, name)| scene.attachment_frames(world, parent, &[name])[0]);
         on_model.unwrap_or_else(|| {
             let state = &scene.states[id];
@@ -215,9 +256,4 @@ impl FuncTank {
         let span = (high - low + 1).max(1) as f32;
         low + (((self.uniform() + 1.) * 0.5 * span) as i32).min(high - low)
     }
-}
-
-/// The rotation part of a frame.
-pub(super) fn frame_rotation(frame: &Mat4) -> Quat {
-    frame.to_scale_rotation_translation().1.normalize()
 }

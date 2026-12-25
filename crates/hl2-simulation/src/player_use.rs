@@ -124,6 +124,7 @@ pub struct UseTarget {
 /// The classes that can have FCAP_USE_IN_RADIUS.
 fn used_beside(class: &str) -> bool {
     buttons::is_button(class)
+        || crate::func_tank::CLASSES.contains(&class)
         || matches!(
             class,
             "func_door" | "func_door_rotating" | "prop_door_rotating" | "item_ammo_crate"
@@ -162,6 +163,7 @@ impl Scene {
             "func_door" | "func_door_rotating" => when(flags & DOOR_USABLE != 0, Caps::NEAR),
             "prop_door_rotating" => when(flags & DOOR_IGNORES_USE == 0, Caps::NEAR),
             "item_ammo_crate" => Caps::NEAR,
+            class if crate::func_tank::CLASSES.contains(&class) => Caps::NEAR,
             "func_brush" | "func_monitor" => when(flags & BRUSH_IGNORES_USE == 0, Caps::PRESS),
             // FCAP_DIRECTIONAL_USE: it takes the press, though no one drives it here.
             "func_tracktrain" => Caps::PRESS,
