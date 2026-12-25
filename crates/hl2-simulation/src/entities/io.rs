@@ -519,6 +519,9 @@ impl Scene {
 
 /// Whether an input belongs to the AI runtime (`Scene::ai_inputs`).
 fn is_ai_input(class: &str, input: &str) -> bool {
+    if class.starts_with("npc_") && matches!(input, "forgetentity" | "updateenemymemory") {
+        return true;
+    }
     match class {
         "npc_metropolice" => matches!(
             input,

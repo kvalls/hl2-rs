@@ -14,9 +14,30 @@ pub(crate) struct Body {
     pub wet: hl2_simulation::swimming::Wet,
     /// How fast his keys and the suit let him go.
     pace: hl2_simulation::suit_power::Pace,
+    /// He holds a mounted gun and has put his weapon away.
+    pub at_gun: bool,
+}
+
+/// What the player does with the weapons he carries.
+pub(super) fn weapon_action(action: &super::Action) -> bool {
+    use super::Action;
+    matches!(
+        action,
+        Action::Slot { .. }
+            | Action::Wheel { .. }
+            | Action::Confirm
+            | Action::Previous
+            | Action::Weapon { .. }
+            | Action::Reload
+    )
 }
 
 impl Gameplay {
+    /// A prop or a mounted gun is in his hands and his weapon put away.
+    pub(crate) fn hands_full(&self) -> bool {
+        self.inventory.carrying() || self.body.at_gun
+    }
+
     /// `keys`: a person's keys ask for a speed and the suit decides; a movement script sets it.
     pub(crate) fn before_move(
         &mut self,

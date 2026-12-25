@@ -7,10 +7,12 @@ use super::{
     IGNORE_RANGE_IN_VIEWCONE, NPC_CONTROLLABLE, NPC_SET_CONTROLLER,
 };
 use crate::entities::{named, number, Scene};
+use crate::gameplay::{Inventory, Weapon};
 use crate::physics::ProjectileHull;
 use crate::sounds::{entity_emitter, SoundRequest};
 use glam::Vec3;
 use modkit_core::{Entity, World};
+use std::collections::BTreeMap;
 
 /// MASK_BLOCKLOS_AND_NPCS.
 const SIGHT_AND_NPCS: u32 = 0x1 | 0x40 | 0x4000 | 0x0200_0000;
@@ -326,6 +328,27 @@ impl FuncTank {
             (!state.dead()).then_some(state.origin + up)
         });
         middle.map_or(forward, |to| (to - from).normalize_or(forward))
+    }
+}
+
+impl Inventory {
+    /// StartControl holsters the player's weapon, and StopControl deploys it again. `held`: what
+    /// this last did.
+    pub fn hands_on_gun(
+        &mut self,
+        held: &mut bool,
+        weapons: &BTreeMap<String, Weapon>,
+        scene: &Scene,
+    ) {
+        let at_gun = scene.tanks.player_gun().is_some();
+        if std::mem::replace(held, at_gun) == at_gun {
+            return;
+        }
+        if at_gun {
+            self.holster_hooks(weapons, scene.time);
+        } else {
+            self.redeploy(weapons, scene.time);
+        }
     }
 }
 

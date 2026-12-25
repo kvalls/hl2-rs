@@ -319,6 +319,18 @@ pub(super) fn refuse_hit(
     refuse_damage(world, scene, id, (source.attacker(), kind, damage))
 }
 
+impl super::HitSource {
+    /// Who fired `shot`: an NPC, or the player at a mounted gun.
+    pub fn of(shot: &crate::npc_weapons::NpcShot) -> Self {
+        let npc = Some(shot.attacker).filter(|id| *id != usize::MAX);
+        Self {
+            player: npc.is_none(),
+            npc,
+            origin: shot.origin,
+        }
+    }
+}
+
 /// How far along an NPC's bullet meets the player, before anything else in its way. The chopper's
 /// pass him by once a burst has hit him often enough.
 pub(super) fn meets_player(

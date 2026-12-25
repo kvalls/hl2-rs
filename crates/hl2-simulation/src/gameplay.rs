@@ -2142,15 +2142,6 @@ pub struct HitSource {
     pub origin: Vec3,
 }
 impl HitSource {
-    /// Who fired `shot`: an NPC, or the player at a mounted gun.
-    pub fn of(shot: &crate::npc_weapons::NpcShot) -> Self {
-        let npc = Some(shot.attacker).filter(|id| *id != usize::MAX);
-        Self {
-            player: npc.is_none(),
-            npc,
-            origin: shot.origin,
-        }
-    }
     /// The CTakeDamageInfo attacker of the hit.
     pub fn attacker(&self) -> Attacker {
         match (self.player, self.npc) {

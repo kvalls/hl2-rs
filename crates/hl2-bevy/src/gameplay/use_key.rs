@@ -16,7 +16,7 @@ impl Gameplay {
             return self.use_key(physics, player, view, fly);
         }
         // Wheels and chargers go on for as long as it is held.
-        if player.dead || self.inventory.carrying() {
+        if player.dead || self.hands_full() {
             return;
         }
         let Some(id) = self.scene.find_held_use(&self.world, physics, view) else {
@@ -30,6 +30,10 @@ impl Gameplay {
     /// CHL2_Player::PlayerUse: a held prop is let go of or one in reach picked up, else the
     /// character, door or button in reach answers.
     fn use_key(&mut self, physics: &mut Physics, player: &Player, view: &UseView, fly: bool) {
+        // PlayerUse's first rule: a gun he holds is let go of.
+        if self.scene.leave_tank() {
+            return;
+        }
         let (weapons, scene) = (&self.weapons, &mut self.scene);
         let used = (self.inventory).player_use(weapons, &self.world, scene, physics, view);
         let Some(id) = used else { return };

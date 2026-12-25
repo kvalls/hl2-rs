@@ -609,9 +609,9 @@ pub fn present_weapons(
 ) {
     let skin = game.inventory.viewmodel_skin();
     for (weapon, variant, mut visibility) in &mut draws {
-        // The +USE carry holsters the weapon (CPlayerPickupController::Init).
+        // A prop in his hands and a mounted gun both holster the weapon.
         *visibility = if weapon.0 == game.inventory.active
-            && !game.inventory.carrying()
+            && !game.hands_full()
             && variant.is_none_or(|v| v.0 == skin)
         {
             Visibility::Inherited

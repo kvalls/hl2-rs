@@ -873,7 +873,7 @@ impl Gameplay {
             self.primary_consumed |= self.primary;
             self.secondary_consumed |= self.secondary;
         }
-        let allowed = self.selection.pending.is_none() && !carrying;
+        let allowed = self.selection.pending.is_none() && !carrying && !self.body.at_gun;
         let primary = allowed && (self.primary || self.queued_primary) && !self.primary_consumed;
         let secondary = allowed
             && (self.secondary || self.queued_secondary)
@@ -1004,16 +1004,7 @@ impl Gameplay {
         }
         physics.refresh_entity_queries();
         // NPC stage: the AI thinks (when enabled) before the movement controller tick.
-        let ai_player = self.ai_player_state(player, fly, direction);
-        self.ai.tick(
-            &self.world,
-            &mut self.scene,
-            &mut self.npcs,
-            physics,
-            &[],
-            ai_player,
-        );
-        self.scene.npc_knows_player = self.ai.npcs_knowing_player();
+        self.think_npcs(physics, player, (eye, direction), fly);
         self.throw_crabs(physics);
         // Zombie swats (AE_ZOMBIE_SWATITEM -> IPhysicsObject::AddVelocity).
         for (object, velocity, angular) in std::mem::take(&mut self.ai.prop_swats) {

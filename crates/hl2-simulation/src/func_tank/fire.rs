@@ -55,7 +55,10 @@ pub(super) fn in_line_of_fire(from: Vec3, forward: Vec3, friend: Vec3, cone: f32
 
 /// The cone of a `firespread` value; one past the table shoots straight.
 pub(super) fn spread(firespread: f32) -> f32 {
-    SPREADS.get(firespread.max(0.) as usize).copied().unwrap_or(0.)
+    SPREADS
+        .get(firespread.max(0.) as usize)
+        .copied()
+        .unwrap_or(0.)
 }
 
 /// CShotManipulator::ApplySpread without a bias: two rolls for each side of the cone.

@@ -97,9 +97,7 @@ impl Rig {
         let ground = crate::npc::ground_for_hull(hull, 1., 18., 1.).unwrap();
         for cop in [COP, OTHER] {
             let walk = crate::npc::tests::named_locomotion("walk_all");
-            controller
-                .register_ai_actor(cop, 1., ground, walk)
-                .unwrap();
+            controller.register_ai_actor(cop, 1., ground, walk).unwrap();
         }
         let mut physics = Physics::new(&world);
         physics.refresh_queries();
@@ -264,4 +262,24 @@ fn a_gunner_hurt_by_a_player_behind_him_leaves_the_gun() {
     };
     assert!(hurt(&mut r, Vec3::new(700., 100., 0.)));
     assert!(!hurt(&mut r, Vec3::new(-300., 0., 0.)));
+}
+
+#[test]
+fn cops_forget_and_remember_whom_the_map_says() {
+    let mut r = Rig::new("1312", false);
+    r.player.feet = Vec3::new(300., 0., 0.);
+    r.run(0.5);
+    assert_eq!(r.ai.actors[&COP].npc.enemy, Some(PLAYER));
+    r.player.feet = Vec3::new(-3000., 0., 0.);
+    r.run(0.2);
+    r.scene.send_named("cop", "ForgetEntity", "!player", 0.);
+    r.run(0.2);
+    let cop = &r.ai.actors[&COP].npc;
+    assert_eq!((cop.enemy, cop.enemies.known()), (None, vec![]));
+    r.scene
+        .send_named("cop", "UpdateEnemyMemory", "!player", 0.);
+    r.run(0.2);
+    let cop = &r.ai.actors[&COP].npc;
+    assert_eq!(cop.enemy, Some(PLAYER));
+    assert_eq!(cop.enemies.known(), [(PLAYER, r.player.feet)]);
 }

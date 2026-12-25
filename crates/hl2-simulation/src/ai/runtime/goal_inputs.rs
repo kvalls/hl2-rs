@@ -9,6 +9,7 @@ use glam::Vec3;
 use modkit_core::World;
 use std::collections::BTreeMap;
 mod actbusy_queue;
+mod enemy_memory;
 pub(super) mod hint_groups;
 pub(super) mod scripted;
 pub(super) use actbusy_queue::ActBusyGoals;
@@ -78,6 +79,9 @@ impl AiRuntime {
         self.refresh_relationships(world, scene);
         for (target, input, parameter, activator) in std::mem::take(&mut scene.ai_inputs) {
             let class = world.entities.get(target).map_or("", |e| e.class());
+            if self.memory_input(world, scene, target, (&input, &parameter, player_feet)) {
+                continue;
+            }
             if class == "ai_goal_assault" {
                 self.assault_goal_input(world, scene, target, &input);
                 continue;

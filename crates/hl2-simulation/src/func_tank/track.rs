@@ -105,13 +105,7 @@ impl FuncTank {
         }
     }
 
-    pub(super) fn track(
-        &mut self,
-        id: usize,
-        stage: &Stage,
-        scene: &mut Scene,
-        out: &mut Orders,
-    ) {
+    pub(super) fn track(&mut self, id: usize, stage: &Stage, scene: &mut Scene, out: &mut Orders) {
         let barrel = self.barrel(stage.world, scene, id);
         let from = barrel.w_axis.truncate();
         let at_position = self.flags & AIM_AT_POSITION != 0;

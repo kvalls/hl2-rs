@@ -9,9 +9,8 @@
 use super::conditions::{
     Cond, Conditions, COND_NEW_ENEMY, COND_RECEIVED_ORDERS, LAST_SHARED_CONDITION,
 };
-use super::schedule::{
-    AiNpc, Context, Goal, Motor, Schedule, Schedules, TaskArg, TaskStatus, TaskStatus::*,
-};
+use super::schedule::TaskStatus::{self, Complete, Failed, Running};
+use super::schedule::{AiNpc, Context, Goal, Motor, Schedule, Schedules, TaskArg};
 use glam::{Vec2, Vec3};
 use serde::Serialize;
 
@@ -220,8 +219,7 @@ impl Gunner {
     pub fn start_task(
         &mut self,
         npc: &mut AiNpc,
-        task: &str,
-        arg: &TaskArg,
+        (task, arg): (&str, &TaskArg),
         ctx: &Context,
         motor: &mut dyn Motor,
     ) -> Option<TaskStatus> {
@@ -257,7 +255,7 @@ impl Gunner {
                     return Some(Failed);
                 }
                 npc.set_turn_activity(motor);
-                return self.run_task(npc, task, arg, ctx, motor);
+                return self.run_task(npc, task, ctx, motor);
             }
             "TASK_HOLSTER_WEAPON" => {
                 self.lines.push(MOUNTED);
@@ -296,7 +294,6 @@ impl Gunner {
         &mut self,
         npc: &mut AiNpc,
         task: &str,
-        _arg: &TaskArg,
         ctx: &Context,
         motor: &mut dyn Motor,
     ) -> Option<TaskStatus> {
@@ -370,7 +367,7 @@ mod tests {
         let none = TaskArg::Number(0.);
         let path = "TASK_GET_PATH_TO_FUNCTANK";
         assert_eq!(
-            g.start_task(&mut npc, path, &none, &away, &mut motor),
+            g.start_task(&mut npc, (path, &none), &away, &mut motor),
             Some(Complete)
         );
         assert_eq!(motor.path, Some(g.post.place));
@@ -379,21 +376,21 @@ mod tests {
         let short = ctx(2., Vec3::new(80., 0., 0.));
         let face = "TASK_FACE_FUNCTANK";
         assert_eq!(
-            lost.start_task(&mut npc, face, &none, &short, &mut motor),
+            lost.start_task(&mut npc, (face, &none), &short, &mut motor),
             Some(Failed)
         );
         assert_eq!(lost.orders, [Order::Forget(7)]);
         assert!(lost.tank.is_none() && !lost.free(11.9) && lost.free(12.));
         // On it, he does, and forgets the enemy he came with.
         let there = ctx(3., Vec3::new(90., 10., 0.));
-        g.start_task(&mut npc, "TASK_HOLSTER_WEAPON", &none, &there, &mut motor);
+        g.start_task(&mut npc, ("TASK_HOLSTER_WEAPON", &none), &there, &mut motor);
         assert_eq!(g.orders, [Order::Take]);
         assert!(g.mounted && npc.enemies.find(Some(3)).is_none());
         assert_eq!(npc.activity, "ACT_IDLE_MANNEDGUN");
         // Called off, he stands up at the next task, whatever it is.
         g.call_off(4.);
         assert_eq!(
-            g.start_task(&mut npc, "TASK_WAIT", &none, &there, &mut motor),
+            g.start_task(&mut npc, ("TASK_WAIT", &none), &there, &mut motor),
             None
         );
         assert_eq!(motor.activity, "ACT_IDLE");
@@ -406,7 +403,12 @@ mod tests {
         let now = ctx(10., Vec3::new(100., 0., 0.));
         assert_eq!(g.turn(&npc, &now), Some(Some("SCHED_SCAN_WITH_FUNCTANK")));
         let (mut motor, none) = (FakeMotor::default(), TaskArg::Number(0.));
-        g.start_task(&mut npc, "TASK_SCAN_LEFT_FUNCTANK", &none, &now, &mut motor);
+        g.start_task(
+            &mut npc,
+            ("TASK_SCAN_LEFT_FUNCTANK", &none),
+            &now,
+            &mut motor,
+        );
         let Some(Order::Aim(left)) = g.orders.pop() else {
             panic!("no point to look at");
         };
@@ -420,9 +422,9 @@ mod tests {
         assert_eq!(g.orders, [Order::SawPlayer]);
         g.orders.clear();
         let fire = "TASK_FIRE_FUNCTANK";
-        g.start_task(&mut npc, fire, &none, &now, &mut motor);
+        g.start_task(&mut npc, (fire, &none), &now, &mut motor);
         let mut run = |g: &mut Gunner, npc: &mut AiNpc, at: f64| {
-            g.run_task(npc, fire, &none, &ctx(at, Vec3::ZERO), &mut motor)
+            g.run_task(npc, fire, &ctx(at, Vec3::ZERO), &mut motor)
         };
         assert_eq!(run(&mut g, &mut npc, 14.9), Some(Running));
         assert_eq!(run(&mut g, &mut npc, 15.1), Some(Complete));

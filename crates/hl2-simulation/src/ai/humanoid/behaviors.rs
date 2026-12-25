@@ -74,8 +74,8 @@ impl Humanoid {
         match self.assault.as_mut().filter(|_| running) {
             Some(assault) if run => assault.run_task(npc, task, arg, ctx, motor),
             Some(assault) => assault.start_task(npc, task, arg, ctx, motor),
-            None if run => self.gunner.run_task(npc, task, arg, ctx, motor),
-            None => self.gunner.start_task(npc, task, arg, ctx, motor),
+            None if run => self.gunner.run_task(npc, task, ctx, motor),
+            None => self.gunner.start_task(npc, (task, arg), ctx, motor),
         }
     }
 }

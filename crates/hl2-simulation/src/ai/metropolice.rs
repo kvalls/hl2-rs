@@ -858,7 +858,7 @@ impl Behavior for Metropolice {
                 }
             }
         }
-        if let Some(status) = self.gunner.start_task(npc, task, arg, ctx, motor) {
+        if let Some(status) = self.gunner.start_task(npc, (task, arg), ctx, motor) {
             return Some(status);
         }
         if self.actbusy.running {
@@ -949,7 +949,7 @@ impl Behavior for Metropolice {
                 }
             }
         }
-        if let Some(status) = self.gunner.run_task(npc, task, arg, ctx, motor) {
+        if let Some(status) = self.gunner.run_task(npc, task, ctx, motor) {
             return Some(status);
         }
         if self.actbusy.running {

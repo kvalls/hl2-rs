@@ -9,7 +9,7 @@ use super::super::senses::SightWorld;
 use super::context::eye_z;
 use super::{AiActor, AiRuntime, CopRequest, PhysicsSight, PlayerState, PLAYER};
 use crate::entities::{named, Scene};
-use crate::func_tank::{self, turn, Call, FuncTank, GunPose, Operator, Tanks, Target};
+use crate::func_tank::{self, turn, Call, FuncTank, GunPose, Operator, Stage, Tanks, Target};
 use crate::physics::Physics;
 use glam::Vec3;
 use modkit_core::World;
@@ -21,24 +21,39 @@ const ENEMY_TOO_NEAR: f32 = 180.;
 /// CAI_FuncTankBehavior::GatherConditions: an enemy not seen for this long has eluded him.
 const ELUDED_AFTER: f64 = 3.;
 
-/// The world as the guns see it from the NPCs' stage.
-fn stage<'a>(
+/// What is around the guns this tick.
+#[derive(Clone, Copy)]
+struct Field<'a> {
     world: &'a World,
     physics: &'a Physics,
-    player: &PlayerState,
-    now: f64,
-) -> func_tank::Stage<'a> {
-    func_tank::Stage {
-        world,
-        physics,
-        player: Operator {
-            feet: player.feet,
-            eye: player.eye(),
-            direction: player.facing,
-            dead: player.dead,
-            attack: false,
-        },
-        now,
+    player: &'a PlayerState,
+}
+
+impl<'a> Field<'a> {
+    /// Where someone stands; `PLAYER` is the player.
+    fn feet(&self, who: usize, scene: &Scene) -> Vec3 {
+        if who == PLAYER {
+            self.player.feet
+        } else {
+            scene.states[who].origin
+        }
+    }
+
+    /// The same for the guns' own code.
+    fn stage(&self, now: f64) -> Stage<'a> {
+        let player = self.player;
+        Stage {
+            world: self.world,
+            physics: self.physics,
+            player: Operator {
+                feet: player.feet,
+                eye: player.eye(),
+                direction: player.facing,
+                dead: player.dead,
+                attack: false,
+            },
+            now,
+        }
     }
 }
 
@@ -63,6 +78,11 @@ impl AiRuntime {
         if scene.tanks.all.is_empty() {
             return;
         }
+        let field = Field {
+            world,
+            physics,
+            player: &player,
+        };
         let mut tanks = std::mem::take(&mut scene.tanks);
         for npc in std::mem::take(&mut tanks.out.dismissed) {
             if let Some(gunner) = self.gunner_mut(npc) {
@@ -73,13 +93,14 @@ impl AiRuntime {
             self.insert_combat_sound(at, 1000., scene.time);
         }
         for (id, call) in std::mem::take(&mut tanks.out.calls) {
-            if tanks.all.get(&id).is_some_and(|t| t.crew.gunner.is_none()) {
-                self.find_gunner((id, call), &mut tanks, world, scene, (physics, &player));
+            let tank = tanks.all.get_mut(&id);
+            if let Some(tank) = tank.filter(|t| t.crew.gunner.is_none()) {
+                self.find_gunner((id, tank), call, scene, field);
             }
         }
         let ids: Vec<usize> = self.actors.keys().copied().collect();
         for id in ids {
-            self.brief_gunner(id, &mut tanks, world, scene, (physics, &player));
+            self.brief_gunner(id, &mut tanks, scene, field);
         }
         scene.tanks = tanks;
     }
@@ -89,58 +110,50 @@ impl AiRuntime {
     }
 
     /// InputFindNPCToManTank and NPC_FindController: the NPC the map named, else the nearest one
-    /// who has no gun, is not busy, and whose enemy the gun can reach.
+    /// who may man the gun.
     fn find_gunner(
         &mut self,
-        (id, call): (usize, Call),
-        tanks: &mut Tanks,
-        world: &World,
+        (id, tank): (usize, &mut FuncTank),
+        call: Call,
         scene: &Scene,
-        (physics, player): (&Physics, &PlayerState),
+        field: Field,
     ) {
-        let Some(tank) = tanks.all.get_mut(&id) else {
-            return;
-        };
-        let asked = match &call {
-            Call::Named(name) => named(world, name).filter(|n| self.gunner_mut(*n).is_some()),
-            Call::Nearest => None,
-        };
-        let place = tank.man_point(world, scene);
-        let mut found = asked;
+        let place = tank.man_point(field.world, scene);
+        let mut found = None;
+        if let Call::Named(name) = &call {
+            found = named(field.world, name).filter(|n| self.gunner_mut(*n).is_some());
+        }
         if found.is_none() && tank.calls_anyone() {
             let mut best = SEARCH_DISTANCE;
-            let near = |n: usize| scene.states[n].origin.distance(place);
-            let candidates: Vec<usize> = self.actors.keys().copied().collect();
-            for npc in candidates {
-                let distance = near(npc);
-                if distance < best
-                    && self.may_man((id, &mut *tank), npc, place, world, scene, (physics, player))
-                {
+            for &npc in self.actors.keys() {
+                let distance = scene.states[npc].origin.distance(place);
+                if distance < best && self.may_man((id, &mut *tank), npc, place, scene, field) {
                     (found, best) = (Some(npc), distance);
                 }
             }
         }
         let Some(npc) = found else { return };
-        tank.expect(npc);
-        if let Some(actor) = self.actors.get_mut(&npc) {
-            if let Some(gunner) = actor.class.gunner_mut() {
-                gunner.call(id);
-            }
+        let Some(actor) = self.actors.get_mut(&npc) else {
+            return;
+        };
+        if let Some(gunner) = actor.class.gunner_mut() {
+            gunner.call(id);
+            tank.expect(npc);
             actor.npc.schedule = None;
         }
     }
 
-    /// NPC_FindController's rules for one NPC.
-    #[allow(clippy::too_many_arguments)]
+    /// NPC_FindController's rules for one NPC: he has no gun, is not busy or in a script, sees
+    /// the gun's place, which is free, and his enemy is in the gun's reach but near neither.
     fn may_man(
         &self,
         (id, tank): (usize, &mut FuncTank),
         npc: usize,
         place: Vec3,
-        world: &World,
         scene: &Scene,
-        (physics, player): (&Physics, &PlayerState),
+        field: Field,
     ) -> bool {
+        let Field { world, physics, .. } = field;
         let actor = &self.actors[&npc];
         let state = &scene.states[npc];
         let free = actor.class.gunner().is_some_and(|g| g.free(scene.time));
@@ -148,11 +161,7 @@ impl AiRuntime {
             return false;
         }
         if let Some(enemy) = actor.npc.enemy {
-            let feet = if enemy == PLAYER {
-                player.feet
-            } else {
-                scene.states[enemy].origin
-            };
+            let feet = field.feet(enemy, scene);
             let sight = PhysicsSight { physics, world };
             let eye = Vec3::Z * eye_z(world, npc);
             if !tank.reaches((world, scene), id, (Target::from_ai(enemy), feet))
@@ -169,7 +178,7 @@ impl AiRuntime {
             off.truncate().max_element() < 26. && off.z < 72.
         };
         let others = self.actors.keys().filter(|other| **other != npc);
-        !(taken(player.feet) && !player.dead)
+        !(taken(field.player.feet) && !field.player.dead)
             && !others
                 .map(|other| &scene.states[*other])
                 .any(|other| !other.dead() && other.visible && taken(other.origin))
@@ -177,14 +186,7 @@ impl AiRuntime {
 
     /// What a gunner learns of his gun: that it is gone, and before a think where it is, whom it
     /// reaches, and whom he has lost. A dead one leaves it at once.
-    fn brief_gunner(
-        &mut self,
-        npc: usize,
-        tanks: &mut Tanks,
-        world: &World,
-        scene: &mut Scene,
-        (physics, player): (&Physics, &PlayerState),
-    ) {
+    fn brief_gunner(&mut self, npc: usize, tanks: &mut Tanks, scene: &mut Scene, field: Field) {
         let now = scene.time;
         let Some(actor) = self.actors.get_mut(&npc) else {
             return;
@@ -208,21 +210,22 @@ impl AiRuntime {
             return;
         }
         // OnTakeDamage_Alive: the player hurts him from where the gun cannot aim.
-        let at_player = (Target::Player, player.feet);
-        if hurt && !tank.reaches((world, scene), id, at_player) {
+        let at_player = (Target::Player, field.player.feet);
+        if hurt && !tank.reaches((field.world, scene), id, at_player) {
             gunner.dismount = true;
         }
         if now + 1e-9 < actor.next_think {
             return;
         }
         gunner.post = Post {
-            place: tank.man_point(world, scene),
+            place: tank.man_point(field.world, scene),
             gun: scene.states[id].origin,
             yaw: yaw_of(scene, id),
             center: tank.center_yaw,
             range: tank.mount.yaw.range,
             empty: tank.ammo == 0,
         };
+        // PrescheduleThink and GatherConditions, from what the last think saw.
         if !actor.npc.conditions.has(COND_SEE_PLAYER) {
             gunner.spotted_player = false;
         }
@@ -233,18 +236,15 @@ impl AiRuntime {
             actor.npc.enemies.mark_eluded(enemy);
         }
         if gunner.mounted {
-            let stage = stage(world, physics, player, now);
-            let known = actor.npc.enemies.known();
-            let reached = known.into_iter().map(|(enemy, _)| enemy).filter(|enemy| {
-                let feet = match *enemy {
-                    PLAYER => player.feet,
-                    other => scene.states[other].origin,
-                };
-                let target = Target::from_ai(*enemy);
-                tank.reaches((world, scene), id, (target, feet))
+            let stage = field.stage(now);
+            let known = actor.npc.enemies.known().into_iter();
+            let mut reach: Vec<usize> = known.map(|(enemy, _)| enemy).collect();
+            reach.retain(|enemy| {
+                let (target, feet) = (Target::from_ai(*enemy), field.feet(*enemy, scene));
+                tank.reaches((field.world, scene), id, (target, feet))
                     && tank.sees(id, target, &stage, scene)
             });
-            gunner.reach = Some(reached.collect());
+            gunner.reach = Some(reach);
         }
     }
 
@@ -273,8 +273,12 @@ impl AiRuntime {
             cop.requests.extend(lines);
         }
         let enemy = actor.npc.enemy;
+        let field = Field {
+            world,
+            physics,
+            player: &player,
+        };
         let mut tanks = std::mem::take(&mut scene.tanks);
-        let stage = stage(world, physics, &player, scene.time);
         for order in orders {
             let id = match order {
                 Order::Leave(id) | Order::Forget(id) => Some(id),
@@ -285,15 +289,19 @@ impl AiRuntime {
             let Some((id, tank)) = id.zip(tank) else {
                 continue;
             };
+            let now = scene.time;
             match order {
                 Order::Take => {
                     tank.start_control(id, func_tank::Gunner::Npc(npc), scene);
                 }
                 Order::Leave(_) => tank.stop_control(id, scene),
-                Order::Forget(_) => tank.give_up(scene.time),
-                Order::Fire => tank.npc_fire(id, &stage, scene, &friends, &mut tanks.out),
+                Order::Forget(_) => tank.give_up(now),
+                Order::Fire => {
+                    let stage = field.stage(now);
+                    tank.npc_fire(id, &stage, scene, &friends, &mut tanks.out);
+                }
                 Order::Aim(at) => tank.crew.idle = Some(at),
-                Order::SawPlayer => tank.saw_player(scene.time),
+                Order::SawPlayer => tank.saw_player(now),
             }
         }
         let gun = held.filter(|_| mounted);
@@ -337,10 +345,8 @@ impl AiRuntime {
 fn aim_with(scene: &mut Scene, npc: usize, gun: usize, fights: bool) {
     let forward = scene.states[gun].rotation * Vec3::X;
     let goal = -forward.z.clamp(-1., 1.).asin().to_degrees();
-    let relative = turn(
-        forward.y.atan2(forward.x).to_degrees(),
-        yaw_of(scene, npc),
-    );
+    let yaw = forward.y.atan2(forward.x).to_degrees();
+    let relative = turn(yaw, yaw_of(scene, npc));
     let pose = scene.parts.guns.entry(npc).or_insert_with(|| GunPose {
         yaw: ("aim_yaw".into(), 0.),
         pitch: ("aim_pitch".into(), 0.),
