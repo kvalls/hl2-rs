@@ -14,7 +14,7 @@ before it.
 | Stage | Item | Done when |
 |---|---|---|
 | 1 | O56 — the main 3D pass cost about ten times what it did on 2026-12-01. | **Done 2026-12-25**: static spawn 22.9 to 6.0 ms, door glass 40.3 to 6.4, crowd 36.2 to 9.3, still over 8.33 ms. |
-| 2 | New baseline: static spawn, `quiet.json`, `mixed-crowd.json`, `door-glass.json`, Canals with the flashlight on; GPU time per pass and CPU stages. | **Done 2026-12-25** ([ranking](performance.md#stage-2-the-largest-costs-at-maxed-settings-2026-12-25)): main pass, then crowd `PostUpdate` and simulation, flashlight on lit surfaces, transmissive pass, sky and reflection views. Over budget: crowd (9.3 ms) and Canals outdoors with the light (10.35, without it 9.19). |
+| 2 | New baseline: static spawn, `quiet.json`, `mixed-crowd.json`, `door-glass.json`, Canals with the flashlight on; GPU time per pass and CPU stages. | **Done 2026-12-25** ([ranking](performance.md#stage-2-the-largest-costs-at-maxed-settings-2026-12-25)): main pass, then crowd `PostUpdate` and simulation, transmissive pass, sky and reflection views, flashlight. Over budget: crowd (9.3 ms) and Canals outdoors with the light (8.34 ms, p99 9.34; measured without a weapon, which turns the map's surfaces black). |
 | 3 | Fresh comparison views for the four fidelity gates below. | The owner has the pairs to judge. |
 | 4 | One foreground session: O1, O3, O4, O9, O28, O55. | Displayed frames are counted. Target: the slowest 1% under 8.33 ms. The flashlight on Canals took 9.73 ms on 2026-12-02. |
 | 5 | The largest cost of stages 2 and 4, one item at a time. | The target holds. Stop there. |

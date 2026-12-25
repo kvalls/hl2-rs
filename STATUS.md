@@ -320,6 +320,8 @@ prefixes, draft preservation and binding commands. Physical keys and Windows
 
 ## Independent work first
 
+**Open defect (2026-12-25):** on `d1_canals_01` a held weapon (`give weapon_crowbar` is enough) turns walls and props black; water, sky and viewmodel draw. Same with the shader of before O56. Cause and other maps **not tested**.
+
 Chosen next (2026-12-25): build the current tree and replay Alyx's climb in `ep1_citadel_00`.
 Accepted when the map reaches its level change without help; the climb is the first check, Alyx's
 next walk and Dog's are the known later stops. If it cannot, the row becomes P0. Then the fresh captures for the

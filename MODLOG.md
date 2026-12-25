@@ -5,10 +5,10 @@
 - Agent/model: Claude Code desktop, Claude Sonnet 5.6 (`claude-sonnet-5-6`). No subagents.
 - Changed: `docs/performance.md` (stage 2 section), `docs/optimization-backlog.md` (stage 2 done, Next of O6, O31, O43, O53, O57, O58). No code.
 - Why: the next tuning item has to be picked from measured costs.
-- Tested how: the O56 runs and traces, plus 12 `capture.py headless` runs on `d1_canals_01` (flashlight on and off, two views) and Metal System Traces of three Canals cases and the crowd; 3456x2168, maxed settings, muted.
-- Result: main pass first; crowd main thread (8.2 ms) and GPU (8.9 to 9.5 ms) are both over budget; Canals outdoors with the flashlight 10.35 ms (p95 11.25, p99 11.63).
-- Still broken or not tested: a live window, pacing, Windows, a moving flashlight route. Some outdoor Canals eye positions render mostly black; not checked against retail.
-- Next: stage 3, comparison views.
+- Tested how: the O56 runs and traces, plus 12 `capture.py headless` runs on `d1_canals_01` (flashlight on and off, two views) and Metal System Traces of three Canals cases and the crowd; 3456x2168, maxed settings, muted; captures of each Canals view.
+- Result: main pass first; crowd main thread (8.2 ms) and GPU (8.9 to 9.5 ms) are both over budget; Canals outdoors with the flashlight 8.34 ms (p95 9.03, p99 9.34), without it 7.28.
+- Still broken or not tested: a live window, pacing, Windows, a moving flashlight route. New defect, not fixed: a held weapon turns walls and props black on `d1_canals_01` (the shader of before O56 too); a first set of Canals runs made with `impulse 101` showed it and was discarded.
+- Next: fix the black surfaces with a weapon, then stage 3, comparison views.
 
 ## 2026-12-25 - Two shader traps made the main pass ten times dearer (O56)
 
