@@ -11,21 +11,35 @@ use rapier3d::prelude::{RigidBody, RigidBodyHandle, RigidBodySet};
 
 /// How much of a rope that is too long comes back in a step.
 const GIVE_BACK: f32 = 0.2;
-/// The most that one step may change the guess of what else pulls on the ropes, in steps of
-/// gravity.
-const MOST_ELSE: f32 = 40.;
+/// An end that something else holds (a slide's end, a lock, the floor) gives way less than its mass
+/// says; at least this part of it.
+const LEAST_GIVE: f32 = 0.01;
+/// Ropes that run faster than this (m/s) keep both objects awake: Rapier would put one that moves
+/// slower than 0.4 m/s to sleep on its own.
+const RUNS: f32 = 0.01;
 
 pub(in crate::physics) struct Pulley {
     /// Where each rope is tied, in its object's frame, and its wheel (meters).
     ties: [Vec3; 2],
     wheels: [Vec3; 2],
-    ratio: f32,
+    /// 1 and `gearratio`: how much of each rope counts, and how much of the pull it gets.
+    share: [f32; 2],
     /// The ropes' length (meters).
     length: f32,
     /// SF_PULLEY_RIGID: they push as well as they pull.
     rigid: bool,
-    /// How fast the ropes grew before the last pull, and that pull (kg m/s).
-    last: Option<(f32, f32)>,
+    /// How much a pull of one slows each end down, as the last steps showed.
+    gives: Option<[f32; 2]>,
+    last: Option<Pull>,
+}
+
+/// The pull of a step.
+struct Pull {
+    /// kg m/s.
+    impulse: f32,
+    /// How fast each end made the ropes longer before it, and what its weight added in the step.
+    growth: [f32; 2],
+    weight: [f32; 2],
 }
 
 /// One rope now.
@@ -67,7 +81,6 @@ impl Pulley {
         let wheels = [e.origin(), e.get("position2").and_then(parse_vec3)?];
         let ratio = number(e, "gearratio");
         // totalLength takes the ratio as it is, the ropes take 1 instead of 0.
-        let ratio = if ratio == 0. { 1. } else { ratio };
         let length = ends[0].1.distance(wheels[0]) + ends[1].1.distance(wheels[1]) * ratio;
         let tie = |(body, at): (RigidBodyHandle, Vec3)| {
             let body = bodies.get(body)?;
@@ -76,16 +89,17 @@ impl Pulley {
         Some(Self {
             ties: [tie(ends[0])?, tie(ends[1])?],
             wheels: wheels.map(|wheel| wheel * SCALE),
-            ratio,
+            share: [1., if ratio == 0. { 1. } else { ratio }],
             length: (length + number(e, "addlength")) * SCALE,
             rigid,
+            gives: None,
             last: None,
         })
     }
 
     /// The pull of the last step (kg m/s).
     pub(super) fn pulled(&self) -> f32 {
-        self.last.map_or(0., |(_, pull)| pull)
+        self.last.as_ref().map_or(0., |last| last.impulse)
     }
 
     fn rope(&self, side: usize, body: &RigidBody) -> Rope {
@@ -98,9 +112,24 @@ impl Pulley {
         }
     }
 
+    /// How each end really gave way to the last pull. Rapier's solver only holds the objects'
+    /// other joints and contacts after the pull, so what they take shows a step later.
+    fn learn(&mut self, growth: [f32; 2], free: [f32; 2]) -> [f32; 2] {
+        let mut gives = self.gives.unwrap_or(free);
+        for side in 0..2 {
+            if let Some(last) = self.last.as_ref().filter(|last| last.impulse > 1e-6) {
+                let moved = growth[side] - last.growth[side];
+                let seen = (last.weight[side] - moved) / last.impulse;
+                gives[side] += (seen - gives[side]) / 2.;
+            }
+            gives[side] = gives[side].clamp(free[side] * LEAST_GIVE, free[side]);
+        }
+        self.gives = Some(gives);
+        gives
+    }
+
     /// Pulls (or, when rigid, pushes) so that the ropes are no longer than they may be after a
-    /// step of `dt`. What else moves the ends (their weight, a slide's end, a load on top) shows
-    /// in how the ropes grew since the last pull.
+    /// step of `dt`.
     fn pull(
         &mut self,
         bodies: &mut RigidBodySet,
@@ -108,60 +137,69 @@ impl Pulley {
         gravity: Vec3,
         dt: f32,
     ) {
-        let share = [1., self.ratio];
         let [Some(a), Some(b)] = ends.map(|end| bodies.get(end)) else {
             return;
         };
         let moves = |body: &RigidBody| body.is_dynamic() && body.is_enabled();
         if ![a, b].iter().any(|body| moves(body) && !body.is_sleeping()) {
+            self.last = None;
             return;
         }
         let ropes = [self.rope(0, a), self.rope(1, b)];
-        let (mut growth, mut give, mut weight) = (0., 0., 0.);
-        for (side, body) in [a, b].into_iter().enumerate() {
-            let rope = &ropes[side];
-            growth += share[side] * rope.along.dot(body.velocity_at_point(rope.at));
-            give += share[side] * share[side] * mobility(body, rope.at, rope.along);
-            if moves(body) {
-                weight += share[side] * rope.along.dot(gravity) * dt;
-            }
-        }
+        let side = |i: usize| {
+            let (body, rope, share) = ([a, b][i], &ropes[i], self.share[i]);
+            let growth = share * rope.along.dot(body.velocity_at_point(rope.at));
+            let weight = share * rope.along.dot(gravity) * dt;
+            let give = share * share * mobility(body, rope.at, rope.along);
+            (growth, if moves(body) { weight } else { 0. }, give)
+        };
+        let (first, second) = (side(0), side(1));
+        let (growth, weight) = ([first.0, second.0], [first.1, second.1]);
+        let gives = self.learn(growth, [first.2, second.2]);
+        let give = gives[0] + gives[1];
         if give <= 0. {
             return;
         }
-        let over = ropes[0].length + self.ratio * ropes[1].length - self.length;
-        let most = MOST_ELSE * gravity.length() * dt * (1. + self.ratio.abs());
-        let else_moves = self.last.map_or(weight, |(before, pulled)| {
-            (growth - before + pulled * give).clamp(-most, most)
-        });
+        let long = self.share[0] * ropes[0].length + self.share[1] * ropes[1].length;
+        let over = long - self.length;
         let back = if over > 0. || self.rigid {
             GIVE_BACK
         } else {
             1.
         };
-        let pull = (growth + else_moves + over * back / dt) / give;
-        let pull = if self.rigid { pull } else { pull.max(0.) };
-        self.last = Some((growth, pull));
+        let faster = growth[0] + growth[1] + weight[0] + weight[1] + over * back / dt;
+        let least = if self.rigid { f32::NEG_INFINITY } else { 0. };
+        let impulse = (faster / give).max(least);
+        let runs = growth.iter().any(|speed| speed.abs() > RUNS);
+        self.last = Some(Pull {
+            impulse,
+            growth,
+            weight,
+        });
         for (side, end) in ends.into_iter().enumerate() {
-            let rope = &ropes[side];
             if let Some(body) = bodies.get_mut(end).filter(|b| b.is_dynamic()) {
-                if body.is_sleeping() {
-                    body.wake_up(false);
+                if runs || body.is_sleeping() {
+                    body.wake_up(runs);
                 }
-                let impulse = rope.along * (-pull * share[side]);
-                body.apply_impulse_at_point(impulse, rope.at, false);
+                let push = ropes[side].along * (-impulse * self.share[side]);
+                body.apply_impulse_at_point(push, ropes[side].at, false);
             }
         }
     }
 }
 
 impl Physics {
-    /// One step of every pulley that is on.
+    /// One step of every pulley that is on; what a slide drives stays awake.
     pub(in crate::physics) fn pull_pulleys(&mut self, gravity: Vec3, dt: f32) {
         let bodies = &mut self.bodies;
         for constraint in self.joints.made.values_mut().filter(|c| c.on) {
             if let super::Hold::Pulley(pulley) = &mut constraint.hold {
                 pulley.pull(bodies, constraint.bodies, gravity, dt);
+            }
+            for body in constraint.bodies.into_iter().filter(|_| constraint.driven) {
+                if let Some(body) = bodies.get_mut(body).filter(|b| b.is_dynamic()) {
+                    body.wake_up(true);
+                }
             }
         }
     }

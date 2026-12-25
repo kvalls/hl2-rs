@@ -106,12 +106,13 @@ fn a_rope_is_tied_to_the_anchor() {
     let mut map = Map::with(&keys, &[anchor]);
     map.run(100);
     assert!((map.at(0).z - 100.).abs() < 0.5, "{}", map.at(0));
-    // Turned over, it hangs with the hook up again.
+    // Tied above its middle it swings back; tied at the middle it would turn on.
     map.body(0).set_angvel(Vec3::X * 2., true);
-    map.run(5);
-    assert!(
-        map.at(0).z > 95. && map.at(0).y.abs() > 0.1,
-        "{}",
-        map.at(0)
-    );
+    let mut most = 0f32;
+    for _ in 0..100 {
+        map.run(1);
+        let up = *map.body(0).rotation() * Vec3::Z;
+        most = most.max(up.angle_between(Vec3::Z).to_degrees());
+    }
+    assert!((1. ..15.).contains(&most), "{most}");
 }

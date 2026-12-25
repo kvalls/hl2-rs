@@ -70,6 +70,8 @@ pub(super) struct Constraint {
     limits: [f32; 2],
     /// Its objects pass through each other (PhysDisableEntityCollisions).
     apart: bool,
+    /// SetVelocity gave its slide a speed.
+    driven: bool,
 }
 
 #[derive(Default)]
@@ -205,6 +207,7 @@ impl Physics {
             on: flags & START_INACTIVE == 0,
             limits,
             apart: false,
+            driven: false,
         };
         self.insert_constraint(id, constraint, flags & DISABLE_COLLISION != 0);
     }
@@ -241,6 +244,7 @@ impl Physics {
             on: true,
             limits: [0.; 2],
             apart: false,
+            driven: false,
         };
         self.insert_constraint(id, constraint, apart);
     }
@@ -547,12 +551,13 @@ impl Physics {
     /// CPhysSlideConstraint::InputSetVelocity: a motor along the slide, strong enough to give its
     /// load that speed in one tick, `systemloadscale` times.
     fn drive_slide(&mut self, id: usize, speed: f32, load_scale: f32) {
-        let Some(constraint) = self.joints.made.get(&id) else {
+        let Some(constraint) = self.joints.made.get_mut(&id) else {
             return;
         };
-        let (Hold::Joint(joint), bodies) = (&constraint.hold, constraint.bodies) else {
+        let (&Hold::Joint(joint), bodies) = (&constraint.hold, constraint.bodies) else {
             return;
         };
+        constraint.driven = speed != 0.;
         let mass = |body: RigidBodyHandle| {
             let body = self.bodies.get(body).filter(|b| b.is_dynamic());
             body.map(|b| b.mass())
@@ -563,7 +568,7 @@ impl Physics {
         };
         let scale = if load_scale == 0. { 1. } else { load_scale };
         let force = (speed * scale * load / TICK).abs() * SCALE;
-        if let Some(joint) = self.impulses.get_mut(*joint, true) {
+        if let Some(joint) = self.impulses.get_mut(joint, true) {
             let axis = JointAxis::LinX;
             joint.data.set_motor_velocity(axis, speed * SCALE, MOTOR);
             joint.data.set_motor_max_force(axis, force);

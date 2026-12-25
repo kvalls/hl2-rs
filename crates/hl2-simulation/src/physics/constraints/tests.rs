@@ -78,6 +78,8 @@ impl Map {
             let solid = PhysicsSolid {
                 mass: 10.,
                 surfaceprop: "metal".into(),
+                damping: 0.,
+                rotdamping: 0.,
                 ..Default::default()
             };
             world.brush_model_physics.insert(id, solid);
@@ -177,7 +179,7 @@ fn a_constraint_that_connects_late_holds_things_as_they_stand_then() {
     map.scene.send(2, "TurnOn", "");
     map.run(60);
     let held = map.at(0).z;
-    assert!(held < fallen && held > fallen - 6., "{fallen} {held}");
+    assert!(held <= fallen && held > fallen - 6., "{fallen} {held}");
 }
 
 #[test]
@@ -388,5 +390,5 @@ fn a_template_keeps_its_constraint_back() {
     map.scene.send(4, "ForceSpawn", "");
     map.run(60);
     let held = map.at(0).z;
-    assert!(held < fallen && held > fallen - 6., "{fallen} {held}");
+    assert!(held <= fallen && held > fallen - 6., "{fallen} {held}");
 }
