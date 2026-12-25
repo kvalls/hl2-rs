@@ -23,6 +23,7 @@ pub mod env_beam;
 pub mod env_sprite;
 pub mod flashlight;
 pub mod footsteps;
+pub mod func_tank;
 pub mod func_train;
 pub mod gameplay;
 pub mod gibs;
