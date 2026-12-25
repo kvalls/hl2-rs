@@ -4,7 +4,8 @@
 Apple M1 Pro, macOS Metal, release builds, headless, muted, `--uncapped --profile`, 3456x2168, the
 owner's maxed settings (4x MSAA, full HDR, anisotropic 16x, viewmodel motion blur) from one file.
 Before is `c50e4061`, after is the fix; order before, after, after, before, before, after. Means of
-three runs, `frame_total` in ms (p95). 2026-12-05 is one run of `4c578542` in the same session.
+three runs, `frame_total` in ms (p95); the crowd leaves out its first pair, which ran cold (39.30 and
+10.11 ms). 2026-12-05 is one run of `4c578542` in the same session.
 
 | Scene | 2026-12-05 | Before | After |
 |---|---|---|---|
@@ -12,20 +13,35 @@ three runs, `frame_total` in ms (p95). 2026-12-05 is one run of `4c578542` in th
 | `door-glass.json` | 4.91 (5.26) | 40.29 (40.82) | 6.44 (6.80) |
 | `shield-barricade.json` | 4.49 (4.87) | 32.44 (33.20) | 5.52 (5.95) |
 | `quiet.json` | 3.29 (3.72) | 22.92 (23.39) | 6.01 (6.38) |
-| `mixed-crowd.json` | 8.32 (11.01) | 37.23 (38.37) | 9.56 (11.95) |
+| `mixed-crowd.json` | 8.32 (11.01) | 36.2 (38.2) | 9.3 (12.0) |
 | `d1_canals_01` spawn (one run before, two after) | 3.53 (4.25) | 8.40 (9.02) | 4.08 (4.71) |
 
-`main_pass_3d` fragment, Metal System Trace, ms a frame: static 19.45 to 2.75, door glass
-37.91 to 4.19, crowd 30.49 to 4.81. GPU busy: door glass 41.9 to 6.4 (no frame over 8.33 ms), crowd
-35.2 to 8.9 (every frame over). Of 41 runs with host records 24 are `comparable`, 12 `review_required`
-and 5 lack telemetry; the idle GPU was at 2 to 3% before each.
+The stages of the same runs, ms before to after; the two simulation columns are per tick:
+
+| Scene | `render_graph` | `fixed_simulation` | `sim_physics` |
+|---|---|---|---|
+| Static spawn | 20.80 to 3.92 | 0.97 to 1.01 | 0.17 to 0.18 |
+| `door-glass.json` | 38.10 to 4.47 | 1.41 to 1.33 | 0.74 to 0.67 |
+| `shield-barricade.json` | 29.87 to 3.20 | 1.00 to 1.00 | 0.18 to 0.20 |
+| `quiet.json` | 20.84 to 3.97 | 0.99 to 1.03 | 0.17 to 0.18 |
+| `mixed-crowd.json` | 33.0 to 4.05 | 3.47 to 3.88 | 0.89 to 0.91 |
+
+`main_pass_3d` fragment, Metal System Trace, ms a frame: static 19.45 to 2.75, quiet 19.54 to
+2.76, door glass 37.91 to 4.19, crowd 30.49 to 4.81. GPU busy: quiet 23.0 to 6.0 (1 of 695 frames
+over 8.33 ms), door glass 41.9 to 6.4 (no frame over 8.33 ms), shield
+5.5 after (1 of 787 over). The crowd went from 35.2 to 8.9 with **every traced frame still over
+8.33 ms**, so it does not hold 120 FPS. Later runs of the weapon
+views and of the quiet trace are not in the counts below.
+Of 41 runs with host records 24 are `comparable`, 12 `review_required` and 5 lack telemetry; the idle
+GPU was at 2 to 3% before the runs of the tables and at about 11% before some of the merge pairs below.
 
 Cause, found by swapping only `source.wesl` in one build (27 versions of the file, then parts of it):
 
 1. **Two tangent frames in one shader** (`012cd179`, 2026-12-14): `bump_normal` chose between the
    world's and the studio models' frame by a material flag read at run time. That version of the file
    alone took the static scene from 5.8 to 15.1 ms. The cost then grows with the sample count (render
-   graph 3.2, 8.5 and 14.8 ms at 1x, 2x and 4x MSAA) while either frame alone does not. The authored
+   graph 3.2, 8.5 and 14.8 ms at 1x, 2x and 4x MSAA); with one frame it grows far less (2.3 ms at 1x,
+   3.9 at 4x). The authored
    vertex tangents (`b1d7a597`) added a third path with the same effect on NPCs. Now the flag is a
    pipeline variant (`SOURCE_STUDIO_NORMAL`) and the vertex tangent is picked with `select`.
 2. **A `discard` in every opaque shader** (`50c6b513`, 2026-12-06): the window imposter's test stood
@@ -35,17 +51,28 @@ Cause, found by swapping only `source.wesl` in one build (27 versions of the fil
 
 Why the Metal compiler behaves so in the first case is inferred from the scaling, not read from its
 output. A unit test keeps every `discard` gated and the two frames apart. The formulas are the same,
-and captures of the plaza, door glass, Canals water, apartment windows and the crowd look alike.
+and captures of the plaza, door glass, Canals water, apartment windows, the crowd, and the pistol and
+SMG with the flashlight on a bumped wall look alike.
 
 What is left against 2026-12-05:
 
-- **About 2.6 ms where a lamp halo is in view** (O57). `2760bfbb` (2026-12-23) blends halos in gamma
-  space, which needs a copy of the frame: transmissive pass 1.62 ms, copy 0.27, and a second main
-  pass. The build of 2026-12-17 with the same shader fix runs the static scene at 3.37 ms. The rest of
-  the later 5 ms was the first trap made longer by newer shader code.
-- **Crowd physics** (O58): 0.81 to 0.91 ms a tick (p95 1.20 to 1.64) against `033c5a68` at equal
-  frame rate, three runs each. By macOS `sample`, `BroadPhaseBvh::update` grew from 0.13 to 0.22 ms,
-  mostly `Bvh::refit`. The build of 2026-12-05 took 1.06 ms.
+- **Static spawn and quiet, 2.7 ms.** The build of 2026-12-17 with the same shader fix takes 3.43 ms.
+  - About 1.6 ms is the lamp halo in view (O57). `2760bfbb` (2026-12-23) blends halos in gamma space,
+    which needs a copy of the frame and splits the main pass. A build whose halos do not read the
+    frame took 4.59 and 4.42 ms against 6.23 and 6.00.
+  - About 1.1 ms is in the main pass itself (3.09 ms without the halo, 2.09 on 2026-12-17), from
+    later shader work. It is **not attributed** to a change.
+- **Shield, 1.0 ms**: already there on 2026-12-17 (5.67 and 5.94 ms). **Door glass, 1.5 ms**: not the
+  halo (6.52 ms without it). Neither is attributed.
+- **The merge `f19a89a4` did not change rendering cost**: `033c5a68` with the same shaders takes 6.15 ms
+  against 6.16 on the static scene, 6.00 and 6.17 against 6.10 and 6.11 on quiet, 7.21 and 6.64
+  against 6.63 and 6.65 on door glass.
+- **Crowd physics** (O58): that merge took it from 0.81 to 0.91 ms a tick (p95 1.20 to 1.64) at equal
+  frame rate, three runs each. By macOS `sample`, two runs each, `BroadPhaseBvh::update` grew from 0.14
+  to 0.21 ms, most of the rise. The build of 2026-12-05 took 1.06 ms in one run.
+
+Settings, one off at a time on the static scene of a build with only the `discard` gated: MSAA was the
+only one that mattered. Texture detail and motion blur were not switched off.
 
 **Not tested**: a live window and its pacing, Windows, other GPUs.
 ## Where the frame rate went (2026-12-25, O56)

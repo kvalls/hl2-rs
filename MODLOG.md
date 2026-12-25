@@ -8,10 +8,10 @@
   - `crates/hl2-bevy/src/rendering/material.rs`: `MaterialKey::studio_normal` pushes `SOURCE_STUDIO_NORMAL`; a test keeps every `discard` gated and the two frames apart.
   - `docs/performance.md`, `docs/optimization-backlog.md` (O56 done, O57 and O58 new), `STATUS.md`.
 - Why: the game lost its 120 FPS between 2026-12-05 and 2026-12-16.
-- Tested how: builds of `4c578542`, 2026-12-17, `033c5a68` and the current one with one settings file; one setting off at a time; 27 versions of `source.wesl` in one build; three alternating pairs per scene; Metal System Trace; `sample` of the crowd; before and after captures of seven views; full validation. macOS only.
-- Result: static spawn 22.9 to 6.0 ms, door glass 40.3 to 6.4, shield 32.4 to 5.5, quiet 22.9 to 6.0, crowd 37.2 to 9.6, Canals spawn 8.4 to 4.1. The captures look alike.
+- Tested how: builds of `4c578542`, 2026-12-17, `033c5a68` and the current one with one settings file; one setting off at a time; 27 versions of `source.wesl` in one build; three alternating pairs per scene; Metal System Trace; `sample` of the crowd; before and after captures of nine views, with the weapon and the flashlight; full validation. macOS only.
+- Result: static spawn 22.9 to 6.0 ms, door glass 40.3 to 6.4, shield 32.4 to 5.5, quiet 22.9 to 6.0, crowd 36.2 to 9.3, Canals spawn 8.4 to 4.1. The captures look alike. Packaged replays: 120 checks, 0 failed. Of the 2.7 ms the static scene still costs over 2026-12-05, 1.6 are the lamp halo (shown by a build without its frame copy).
 - Rejected on the way: a first version of the fix defined `side` twice, its shaders failed to compile and the missing models made it look faster. Check the log for `ERROR` before trusting a shader timing.
-- Still broken or not tested: the crowd is still over 8.33 ms, as it was on 2026-12-05. A live window, pacing and Windows are **not tested**. Why the Metal compiler scales with the samples is inferred, not proven.
+- Still broken or not tested: the crowd is still over 8.33 ms, as it was on 2026-12-05. A live window, pacing and Windows are **not tested**. Why the Metal compiler scales with the samples is inferred, not proven. The rest of the gap to 2026-12-05 (static 1.1 ms, door glass 1.5, shield 1.0) is not attributed.
 - Next: stage 2 of the optimization backlog, the new baseline.
 
 ## 2026-12-25 - Plan the way back to 120 FPS

@@ -2,8 +2,9 @@
 
 The main 3D pass is fast again (2026-12-25, O56). At maxed Retina the static spawn of
 `d1_trainstation_02` takes 6.0 ms a frame instead of 22.9, door glass 6.4 instead of 40.3 and the
-65-NPC crowd 9.6 instead of 37.2 (8.3 on 2026-12-05). Two traps in `source.wesl` were the cause; the
-picture is the same. Left over: lamp halos (O57) and crowd physics (O58). Run
+65-NPC crowd 9.3 instead of 36.2 (8.3 on 2026-12-05), still over the 8.33 ms of 120 FPS. Two traps in
+`source.wesl` were the cause; the picture is the same. Left over: lamp halos (O57), crowd physics
+(O58) and 1.0 to 1.5 ms a scene that no change is blamed for yet. Run
 `cargo test --locked -p hl2-bevy --lib rendering::material`. A live window, its pacing and Windows are
 **not tested**. See MODLOG "Two shader traps made the main pass ten times dearer".
 
