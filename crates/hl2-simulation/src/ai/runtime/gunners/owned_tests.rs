@@ -112,6 +112,32 @@ fn owned_room3_cop_mans_the_emplacement_gun_and_fires_at_the_player() {
     f.run(2.);
     assert_eq!(f.scene.states[cop].animation.to_lowercase(), "man_gun");
     assert_eq!(f.scene.states[model].default_animation, "idle");
+    // The massacre: a bullseye runs along the gallery, and the gun follows it with its fire.
+    let bullseye = f.named("massacre_machinegun_bullseye");
+    f.scene
+        .send_named("massacre_initiate_relay", "Trigger", "", 0.);
+    let mut near = Vec::new();
+    for step in 0..60 {
+        for shot in f.run(0.1) {
+            let to = f.scene.states[bullseye].origin - shot.origin;
+            near.push(shot.directions[0].dot(to.normalize()));
+        }
+        if step % 5 == 0 {
+            let npc = &f.ai.actors[&cop].npc;
+            println!(
+                "{step}: bullseye {:?} killed {} enemy {:?} {:?} {:?} gun {:?} shots {}",
+                f.scene.states[bullseye].origin,
+                f.scene.states[bullseye].killed,
+                npc.enemy,
+                npc.schedule,
+                npc.conditions.names(),
+                f.scene.states[gun].rotation * Vec3::X,
+                near.len()
+            );
+        }
+    }
+    println!("{near:?}");
+    assert!(near.len() > 8, "{} shots", near.len());
     // In front of the gun, where it sees his eyes: it fires at him.
     let from = f.scene.tanks.all[&gun]
         .barrel(&f.world, &f.scene, gun)

@@ -104,6 +104,8 @@ pub struct Gunner {
     pub mounted: bool,
     /// The behavior selected the current schedule.
     pub running: bool,
+    /// His body holds the gun; it still does for a moment after he left it.
+    posed: bool,
     pub busy_until: f64,
     /// COND_FUNCTANK_DISMOUNT for the next think.
     pub dismount: bool,
@@ -200,6 +202,15 @@ impl Gunner {
         }
     }
 
+    /// He stands up from a gun that is not his any more.
+    fn let_go(&mut self, npc: &mut AiNpc, motor: &mut dyn Motor) {
+        if self.posed && !self.mounted {
+            self.posed = false;
+            npc.activity = "ACT_IDLE".into();
+            motor.set_activity("ACT_IDLE");
+        }
+    }
+
     fn roll(&mut self) -> f32 {
         self.seed |= 1;
         super::roll(&mut self.seed)
@@ -214,6 +225,7 @@ impl Gunner {
         ctx: &Context,
         motor: &mut dyn Motor,
     ) -> Option<TaskStatus> {
+        self.let_go(npc, motor);
         if !self.running {
             return None;
         }
@@ -253,9 +265,11 @@ impl Gunner {
                 self.mounted = true;
                 // ClearEnemyMemory: he chooses among those the gun reaches.
                 npc.enemies.forget(npc.enemy);
+                self.posed = true;
                 npc.activity = "ACT_IDLE_MANNEDGUN".into();
                 motor.set_activity("ACT_IDLE_MANNEDGUN");
-                Complete
+                // Until the next think, from which on all he does is this pose.
+                Running
             }
             "TASK_FIRE_FUNCTANK" => {
                 self.fire_until = ctx.now + FIRE_TIME;
@@ -286,11 +300,13 @@ impl Gunner {
         ctx: &Context,
         motor: &mut dyn Motor,
     ) -> Option<TaskStatus> {
+        self.let_go(npc, motor);
         if !self.running {
             return None;
         }
         let done = |done: bool| if done { Complete } else { Running };
         Some(match task {
+            "TASK_HOLSTER_WEAPON" => Complete,
             "TASK_FACE_FUNCTANK" | "TASK_SCAN_LEFT_FUNCTANK" | "TASK_SCAN_RIGHT_FUNCTANK" => {
                 done(motor.face(Goal::Position(self.post.gun)))
             }
@@ -374,6 +390,13 @@ mod tests {
         assert_eq!(g.orders, [Order::Take]);
         assert!(g.mounted && npc.enemies.find(Some(3)).is_none());
         assert_eq!(npc.activity, "ACT_IDLE_MANNEDGUN");
+        // Called off, he stands up at the next task, whatever it is.
+        g.call_off(4.);
+        assert_eq!(
+            g.start_task(&mut npc, "TASK_WAIT", &none, &there, &mut motor),
+            None
+        );
+        assert_eq!(motor.activity, "ACT_IDLE");
     }
 
     #[test]
