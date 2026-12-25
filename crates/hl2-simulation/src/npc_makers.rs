@@ -181,6 +181,7 @@ pub struct NpcMakers {
     falling: BTreeMap<usize, f32>,
     /// Who hangs on a rope, or waits to.
     roped: BTreeMap<usize, rappel::Roped>,
+    dropped: Vec<rappel::line::Dropped>,
     /// info_npc_spawn_destination m_TimeNextAvailable.
     destination_free_at: BTreeMap<usize, f64>,
     rng: u32,

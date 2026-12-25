@@ -475,6 +475,7 @@ impl ProjectileVisuals {
             .chain(crate::muzzle_effects::MATERIALS)
             .chain(crate::env_beam::MATERIALS)
             .chain(crate::env_sprite::MATERIALS)
+            .chain(&[crate::npc_makers::rappel::line::MATERIAL])
             .collect::<std::collections::BTreeSet<_>>()
         {
             match load_sprite(vfs, name) {
