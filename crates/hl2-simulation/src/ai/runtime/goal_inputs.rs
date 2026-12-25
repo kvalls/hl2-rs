@@ -10,6 +10,7 @@ use modkit_core::World;
 use std::collections::BTreeMap;
 mod actbusy_queue;
 pub(super) mod hint_groups;
+mod map_sounds;
 pub(super) mod scripted;
 pub(super) use actbusy_queue::ActBusyGoals;
 
@@ -157,7 +158,7 @@ impl AiRuntime {
         self.think_path_walks(world, scene, controller);
     }
 
-    /// Inputs of the machines and creatures; false when `target` is none.
+    /// Inputs of the machines and creatures and of ai_sound; false when `target` is none.
     fn creature_input(
         &mut self,
         world: &World,
@@ -168,6 +169,7 @@ impl AiRuntime {
         let (input, parameter, _) = message;
         let class = world.entities.get(target).map_or("", |e| e.class());
         match class {
+            "ai_sound" => self.map_sound(world, scene, target, (input, parameter)),
             "npc_barnacle" => {
                 self.barnacle_input(target, input, parameter.trim().parse().unwrap_or(0.));
             }

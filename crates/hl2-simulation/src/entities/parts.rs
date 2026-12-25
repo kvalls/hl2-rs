@@ -1,5 +1,5 @@
 //! What some NPCs move beside their animation: the parts of machines, over their models' pose
-//! parameters, and a vortigaunt's charges.
+//! parameters, and a vortigaunt's charges; and what the triggers the player looks from know.
 
 use std::collections::BTreeMap;
 
@@ -13,6 +13,8 @@ pub struct MovingParts {
     pub helicopters: crate::ai::attack_helicopter::fleet::Fleet,
     /// Each manhack's panels, in degrees (`ai::manhack::PANELS`).
     pub manhack_panels: BTreeMap<usize, [f32; 4]>,
+    /// The trigger_looks the player stands in, and his view.
+    pub looks: super::look_triggers::Looks,
     /// The vortigaunts that charge a suit.
     pub(super) charging: super::charging::Charging,
 }

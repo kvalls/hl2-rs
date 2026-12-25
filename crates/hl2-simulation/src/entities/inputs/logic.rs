@@ -1,5 +1,5 @@
-//! Logic entities: `logic_relay`, `logic_branch`, `logic_case`, `logic_compare` and
-//! `math_counter`.
+//! Logic entities: `logic_relay`, `logic_branch`, `logic_case`, `logic_compare`,
+//! `logic_achievement`, `math_counter`, `math_remap` and `math_colorblend`.
 
 use super::{Delivery, Scene};
 use crate::entities::number;
@@ -218,4 +218,125 @@ pub(super) fn remap(scene: &mut Scene, d: &Delivery) -> bool {
         scene.fire_value(d.id, "OutValue", out, d.pending.activator);
     }
     true
+}
+
+/// math_colorblend's InValue (CMathColorBlend::InputValue): the color between `colormin` at
+/// `inmin` and `colormax` at `inmax`; a value outside is ignored with spawnflag 1, else clamped.
+pub(super) fn color_blend(scene: &mut Scene, d: &Delivery) -> bool {
+    if d.input != "invalue" {
+        return false;
+    }
+    let (a, b) = (number(d.entity, "inmin", 0.), number(d.entity, "inmax", 0.));
+    let (low, high) = if a == b {
+        (0., 1.)
+    } else {
+        (a.min(b), a.max(b))
+    };
+    let inside = d.value.clamp(low, high);
+    if inside != d.value && number(d.entity, "spawnflags", 0.) as u32 & 1 != 0 {
+        return true;
+    }
+    let color = |key| {
+        let text = d.entity.get(key).unwrap_or("");
+        let mut parts = text.split_whitespace().map(|p| p.parse().unwrap_or(0.));
+        [(); 4].map(|()| parts.next().unwrap_or(0.0f32))
+    };
+    let (from, to) = (color("colormin"), color("colormax"));
+    let share = (inside - low) / (high - low);
+    let blended: [String; 4] = std::array::from_fn(|i| {
+        let part = from[i] + share * (to[i] - from[i]);
+        (part.trunc() as i32).to_string()
+    });
+    scene.fire_text(d.id, "OutColor", &blended.join(" "), d.pending.activator);
+    true
+}
+
+/// logic_achievement's FireEvent (CLogicAchievement): OnFired; there is nothing to unlock.
+pub(super) fn achievement(scene: &mut Scene, d: &Delivery) -> bool {
+    if d.input != "fireevent" {
+        return false;
+    }
+    let event = d.entity.get("AchievementEvent").map_or("", str::trim);
+    if scene.states[d.id].enabled && !event.is_empty() {
+        scene.fire(d.id, "OnFired", d.pending.activator);
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::entities::Scene;
+    use glam::Vec3;
+    use modkit_core::{Entity, World};
+
+    fn entity(pairs: &[(&str, &str)]) -> Entity {
+        Entity {
+            properties: (pairs.iter())
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn a_color_blend_sends_the_color_between_its_two() {
+        let world = World {
+            entities: vec![
+                entity(&[
+                    ("classname", "math_colorblend"),
+                    ("targetname", "blend"),
+                    ("spawnflags", "1"),
+                    ("inmin", "0"),
+                    ("inmax", "2"),
+                    ("colormin", "10 200 7"),
+                    ("colormax", "20 100 7"),
+                    ("OutColor", "what,InValue,,0,-1"),
+                ]),
+                entity(&[
+                    ("classname", "logic_case"),
+                    ("targetname", "what"),
+                    ("Case01", "15 150 7 0"),
+                    ("OnCase01", "right,Add,1,0,-1"),
+                    ("OnDefault", "wrong,Add,1,0,-1"),
+                ]),
+                entity(&[("classname", "math_counter"), ("targetname", "right")]),
+                entity(&[("classname", "math_counter"), ("targetname", "wrong")]),
+            ],
+            ..Default::default()
+        };
+        let mut scene = Scene::new(&world);
+        for value in ["1", "2.5"] {
+            scene.send_named("blend", "InValue", value, 0.);
+            scene.tick(&world, Vec3::ZERO, 0.015);
+        }
+        scene.tick(&world, Vec3::ZERO, 0.015);
+        // 2.5 lies outside and is ignored.
+        assert_eq!([scene.states[2].value, scene.states[3].value], [1., 0.]);
+    }
+
+    #[test]
+    fn an_achievement_fires_its_output_while_it_is_enabled() {
+        let achievement = |disabled: &str| {
+            entity(&[
+                ("classname", "logic_achievement"),
+                ("targetname", "won"),
+                ("StartDisabled", disabled),
+                ("AchievementEvent", "ACHIEVEMENT_EVENT_TEST"),
+                ("OnFired", "count,Add,1,0,-1"),
+            ])
+        };
+        let world = World {
+            entities: vec![
+                achievement("0"),
+                achievement("1"),
+                entity(&[("classname", "math_counter"), ("targetname", "count")]),
+            ],
+            ..Default::default()
+        };
+        let mut scene = Scene::new(&world);
+        scene.send_named("won", "FireEvent", "", 0.);
+        for _ in 0..3 {
+            scene.tick(&world, Vec3::ZERO, 0.015);
+        }
+        assert_eq!(scene.states[2].value, 1.);
+    }
 }

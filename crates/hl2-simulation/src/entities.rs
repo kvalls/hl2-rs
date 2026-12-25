@@ -22,6 +22,7 @@ mod idles;
 mod inputs;
 mod io;
 mod io_trace;
+mod look_triggers;
 pub use io_trace::IoTrace;
 mod microphones;
 pub use microphones::Speaker;

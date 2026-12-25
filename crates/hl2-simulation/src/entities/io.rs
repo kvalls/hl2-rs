@@ -399,6 +399,11 @@ impl Scene {
     }
 
     pub(crate) fn fire_value(&mut self, id: usize, name: &str, value: f32, activator: usize) {
+        self.fire_text(id, name, &value.to_string(), activator);
+    }
+
+    /// An output that carries a value: connections without a parameter of their own pass it on.
+    pub(crate) fn fire_text(&mut self, id: usize, name: &str, value: &str, activator: usize) {
         let before = self.sequence;
         self.fire(id, name, activator);
         for p in self
@@ -406,7 +411,7 @@ impl Scene {
             .iter_mut()
             .filter(|p| p.sequence > before && p.parameter.is_empty())
         {
-            p.parameter = value.to_string();
+            p.parameter = value.into();
         }
     }
 
@@ -547,6 +552,7 @@ fn is_ai_input(class: &str, input: &str) -> bool {
             "activate" | "deactivate" | "setaggressiveness" | "updateactors"
         ),
         "ai_battle_line" => matches!(input, "activate" | "deactivate"),
+        "ai_sound" => matches!(input, "insertsound" | "emitaisound"),
         "aiscripted_schedule" => matches!(input, "startschedule" | "stopschedule"),
         "ai_goal_actbusy" => matches!(
             input,

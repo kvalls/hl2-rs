@@ -52,6 +52,7 @@ fn rules(e: &Entity) -> Rules<'_> {
             | "trigger_push"
             | "trigger_remove"
             | "trigger_waterydeath"
+            | "trigger_look"
     );
     let flags = number(e, "spawnflags", 1.) as u32;
     Rules {
@@ -104,6 +105,7 @@ impl Scene {
             "trigger_teleport" if enabled => self.trigger_teleport(world, id),
             "trigger_push" if enabled => self.trigger_push(world, id),
             "trigger_remove" if enabled => self.trigger_remove(id),
+            "trigger_look" => self.trigger_look(world, id),
             // Also when it was just turned off: the leeches fall silent.
             "trigger_waterydeath" => self.trigger_waterydeath(world, id),
             _ => {}
