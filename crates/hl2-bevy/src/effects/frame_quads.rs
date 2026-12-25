@@ -1,7 +1,22 @@
 //! Quads added every frame from the scene: env_beam segments, the lines of those who rope down and
 //! active stunsticks' halos.
-use super::Effects;
-use crate::gameplay::Gameplay;
+use super::{Effects, playing};
+use crate::{gameplay::Gameplay, simulation::Simulation};
+
+/// Everything the scene shows this frame, seen along `direction`.
+pub(super) fn of_scene(
+    game: &Gameplay,
+    sim: &Simulation,
+    effects: &mut Effects,
+    direction: glam::Vec3,
+) {
+    let view = (sim.view_origin().to_array(), direction);
+    env_beams(game, effects, view);
+    env_sprites(game, effects, &sim.physics, view);
+    map_effects(game, effects, &sim.physics, view);
+    playing::particle_systems(game, sim, effects, direction);
+    stunstick_glows(game, effects, direction);
+}
 
 /// A uniform 0..1 from the effects' xorshift state.
 pub(super) fn xorshift(rng: &mut u64) -> f32 {
@@ -30,7 +45,7 @@ fn effect_view(
 }
 
 /// env_sprite quads this frame; glows are hidden where the world blocks the line to them.
-pub(super) fn env_sprites(
+fn env_sprites(
     game: &Gameplay,
     effects: &mut Effects,
     physics: &hl2_simulation::physics::Physics,
@@ -58,7 +73,7 @@ pub(super) fn env_sprites(
 }
 
 /// The sprites of the map's burning flares and other lasting effects.
-pub(super) fn map_effects(
+fn map_effects(
     game: &Gameplay,
     effects: &mut Effects,
     physics: &hl2_simulation::physics::Physics,
@@ -83,7 +98,7 @@ pub(super) fn map_effects(
 }
 
 /// env_beam segments and rappel lines this frame, facing [`effect_view`].
-pub(super) fn env_beams(game: &Gameplay, effects: &mut Effects, view: ([f32; 3], glam::Vec3)) {
+fn env_beams(game: &Gameplay, effects: &mut Effects, view: ([f32; 3], glam::Vec3)) {
     let scene = &game.scene;
     let states = &scene.states;
     let view = effect_view(game, view);
@@ -101,7 +116,7 @@ pub(super) fn env_beams(game: &Gameplay, effects: &mut Effects, view: ([f32; 3],
 }
 
 /// Active stunsticks' halos (C_WeaponStunStick::DrawModel), new sizes every frame.
-pub(super) fn stunstick_glows(game: &Gameplay, effects: &mut Effects, direction: glam::Vec3) {
+fn stunstick_glows(game: &Gameplay, effects: &mut Effects, direction: glam::Vec3) {
     if effects
         .source
         .sprites
