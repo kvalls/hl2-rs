@@ -552,6 +552,8 @@ impl ModelInstance {
     pub fn solid_as_compiled(&self, entities: &[Entity]) -> bool {
         match self.kind.as_str() {
             "static_prop" => self.solid_mode == Some(6),
+            // A plain slab without the handle, on which the player climbed.
+            "prop_door_rotating" => true,
             "prop_dynamic" | "prop_dynamic_override" | "dynamic_prop" => (self.entity)
                 .and_then(|id| entities.get(id))
                 .is_none_or(|prop| prop.get("solid").unwrap_or("6").trim() == "6"),
