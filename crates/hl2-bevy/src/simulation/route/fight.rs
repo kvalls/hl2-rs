@@ -110,7 +110,7 @@ impl Fight {
         if self.spent.get(&foe.id).is_some_and(|&spent| spent > ENOUGH) {
             self.spent.remove(&foe.id);
             self.tired.insert(foe.id, time + ENOUGH);
-            (self.foe, self.back) = (None, None);
+            (self.foe, self.back, self.last) = (None, None, None);
             return None;
         }
         self.foe = Some(foe.id);
