@@ -249,6 +249,22 @@ fn it_does_not_shoot_beyond_its_reach_or_with_the_gun_off() {
     }
 }
 
+#[test]
+fn it_forgets_an_enemy_it_has_not_seen_for_a_minute() {
+    let mut f = Flight::started("0");
+    f.enemy = Some(player(Vec3::new(0., 1500., 200.)));
+    f.fly(1.);
+    let seen = f.now;
+    f.enemy = Some(Enemy {
+        visible: false,
+        ..player(Vec3::new(0., 1500., 200.))
+    });
+    f.fly(1.);
+    assert!(f.chopper.remembers(seen + 59.) && !f.chopper.remembers(seen + 61.));
+    f.input("disablepathvisibilitytests", "");
+    assert!(f.chopper.remembers(seen + 600.));
+}
+
 /// A vehicle at `y` on the path, going north.
 fn driver(y: f32, speed: f32) -> Enemy {
     let velocity = Vec3::Y * speed;

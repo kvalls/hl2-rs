@@ -113,6 +113,8 @@ const LIFT_KEPT_VEHICLE: f32 = 0.2;
 /// How far out and how early it feels what it must avoid.
 const AVOID_RADIUS: f32 = 350.;
 const AVOID_AHEAD: f32 = 2.;
+/// It forgets an enemy it has not seen for so long (AI_DEF_ENEMY_DISCARD_TIME).
+const FORGETS_AFTER: f64 = 60.;
 /// It faces its enemy this long after it saw him.
 const FACES_FOR: f64 = 5.;
 
@@ -457,6 +459,12 @@ impl Helicopter {
             self.row_of_bombs(view.now, around, out);
         }
         passed
+    }
+
+    /// Whether it still knows of an enemy out of its sight; told to see from everywhere, it does
+    /// not forget him.
+    pub fn remembers(&self, now: f64) -> bool {
+        self.sees_from_everywhere || self.last_seen + FORGETS_AFTER > now
     }
 
     /// UpdateEnemy: where it last saw him, or where it goes without an enemy.

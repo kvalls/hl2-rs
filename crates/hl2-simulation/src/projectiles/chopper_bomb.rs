@@ -3,7 +3,7 @@
 //! or in water, ping for two and a half seconds and go off. A body or a loose prop sets them off
 //! at once.
 
-use super::{Attacker, Damage, Projectile, ProjectileKind, ProjectileSpawn, Projectiles};
+use super::{Damage, Projectile, ProjectileKind, ProjectileSpawn, Projectiles};
 use crate::ai::attack_helicopter::fleet::Drop;
 use crate::entities::Scene;
 use crate::physics::{projectile_entity, Physics, ProjectileHull};
@@ -253,7 +253,7 @@ fn ping(p: &Projectile, scene: &mut Scene, op: PatchOp) {
 
 #[cfg(test)]
 mod tests {
-    use super::super::DamageTarget;
+    use super::super::{Attacker, DamageTarget};
     use super::*;
     use modkit_core::{Brush, Entity, Plane};
 

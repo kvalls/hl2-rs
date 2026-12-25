@@ -143,13 +143,20 @@ impl Stage<'_> {
 
     fn npc_enemy(&self, scene: &Scene, id: usize) -> Enemy {
         let feet = scene.states[id].origin;
-        let center = feet + Vec3::Z * center_z(self.world, id);
+        // A bullseye is a box around its origin, a target for the chopper's gun on d1_canals_02.
+        let class = self.class(id);
+        let (middle, eyes) = if class == "npc_bullseye" {
+            (0., 0.)
+        } else {
+            (center_z(self.world, id), crate::ai_hull::eye_height(class))
+        };
+        let center = feet + Vec3::Z * middle;
         let bounds = self.physics.entity_world_bounds(id);
         Enemy {
             entity: id,
             player: false,
             center,
-            eyes: feet + Vec3::Z * crate::ai_hull::eye_height(self.class(id)),
+            eyes: feet + Vec3::Z * eyes,
             bounds: bounds.unwrap_or((center, center)),
             velocity: Vec3::ZERO,
             visible: false,
@@ -546,7 +553,7 @@ impl AiRuntime {
         let mut note = |priority: i32, enemy: Enemy| {
             let far = enemy.center.distance(origin);
             let visible = far < SEARCH_DISTANCE && stage.sees(origin, enemy.eyes);
-            let known = visible || h.enemy == Some(enemy.entity);
+            let known = visible || h.enemy == Some(enemy.entity) && h.remembers(scene.time);
             let better = best.is_none_or(|(p, f, _)| priority > p || priority == p && far < f);
             if known && better {
                 best = Some((priority, far, Enemy { visible, ..enemy }));

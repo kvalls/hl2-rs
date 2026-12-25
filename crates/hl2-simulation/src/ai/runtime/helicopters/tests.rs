@@ -61,6 +61,8 @@ impl Rig {
             );
             self.heard.append(&mut scene.sounds);
             each(self);
+            // The projectiles take them.
+            self.scene.parts.helicopters.dropped.clear();
         }
     }
 
@@ -267,6 +269,72 @@ fn owned_model_turns_its_gun_where_it_aims() {
     }
 }
 
+/// d1_canals_09's pipegap triggers: for the sensor under the chopper only, they give it the
+/// target of a bomb.
+#[test]
+fn a_trigger_on_its_way_makes_it_bomb_a_target() {
+    let half = Vec3::new(200., 200., 200.);
+    let planes = Vec3::AXES.into_iter().flat_map(|axis| {
+        [axis, -axis].map(|normal| modkit_core::Plane {
+            normal,
+            distance: half.x,
+        })
+    });
+    let model = modkit_core::BrushModel {
+        id: 1,
+        brushes: vec![modkit_core::Brush {
+            contents: 1,
+            planes: planes.collect(),
+        }],
+        mins: -half,
+        maxs: half,
+        ..Default::default()
+    };
+    let mut r = Rig::new(World {
+        entities: vec![
+            entity(&[
+                ("classname", "npc_helicopter"),
+                ("targetname", "chopper"),
+                ("target", "p1"),
+                ("origin", "0 0 1000"),
+            ]),
+            track("p1", "p2", "0 0 1000", ""),
+            track("p2", "", "4000 0 1000", ""),
+            entity(&[
+                ("classname", "filter_activator_class"),
+                ("targetname", "sensor"),
+                ("filterclass", "npc_helicoptersensor"),
+            ]),
+            entity(&[
+                ("classname", "trigger_multiple"),
+                ("model", "*1"),
+                ("origin", "2000 0 1000"),
+                ("spawnflags", "64"),
+                ("filtername", "sensor"),
+                ("wait", "3"),
+                ("OnTrigger", "chopper,DropBombAtTargetAlways,spot,0,-1"),
+            ]),
+            entity(&[
+                ("classname", "info_target"),
+                ("targetname", "spot"),
+                ("origin", "2600 0 0"),
+            ]),
+        ],
+        brush_models: vec![model],
+        ..Default::default()
+    });
+    r.player.noclip = true;
+    r.scene
+        .send_named("chopper", "FlyToSpecificTrackViaPath", "p2", 0.5);
+    let mut dropped = Vec::new();
+    r.run(8., |r| {
+        let at = r.scene.states[0].origin.x;
+        dropped.extend(r.scene.parts.helicopters.dropped.iter().map(|_| at));
+    });
+    assert!(!dropped.is_empty());
+    assert!((1700. ..2100.).contains(&dropped[0]), "{}", dropped[0]);
+}
+
 fn owned_map(name: &str) -> World {
     let game = source_assets::install::discover().unwrap();
     let data = std::fs::read(game.join(format!("hl2/maps/{name}.bsp"))).unwrap();
@@ -316,6 +384,30 @@ fn owned_basin_chopper_comes_and_shoots_at_the_player() {
         println!("{time:.1} {at:.0} {} {shots}", name.unwrap_or(""));
     }
     assert!(rounds(&r) > 100, "{} rounds", rounds(&r));
+}
+
+/// The reservoir of d1_canals_13: its relay starts the bullrush.
+#[test]
+#[ignore = "requires an installed owned HL2 copy"]
+fn owned_reservoir_chopper_rushes_the_player_with_gun_and_bombs() {
+    let mut r = Rig::new(owned_map("d1_canals_13"));
+    let id = r.named("canals_npc_reservoircopter01");
+    // In the open water.
+    r.player.feet = Vec3::new(3000., 600., -300.);
+    r.run(0.5, |_| {});
+    r.scene
+        .send_named("logic_start_helicopter", "Trigger", "", 0.);
+    let (mut track, mut bombs) = (Vec::new(), 0);
+    r.run(90., |r| {
+        bombs += r.scene.parts.helicopters.dropped.len();
+        track.push((r.scene.time, r.scene.states[id].origin, rounds(r), bombs));
+    });
+    for (time, at, shots, bombs) in track.iter().step_by(200) {
+        println!("{time:.1} {at:.0} {shots} rounds {bombs} bombs");
+    }
+    assert!(rounds(&r) > 100 && bombs > 5, "{} {bombs}", rounds(&r));
+    let farthest = track.iter().map(|(_, at, ..)| at.abs().max_element());
+    assert!(farthest.fold(0., f32::max) < 12000.);
 }
 
 #[test]
