@@ -7,6 +7,9 @@ use modkit_core::World;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod leading;
+pub use leading::Beside;
+
 /// SF_PATH_DISABLED.
 const PATH_DISABLED: u32 = 1;
 /// How long it keeps to a point on the path before it looks for a better one.
@@ -183,6 +186,13 @@ pub struct TrackPather {
     /// The speed the last node it passed asks for; 0 for none.
     pub path_speed: f32,
     pub pause: Pause,
+    leading: bool,
+    /// SetLeadingDistance: this far ahead of its enemy, behind him when negative.
+    pub lead_distance: f32,
+    /// Where its enemy is beside the path, while it leads him.
+    pub beside: Option<Beside>,
+    /// The map's `target`: the node it flies to before anything else.
+    pub target: Option<String>,
     segment_start: Vec3,
     enemy_checked_at: Vec3,
     next_check: f64,
@@ -204,6 +214,10 @@ impl TrackPather {
             farthest_distance: 1e10,
             path_speed: 0.,
             pause: Pause::None,
+            leading: false,
+            lead_distance: 0.,
+            beside: None,
+            target: None,
             segment_start: origin,
             enemy_checked_at: Vec3::ZERO,
             next_check: now,
@@ -245,10 +259,19 @@ impl TrackPather {
         onward * onward.dot(leg).clamp(0., 1.)
     }
 
-    /// UpdateTrackNavigation while it does not lead its enemy: the nodes it passed.
+    /// UpdateTrackNavigation: the nodes it passed.
     pub fn update(&mut self, view: &View) -> Vec<usize> {
         let mut passed = Vec::new();
-        if self.current.is_some() {
+        if self.dest.is_none() {
+            let first = self.target.take().and_then(|name| view.paths.named(&name));
+            if let Some(node) = first {
+                self.fly_to(view, node);
+            }
+        }
+        if self.is_leading() {
+            self.lead_dest(view);
+            self.lead_advance(view, &mut passed);
+        } else if self.current.is_some() {
             self.update_dest(view);
             self.advance(view, &mut passed);
         }
@@ -319,16 +342,14 @@ impl TrackPather {
     /// UpdateCurrentTarget: a node reached passes on to the next.
     fn advance(&mut self, view: &View, passed: &mut Vec<usize>) {
         let Some(current) = self.current else { return };
-        let target = view.paths.at(current);
-        let (along, point) = self.closest_point(view);
-        if along < 1. && point.distance(target) > self.reach.arrival {
+        if !self.reached(view, current) {
             return;
         }
-        if self.last != Some(current) {
-            self.path_speed = view.paths.node(current).map_or(0., |n| n.speed);
-            passed.push(current);
-            self.last = Some(current);
+        let target = view.paths.at(current);
+        if self.leading {
+            self.forced = false;
         }
+        self.pass(view.paths, current, passed);
         if self.pause == Pause::AtNextSight
             && view.enemy.is_none_or(|enemy| (view.sees)(target, enemy))
         {
@@ -349,6 +370,21 @@ impl TrackPather {
         }
         self.desired = self.current.map_or(self.desired, |n| view.paths.at(n));
         self.segment_start = target;
+    }
+
+    /// Whether it is at the end of its segment, or near enough.
+    fn reached(&self, view: &View, current: usize) -> bool {
+        let (along, point) = self.closest_point(view);
+        along >= 1. || point.distance(view.paths.at(current)) <= self.reach.arrival
+    }
+
+    /// The node's InPass, once, and its speed from here on.
+    fn pass(&mut self, paths: &Paths, current: usize, passed: &mut Vec<usize>) {
+        if self.last != Some(current) {
+            self.path_speed = paths.node(current).map_or(0., |n| n.speed);
+            passed.push(current);
+            self.last = Some(current);
+        }
     }
 
     /// SelectNewDestTarget with the chopper's fixed patrol: it turns only at the end of the path,
@@ -416,6 +452,8 @@ impl TrackPather {
         self.head_for(view, nearest);
         self.dest = Some(nearest);
         self.forward = true;
+        // Leading, it first goes over to that path.
+        self.forced |= self.is_leading();
     }
 
     /// The inputs every track pather takes; false for another.
@@ -438,6 +476,12 @@ impl TrackPather {
             "startpatrolbreakable" => (self.patrol_breakable, self.patrolling) = (true, true),
             "choosefarthestpathpoint" => self.farthest = true,
             "choosenearestpathpoint" => self.farthest = false,
+            // As the SDK names them.
+            "inputstartleading" => {
+                self.lead(true, view.paths);
+                self.lead_distance = parameter.trim().parse().unwrap_or(0.);
+            }
+            "inputstopleading" => self.lead(false, view.paths),
             _ => return false,
         }
         true

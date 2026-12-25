@@ -1,15 +1,19 @@
-//! Hunter-choppers in the world: `ai::attack_helicopter` flies, this stage tells each whom it
-//! hunts and what it sees, carries its body every tick and plays its rotors. Like barnacles they
-//! sit beside the schedule actors.
+//! Hunter-choppers in the world: `ai::attack_helicopter` flies and fights, this stage tells each
+//! whom it hunts and what it sees, carries its body every tick and carries out its commands. Like
+//! barnacles they sit beside the schedule actors.
 
-use super::super::attack_helicopter::fleet::Fleet;
-use super::super::attack_helicopter::{Enemy, Helicopter, ROTOR_BLAST, SEARCH_DISTANCE};
+use super::super::attack_helicopter::fleet::{Drop, Fleet};
+use super::super::attack_helicopter::gun::Numbers;
+use super::super::attack_helicopter::{
+    Around, Command, Enemy, Helicopter, Message, Mounts, FIRE_GUN, ROTOR_BLAST, SEARCH_DISTANCE,
+};
 use super::super::base_helicopter;
 use super::super::host::flight_trace;
-use super::super::track_pather::View;
+use super::super::track_pather::{Paths, View};
 use super::{center_z, AiRuntime, Disposition, PlayerState, PLAYER};
 use crate::ai_hull::HullType;
 use crate::entities::Scene;
+use crate::npc_weapons::NpcShot;
 use crate::physics::{angles, Physics};
 use crate::sounds::{entity_emitter, PatchOp, SoundRequest};
 use glam::Vec3;
@@ -19,6 +23,13 @@ use modkit_core::World;
 const ROTOR_FADE: f32 = 3.;
 /// A flight slides along at most this many surfaces a tick (PhysicsTryMove).
 const SLIDES: usize = 4;
+/// BuildMissTargetList: props this near its enemy, and at most so many.
+const MISS_REACH: Vec3 = Vec3::splat(150.);
+const MISS_TARGETS: usize = 16;
+/// Its attachments as the model has them, for a world without its rig.
+const GUN: Vec3 = Vec3::new(130.8, 4., -85.4);
+const GUN_LENGTH: f32 = 73.9;
+const BOMB: Vec3 = Vec3::new(-63.1, 0., -21.);
 
 /// What this stage needs on every helicopter.
 struct Stage<'a> {
@@ -29,14 +40,86 @@ struct Stage<'a> {
 }
 
 impl Stage<'_> {
+    fn class(&self, entity: usize) -> &str {
+        (self.world.entities.get(entity)).map_or("", |e| e.class())
+    }
+
     /// CTraceFilterChopper: it looks through bodies, props and what breaks.
     fn sees(&self, from: Vec3, to: Vec3) -> bool {
         let keep = |entity: usize| {
-            let class = (self.world.entities.get(entity)).map_or("", |e| e.class());
+            let class = self.class(entity);
             let through = class.starts_with("npc_") || class.starts_with("prop_physics");
             !through && !matches!(class, "func_breakable" | "func_physbox")
         };
         self.physics.filtered_ray(from, to, &keep).is_none()
+    }
+
+    /// The boxes of the props around its enemy.
+    fn props_near(&self, scene: &Scene, at: Vec3) -> Vec<(Vec3, Vec3)> {
+        let (low, high) = (at - MISS_REACH, at + MISS_REACH);
+        let prop =
+            |class: &str| class.starts_with("prop_dynamic") || class.starts_with("prop_physics");
+        let entities = self.world.entities.iter().enumerate();
+        entities
+            .filter(|(id, e)| prop(e.class()) && !scene.states[*id].killed)
+            .filter_map(|(id, _)| self.physics.entity_world_bounds(id))
+            .filter(|(mins, maxs)| mins.cmple(high).all() && maxs.cmpge(low).all())
+            .take(MISS_TARGETS)
+            .collect()
+    }
+
+    /// Where its gun, muzzle and bomb bay are.
+    fn mounts(&self, h: &Helicopter, scene: &Scene, id: usize) -> Mounts {
+        let names = ["Gun", "Muzzle", "Bomb"];
+        let frames = scene.attachment_frames(self.world, id, &names);
+        let at = |i: usize| frames[i].map(|frame| frame.w_axis.truncate());
+        if let (Some(gun), Some(muzzle), Some(bomb)) = (at(0), at(1), at(2)) {
+            return Mounts { gun, muzzle, bomb };
+        }
+        let turn = angles(h.body.angles);
+        let gun = h.body.origin + turn * GUN;
+        let aim = turn * angles(Vec3::new(h.gun.pitch, h.gun.yaw, 0.)) * Vec3::X;
+        Mounts {
+            gun,
+            muzzle: gun + aim * GUN_LENGTH,
+            bomb: h.body.origin + turn * BOMB,
+        }
+    }
+
+    /// The player as its enemy.
+    fn player_enemy(&self) -> Enemy {
+        let player = self.player;
+        let height = if player.crouched { 36. } else { 72. };
+        Enemy {
+            entity: PLAYER,
+            player: true,
+            center: player.center(),
+            eyes: player.eye(),
+            bounds: (
+                player.feet - Vec3::new(16., 16., 0.),
+                player.feet + Vec3::new(16., 16., height),
+            ),
+            velocity: player.velocity,
+            visible: false,
+            // No vehicle can be driven yet.
+            vehicle: None,
+        }
+    }
+
+    fn npc_enemy(&self, scene: &Scene, id: usize) -> Enemy {
+        let feet = scene.states[id].origin;
+        let center = feet + Vec3::Z * center_z(self.world, id);
+        let bounds = self.physics.entity_world_bounds(id);
+        Enemy {
+            entity: id,
+            player: false,
+            center,
+            eyes: feet + Vec3::Z * crate::ai_hull::eye_height(self.class(id)),
+            bounds: bounds.unwrap_or((center, center)),
+            velocity: Vec3::ZERO,
+            visible: false,
+            vehicle: None,
+        }
     }
 }
 
@@ -62,13 +145,13 @@ fn place(h: &mut Helicopter, scene: &Scene, id: usize) {
 
 fn view<'a>(
     h: &Helicopter,
-    fleet: (&'a super::super::track_pather::Paths, f64),
+    (paths, now): (&'a Paths, f64),
     enemy: Option<Vec3>,
     sees: &'a dyn Fn(Vec3, Vec3) -> bool,
 ) -> View<'a> {
     View {
-        now: fleet.1,
-        paths: fleet.0,
+        now,
+        paths,
         origin: h.body.origin,
         center: h.body.origin,
         velocity: h.body.velocity,
@@ -105,41 +188,39 @@ fn carry(h: &mut Helicopter, physics: &Physics, scene: &mut Scene, id: usize) {
     scene.states[id].rotation = angles(h.body.angles);
 }
 
+fn say(scene: &mut Scene, id: usize, name: &str, op: PatchOp) {
+    scene.sounds.push(SoundRequest {
+        origin: Some(scene.states[id].origin),
+        ..SoundRequest::patch(name, entity_emitter(id), op)
+    });
+}
+
 /// InitializeRotorSound, UpdateRotorSoundPitch and UpdateRotorWashVolume after a think.
 fn rotor_sound(h: &mut Helicopter, scene: &mut Scene, id: usize, player: PlayerState) {
-    let origin = Some(scene.states[id].origin);
-    let mut say = |name: &str, op: PatchOp| {
-        scene.sounds.push(SoundRequest {
-            origin,
-            ..SoundRequest::patch(name, entity_emitter(id), op)
-        });
-    };
     let volume = if h.silent { 0. } else { 1. };
     if h.rotor_volume.is_none() {
-        let play = |volume| PatchOp::Play { volume, pitch: 100. };
-        say(h.rotor(), play(0.));
-        say(ROTOR_BLAST, play(0.));
+        for name in [h.rotor(), ROTOR_BLAST, FIRE_GUN] {
+            let (volume, pitch) = (0., 100.);
+            say(scene, id, name, PatchOp::Play { volume, pitch });
+        }
         h.rotor_volume = Some(0.);
     }
     let pitch = base_helicopter::doppler(&h.body, player.feet, player.velocity);
-    say(h.rotor(), PatchOp::Pitch { pitch, seconds: 0.1 });
+    let seconds = 0.1;
+    say(scene, id, h.rotor(), PatchOp::Pitch { pitch, seconds });
     if h.rotor_volume != Some(volume) {
         h.rotor_volume = Some(volume);
         let seconds = ROTOR_FADE;
-        say(h.rotor(), PatchOp::Volume { volume, seconds });
+        say(scene, id, h.rotor(), PatchOp::Volume { volume, seconds });
     }
 }
 
 /// StopLoopingSounds.
 fn silence(h: &mut Helicopter, scene: &mut Scene, id: usize) {
-    if h.rotor_volume.take().is_none() {
-        return;
-    }
-    for name in [h.rotor(), ROTOR_BLAST] {
-        scene.sounds.push(SoundRequest {
-            origin: Some(scene.states[id].origin),
-            ..SoundRequest::patch(name, entity_emitter(id), PatchOp::Destroy)
-        });
+    if h.rotor_volume.take().is_some() {
+        for name in [h.rotor(), ROTOR_BLAST, FIRE_GUN] {
+            say(scene, id, name, PatchOp::Destroy);
+        }
     }
 }
 
@@ -173,120 +254,169 @@ impl AiRuntime {
     }
 
     fn tick_helicopter(&mut self, stage: &Stage, scene: &mut Scene, fleet: &mut Fleet, id: usize) {
-        let Fleet {
-            machines,
-            paths,
-            spheres,
-            ..
-        } = fleet;
-        let Some(h) = machines.get_mut(&id) else {
+        let inputs = fleet.take_inputs(id);
+        let Some(mut h) = fleet.machines.remove(&id) else {
             return;
         };
         let state = &scene.states[id];
         if state.killed || !state.visible {
-            silence(h, scene, id);
-            return;
-        }
-        place(h, scene, id);
-        if h.gone_at.is_some_and(|at| scene.time >= at) {
-            silence(h, scene, id);
+            silence(&mut h, scene, id);
+        } else if h.gone_at.is_some_and(|at| scene.time >= at) {
+            silence(&mut h, scene, id);
             let state = &mut scene.states[id];
             (state.killed, state.visible, state.enabled) = (true, false, false);
-            return;
-        }
-        if h.started && scene.time >= h.next_think {
-            let enemy = self.helicopter_enemy(id, h, stage, scene);
-            let sees = |from: Vec3, to: Vec3| stage.sees(from, to);
-            let view = view(h, (paths, scene.time), enemy.map(|e| e.center), &sees);
-            for node in h.think(&view, enemy.as_ref(), spheres) {
-                scene.fire(node, "OnPass", id);
+        } else {
+            place(&mut h, scene, id);
+            let thinks = h.started && scene.time >= h.next_think;
+            if thinks || !inputs.is_empty() {
+                self.run_helicopter(stage, scene, (&mut *fleet, &mut h), id, &inputs);
             }
-            rotor_sound(h, scene, id, stage.player);
+            if thinks {
+                rotor_sound(&mut h, scene, id, stage.player);
+            }
+            carry(&mut h, stage.physics, scene, id);
         }
-        carry(h, stage.physics, scene, id);
+        fleet.machines.insert(id, h);
+    }
+
+    /// What the map told it, then its think when it is due.
+    fn run_helicopter(
+        &mut self,
+        stage: &Stage,
+        scene: &mut Scene,
+        (fleet, h): (&mut Fleet, &mut Helicopter),
+        id: usize,
+        inputs: &[(String, String)],
+    ) {
+        let enemy = self.helicopter_enemy(id, h, stage, scene);
+        let everywhere = h.sees_from_everywhere;
+        let sees = |from: Vec3, to: Vec3| everywhere || stage.sees(from, to);
+        let at = (&fleet.paths, scene.time);
+        let looks = |h: &Helicopter| view(h, at, enemy.map(|e| e.center), &sees);
+        let inside =
+            |(mins, maxs): &(Vec3, Vec3), p: Vec3| p.cmpge(*mins).all() && p.cmple(*maxs).all();
+        let max = scene.skill.npc_health("npc_helicopter").unwrap_or(1.);
+        let around = Around {
+            enemy,
+            mounts: stage.mounts(h, scene, id),
+            health: (scene.states[id].value, max),
+            numbers: Numbers::of(&scene.skill),
+            spheres: &fleet.spheres,
+            boxes: &fleet.boxes,
+            props: &|at| stage.props_near(scene, at),
+            can_bomb: &|at| !fleet.no_bomb.iter().any(|bounds| inside(bounds, at)),
+        };
+        let mut out = Vec::new();
+        for (input, parameter) in inputs {
+            let named = crate::entities::named(stage.world, parameter);
+            let message = Message {
+                input,
+                parameter,
+                named: named.map(|target| scene.states[target].origin),
+            };
+            h.input(&looks(h), &message, &around, &mut out);
+        }
+        let mut passed = Vec::new();
+        if h.started && scene.time >= h.next_think {
+            passed = h.think(&looks(h), &around, &mut out);
+        }
+        let bay = around.mounts.bomb;
+        for node in passed {
+            scene.fire(node, "OnPass", id);
+        }
+        for command in out {
+            self.helicopter_command(command, scene, (fleet, bay), id);
+        }
+    }
+
+    fn helicopter_command(
+        &mut self,
+        command: Command,
+        scene: &mut Scene,
+        (fleet, from): (&mut Fleet, Vec3),
+        id: usize,
+    ) {
+        match command {
+            Command::Sound(name) => scene.sounds.push(SoundRequest {
+                emitter: Some(entity_emitter(id)),
+                origin: Some(scene.states[id].origin),
+                ..name.into()
+            }),
+            Command::GunLoop(on) => {
+                let volume = if on { 1. } else { 0. };
+                let seconds = 0.01;
+                say(scene, id, FIRE_GUN, PatchOp::Volume { volume, seconds });
+            }
+            Command::Shots { from, directions } => self.shots.push(NpcShot {
+                attacker: id,
+                weapon: "npc_helicopter".into(),
+                origin: from,
+                directions,
+                damage: scene.skill.get("sk_npc_dmg_helicopter", 6.),
+                ammo_type: "HelicopterGun".into(),
+                tracer: true,
+                missile: false,
+            }),
+            Command::Flash => self.muzzle_flashes.push((id, "COMBINE Muzzle".into())),
+            // The bay's gesture is not played yet.
+            Command::DropGesture => {}
+            Command::Bomb {
+                velocity,
+                mega,
+                contact,
+            } => fleet.dropped.push(Drop {
+                chopper: id,
+                from,
+                velocity,
+                mega,
+                contact,
+            }),
+        }
     }
 
     /// UpdateEnemy: the best of those it hates and sees within its reach, else the one it had.
     fn helicopter_enemy(
         &self,
         id: usize,
-        h: &mut Helicopter,
+        h: &Helicopter,
         stage: &Stage,
         scene: &Scene,
     ) -> Option<Enemy> {
-        let (world, player) = (stage.world, stage.player);
+        use crate::ai::relationships::Class;
+        let world = stage.world;
         let class = self.npc_class(world, id, stage.precriminal);
         let origin = h.body.origin;
-        let reached = |at: Vec3| at.distance(origin) < SEARCH_DISTANCE;
-        let mut found: Vec<(i32, f32, Enemy)> = Vec::new();
+        let mut best: Option<(i32, f32, Enemy)> = None;
+        let mut note = |priority: i32, enemy: Enemy| {
+            let far = enemy.center.distance(origin);
+            let visible = far < SEARCH_DISTANCE && stage.sees(origin, enemy.eyes);
+            let known = visible || h.enemy == Some(enemy.entity);
+            let better = best.is_none_or(|(p, f, _)| priority > p || priority == p && far < f);
+            if known && better {
+                best = Some((priority, far, Enemy { visible, ..enemy }));
+            }
+        };
         let hates = match self.relationship_overrides.get(&(id, PLAYER)) {
             Some(disposition) => *disposition == Disposition::HT,
-            None => self.hates(class, crate::ai::relationships::Class::Player),
+            None => self.hates(class, Class::Player),
         };
-        let mut note = |priority: i32, eye: Vec3, enemy: Enemy| {
-            let visible = reached(enemy.center) && stage.sees(origin, eye);
-            if visible || h.enemy == Some(enemy.entity) {
-                let far = enemy.center.distance(origin);
-                found.push((priority, far, Enemy { visible, ..enemy }));
-            }
-        };
-        if hates && !player.noclip && !player.dead {
-            let enemy = Enemy {
-                entity: PLAYER,
-                center: player.center(),
-                velocity: player.velocity,
-                visible: false,
-                in_vehicle: false,
-            };
-            let priority = self.priority(class, crate::ai::relationships::Class::Player);
-            note(priority, player.eye(), enemy);
+        if hates && !stage.player.noclip && !stage.player.dead {
+            note(self.priority(class, Class::Player), stage.player_enemy());
         }
         for (other, e) in world.entities.iter().enumerate() {
-            if other == id || !crate::npc_makers::is_npc_class(e.class()) {
-                continue;
-            }
             let state = &scene.states[other];
-            let hated = || self.npc_disposition(world, id, other, stage.precriminal);
-            if state.dead() || !state.visible || hated() != Disposition::HT {
+            if other == id
+                || !crate::npc_makers::is_npc_class(e.class())
+                || state.dead()
+                || !state.visible
+                || self.npc_disposition(world, id, other, stage.precriminal) != Disposition::HT
+            {
                 continue;
             }
-            let center = state.origin + Vec3::Z * center_z(world, other);
-            let enemy = Enemy {
-                entity: other,
-                center,
-                velocity: Vec3::ZERO,
-                visible: false,
-                in_vehicle: false,
-            };
             let theirs = self.npc_class(world, other, stage.precriminal);
-            note(self.priority(class, theirs), center, enemy);
+            note(self.priority(class, theirs), stage.npc_enemy(scene, other));
         }
-        found.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.total_cmp(&b.1)));
-        let best = found.first().map(|(_, _, enemy)| *enemy);
-        h.enemy = best.map(|e| e.entity);
-        best
-    }
-
-    /// An input of `attack_helicopter::INPUTS`.
-    pub(super) fn helicopter_input(
-        &mut self,
-        world: &World,
-        scene: &mut Scene,
-        id: usize,
-        (input, parameter): (&str, &str),
-    ) {
-        scene.parts.helicopters.scan(world);
-        let mut fleet = std::mem::take(&mut scene.parts.helicopters);
-        fleet.paths.refresh(&scene.trains.path_enabled);
-        if let Some(h) = fleet.machines.get_mut(&id) {
-            place(h, scene, id);
-            let sees = |_: Vec3, _: Vec3| true;
-            let view = view(h, (&fleet.paths, scene.time), None, &sees);
-            if !h.input(&view, input, parameter) {
-                scene.unsupported_input("npc_helicopter", input);
-            }
-        }
-        scene.parts.helicopters = fleet;
+        best.map(|(_, _, enemy)| enemy)
     }
 }
 

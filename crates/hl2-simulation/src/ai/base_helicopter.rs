@@ -155,8 +155,91 @@ impl AvoidSphere {
     }
 }
 
+/// npc_heli_avoidbox: the same for a box, which it is lifted over rather than pushed aside from.
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct AvoidBox {
+    pub bounds: (Vec3, Vec3),
+    pub below: bool,
+}
+
+impl AvoidBox {
+    /// CAvoidBox::ComputeAvoidanceForces.
+    pub fn push(&self, center: Vec3, velocity: Vec3, radius: f32, ahead: f32) -> Vec3 {
+        let (mins, maxs) = self.bounds;
+        let middle = (mins + maxs) * 0.5;
+        let reach = radius + (maxs - mins).length() * 0.5;
+        let way = velocity * ahead;
+        let Some((enter, leave)) = line_sphere(center, way, middle, reach) else {
+            return Vec3::ZERO;
+        };
+        let grown = (mins - Vec3::splat(radius), maxs + Vec3::splat(radius));
+        if leave < 0. || enter > 1. || !segment_meets_box(center, way, grown) {
+            return Vec3::ZERO;
+        }
+        let nearest = center + way * ((enter + leave) * 0.5);
+        let off = (nearest - middle) * Vec3::new(0.1, 0.1, 1.);
+        let far = off.length();
+        let (direction, travel) = if far < 10. {
+            (Vec3::Z, reach)
+        } else if off.z < 0. && !self.below {
+            let exit = middle + off.with_z(-off.z) / far * reach - nearest;
+            (exit.normalize_or_zero(), exit.length())
+        } else {
+            (off / far, reach - far)
+        };
+        direction * (1.5 * travel / enter.max(0.25))
+    }
+}
+
+/// The brush entities of a class, as boxes in the world with their spawnflags.
+pub fn brush_boxes(world: &World, class: &str) -> Vec<(u32, (Vec3, Vec3))> {
+    let entities = world.entities.iter().filter(|e| e.class() == class);
+    entities
+        .filter_map(|e| {
+            let id: usize = e.get("model")?.strip_prefix('*')?.parse().ok()?;
+            let model = world.brush_models.iter().find(|m| m.id == id)?;
+            let flags = e.get("spawnflags").and_then(|v| v.trim().parse().ok());
+            let at = e.origin();
+            Some((flags.unwrap_or(0), (model.mins + at, model.maxs + at)))
+        })
+        .collect()
+}
+
+pub fn avoid_boxes(world: &World) -> Vec<AvoidBox> {
+    let boxes = brush_boxes(world, "npc_heli_avoidbox").into_iter();
+    boxes
+        .map(|(flags, bounds)| AvoidBox {
+            bounds,
+            below: flags & AVOID_BELOW != 0,
+        })
+        .collect()
+}
+
+fn segment_meets_box(from: Vec3, way: Vec3, (mins, maxs): (Vec3, Vec3)) -> bool {
+    let (mut enter, mut leave) = (0f32, 1f32);
+    for axis in 0..3 {
+        if way[axis].abs() < 1e-6 {
+            if from[axis] < mins[axis] || from[axis] > maxs[axis] {
+                return false;
+            }
+            continue;
+        }
+        let a = (mins[axis] - from[axis]) / way[axis];
+        let b = (maxs[axis] - from[axis]) / way[axis];
+        enter = enter.max(a.min(b));
+        leave = leave.min(a.max(b));
+    }
+    enter <= leave
+}
+
 /// IntersectRayWithSphere: when a point moving by `way` is in the sphere, clipped to the move.
 fn sweep_sphere(from: Vec3, way: Vec3, center: Vec3, radius: f32) -> Option<(f32, f32)> {
+    let (enter, leave) = line_sphere(from, way, center, radius)?;
+    (enter <= 1. && leave >= 0.).then(|| (enter.max(0.), leave.min(1.)))
+}
+
+/// IntersectInfiniteRayWithSphere.
+fn line_sphere(from: Vec3, way: Vec3, center: Vec3, radius: f32) -> Option<(f32, f32)> {
     let off = from - center;
     let a = way.length_squared();
     if a == 0. {
@@ -169,8 +252,7 @@ fn sweep_sphere(from: Vec3, way: Vec3, center: Vec3, radius: f32) -> Option<(f32
         return None;
     }
     let root = root.sqrt();
-    let (enter, leave) = ((-b - root) / (2. * a), (-b + root) / (2. * a));
-    (enter <= 1. && leave >= 0.).then(|| (enter.max(0.), leave.min(1.)))
+    Some(((-b - root) / (2. * a), (-b + root) / (2. * a)))
 }
 
 #[cfg(test)]
@@ -202,5 +284,20 @@ mod tests {
         assert!(push(&sphere).z < 0.);
         sphere.center.y = 2000.;
         assert_eq!(push(&sphere), Vec3::ZERO);
+    }
+
+    #[test]
+    fn it_is_lifted_over_a_box_in_its_way() {
+        let at = |y: f32| AvoidBox {
+            bounds: (Vec3::new(900., y, -300.), Vec3::new(1100., y + 200., 100.)),
+            below: false,
+        };
+        let push = at(-100.).push(Vec3::ZERO, Vec3::X * 500., 350., 2.);
+        assert!(push.z > 100. && push.z > 5. * push.y.abs(), "{push}");
+        assert_eq!(
+            at(600.).push(Vec3::ZERO, Vec3::X * 500., 350., 2.),
+            Vec3::ZERO,
+            "it passes beside the box"
+        );
     }
 }

@@ -515,7 +515,6 @@ fn is_ai_input(class: &str, input: &str) -> bool {
         ),
         "ai_goal_police" => matches!(input, "enableknockout" | "disableknockout"),
         "npc_combine_camera" => matches!(input, "setangry" | "setidle"),
-        "npc_helicopter" => crate::ai::attack_helicopter::INPUTS.contains(&input),
         "npc_barnacle" => matches!(input, "droptongue" | "setdroptonguespeed" | "letgo"),
         "npc_citizen" | "npc_barney" | "npc_alyx" => input == "giveweapon",
         "npc_crow" | "npc_pigeon" | "npc_seagull" => input == "flyaway",

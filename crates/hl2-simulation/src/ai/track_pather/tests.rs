@@ -86,7 +86,7 @@ fn it_takes_the_farthest_node_that_sees_its_enemy_and_is_not_too_near() {
     let mut p = TrackPather::new(REACH, Vec3::ZERO, 0.);
     p.input(&view(&paths, 0., &sees), "settrack", "a");
     let mut v = view(&paths, 0., &sees);
-    v.enemy = Some(Vec3::new(100., 0., 0.));
+    v.enemy = Some(Vec3::new(400., 0., 0.));
     p.update(&v);
     assert_eq!(p.dest, Some(2), "the last node does not see him");
     let mut near = TrackPather::new(REACH, Vec3::ZERO, 0.);
@@ -94,6 +94,38 @@ fn it_takes_the_farthest_node_that_sees_its_enemy_and_is_not_too_near() {
     near.input(&v, "choosenearestpathpoint", "");
     near.update(&v);
     assert_eq!(near.dest, Some(1), "the first node is within 512 units");
+}
+
+#[test]
+fn it_leads_its_enemy_along_the_path_and_turns_when_he_does() {
+    let (paths, sees) = (paths(), |_: Vec3, _: Vec3| true);
+    let mut p = TrackPather::new(REACH, Vec3::ZERO, 0.);
+    p.input(&view(&paths, 0., &sees), "settrack", "a");
+    p.lead(true, &paths);
+    p.lead_distance = 800.;
+    let hunts = |p: &mut TrackPather, x: f32, enemy: Vec3| {
+        let mut v = view(&paths, x, &sees);
+        v.enemy = Some(enemy);
+        p.update(&v)
+    };
+    // He is at 500, 100 to the right of the path: it wants the point 800 ahead of him.
+    hunts(&mut p, 0., Vec3::new(500., -100., -300.));
+    let beside = p.beside.unwrap();
+    assert_eq!((beside.node, beside.point.x, beside.off), (1, 500., 100.));
+    assert_eq!((p.desired.x, p.dest), (1300., Some(2)));
+    hunts(&mut p, 900., Vec3::new(500., -100., -300.));
+    assert_eq!((p.current, p.forward), (Some(2), true));
+    let v = view(&paths, 900., &sees);
+    // On its way it does not fly past that point, and keeps to its side of the path.
+    assert_eq!(p.point_along(&v, 200., 0.).x, 1100.);
+    assert_eq!(p.point_along(&v, 900., 50.), Vec3::new(1300., -50., 0.));
+    assert!((p.distance_to_enemy(&v) + 400.).abs() < 1., "behind it");
+    assert!((p.distance_to_desired(&v) - 400.).abs() < 1.);
+    assert_eq!(p.enemy_speeds(Vec3::new(-300., 40., 0.)), (-300., -40.));
+    // Behind him now: back to the first segment.
+    p.lead_distance = -300.;
+    hunts(&mut p, 1300., Vec3::new(500., -100., -300.));
+    assert_eq!((p.desired.x, p.dest, p.forward), (200., Some(1), false));
 }
 
 #[test]

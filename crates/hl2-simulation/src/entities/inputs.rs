@@ -6,6 +6,7 @@ use super::{Pending, Scene};
 use glam::Vec3;
 use modkit_core::{Entity, World};
 
+mod aircraft;
 mod beams;
 mod doors;
 mod env;
@@ -84,6 +85,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("env_physimpact", env::physimpact),
     ("ambient_generic", env::ambient_generic),
     ("npc_combine_camera", env::combine_camera),
+    ("npc_helicopter", aircraft::helicopter),
     ("point_spotlight", env::point_spotlight),
     ("env_shake", env::shake),
     ("script_intro", env::script_intro),
