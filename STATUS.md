@@ -2468,7 +2468,7 @@ The fighting walker on d1_canals_01 (route of 173 steps):
 - Shots at an NPC aim by that NPC's own height. Bullseyes were aimed at as if they were people, 27 to 64 units too high, so scripted shots at boards went over them.
 - An NPC the player hits fires OnDamagedByPlayer and OnDamagedByPlayerSquad at every hit (once a tick), and OnHalfHealth while it has half of its health or less; before, the first two came only with refused damage and the last never. The railway cops of d1_canals_01 stop shooting past the player that way. Unit tests; not yet compared in the game, and the replays ran without it. Open: a companion of the player's squad who hits an NPC fires OnDamagedByPlayerSquad too in the SDK.
 
-**Checked:** 1178 tests of the simulation, 184 of the host crate (two known failures that only a release build shows), the architecture check; Clippy on the two crates before the last two commits. Gameplay replays 75 of 75 on fa431131, that is without the damage outputs and the walker's last rules. UI replays: not run in this session. bin/ is fa431131's packaged build and starts.
+**Checked:** 1178 tests of the simulation, 184 of the host crate (two known failures that only a release build shows), the architecture check, strict Clippy on both crates. Gameplay replays 75 of 75 on fa431131, that is without the damage outputs and the walker's last rules. UI replays: not run in this session. bin/ is fa431131's packaged build and starts.
 
 **Open differences of d1_canals_01** (besides the lists of sessions 79 to 82):
 
