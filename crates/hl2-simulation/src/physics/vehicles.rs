@@ -135,34 +135,36 @@ impl Physics {
         answer
     }
 
-    /// func_vehicleclip: a collider for each brush, which no trace and no other body meets.
     pub(super) fn add_vehicle_clips(&mut self, world: &World) {
-        for (id, entity) in world.entities.iter().enumerate() {
-            if entity.class() != "func_vehicleclip" {
-                continue;
-            }
-            let model = (entity.get("model"))
-                .and_then(|m| m.strip_prefix('*')?.parse::<usize>().ok())
-                .and_then(|model| world.brush_models.iter().find(|m| m.id == model));
-            let turned = entity.get("angles").and_then(modkit_core::parse_vec3);
-            let position = pose(entity.origin(), angles(turned.unwrap_or_default()));
-            for shape in model
-                .iter()
-                .flat_map(|m| &m.brushes)
-                .filter_map(brush_shape)
-            {
-                let collider = ColliderBuilder::new(shape)
-                    .position(position)
-                    .user_data(id as u128 + 1)
-                    .friction(0.8)
-                    .collision_groups(VEHICLE_CLIP_GROUPS)
-                    .active_hooks(ActiveHooks::FILTER_CONTACT_PAIRS);
-                let collider = self.colliders.insert(collider);
-                self.world_sides.clip_brushes.insert(collider);
-                self.world_brush_contents.insert(collider, 0);
-                self.npc_collider_contents.insert(collider, 0);
-                self.entity_colliders.entry(id).or_default().push(collider);
-            }
+        for id in 0..world.entities.len() {
+            self.add_vehicle_clip(world, id);
+        }
+    }
+
+    /// A func_vehicleclip's colliders, one for each brush, which no trace and no other body
+    /// meets. Nothing for an entity of another class.
+    pub fn add_vehicle_clip(&mut self, world: &World, id: usize) {
+        let clip = |e: &&modkit_core::Entity| e.class() == "func_vehicleclip";
+        let Some(entity) = world.entities.get(id).filter(clip) else {
+            return;
+        };
+        let model = (entity.get("model"))
+            .and_then(|m| m.strip_prefix('*')?.parse::<usize>().ok())
+            .and_then(|model| world.brush_models.iter().find(|m| m.id == model));
+        let turned = entity.get("angles").and_then(modkit_core::parse_vec3);
+        let position = pose(entity.origin(), angles(turned.unwrap_or_default()));
+        for shape in (model.iter().flat_map(|m| &m.brushes)).filter_map(brush_shape) {
+            let collider = ColliderBuilder::new(shape)
+                .position(position)
+                .user_data(id as u128 + 1)
+                .friction(0.8)
+                .collision_groups(VEHICLE_CLIP_GROUPS)
+                .active_hooks(ActiveHooks::FILTER_CONTACT_PAIRS);
+            let collider = self.colliders.insert(collider);
+            self.world_sides.clip_brushes.insert(collider);
+            self.world_brush_contents.insert(collider, 0);
+            self.npc_collider_contents.insert(collider, 0);
+            self.entity_colliders.entry(id).or_default().push(collider);
         }
     }
 }

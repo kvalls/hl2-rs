@@ -6,7 +6,7 @@ use crate::{
     entities::Scene,
     impact_damage::{prop_damage, ImpactTable, Impactor},
     physics::Physics,
-    player_damage::{DamageInfo, DMG_CRUSH},
+    player_damage::{DamageInfo, DMG_CRUSH, DMG_VEHICLE},
 };
 use modkit_core::World;
 
@@ -63,7 +63,7 @@ impl Vehicles {
             if damage > 0. {
                 found.push(DamageInfo {
                     amount: damage,
-                    kind: DMG_CRUSH,
+                    kind: DMG_CRUSH | DMG_VEHICLE,
                     inflictor: event.origins[own],
                 });
             }

@@ -18,6 +18,7 @@ use crate::{
     entities::Scene,
     gameplay::{apply_hit, bullet_impulse, HitSource, NpcBullets, MAX_TRACE_LENGTH},
     physics::Physics,
+    player_damage::{DMG_CRUSH, DMG_RADIATION, DMG_VEHICLE},
     projectiles::quat_angles,
 };
 
@@ -63,6 +64,7 @@ impl Riding {
     }
 }
 
+const KEYS_HINT: &str = "#Valve_Hint_BoatKeys";
 /// The activator of the outputs: the local player.
 const PLAYER: usize = usize::MAX;
 
@@ -165,7 +167,13 @@ impl Stage<'_> {
         if events.contains(&SeatEvent::Seated) {
             riding.blend = None;
             riding.look = Look::default();
+            self.hint(KEYS_HINT);
         }
+        // The vehicle keeps these off him; what it passes on is marked (OnTakeDamage,
+        // PassengerShouldReceiveDamage).
+        (self.scene.player_damage).retain(|hit| {
+            hit.kind & DMG_VEHICLE != 0 || hit.kind & (DMG_RADIATION | DMG_CRUSH) == 0
+        });
         if std::mem::take(&mut self.vehicles.leaving) {
             if let Some(left) = self.leave(&mut riding, seat.1) {
                 return Some(left);
@@ -254,6 +262,7 @@ impl Stage<'_> {
             }
         };
         let events = vehicle.seat.exit(animation);
+        self.hint("");
         self.tell(id, &events);
         let Some(seconds) = animation else {
             let angles = angles.with_z(0.);
@@ -288,6 +297,11 @@ impl Stage<'_> {
         let forward = crate::physics::angles(seat.1) * Vec3::X;
         let eye = riding.spring.step(seat.0, forward, TICK);
         (eye, riding.look.from(seat.1))
+    }
+
+    /// UTIL_HudHintText: a hint about the keys; an empty one takes it away.
+    fn hint(&mut self, text: &str) {
+        self.scene.intro.key_hint = Some((text.to_owned(), self.scene.time));
     }
 
     /// The gun follows the view, and fires while the driver holds the attack key.

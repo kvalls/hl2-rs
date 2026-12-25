@@ -13,6 +13,8 @@ pub const DMG_CRUSH: u32 = 1 << 0;
 pub const DMG_BULLET: u32 = 1 << 1;
 pub const DMG_SLASH: u32 = 1 << 2;
 pub const DMG_BURN: u32 = 1 << 3;
+/// Passed on by the vehicle the player is in.
+pub const DMG_VEHICLE: u32 = 1 << 4;
 pub const DMG_FALL: u32 = 1 << 5;
 pub const DMG_BLAST: u32 = 1 << 6;
 pub const DMG_CLUB: u32 = 1 << 7;

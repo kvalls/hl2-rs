@@ -28,6 +28,8 @@ pub mod script;
 pub mod seat;
 pub mod view;
 
+pub use airboat::sounds::SOUNDS;
+
 pub const AIRBOAT: &str = "prop_vehicle_airboat";
 /// The attachments of the driver's eyes and feet.
 const EYES: &str = "vehicle_driver_eyes";
@@ -52,6 +54,7 @@ pub fn remap_clamped(value: f32, from: (f32, f32), to: (f32, f32)) -> f32 {
 }
 
 /// An airboat of the map.
+#[derive(Clone)]
 pub struct Vehicle {
     script: script::VehicleScript,
     model: VehicleModel,
@@ -292,6 +295,18 @@ impl Scene {
                 }
             }
         }
+    }
+
+    /// A maker's copy `id` of a vehicle drives like the one it is made from: a new game's boat
+    /// is such a copy.
+    pub fn copy_vehicle(&mut self, world: &World, source: usize, id: usize) {
+        let Some(vehicle) = self.vehicles.all.get(&source).cloned() else {
+            return;
+        };
+        self.set_bodygroup(world, id, looks::GUN, i32::from(vehicle.gun.mounted));
+        self.set_bodygroup(world, id, looks::PROPELLER, 1);
+        let ready = false;
+        self.vehicles.all.insert(id, Vehicle { ready, ..vehicle });
     }
 
     /// One step of every vehicle, right before the physics moves it.

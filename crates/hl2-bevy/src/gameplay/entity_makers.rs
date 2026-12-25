@@ -63,6 +63,8 @@ impl Gameplay {
             }
         }
         let id = self.insert_entity(entity, instance, physics)?;
+        self.scene.copy_vehicle(&self.world, copy.source, id);
+        physics.add_vehicle_clip(&self.world, id);
         if weapon {
             physics.set_weapon_group(id);
         }

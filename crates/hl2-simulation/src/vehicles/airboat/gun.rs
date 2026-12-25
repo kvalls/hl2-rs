@@ -26,9 +26,8 @@ const TRACER_EVERY: u32 = 4;
 const IMPACT_EVERY: u32 = 6;
 
 pub const AMMO: &str = "AirboatGun";
-const LOOP: &str = "Airboat.FireGunLoop";
-const REV_DOWN: &str = "Airboat.FireGunRevDown";
-pub const SOUNDS: &[&str] = &[LOOP, REV_DOWN];
+pub(super) const LOOP: &str = "Airboat.FireGunLoop";
+pub(super) const REV_DOWN: &str = "Airboat.FireGunRevDown";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Gun {
