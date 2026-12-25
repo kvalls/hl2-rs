@@ -1175,6 +1175,9 @@ KNOWN_COLLISION_WARNINGS = {
         "models/props_junk/wood_crate001a_damaged.mdl: invalid KeyValues entry"},
     "d1_trainstation_02": {
         "models/props_c17/doll01.mdl: unsupported PHY root rotation; dynamic prop uses its render hull"},
+    # The installed collision file belongs to another build of the model.
+    "d1_canals_06": {
+        "models/props_wasteland/bridge_railing.mdl: PHY/MDL checksum mismatch; using render collision fallback"},
 }
 
 
