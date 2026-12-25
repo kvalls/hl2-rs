@@ -1,5 +1,20 @@
 # MODLOG
 
+## 2026-12-25 - Consecutive map loads do not retain memory (investigation, no code change)
+
+- Agent/model: started by Antigravity (Gemini Carbon, then Claude Sonnet 5.5); measured again, concluded and committed by Claude Code (Claude Opus 5.6).
+- Changed: documentation only. A temporary probe of the old map's `World` references in `map_install.rs` was removed without being committed.
+- Why: the rejected gameplay packing of the replay suite (entry below) slowed down with every in-process `map` load, and a first comparison of 0 and 6 loads suggested about 465 MB and 1,184 GPU regions kept per load.
+- Tested how: macOS, Apple M1 Pro 16 GB, packaged release build of 033c5a68, hidden and muted. One process loaded `d1_trainstation_02` once and then 8 more times, 500 ticks apart; a second alternated `d1_canals_05` and `d1_trainstation_02` for 6 loads, 450 ticks apart. `footprint` sampled the process every second; values below are from about 5 s after each load.
+- Result:
+  - Same map: 2,886 MB before the first reload, then 3,545, 4,042, 3,619, 3,758, 3,618, 3,477, 3,514 and 3,406 MB. It does not grow with the number of loads.
+  - Two maps: `d1_canals_05` 2,969, 3,019, 2,925 MB; `d1_trainstation_02` 3,111, 3,245, 3,373 MB. The second series rises but stays below the same map's level in the first run.
+  - The first comparison was wrong. Its 0-load value was taken before the one-time jump of a cold start (about 20 s in, 1,662 to 6,455 GPU regions, 2,527 to 2,886 MB), and its loads were 20 ticks apart, so the old map was still being freed when it was sampled.
+  - Kept once: about 435 MB of unmapped graphics memory from the first reload on, constant afterwards. Its owner was not identified.
+  - Temporary: the old map is freed 2 to 5 s after the new one shows, so a load peaks at 5.0 to 5.6 GB. Three games doing that together exceed 16 GB; this probably explains the slow packed replays (inferred, not measured).
+- Still broken or **not tested**: the packed replays with a pause between loads, other maps, longer sessions, Windows.
+- Next: nothing for ordinary play. Gameplay packing would need a lower peak or fewer parallel games.
+
 ## 2026-12-24 - Accelerate the packaged replay suite: virtual objectives clock, deterministic scripted spawns, merged UI launches
 
 - Agent/model: Muse Ember 1.1 Free (OpenCode) — initial virtual-clock implementation; completed, fixed, verified and committed by Antigravity (Gemini Neon).

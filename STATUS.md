@@ -1,5 +1,12 @@
 # STATUS
 
+Map loads keep no memory (2026-12-25). Eight reloads of `d1_trainstation_02` in one process settle
+between 3.4 and 4.0 GB without growing, and alternating with `d1_canals_05` stays at 2.9 to 3.4 GB; the
+first reload adds about 435 MB of graphics memory once (owner not identified). A load peaks at 5.0 to
+5.6 GB until the old map is freed 2 to 5 s later, which probably slowed the rejected replay packs.
+Packs with a pause between loads and Windows are **not tested**. See MODLOG "Consecutive map loads do
+not retain memory".
+
 Replay suite accelerated (2026-12-24). Objectives now run on a monotonic virtual clock (`game.scene.time`, map-reset-safe) with wall-clock card fades, scripted runs wait for in-flight runtime NPC/prop loads so delayed `ent_fire` inputs stay deterministic under `--timescale`, and sibling UI launches (`chapter_selection`, `narrow_layout`, `fov_settings`) are merged with unused PNG captures skipped. Full validation green (3,373 Rust tests, 195 Python tests); full packaged replay suite 120/120 passing in 390 s (down from 444 s; `test_manhacks` 189 s → 34 s, `narrow_layout` 13 s → 2 s, `fov_settings` 21 s → 8 s, `hud_aspect` 57 s → 38 s). Rejected: in-process 8-fixture gameplay packs (`map <same map>` reloads) saved 15% solo but accumulated memory/swap under 3-way parallelism (9 s → 44 s per reload) and were reverted. Windows and interactive play **not tested**. See MODLOG "Accelerate the packaged replay suite".
 
 Post-merge failures closed (2026-12-24). The remaining replay failures (`options`, `motion_blur_options`, `soundscapes`, `test_manhacks`) and ignored tests (`owned_frag_throws_follow_native_samples`, `owned_sun_depth`, `canals_swim`) pass: shadow feedback runs once per tick and teleports clear the shadow, the frag cylinder is un-compounded so CCD sweeps it, and `$allowalphatocoverage` foliage outputs coverage alpha (trees captured solid-quad before, cutout after). Full validation green (3,372 tests); owned ignored tests 329 passed with one pre-existing failure: `owned_props_move_ahead_of_the_player_as_natively` on `oildrum001.mdl` fails identically at its introducing upstream commit on this Mac (own 289.4 vs native 276.4). Windows and interactive play **not tested**. See MODLOG "Close the post-merge replay and owned-test failures".
