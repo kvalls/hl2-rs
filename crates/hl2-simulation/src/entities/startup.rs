@@ -117,7 +117,8 @@ fn prop_door_start(e: &Entity, flags: u32) -> (f32, f32) {
 fn entity_outputs(e: &Entity, diagnostics: &mut Diagnostics) -> Vec<super::Output> {
     let mut outputs = Vec::new();
     for (k, v) in &e.properties {
-        if k.starts_with("On") || k == "OutValue" {
+        let vehicle = k.starts_with("PlayerO") && e.class() == crate::vehicles::AIRBOAT;
+        if k.starts_with("On") || k == "OutValue" || vehicle {
             match output(k, v) {
                 Some(o) => outputs.push(o),
                 None => diagnostics.malformed_outputs += 1,

@@ -158,7 +158,7 @@ impl Scene {
             }
         } else if entity.class() == "func_button" {
             self.fire(id, "OnPressed", usize::MAX);
-        } else {
+        } else if !self.vehicles.board(id) {
             self.prop_player_used(world, id);
         }
     }

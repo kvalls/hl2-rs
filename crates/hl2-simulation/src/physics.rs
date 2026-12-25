@@ -26,6 +26,7 @@ mod round_sweep;
 mod shadow_push;
 mod solids;
 mod springs;
+pub mod vehicles;
 pub use collisions::{impact_order, PhysicsCollision};
 use solids::{authored_mass_properties, piece_shape, solid_masses};
 #[derive(Clone, Copy, Debug, Default)]
@@ -1022,7 +1023,7 @@ impl Physics {
             .and_then(|e| e.get("spawnflags"))
             .and_then(|f| f.parse::<u32>().ok())
             .unwrap_or(0);
-        let dynamic = instance.kind.starts_with("prop_physics");
+        let dynamic = modkit_core::moves_by_physics(&instance.kind);
         let hold =
             (instance.entity.and_then(|id| world.entities.get(id))).and_then(motion::Hold::of);
         // The installed rotating door's VVD bind mesh points along X, but
@@ -1040,9 +1041,8 @@ impl Physics {
         // VPhysics props, also those that may not move, use their authored .phy pieces once
         // the model loader read the solid parameters (CPhysicsProp::CreateVPhysics);
         // otherwise the prior render-hull policy stays.
-        let authored = (instance.kind.starts_with("prop_physics"))
-            .then(|| world.model_physics.get(&instance.asset_key()))
-            .flatten();
+        let authored = world.model_physics.get(&instance.asset_key());
+        let authored = authored.filter(|_| dynamic);
         let native_eligible = instance.solid_as_compiled(&world.entities) || authored.is_some();
         let key = (instance.asset_key(), dynamic, clip.clone(), native_eligible);
         let cached = shape_cache.entry(key).or_insert_with(|| {

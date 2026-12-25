@@ -430,6 +430,7 @@ fn append_entity_models(world: &mut World, vfs: &Vfs) {
                     | "prop_dynamic_override"
                     | "prop_door_rotating"
                     | "prop_ragdoll"
+                    | "prop_vehicle_airboat"
                     | "raggib"
             )
         {
@@ -614,7 +615,7 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
         }
         // VPhysics props (CPhysicsProp::CreateVPhysics): authored solid parameters and
         // the authored convex pieces as stored (PhysModelCreate: entity space, any root).
-        if instance.kind.starts_with("prop_physics")
+        if modkit_core::moves_by_physics(&instance.kind)
             && !world.model_physics.contains_key(&instance.asset_key())
         {
             match read_physics(vfs, &instance.model) {

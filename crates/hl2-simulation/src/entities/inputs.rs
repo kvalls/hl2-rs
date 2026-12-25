@@ -100,6 +100,12 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("env_beam", beams::beam),
     ("env_sprite", beams::sprite),
     ("env_microphone", super::microphones::input),
+    (crate::vehicles::AIRBOAT, |scene, d| {
+        scene.vehicle_input(d.world, d.id, d.input, d.value != 0.)
+    }),
+    ("func_vehicleclip", |scene, d| {
+        scene.vehicle_clip_input(d.id, d.input)
+    }),
 ];
 
 pub(super) use lights::spawn_lights;

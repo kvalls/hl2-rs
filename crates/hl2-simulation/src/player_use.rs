@@ -107,7 +107,11 @@ impl Caps {
 fn used_beside(class: &str) -> bool {
     matches!(
         class,
-        "func_button" | "func_door" | "func_door_rotating" | "prop_door_rotating"
+        "func_button"
+            | "func_door"
+            | "func_door_rotating"
+            | "prop_door_rotating"
+            | crate::vehicles::AIRBOAT
     )
 }
 
@@ -133,7 +137,7 @@ impl Scene {
         match e.class() {
             "func_door" | "func_door_rotating" => when(flags & DOOR_USABLE != 0, Caps::NEAR),
             "prop_door_rotating" => when(flags & DOOR_IGNORES_USE == 0, Caps::NEAR),
-            "func_button" => Caps::NEAR,
+            "func_button" | crate::vehicles::AIRBOAT => Caps::NEAR,
             "func_brush" | "func_monitor" => when(flags & BRUSH_IGNORES_USE == 0, Caps::PRESS),
             // FCAP_DIRECTIONAL_USE: it takes the press, though no one drives it here.
             "func_tracktrain" => Caps::PRESS,

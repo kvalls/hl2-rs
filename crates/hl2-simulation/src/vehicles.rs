@@ -1,12 +1,35 @@
 //! Vehicles the player drives (`CPropVehicleDriveable` with its `CBaseServerVehicle`).
 //!
-//! `script` reads the installed vehicle scripts, `seat` holds the rules of getting in and out, the
-//! engine and the outputs, `view` levels the driver's eyes, and `airboat` moves the airboat.
+//! `script` reads the installed vehicle scripts, `seat` holds the rules of getting in and out,
+//! `ride` puts the player into the seat and out of it (`exits`), `view` is what he sees from
+//! there, and `airboat` moves the airboat.
+
+use std::collections::BTreeMap;
+
+use anyhow::{Context, Result};
+use glam::{Quat, Vec3};
+use modkit_core::{Entity, World};
+use source_assets::{vehicle_models::VehicleModel, vpk::Vfs};
+
+use crate::{
+    entities::Scene,
+    physics::{vehicles::Around, Physics},
+};
+use airboat::{looks, looks::Looks, sounds::Heard, sounds::Noise, Boat, Hull, Keys};
+use seat::{Seat, SeatRules, Stand};
 
 pub mod airboat;
+mod exits;
+pub mod ride;
 pub mod script;
 pub mod seat;
 pub mod view;
+
+pub const AIRBOAT: &str = "prop_vehicle_airboat";
+/// The attachments of the driver's eyes and feet.
+const EYES: &str = "vehicle_driver_eyes";
+const FEET: &str = "vehicle_feet_passenger0";
+const START_WAVE: &str = "sound/vehicles/airboat/fan_motor_start1.wav";
 
 /// Vehicle speeds are written in miles per hour; the world counts inches per second.
 pub const INCHES_PER_MILE_PER_HOUR: f32 = 17.6;
@@ -25,22 +48,328 @@ pub fn remap_clamped(value: f32, from: (f32, f32), to: (f32, f32)) -> f32 {
     to.0 + (to.1 - to.0) * part
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// An airboat of the map.
+pub struct Vehicle {
+    script: script::VehicleScript,
+    model: VehicleModel,
+    pub seat: Seat,
+    hull: Hull,
+    boat: Boat,
+    looks: Looks,
+    noise: Noise,
+    /// How long the start sound is, seconds.
+    start_length: f32,
+    /// `EnableGun`.
+    pub has_gun: bool,
+    /// The physics has given its body the script's mass.
+    ready: bool,
+    /// Along the vehicle, inches per second.
+    speed: f32,
+}
 
-    #[test]
-    fn approach_stops_at_the_target() {
-        assert_eq!(approach(1., 0., 0.25), 0.25);
-        assert_eq!(approach(1., 0.9, 0.25), 1.);
-        assert_eq!(approach(-1., 0., 0.25), -0.25);
+impl Vehicle {
+    fn load(world: &World, id: usize, entity: &Entity, vfs: &Vfs) -> Result<Self> {
+        let read = |path: &str| {
+            vfs.read(path)?
+                .with_context(|| format!("{path} is missing"))
+        };
+        let path = entity.get("vehiclescript").context("no vehicle script")?;
+        let script = script::parse(&String::from_utf8_lossy(&read(path)?))?;
+        let instance = (world.model_instances.iter())
+            .find(|i| i.entity == Some(id))
+            .context("no model")?;
+        let rig = (world.rigs.get(&instance.asset_key())).context("no skeleton")?;
+        let rest = rig.matrices("idle", 0.);
+        let point = |name: &str| {
+            let attachment = rig.attachment(name).with_context(|| format!("no {name}"))?;
+            let frame = rig.attachment_matrix(&rest, attachment);
+            Ok::<Vec3, anyhow::Error>(frame.context("no such bone")?.w_axis.truncate())
+        };
+        let points = [
+            point("raytrace_fl")?,
+            point("raytrace_fr")?,
+            point("raytrace_rl")?,
+            point("raytrace_rr")?,
+        ];
+        let flag = |key: &str| entity.get(key).is_some_and(|v| v.trim() == "1");
+        let rules = SeatRules {
+            max_speed: airboat::LOCK_SPEED,
+            starts_at_once: true,
+        };
+        let start = vfs.read(START_WAVE)?.and_then(|wave| wave_seconds(&wave));
+        Ok(Self {
+            hull: Hull::new(&script, points),
+            script,
+            model: VehicleModel::read(&read(&instance.model)?)?,
+            seat: Seat::new(rules, flag("VehicleLocked")),
+            boat: Boat::default(),
+            looks: Looks::default(),
+            noise: Noise::default(),
+            start_length: start.unwrap_or(2.),
+            has_gun: flag("EnableGun"),
+            ready: false,
+            speed: 0.,
+        })
     }
 
-    #[test]
-    fn a_remapped_value_stops_at_both_ends() {
-        assert_eq!(remap_clamped(5., (0., 10.), (0., 2.)), 1.);
-        assert_eq!(remap_clamped(-5., (0., 10.), (0., 2.)), 0.);
-        assert_eq!(remap_clamped(50., (0., 10.), (0., 2.)), 2.);
-        assert_eq!(remap_clamped(1., (0., 0.), (3., 4.)), 4.);
+    /// How it stands for somebody who wants to get in or out.
+    fn stand(&self, rotation: Quat) -> Stand {
+        Stand {
+            speed: self.miles_per_hour(),
+            up: (rotation * Vec3::Z).z,
+        }
+    }
+
+    /// `m_nSpeed`: whole miles per hour, without a direction.
+    pub fn miles_per_hour(&self) -> f32 {
+        (self.speed.abs() / INCHES_PER_MILE_PER_HOUR).floor()
+    }
+
+    pub fn throttle(&self) -> f32 {
+        self.boat.controls.throttle
+    }
+
+    /// Speed as a part of the top speed, both in whole miles per hour.
+    fn speed_part(&self) -> f32 {
+        let top = (self.hull.top_speed / INCHES_PER_MILE_PER_HOUR).floor();
+        (self.miles_per_hour() / top.max(1.)).min(1.)
+    }
+
+    /// The controls and forces of one step. An empty vehicle that has come to rest sleeps.
+    fn step(&mut self, id: usize, world: &World, physics: &mut Physics, input: Input) {
+        if !self.ready {
+            self.ready = physics.set_up_vehicle(id, &self.script.body, airboat::GRAVITY);
+        }
+        let Some((motion, asleep)) = physics.vehicle_motion(id).filter(|_| self.ready) else {
+            return;
+        };
+        self.speed = motion.speed();
+        if self.seat.drives() {
+            let keys = input.keys;
+            (self.boat.controls).drive(keys, self.speed, &self.script, input.dt);
+        } else {
+            self.boat.controls.reset();
+        }
+        if asleep && !self.seat.occupied() {
+            return;
+        }
+        let around = Around { physics, world, id };
+        let clock = (input.time, input.dt);
+        let push = self.boat.step(&self.hull, &motion, &around, clock);
+        physics.push_vehicle(id, &push, self.seat.occupied());
     }
 }
+
+/// What a step of a vehicle starts from.
+#[derive(Clone, Copy)]
+struct Input {
+    keys: Keys,
+    time: f64,
+    dt: f32,
+}
+
+/// The drivable vehicles of the map, and who is in one.
+#[derive(Default)]
+pub struct Vehicles {
+    all: BTreeMap<usize, Vehicle>,
+    /// What the driver's keys ask for; the host writes them before each step.
+    pub keys: Keys,
+    /// The vehicle the player used, until his next tick.
+    boarding: Option<usize>,
+    leaving: bool,
+    ride: Option<ride::Riding>,
+}
+
+impl Vehicles {
+    /// The player sits in a vehicle, or gets in or out (his weapon is holstered).
+    pub fn occupied(&self) -> bool {
+        self.ride.is_some()
+    }
+
+    /// The vehicle he is in.
+    pub fn driven(&self) -> Option<(usize, &Vehicle)> {
+        let id = self.ride?.vehicle;
+        Some((id, self.all.get(&id)?))
+    }
+
+    pub fn get(&self, id: usize) -> Option<&Vehicle> {
+        self.all.get(&id)
+    }
+
+    /// +USE on a vehicle; false when `id` is none.
+    pub(crate) fn board(&mut self, id: usize) -> bool {
+        let known = self.all.contains_key(&id);
+        if known {
+            self.boarding = Some(id);
+        }
+        known
+    }
+
+    /// +USE in a vehicle asks to get out; false when the player is in none.
+    pub fn use_from_seat(&mut self) -> bool {
+        self.leaving = self.occupied();
+        self.leaving
+    }
+}
+
+impl Scene {
+    /// Reads the scripts and models of the map's airboats. One whose script does not load is
+    /// not drivable, as `CPropVehicle::Spawn` removes it.
+    pub fn load_vehicles(&mut self, world: &World, vfs: &Vfs) {
+        for (id, entity) in world.entities.iter().enumerate() {
+            if entity.class() != AIRBOAT {
+                continue;
+            }
+            match Vehicle::load(world, id, entity, vfs) {
+                Ok(vehicle) => {
+                    self.set_bodygroup(world, id, looks::GUN, i32::from(vehicle.has_gun));
+                    self.set_bodygroup(world, id, looks::PROPELLER, 1);
+                    self.vehicles.all.insert(id, vehicle);
+                }
+                Err(error) => {
+                    let what = format!("{AIRBOAT} {id}: {error:#}");
+                    *self.diagnostics.unsupported.entry(what).or_default() += 1;
+                }
+            }
+        }
+    }
+
+    /// One step of every vehicle, right before the physics moves it.
+    pub fn drive_vehicles(&mut self, world: &World, physics: &mut Physics, dt: f32) {
+        if self.vehicles.all.is_empty() {
+            return;
+        }
+        let mut vehicles = std::mem::take(&mut self.vehicles);
+        let input = Input {
+            keys: vehicles.keys,
+            time: self.time,
+            dt,
+        };
+        for (&id, vehicle) in &mut vehicles.all {
+            if self.states[id].collides() {
+                vehicle.step(id, world, physics, input);
+                self.present_vehicle(world, physics, id, vehicle, dt);
+            }
+        }
+        self.vehicles = vehicles;
+    }
+
+    /// The propeller, the gauges and what the driver hears.
+    fn present_vehicle(
+        &mut self,
+        world: &World,
+        physics: &Physics,
+        id: usize,
+        vehicle: &mut Vehicle,
+        dt: f32,
+    ) {
+        let (throttle, speed) = (vehicle.throttle(), vehicle.speed_part());
+        if vehicle.seat.occupied() {
+            let motion = physics.vehicle_motion(id).map(|(motion, _)| motion);
+            let bounds = physics.entity_world_bounds(id);
+            let in_water = bounds.is_some_and(|(mins, maxs)| {
+                let center = (mins + maxs) * 0.5;
+                let (top, bottom) = (center.with_z(maxs.z), center.with_z(mins.z));
+                physics.liquids.at(top).is_some() || physics.liquids.enter(top, bottom).is_some()
+            });
+            let heard = Heard {
+                time: self.time,
+                speed,
+                throttle,
+                velocity: motion.map_or(Vec3::ZERO, |motion| motion.velocity),
+                in_water,
+            };
+            vehicle.noise.update(id, heard, &mut self.sounds);
+        }
+        if vehicle.seat.moving() {
+            return;
+        }
+        let before = vehicle.looks;
+        let (driven, steering) = (vehicle.seat.occupied(), vehicle.boat.controls.steering);
+        (vehicle.looks).step(driven, throttle, steering, speed, dt);
+        if vehicle.looks.propeller() != before.propeller() {
+            let (propeller, blur) = vehicle.looks.propeller();
+            self.set_bodygroup(world, id, looks::PROPELLER, i32::from(propeller));
+            self.set_bodygroup(world, id, looks::BLUR, i32::from(blur));
+        }
+        // The sequence runs at the propeller's rate: its start moves along.
+        let state = &mut self.states[id];
+        if state.animation != looks::SPINNING {
+            state.animation = looks::SPINNING.to_owned();
+        }
+        let turned = f64::from(vehicle.looks.turned.rem_euclid(30.));
+        state.animation_started = self.time - turned;
+        if vehicle.looks != before {
+            self.parts.vehicles.insert(id, vehicle.looks);
+        }
+    }
+
+    /// The inputs only drivable vehicles take, in lower case; false for any other.
+    pub(crate) fn vehicle_input(
+        &mut self,
+        world: &World,
+        id: usize,
+        input: &str,
+        on: bool,
+    ) -> bool {
+        let Some(vehicle) = self.vehicles.all.get_mut(&id) else {
+            return false;
+        };
+        if vehicle.seat.input(input) {
+            return true;
+        }
+        match input {
+            "handbrakeon" => vehicle.boat.controls.handbrake = true,
+            "handbrakeoff" => vehicle.boat.controls.handbrake = false,
+            "use" => self.vehicles.boarding = Some(id),
+            "exitvehicle" => {
+                // m_bForcedExit: only who is in this one.
+                let inside = self.vehicles.ride.is_some_and(|ride| ride.vehicle == id);
+                self.vehicles.leaving |= inside;
+            }
+            "enablegun" => {
+                vehicle.has_gun = on;
+                self.set_bodygroup(world, id, looks::GUN, i32::from(on));
+            }
+            "wake" => {
+                let wake = crate::object_orders::Order::Wake;
+                self.trains.object_orders.push((id, wake));
+            }
+            // Nothing blows it about here yet.
+            "startrotorwashforces" | "stoprotorwashforces" => {}
+            _ => return false,
+        }
+        true
+    }
+
+    /// func_vehicleclip's Enable and Disable.
+    pub(crate) fn vehicle_clip_input(&mut self, id: usize, input: &str) -> bool {
+        match input {
+            "enable" => self.states[id].visible = true,
+            "disable" => self.states[id].visible = false,
+            _ => return false,
+        }
+        true
+    }
+}
+
+/// The length of an uncompressed or ADPCM wave by its header: bytes of sound by bytes a second.
+fn wave_seconds(wave: &[u8]) -> Option<f32> {
+    let word = |at: usize| {
+        let bytes = wave.get(at..at + 4)?;
+        Some(u32::from_le_bytes(bytes.try_into().ok()?) as usize)
+    };
+    let (mut at, mut rate) = (12, None);
+    loop {
+        let (tag, size) = (wave.get(at..at + 4)?, word(at + 4)?);
+        match tag {
+            b"fmt " => rate = word(at + 16),
+            b"data" => return rate.filter(|r| *r > 0).map(|r| size as f32 / r as f32),
+            _ => {}
+        }
+        at += 8 + size + (size & 1);
+    }
+}
+
+#[cfg(test)]
+mod tests;

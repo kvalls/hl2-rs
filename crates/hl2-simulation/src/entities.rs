@@ -303,7 +303,7 @@ impl State {
 fn self_positioned(class: &str) -> bool {
     // CFuncBrush and triggers have no movement of their own and doors travel in their
     // parent's frame: parented ones follow it (d1_trainstation_01's car door and triggers).
-    class != "func_brush"
+    !matches!(class, "func_brush" | "func_vehicleclip")
         && !movers::travels(class)
         && ["func_", "prop_door", "prop_physics", "npc_"]
             .iter()
@@ -521,6 +521,8 @@ pub struct Scene {
     pub ragdoll_matrices: BTreeMap<usize, Vec<glam::Mat4>>,
     /// Barnacle ropes, written over the tongue bones in `actor_matrices`.
     pub tongues: BTreeMap<usize, crate::ai::barnacle::TonguePose>,
+    /// The vehicles the player can drive, and the one he is in.
+    pub vehicles: crate::vehicles::Vehicles,
     /// The parts that machines among the NPCs turn themselves.
     pub parts: MovingParts,
     /// Last scene time consumed by `ai_auto_movement` for `(actor -> (sequence_name, time))`.
@@ -749,6 +751,7 @@ impl Scene {
             physics_attackers: BTreeMap::new(),
             ragdoll_matrices: BTreeMap::new(),
             tongues: BTreeMap::new(),
+            vehicles: Default::default(),
             parts: MovingParts::default(),
             npc_physgun: Vec::new(),
             physgun_npcs: Vec::new(),
