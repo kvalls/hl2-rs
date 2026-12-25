@@ -526,6 +526,8 @@ pub struct Scene {
     pub(crate) breakables: crate::gameplay::Breakables,
     /// Buttons, levers and valve wheels.
     pub buttons: buttons::Buttons,
+    /// Health and suit chargers on the walls.
+    pub chargers: crate::chargers::Chargers,
     /// Supply and ammo crates, and the resupplies that pick what the player needs.
     pub crates: crate::crates::Crates,
     /// CBreakableProp::SetPhysicsAttacker: when the player last picked up or dropped a
@@ -786,6 +788,7 @@ impl Scene {
         // Parented children follow this tick's parent poses and animated attachments.
         self.follow_parents(world);
         self.think_effects();
+        self.tick_chargers(world);
         for _ in 0..2048 {
             let Some(index) = self
                 .queue

@@ -265,6 +265,12 @@ fn way_cues(game: &crate::gameplay::Gameplay) -> Vec<String> {
     for entity in &game.world.entities {
         cues.extend(hl2_simulation::entities::buttons::sound_cues(entity));
     }
+    if game.scene.chargers.any() {
+        cues.extend(hl2_simulation::chargers::SOUNDS.map(str::to_owned));
+    }
+    if game.scene.crates.any_ammo() {
+        cues.extend(hl2_simulation::crates::SOUNDS.map(str::to_owned));
+    }
     let mut entities = game.world.entities.iter();
     if entities.any(|entity| entity.class() == "npc_vortigaunt") {
         cues.extend(hl2_simulation::entities::charging::SOUNDS.map(str::to_owned));

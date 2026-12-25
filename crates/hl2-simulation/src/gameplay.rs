@@ -1468,7 +1468,7 @@ impl Inventory {
                     // TakeDamage -> PassesDamageFilter: the attacker's friends refuse its
                     // projectiles, blasts and thrown props (the bolt's force goes too).
                     if refuse_damage(world, scene, id, damage.attacker)
-                        || scene.hit_button(world, id, breaking::activator(damage.attacker))
+                        || scene.answers_hit(world, id, &damage)
                     {
                         scene.npc_hit_forces.remove(&id);
                         continue;

@@ -19,7 +19,10 @@ impl Gameplay {
         if player.dead || self.inventory.carrying() {
             return;
         }
-        if let Some(id) = self.scene.find_held_use(&self.world, physics, view) {
+        let Some(id) = self.scene.find_held_use(&self.world, physics, view) else {
+            return;
+        };
+        if !(self.scene).use_charger(&self.world, id, &mut self.inventory, false) {
             self.scene.use_entity(&self.world, id);
         }
     }
@@ -30,6 +33,11 @@ impl Gameplay {
         let (weapons, scene) = (&self.weapons, &mut self.scene);
         let used = (self.inventory).player_use(weapons, &self.world, scene, physics, view);
         let Some(id) = used else { return };
+        if (self.scene).use_charger(&self.world, id, &mut self.inventory, true)
+            || self.scene.use_ammo_crate(&self.world, id)
+        {
+            return;
+        }
         let state = self.ai_player_state(player, fly, view.forward);
         let world = &self.world;
         if !(self.ai).player_used(id, world, &mut self.scene, physics, state) {

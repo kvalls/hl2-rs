@@ -104,6 +104,9 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("env_beam", beams::beam),
     ("env_sprite", beams::sprite),
     ("env_microphone", super::microphones::input),
+    ("item_suitcharger", |scene, d| {
+        scene.charger_input(d.world, d.id, d.input, d.value)
+    }),
     ("item_dynamic_resupply", |scene, d| {
         scene.resupply_input(d.id, d.input)
     }),

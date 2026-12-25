@@ -45,9 +45,10 @@ pub fn takes_damage(e: &Entity) -> bool {
     matches!(e.class(), "func_breakable" | "func_physbox") || buttons::takes_damage(e)
 }
 
-/// Everything but characters that damage reaches.
+/// Everything but characters that damage reaches; an ammo crate only notices it
+/// (DAMAGE_EVENTS_ONLY).
 pub fn takes_non_npc_damage(e: &Entity) -> bool {
-    takes_damage(e) || is_breakable_prop(e.class())
+    takes_damage(e) || is_breakable_prop(e.class()) || e.class() == "item_ammo_crate"
 }
 
 /// Whether `class` is a breakable physics or supply prop (`prop_physics*` or `item_item_crate`).

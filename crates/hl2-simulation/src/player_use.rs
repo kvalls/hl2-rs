@@ -150,6 +150,12 @@ impl Scene {
         if let Some(held) = buttons::takes_use(e) {
             return Caps { held, ..Caps::NEAR };
         }
+        if self.is_charger(id) {
+            return Caps {
+                held: true,
+                ..Caps::PRESS
+            };
+        }
         let flags = flags(e);
         let when = |usable: bool, caps: Caps| if usable { caps } else { Caps::default() };
         match e.class() {
@@ -228,7 +234,7 @@ impl Scene {
 
     /// `find_use` for a key that is still held: only what works while it is (chargers, wheels).
     pub fn find_held_use(&self, world: &World, physics: &Physics, view: &UseView) -> Option<usize> {
-        if !self.buttons.any_held() {
+        if !self.chargers.any() && !self.buttons.any_held() {
             return None;
         }
         let found = self.find_use(world, physics, view)?;
@@ -341,5 +347,7 @@ impl Scene {
     }
 }
 
+#[cfg(test)]
+mod owned_tests;
 #[cfg(test)]
 mod tests;

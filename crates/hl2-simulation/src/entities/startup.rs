@@ -162,6 +162,7 @@ impl Scene {
             (self.buttons).spawn_one(world, &mut self.states, (id, self.time));
         }
         self.setup_spawn_parents(world);
+        self.spawn_chargers(world);
         self.spawn_crates(world);
         self.start_logic(world, new_game);
     }

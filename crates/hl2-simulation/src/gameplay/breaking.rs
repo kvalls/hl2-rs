@@ -4,6 +4,7 @@
 //! @OrbitalMan's PR #5.
 
 use super::{hits, Attacker, Physics, Scene, World};
+use crate::projectiles::Damage;
 use modkit_core::Entity;
 use std::collections::BTreeMap;
 
@@ -77,6 +78,20 @@ impl Scene {
         if wanted.is_none_or(|wanted| wanted <= 0.) {
             self.fire(id, "OnBreak", activator);
             self.breakables.breaking.push(id);
+        }
+        true
+    }
+
+    /// OnTakeDamage of what no damage breaks: a button is pushed, and the player's crowbar opens
+    /// an ammo crate. False for everything else.
+    pub(super) fn answers_hit(&mut self, world: &World, id: usize, damage: &Damage) -> bool {
+        if !self.is_ammo_crate(id) {
+            return self.hit_button(world, id, activator(damage.attacker));
+        }
+        if damage.kind & crate::player_damage::DMG_CLUB != 0 && damage.attacker == Attacker::Player
+        {
+            self.sounds.push(crate::player_use::SOUNDS[0].into());
+            self.use_ammo_crate(world, id);
         }
         true
     }

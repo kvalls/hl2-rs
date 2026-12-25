@@ -10,10 +10,13 @@ use crate::{
 };
 use glam::Vec3;
 use modkit_core::{Entity, World};
-use source_assets::models::set_body_value;
 use std::collections::BTreeMap;
 
+/// What the ammo crates play, for the map's sound preload.
+pub const SOUNDS: [&str; 2] = ["AmmoCrate.Open", "AmmoCrate.Close"];
 const AMMO_CRATE_CLOSE_DELAY: f64 = 1.5;
+/// Bodygroup 1 of its models is the ammunition inside.
+const CONTENTS: usize = 1;
 const POTENTIAL_ITEM_RADIUS: f32 = 1024.0;
 /// DYNAMIC_ITEM_THINK: how often a resupply looks whether the player is in its PVS.
 const RESUPPLY_THINK: f64 = 1.0;
@@ -91,6 +94,19 @@ struct ResupplyAmmoSpec {
     count: i32,
     full_prob: f32,
     default_desired: f32,
+}
+
+impl AmmoCrateSpec {
+    /// AE_AMMOCRATE_PICKUP_AMMO: whether the player took anything.
+    fn give(&self, inv: &mut Inventory, weapons: &BTreeMap<String, Weapon>) -> bool {
+        let weapon = self
+            .weapon
+            .filter(|weapon| !inv.owned.contains_key(*weapon));
+        if let Some(weapon) = weapon {
+            inv.owned.insert(weapon.into(), -1);
+        }
+        inv.give_ammo(self.ammo, self.amount, weapons) > 0 || weapon.is_some()
+    }
 }
 
 const RESUPPLY_AMMO: [ResupplyAmmoSpec; 10] = [
@@ -196,8 +212,6 @@ enum AmmoCratePhase {
 struct AmmoCrateState {
     ammo_type: usize,
     phase: AmmoCratePhase,
-    full_body: i32,
-    empty_body: i32,
 }
 
 #[derive(Clone, Debug)]
@@ -310,20 +324,21 @@ impl Crates {
         self.ammo_crates.contains_key(&id)
     }
 
+    pub fn any_ammo(&self) -> bool {
+        !self.ammo_crates.is_empty()
+    }
+
     pub(crate) fn spawn_one(&mut self, world: &World, id: usize, states: &mut [State], time: f64) {
         let Some(e) = world.entities.get(id) else {
             return;
         };
         if e.class() == "item_ammo_crate" {
             let kind = parse_int(e, "AmmoType", 0).clamp(0, AMMO_CRATES.len() as i32 - 1) as usize;
-            let (full_body, empty_body) = crate_bodies(world, id);
             self.ammo_crates.insert(
                 id,
                 AmmoCrateState {
                     ammo_type: kind,
                     phase: AmmoCratePhase::Idle,
-                    full_body,
-                    empty_body,
                 },
             );
             if let Some(s) = states.get_mut(id) {
@@ -397,22 +412,6 @@ fn parse_f32(e: &Entity, key: &str, default: f32) -> f32 {
         .unwrap_or(default)
 }
 
-fn crate_bodies(world: &World, id: usize) -> (i32, i32) {
-    let Some(instance) = world.model_instances.iter().find(|i| i.entity == Some(id)) else {
-        return (0, 0);
-    };
-    let Some(parts) = world.model_body_parts.get(&instance.asset_key()) else {
-        return (instance.body, instance.body);
-    };
-    let Some(&group) = parts.get(1) else {
-        return (instance.body, instance.body);
-    };
-    (
-        set_body_value(group, instance.body, 1),
-        set_body_value(group, instance.body, 0),
-    )
-}
-
 fn sequence_duration(world: &World, id: usize, sequence: &str) -> (f64, Option<f64>) {
     let clip = world
         .model_instances
@@ -453,7 +452,6 @@ impl Scene {
         if state.killed || !state.enabled || !self.crates.ammo_crates.contains_key(&id) {
             return false;
         }
-        let origin = state.origin;
         self.fire(id, "OnUsed", usize::MAX);
         let (duration, give_at) = sequence_duration(world, id, "open");
         let crate_state = self.crates.ammo_crates.get_mut(&id).expect("ammo crate");
@@ -464,14 +462,8 @@ impl Scene {
                 gave: false,
                 close_at: self.time + AMMO_CRATE_CLOSE_DELAY,
             };
-            self.states[id].animation = "open".into();
-            self.states[id].animation_started = self.time;
-            self.states[id].animation_time_override = None;
-            self.sounds.push(SoundRequest {
-                origin: Some(origin),
-                emitter: Some(id as u64),
-                .."AmmoCrate.Open".into()
-            });
+            self.move_lid(id, "open", None);
+            self.crate_plays(id, Some(id as u64), SOUNDS[0]);
         } else if let AmmoCratePhase::Opening { close_at, .. } = &mut crate_state.phase {
             *close_at = self.time + AMMO_CRATE_CLOSE_DELAY;
         }
@@ -602,80 +594,72 @@ impl Scene {
         self.tick_dynamic_resupplies(world, inv, weapons);
     }
 
+    /// CItem_AmmoCrate::CrateThink of the ones in use.
     fn tick_ammo_crates(
         &mut self,
         world: &World,
         inv: &mut Inventory,
         weapons: &BTreeMap<String, Weapon>,
     ) {
-        if self.crates.ammo_crates.is_empty() {
-            return;
-        }
-        let ids: Vec<usize> = self.crates.ammo_crates.keys().copied().collect();
-        for id in ids {
-            let (close_dur, _) = sequence_duration(world, id, "close");
-            let crate_state = self.crates.ammo_crates.get_mut(&id).expect("ammo crate");
-            let spec = &AMMO_CRATES[crate_state.ammo_type];
-            let origin = self.states[id].origin;
-            match crate_state.phase {
-                AmmoCratePhase::Idle => {}
+        let used = |(_, own): &(&usize, &AmmoCrateState)| own.phase != AmmoCratePhase::Idle;
+        let ids = self.crates.ammo_crates.iter().filter(used);
+        for id in ids.map(|(id, _)| *id).collect::<Vec<_>>() {
+            let own = &self.crates.ammo_crates[&id];
+            let next = match own.phase {
+                AmmoCratePhase::Idle => continue,
                 AmmoCratePhase::Opening {
                     give_at,
-                    gave,
+                    mut gave,
                     close_at,
                 } => {
-                    let mut now_gave = gave;
+                    let spec = &AMMO_CRATES[own.ammo_type];
                     if !gave && self.time >= give_at {
-                        now_gave = true;
-                        let mut took = false;
-                        if let Some(weapon) = spec.weapon {
-                            if !inv.owned.contains_key(weapon) {
-                                inv.owned.insert(weapon.into(), -1);
-                                took = true;
-                            }
-                        }
-                        if inv.give_ammo(spec.ammo, spec.amount, weapons) > 0 {
-                            took = true;
-                        }
-                        if took {
-                            self.bodies.insert(id, crate_state.empty_body);
-                            self.sounds.push(SoundRequest {
-                                origin: Some(origin),
-                                .."BaseCombatCharacter.AmmoPickup".into()
-                            });
+                        gave = true;
+                        if spec.give(inv, weapons) {
+                            self.set_bodygroup(world, id, CONTENTS, 0);
+                            self.crate_plays(id, None, "BaseCombatCharacter.AmmoPickup");
                         }
                     }
                     if self.time >= close_at {
-                        crate_state.phase = AmmoCratePhase::Closing {
-                            finish_at: self.time + close_dur,
-                        };
-                        self.states[id].animation = "close".into();
-                        self.states[id].animation_started = self.time;
-                        self.states[id].animation_time_override = None;
-                    } else if now_gave != gave {
-                        crate_state.phase = AmmoCratePhase::Opening {
+                        self.move_lid(id, "close", None);
+                        let (duration, _) = sequence_duration(world, id, "close");
+                        AmmoCratePhase::Closing {
+                            finish_at: self.time + duration,
+                        }
+                    } else {
+                        AmmoCratePhase::Opening {
                             give_at,
-                            gave: now_gave,
+                            gave,
                             close_at,
-                        };
+                        }
                     }
                 }
-                AmmoCratePhase::Closing { finish_at } => {
-                    if self.time >= finish_at {
-                        crate_state.phase = AmmoCratePhase::Idle;
-                        self.sounds.push(SoundRequest {
-                            origin: Some(origin),
-                            emitter: Some(id as u64),
-                            .."AmmoCrate.Close".into()
-                        });
-                        self.states[id].animation = "idle".into();
-                        self.states[id].animation_started = self.time;
-                        self.states[id].animation_time_override = Some(0.);
-                        self.bodies.insert(id, crate_state.full_body);
-                    }
+                AmmoCratePhase::Closing { finish_at } if self.time < finish_at => continue,
+                AmmoCratePhase::Closing { .. } => {
+                    self.crate_plays(id, Some(id as u64), SOUNDS[1]);
+                    self.move_lid(id, "idle", Some(0.));
+                    self.set_bodygroup(world, id, CONTENTS, 1);
+                    AmmoCratePhase::Idle
                 }
-            }
+            };
+            let own = self.crates.ammo_crates.get_mut(&id).expect("ammo crate");
+            own.phase = next;
         }
+    }
+
+    fn crate_plays(&mut self, id: usize, emitter: Option<u64>, sound: &str) {
+        self.sounds.push(SoundRequest {
+            origin: Some(self.states[id].origin),
+            emitter,
+            ..sound.into()
+        });
+    }
+
+    fn move_lid(&mut self, id: usize, sequence: &str, still_at: Option<f32>) {
+        let state = &mut self.states[id];
+        state.animation = sequence.into();
+        state.animation_started = self.time;
+        state.animation_time_override = still_at;
     }
 
     fn tick_dynamic_resupplies(
@@ -685,23 +669,19 @@ impl Scene {
         weapons: &BTreeMap<String, Weapon>,
     ) {
         self.resolve_pending_resupplies(world, inv, weapons);
-        if self.crates.resupplies.is_empty() {
-            return;
-        }
-        let ids: Vec<usize> = self.crates.resupplies.keys().copied().collect();
-        for id in ids {
-            if self.states[id].killed {
-                continue;
-            }
+        let (time, states) = (self.time, &self.states);
+        let thinks = |(id, own): &(&usize, &ResupplyState)| {
+            let masters = SF_DYNAMICRESUPPLY_IS_MASTER | SF_DYNAMICRESUPPLY_ALTERNATE_MASTER;
+            (own.force_calculate || own.next_think <= time)
+                && own.spawnflags & masters == 0
+                && !states[**id].killed
+        };
+        let due = self.crates.resupplies.iter().filter(thinks);
+        for id in due.map(|(id, _)| *id).collect::<Vec<_>>() {
             let own = self.crates.resupplies[&id].clone();
             if self.crates.master_resupply == Some(id)
-                || own.spawnflags
-                    & (SF_DYNAMICRESUPPLY_IS_MASTER | SF_DYNAMICRESUPPLY_ALTERNATE_MASTER)
-                    != 0
+                || !own.force_calculate && self.logic_autos_pending()
             {
-                continue;
-            }
-            if !own.force_calculate && (self.logic_autos_pending() || own.next_think > self.time) {
                 continue;
             }
             let origin = self.states[id].origin;
@@ -1026,9 +1006,10 @@ mod tests {
             ..Default::default()
         };
         let key = world.model_instances[0].asset_key();
-        world
-            .model_body_parts
-            .insert(key.clone(), vec![(1, 1), (2, 2)]);
+        world.model_body_parts.insert(
+            "models/items/ammocrate_grenade.mdl".into(),
+            vec![(1, 1), (2, 2)],
+        );
         let mut rig = Rig::default();
         rig.clips.insert(
             "open".into(),
