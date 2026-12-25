@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use anyhow::{Context, Result};
 use glam::{Quat, Vec3};
 use modkit_core::{Entity, World};
+use serde::Serialize;
 use source_assets::{vehicle_models::VehicleModel, vpk::Vfs};
 
 use crate::{
@@ -19,6 +20,7 @@ use airboat::{looks, looks::Looks, sounds::Heard, sounds::Noise, Boat, Hull, Key
 use seat::{Seat, SeatRules, Stand};
 
 pub mod airboat;
+pub mod crossing;
 mod exits;
 pub mod ride;
 pub mod script;
@@ -160,6 +162,17 @@ impl Vehicle {
     }
 }
 
+/// The vehicle the player is in, for a replay's samples.
+#[derive(Clone, Debug, Serialize)]
+pub struct Report {
+    pub entity: usize,
+    pub origin: [f32; 3],
+    /// Along the vehicle, inches per second.
+    pub speed: f32,
+    /// He sits in it with the engine on.
+    pub drives: bool,
+}
+
 /// What a step of a vehicle starts from.
 #[derive(Clone, Copy)]
 struct Input {
@@ -178,6 +191,8 @@ pub struct Vehicles {
     boarding: Option<usize>,
     leaving: bool,
     ride: Option<ride::Riding>,
+    /// The vehicle he comes in from the last map, until his first tick here.
+    arriving: Option<crossing::Crossing>,
 }
 
 impl Vehicles {
@@ -194,6 +209,18 @@ impl Vehicles {
 
     pub fn get(&self, id: usize) -> Option<&Vehicle> {
         self.all.get(&id)
+    }
+
+    /// For replays: what he is in and how it goes.
+    pub fn report(&self, physics: &Physics) -> Option<Report> {
+        let (id, vehicle) = self.driven()?;
+        let (motion, _) = physics.vehicle_motion(id)?;
+        Some(Report {
+            entity: id,
+            origin: motion.origin.to_array(),
+            speed: motion.speed(),
+            drives: vehicle.seat.drives(),
+        })
     }
 
     /// +USE on a vehicle; false when `id` is none.

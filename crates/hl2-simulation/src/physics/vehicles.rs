@@ -86,6 +86,16 @@ impl Physics {
         Some((motion, body.is_sleeping()))
     }
 
+    /// Puts a vehicle somewhere with the motion it has there.
+    pub fn place_vehicle(&mut self, id: usize, motion: &Motion) {
+        let handle = self.dynamic.get(&id).copied();
+        if let Some(body) = handle.and_then(|h| self.bodies.get_mut(h)) {
+            body.set_position(pose(motion.origin, motion.rotation), true);
+            body.set_linvel(vector(motion.velocity), true);
+            body.set_angvel(motion.spin, true);
+        }
+    }
+
     pub fn push_vehicle(&mut self, id: usize, push: &Push, wake: bool) {
         let handle = self.dynamic.get(&id).copied();
         let Some(body) = handle.and_then(|h| self.bodies.get_mut(h)) else {

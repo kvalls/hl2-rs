@@ -44,6 +44,19 @@ pub(super) struct Riding {
     spring: EyeSpring,
 }
 
+impl Riding {
+    /// The same ride in the vehicle `id` of the next map: he keeps his seat and his view.
+    pub(super) fn across(self, id: usize) -> Self {
+        Self {
+            vehicle: id,
+            spring: EyeSpring::default(),
+            blend: None,
+            exit: None,
+            ..self
+        }
+    }
+}
+
 /// The activator of the outputs: the local player.
 const PLAYER: usize = usize::MAX;
 
@@ -55,10 +68,14 @@ impl Scene {
         physics: &mut Physics,
         player: Passenger,
     ) -> Option<Ride> {
-        if self.vehicles.ride.is_none() && self.vehicles.boarding.is_none() {
+        let waiting = self.vehicles.boarding.is_some() || self.vehicles.arriving.is_some();
+        if self.vehicles.ride.is_none() && !waiting {
             return None;
         }
         let mut vehicles = std::mem::take(&mut self.vehicles);
+        if let Some(crossing) = vehicles.arriving.take() {
+            self.arrive(world, physics, &mut vehicles, crossing);
+        }
         let mut stage = Stage {
             scene: self,
             vehicles: &mut vehicles,

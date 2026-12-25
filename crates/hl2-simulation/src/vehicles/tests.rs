@@ -2,7 +2,7 @@ use modkit_core::{movement::CollisionWorld, movement::TICK, Brush, BrushModel, P
 
 use super::ride::{Passenger, Ride};
 use super::*;
-use crate::physics::tests::native_prop_world;
+use crate::{physics::tests::native_prop_world, player_use::UseView};
 
 #[test]
 fn approach_stops_at_the_target() {
@@ -122,8 +122,8 @@ fn the_script_sets_the_mass_its_center_and_the_boat_falls_slower() {
     let mass = physics.entity_mass(0).unwrap();
     assert!((mass - 500.).abs() < 0.01, "{mass}");
     let body = physics.entity_body(0).unwrap();
-    let (origin, _) = physics.entity_pose(0).unwrap();
-    let center = physics.center_of_mass(body).unwrap() - origin;
+    let (origin, turned) = physics.entity_pose(0).unwrap();
+    let center = turned.inverse() * (physics.center_of_mass(body).unwrap() - origin);
     assert!(
         (center - Vec3::new(0., 5., -10.)).length() < 1e-3,
         "{center}"
@@ -154,7 +154,7 @@ fn a_boat_without_its_script_is_left_alone() {
     assert!(!scene.vehicles.occupied() && !scene.vehicles.use_from_seat());
 }
 
-/// A new game on d1_canals_06, whose template puts the boat into the world.
+/// d1_canals_06 with its boat, which waits in the template of a new game.
 struct Canals {
     world: World,
     scene: Scene,
@@ -188,15 +188,61 @@ impl Canals {
             turned: (0., 0.),
             dead: false,
         };
-        let mut canals = Self {
+        Self {
             world,
             scene,
             physics,
             boat,
             player,
-        };
-        (canals.scene).send_named("global_newgame_template", "ForceSpawn", "", 0.);
-        canals
+        }
+    }
+
+    /// The same map as another one the player drives into, 100 units further up.
+    fn next(&self) -> Self {
+        let game = source_assets::install::discover().unwrap();
+        let vfs = Vfs::mount(&game).unwrap();
+        let world = self.world.clone();
+        let mut scene = Scene::with_campaign(&world, false);
+        scene.load_vehicles(&world, &vfs);
+        let crossing = (self.scene).vehicle_crossing(&self.physics, Vec3::Z * 100.);
+        scene.bring_vehicle(crossing);
+        Self {
+            physics: Physics::new(&world),
+            world,
+            scene,
+            boat: self.boat,
+            player: self.player,
+        }
+    }
+
+    /// The player walks from where the map starts to the boat, until +USE finds it.
+    fn walk_to_boat(&mut self) -> bool {
+        let mut player = modkit_core::movement::Player::new(self.world.spawn().0);
+        for tick in 0..600 {
+            let to = self.boat().center - player.eye();
+            let forward = to.normalize();
+            let view = UseView::new(player.eye(), forward, player.feet, false);
+            self.player.eye = player.eye();
+            if tick % 10 == 0 && to.length() < 200. {
+                let found = self.scene.find_use(&self.world, &self.physics, &view);
+                if found == Some(self.boat) {
+                    println!(
+                        "+USE finds the boat from {:.1} after {tick} ticks",
+                        player.feet
+                    );
+                    return true;
+                }
+            }
+            let input = modkit_core::movement::Input {
+                forward: 1.,
+                yaw: to.y.atan2(to.x),
+                ..Default::default()
+            };
+            player.step(input, &self.physics, TICK);
+            self.tick();
+        }
+        println!("stands at {:.1}", player.feet);
+        false
     }
 
     fn tick(&mut self) -> Option<Ride> {
@@ -242,11 +288,30 @@ impl Canals {
     }
 }
 
+/// A level change keeps the boat's place, speed, driver and view; the boat of a new game there
+/// is this one.
+fn drives_on_in_the_next_map(canals: &Canals) {
+    let mut next = canals.next();
+    assert!(!next.scene.states[next.boat].collides(), "in its template");
+    next.scene.vehicles.keys.forward = true;
+    let before = canals.boat();
+    assert!(matches!(next.tick(), Some(Ride::Seated { .. })));
+    next.report("crossed");
+    let after = next.boat();
+    assert!(after.origin.distance(before.origin + Vec3::Z * 100.) < 15.);
+    next.run(0.5);
+    next.report("drives on");
+    assert!(next.boat().speed() > before.speed() * 0.9);
+    assert!(next.scene.vehicles.get(next.boat).unwrap().seat.drives());
+    assert!(next.player.eye.distance(next.boat().origin) < 100.);
+}
+
 #[test]
 #[ignore = "requires an installed owned HL2 copy"]
 fn owned_airboat_is_entered_driven_and_left_on_d1_canals_06() {
     let mut canals = Canals::new();
     let boat = canals.boat;
+    (canals.scene).send_named("global_newgame_template", "ForceSpawn", "", 0.);
     canals.tick();
     assert!(
         canals.scene.states[boat].collides(),
@@ -258,8 +323,7 @@ fn owned_airboat_is_entered_driven_and_left_on_d1_canals_06() {
     let rest = canals.boat();
     assert!(rest.up().z > 0.95 && rest.velocity.length() < 15.);
 
-    // Beside it, where a player stands.
-    canals.player.eye = rest.origin + rest.rotation * Vec3::new(50., 0., 50.);
+    assert!(canals.walk_to_boat());
     let feet = canals.player.eye - Vec3::Z * 64.;
     canals.scene.use_entity_at(&canals.world, boat, feet);
     assert!(matches!(canals.tick(), Some(Ride::Seated { .. })));
@@ -276,6 +340,9 @@ fn owned_airboat_is_entered_driven_and_left_on_d1_canals_06() {
         canals.run(1.);
         fastest = fastest.max(canals.boat().speed());
         canals.report(&format!("second {second}"));
+        if second == 3 {
+            drives_on_in_the_next_map(&canals);
+        }
     }
     let way = canals.boat().origin.distance(start);
     println!("{way:.0} units, at most {fastest:.0} units/s");
