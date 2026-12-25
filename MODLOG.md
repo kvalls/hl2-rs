@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-26 - Record the coast differences against a recompiled Linux build
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.
+- Changed: `docs/retail-differences.md`, new section "Open differences against a recompiled Linux build" with six `d2_coast_03` rows. No code.
+- Why: the pairs of 2026-12-25 differ strongly on the coast, but that build is not a proven picture of the Windows game, so the owner wants the differences recorded, not fixed.
+- Tested how: reading only (Source SDK, installed materials, map entities and strings, HL2-RS code) and pixel samples of the existing pairs. Nothing was built or run.
+- Result: the SDK supports HL2-RS that sky and land are visible from under water. It supports the Linux build on the fog and distortion of the surface from below, the specks and the leeches. The HDR fog colours behind the horizon are missing from the SDK but present in the installed Windows files. The deep water colour is undecided.
+- Still broken or not tested: every cause is unproved in a run, and why the Linux build shows no sky or land from below is unknown. Windows retail **not tested**.
+- Next: a Windows capture of the same poses.
+
 ## 2026-12-25 - Stage 3: matched 1920x1080 pairs of the six playtest rows
 
 - Agent/model: Claude Code desktop, Claude Sonnet 5.6 (`claude-sonnet-5-6`). No subagents.
