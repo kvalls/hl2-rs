@@ -2,7 +2,8 @@
 
 ## Playtest queue views (2026-12-25)
 
-Release package on macOS Metal, Apple M1 Pro, 1920×1080, `--background --mute`, a separate
+Release package built with `--plugins none` (retail video options only), macOS Metal, Apple M1
+Pro, 1920×1080, `--background --mute`, a separate
 `HL2RS_SETTINGS` profile, 4× MSAA, full HDR, 16× anisotropic, picmip -1, motion blur, water
 reflecting all, FOV 75, `cl_drawhud 0`. One movement script per map: fly, set eye, yaw and
 pitch, wait 240 ticks, `screenshot`. Eyes are fly-camera eyes; positive pitch looks up.
@@ -16,7 +17,9 @@ pitch, wait 240 ticks, `screenshot`. Eyes are fly-camera eyes; positive pitch lo
 | Drum | (704, -5876, 540) 270 to (748, -5892, 540) 225, four steps, -5 | Dents and rings lit from one side |
 | Plaza, pistol | (-3125, -2048, 128) 150, 165, 180, 198, 215/0; Combine wall (-1856, -800, 60) 80, 100/0 | Doors, weapon sheen, green door light |
 
-No new native view came out: two startup scripts ran their waits before the map had loaded.
+No new native view came out: two startup scripts ran their waits before the map had loaded, and a
+script hooked into the map-load skill manifest did not run, because another folder's manifest
+comes first in the search path.
 Native reference frames recorded 2026-12-14 (1280×720, OpenGL, a recompiled Linux build, not
 Windows retail) pair with the drum at yaw 270 and 225 (specular off; the drum has none) and the
 doors at yaw 180 and 198 (no weapon). Seen at normal size: the drum dents and light match,

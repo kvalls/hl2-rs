@@ -7,7 +7,7 @@
 - Why: the recorded views predate linear-light texture filtering.
 - Tested how: release build, muted background captures, 28 stills on one local ignored page, four paired with native frames recorded 2026-12-14.
 - Result: all six rows have rewrite views; see `docs/validation.md`. The plaza door wood looks glossier than in the recorded reference.
-- Still broken or not tested: new native views (two startup scripts ran before the map loaded), 24 of 28 poses without a native frame, motion, Windows. No row is marked as matching.
+- Still broken or not tested: new native views (two startup scripts ran before the map loaded; a map-load hook sat behind another manifest), 24 of 28 poses without a native frame, motion, Windows. No row is marked as matching.
 - Next: native views of the same poses, or the owner compares in play.
 
 ## 2026-12-25 - Walls and props no longer turn black with a weapon held
