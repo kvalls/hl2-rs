@@ -4,8 +4,8 @@
 
 44 pairs with a native reference run: a recompiled Linux build, **not Windows retail**, drawing
 through Direct3D 9 on macOS (a prebuilt library). HL2-RS: release build with `--plugins none`,
-Metal. Apple M1 Pro. Both at 1920x1080, `--mute` or a dummy audio driver, `god`, `noclip`,
-`notarget`, `ai_disable`, HUD off, 4 s after each move for exposure.
+Metal. Apple M1 Pro. Both read the same installed game folder, at 1920x1080, `--mute` or a dummy audio driver, `god`, `noclip`,
+`notarget`, HUD off, `ai_disable` except in the shield and Combine wall views (NPCs hold their lights), 4 s after each move for exposure.
 
 A check passed all 44 pairs: both saved images 1920x1080, eye and angles read back with `getpos`
 in each game within 0.1 unit and 0.1 degree, and every setting read back and equal: FOV 75, weapon
@@ -19,10 +19,11 @@ second from the settings file in use. Vsync does not change the picture and is n
 |---|---|---|
 | Canals water, pistol | (703, -600, -38) 70, 90, 110/-14; (704, -600, -30) 90/-20 | Water looks close. A square buttress on the left wall in the reference is not drawn by HL2-RS; floating props differ |
 | Coast, .357 | (0, -5888, Z) 180: Z 48/-14, 8/-5, -36/14, -36 yaw 160/14, 48/-14 | Under water the reference is dark murky water with fish, HL2-RS a bright sky and a flat teal island. Above water HL2-RS has a white band of trees on the horizon and a greyer sky |
-| Shield | (-1856, -800, 60) 80, 90, 100, 110/0 | Close; the green light above the shield is absent in HL2-RS with AI disabled. Distortion needs motion |
+| Shield | (-1856, -800, 60) 80, 90, 100, 110/0 | Close, green light included. Distortion needs motion |
 | Door glass | (-5088.68, -4635.38, 64.03) plus (-48,-12), (-24,-6), (0,0), (24,6); 283.95/-1.65 | Close; reference panes a little brighter |
-| Drum, crowbar | (704, -5876, 540) 270 to (748, -5892, 540) 225, four steps, -5 | Close: dents, light direction, contact shadow |
-| Plaza, pistol | (-3125, -2048, 128) 150, 165, 180, 215/0; (-3125, -2024, 128) 198/0; (-1856, -800, 60) 80, 100/0 | Door wood visibly glossier in HL2-RS; green light absent as above |
+| Drum, crowbar | (704, -5876, 540) 270 to (748, -5892, 540) 225, four steps, -5 | Shading looks close, but the drum stands closer in HL2-RS, a wall graffiti shows only there and a fence post differs |
+| Plaza, pistol | (-3125, -2048, 128) 150, 165, 180, 215/0; (-3125, -2024, 128) 198/0 | Door wood visibly glossier in HL2-RS |
+| Combine wall, pistol | (-1856, -800, 60) 80, 100/0 | Close, green light included |
 
 Four poses (Canals yaw 90, coast 36 below the surface, shield yaw 90, glass at its middle step)
 also have four frames 0.5 s apart. Judging motion in play, frame cost and Windows are

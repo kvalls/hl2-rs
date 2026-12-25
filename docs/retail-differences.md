@@ -76,8 +76,8 @@ This file is the backlog of retail differences. Every agent keeps it current:
 after linear-light texture filtering (2026-12-24), are on the ignored page
 `artifacts/stage3/compare.html` ([how](validation.md#playtest-queue-views-2026-12-25)).
 Seen in the stills and not yet judged: the coast underwater view and horizon differ strongly, a Canals
-wall buttress is missing, the plaza door wood is glossier, and a green light by the Combine shield is
-absent with AI disabled.
+wall buttress is missing, the plaza door wood is glossier, and beside the Canals drum the drum's
+position, a wall graffiti and a fence post differ.
 The owner compares these scenes in retail and the rewrite. Record a satisfactory result or a visible discrepancy per
 check. A reported difference returns that check to implementation. Clear
 only the matching holds in [both backlogs](optimization-backlog.md#fidelity-gates).
