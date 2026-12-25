@@ -1,4 +1,5 @@
 mod ragdolls;
+mod sight;
 use super::*;
 use modkit_core::movement::CollisionWorld;
 #[test]

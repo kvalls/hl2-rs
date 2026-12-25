@@ -152,8 +152,8 @@ impl super::Physics {
     }
 }
 impl Physics {
-    /// `filtered_ray` with a contents mask for world brushes (MASK_BLOCKLOS is 0x4041:
-    /// world windows and grates do not block it).
+    /// `filtered_ray` with a contents mask (MASK_BLOCKLOS is 0x4041: windows and grates do not
+    /// block it).
     pub fn masked_ray(
         &self,
         start: Vec3,
@@ -172,7 +172,7 @@ impl Physics {
             collider.is_enabled()
                 && keep(entity)
                 && self
-                    .world_brush_contents
+                    .npc_collider_contents
                     .get(&handle)
                     .is_none_or(|contents| contents & mask != 0)
         };

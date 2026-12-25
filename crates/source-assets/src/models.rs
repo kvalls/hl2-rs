@@ -366,6 +366,7 @@ pub use bodygroups::{body_variants, RUNTIME_BODYGROUPS};
 pub use chunks::used_chunk_models;
 pub mod ai_activities;
 mod geometry;
+mod header;
 mod prop_data;
 mod root_motion;
 pub use ai_activities::{
@@ -566,21 +567,8 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
             let known = (&mut world.model_collision, &mut world.model_surfaceprops);
             collision::compiled(vfs, instance, known, &mut report);
         }
-        // CAI_BaseNPC::SetupVPhysicsHull sets the shadow's mass from the studio header.
-        if instance
-            .entity
-            .is_some_and(|id| world.entities.get(id).is_some_and(|e| e.is_actor()))
-            && !world.model_mass.contains_key(&instance.asset_key())
-        {
-            if let Some(mass) = vfs
-                .read(&instance.model)
-                .ok()
-                .flatten()
-                .and_then(|mdl| studio_mass(&mdl).ok())
-            {
-                world.model_mass.insert(instance.asset_key(), mass);
-            }
-        }
+        let known = (&mut world.model_mass, &mut world.model_sight);
+        header::note(vfs, instance, &world.entities, known);
         // Breakable props: prop_data health from the MDL keyvalues.
         if instance.kind.starts_with("prop_physics")
             && !world.model_prop_health.contains_key(&instance.asset_key())

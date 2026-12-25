@@ -425,28 +425,16 @@ pub fn flight_trace(
     )
 }
 
-/// FVisible with MASK_BLOCKLOS: world and solid entities (brushes, doors, props) block
-/// sight; NPC bodies (CONTENTS_MONSTER) do not, so they are skipped.
+/// FVisible: the world, brush entities and large props stop looks (`Physics::sight_ray`).
 pub struct PhysicsSight<'a> {
     pub physics: &'a Physics,
     pub world: &'a World,
 }
 impl PhysicsSight<'_> {
-    /// Where a line first meets something that stops sight; NPCs do not (Source's MASK_BLOCKLOS has
-    /// no CONTENTS_MONSTER). Their colliders are left out of the one ray: casting again past each
-    /// NPC met cost up to nine rays a look in a crowd.
+    /// Where a line first meets something that stops sight. NPCs do not; their colliders are left
+    /// out of the one ray: casting again past each NPC met cost up to nine rays a look in a crowd.
     pub fn first_solid(&self, from: Vec3, to: Vec3, ignore: &[usize]) -> Option<Vec3> {
-        let world = self.world;
-        let keep = |entity: usize| {
-            !ignore.contains(&entity)
-                && !world
-                    .entities
-                    .get(entity)
-                    .is_some_and(|e| e.class().starts_with("npc_"))
-        };
-        self.physics
-            .filtered_ray(from, to, &keep)
-            .map(|hit| hit.position)
+        self.physics.sight_ray(from, to, ignore)
     }
 }
 impl SightWorld for PhysicsSight<'_> {

@@ -24,6 +24,7 @@ mod player_convex;
 mod rays;
 mod round_sweep;
 mod shadow_push;
+mod sight;
 mod solids;
 mod springs;
 pub use collisions::{impact_order, PhysicsCollision};
@@ -478,6 +479,8 @@ pub struct WorldSideMaterials {
     /// ShouldCollide tests against PhysicsSolidMaskForEntity: physics objects (MASK_SOLID)
     /// pass through them. Player movement and traces keep their own clip handling.
     pub clip_brushes: std::collections::HashSet<ColliderHandle>,
+    /// Entities that do not stop a look (`sight`).
+    pub looked_past: std::collections::HashSet<usize>,
     /// Bodies whose world constraint has SF_CONSTRAINT_DISABLE_COLLISION: the
     /// constraint disables the entity pair with the world entity
     /// (PhysDisableEntityCollisions on g_PhysWorldObject), which also owns the static
@@ -1172,15 +1175,10 @@ impl Physics {
             } else if body.is_some() && prop_flags & 4 != 0 {
                 self.colliders[c].set_collision_groups(DEBRIS_GROUPS);
             }
-            self.npc_collider_contents.insert(
-                c,
-                if modkit_core::is_actor_class(&instance.kind) {
-                    CONTENTS_MONSTER
-                } else {
-                    1
-                },
-            );
+            let contents = sight::contents(world, instance);
+            self.npc_collider_contents.insert(c, contents);
         }
+        self.note_sight(world, instance);
         // SOLID_BBOX NPCs: movement and physics collide with the class hull box at
         // the entity origin (never rotated); the model shape stays for traces.
         if let (Some(id), Some((mins, maxs))) = (entity, npc_shadow::named_hull(world, instance)) {
