@@ -9,6 +9,7 @@ use std::sync::Mutex;
 mod brush_entities;
 mod collisions;
 pub mod constraints;
+pub mod convert;
 mod devices;
 mod diagnostics;
 pub mod drives;

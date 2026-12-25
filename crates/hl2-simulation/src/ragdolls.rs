@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 mod death;
 mod friction;
+mod magnets;
 #[cfg(test)]
 use death::physics_bone;
 use death::{body_poses, corpse_takes_frame, force_body};
@@ -279,6 +280,7 @@ impl Ragdolls {
             self.skipped += 1;
             return;
         }
+        magnets::add_pull(world, scene, source);
         let death = scene.npc_death_forces.remove(&source);
         let hit_bone = scene.npc_force_bones.remove(&source);
         let parents: Vec<_> = rig.bones.iter().map(|b| b.parent).collect();

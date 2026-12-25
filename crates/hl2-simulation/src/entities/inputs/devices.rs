@@ -4,7 +4,7 @@
 
 use super::{Delivery, Scene};
 use crate::object_orders::{devices::Input, Order};
-use crate::physics::{constraints, drives, sensors};
+use crate::physics::{constraints, convert::Convert, drives, sensors};
 
 fn order(scene: &mut Scene, d: &Delivery, input: Input) -> bool {
     let orders = &mut scene.trains.object_orders;
@@ -35,6 +35,25 @@ pub(super) fn drive(scene: &mut Scene, d: &Delivery) -> bool {
         _ => return false,
     };
     order(scene, d, Input::Drive(input))
+}
+
+/// ConvertTarget: OnConvert, then every entity its target names becomes a physics object.
+pub(super) fn convert(scene: &mut Scene, d: &Delivery) -> bool {
+    if d.input != "converttarget" {
+        return false;
+    }
+    scene.fire(d.id, "OnConvert", d.pending.activator);
+    let target = d.entity.get("target").unwrap_or("").trim().to_string();
+    let named = super::Pending {
+        target,
+        ..d.pending.clone()
+    };
+    let input = Input::Convert(Convert::of(d.entity));
+    for id in scene.targets(d.world, &named) {
+        let orders = &mut scene.trains.object_orders;
+        orders.push((id, Order::Device(input)));
+    }
+    true
 }
 
 pub(super) fn sensor(scene: &mut Scene, d: &Delivery) -> bool {

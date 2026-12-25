@@ -26,6 +26,7 @@ fn load(name: &str) -> Map {
     let mut world = bsp.world(name).unwrap();
     source_assets::models::append_models(&mut world, &vfs);
     source_assets::bone_followers::resolve(&mut world, &vfs);
+    source_assets::converted_props::resolve(&mut world, &vfs);
     let (scene, physics) = (Scene::new(&world), Physics::new(&world));
     Map {
         world,
@@ -99,27 +100,102 @@ fn owned_constrained_objects_after_some_seconds() {
     }
 }
 
-/// d1_canals_06's boathouse: the crate hangs on its ropes; the motor winds the gear until the ropes
-/// break and it falls.
+/// d1_canals_06's boathouse: the crate hangs on its ropes, a little lower than it was built (its
+/// counterweight goes to the end of its slide); the gear winds up, its sensor breaks the ropes and
+/// the crate falls into the water.
 #[test]
 #[ignore = "requires an installed owned HL2 copy"]
-fn owned_boathouse_crate_hangs_until_the_gear_runs() {
+fn owned_boathouse_crate_hangs_until_the_gear_breaks_its_ropes() {
     let mut map = load("d1_canals_06");
-    let (crate_id, gear) = (map.id("crate"), map.id("gear_assembly"));
-    let start = map.at(crate_id);
+    let (hung, gear) = (map.id("crate"), map.id("gear_assembly"));
+    let built = map.at(hung);
     map.run(400);
-    let hangs = map.at(crate_id);
-    eprintln!("built at {start:.1}, hangs at {hangs:.1}");
-    assert!(hangs.distance(start) < 6., "{start} {hangs}");
-    let motor = map.device("gear_motor");
-    map.scene.send(motor, "TurnOn", "");
-    let mut fastest = 0f32;
+    let hangs = map.at(hung);
+    map.run(200);
+    let later = map.at(hung);
+    eprintln!("built at {built:.1}, hangs at {hangs:.1}, then {later:.1}");
+    assert!(
+        (10. ..18.).contains(&(built.z - hangs.z)),
+        "{built} {hangs}"
+    );
+    assert!(later.distance(hangs) < 0.5, "{hangs} {later}");
+    let start = map.device("gear_relay");
+    map.scene.send(start, "Trigger", "");
+    let (mut fastest, mut lowest) = (0f32, hangs.z);
     for _ in 0..300 {
         map.run(1);
         fastest = fastest.max(map.body(gear).angvel().length().to_degrees());
+        lowest = lowest.min(map.at(hung).z);
     }
-    let fell = map.at(crate_id);
-    eprintln!("gear {fastest:.0} degrees/s, crate at {fell:.1}");
+    eprintln!("gear {fastest:.0} degrees/s, the crate fell to {lowest:.1}");
     assert!(fastest > 400., "{fastest}");
-    assert!(fell.z < hangs.z - 10., "{hangs} {fell}");
+    assert!(lowest < hangs.z - 40., "{hangs} {lowest}");
+}
+
+/// d1_canals_11's ramp: the hopper is locked in place and the ramp lies there; without the lock
+/// the hopper goes down its slide and the ropes lift the ramp.
+#[test]
+#[ignore = "requires an installed owned HL2 copy"]
+fn owned_hopper_lifts_the_ramp_when_its_lock_breaks() {
+    let mut map = load("d1_canals_11");
+    let (hopper, ramp) = (map.id("hopper"), map.id("ramp"));
+    let (built, lies) = (map.at(hopper), map.place(ramp));
+    map.run(300);
+    let (before, still) = (map.at(hopper), map.place(ramp));
+    assert!(before.distance(built) < 1., "{built} {before}");
+    assert!(still.1.angle_between(lies.1).to_degrees() < 3., "{still:?}");
+    let lock = map.device("hopper_lock");
+    map.scene.send(lock, "Break", "");
+    map.run(600);
+    let (down, turned) = (map.at(hopper), map.place(ramp));
+    let angle = turned.1.angle_between(still.1).to_degrees();
+    eprintln!("hopper {before:.1} -> {down:.1}, ramp turned by {angle:.0} degrees");
+    assert!(down.z < before.z - 20., "{before} {down}");
+    assert!(angle > 5., "{angle}");
+}
+
+/// d1_canals_08's baskets and d1_canals_03's machines, watched for some seconds.
+#[test]
+#[ignore = "requires an installed owned HL2 copy; prints a report"]
+fn owned_canal_machines_on_their_own() {
+    let mut map = load("d1_canals_08");
+    let baskets = [map.id("basket1"), map.id("basket2")];
+    for second in 0..12 {
+        let at = baskets.map(|id| map.at(id).z);
+        let speed = baskets.map(|id| map.body(id).linvel().z / SCALE);
+        let mass = baskets.map(|id| map.body(id).mass());
+        eprintln!("baskets after {second} s: {at:.1?}, speeds {speed:.1?}, {mass:.0?} kg");
+        map.run(67);
+    }
+    let mut map = load("d1_canals_03");
+    let stirrer = map.id("stinky_stirrer");
+    map.run(400);
+    let spin = map.body(stirrer).angvel().z.to_degrees();
+    eprintln!("stirrer {spin:.1} degrees/s");
+    assert!((spin.abs() - 30.).abs() < 2., "{spin}");
+}
+
+/// The props a phys_convert turns into objects have solids and fall.
+#[test]
+#[ignore = "requires an installed owned HL2 copy"]
+fn owned_converted_props_fall() {
+    for (name, converter, target) in [
+        ("d1_town_01", "tram_button_convert", "tram_button_model"),
+        ("d2_coast_05", "fall_powerpoll", "lightpoll"),
+        ("d2_coast_05", "rocks_convert", "rock1"),
+        ("d2_coast_08", "cable_hooks_01_converter", "cable_hooks_01"),
+    ] {
+        let mut map = load(name);
+        assert_eq!(map.world.warnings, Vec::<String>::new(), "{name}");
+        let converter = map.device(converter);
+        map.scene.send(converter, "ConvertTarget", "");
+        map.run(1);
+        for id in named(&map.world, target).collect::<Vec<_>>() {
+            assert!(
+                map.physics.object_body(id).is_some(),
+                "{name} {target} {id}"
+            );
+            eprintln!("{name} {target}: {:?} kg", map.physics.entity_mass(id));
+        }
+    }
 }

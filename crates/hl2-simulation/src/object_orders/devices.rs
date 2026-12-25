@@ -2,7 +2,7 @@
 //! them after they carried out its orders.
 
 use crate::entities::Scene;
-use crate::physics::{constraints, drives, sensors, Physics};
+use crate::physics::{constraints, convert::Convert, drives, sensors, Physics};
 use crate::sounds::SoundRequest;
 use modkit_core::World;
 
@@ -12,19 +12,32 @@ pub enum Input {
     Constraint(constraints::Input),
     Drive(drives::Input),
     Sensor(sensors::Input),
-}
-
-impl Physics {
-    pub(super) fn device_input(&mut self, world: &World, id: usize, input: Input, now: f64) {
-        match input {
-            Input::Constraint(input) => self.constraint_input(world, id, input),
-            Input::Drive(input) => self.drive_input(world, id, input),
-            Input::Sensor(input) => self.sensor_input(id, input, now),
-        }
-    }
+    /// ConvertTarget of a phys_convert, to the prop it converts.
+    Convert(Convert),
 }
 
 impl Scene {
+    pub(super) fn device_input(
+        &mut self,
+        world: &World,
+        physics: &mut Physics,
+        id: usize,
+        input: Input,
+    ) {
+        match input {
+            Input::Constraint(input) => physics.constraint_input(world, id, input),
+            Input::Drive(input) => physics.drive_input(world, id, input),
+            Input::Sensor(input) => physics.sensor_input(id, input, self.time),
+            Input::Convert(how) => {
+                let at = (self.states.get(id)).map(|state| (state.origin, state.rotation));
+                if at.is_some_and(|at| physics.convert(world, id, at, how)) {
+                    // UnlinkFromParent.
+                    self.states[id].parent = None;
+                }
+            }
+        }
+    }
+
     /// CPhysConstraint::OnBreak (`breaksound`, the output OnBreak, and the constraint is gone), the
     /// outputs of the sensors, and the devices whose entities came or went.
     pub(super) fn hear_devices(&mut self, world: &World, physics: &mut Physics) {

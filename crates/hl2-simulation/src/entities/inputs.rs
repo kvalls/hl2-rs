@@ -62,6 +62,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("prop_dynamic_override", objects::breakable),
     ("phys_ballsocket", devices::constraint),
     ("phys_constraint", devices::constraint),
+    ("phys_convert", devices::convert),
     ("phys_hinge", devices::constraint),
     ("phys_lengthconstraint", devices::constraint),
     ("phys_keepupright", devices::drive),

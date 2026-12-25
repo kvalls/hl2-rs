@@ -65,7 +65,7 @@ impl Inventory {
                 Order::Sleep => physics.rest_object(id, true),
                 Order::Drop => self.drop_carried(weapons, physics, scene, world, id),
                 Order::Move { origin, rotation } => physics.teleport_object(id, origin, rotation),
-                Order::Device(input) => physics.device_input(world, id, input, scene.time),
+                Order::Device(input) => scene.device_input(world, physics, id, input),
             }
         }
         scene.hear_devices(world, physics);

@@ -168,6 +168,13 @@ impl Physics {
         self.motion.still.insert(id, (handle, hold));
     }
 
+    /// An object that may move whatever its entity's keys say, without OnMotionEnabled.
+    pub(super) fn free(&mut self, id: usize) {
+        if self.motion.still.contains_key(&id) && self.enable_motion(id) {
+            self.motion.started.pop();
+        }
+    }
+
     /// The objects set moving since the last call.
     pub fn take_started(&mut self) -> Vec<usize> {
         std::mem::take(&mut self.motion.started)
