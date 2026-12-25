@@ -102,6 +102,7 @@ pub fn class_ai_activities(class: &str) -> &'static [&'static str] {
         ],
         "npc_cscanner" => &["ACT_SCANNER_FLARE_START", "ACT_SCANNER_FLARE_END"],
         "npc_manhack" => &["ACT_FLY", "ACT_MANHACK_UNPACK"],
+        "npc_vortigaunt" => &["ACT_VORTIGAUNT_HEAL"],
         "npc_barnacle" => &[
             "ACT_BARNACLE_SLURP",
             "ACT_BARNACLE_BITE_HUMAN",

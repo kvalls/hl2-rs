@@ -72,6 +72,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("env_entity_maker", scenes::entity_maker),
     ("npc_metropolice", scenes::rappeller),
     ("npc_combine_s", scenes::rappeller),
+    ("npc_vortigaunt", scenes::vortigaunt),
     ("point_viewcontrol", env::viewcontrol),
     ("env_zoom", env::zoom),
     ("env_fade", env::fade),

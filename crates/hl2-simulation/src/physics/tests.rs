@@ -309,6 +309,42 @@ fn runtime_spawn_copies_a_template_npc_with_hull_and_trace_shape() {
         .unwrap();
     assert_eq!(template.entity, 0);
 }
+/// d1_canals_01's boxcar door: npc_furniture is solid by its bone followers only, and has none.
+#[test]
+fn furniture_without_followers_stops_nobody() {
+    let blocks = |class: &str| {
+        let instance = modkit_core::ModelInstance {
+            background: false,
+            model: "synthetic_door.mdl".into(),
+            origin: Vec3::ZERO,
+            angles: Vec3::ZERO,
+            skin: 0,
+            body: 0,
+            scale: 1.,
+            kind: class.into(),
+            solid: true,
+            solid_mode: Some(6),
+            entity: Some(0),
+        };
+        let door = box_surface(Vec3::new(-2., -50., 0.), Vec3::new(2., 50., 100.));
+        let world = World {
+            entities: vec![modkit_core::Entity {
+                properties: vec![("classname".into(), class.into())],
+            }],
+            model_assets: BTreeMap::from([(instance.asset_key(), vec![door])]),
+            model_instances: vec![instance],
+            ..Default::default()
+        };
+        let (mins, maxs) = (Vec3::new(-16., -16., 0.), Vec3::new(16., 16., 72.));
+        let (from, to) = (Vec3::new(-60., 0., 1.), Vec3::new(60., 0., 1.));
+        Physics::new(&world)
+            .trace_hull(from, to, mins, maxs)
+            .fraction
+            < 1.
+    };
+    assert!(blocks("prop_dynamic"));
+    assert!(!blocks("npc_furniture"));
+}
 #[test]
 fn npc_hull_box_carries_the_player_while_traces_hit_the_model_shape() {
     // Synthetic citizen: an 8-unit-wide model column 60 tall (not game data).

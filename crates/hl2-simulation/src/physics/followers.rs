@@ -14,7 +14,9 @@ pub(super) struct Followers {
 }
 
 impl Physics {
-    /// Whether the instance is one of these; it has its colliders then.
+    /// Whether the instance is one of these; it has its colliders then. Furniture among the NPCs is
+    /// solid in no other way (CNPC_Furniture, genericmonster.cpp): a door without followers stops
+    /// nobody, d1_canals_01 has a clip brush in it.
     pub(super) fn add_followers(&mut self, world: &World, instance: &ModelInstance) -> bool {
         let key = instance.asset_key();
         let (Some(id), Some(followers), Some(rig)) = (
@@ -22,7 +24,7 @@ impl Physics {
             world.bone_followers.get(&key),
             world.rigs.get(&key),
         ) else {
-            return false;
+            return instance.kind == "npc_furniture";
         };
         let base = Mat4::from_rotation_translation(angles(instance.angles), instance.origin);
         let mut parts = Vec::new();

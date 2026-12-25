@@ -2,6 +2,7 @@
 //! air, what his feet are on, and how his steps and strokes sound.
 use super::Gameplay;
 use glam::Vec3;
+use hl2_simulation::entities::charging::Suit;
 use hl2_simulation::physics::Physics;
 use hl2_simulation::suit_power::{Device, Stride};
 use modkit_core::movement::{CollisionWorld, HULL_MAXS, HULL_MINS, Input, Player, TICK, water};
@@ -58,6 +59,15 @@ impl Gameplay {
         }
         let hit = self.player_damage.breathe(&self.inventory, now, air);
         self.scene.player_damage.extend(hit);
+        self.scene.charge_suits(
+            &self.world,
+            Suit {
+                feet: player.feet,
+                crouched: player.crouched,
+                inventory: &mut self.inventory,
+            },
+            TICK,
+        );
         input
     }
 

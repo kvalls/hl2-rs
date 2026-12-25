@@ -10,6 +10,7 @@ mod choreography;
 mod npc_damage;
 pub use npc_damage::NpcDamage;
 pub use parts::MovingParts;
+pub mod charging;
 mod color_correction;
 mod door_sounds;
 mod door_use;

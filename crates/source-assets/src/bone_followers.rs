@@ -8,10 +8,12 @@ use anyhow::{Context, Result};
 use modkit_core::{ConvexPiece, World};
 use std::collections::BTreeSet;
 
-/// Fills `World::bone_followers` for the solid prop_dynamics of a map whose models are loaded.
+/// Fills `World::bone_followers` for the solid prop_dynamics of a map whose models are loaded, and
+/// for its npc_furniture.
 pub fn resolve(world: &mut World, vfs: &Vfs) {
     let props = world.model_instances.iter();
-    let animated = props.filter(|i| i.solid && i.kind.starts_with("prop_dynamic"));
+    let moves = |kind: &str| kind.starts_with("prop_dynamic") || kind == "npc_furniture";
+    let animated = props.filter(|i| i.solid && moves(&i.kind));
     let models: BTreeSet<(String, String)> =
         animated.map(|i| (i.asset_key(), i.model.clone())).collect();
     for (key, model) in models {

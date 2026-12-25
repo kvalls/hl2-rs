@@ -46,6 +46,17 @@ pub(super) fn scripted_sequence(scene: &mut Scene, d: &Delivery) -> bool {
     true
 }
 
+/// ChargeTarget of a vortigaunt, and whether he may charge at all.
+pub(super) fn vortigaunt(scene: &mut Scene, d: &Delivery) -> bool {
+    match d.input {
+        "chargetarget" => scene.charge_target(d.world, d.id, &d.pending.parameter),
+        "enablearmorrecharge" => scene.allow_recharge(d.id, true),
+        "disablearmorrecharge" => scene.allow_recharge(d.id, false),
+        _ => return false,
+    }
+    true
+}
+
 /// BeginRappel of the police and the soldiers.
 pub(super) fn rappeller(scene: &mut Scene, d: &Delivery) -> bool {
     let begins = d.input == "beginrappel";

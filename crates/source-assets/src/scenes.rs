@@ -258,6 +258,29 @@ pub struct Event {
     pub channel: Option<usize>,
 }
 impl Event {
+    fn gesture(sequence: &str) -> Self {
+        Self {
+            kind: EventType::Gesture,
+            name: sequence.into(),
+            start: 0.,
+            end: None,
+            parameters: [sequence.into(), String::new(), String::new()],
+            ramp: Vec::new(),
+            flags: 0,
+            distance: 0.,
+            relative_tags: Vec::new(),
+            timing_tags: Vec::new(),
+            absolute_tags: Default::default(),
+            gesture_duration: None,
+            relative_reference: None,
+            flex_tracks: Vec::new(),
+            loop_count: None,
+            speech: None,
+            actor: None,
+            channel: None,
+        }
+    }
+
     pub fn resume_condition(&self) -> bool {
         self.flags & 1 != 0
     }
@@ -447,6 +470,17 @@ pub struct ChoreoScene {
     pub ignore_phonemes: bool,
 }
 impl ChoreoScene {
+    /// A scene of one gesture without tags, for a gesture that the game itself plays.
+    pub fn of_gesture(sequence: &str) -> Self {
+        Self {
+            text_crc32: 0,
+            actors: Vec::new(),
+            events: vec![Event::gesture(sequence)],
+            ramp: Vec::new(),
+            ignore_phonemes: false,
+        }
+    }
+
     pub fn parse(data: &[u8], strings: &[String]) -> Result<Self> {
         if data.len() > MAX_SCENE {
             bail!("compiled scene exceeds 16 MiB");

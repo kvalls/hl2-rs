@@ -1,4 +1,5 @@
-//! The parts that machines among the NPCs turn themselves, over their models' pose parameters.
+//! What some NPCs move beside their animation: the parts of machines, over their models' pose
+//! parameters, and a vortigaunt's charges.
 
 use std::collections::BTreeMap;
 
@@ -10,4 +11,6 @@ pub struct MovingParts {
     pub cameras: BTreeMap<usize, crate::ai::combine_camera::Aim>,
     /// Each manhack's panels, in degrees (`ai::manhack::PANELS`).
     pub manhack_panels: BTreeMap<usize, [f32; 4]>,
+    /// The vortigaunts that charge a suit.
+    pub(super) charging: super::charging::Charging,
 }
