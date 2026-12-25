@@ -1,5 +1,17 @@
 # MODLOG
 
+## 2026-12-25 - Plan the way back to 120 FPS
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6. No subagents.
+- Changed: documentation only.
+  - `docs/optimization-backlog.md`: the work order is now six stages toward 120 FPS. O56 is P1 and starts with a control build of 2026-12-05 instead of `dfd8b7a0`, which was already slow. O6, O31, O43 and O53 wait for the new baseline.
+  - `docs/performance.md`: the records that show when the frame rate went.
+- Why: owner request.
+- Tested how: reports and the Metal trace of 2026-12-16 compared with the records of 2026-12-01 and 2026-12-05; `scripts/checks/architecture.py` and `scripts/checks/test_hl2_performance_trace.py`.
+- Result: the main 3D pass took about ten times its fragment time of 2026-12-01 by 2026-12-16.
+- Still broken or not tested: nothing was built or run. The cause is unknown, and the comparison is not controlled.
+- Next: O56.
+
 ## 2026-12-25 - Review the priorities and blockers of both backlogs
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6. No subagents.

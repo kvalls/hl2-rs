@@ -1,4 +1,25 @@
 # Performance measurements - 2026-10-05
+## Where the frame rate went (2026-12-25, O56)
+
+Read from the existing records, nothing new was run. Apple M1 Pro, macOS Metal, 3456x2168.
+
+| Scene | Earlier | 2026-12-16 (`dfd8b7a0`) |
+|---|---|---|
+| `door-glass.json`, `frame_total` mean | 4.48 ms (2026-12-05) | 37.80 ms |
+| `shield-barricade.json`, `frame_total` mean | 4.19 ms (2026-12-05) | 30.73 ms |
+| `main_pass_3d` fragment, per frame | 2.1 to 3.0 ms (live Canals, 2026-12-01) | 31.79 ms (live door glass) |
+| `main_pass_3d` vertex, per frame | 0.19 to 0.48 ms | 0.15 ms |
+| `source_bloom` fragment, per frame | 0.35 to 0.63 ms | 0.29 ms |
+
+- Bloom, upscaling and vertex work cost no more than before, so a slower GPU clock or an unfocused
+  window does not explain the main pass. The O55 note of 2026-12-16 put it down to the window.
+- The likely range is 2026-12-05 to 2026-12-16: detail textures, fog, directional lightmaps,
+  water reflections, prop reflections, studio normal maps, phong. No commit is named yet.
+- Not a controlled comparison: the scenes of the pass rows differ, the settings of 2026-12-16 are
+  not recorded, the runs of 2026-12-05 may not have waited for the GPU as headless runs do, and
+  the shield capture of 2026-12-16 began with the GPU at 100% and exited with code 1.
+  A build of 2026-12-05 against HEAD under one settings file is **not tested**.
+
 ## HEAD baseline after the merges (2026-12-25, O56)
 
 Apple M1 Pro, macOS Metal, release builds, `capture.py headless --mode stages` on
