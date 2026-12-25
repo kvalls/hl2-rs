@@ -26,6 +26,7 @@ mod round_sweep;
 mod shadow_push;
 mod solids;
 mod springs;
+mod waters;
 pub use collisions::{impact_order, PhysicsCollision};
 use solids::{authored_mass_properties, piece_shape, solid_masses};
 #[derive(Clone, Copy, Debug, Default)]
@@ -518,7 +519,7 @@ pub struct Physics {
     npc_collider_contents: HashMap<ColliderHandle, u32>,
     player_world_brushes: Vec<Brush>,
     /// Where the map's water and slime are.
-    pub liquids: modkit_core::Liquids,
+    waters: waters::Waters,
     player_convex_cache: Mutex<player_convex::ConvexCache>,
     pub dynamic: BTreeMap<usize, RigidBodyHandle>,
     /// Surfaceprop of each authored VPhysics prop (entity id -> lowercase name).
@@ -679,7 +680,7 @@ impl Physics {
     pub fn new(world: &World) -> Self {
         let mut p = Self {
             player_world_brushes: world.brushes.clone(),
-            liquids: modkit_core::Liquids::new(&world.water_brushes),
+            waters: waters::Waters::new(world),
             air_density: crate::drag::AIR_DENSITY,
             ..Self::default()
         };
@@ -1342,12 +1343,6 @@ impl Physics {
             }
         }
     }
-    fn hitgroup(&self, handle: ColliderHandle) -> i32 {
-        self.collider_hitgroups.get(&handle).copied().unwrap_or(0)
-    }
-    fn hitbox_bone(&self, handle: ColliderHandle) -> Option<usize> {
-        self.collider_hitbox_bones.get(&handle).copied()
-    }
     pub fn set_entity(&mut self, id: usize, origin: Vec3, rotation: Quat, enabled: bool) {
         let dynamic = self.dynamic.get(&id).copied();
         if dynamic
@@ -1360,6 +1355,7 @@ impl Physics {
                 .set_enabled(enabled);
         }
         self.move_npc_shadow(id, origin, enabled);
+        self.waters.put(id, origin, enabled);
         if let Some(set) = self.studio_hitboxes.get(&id) {
             for (c, ..) in &set.boxes {
                 if let Some(collider) = self.colliders.get_mut(*c) {

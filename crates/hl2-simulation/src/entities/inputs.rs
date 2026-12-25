@@ -42,6 +42,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("func_door_rotating", doors::door),
     ("prop_door_rotating", doors::door),
     ("func_movelinear", doors::movelinear),
+    ("func_water_analog", doors::movelinear),
     ("func_useableladder", |scene, d| {
         scene.trains.player_ladders.input(d.id, d.input)
     }),

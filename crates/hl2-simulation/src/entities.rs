@@ -35,7 +35,7 @@ mod startup;
 pub use startup::weapon_idle_activity;
 mod touch;
 mod tracktrain;
-mod triggers;
+pub(crate) mod triggers;
 mod turning;
 mod types;
 use turning::{angle_diff, clamp_yaw};
