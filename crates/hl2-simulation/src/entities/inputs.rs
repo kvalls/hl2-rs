@@ -7,6 +7,7 @@ use glam::Vec3;
 use modkit_core::{Entity, World};
 
 mod beams;
+mod devices;
 mod doors;
 mod env;
 mod lights;
@@ -59,6 +60,12 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("func_breakable", objects::breakable),
     ("prop_dynamic", objects::breakable),
     ("prop_dynamic_override", objects::breakable),
+    ("phys_ballsocket", devices::constraint),
+    ("phys_constraint", devices::constraint),
+    ("phys_hinge", devices::constraint),
+    ("phys_lengthconstraint", devices::constraint),
+    ("phys_ragdollconstraint", devices::constraint),
+    ("phys_slideconstraint", devices::constraint),
     ("logic_relay", logic::relay),
     ("logic_branch", logic::branch),
     ("logic_case", logic::case),

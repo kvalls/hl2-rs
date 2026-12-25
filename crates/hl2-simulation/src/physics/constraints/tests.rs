@@ -1,0 +1,259 @@
+use super::*;
+use crate::entities::Scene;
+use crate::gameplay::Inventory;
+use modkit_core::{Brush, BrushModel, PhysicsSolid, Plane};
+
+const TICK: f32 = 0.015;
+
+fn entity(keys: &[(&str, &str)]) -> Entity {
+    let own = |(k, v): &(&str, &str)| (k.to_string(), v.to_string());
+    Entity {
+        properties: keys.iter().map(own).collect(),
+    }
+}
+
+/// A cube of 12 units and 10 kg around the entity's origin.
+fn cube(id: usize) -> BrushModel {
+    let side = |normal: Vec3| Plane {
+        normal,
+        distance: 6.,
+    };
+    BrushModel {
+        id,
+        surfaces: Vec::new(),
+        brushes: vec![Brush {
+            planes: (Vec3::AXES.iter())
+                .flat_map(|n| [side(*n), side(-*n)])
+                .collect(),
+            contents: 1,
+        }],
+        mins: Vec3::splat(-6.),
+        maxs: Vec3::splat(6.),
+    }
+}
+
+/// A map without a floor: entity 0 is the box "load" at height 100, entity 1 the box "other" 40
+/// units beside it, entity 2 the constraint, entity 3 hears OnBreak.
+struct Map {
+    world: World,
+    scene: Scene,
+    physics: Physics,
+    inventory: Inventory,
+}
+
+impl Map {
+    fn new(constraint: &[(&str, &str)]) -> Self {
+        let mut keys = vec![("targetname", "hold"), ("OnBreak", "seen,Enable,,0,-1")];
+        keys.extend_from_slice(constraint);
+        let object = |name: &str, model: &str, origin: &str| {
+            entity(&[
+                ("classname", "func_physbox"),
+                ("targetname", name),
+                ("model", model),
+                ("origin", origin),
+            ])
+        };
+        let mut world = World {
+            entities: vec![
+                object("load", "*1", "0 0 100"),
+                object("other", "*2", "40 0 100"),
+                entity(&keys),
+                entity(&[
+                    ("classname", "func_brush"),
+                    ("targetname", "seen"),
+                    ("StartDisabled", "1"),
+                ]),
+            ],
+            brush_models: vec![cube(1), cube(2)],
+            ..Default::default()
+        };
+        for id in [1, 2] {
+            let solid = PhysicsSolid {
+                mass: 10.,
+                surfaceprop: "metal".into(),
+                ..Default::default()
+            };
+            world.brush_model_physics.insert(id, solid);
+        }
+        let (scene, physics) = (Scene::new(&world), Physics::new(&world));
+        Self {
+            world,
+            scene,
+            physics,
+            inventory: Inventory::default(),
+        }
+    }
+
+    fn run(&mut self, ticks: usize) {
+        for _ in 0..ticks {
+            let (scene, physics) = (&mut self.scene, &mut self.physics);
+            scene.follow_objects(physics);
+            scene.tick(&self.world, Vec3::new(0., 0., -5000.), TICK);
+            let weapons = Default::default();
+            (self.inventory).carry_out_orders(&weapons, &self.world, scene, physics);
+            for (id, state) in scene.states.iter().enumerate() {
+                physics.set_entity(id, state.origin, state.rotation, !state.killed);
+            }
+            physics.tick(TICK);
+        }
+    }
+
+    fn at(&self, id: usize) -> Vec3 {
+        self.physics.entity_pose(id).unwrap().0
+    }
+
+    fn broke(&self) -> bool {
+        self.scene.states[3].enabled
+    }
+}
+
+const SOCKET: [(&str, &str); 3] = [
+    ("classname", "phys_ballsocket"),
+    ("attach1", "load"),
+    ("origin", "0 0 100"),
+];
+
+#[test]
+fn break_frees_the_load_with_its_sound_and_output() {
+    let mut keys = SOCKET.to_vec();
+    keys.push(("breaksound", "Wood.Break"));
+    let mut map = Map::new(&keys);
+    assert_eq!(map.physics.constraint_errors, Vec::<String>::new());
+    map.run(60);
+    assert!((map.at(0).z - 100.).abs() < 0.5, "{}", map.at(0));
+    assert!(map.at(1).z < 0., "the free box fell");
+    map.scene.send(2, "Break", "");
+    map.run(4);
+    assert!(map.broke());
+    assert!(map.scene.states[2].killed, "it is gone");
+    let sound = map.scene.sounds.iter().find(|s| s.name == "Wood.Break");
+    assert!(sound.unwrap().origin.unwrap().distance(Vec3::Z * 100.) < 2.);
+    map.run(60);
+    assert!(map.at(0).z < 0., "{}", map.at(0));
+}
+
+#[test]
+fn turn_off_lets_go_and_turn_on_holds_again() {
+    let mut keys = SOCKET.to_vec();
+    // SF_CONSTRAINT_START_INACTIVE.
+    keys.push(("spawnflags", "4"));
+    let mut map = Map::new(&keys);
+    map.run(5);
+    let fallen = map.at(0).z;
+    assert!(fallen < 99.9, "it starts off: {fallen}");
+    map.scene.send(2, "TurnOn", "");
+    map.run(100);
+    assert!((map.at(0).z - 100.).abs() < 0.5, "{}", map.at(0));
+    map.scene.send(2, "TurnOff", "");
+    map.run(40);
+    assert!(map.at(0).z < 50., "{}", map.at(0));
+    assert!(!map.broke() && !map.scene.states[2].killed);
+}
+
+#[test]
+fn kill_lets_go_without_an_output() {
+    let mut map = Map::new(&SOCKET);
+    map.run(20);
+    map.scene.send(2, "Kill", "");
+    map.run(40);
+    assert!(map.at(0).z < 50. && !map.broke());
+}
+
+/// 10 kg weigh 22.05 pounds: a limit above that holds the box, one below lets it fall.
+#[test]
+fn a_constraint_breaks_when_more_than_its_limit_hangs_on_it() {
+    for (limit, holds) in [("25", true), ("20", false)] {
+        let mut keys = SOCKET.to_vec();
+        keys.push(("forcelimit", limit));
+        let mut map = Map::new(&keys);
+        map.run(40);
+        assert_eq!(!map.broke(), holds, "{limit} pounds");
+        assert_eq!(map.at(0).z > 99., holds, "{limit} pounds: {}", map.at(0));
+    }
+}
+
+#[test]
+fn an_object_that_is_removed_frees_the_other() {
+    let mut map = Map::new(&[
+        ("classname", "phys_constraint"),
+        ("attach1", "load"),
+        ("attach2", "other"),
+        ("origin", "20 0 100"),
+    ]);
+    map.run(20);
+    let apart = map.at(1) - map.at(0);
+    assert!(apart.distance(Vec3::X * 40.) < 0.5, "{apart}");
+    map.scene.send(0, "Kill", "");
+    map.run(20);
+    let (gone, free) = (map.at(0).z, map.at(1).z);
+    map.run(20);
+    assert_eq!(map.at(0).z, gone);
+    assert!(map.at(1).z < free - 20.);
+}
+
+/// The dock gate of d1_canals_05 in small: a box that slides on a slanted axis between its ends.
+#[test]
+fn a_slide_moves_its_load_along_the_axis_and_stops_at_the_ends() {
+    let mut map = Map::new(&[
+        ("classname", "phys_slideconstraint"),
+        ("attach2", "load"),
+        ("origin", "0 0 100"),
+        ("slideaxis", "0 0 70"),
+        // SF_SLIDE_LIMIT_ENDS.
+        ("spawnflags", "2"),
+    ]);
+    map.run(200);
+    let at = map.at(0);
+    assert!(at.distance(Vec3::Z * 70.) < 0.5, "{at}");
+    let slide = map.physics.object_body(0).unwrap();
+    map.physics.bodies[slide].set_linvel(Vec3::new(3., 3., 0.), true);
+    map.run(20);
+    assert!(map.at(0).truncate().length() < 0.2, "{}", map.at(0));
+}
+
+/// 10 kg press with 6000 kg in/s^2 on a slide straight down: more friction than that holds them.
+#[test]
+fn slide_friction_holds_what_is_lighter() {
+    for (friction, stays) in [("10000", true), ("3000", false)] {
+        let mut map = Map::new(&[
+            ("classname", "phys_slideconstraint"),
+            ("attach1", "load"),
+            ("origin", "0 0 100"),
+            ("slideaxis", "0 0 70"),
+            ("slidefriction", friction),
+        ]);
+        map.run(100);
+        let fell = 100. - map.at(0).z;
+        assert_eq!(fell < 2., stays, "{friction}: {fell}");
+    }
+}
+
+/// d1_canals_05's shock puzzle: the box hangs on a rope that is shorter than where it stands once
+/// the map turns it on.
+#[test]
+fn a_rope_pulls_its_load_up_to_its_length() {
+    for keys in [
+        [
+            ("attach2", "load"),
+            ("origin", "0 0 200"),
+            ("attachpoint", "0 0 100"),
+        ],
+        [
+            ("attach1", "load"),
+            ("origin", "0 0 100"),
+            ("attachpoint", "0 0 200"),
+        ],
+    ] {
+        let mut all = keys.to_vec();
+        all.extend([
+            ("classname", "phys_lengthconstraint"),
+            ("spawnflags", "4"),
+            ("addlength", "-32"),
+        ]);
+        let mut map = Map::new(&all);
+        map.run(1);
+        map.scene.send(2, "TurnOn", "");
+        map.run(300);
+        assert!((map.at(0).z - 132.).abs() < 2., "{}", map.at(0));
+    }
+}

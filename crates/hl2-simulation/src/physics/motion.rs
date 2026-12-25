@@ -112,13 +112,13 @@ impl Physics {
     /// An object that may not move stands where its entity is.
     pub(super) fn place_still(&mut self, id: usize, target: Option<Pose>, enabled: bool) {
         let still = self.motion.still.get(&id).map(|(body, _)| *body);
-        let (Some(body), Some(target)) = (still.and_then(|b| self.bodies.get_mut(b)), target)
-        else {
+        let (Some(still), Some(target)) = (still, target) else {
             return;
         };
-        if body.is_enabled() != enabled {
-            body.set_enabled(enabled);
-        }
+        self.set_body_enabled(still, enabled);
+        let Some(body) = self.bodies.get_mut(still) else {
+            return;
+        };
         if *body.position() != target {
             body.set_position(target, false);
         }
