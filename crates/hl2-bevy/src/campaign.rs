@@ -173,10 +173,8 @@ pub fn poll(
     };
     let previous_eye = glam::Vec3::from_array(sim.eye().to_array());
     let eye = if job.request.direct {
-        options
-            .position
-            .map(|p| glam::Vec3::from_array(p.to_array()))
-            .unwrap_or(loaded.world.spawn().0)
+        let given = options.position.map(|p| p.to_array().into());
+        given.unwrap_or(loaded.world.spawn().0)
     } else {
         hl2_simulation::campaign::arrival(
             &game.world,
@@ -185,7 +183,8 @@ pub fn poll(
             &job.request.landmark,
         )
     };
-    loading::carry_state(&job.request, &mut loaded, &mut game);
+    let moved = (&sim.physics, eye - previous_eye);
+    loading::carry_state(&job.request, &mut loaded, &mut game, moved);
     loaded.gameplay.consume_attacks();
     campaign.history.push(serde_json::json!({"from":game.world.name,"to":loaded.world.name,"direct":job.request.direct,"landmark":job.request.landmark,
         "previous_eye":previous_eye.to_array(),"arrival_eye":eye.to_array(),"inventory":loaded.gameplay.inventory,"previous_time":game.scene.time}));

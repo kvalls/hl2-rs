@@ -438,7 +438,9 @@ pub fn attention_pvs(
     for (id, entity) in game.world.entities.iter().enumerate() {
         let tongue = game.scene.tongues.get(&id);
         let beam = beams.get(&id);
-        let tracked = tongue.is_some() || beam.is_some();
+        // CItem_DynamicResupply::CheckPVSThink asks as well.
+        let resupply = entity.class() == "item_dynamic_resupply";
+        let tracked = tongue.is_some() || beam.is_some() || resupply;
         if !tracked && !hl2_simulation::attention::is_flex_actor(entity.class()) {
             continue;
         }

@@ -50,6 +50,20 @@ fn own_move(sim: &mut Simulation, mut input: Input, game: Option<&mut Gameplay>)
     sim.player.step(input, &sim.physics, TICK);
 }
 
+/// What this tick's trigger_pushes do; on a ladder only those that take the player off it.
+fn push_player(sim: &mut Simulation, game: &mut Gameplay) {
+    let trains = &mut game.scene.trains;
+    let push = trains.player_push;
+    let holds = trains.player_ladders.climbing() && !push.ladder;
+    let base = if holds { Vec3::ZERO } else { push.base };
+    if base != Vec3::ZERO {
+        trains.player_ladders.cancel();
+    }
+    sim.player.velocity += push.impulse;
+    sim.player.grounded &= push.impulse.z <= 0.;
+    sim.player.set_base_velocity(base, TICK);
+}
+
 fn apply(sim: &mut Simulation, game: &mut Gameplay) {
     game.scene.shakes.player_airborne = !sim.player.grounded;
     if let Some(teleport) = game.scene.trains.teleport.take() {
@@ -65,6 +79,7 @@ fn apply(sim: &mut Simulation, game: &mut Gameplay) {
     if sim.player.dead {
         return;
     }
+    push_player(sim, game);
     let time = game.scene.time;
     let trains = &game.scene.trains;
     let pushes = (trains.pushes.iter().map(|push| (push, true)))

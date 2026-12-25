@@ -22,6 +22,7 @@ pub mod sky;
 pub mod sounds;
 pub mod surfaceprops;
 pub mod titles;
+pub mod vehicle_models;
 pub mod visibility;
 pub mod vox;
 pub mod vpk;

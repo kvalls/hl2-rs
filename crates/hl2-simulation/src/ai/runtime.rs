@@ -5,8 +5,7 @@
 //! `ai_enable`, on by default like Source's ai_disabled 0). NPCs owned by a
 //! scripted_sequence or a choreographed scene are NPC_STATE_SCRIPT and the AI leaves
 //! them alone. Simplified from the SDK: every NPC thinks every 0.1 s (no PVS/efficiency
-//! throttling, no think staggering). Class layers: npc_metropolice and the humanoids
-//! (npc_citizen, npc_barney, npc_alyx, npc_combine_s); other classes have no AI yet.
+//! throttling, no think staggering). Each class's own layer is in `class`.
 use super::assault;
 use super::bird;
 use super::conditions::{
@@ -52,6 +51,7 @@ mod equipment;
 mod events;
 mod gather;
 mod goal_inputs;
+mod helicopters;
 mod manhacks;
 mod navlinks;
 pub(super) mod push;

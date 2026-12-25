@@ -27,6 +27,8 @@ mod shadow_push;
 mod sight;
 mod solids;
 mod springs;
+pub mod vehicles;
+mod waters;
 pub use collisions::{impact_order, PhysicsCollision};
 use solids::{authored_mass_properties, piece_shape, solid_masses};
 #[derive(Clone, Copy, Debug, Default)]
@@ -521,7 +523,7 @@ pub struct Physics {
     npc_collider_contents: HashMap<ColliderHandle, u32>,
     player_world_brushes: Vec<Brush>,
     /// Where the map's water and slime are.
-    pub liquids: modkit_core::Liquids,
+    waters: waters::Waters,
     player_convex_cache: Mutex<player_convex::ConvexCache>,
     pub dynamic: BTreeMap<usize, RigidBodyHandle>,
     /// Surfaceprop of each authored VPhysics prop (entity id -> lowercase name).
@@ -682,7 +684,7 @@ impl Physics {
     pub fn new(world: &World) -> Self {
         let mut p = Self {
             player_world_brushes: world.brushes.clone(),
-            liquids: modkit_core::Liquids::new(&world.water_brushes),
+            waters: waters::Waters::new(world),
             air_density: crate::drag::AIR_DENSITY,
             ..Self::default()
         };
@@ -1025,7 +1027,7 @@ impl Physics {
             .and_then(|e| e.get("spawnflags"))
             .and_then(|f| f.parse::<u32>().ok())
             .unwrap_or(0);
-        let dynamic = instance.kind.starts_with("prop_physics");
+        let dynamic = modkit_core::moves_by_physics(&instance.kind);
         let hold =
             (instance.entity.and_then(|id| world.entities.get(id))).and_then(motion::Hold::of);
         // The installed rotating door's VVD bind mesh points along X, but
@@ -1043,9 +1045,8 @@ impl Physics {
         // VPhysics props, also those that may not move, use their authored .phy pieces once
         // the model loader read the solid parameters (CPhysicsProp::CreateVPhysics);
         // otherwise the prior render-hull policy stays.
-        let authored = (instance.kind.starts_with("prop_physics"))
-            .then(|| world.model_physics.get(&instance.asset_key()))
-            .flatten();
+        let authored = world.model_physics.get(&instance.asset_key());
+        let authored = authored.filter(|_| dynamic);
         let native_eligible = instance.solid_as_compiled(&world.entities) || authored.is_some();
         let key = (instance.asset_key(), dynamic, clip.clone(), native_eligible);
         let cached = shape_cache.entry(key).or_insert_with(|| {
@@ -1340,12 +1341,6 @@ impl Physics {
             }
         }
     }
-    fn hitgroup(&self, handle: ColliderHandle) -> i32 {
-        self.collider_hitgroups.get(&handle).copied().unwrap_or(0)
-    }
-    fn hitbox_bone(&self, handle: ColliderHandle) -> Option<usize> {
-        self.collider_hitbox_bones.get(&handle).copied()
-    }
     pub fn set_entity(&mut self, id: usize, origin: Vec3, rotation: Quat, enabled: bool) {
         let dynamic = self.dynamic.get(&id).copied();
         if dynamic
@@ -1358,6 +1353,7 @@ impl Physics {
                 .set_enabled(enabled);
         }
         self.move_npc_shadow(id, origin, enabled);
+        self.waters.put(id, origin, enabled);
         if let Some(set) = self.studio_hitboxes.get(&id) {
             for (c, ..) in &set.boxes {
                 if let Some(collider) = self.colliders.get_mut(*c) {

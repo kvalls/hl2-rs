@@ -88,6 +88,10 @@ pub struct Entity {
 fn is_plain_actor_class(class: &str) -> bool {
     matches!(class, "generic_actor" | "cycler_actor")
 }
+/// A class whose model is one body of the physics from the start: props, and vehicles.
+pub fn moves_by_physics(class: &str) -> bool {
+    class.starts_with("prop_physics") || class == "prop_vehicle_airboat"
+}
 /// `Entity::is_actor` by class.
 pub fn is_actor_class(class: &str) -> bool {
     class.starts_with("npc_") || is_plain_actor_class(class)
@@ -137,6 +141,24 @@ pub struct Plane {
 pub struct Brush {
     pub planes: Vec<Plane>,
     pub contents: u32,
+}
+impl Brush {
+    /// An axis-aligned box brush.
+    pub fn cuboid(min: Vec3, max: Vec3, contents: u32) -> Self {
+        let faces = [
+            (Vec3::X, max.x),
+            (-Vec3::X, -min.x),
+            (Vec3::Y, max.y),
+            (-Vec3::Y, -min.y),
+            (Vec3::Z, max.z),
+            (-Vec3::Z, -min.z),
+        ];
+        let planes = faces.map(|(normal, distance)| Plane { normal, distance });
+        Self {
+            planes: planes.to_vec(),
+            contents,
+        }
+    }
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct World {

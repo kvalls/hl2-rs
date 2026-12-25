@@ -1,3 +1,4 @@
+mod crates;
 mod shotgun;
 #[test]
 fn an_empty_frag_switches_to_the_heaviest_weapon_with_ammo() {

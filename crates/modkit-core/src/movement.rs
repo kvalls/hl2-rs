@@ -5,6 +5,7 @@ use serde::Serialize;
 mod ground;
 mod leash;
 mod legs;
+mod pushed;
 pub mod water;
 pub use leash::Leash;
 pub const TICK: f32 = 0.015;
@@ -97,6 +98,8 @@ pub struct Player {
     pub wish_velocity: Vec3,
     /// The velocity this step's move set out with, before anything blocked it.
     pub swept_velocity: Vec3,
+    /// CBaseEntity::GetBaseVelocity: what a push carries him along with (`set_base_velocity`).
+    pub base_velocity: Vec3,
     /// CGameMovement::CheckStuck blocked this step: the hull starts inside a solid.
     pub stuck: bool,
     /// m_outStepHeight: how far StepMove raised the feet this step.
@@ -172,6 +175,7 @@ impl Player {
             dead: false,
             wish_velocity: Vec3::ZERO,
             swept_velocity: Vec3::ZERO,
+            base_velocity: Vec3::ZERO,
             stuck: false,
             step_height: 0.,
             stuck_last: 0,
@@ -346,7 +350,7 @@ impl Player {
         }
         // Source starts the first gravity half-step before checking for a jump,
         // including while grounded. Ground walking clears it again below.
-        self.velocity.z -= 300. * dt;
+        self.start_gravity(dt);
         let forward = Vec3::new(input.yaw.cos(), input.yaw.sin(), 0.);
         let right = Vec3::new(input.yaw.sin(), -input.yaw.cos(), 0.);
         // CheckParameters crops the command components before CheckJumpButton
@@ -419,7 +423,7 @@ impl Player {
             }
         }
         let walks = self.grounded;
-        self.step_move(world, dt);
+        self.carried_along((world, dt), Self::step_move);
         if walks {
             self.stay_on_ground(world);
         }

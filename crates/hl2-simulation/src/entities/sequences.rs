@@ -238,7 +238,7 @@ impl Scene {
         }
     }
 
-    pub(super) fn animate(&mut self, world: &World, id: usize, name: &str, finish: bool) -> bool {
+    pub(crate) fn animate(&mut self, world: &World, id: usize, name: &str, finish: bool) -> bool {
         let key = world
             .model_instances
             .iter()
