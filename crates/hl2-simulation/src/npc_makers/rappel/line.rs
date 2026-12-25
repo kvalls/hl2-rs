@@ -29,7 +29,7 @@ const POINTS: usize = 5;
 
 /// A line whose man is down, or dead.
 #[derive(Clone, Debug)]
-pub(super) struct Dropped {
+pub(in crate::npc_makers) struct Dropped {
     since: f64,
     floor: f32,
     spacing: f32,
@@ -42,7 +42,7 @@ impl Dropped {
     /// CutZipline: as long as he slid, hanging straight down from where he had hung.
     pub(super) fn new(id: usize, anchor: Vec3, feet: Vec3, time: f64) -> Self {
         let spacing = (anchor.z - feet.z).abs() / (POINTS - 1) as f32;
-        let roll = |salt: u32| (crate::fire::roll(id, time, salt) * 2. - 1.) * DRIFT;
+        let roll = |salt: u64| (crate::fire::roll(id, time, salt) * 2. - 1.) * DRIFT;
         Self {
             since: time,
             floor: feet.z + LOOSE_WIDTH * 0.5,

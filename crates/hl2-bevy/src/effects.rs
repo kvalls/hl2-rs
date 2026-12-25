@@ -4,6 +4,7 @@ mod gibs;
 mod initial;
 mod material;
 mod model_reading;
+mod playing;
 mod shots;
 mod sprite_modes;
 use crate::{assets::LoadedMap, gameplay::Gameplay, rendering, simulation::Simulation};
@@ -678,40 +679,7 @@ pub fn present(
     let view = (sim.view_origin().to_array(), direction);
     frame_quads::env_beams(&game, &mut effects, view);
     frame_quads::env_sprites(&game, &mut effects, &sim.physics, view);
-    // C_EntityFlame's burning_character on burning props (control points: the prop's
-    // center and world bounds).
-    {
-        let eye = glam::Vec3::from_array(sim.eye().to_array());
-        use hl2_simulation::pcf_runtime::{BURNING_CHARACTER, ControlPoints, Playing};
-        let points = |id: usize, (min, max): (glam::Vec3, glam::Vec3)| Playing {
-            key: id,
-            system: BURNING_CHARACTER,
-            points: ControlPoints {
-                origin: (min + max) * 0.5,
-                model_min: min,
-                model_max: max,
-            },
-            stopped: false,
-        };
-        let fires = &game.scene.fires;
-        let bodies = fires.flames.keys().filter_map(|&id| {
-            let state = game.scene.states.get(id).filter(|s| !s.killed)?;
-            let bounds = sim.physics.entity_world_bounds(id).unwrap_or((
-                state.origin - glam::Vec3::splat(16.),
-                state.origin + glam::Vec3::splat(16.),
-            ));
-            Some(points(id, bounds))
-        });
-        // The corpse keeps the NPC's id, so its flames carry on from the body.
-        let corpses = fires
-            .burning_corpses(game.scene.time)
-            .filter_map(|id| Some(points(id, game.ragdolls.bounds(id, &sim.physics)?)));
-        let charging = game.scene.charging_looks();
-        let playing: Vec<_> = bodies.chain(corpses).chain(charging).collect();
-        effects
-            .source
-            .play(&playing, eye, direction, game.scene.time, sim.paused());
-    }
+    playing::particle_systems(&game, &sim, &mut effects, direction);
     frame_quads::stunstick_glows(&game, &mut effects, direction);
     effects.draws = effects.source.quads.len();
     let quads = std::mem::take(&mut effects.source.quads);
