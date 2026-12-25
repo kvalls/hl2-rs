@@ -16,8 +16,12 @@ pitch, wait 240 ticks, `screenshot`. Eyes are fly-camera eyes; positive pitch lo
 | Drum | (704, -5876, 540) 270 to (748, -5892, 540) 225, four steps, -5 | Dents and rings lit from one side |
 | Plaza, pistol | (-3125, -2048, 128) 150, 165, 180, 198, 215/0; Combine wall (-1856, -800, 60) 80, 100/0 | Doors, weapon sheen, green door light |
 
-A native reference run was **not tested**: two startup scripts ran their waits before the map
-had loaded, so no posed view came out. Continuous motion, Windows retail and frame cost are
+No new native view came out: two startup scripts ran their waits before the map had loaded.
+Native reference frames recorded 2026-12-14 (1280×720, OpenGL, a recompiled Linux build, not
+Windows retail) pair with the drum at yaw 270 and 225 (specular off; the drum has none) and the
+doors at yaw 180 and 198 (no weapon). Seen at normal size: the drum dents and light match,
+the yaw 225 face is slightly brighter and cooler here; the door wood has clearly more gloss here.
+Native views of all other poses are **not tested**. Continuous motion, Windows retail and frame cost are
 **not tested**.
 
 ## Studio tangents and reflections (2026-12-18)

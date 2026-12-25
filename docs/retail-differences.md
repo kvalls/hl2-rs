@@ -37,7 +37,7 @@ can proceed. Keep priority separate from readiness.
 | Order | Ready now | First bounded check |
 |---|---|---|
 | 1 | Episode One, end of `ep1_citadel_00` | Build the current tree and replay the map from Alyx's climb on. If it still cannot reach the level change without help, at the climb or at a later stop, raise the row to P0. |
-| 2 | Water, Refraction, Bumped diffuse lighting, Model envmaps | Take the six views of the [playtest queue](#human-playtest-queue) again, here and in the native game. The owner only has to judge them. |
+| 2 | Water, Refraction, Bumped diffuse lighting, Model envmaps | Rewrite views of the [playtest queue](#human-playtest-queue) are taken. Native views remain for Canals water, the coast, the shield, door glass and most poses of the other two rows; the owner judges the pairs or compares in play. |
 | 3 | Vehicles | Trace the first airboat entry and exit (`d1_canals_05`) against installed entities and native behavior. |
 | 4 | NPC classes without AI | Take the floor turret first: it stands still, and 49 are in 11 maps. |
 | 5 | Combine balls | Spawn, hold and grab the balls of one `d3_citadel_03` generator and check that its shield wall goes off and on. |
@@ -72,7 +72,7 @@ This file is the backlog of retail differences. Every agent keeps it current:
 
 ## Human playtest queue
 
-**Rewrite views captured 2026-12-25; native views not tested.** Settled poses of all six rows,
+**Rewrite views captured 2026-12-25; native views only for two drum and two door poses.** Settled poses of all six rows,
 after linear-light texture filtering (2026-12-24), are on the ignored page
 `artifacts/stage3/compare.html` ([how](validation.md#playtest-queue-views-2026-12-25)).
 The owner compares these scenes in retail and the rewrite. Record a satisfactory result or a visible discrepancy per
@@ -121,15 +121,15 @@ Updated 2026-12-25. Every open or partial row was re-read against the code and i
 | Common console commands | P3 | minor | **Blocked on Saves**. `bind`, `bindtoggle`, `god`, `kill`, `changelevel`, `cvarlist`, `incrementvar`, `sv_infinite_aux_power` and others landed; `save` / `load` remain with the save system. |
 | Aim assist | P2 | gap | **Ready, then human playtest for feel**. The vehicle part waits for Vehicles. Five weapons plus the RPG implemented; packaged feel check, vehicle/console sticky aim, the `FL_FLY` exemption, physcannon assist and water rules remain. |
 | Gamepad input and rumble | P2 | gap | **Ready; a gamepad is needed to check it**. No gamepad input: the Gamepad page stores settings with no effect and shakes do not rumble. |
-| Station 02 lamp intensity | P3 | minor | **Rewrite views captured (2026-12-25), native views not tested; human comparison**. Compare again: textures have been filtered in linear light since 2026-12-24. One fixture's brightness and cage; the door stays too bright independently. |
+| Station 02 lamp intensity | P3 | minor | **Rewrite views captured (2026-12-25), native views partial or not tested; human comparison**. Compare again: textures have been filtered in linear light since 2026-12-24. One fixture's brightness and cage; the door stays too bright independently. |
 | Detail props | P2 | minor | Upright sprites draw on 78 maps; model records, fixed and aligned cards, cross/tri shapes, sway and lightstyles remain. |
-| Water | P1 | gap | **Rewrite views captured (2026-12-25), native views not tested; human comparison**. Coast underwater distortion and surface recovery verified in packaged views. Match the moving surface and submerged views to retail. The SDK specifies the 2D sky in planar reflections. |
+| Water | P1 | gap | **Rewrite views captured (2026-12-25), native views partial or not tested; human comparison**. Coast underwater distortion and surface recovery verified in packaged views. Match the moving surface and submerged views to retail. The SDK specifies the 2D sky in planar reflections. |
 | Ropes and cables | P2 | minor | Sag, parenting and gusts draw; `env_wind`, world collision, `ScrollSpeed` and `Breakable` remain, and motion is not tested. |
-| Bumped diffuse lighting | P1 | gap | **Rewrite views captured (2026-12-25), native views not tested; human comparison**. Studio meshes now use authored VVD tangents through skinning. Verify seams during motion and residual Canals brightness against retail. |
-| Canals yard fence | P3 | minor | **Rewrite views captured (2026-12-25), native views not tested; human comparison**. Seen before cut-out edges got coverage (2026-12-24). Speckled cutout edges; cause unresolved. |
+| Bumped diffuse lighting | P1 | gap | **Rewrite views captured (2026-12-25), native views partial or not tested; human comparison**. Studio meshes now use authored VVD tangents through skinning. Verify seams during motion and residual Canals brightness against retail. |
+| Canals yard fence | P3 | minor | **Rewrite views captured (2026-12-25), native views partial or not tested; human comparison**. Seen before cut-out edges got coverage (2026-12-24). Speckled cutout edges; cause unresolved. |
 | Material proxies | P2 | minor | Scrolls and flipbooks landed; the remaining proxies touch few installed materials (some episodic-only or in no installed map). |
-| Refraction | P2 | gap | **Rewrite views captured (2026-12-25), native views not tested; human comparison for glass and shields**. Glass and shield controls render. `$masked` now uses the distorted frame alpha. In-scene tear and `$vertexcolormodulate` draws remain **not tested**. `$refracttinttextureframe`, `$normalmap2` and `$fadeoutonsilhouette` have no users in any installed game. Keep ahead of O55 tuning. |
-| Model envmaps and lighting | P1 | gap | **Rewrite views captured (2026-12-25), native views not tested; human comparison**. Finding the source of the plaza light is ready now. Viewmodel reflections now rotate into world space. Verify them against native camera turns and identify the plaza light. |
+| Refraction | P2 | gap | **Rewrite views captured (2026-12-25), native views partial or not tested; human comparison for glass and shields**. Glass and shield controls render. `$masked` now uses the distorted frame alpha. In-scene tear and `$vertexcolormodulate` draws remain **not tested**. `$refracttinttextureframe`, `$normalmap2` and `$fadeoutonsilhouette` have no users in any installed game. Keep ahead of O55 tuning. |
+| Model envmaps and lighting | P1 | gap | **Rewrite views captured (2026-12-25), native views partial or not tested; human comparison**. Finding the source of the plaza light is ready now. Viewmodel reflections now rotate into world space. Verify them against native camera turns and identify the plaza light. |
 | Sun and light glows | P2 | minor | Proxy fades, materials and sun occlusion landed; LOD, body, flex and mip differences remain. |
 | Smoke, steam, dust | P2 | minor | The main particle entities are done; heatwave steam, map-wide smoke volumes and precipitation remain. |
 | Sparks and splashes | P2 | minor | Main effects are done; sprite and flaming gibs, gib body groups, impact materials and spark collision remain. |
