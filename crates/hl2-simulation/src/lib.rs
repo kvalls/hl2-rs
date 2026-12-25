@@ -55,6 +55,7 @@ pub mod suit;
 pub mod suit_power;
 pub mod swimming;
 pub mod trains;
+pub mod vehicles;
 pub mod view_punch;
 pub mod viewmodel_effects;
 pub mod viewmodel_sway;
