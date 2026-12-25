@@ -11,6 +11,7 @@ impl Physics {
         self.add_springs(world);
         self.add_drives(world);
         self.add_sensors(world);
+        self.keep_families_apart(world);
     }
 
     /// What they do to their objects before the solver runs.

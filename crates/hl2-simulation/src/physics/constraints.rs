@@ -233,6 +233,7 @@ impl Physics {
             return;
         };
         let world = self.world_body();
+        self.world_sides.turned_in_place.insert(body);
         let frame = pose(at, Quat::from_rotation_arc(Vec3::X, axis));
         let joint = self
             .joint_at(JointAxesMask::LOCKED_REVOLUTE_AXES, [world, body], frame)

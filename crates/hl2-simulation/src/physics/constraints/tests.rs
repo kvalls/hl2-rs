@@ -392,3 +392,56 @@ fn a_template_keeps_its_constraint_back() {
     let held = map.at(0).z;
     assert!(held <= fallen && held > fallen - 6., "{fallen} {held}");
 }
+
+/// d1_canals_06's gear: its hinge is made while its motion is off, and holds it when the map sets
+/// it moving.
+#[test]
+fn a_box_whose_motion_starts_later_stays_on_its_hinge() {
+    let held: &[(&str, &str)] = &[
+        ("classname", "func_physbox"),
+        ("targetname", "gear"),
+        ("model", "*3"),
+        ("origin", "0 100 100"),
+        // SF_PHYSBOX_MOTIONDISABLED.
+        ("spawnflags", "32768"),
+    ];
+    let keys = [
+        ("classname", "phys_hinge"),
+        ("attach1", "gear"),
+        ("origin", "0 80 100"),
+        ("hingeaxis", "0 100 100"),
+    ];
+    let mut map = Map::with(&keys, &[held]);
+    map.run(10);
+    map.scene.send(4, "EnableMotion", "");
+    map.run(2);
+    map.body(4).set_angvel(Vec3::Y * 5., true);
+    map.run(100);
+    let at = map.at(4);
+    assert!(at.distance(Vec3::new(0., 100., 100.)) < 0.5, "{at}");
+    assert!((map.body(4).angvel().y - 5.).abs() < 0.2);
+}
+
+/// d1_canals_06's gear carries props of its own, which are solid and stand inside it: they turn
+/// with it and do not touch it.
+#[test]
+fn what_hangs_on_an_object_does_not_touch_it() {
+    let wheel: &[(&str, &str)] = &[
+        ("classname", "func_brush"),
+        ("model", "*3"),
+        ("origin", "0 2 100"),
+        ("parentname", "load"),
+    ];
+    let mut map = Map::with(&[("classname", "phys_hinge")], &[wheel]);
+    map.body(0).set_angvel(Vec3::Z * 5., true);
+    map.run(60);
+    let (spin, at) = (map.body(0).angvel(), map.at(0));
+    assert!(spin.distance(Vec3::Z * 5.) < 0.1, "{spin}");
+    assert!(at.truncate().length() < 0.1, "{at}");
+    // It hangs on: a quarter turn further it stands on another side.
+    let beside = (map.scene.states[4].origin - at).truncate();
+    assert!(
+        (beside.length() - 2.).abs() < 0.2 && beside.y < 1.9,
+        "{beside}"
+    );
+}

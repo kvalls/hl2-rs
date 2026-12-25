@@ -13,6 +13,7 @@ pub mod convert;
 mod devices;
 mod diagnostics;
 pub mod drives;
+mod families;
 mod followers;
 mod hooks;
 mod hull;
@@ -486,6 +487,8 @@ pub struct WorldSideMaterials {
     /// (PhysDisableEntityCollisions on g_PhysWorldObject), which also owns the static
     /// props, so these bodies ignore every static collider without an entity.
     pub world_disabled_bodies: std::collections::HashSet<RigidBodyHandle>,
+    /// Objects that a phys_motor holds on a hinge of its own.
+    pub turned_in_place: std::collections::HashSet<RigidBodyHandle>,
     /// Ragdoll bodies (ragdoll serial) and the body pairs of one ragdoll that collide
     /// (CRagdollCollisionRules), both orders.
     pub ragdoll_bodies: HashMap<RigidBodyHandle, u64>,

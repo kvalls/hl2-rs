@@ -116,15 +116,31 @@ impl PhysicsHooks for WorldSideMaterials {
         // prop on the floor (owner report: stacked crates sat higher than native).
         let colliders = context.colliders;
         let skin = |c| colliders.get(c).map_or(0., |c| c.contact_skin());
+        let bodies = context.bodies;
+        let fixed =
+            |b: Option<RigidBodyHandle>| b.and_then(|b| bodies.get(b)).is_none_or(|b| b.is_fixed());
         let shared = skin(context.collider1).min(skin(context.collider2));
+        // An object that a motor turns in place passes what is within its margin.
+        let turned = |c: ColliderHandle, b: Option<RigidBodyHandle>, other| {
+            let held = b.is_some_and(|b| self.turned_in_place.contains(&b)) && fixed(other);
+            if held {
+                skin(c)
+            } else {
+                0.
+            }
+        };
+        let margin = turned(context.collider1, context.rigid_body1, context.rigid_body2)
+            + turned(context.collider2, context.rigid_body2, context.rigid_body1);
         let (collider1, collider2) = (context.collider1, context.collider2);
         let ModifiableContacts::Rigid(manifold) = &mut context.contacts else {
             return;
         };
-        if shared > 0. {
+        if shared + margin > 0. {
             for contact in manifold.solver_contacts.iter_mut() {
-                contact.dist += shared;
+                contact.dist += shared + margin;
             }
+        }
+        if shared > 0. {
             return;
         }
         let n = *manifold.normal;

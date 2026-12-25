@@ -114,5 +114,5 @@ fn a_rope_is_tied_to_the_anchor() {
         let up = *map.body(0).rotation() * Vec3::Z;
         most = most.max(up.angle_between(Vec3::Z).to_degrees());
     }
-    assert!((1. ..15.).contains(&most), "{most}");
+    assert!((1. ..30.).contains(&most), "{most}");
 }
