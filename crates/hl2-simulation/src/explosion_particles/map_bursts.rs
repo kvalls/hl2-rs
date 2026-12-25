@@ -188,8 +188,9 @@ impl Particles {
 
 /// A world surface between two points, from whichever end is in the open.
 fn surface(physics: &Physics, start: Vec3, end: Vec3) -> Option<(Vec3, Vec3)> {
+    let world = |entity: usize| entity == 0 || entity == usize::MAX;
     [(start, end), (end, start)].into_iter().find_map(|(a, b)| {
-        let hit = physics.brush_point(a, b)?;
-        (hit.0.distance(a) > 0.01).then_some(hit)
+        let hit = physics.filtered_ray(a, b, &world)?;
+        (hit.position.distance(a) > 0.01).then_some((hit.position, hit.normal))
     })
 }

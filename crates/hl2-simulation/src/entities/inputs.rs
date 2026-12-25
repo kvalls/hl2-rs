@@ -11,6 +11,7 @@ mod doors;
 mod env;
 mod lights;
 mod logic;
+mod map_effects;
 mod objects;
 mod player;
 mod scenes;
@@ -100,6 +101,10 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("env_beam", beams::beam),
     ("env_sprite", beams::sprite),
     ("env_microphone", super::microphones::input),
+    ("env_muzzleflash", map_effects::burst),
+    ("env_dustpuff", map_effects::burst),
+    ("env_ar2explosion", map_effects::burst),
+    ("env_flare", map_effects::flare),
 ];
 
 pub(super) use lights::spawn_lights;

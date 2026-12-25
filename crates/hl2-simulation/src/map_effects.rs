@@ -63,11 +63,13 @@ impl MapEffects {
     }
 }
 
-/// The light at a point as FX_Dust takes it (WorldGetLightForPoint), in texture bytes.
+/// The light at a point (WorldGetLightForPoint: linear, at most 1), here the mean of its ambient
+/// cube; half light on a map without light data.
 fn light_at(world: &World, point: Vec3) -> [u8; 3] {
     world.lighting.as_deref().map_or([128; 3], |lighting| {
-        let light = lighting.state_at(point).average();
-        (light.max(Vec3::ZERO).min(Vec3::ONE) * 255.)
+        let cube = lighting.state_at(point).ambient;
+        let light = cube.iter().copied().sum::<Vec3>() / 6.;
+        (light.clamp(Vec3::ZERO, Vec3::ONE) * 255.)
             .to_array()
             .map(|c| c.round() as u8)
     })

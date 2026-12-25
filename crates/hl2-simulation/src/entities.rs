@@ -433,6 +433,7 @@ pub struct Scene {
     pub dynamic_lights: crate::dynamic_lights::DynamicLights,
     pub beams: crate::env_beam::EnvBeams,
     pub sprites: crate::env_sprite::EnvSprites,
+    pub map_effects: crate::map_effects::MapEffects,
     pub func_trains: crate::func_train::FuncTrains,
     /// The new game's intro: script_intro and env_credits' logo.
     pub intro: crate::script_intro::Intro,
@@ -770,6 +771,7 @@ impl Scene {
             dynamic_lights: Default::default(),
             beams: Default::default(),
             sprites: Default::default(),
+            map_effects: Default::default(),
             func_trains: Default::default(),
             intro: Default::default(),
             commentary: Default::default(),

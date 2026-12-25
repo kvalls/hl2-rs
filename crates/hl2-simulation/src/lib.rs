@@ -33,6 +33,7 @@ pub mod muzzle_effects;
 pub mod npc;
 mod npc_acttables;
 pub mod npc_makers;
+pub mod map_effects;
 pub mod npc_weapons;
 pub mod object_orders;
 pub mod phys_explosion;

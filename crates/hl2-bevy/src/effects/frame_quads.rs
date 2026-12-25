@@ -56,6 +56,31 @@ pub(super) fn env_sprites(
         .quads((eye, right, up), position, size, visible, &mut source.quads);
 }
 
+/// The sprites of the map's burning flares and other lasting effects.
+pub(super) fn map_effects(
+    game: &Gameplay,
+    effects: &mut Effects,
+    physics: &hl2_simulation::physics::Physics,
+    view: ([f32; 3], glam::Vec3),
+) {
+    let (eye, forward) = effect_view(game, view);
+    let right = forward.cross(glam::Vec3::Z).normalize_or(glam::Vec3::Y);
+    let up = right.cross(forward).normalize_or(glam::Vec3::Z);
+    let view = hl2_simulation::map_effects::View {
+        eye,
+        right,
+        up,
+        time: game.scene.time,
+    };
+    let visible = |p: glam::Vec3| {
+        physics
+            .brush_ray(eye, p)
+            .is_none_or(|hit| hit.distance(p) < 8.)
+    };
+    let quads = &mut effects.source.quads;
+    game.scene.map_effects.quads(view, visible, quads);
+}
+
 /// env_beam segments this frame, facing [`effect_view`].
 pub(super) fn env_beams(game: &Gameplay, effects: &mut Effects, view: ([f32; 3], glam::Vec3)) {
     let scene = &game.scene;

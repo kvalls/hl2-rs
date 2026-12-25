@@ -162,12 +162,16 @@ impl crate::entities::Scene {
         let states = &self.states;
         self.dynamic_lights
             .think(self.time, |id| live_origin(states, id));
+        self.think_map_effects();
     }
 
     /// The model lights of the map's light_dynamic entities ([`DynamicLights::model_lights`]).
     pub fn dynamic_model_lights(&self, floor: f32) -> Vec<WorldLight> {
-        self.dynamic_lights
-            .model_lights(|id| live_origin(&self.states, id), floor)
+        let mut lights = self
+            .dynamic_lights
+            .model_lights(|id| live_origin(&self.states, id), floor);
+        lights.extend(self.map_effects.flares.lights(self.time, floor));
+        lights
     }
 }
 

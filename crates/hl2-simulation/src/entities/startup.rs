@@ -173,6 +173,7 @@ impl Scene {
         super::inputs::spawn_lights(self, world);
         self.beams.spawn(world, self.time);
         self.sprites.spawn(world);
+        self.map_effects.spawn(world, self.time);
         self.trains.player_ladders.spawn(&world.entities);
         self.load_microphones(world);
         self.dynamic_lights.spawn(world, self.time);
