@@ -59,6 +59,14 @@ impl Skill {
             _ => self.get("sk_dmg_inflict_scale2", 1.),
         }
     }
+    /// CHalfLife2::GetAmmoQuantityScale: how much ammunition an item gives.
+    pub fn ammo_quantity_scale(&self) -> f32 {
+        match self.level {
+            1 => self.get("sk_ammo_qty_scale1", 1.2),
+            3 => self.get("sk_ammo_qty_scale3", 0.6),
+            _ => self.get("sk_ammo_qty_scale2", 1.),
+        }
+    }
     /// npc_health for an entity: CNPC_CombineS::Spawn gives elites (the super soldier
     /// model) sk_combine_guard_health.
     pub fn npc_entity_health(&self, entity: &modkit_core::Entity) -> Option<f32> {
