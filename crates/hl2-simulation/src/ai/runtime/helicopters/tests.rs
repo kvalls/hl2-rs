@@ -410,6 +410,52 @@ fn owned_reservoir_chopper_rushes_the_player_with_gun_and_bombs() {
     assert!(farthest.fold(0., f32::max) < 12000.);
 }
 
+/// The triggers of d1_canals_01a and _06 send their choppers to a node each: they get there.
+#[test]
+#[ignore = "requires an installed owned HL2 copy"]
+fn owned_triggers_send_their_choppers_to_their_nodes() {
+    let flights = [
+        (
+            "d1_canals_01a",
+            "2813456",
+            "chopper_flyby_traincars",
+            "fly_over_trains2",
+        ),
+        ("d1_canals_01a", "2983007", "chopper_flyby", "t19"),
+        (
+            "d1_canals_06",
+            "1599045",
+            "canals_npc_05a_heli1",
+            "canals_05a_path_heli1_4",
+        ),
+    ];
+    for (map, trigger, chopper, goal) in flights {
+        let mut r = Rig::new(owned_map(map));
+        r.player.feet = Vec3::new(0., 0., -4000.);
+        let entities = r.world.entities.iter();
+        let hammer = |e: &Entity| e.get("hammerid") == Some(trigger);
+        let trigger = entities.clone().position(hammer).unwrap();
+        let (id, goal) = (r.named(chopper), r.named(goal));
+        let goal = r.world.entities[goal].origin();
+        r.run(0.5, |_| {});
+        r.scene.fire(trigger, "OnStartTouch", PLAYER);
+        r.scene.fire(trigger, "OnTrigger", PLAYER);
+        let (mut near, mut shown) = (f32::MAX, 0);
+        r.run(60., |r| {
+            let state = &r.scene.states[id];
+            if !state.killed {
+                near = near.min(state.origin.distance(goal));
+                shown += 1;
+            }
+        });
+        let (seconds, left) = (f64::from(shown) * 0.015, !r.scene.states[id].killed);
+        println!(
+            "{map} {chopper}: {near:.0} from its node, {seconds:.0} s, there at the end: {left}"
+        );
+        assert!(near < 150., "{map} {chopper}: {near}");
+    }
+}
+
 #[test]
 #[ignore = "requires an installed owned HL2 copy"]
 fn owned_first_fly_by_leaves_its_maker_and_follows_its_track() {
