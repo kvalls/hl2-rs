@@ -243,9 +243,18 @@ fn owned_fighters_crouch_with_their_guns() {
         ("npc_combine_s", &["weapon_smg1", "weapon_ar2"]),
         ("npc_citizen", &["weapon_smg1", "weapon_ar2"]),
     ];
+    let model = |class: &str| match class {
+        "npc_combine_s" => "models/combine_soldier.mdl",
+        "npc_citizen" => "models/humans/group03/male_07.mdl",
+        _ => "models/police.mdl",
+    };
     for (class, weapons) in guns {
         let mut world = World {
-            entities: vec![entity(&[("classname", class), ("origin", "0 0 0")])],
+            entities: vec![entity(&[
+                ("classname", class),
+                ("origin", "0 0 0"),
+                ("model", model(class)),
+            ])],
             ..Default::default()
         };
         source_assets::models::append_models(&mut world, &vfs);
@@ -254,5 +263,132 @@ fn owned_fighters_crouch_with_their_guns() {
             let crouches = crouches(&world, &scene, 0, Some(weapon));
             assert_eq!(crouches, Some(true), "{class} with {weapon}");
         }
+    }
+}
+
+/// An installed map whose named NPCs are in the world, with the player at `feet`.
+fn owned_map(name: &str, present: &[&str], feet: Vec3) -> Test {
+    let game = source_assets::install::discover().unwrap();
+    let vfs = source_assets::vpk::Vfs::mount(&game).unwrap();
+    let data = std::fs::read(game.join(format!("hl2/maps/{name}.bsp"))).unwrap();
+    let mut world = (source_assets::bsp::Bsp::parse(&data).unwrap())
+        .world(name)
+        .unwrap();
+    source_assets::models::append_models(&mut world, &vfs);
+    let guns = crate::npc_weapons::definitions(&vfs).unwrap();
+    let guns: Vec<String> = guns.into_values().map(|gun| gun.world_model).collect();
+    source_assets::models::append_rigs(&mut world, &vfs, &guns);
+    let mut scene = Scene::new(&world);
+    for (id, e) in world.entities.iter().enumerate() {
+        if present.iter().any(|name| e.is_named(name)) {
+            (scene.states[id].killed, scene.states[id].visible) = (false, true);
+        }
+    }
+    let revision = u32::from_le_bytes(data[1032..1036].try_into().unwrap());
+    let controller = crate::actors::prepare_npcs(&mut world, &vfs, name, revision, &scene);
+    let mut ai = AiRuntime::new(&world, Some(&vfs));
+    ai.enabled = true;
+    Test {
+        physics: Physics::new(&world),
+        controller,
+        scene,
+        ai,
+        world,
+        player: PlayerState {
+            feet,
+            on_ground: true,
+            suit: true,
+            ..Default::default()
+        },
+    }
+}
+impl Test {
+    /// Whole ticks of the NPC stage, with `each` after every one of them.
+    fn play(&mut self, seconds: f64, mut each: impl FnMut(&mut Self)) {
+        let body = modkit_core::movement::Player::new(self.player.feet + Vec3::Z * 64.);
+        for _ in 0..(seconds / 0.015) as usize {
+            self.scene.tick(&self.world, self.player.feet, 0.015);
+            for (id, s) in self.scene.states.iter().enumerate() {
+                (self.physics).set_entity(id, s.origin, s.rotation, s.collides());
+            }
+            crate::posed_colliders::pose(&self.world, &self.scene, &mut self.physics);
+            self.physics.refresh_queries();
+            self.ai.tick(
+                &self.world,
+                &mut self.scene,
+                &mut self.controller,
+                &self.physics,
+                &[],
+                self.player,
+            );
+            crate::actors::tick_npcs(
+                &mut self.controller,
+                &mut self.scene,
+                &self.world,
+                &mut self.physics,
+                &body,
+                false,
+            );
+            each(self);
+        }
+    }
+    fn named(&self, name: &str) -> usize {
+        let mut entities = self.world.entities.iter();
+        entities.position(|e| e.is_named(name)).unwrap()
+    }
+}
+
+/// d1_canals_07's generator room: its goal keeps the cops at the hints of their group, where they
+/// shoot in bursts and hide in between.
+#[test]
+#[ignore = "requires an installed owned HL2 copy"]
+fn owned_generator_room_cops_fight_from_their_groups_hints() {
+    let cops = [
+        "canals_npc_gatehousecop1",
+        "canals_npc_gatehousecop2",
+        "canals_npc_gatehousecop3",
+    ];
+    let mut t = owned_map("d1_canals_07", &cops, Vec3::new(7440., 1856., -383.));
+    let ids = cops.map(|name| t.named(name));
+    let goal = t.named("standoff_genroom");
+    let start = (goal, "activate".to_owned(), String::new(), usize::MAX);
+    (t.scene.ai_inputs).push(start);
+    let hints: Vec<Vec3> = (t.world.entities.iter())
+        .filter(|e| e.get("Group") == Some("nodes_hint_generatorroomcops"))
+        .map(|e| e.origin())
+        .collect();
+    let mut shots = [(); 3].map(|()| Vec::new());
+    let mut hides = [0; 3];
+    t.play(30., |t| {
+        for shot in std::mem::take(&mut t.ai.shots) {
+            let cop = ids.iter().position(|&id| id == shot.attacker).unwrap();
+            shots[cop].push(t.scene.time);
+        }
+        for (cop, &id) in ids.iter().enumerate() {
+            let actor = &t.ai.actors[&id];
+            let hides_now = actor.npc.schedule.as_deref() == Some("SCHED_TAKE_COVER_FROM_ENEMY");
+            let settled = actor.npc.activity == "ACT_IDLE" && t.scene.time > 5.;
+            if hides_now && settled {
+                hides[cop] += 1;
+                let at = t.scene.states[id].origin.truncate();
+                let near = |h: &Vec3| h.truncate().distance(at) < 24.;
+                assert!(hints.iter().any(near), "cop {cop} hides at {at}");
+            }
+        }
+    });
+    for (cop, times) in shots.iter().enumerate() {
+        assert!(hides[cop] > 0, "cop {cop} hid at a hint");
+        // Bursts end with a rest of 0.6 to 2.5 s; shots within one follow at once.
+        let times: Vec<f64> = times.iter().copied().filter(|&at| at > 1.).collect();
+        let mut bursts = vec![1];
+        for pair in times.windows(2) {
+            if pair[1] - pair[0] > 0.6 {
+                bursts.push(0);
+            }
+            *bursts.last_mut().unwrap() += 1;
+        }
+        println!("cop {cop}: {bursts:?}");
+        assert!(bursts.len() > 3, "{times:?}");
+        assert!(bursts.iter().all(|&shots| shots <= 6), "{bursts:?}");
     }
 }

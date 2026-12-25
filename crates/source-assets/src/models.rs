@@ -844,10 +844,19 @@ pub fn append_break_physics(world: &mut World, vfs: &Vfs) -> Vec<String> {
 /// events drive NPC firing, DESIGN 14w), with every activity's sequence, keyed like
 /// instances (`model#0`). Returns the models that failed to load.
 pub fn append_rigs(world: &mut World, vfs: &Vfs, models: &[String]) -> Vec<String> {
+    let plays_everything = |rig: &modkit_core::animation::Rig| {
+        let plays = |name: &String| {
+            rig.sequences
+                .iter()
+                .any(|s| s.activity.eq_ignore_ascii_case(name))
+        };
+        rig.activities.iter().all(plays)
+    };
     let mut failed = Vec::new();
     for model in models {
         let key = format!("{}#0", model.to_lowercase());
-        if world.rigs.contains_key(&key) {
+        // A weapon the map places came with its idle only: NPCs could not fire theirs.
+        if world.rigs.get(&key).is_some_and(plays_everything) {
             continue;
         }
         let loaded = crate::animation::load(vfs, model, &Default::default()).and_then(|first| {
@@ -983,6 +992,32 @@ pub fn read_ragdoll(
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// A pistol lying on the map must not leave the cops' pistols without their shot.
+    #[test]
+    #[ignore = "reads the installed game (HL2_ROOT)"]
+    fn a_placed_gun_still_has_the_animations_npcs_fire_it_with() {
+        let game = crate::install::discover().unwrap();
+        let vfs = Vfs::mount(&game).unwrap();
+        let placed = [("classname", "weapon_pistol"), ("origin", "0 0 0")];
+        let mut world = World {
+            entities: vec![modkit_core::Entity {
+                properties: placed.map(|(k, v)| (k.into(), v.into())).into(),
+            }],
+            ..Default::default()
+        };
+        append_models(&mut world, &vfs);
+        let model = "models/weapons/w_pistol.mdl";
+        let key = format!("{model}#0");
+        assert_eq!(
+            world.rigs[&key].sequences.len(),
+            1,
+            "lying there it is idle"
+        );
+        assert!(append_rigs(&mut world, &vfs, &[model.to_owned()]).is_empty());
+        let rig = &world.rigs[&key];
+        let shot = (rig.sequences.iter()).find(|s| s.activity == "ACT_RANGE_ATTACK_PISTOL");
+        assert!(!rig.clips[&shot.unwrap().name].events.is_empty());
+    }
     #[test]
     #[ignore = "reads the installed game (HL2_ROOT)"]
     fn weapon_solids_match_their_idle_pose_not_the_bind_mesh() {

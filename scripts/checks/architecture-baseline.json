@@ -139,7 +139,7 @@
   "crates/hl2-bevy/src/rendering.rs": 1331,
   "crates/hl2-bevy/src/video.rs": 1022,
   "crates/hl2-simulation/src/ai/default_schedules.rs": 1247,
-  "crates/hl2-simulation/src/ai/runtime.rs": 2215,
+  "crates/hl2-simulation/src/ai/runtime.rs": 2214,
   "crates/hl2-simulation/src/gameplay.rs": 2679,
   "crates/hl2-simulation/src/npc.rs": 1006,
   "crates/hl2-simulation/src/physics.rs": 2441,
@@ -201,10 +201,10 @@
    103
   ],
   "crates/hl2-simulation/src/ai/metropolice.rs::select_inner": [
-   111
+   104
   ],
   "crates/hl2-simulation/src/ai/runtime.rs::think": [
-   1103
+   1098
   ],
   "crates/hl2-simulation/src/ai/runtime.rs::tick": [
    236
