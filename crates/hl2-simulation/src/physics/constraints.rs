@@ -94,6 +94,8 @@ struct End {
     body: RigidBodyHandle,
     /// None: the world.
     entity: Option<usize>,
+    /// The world, or a prop that never moves.
+    still: bool,
     /// Where an info_constraint_anchor or the object itself is (world units).
     point: Vec3,
 }
@@ -103,12 +105,6 @@ struct Attached {
     ends: [End; 2],
     /// attach1 is the object and attach2 the world (hl_constraint_info_t swapped).
     swapped: bool,
-}
-
-impl Attached {
-    fn to_world(&self) -> bool {
-        self.ends[0].entity.is_none()
-    }
 }
 
 /// What a constraint gave an object in one step: a push (kg m/s) and a turn around its mass
@@ -279,6 +275,7 @@ impl Physics {
         Some(End {
             body,
             entity: Some(entity),
+            still: world.entities[entity].class().starts_with("prop_dynamic"),
             point: now.transform_point(offset) / SCALE,
         })
     }
@@ -293,6 +290,7 @@ impl Physics {
                 let world = End {
                     body: self.world_body(),
                     entity: None,
+                    still: true,
                     point: Vec3::ZERO,
                 };
                 ([world, first.or(second)?], first.is_some())
@@ -344,9 +342,13 @@ impl Physics {
                 // CPhysHinge::Spawn, SF_CONSTRAINT_ASSUME_WORLD_GEOMETRY on a hinge of the
                 // world: the object's mass center is snapped onto the axis
                 // (masscenteroverride_t::SnapToAxis) and IVP makes it a BecomeHinged object;
-                // here the snapped body keeps an ordinary revolute joint to the world.
-                if flags & ASSUME_WORLD_GEOMETRY != 0 && attached.to_world() {
-                    self.snap_mass_center_to_axis(object, origin, axis);
+                // here the snapped body keeps an ordinary revolute joint to the world. The SDK
+                // leaves the center alone when both objects are named; d1_canals_06's teeter
+                // bridge, which hangs on a prop_dynamic, then falls over (retail not compared).
+                let still = attached.ends.map(|end| end.still);
+                if flags & ASSUME_WORLD_GEOMETRY != 0 && still.contains(&true) {
+                    let turns = attached.ends[usize::from(still[0])].body;
+                    self.snap_mass_center_to_axis(turns, origin, axis);
                 }
                 Quat::from_rotation_arc(Vec3::X, axis)
             }
