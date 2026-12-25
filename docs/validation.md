@@ -3,10 +3,18 @@
 ## Playtest queue views (2026-12-25)
 
 Release package built with `--plugins none` (retail video options only), macOS Metal, Apple M1
-Pro, 1920×1080, `--background --mute`, a separate
+Pro, 1280×720, `--background --mute`, a separate
 `HL2RS_SETTINGS` profile, 4× MSAA, full HDR, 16× anisotropic, picmip -1, motion blur, water
 reflecting all, FOV 75, `cl_drawhud 0`. One movement script per map: fly, set eye, yaw and
 pitch, wait 240 ticks, `screenshot`. Eyes are fly-camera eyes; positive pitch looks up.
+
+Read back in every run: FOV 75, `r_rootlod` 0, `mat_picmip` -1, `mat_reducefillrate` 0, forced
+expensive water and entity reflections, `r_shadowrendertotexture` 1, `r_flashlightdepthtexture` 1,
+color correction, MSAA 4 (`mat_aaquality` 0), anisotropy 16, trilinear, HDR 2, motion blur 1,
+vsync 0; the weapon camera is 41.8° vertical (54) and saved images are 1280×720. Gamma is 2.2 in
+the settings file; `mat_monitorgamma`, `mat_specular`, `mat_bumpmap` and `mat_viewportscale` are
+not commands here. The recorded native frames read back only HDR 2, bumpmap 1, specular 1 and
+FOV 75, so no pair has every setting verified.
 
 | Row | Eyes and angles (yaw/pitch) | Seen in the stills |
 |---|---|---|
@@ -19,7 +27,8 @@ pitch, wait 240 ticks, `screenshot`. Eyes are fly-camera eyes; positive pitch lo
 
 No new native view came out: two startup scripts ran their waits before the map had loaded, and a
 script hooked into the map-load skill manifest did not run, because another folder's manifest
-comes first in the search path.
+comes first in the search path. With the hook moved there, its script still ran before the player
+existed (black frame, position 0 0 0).
 Native reference frames recorded 2026-12-14 (1280×720, OpenGL, a recompiled Linux build, not
 Windows retail) pair with the drum at yaw 270 and 225 (specular off; the drum has none) and the
 doors at yaw 180 and 198 (no weapon). Seen at normal size: the drum dents and light match,
