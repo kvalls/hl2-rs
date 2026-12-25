@@ -406,8 +406,8 @@ fn random_view_target(eye: glam::Vec3, forward: glam::Vec3, actor: usize, time: 
     eye + forward * 128. + right * (unit() * 32.) + up * (unit() * 16.)
 }
 
-/// COND_IN_PVS for animated-face NPCs (CAI_BaseActor::MaintainLookTargets skips the head
-/// and eye updates when the player cannot see the actor): the BSP PVS of the player's eye
+/// COND_IN_PVS for NPCs (CAI_BaseActor::MaintainLookTargets skips the head and eye updates
+/// when the player cannot see the actor, and out of it nobody looks or listens): the BSP PVS of the player's eye
 /// or of the active monitor's point_camera (CPointCamera::SetupVisibility adds its view
 /// to the client's visibility; gating on the player alone froze Kleiner on Barney's
 /// monitor with his eyes rolled up), refreshed every 0.1 s of scene time. A PVS error
@@ -439,7 +439,7 @@ pub fn attention_pvs(
         let tongue = game.scene.tongues.get(&id);
         let beam = beams.get(&id);
         let tracked = tongue.is_some() || beam.is_some();
-        if !tracked && !hl2_simulation::attention::has_animated_face(entity.class()) {
+        if !tracked && !hl2_simulation::attention::is_flex_actor(entity.class()) {
             continue;
         }
         let Some(state) = game.scene.states.get(id).filter(|s| !s.killed) else {

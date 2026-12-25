@@ -152,6 +152,7 @@ impl AiRuntime {
             idle_chatter: COP_CHATTER_ASK_QUESTION,
             harassed: false,
             next_idle_decision: 0.,
+            attention: super::awake::Attention::new(flags),
             fall: None,
             fall_owner: None,
             panic_locomotion: false,
