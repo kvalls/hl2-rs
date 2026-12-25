@@ -121,7 +121,7 @@ impl CarryAngles {
             let angles = angles.and_then(modkit_core::parse_vec3)?;
             return Some(Self::Level(source_angles(angles.to_array())));
         }
-        if !e.class().starts_with("prop_physics") {
+        if !crate::brush_solidity::is_breakable_prop(e.class()) {
             return None;
         }
         let data = world

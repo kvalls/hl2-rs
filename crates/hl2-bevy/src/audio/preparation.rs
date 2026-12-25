@@ -244,7 +244,7 @@ fn ambient(
     }
     ambient
 }
-/// What the map's ladders, its water and its vortigaunts are heard with.
+/// What the map's ladders, its water, its vortigaunts and what the player uses are heard with.
 fn way_cues(game: &crate::gameplay::Gameplay) -> Vec<String> {
     let mut cues = Vec::new();
     let steps = |name: &str| {
@@ -260,6 +260,22 @@ fn way_cues(game: &crate::gameplay::Gameplay) -> Vec<String> {
     if !game.world.water_brushes.is_empty() {
         cues.extend(steps("water").chain(steps("wade")));
         cues.extend(hl2_simulation::swimming::SOUNDS.map(str::to_owned));
+    }
+    cues.extend(hl2_simulation::player_use::SOUNDS.map(str::to_owned));
+    for entity in &game.world.entities {
+        cues.extend(hl2_simulation::entities::buttons::sound_cues(entity));
+        cues.extend(hl2_simulation::gameplay::brush_break_sound(entity).map(str::to_owned));
+    }
+    let leeches = |entity: &modkit_core::Entity| entity.class() == "trigger_waterydeath";
+    if game.world.entities.iter().any(leeches) {
+        let sounds = hl2_simulation::entities::brush_triggers::WATERY_DEATH_SOUNDS;
+        cues.extend(sounds.map(str::to_owned));
+    }
+    if game.scene.chargers.any() {
+        cues.extend(hl2_simulation::chargers::SOUNDS.map(str::to_owned));
+    }
+    if game.scene.crates.any_ammo() {
+        cues.extend(hl2_simulation::crates::SOUNDS.map(str::to_owned));
     }
     let mut entities = game.world.entities.iter();
     if entities.any(|entity| entity.class() == "npc_vortigaunt") {

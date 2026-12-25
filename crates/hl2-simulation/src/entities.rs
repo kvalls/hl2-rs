@@ -10,6 +10,8 @@ mod choreography;
 mod npc_damage;
 pub use npc_damage::NpcDamage;
 pub use parts::MovingParts;
+pub mod brush_triggers;
+pub mod buttons;
 pub mod charging;
 mod color_correction;
 mod door_sounds;
@@ -34,10 +36,12 @@ pub(crate) use sequences::custom_move_walks;
 mod startup;
 pub use startup::weapon_idle_activity;
 mod touch;
+pub(crate) use touch::own_box;
 mod tracktrain;
 pub(crate) mod triggers;
 mod turning;
 mod types;
+mod windows;
 use turning::{angle_diff, clamp_yaw};
 pub use types::{ChoreographyState, PhysGunPickup, SceneAnimationState};
 
@@ -226,6 +230,8 @@ pub struct State {
     pub animation: String,
     pub default_animation: String,
     pub animation_started: f64,
+    /// Seconds into its sequence that code sets by hand (a charger's gauge, a shut crate).
+    pub animation_time_override: Option<f32>,
     animation_done: Option<f64>,
     scene_animation: Option<SceneAnimation>,
     movement_animation: Option<MovementAnimation>,
@@ -274,6 +280,10 @@ pub struct State {
     /// Dead but still in the world, playing its own death (a barnacle on its ceiling): drawn,
     /// not solid and no target.
     pub corpse: bool,
+    /// Code made it something to pass through (FSOLID_NOT_SOLID).
+    pub not_solid: bool,
+    /// Solid although it is not drawn: a button that only its `rendermode` hides.
+    pub solid_unseen: bool,
 }
 impl State {
     /// A door at or going to its closed position (TS_AT_BOTTOM / TS_GOING_DOWN).
@@ -294,7 +304,8 @@ impl State {
     pub fn collides(&self) -> bool {
         !self.killed
             && !self.corpse
-            && self.visible
+            && !self.not_solid
+            && (self.visible || self.solid_unseen)
             && self.parent.as_ref().is_none_or(|p| p.attachment.is_none())
     }
 }
@@ -406,6 +417,7 @@ pub struct Scene {
     /// ScreenFade messages for the local player (env_fade).
     pub screen_fades: Vec<crate::player_damage::ScreenFade>,
     hurt: BTreeMap<usize, HurtState>,
+    watery_deaths: BTreeMap<usize, brush_triggers::WateryDeath>,
     unsupported: BTreeSet<String>,
     choreography: BTreeMap<usize, Choreography>,
     pub movement_commands: Vec<SceneMoveCommand>,
@@ -516,6 +528,12 @@ pub struct Scene {
     pub player_hurts_friendlies: bool,
     /// Breakable props and brushes in the middle of something.
     pub(crate) breakables: crate::gameplay::Breakables,
+    /// Buttons, levers and valve wheels.
+    pub buttons: buttons::Buttons,
+    /// Health and suit chargers on the walls.
+    pub chargers: crate::chargers::Chargers,
+    /// Supply and ammo crates, and the resupplies that pick what the player needs.
+    pub crates: crate::crates::Crates,
     /// CBreakableProp::SetPhysicsAttacker: when the player last picked up or dropped a
     /// prop (+USE, gravity gun pickup/drop/launch/punt; m_flLastPhysicsInfluenceTime).
     pub physics_attackers: BTreeMap<usize, f64>,
@@ -684,16 +702,19 @@ impl Scene {
         Self::with_campaign(world, true)
     }
     pub fn with_campaign(world: &World, new_game: bool) -> Self {
-        let mut scene = Self {
+        let mut scene = Self::empty_map(world);
+        scene.spawn_entities(world, new_game);
+        scene
+    }
+    fn empty_map(world: &World) -> Self {
+        Self {
             random: 1,
             soundscape: crate::soundscapes::Selector::new(world),
             globals: crate::globals::Globals::spawn(world),
             monitors: crate::monitors::Cameras::new(world),
             color_correction: crate::color_correction::ColorCorrection::new(world),
-            ..Self::default()
-        };
-        scene.spawn_entities(world, new_game);
-        scene
+            ..Default::default()
+        }
     }
     /// Whether an entity is a point_template child that has not been spawned yet.
     pub fn template_pending(&self, id: usize) -> bool {
@@ -710,6 +731,7 @@ impl Scene {
             self.fire(camera, "OnEndFollow", usize::MAX);
         }
         self.player_feet = player_feet;
+        self.trains.player_push = Default::default();
         self.think_logic_autos(world);
         self.monitors.tick(&self.states, self.time);
         self.update_color_correction(world);
@@ -771,6 +793,7 @@ impl Scene {
         // Parented children follow this tick's parent poses and animated attachments.
         self.follow_parents(world);
         self.think_effects();
+        self.tick_chargers(world);
         for _ in 0..2048 {
             let Some(index) = self
                 .queue

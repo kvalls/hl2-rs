@@ -48,6 +48,8 @@ pub enum Action {
     },
     Reload,
     Use,
+    /// The Use key is still down after the tick of its press.
+    HoldUse,
     Impulse,
     /// Seed an isolated test actor; never called by ordinary campaign play.
     ActorPose {
@@ -147,6 +149,7 @@ pub struct Gameplay {
     pub actions: Vec<Action>,
     queued_primary: bool,
     pub(crate) queued_secondary: bool,
+    pub use_held: bool,
     primary_consumed: bool,
     pub(crate) secondary_consumed: bool,
     pub unplayed_sounds: u64,
@@ -675,11 +678,6 @@ impl Gameplay {
         self.scene.ai_set_activity(&world, id, idle);
         Ok(id)
     }
-    fn push_shot_effect(&mut self, effect: ShotEffect) {
-        self.shot_serial += 1;
-        self.shot_effects
-            .push((self.shot_serial, self.scene.time, effect));
-    }
     pub fn consume_attacks(&mut self) {
         self.primary_consumed = true;
         self.secondary_consumed = true;
@@ -687,6 +685,7 @@ impl Gameplay {
         self.secondary = false;
         self.queued_primary = false;
         self.queued_secondary = false;
+        self.use_held = false;
         self.actions.clear();
     }
     pub fn buttons(&mut self, primary: bool, secondary: bool) {
@@ -749,9 +748,9 @@ impl Gameplay {
                         .reload(&self.weapons, &mut self.scene, &self.world);
                     continue;
                 }
-                Action::Use => {
+                Action::Use | Action::HoldUse => {
                     let view = UseView::new(eye, direction, player.feet, player.crouched);
-                    self.use_key(physics, player, &view, fly);
+                    self.use_action(action, physics, player, (&view, fly));
                     continue;
                 }
                 Action::Impulse => {

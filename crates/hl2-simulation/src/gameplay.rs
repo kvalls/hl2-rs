@@ -16,7 +16,7 @@ mod breaking;
 mod health;
 mod hits;
 mod pickups;
-pub use breaking::Breakables;
+pub use breaking::{brush_break_sound, Breakables};
 pub use health::{npc_health, npc_max_health, npc_spawn_health};
 pub use hits::{breakable_health, prop_data_of};
 
@@ -838,59 +838,16 @@ impl Inventory {
         for (id, e) in world.entities.iter().enumerate() {
             if scene.states[id].killed
                 || !scene.states[id].enabled
-                || !e.class().starts_with("item_") && !weapons.contains_key(e.class())
+                || !pickups::loose(e.class(), weapons)
                 || scene.states[id].origin.distance(feet + Vec3::Z * 24.) > 48.
             {
                 continue;
             }
             // Found, whether or not he has a use for it.
             scene.fire(id, "OnCacheInteraction", usize::MAX);
-            let taken = if let Some((ammo, amount)) = ammo_pickup(e.class()) {
-                self.give_ammo(ammo, amount, weapons) > 0
-            } else {
-                match e.class() {
-                    "item_suit" if !self.suit => {
-                        self.suit = true;
-                        true
-                    }
-                    "item_healthkit" if self.health < 100. => {
-                        self.health = (self.health + 25.).min(100.);
-                        true
-                    }
-                    "item_healthvial" if self.health < 100. => {
-                        self.health = (self.health + 10.).min(100.);
-                        true
-                    }
-                    "item_battery" if self.suit && self.armor < 100. => {
-                        self.armor = (self.armor + 15.).min(100.);
-                        true
-                    }
-                    class if weapons.contains_key(class) => {
-                        let w = &weapons[class];
-                        if !self.owned.contains_key(class) {
-                            self.give(class, weapons, scene.time);
-                            // Weapon_Equip keeps the weapon's own clip (an NPC's drop
-                            // was refilled by Weapon_Drop).
-                            if let Some(clip) = e
-                                .get("ammo")
-                                .and_then(|v| v.parse::<i32>().ok())
-                                .filter(|_| w.magazine > 0)
-                            {
-                                self.owned
-                                    .insert(class.to_owned(), clip.clamp(0, w.magazine));
-                            }
-                            true
-                        } else {
-                            let ammo = e
-                                .get("ammo")
-                                .and_then(|v| v.parse().ok())
-                                .unwrap_or(w.default_clip);
-                            self.give_ammo(&w.ammo_type, ammo, weapons) > 0
-                        }
-                    }
-                    _ => false,
-                }
-            };
+            let scale = scene.skill.ammo_quantity_scale();
+            let taken = (self.take_item(e.class(), weapons, scale))
+                .unwrap_or_else(|| self.take_weapon(e, weapons, scene.time));
             if taken {
                 pickups::taken(scene, id, e);
             }
@@ -1467,16 +1424,16 @@ impl Inventory {
                     }
                     // TakeDamage -> PassesDamageFilter: the attacker's friends refuse its
                     // projectiles, blasts and thrown props (the bolt's force goes too).
-                    if refuse_damage(world, scene, id, damage.attacker) {
+                    if refuse_damage(world, scene, id, damage.attacker)
+                        || scene.answers_hit(world, id, &damage)
+                    {
                         scene.npc_hit_forces.remove(&id);
                         continue;
                     }
                     let by_character = is_character(world, scene, damage.attacker);
                     let class_health = scene.skill.npc_entity_health(entity);
-                    let Some(state) = scene.states.get_mut(id) else {
-                        continue;
-                    };
-                    if state.killed || scene.breakables.is_breaking(id) {
+                    let state = &mut scene.states[id];
+                    if scene.breakables.is_breaking(id) {
                         continue;
                     }
                     let npc = entity.class().starts_with("npc_");
@@ -2091,9 +2048,7 @@ pub fn apply_hit(
         // damage source (CBreakableProp::OnTakeDamage: prop_data health,
         // GetBreakableDamage modifiers, break sound, gibs); that path decides whether
         // the entity can break.
-        if matches!(e.class(), "func_breakable" | "func_physbox")
-            || e.class().starts_with("prop_physics")
-        {
+        if crate::brush_solidity::takes_non_npc_damage(e) {
             let kind = hits::bullet_kind(ammo_type, melee);
             let at = (direction, hit.position);
             let event = hits::entity_damage(id, damage, kind, at, attacker.attacker());
@@ -2733,23 +2688,5 @@ fn fallback_duration(class: &str, animation: &str) -> f64 {
         _ => 0.5,
     }
 }
-// SDK items.h/item_ammo.cpp quantities/aliases; difficulty scaling and crates remain separate.
-fn ammo_pickup(class: &str) -> Option<(&'static str, i32)> {
-    Some(match class {
-        "item_ammo_pistol" | "item_box_srounds" => ("Pistol", 20),
-        "item_ammo_pistol_large" | "item_large_box_srounds" => ("Pistol", 100),
-        "item_ammo_smg1" | "item_box_mrounds" => ("SMG1", 45),
-        "item_ammo_smg1_large" | "item_large_box_mrounds" => ("SMG1", 225),
-        "item_ammo_ar2" | "item_box_lrounds" => ("AR2", 20),
-        "item_ammo_ar2_large" | "item_large_box_lrounds" => ("AR2", 100),
-        "item_ammo_357" => ("357", 6),
-        "item_ammo_357_large" => ("357", 20),
-        "item_box_buckshot" => ("Buckshot", 20),
-        "item_ammo_smg1_grenade" => ("SMG1_Grenade", 1),
-        "item_ammo_ar2_altfire" => ("AR2AltFire", 1),
-        _ => return None,
-    })
-}
-
 #[cfg(test)]
 mod tests;

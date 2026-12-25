@@ -13,6 +13,7 @@ use glam::Mat4;
 use source_assets::scenes::EventType;
 use source_assets::vpk::Vfs;
 mod audit;
+mod brush_triggers;
 mod doors;
 mod idles;
 mod lifecycle;

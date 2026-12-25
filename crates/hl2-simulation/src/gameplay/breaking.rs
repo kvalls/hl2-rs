@@ -4,6 +4,7 @@
 //! @OrbitalMan's PR #5.
 
 use super::{hits, Attacker, Physics, Scene, World};
+use crate::projectiles::Damage;
 use modkit_core::Entity;
 use std::collections::BTreeMap;
 
@@ -81,6 +82,21 @@ impl Scene {
         true
     }
 
+    /// OnTakeDamage of what does without health: a button is pushed, a window breaks, and the
+    /// player's crowbar opens an ammo crate. False for everything else.
+    pub(super) fn answers_hit(&mut self, world: &World, id: usize, damage: &Damage) -> bool {
+        let by = activator(damage.attacker);
+        if !self.is_ammo_crate(id) {
+            return self.hit_button(world, id, by) || self.hit_window(world, id, damage.kind, by);
+        }
+        if damage.kind & crate::player_damage::DMG_CLUB != 0 && damage.attacker == Attacker::Player
+        {
+            self.sounds.push(crate::player_use::SOUNDS[0].into());
+            self.use_ammo_crate(world, id);
+        }
+        true
+    }
+
     /// `OnHealthChanged` with the share of its health that is left.
     pub(super) fn tell_health(&mut self, world: &World, id: usize, left: f32, activator: usize) {
         let full = health(world, self, id).0.max(1.);
@@ -91,6 +107,26 @@ impl Scene {
             activator,
         );
     }
+}
+
+/// CBreakable::Die's sound of a brush, by its `material`: one out of range is wood (KeyValue). From
+/// @OrbitalMan's PR #5.
+pub fn brush_break_sound(brush: &Entity) -> Option<&'static str> {
+    if !matches!(brush.class(), "func_breakable" | "func_physbox") {
+        return None;
+    }
+    let material = brush.get("material").map(|v| v.trim().parse());
+    Some(match material.map_or(0, |number| number.unwrap_or(0)) {
+        0 => "Breakable.Glass",
+        2 => "Breakable.Metal",
+        3 | 9 => "Breakable.Flesh",
+        4 | 8 => "Breakable.Concrete",
+        5 => "Breakable.Ceiling",
+        6 => "Breakable.Computer",
+        // Unbreakable glass and web have none.
+        7 | 10 => return None,
+        _ => "Breakable.Crate",
+    })
 }
 
 /// Break: the sound of its surface, an explosive prop's blast and the pieces.
@@ -110,16 +146,22 @@ pub(super) fn fall_apart(
             origin: Some(origin),
             ..name.as_str().into()
         });
+    } else if let Some(name) = brush_break_sound(&world.entities[id]) {
+        scene.sounds.push(crate::sounds::SoundRequest {
+            origin: Some(scene.brush_center(world, id)),
+            ..name.into()
+        });
     }
     // An explosive prop (prop_data explosive_damage/radius over the ExplodeDamage/ExplodeRadius
     // keyvalues, not on *_override props) calls ExplosionCreate at its center with both scaled by
     // the model scale; env_explosion takes integers and a zero radius means magnitude x 2.5.
     let entity = &world.entities[id];
-    if entity.class().starts_with("prop_physics") {
+    if crate::brush_solidity::is_breakable_prop(entity.class()) {
         let data = hits::prop_data_of(world, id);
         hits::prop_explosion(scene, physics, entity, id, data, attacker);
     }
     hits::record_prop_break(world, scene, physics, id);
+    scene.on_item_crate_break(world, id, activator(attacker));
 }
 
 /// The end of what an input broke since the last call.

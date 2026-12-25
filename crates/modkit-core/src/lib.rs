@@ -137,6 +137,24 @@ pub struct Brush {
     pub planes: Vec<Plane>,
     pub contents: u32,
 }
+impl Brush {
+    /// An axis-aligned box brush.
+    pub fn cuboid(min: Vec3, max: Vec3, contents: u32) -> Self {
+        let faces = [
+            (Vec3::X, max.x),
+            (-Vec3::X, -min.x),
+            (Vec3::Y, max.y),
+            (-Vec3::Y, -min.y),
+            (Vec3::Z, max.z),
+            (-Vec3::Z, -min.z),
+        ];
+        let planes = faces.map(|(normal, distance)| Plane { normal, distance });
+        Self {
+            planes: planes.to_vec(),
+            contents,
+        }
+    }
+}
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct World {
     #[serde(default)]

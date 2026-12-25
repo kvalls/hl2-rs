@@ -1,7 +1,7 @@
 //! Doors and linear movers advancing each tick: the delayed close and the travel toward the
 //! target fraction.
 
-use super::{door_sounds::DoorSound, Scene};
+use super::{buttons::is_button, door_sounds::DoorSound, Scene, State};
 use glam::Quat;
 use modkit_core::World;
 
@@ -16,16 +16,22 @@ pub(super) fn moves(class: &str) -> bool {
             | "func_water_analog"
             | "func_tracktrain"
             | "func_rotating"
-    )
+    ) || is_button(class)
 }
 
-/// Doors and linear movers whose travel is an offset from their closed pose: a parented one
+/// Doors, buttons and linear movers whose travel is an offset from their closed pose: a parented one
 /// travels in its parent's frame (SDK CBaseDoor::Spawn keeps local origins).
 pub(super) fn travels(class: &str) -> bool {
     matches!(
         class,
         "func_door" | "func_door_rotating" | "func_movelinear" | "func_water_analog"
-    )
+    ) || is_button(class)
+}
+
+/// Puts a mover where its share of the way says, about the pose it was authored in.
+pub(super) fn take_pose(s: &mut State) {
+    s.origin = s.base_origin + s.translation * s.fraction;
+    s.rotation = s.base_rotation * Quat::from_axis_angle(s.axis, s.angle * s.fraction);
 }
 
 impl Scene {
@@ -70,6 +76,7 @@ impl Scene {
     pub(super) fn advance_mover(&mut self, world: &World, id: usize, dt: f32) {
         match world.entities[id].class() {
             "func_tracktrain" => return self.advance_train(world, id, dt),
+            class if is_button(class) => return self.advance_button(world, id, dt),
             "func_rotating" => {
                 let time = self.time;
                 let rotating = self.rotating_state(world, id);
@@ -92,8 +99,7 @@ impl Scene {
         let from = (s.origin, s.rotation);
         if (s.target - s.fraction).abs() > 0.00001 {
             s.fraction += (s.target - s.fraction).clamp(-s.rate * dt, s.rate * dt);
-            s.origin = s.base_origin + s.translation * s.fraction;
-            s.rotation = s.base_rotation * Quat::from_axis_angle(s.axis, s.angle * s.fraction);
+            take_pose(s);
             if s.angle == 0. && s.origin.z != from.0.z {
                 let (time, to) = (self.time, (s.origin, s.rotation));
                 self.trains.lifts.retain(|lift| lift.time == time);

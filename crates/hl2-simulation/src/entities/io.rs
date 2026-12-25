@@ -1,6 +1,7 @@
 //! Entity I/O: firing outputs, resolving targets, queuing and delivering inputs, and +USE.
 
 use super::{glob, inputs, number, Pending, PhysGunPickup, Scene};
+use crate::brush_solidity::is_breakable_prop;
 use glam::Vec3;
 use modkit_core::{Entity, World};
 
@@ -156,8 +157,8 @@ impl Scene {
             } else {
                 self.send(id, "Toggle", "");
             }
-        } else if entity.class() == "func_button" {
-            self.fire(id, "OnPressed", usize::MAX);
+        } else if super::buttons::is_button(entity.class()) {
+            self.use_button(world, id, usize::MAX);
         } else {
             self.prop_player_used(world, id);
         }
@@ -168,7 +169,7 @@ impl Scene {
     pub fn prop_player_used(&mut self, world: &World, id: usize) {
         if world.entities.get(id).is_some_and(|e| {
             let flags = number(e, "spawnflags", 0.) as u32;
-            e.class().starts_with("prop_physics") && flags & 256 != 0
+            is_breakable_prop(e.class()) && flags & 256 != 0
                 || e.class() == "func_physbox" && flags & 0x8_0000 != 0
         }) {
             self.fire(id, "OnPlayerUse", usize::MAX);
@@ -179,7 +180,7 @@ impl Scene {
     /// a gravity gun pickup or a punt (activator: the player).
     pub fn prop_physgun_pickup(&mut self, world: &World, id: usize, reason: PhysGunPickup) {
         let class = world.entities.get(id).map_or("", |e| e.class());
-        if !class.starts_with("prop_physics") && class != "func_physbox" {
+        if !is_breakable_prop(class) && class != "func_physbox" {
             return;
         }
         self.physics_attackers.insert(id, self.time);
@@ -192,12 +193,15 @@ impl Scene {
         if class != "func_physbox" && reason != PhysGunPickup::Punt {
             self.fire(id, "OnPlayerPickup", usize::MAX);
         }
+        if class == "item_item_crate" {
+            self.crate_physgun_pickup(world, id, reason);
+        }
     }
 
     /// OnPhysGunDrop (+USE drop or throw, gravity gun drop or launch).
     pub fn prop_physgun_drop(&mut self, world: &World, id: usize) {
         let class = world.entities.get(id).map_or("", |e| e.class());
-        if class.starts_with("prop_physics") || class == "func_physbox" {
+        if is_breakable_prop(class) || class == "func_physbox" {
             self.physics_attackers.insert(id, self.time);
             self.fire(id, "OnPhysGunDrop", usize::MAX);
         }
@@ -245,7 +249,7 @@ impl Scene {
                 .push((id, input, p.parameter.clone(), p.activator));
             return;
         }
-        let (npc, physics_prop) = (class.starts_with("npc_"), class.starts_with("prop_physics"));
+        let (npc, physics_prop) = (class.starts_with("npc_"), is_breakable_prop(class));
         if (npc || physics_prop) && self.ignite_input(world, id, npc, &input, &p.parameter) {
             return;
         }
@@ -406,20 +410,25 @@ impl Scene {
         }
     }
 
+    /// One draw from the scene's own random numbers: low..high.
+    pub(crate) fn random_range(&mut self, low: f32, high: f32) -> f32 {
+        self.random = self
+            .random
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1);
+        let unit = (self.random >> 40) as f32 / (1u64 << 24) as f32;
+        low + (high - low) * unit
+    }
+
     /// CTimerEntity::ResetTimer: RandomFloat(LowerRandomBound, UpperRandomBound) with
     /// UseRandomTime, else RefireTime (at least LOGIC_TIMER_MIN_INTERVAL 0.01).
     pub(super) fn timer_interval(&mut self, e: &modkit_core::Entity) -> f64 {
         if number(e, "UseRandomTime", 0.) != 0. {
-            self.random = self
-                .random
-                .wrapping_mul(6364136223846793005)
-                .wrapping_add(1);
-            let unit = (self.random >> 40) as f32 / (1u64 << 24) as f32;
             let (low, high) = (
                 number(e, "LowerRandomBound", 0.),
                 number(e, "UpperRandomBound", 0.),
             );
-            f64::from(low + (high - low) * unit).max(0.015)
+            f64::from(self.random_range(low, high)).max(0.015)
         } else {
             number(e, "RefireTime", 1.).max(0.01).max(0.015) as f64
         }
@@ -435,7 +444,7 @@ impl Scene {
 }
 
 impl Scene {
-    fn remove(&mut self, id: usize) {
+    pub(super) fn remove(&mut self, id: usize) {
         let state = &mut self.states[id];
         (state.killed, state.visible, state.enabled) = (true, false, false);
     }

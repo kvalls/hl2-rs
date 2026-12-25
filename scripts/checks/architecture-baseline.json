@@ -135,12 +135,12 @@
   "fed629d3999b"
  ],
  "files": {
-  "crates/hl2-bevy/src/gameplay.rs": 1500,
+  "crates/hl2-bevy/src/gameplay.rs": 1499,
   "crates/hl2-bevy/src/rendering.rs": 1331,
   "crates/hl2-bevy/src/video.rs": 1022,
   "crates/hl2-simulation/src/ai/default_schedules.rs": 1247,
   "crates/hl2-simulation/src/ai/runtime.rs": 2215,
-  "crates/hl2-simulation/src/gameplay.rs": 2753,
+  "crates/hl2-simulation/src/gameplay.rs": 2690,
   "crates/hl2-simulation/src/npc.rs": 1006,
   "crates/hl2-simulation/src/physics.rs": 2441,
   "crates/hl2-simulation/src/projectiles.rs": 1190,
@@ -234,7 +234,7 @@
    147
   ],
   "crates/hl2-simulation/src/gameplay.rs::apply_hit": [
-   127
+   125
   ],
   "crates/hl2-simulation/src/gameplay.rs::apply_projectile_damage": [
    207
@@ -250,9 +250,6 @@
   ],
   "crates/hl2-simulation/src/gameplay.rs::npc_fire_bullets": [
    105
-  ],
-  "crates/hl2-simulation/src/gameplay.rs::tick": [
-   134
   ],
   "crates/hl2-simulation/src/muzzle_effects.rs::particles": [
    215

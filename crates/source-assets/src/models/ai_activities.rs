@@ -87,6 +87,8 @@ pub fn class_ai_activities(class: &str) -> &'static [&'static str] {
         "prop_door_rotating" => &["ACT_DOOR_OPEN", "ACT_DOOR_LOCKED"],
         "npc_headcrab_black" | "npc_headcrab_poison" => &["ACT_BLACKHEADCRAB_RUN_PANIC"],
         "npc_poisonzombie" => &["ACT_ZOMBIE_POISON_THREAT"],
+        "item_healthcharger" | "item_suitcharger" => &["emptyclick"],
+        "item_ammo_crate" => &["open", "close"],
         "npc_crow" | "npc_pigeon" | "npc_seagull" => &[
             "ACT_FLY",
             "ACT_CROW_TAKEOFF",

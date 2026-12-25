@@ -37,11 +37,13 @@ impl Gameplay {
             ladders.cancel();
         }
         let uses = |action: &super::Action| matches!(action, super::Action::Use);
+        let pressed = actions.iter().any(uses);
         let taken = self.ai.player_held()
-            || (!fly && !player.dead)
-                && actions.iter().any(uses)
-                && ladders.press_use(player, physics, facing);
+            || (!fly && !player.dead) && pressed && ladders.press_use(player, physics, facing);
         actions.retain(|action| !(taken && uses(action)));
+        if self.use_held && !pressed && !taken {
+            actions.push(super::Action::HoldUse);
+        }
         actions
     }
     /// Props on a barnacle's tongue follow its tip.
