@@ -67,8 +67,8 @@ fn fighter() -> AiNpc {
 }
 fn standoff(aggressiveness: i32, pairs: &[(&str, &str)]) -> Standoff {
     let mut standoff = Standoff::new(5, Params::of(&goal(pairs), aggressiveness), 0., 7);
-    standoff.facts.armed = true;
-    standoff.facts.low_cover = true;
+    standoff.facts.weapon = Some("weapon_smg1".into());
+    standoff.facts.low_cover = Some(true);
     standoff
 }
 fn facing_enemy(now: f64) -> Context {
@@ -101,7 +101,12 @@ fn only_armed_fighters_that_can_crouch_take_part() {
     npc.state = NpcState::Alert;
     assert!(!s.can_select(&npc) && s.active);
     npc.state = NpcState::Combat;
-    s.facts.low_cover = false;
+    s.facts.low_cover = None;
+    assert!(
+        !s.can_select(&npc) && s.active,
+        "its model is not there yet"
+    );
+    s.facts.low_cover = Some(false);
     assert!(!s.can_select(&npc) && !s.active, "it leaves the standoff");
 }
 
@@ -151,19 +156,19 @@ fn cover_is_searched_near_the_battle_line_and_behind_it() {
         ..Default::default()
     };
     let task = "TASK_FIND_COVER_FROM_ENEMY";
-    let done = s.start_task(task, &facing_enemy(1.), &mut ground);
+    let done = s.start_task(&fighter(), task, &facing_enemy(1.), &mut ground);
     assert_eq!(done, Some(TaskStatus::Complete));
     assert_eq!(ground.path, Some(Vec3::X * 250.));
     // Later the NPC keeps to the cover nearest to it.
     ground.searches.clear();
-    s.start_task(task, &facing_enemy(2.), &mut ground);
+    s.start_task(&fighter(), task, &facing_enemy(2.), &mut ground);
     assert_eq!(ground.searches, [None]);
     // Only places in front of the line are left: better those than none, once it looks anew.
     ground.places = vec![Vec3::X * 350.];
-    let kept = s.start_task(task, &facing_enemy(3.), &mut ground);
+    let kept = s.start_task(&fighter(), task, &facing_enemy(3.), &mut ground);
     assert_eq!(kept, Some(TaskStatus::Failed));
     s.constraints_changed(3.);
-    let moved = s.start_task(task, &facing_enemy(3.1), &mut ground);
+    let moved = s.start_task(&fighter(), task, &facing_enemy(3.1), &mut ground);
     assert_eq!(moved, Some(TaskStatus::Complete));
     assert_eq!(ground.tactics.fronts.len(), 1, "the lines hold again");
 }
@@ -178,6 +183,7 @@ fn low_cover_makes_the_fighter_crouch() {
         ..Default::default()
     };
     s.start_task(
+        &fighter(),
         "TASK_FIND_COVER_FROM_ENEMY",
         &facing_enemy(1.),
         &mut ground,

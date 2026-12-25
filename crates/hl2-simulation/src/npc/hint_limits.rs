@@ -1,3 +1,5 @@
+//! Hint groups. Which nodes a group has: IsValidCover and IsValidShootPosition
+//! (ai_basenpc_squad.cpp) let an NPC with a hint group take cover and shoot from those only.
 //! Hint-group navigation limiting (SDK ai_basenpc_movement.cpp CAI_BaseNPC::IsUnusableNode):
 //! an NPC with `hintlimiting` and a non-empty `hintgroup` may only use graph nodes that are
 //! hints of its group. The pathfinder skips other nodes when they leave the open set and
@@ -9,6 +11,16 @@ use super::Controller;
 use crate::entities::number;
 use modkit_core::World;
 use std::collections::BTreeSet;
+use std::sync::Arc;
+
+/// The nodes of an NPC's hint group.
+#[derive(Clone, Debug, Default)]
+pub(super) struct HintNodes {
+    /// None: the NPC has no group.
+    group: Option<Arc<BTreeSet<usize>>>,
+    /// The NPC goes nowhere else (`hintlimiting`).
+    limited: bool,
+}
 
 impl Controller {
     /// The spawn limit of `entity` from its `hintgroup` and `hintlimiting` keyvalues.
@@ -20,7 +32,8 @@ impl Controller {
         let limited = number(e, "hintlimiting", 0.) != 0.;
         self.limit_to_hint_group(entity, world, group, limited);
     }
-    /// The nodes `entity` may use: all (`None`) unless it limits itself to a non-empty group.
+    /// SetHintGroup: `entity` belongs to `group` (none when it is empty) and goes nowhere else
+    /// when it is `limited`.
     pub fn limit_to_hint_group(
         &mut self,
         entity: usize,
@@ -28,24 +41,30 @@ impl Controller {
         group: &str,
         limited: bool,
     ) {
-        let limited = limited && !group.is_empty();
         let ids = self.graph.as_ref().map(|g| g.hammer_ids.as_slice());
-        let nodes = limited.then(|| hint_nodes(world, ids, group));
+        let nodes = (!group.is_empty()).then(|| Arc::new(hint_nodes(world, ids, group)));
         if let Some(actor) = self.actors.get_mut(&entity) {
-            actor.hint_nodes = nodes;
+            actor.hint_nodes = HintNodes {
+                group: nodes,
+                limited,
+            };
         }
+    }
+    /// The only nodes where `entity` takes cover or shoots from; None: any.
+    pub fn group_nodes(&self, entity: usize) -> Option<Arc<BTreeSet<usize>>> {
+        self.actors.get(&entity)?.hint_nodes.group.clone()
     }
 }
 
 /// The graph nodes whose hint (info_node_hint / info_node_air_hint, `nodeid` the node's editor
-/// id) belongs to `group`.
+/// id) belongs to `group`: a node's key is `Group`, an NPC's is `hintgroup` (CNodeEnt, CAI_BaseNPC).
 fn hint_nodes(world: &World, hammer_ids: Option<&[i32]>, group: &str) -> BTreeSet<usize> {
     let Some(hammer_ids) = hammer_ids else {
         return BTreeSet::new();
     };
     (world.entities.iter())
         .filter(|e| matches!(e.class(), "info_node_hint" | "info_node_air_hint"))
-        .filter(|e| e.get("hintgroup").map(str::trim) == Some(group))
+        .filter(|e| (e.get("Group")).is_some_and(|g| g.trim().eq_ignore_ascii_case(group)))
         .filter_map(|e| e.get("nodeid")?.trim().parse::<i32>().ok())
         .filter_map(|id| hammer_ids.iter().position(|h| *h == id))
         .collect()
@@ -53,10 +72,9 @@ fn hint_nodes(world: &World, hammer_ids: Option<&[i32]>, group: &str) -> BTreeSe
 
 /// Whether `actor` may use graph node `node` (IsUnusableNode's negation).
 pub(super) fn usable(actor: &super::Actor, node: usize) -> bool {
-    actor
-        .hint_nodes
-        .as_ref()
-        .is_none_or(|nodes| nodes.contains(&node))
+    let hints = &actor.hint_nodes;
+    let mine = |nodes: &Arc<BTreeSet<usize>>| nodes.contains(&node);
+    !hints.limited || hints.group.as_ref().is_none_or(mine)
 }
 
 #[cfg(test)]
@@ -80,17 +98,17 @@ mod tests {
                 entity(&[
                     ("classname", "info_node_hint"),
                     ("nodeid", "11"),
-                    ("hintgroup", "canal_a"),
+                    ("Group", "canal_a"),
                 ]),
                 entity(&[
                     ("classname", "info_node_air_hint"),
                     ("nodeid", "13"),
-                    ("hintgroup", "canal_a"),
+                    ("Group", "canal_a"),
                 ]),
                 entity(&[
                     ("classname", "info_node_hint"),
                     ("nodeid", "12"),
-                    ("hintgroup", "canal_b"),
+                    ("Group", "canal_b"),
                 ]),
             ],
             ..World::default()

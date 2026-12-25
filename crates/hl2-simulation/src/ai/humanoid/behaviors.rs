@@ -1,10 +1,10 @@
 //! The behaviors a humanoid hosts: selection and task dispatch to the running one.
 use super::Humanoid;
 use crate::ai::conditions::{Conditions, COND_HEAR_DANGER};
-use crate::ai::standoff;
 use crate::ai::schedule::{
     base_select_schedule, AiNpc, Behavior, Context, Motor, TaskArg, TaskStatus,
 };
+use crate::ai::standoff;
 
 impl Humanoid {
     /// BehaviorSelectSchedule in CreateBehaviors' order: the actbusy behavior, the assault, then
@@ -78,7 +78,7 @@ impl Humanoid {
             return if run {
                 None
             } else {
-                standoff.start_task(task, ctx, motor)
+                standoff.start_task(npc, task, ctx, motor)
             };
         }
         let running = self.running_assault;

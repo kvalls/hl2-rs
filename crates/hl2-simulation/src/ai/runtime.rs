@@ -2151,9 +2151,8 @@ impl AiRuntime {
         // Assault point outputs (OnArrival, OnAssaultClear; activator = this NPC).
         let mut unlock = false;
         if let Some(assault) = actor.class.assault_mut().as_mut() {
-            for (entity, output) in std::mem::take(&mut assault.outputs) {
-                goal_inputs::hint_groups::fire_assault_output(world, scene, (entity, output), id);
-            }
+            let outputs = std::mem::take(&mut assault.outputs);
+            goal_inputs::hint_groups::fire_assault_outputs((world, scene, controller), outputs, id);
             unlock = std::mem::take(&mut assault.unlock);
         }
         if unlock {

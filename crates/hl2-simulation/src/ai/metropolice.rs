@@ -594,13 +594,12 @@ impl Metropolice {
     }
     /// The assault behavior's turn, then the standoff's; their base selection is CAI_BaseNPC's.
     fn assault_or_standoff(&mut self, npc: &mut AiNpc, ctx: &Context) -> Option<String> {
-        let assault = self.assault.as_mut().filter(|_| true);
-        let schedule = match assault {
-            Some(assault) if assault.can_select(npc, ctx) => {
-                self.running_assault = true;
-                assault.select(npc, ctx)
-            }
-            _ => super::standoff::turn(&mut self.standoff, npc, ctx.now)?,
+        let assault = self.assault.as_mut();
+        let assaults = assault.and_then(|a| a.can_select(npc, ctx).then(|| a.select(npc, ctx)));
+        self.running_assault = assaults.is_some();
+        let schedule = match assaults {
+            Some(schedule) => schedule,
+            None => super::standoff::turn(&mut self.standoff, npc, ctx.now)?,
         };
         Some(schedule.map_or_else(|| default_select_schedule(npc, ctx), String::from))
     }
@@ -862,7 +861,7 @@ impl Behavior for Metropolice {
             }
         }
         let standoff = super::standoff::running(&mut self.standoff);
-        if let Some(status) = standoff.and_then(|s| s.start_task(task, ctx, motor)) {
+        if let Some(status) = standoff.and_then(|s| s.start_task(npc, task, ctx, motor)) {
             return Some(status);
         }
         Some(match task {

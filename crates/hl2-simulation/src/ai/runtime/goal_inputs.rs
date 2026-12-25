@@ -89,25 +89,7 @@ impl AiRuntime {
                 self.standoff_input(world, scene, target, (&input, &parameter));
                 continue;
             }
-            if class == "npc_barnacle" {
-                self.barnacle_input(target, &input, parameter.trim().parse().unwrap_or(0.));
-                continue;
-            }
-            if class == "npc_combine_camera" {
-                self.camera_input(world, scene, target, &input);
-                continue;
-            }
-            if class == "npc_cscanner" {
-                let message = (input.as_str(), parameter.as_str(), activator);
-                self.scanner_input(world, scene.time, target, message);
-                continue;
-            }
-            if crate::ai::bird::Kind::for_class(class).is_some() {
-                self.bird_input(target, &parameter);
-                continue;
-            }
-            if class == "npc_manhack" {
-                self.manhack_input(target, &input);
+            if self.creature_input(world, scene, target, (&input, &parameter, activator)) {
                 continue;
             }
             if class == "aiscripted_schedule" {
@@ -173,6 +155,31 @@ impl AiRuntime {
         self.think_actbusy_queues(world, scene);
         self.think_standoffs(world, scene, player_feet);
         self.think_path_walks(world, scene, controller);
+    }
+
+    /// Inputs of the machines and creatures; false when `target` is none.
+    fn creature_input(
+        &mut self,
+        world: &World,
+        scene: &mut Scene,
+        target: usize,
+        message: (&str, &str, usize),
+    ) -> bool {
+        let (input, parameter, _) = message;
+        let class = world.entities.get(target).map_or("", |e| e.class());
+        match class {
+            "npc_barnacle" => {
+                self.barnacle_input(target, input, parameter.trim().parse().unwrap_or(0.));
+            }
+            "npc_combine_camera" => self.camera_input(world, scene, target, input),
+            "npc_cscanner" => self.scanner_input(world, scene.time, target, message),
+            "npc_manhack" => self.manhack_input(target, input),
+            _ if crate::ai::bird::Kind::for_class(class).is_some() => {
+                self.bird_input(target, parameter);
+            }
+            _ => return false,
+        }
+        true
     }
 
     /// SetPoliceGoal: the cop polices the named ai_goal_police (CAI_PolicingBehavior::Enable

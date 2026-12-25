@@ -25,6 +25,8 @@ const FORCE_COVER_TIME: f64 = 8.;
 const CHANGE_COVER_TIME: (f64, f64) = (8., 16.);
 /// m_TimePreventForceNewEnemy.
 const NEW_ENEMY_TIME: f64 = 3.;
+/// m_PlayerMoveMonitor: how far the leader walks before the NPC minds.
+const LEADER_MOVED: f32 = 60.;
 /// The player's battle line runs this far ahead of him (DIST_PLAYER_PLANE).
 pub const PLAYER_LINE_AHEAD: f32 = 180.;
 /// CoverRadius.
@@ -75,6 +77,10 @@ const CUSTOM: i32 = 5;
 const DEFAULT: Preset = (true, (2.5, 1.), (3, 25), 0, 0.);
 
 impl Params {
+    /// Shots and rests for a shot regulator.
+    pub fn bursts(&self) -> ((u32, u32), (f32, f32)) {
+        (self.shots, self.rest)
+    }
     /// CAI_StandoffGoal::SetBehaviorParams; an `aggressiveness` outside the table takes its
     /// nearest end (ValidateAggression).
     pub fn of(goal: &Entity, aggressiveness: i32) -> Self {
@@ -179,14 +185,17 @@ impl Posture {
 /// What the runtime found out for this think.
 #[derive(Clone, Debug, Default)]
 pub struct Facts {
-    /// GetActiveWeapon() is a gun.
-    pub armed: bool,
-    /// m_bHasLowCoverActivity: the model can crouch behind low cover with its weapon.
-    pub low_cover: bool,
+    /// GetActiveWeapon()'s class.
+    pub weapon: Option<String>,
+    /// m_bHasLowCoverActivity: whether the model can crouch behind low cover with its weapon;
+    /// None while it is not known yet.
+    pub low_cover: Option<bool>,
     /// The player, when the NPC likes him (PlayerIsLeading).
     pub leader: Option<Vec3>,
     /// The first battle line's place, where cover is searched first without a leader.
     pub line: Option<Vec3>,
+    /// The bursts a soldier fires on the move rest (his others do not count).
+    pub resting: bool,
     pub tactics: Tactics,
 }
 
@@ -208,6 +217,8 @@ pub struct Standoff {
     new_enemy_after: f64,
     force_cover_until: f64,
     change_cover_at: f64,
+    /// Where the leader was when the NPC last looked (m_PlayerMoveMonitor).
+    leader_mark: Option<Vec3>,
     /// COND_ABANDON_TIME_EXPIRED.
     pub enemy_lost: bool,
     #[serde(skip)]
@@ -229,6 +240,7 @@ impl Standoff {
             new_enemy_after: 0.,
             force_cover_until: 0.,
             change_cover_at: 0.,
+            leader_mark: None,
             enemy_lost: false,
             facts: Facts::default(),
             seed: seed | 1,
@@ -262,8 +274,9 @@ impl Standoff {
     /// CanSelectSchedule: in combat with a weapon; an NPC that cannot crouch behind low cover
     /// takes no part and leaves the standoff.
     pub fn can_select(&mut self, npc: &AiNpc) -> bool {
-        self.active &= self.facts.low_cover;
-        self.active && npc.state == NpcState::Combat && self.facts.armed
+        self.active &= self.facts.low_cover != Some(false);
+        let ready = self.facts.low_cover == Some(true) && self.facts.weapon.is_some();
+        self.active && ready && npc.state == NpcState::Combat
     }
     /// BeginScheduleSelection: cover first, and bursts by the goal's parameters.
     fn begin(&mut self, npc: &mut AiNpc, now: f64) {
@@ -272,7 +285,7 @@ impl Standoff {
         self.force_cover_until = now + FORCE_COVER_TIME;
         self.change_cover_at = self.next_cover_change(now);
         if let Some(regulator) = &mut npc.shot_regulator {
-            regulator.hold(Some((self.params.shots, self.params.rest)));
+            regulator.hold(Some(self.params.bursts()));
             regulator.reset(true, now);
         }
     }
@@ -299,9 +312,10 @@ impl Standoff {
                 "SCHED_RELOAD"
             });
         }
+        let on_the_move = self.facts.resting;
         let resting = |npc: &AiNpc| {
             let regulator = npc.shot_regulator.as_ref();
-            regulator.is_some_and(|r| r.is_in_rest_interval(now))
+            regulator.map_or(on_the_move, |r| r.is_in_rest_interval(now))
         };
         if c.has(COND_LIGHT_DAMAGE)
             && self.percent() <= self.params.odds_cover
@@ -354,7 +368,25 @@ impl Standoff {
             ..self.facts.tactics.clone()
         }
     }
-    /// GatherConditions' first part: the enemy to forget so that another one is chosen.
+    /// GatherConditions' first part: a leader that walked away is a new constraint, once the
+    /// time of the last one is over.
+    pub fn follow_leader(&mut self, now: f64) {
+        let Some(leader) = self.facts.leader.filter(|_| self.running) else {
+            return;
+        };
+        if now < self.force_cover_until {
+            return;
+        }
+        match self.leader_mark {
+            Some(mark) if (mark - leader).truncate().length() > LEADER_MOVED => {
+                self.constraints_changed(now);
+                self.leader_mark = None;
+            }
+            Some(_) => {}
+            None => self.leader_mark = Some(leader),
+        }
+    }
+    /// The next part: the enemy to forget so that another one is chosen.
     pub fn forgets_enemy(&mut self, now: f64) -> bool {
         let forgets = self.running && std::mem::take(&mut self.force_new_enemy);
         if forgets {
@@ -381,11 +413,16 @@ impl Standoff {
     /// last without the battle lines. The other searches only stay behind the lines.
     pub fn start_task(
         &mut self,
+        npc: &AiNpc,
         task: &str,
         ctx: &Context,
         motor: &mut dyn Motor,
     ) -> Option<TaskStatus> {
-        let tactics = self.tactics();
+        let mut tactics = self.tactics();
+        if npc.schedule.as_deref() == Some("SCHED_TAKE_COVER_FROM_BEST_SOUND") {
+            // IsValidCover: a grenade matters more than the lines.
+            tactics.fronts.clear();
+        }
         motor.set_tactics(&tactics);
         if task != "TASK_FIND_COVER_FROM_ENEMY" {
             return None;
@@ -400,6 +437,7 @@ impl Standoff {
             self.force_cover_until = now;
             self.change_cover_at = self.next_cover_change(now);
             // Half the time a follower does not try to be near its leader.
+            self.leader_mark = self.facts.leader;
             if self.facts.leader.is_none() || self.percent() >= 50 {
                 let near = self.facts.leader.or(self.facts.line).unwrap_or(ctx.origin);
                 place = motor

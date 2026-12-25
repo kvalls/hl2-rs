@@ -299,8 +299,8 @@ impl Motor for SceneMotor<'_> {
         let origin = self.scene.states[self.entity].origin;
         self.find_cover_near(origin, (threat, threat_eye), min, max)
     }
-    /// A low cover hint has to hide only a crouched NPC's eyes; IsValidCover keeps the place
-    /// behind the battle lines.
+    /// A low cover hint has to hide only a crouched NPC's eyes; IsValidCover keeps an NPC to its
+    /// hint group, and behind its battle lines.
     fn find_cover_near(
         &mut self,
         near: Vec3,
@@ -313,14 +313,16 @@ impl Motor for SceneMotor<'_> {
             world: self.world,
         };
         let (me, tactics) = (self.entity, &self.tactics);
+        let group = self.controller.group_nodes(me);
         self.controller
-            .find_cover_node(near, threat, min, max, |feet| {
+            .find_cover_node(near, threat, min, max, |node, feet| {
                 let eye = if tactics.covers_low(feet) {
                     CROUCHED_EYE_HEIGHT
                 } else {
                     EYE_HEIGHT
                 };
-                behind(&tactics.fronts, feet)
+                group.as_ref().is_none_or(|nodes| nodes.contains(&node))
+                    && behind(&tactics.fronts, feet)
                     && !sight.visible(threat_eye, feet + Vec3::Z * eye, &[me])
             })
     }
@@ -337,9 +339,13 @@ impl Motor for SceneMotor<'_> {
         let me = self.entity;
         let origin = self.scene.states[me].origin;
         let fronts = &self.tactics.fronts;
+        let group = self.controller.group_nodes(me);
         self.controller
-            .find_los_node(origin, threat, min, max, |feet| {
-                behind(fronts, feet)
+            .find_los_node(origin, threat, min, max, |node, feet| {
+                // IsValidShootPosition: a hint of its group, or where it stands.
+                let here = (feet - origin).truncate().length_squared() <= 1.;
+                (here || group.as_ref().is_none_or(|nodes| nodes.contains(&node)))
+                    && behind(fronts, feet)
                     && sight.visible(feet + Vec3::Z * GUN_HEIGHT, threat_eye, &[me])
             })
     }
@@ -495,6 +501,8 @@ pub struct PhysicsPlacement<'a> {
 }
 /// The humanoids' standing eye offset and m_HackedGunPos height (units above the feet).
 pub const EYE_HEIGHT: f32 = 64.;
+/// GetCrouchEyeOffset.
+const CROUCHED_EYE_HEIGHT: f32 = 40.;
 pub const GUN_HEIGHT: f32 = 55.;
 const HUMAN_MINS: Vec3 = Vec3::new(-13., -13., 0.);
 const HUMAN_MAXS: Vec3 = Vec3::new(13., 13., 72.);

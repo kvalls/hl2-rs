@@ -6,7 +6,8 @@ use glam::Vec3;
 impl Controller {
     /// CAI_TacticalServices::FindCoverNode: from the usable node nearest `near` (the
     /// NPC), visit nodes nearest-first by straight distance from `near` and return the
-    /// feet of the first whose distance lies in [min, max) and that `is_cover` accepts.
+    /// feet of the first whose distance lies in [min, max) and that `is_cover` accepts (the
+    /// node and its feet).
     /// A neighbor joins the list only while it is nearer to `near` than 1.5 x its
     /// squared distance to the threat (keeps cover searches from running toward the
     /// threat). Node locks, hint cover activities and climb nodes are not modeled.
@@ -16,7 +17,7 @@ impl Controller {
         threat: Vec3,
         min: f32,
         max: f32,
-        mut is_cover: impl FnMut(Vec3) -> bool,
+        mut is_cover: impl FnMut(usize, Vec3) -> bool,
     ) -> Option<Vec3> {
         let (positions, adjacent) = self.usable_graph()?;
         let count = positions.len();
@@ -32,7 +33,7 @@ impl Controller {
         while let Some(node) = pop_nearest(&mut open) {
             let feet = positions[node].expect("usable");
             let distance = feet.distance_squared(near);
-            if distance >= min_sq && distance < max_sq && is_cover(feet) {
+            if distance >= min_sq && distance < max_sq && is_cover(node, feet) {
                 // Don't let anyone else use this node for a while.
                 self.node_locks.insert(node, now + COVER_NODE_LOCK);
                 return Some(feet);
@@ -62,7 +63,7 @@ impl Controller {
         threat: Vec3,
         min: f32,
         max: f32,
-        mut can_shoot: impl FnMut(Vec3) -> bool,
+        mut can_shoot: impl FnMut(usize, Vec3) -> bool,
     ) -> Option<Vec3> {
         let (positions, adjacent) = self.usable_graph()?;
         let count = positions.len();
@@ -74,7 +75,7 @@ impl Controller {
             let feet = positions[node].expect("usable");
             if node != start {
                 let threat_distance = feet.distance(threat);
-                if threat_distance < max && threat_distance > min && can_shoot(feet) {
+                if threat_distance < max && threat_distance > min && can_shoot(node, feet) {
                     return Some(feet);
                 }
             }

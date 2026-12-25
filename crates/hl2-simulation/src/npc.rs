@@ -277,8 +277,8 @@ struct Actor {
     caps: MoveCaps,
     /// Entities this actor's probes pass (`exclusions::nav_ignored_by`).
     nav_ignored: Vec<usize>,
-    /// The graph nodes it may use under hint-group navigation limiting (`hint_limits`).
-    hint_nodes: Option<BTreeSet<usize>>,
+    /// The nodes of its hint group (`hint_limits`).
+    hint_nodes: hint_limits::HintNodes,
     /// The blended motor's acceleration (`blended`); None moves at full speed at once.
     accel: Option<blended::Accel>,
     turning: turning::TurnRates,
@@ -605,7 +605,7 @@ impl Controller {
                 pause_sequence: None,
                 caps: MoveCaps::default(),
                 nav_ignored: Vec::new(),
-                hint_nodes: None,
+                hint_nodes: Default::default(),
                 accel: None,
                 turning: Default::default(),
                 carried: None,
@@ -1881,28 +1881,28 @@ pub(crate) mod tests {
             Controller::new(Some(graph(&points, &edges)), NavRestrictions::default());
         // Threat far behind (-X): every node is "cover" past x 250; the nearest wins.
         let threat = Vec3::new(-1000., 0., 0.);
-        let cover = controller.find_cover_node(Vec3::ZERO, threat, 0., 1024., |p| p.x > 250.);
+        let cover = controller.find_cover_node(Vec3::ZERO, threat, 0., 1024., |_, p| p.x > 250.);
         assert_eq!(cover, Some(Vec3::new(300., 0., 0.)));
         // FindCoverNode locks the node for a second; a locked node is not expanded
         // either, so on this chain nothing past it is reachable until it unlocks.
-        let cover = controller.find_cover_node(Vec3::ZERO, threat, 0., 1024., |p| p.x > 250.);
+        let cover = controller.find_cover_node(Vec3::ZERO, threat, 0., 1024., |_, p| p.x > 250.);
         assert_eq!(cover, None);
         controller.clock += 1.01;
-        let cover = controller.find_cover_node(Vec3::ZERO, threat, 0., 1024., |p| p.x > 250.);
+        let cover = controller.find_cover_node(Vec3::ZERO, threat, 0., 1024., |_, p| p.x > 250.);
         assert_eq!(cover, Some(Vec3::new(300., 0., 0.)));
         controller.clock += 1.01;
         // A threat ahead (+X 450): nodes nearer to it than 1/1.5 of their distance to us
         // are not expanded, so the search cannot run through the threat.
         let ahead = Vec3::new(450., 0., 0.);
-        let cover = controller.find_cover_node(Vec3::ZERO, ahead, 0., 1024., |p| p.x > 450.);
+        let cover = controller.find_cover_node(Vec3::ZERO, ahead, 0., 1024., |_, p| p.x > 450.);
         assert_eq!(cover, None);
         // Line of fire: skips the start node, needs (min, max) to the threat.
-        let los = controller.find_los_node(Vec3::ZERO, ahead, 0., 300., |_| true);
+        let los = controller.find_los_node(Vec3::ZERO, ahead, 0., 300., |_, _| true);
         assert_eq!(los, Some(Vec3::new(200., 0., 0.)));
-        let los = controller.find_los_node(Vec3::ZERO, ahead, 0., 1024., |p| p.x >= 500.);
+        let los = controller.find_los_node(Vec3::ZERO, ahead, 0., 1024., |_, p| p.x >= 500.);
         assert_eq!(los, Some(Vec3::new(500., 0., 0.)));
         assert!(Controller::new(None, NavRestrictions::default())
-            .find_los_node(Vec3::ZERO, ahead, 0., 1024., |_| true)
+            .find_los_node(Vec3::ZERO, ahead, 0., 1024., |_, _| true)
             .is_none());
     }
 }
