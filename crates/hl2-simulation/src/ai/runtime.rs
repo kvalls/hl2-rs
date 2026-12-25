@@ -39,6 +39,7 @@ use serde::Serialize;
 use source_assets::vpk::Vfs;
 use std::collections::BTreeMap;
 mod actbusy_host;
+mod awake;
 use actbusy_host::HintSearch;
 mod barnacles;
 mod birds;
@@ -329,6 +330,8 @@ pub struct AiActor {
     /// m_flNextDecisionTime for the idle sound roll (UpdateEfficiency's interval).
     #[serde(skip)]
     next_idle_decision: f64,
+    #[serde(skip)]
+    attention: awake::Attention,
     /// Off the ground (FL_ONGROUND clear): velocity and the last fall step.
     pub fall: Option<(Vec3, f64)>,
     /// SetOwnerEntity: the thrower whose box the falling NPC does not hit (a poison
@@ -1105,7 +1108,9 @@ impl AiRuntime {
         let sight = PhysicsSight { physics, world };
         let my_class = self.npc_class(world, id, precriminal);
         let field_of_view = self.actors[&id].class.field_of_view();
-        let sound_interests = self.actors[&id].class.sound_interests();
+        let attends = self.attends(id, scene, &sight, &player);
+        let interests = |class: &AiClass| if attends { class.sound_interests() } else { 0 };
+        let sound_interests = interests(&self.actors[&id].class);
         // CFastHeadcrab::QuerySeeEntity: outside combat, nothing 150+ units above or below.
         let fast_combat = match &self.actors[&id].class {
             AiClass::Headcrab(h) if h.fast => {
@@ -1116,7 +1121,8 @@ impl AiRuntime {
         let sees_height = |z: f32| {
             fast_combat.is_none_or(|combat| headcrab::fast_sees_height(combat, origin.z, z))
         };
-        let player_visible = !player.noclip
+        let player_visible = attends
+            && !player.noclip
             && !player.dead
             && sees_height(player.feet.z)
             && senses::in_view_cone(
@@ -1133,20 +1139,6 @@ impl AiRuntime {
             && player.eye().distance(eye) <= senses::LOOK_DISTANCE
             && sight.visible(eye, player.eye(), &[id]);
         let fvisible = !player.noclip && sight.visible(eye, player.center(), &[id]);
-        // NPC-vs-NPC sight (DESIGN 14n step 1): hated, live NPCs in the view cone and look
-        // distance with LOS to their center.
-        let npc_ids = self
-            .npc_ids
-            .get_or_insert_with(|| {
-                world
-                    .entities
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, e)| e.class().starts_with("npc_"))
-                    .map(|(i, _)| i)
-                    .collect()
-            })
-            .clone();
         let viewer = Viewer {
             entity: id,
             class: my_class,
@@ -1155,24 +1147,11 @@ impl AiRuntime {
             field_of_view,
             look_distance: senses::LOOK_DISTANCE,
         };
-        let seen_npcs: Vec<(usize, Vec3)> = npc_ids
-            .into_iter()
-            .filter(|&other| {
-                let Some(state) = scene.states.get(other) else {
-                    return false;
-                };
-                let center = state.origin + Vec3::Z * 36.;
-                other != id
-                    && !state.dead()
-                    && state.visible
-                    && sees_height(state.origin.z)
-                    && center.distance(eye) <= senses::LOOK_DISTANCE
-                    && self.npc_disposition(world, id, other, precriminal) == Disposition::HT
-                    && senses::in_view_cone(&viewer, center)
-                    && sight.visible(eye, center, &[id, other])
-            })
-            .map(|other| (other, scene.states[other].origin))
-            .collect();
+        let seen_npcs = if attends {
+            self.sighted((world, scene), &viewer, &sight, precriminal, sees_height)
+        } else {
+            Vec::new()
+        };
         // CAI_PolicingBehavior::GatherConditions: the goal entity is gone (killed, e.g.
         // the can cop's OnKnockOut -> cupcop_policegoal Kill): the behavior disables.
         if let Some(cop) = self.actors.get_mut(&id).and_then(|a| a.class.cop_mut()) {
