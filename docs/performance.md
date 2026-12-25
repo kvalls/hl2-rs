@@ -1,4 +1,79 @@
 # Performance measurements - 2026-10-05
+## Stage 2: the largest costs at maxed settings (2026-12-25)
+
+Apple M1 Pro, macOS Metal, release build of the O56 fix, headless, muted, `--uncapped --profile`,
+3456x2168, the O56 settings file (video block unchanged by the runs). Static spawn, `quiet.json`,
+`door-glass.json` and the crowd CPU stages are the O56 runs. New today: Canals with the flashlight and
+a full crowd trace (the earlier one covered 198 frames at the end of the run).
+
+`d1_canals_01` views, three runs each, one discarded warm-up; `frame_total` mean / p95 / p99 in ms.
+The flashlight is turned on by `impulse 101; impulse 100` in a movement script, with
+`sv_infinite_aux_power 1`; the eye stays still.
+
+| View (eye, yaw, pitch) | Flashlight on | Off |
+|---|---|---|
+| Outdoors, `320 -6400 520`, 94, -10 (heavy view; the beam reaches almost nothing) | 10.35 / 11.25 / 11.63 | 9.19 / 10.07 / 10.46 |
+| Lamp wall, `607.53 -8173.45 -25.545`, 0, 0 (the beam fills the wall) | 6.12 / 6.86 / 7.23 | 3.83 / 4.62 / 4.92 |
+
+Host records of those 12 runs: 6 `comparable`, 4 `insufficient_telemetry`, 2 `review_required`; run
+means within a set differ by at most 0.12 ms. The 9.73 ms of 2026-12-02 is GPU busy p99 over a route
+walked in a live window, so it compares with neither table: the method was a player pressing the key.
+Several of the outdoor captures at other eye positions were mostly black; not checked against retail.
+
+GPU ms per frame by pass, fragment plus vertex, Metal System Trace (one trace per scene). Passes
+overlap, so they do not add up to GPU busy. A dash is a pass that was not among the listed rows.
+
+| Pass | Static | Quiet | Door glass | Crowd | Canals out, lit | Canals out, off | Lamp, lit |
+|---|---|---|---|---|---|---|---|
+| `main_pass_3d` | 2.94 | 2.94 | 4.34 | 6.61 | 5.26 | 4.60 | 4.34 |
+| `main_transmissive_pass_3d` | 1.75 | 1.75 | 1.38 | 2.08 | 1.57 | 1.66 | - |
+| `simple_pass_3d` (sky, water reflection, monitor views) | 0.73 | 0.73 | - | 0.82 | 1.40 | 1.45 | - |
+| `source_bloom` | 0.45 | 0.45 | 0.36 | 0.74 | 0.56 | 0.58 | 0.43 |
+| Blits | 0.27 | 0.26 | 0.22 | 0.45 | 0.38 | 0.41 | 0.03 |
+| `early prepass` | - | - | - | - | 0.47 | 0.47 | 0.42 |
+| Spot shadow | - | - | - | - | 0.11 | - | 0.06 |
+| GPU busy, mean | 5.96 | 5.96 | 6.37 | 9.51 | 9.66 | 9.01 | 5.60 |
+| GPU busy, p99 | 6.40 | 6.36 | 6.76 | 10.67 | 10.41 | 10.48 | 6.40 |
+| Frames over 8.33 ms | 0/843 | 1/695 | 0/673 | 438/438 | 510/510 | 422/551 | 0/881 |
+
+CPU ms per frame, means. Main thread is the sum of the main schedules; `fixed_simulation` and the
+`sim_*` stages are per tick times ticks per frame.
+
+| | Static | Quiet | Door glass | Crowd |
+|---|---|---|---|---|
+| `frame_total` (p95 / p99) | 5.99 (6.34 / 6.51) | 6.01 (6.38 / 6.58) | 6.44 (6.80 / 7.03) | 9.28 (11.97 / 14.77) |
+| Main thread | 2.97 | 2.9 | 3.3 | 8.2 |
+| of which `PostUpdate` | 2.15 | 2.13 | 2.33 | 5.28 |
+| of which fixed loop | 0.50 | 0.49 | 0.65 | 2.51 |
+| `render_prepare` / `render_assets` | 0.75 / 0.33 | 0.74 / 0.32 | 0.72 / 0.32 | 1.17 / 0.65 |
+| `render_graph` (includes the GPU fence wait) | 3.92 | 3.97 | 4.47 | 4.04 |
+
+**Crowd: what sets the frame.** Main thread, render thread and GPU overlap: 8.2 ms of main
+schedules, about 3.7 ms of render-thread stages outside `render_graph`, and 8.9 ms of GPU busy (O56
+trace; 9.5 today) fit in a 9.3 ms frame. In the untraced runs the main thread sets the mean: 8.2 ms
+plus 1.1 ms of `main_schedule.outside`, which is the value that stage also has when the main thread is
+far slower than the rest, so it holds little or no waiting (inferred: extraction and waiting are not
+timed apart). The GPU is only about 0.4 ms behind, and in today's traced run (10.49 ms frames, 1.84
+outside) it was the slower one. Both are over 8.33 ms, so both have to come down. A shorter O56 window
+without MSAA fell from 10.29 to 7.33 ms, with the main thread also falling from 7.8 to 6.35. Which
+side the slowest frames come from is **not tested**.
+
+**Ranking.** ms per frame; GPU rows are pass time, CPU rows main-thread time.
+
+| # | Cost | Scene | ms | Backlog row |
+|---|---|---|---|---|
+| 1 | Main pass shading | Crowd; Canals outdoors; door glass, lamp; static | 6.61; 5.26; 4.34; 2.94 | O1 (of which 1.1 to 1.5 unattributed: none) |
+| 2 | `PostUpdate` on the main thread | Crowd | 5.28 | O6 for animation (1.33); the rest none |
+| 3 | Fixed simulation | Crowd | 2.36 (3.87 a tick): physics 0.56, AI 0.51, scene 0.42 | O58, O31, O40; AI none |
+| 4 | Flashlight on lit surfaces (`frame_total`, on minus off) | Lamp wall; Canals outdoors | 2.29; 1.16 | none |
+| 5 | Transmissive pass and its frame copy | Crowd; static; Canals; door glass | 2.08; 1.75; 1.6; 1.38 | O57 static (the halo costs 1.49 GPU busy); O55 door glass; crowd and Canals cause not separated |
+| 6 | `simple_pass_3d` | Canals; crowd; static | 1.4; 0.82; 0.73 | none |
+| 7 | Bloom | Crowd; Canals | 0.74; 0.56 | none |
+
+Smaller: early prepass 0.47, blits up to 0.45, weapon motion blur about 0.5 on Canals, uniform
+allocation 0.38 on Canals. **Not tested**: a live window and pacing, Windows, a flashlight route in
+motion, the pass split of the lamp view without the light.
+
 ## The main pass cost: two shader traps (2026-12-25, O56)
 
 Apple M1 Pro, macOS Metal, release builds, headless, muted, `--uncapped --profile`, 3456x2168, the
