@@ -3,22 +3,21 @@
 
 Apple M1 Pro, macOS Metal, release builds of `f40b3381`, headless, muted, `--uncapped --profile`,
 3456x2168, the O56 settings file. Attribution only, nothing tuned. Three alternating runs per case
-after a discarded warm-up. Host records of the 22 compared runs and two extra crowd runs:
-mostly `review_required` (an agent process used about a fifth of one core before and during the
-session), 8 `comparable`, 2 `insufficient_telemetry`; repeats agree to about 0.2 ms except as
+after a discarded warm-up. Host records: of 32 runs 18 `review_required`, 12 `comparable`, 2 `insufficient_telemetry` (an agent process used about a fifth of one core
+before and during the session); repeats agree to about 0.2 ms except as
 noted. The first crowd run with the default executor (10.39 ms) is left out as disturbed.
 
 ### A. `PostUpdate` on the main thread
 
 One trace per scene, `PostUpdate` wall time split among the systems running (a temporary log line
 listed the schedule's 209 systems). Traced `PostUpdate` is 2.85 ms static and 6.09 crowd against
-2.24 and 5.36 untraced, so traced parts run about 12 to 21% high. The five timed stages
+2.24 and 5.36 untraced, so traced figures are 27% (static) and 14% (crowd) high. The five timed stages
 (animation, entity shadows, effects, eyes, HUD) leave 2.36 ms untimed on the untraced crowd, as the
 2.34 of stage 2. Traced, ms a frame:
 
 | Part of the untimed time | Static | Crowd | Grows with NPCs |
 |---|---|---|---|
-| Executor: no `PostUpdate` system running | 0.61 | 0.54 | No |
+| No `PostUpdate` system running | 0.61 | 0.54 | No |
 | Bevy visibility, bounds, lights (CPU culling 0.22 and skinned bounds 0.16 on the crowd) | 0.43 | 0.60 | Some |
 | Bevy material and mesh change checks, one or two per material type | 0.36 | 0.35 | No |
 | Bevy transform propagation and dirty trees | 0.20 | 0.27 | Some |
@@ -31,19 +30,21 @@ listed the schedule's 209 systems). Traced `PostUpdate` is 2.85 ms static and 6.
 | Smaller hl2-rs systems | - | 0.14 | - |
 | Smaller Bevy systems | 0.09 | 0.09 | - |
 
-The named rows cover 92% of the 2.95 ms traced untimed time; 0.23 ms is spread over small systems.
+The named rows, the whole no-system-running row among them, cover 92% of the 2.95 ms traced
+untimed time; 0.23 ms is spread over small systems. Of that row only 0.22 ms untraced is shown to be
+the executor (below); the rest is inferred to be hand-off, run conditions and trace overhead.
 
 - Timed stages, traced, static to crowd: animation 0.12 to 1.38, shadows 0.11 to 0.74, effects 0.20 to
   0.54, eyes 0.25 to 0.31, HUD 0.13 to 0.17.
 - **Waiting.** Nothing in `PostUpdate` waited for the render thread or the GPU: in the gaps the main
-  thread ran almost no traced span, and that wait is in `main_schedule.outside`. The gaps are the
-  multithreaded executor handing systems to workers. The schedule has little parallel work: the
+  thread ran almost no traced span, and that wait is in `main_schedule.outside`. The gaps are partly
+  the multithreaded executor handing systems to workers. The schedule has little parallel work: the
   system times add up to 2.81 ms in a 2.85 ms schedule (static), 6.36 in 6.09 (crowd).
 - **Single-threaded executor** (temporary switch, untraced, not committed): `PostUpdate` 2.24 to
   2.02 ms static and 5.36 to 5.13 crowd. `frame_total` static 6.09 to 6.05 (GPU-bound); crowd 9.41
   to 9.27 (the main thread gets shorter and the fence wait longer).
 - **No new `--profile` stages.** Scopes cannot reach the executor gaps or Bevy's systems, and the
-  two large untimed hl2-rs systems are in functions already over the size limit.
+  two large untimed hl2-rs systems are functions already over the 100-line limit (171 and 149 lines).
 - **Not tested:** whether any system's own parallel tasks wait on busy workers, and Windows.
 
 ### B. A held weapon on Canals
@@ -69,10 +70,15 @@ GPU pass time the weapon adds, ms a frame (passes overlap; GPU busy is the total
 | Mesh preprocessing and blits | 0.13 | 0.11 |
 
 - **Viewmodel motion blur costs 1.18 ms of frame time** (measured on and off).
-- **The rest of the weapon costs 0.75 ms** (measured). That it is mostly the second camera's pass
-  loading, storing and resolving the whole 4x MSAA HDR frame for a small model is a **guess**: no run
-  drew the camera without the model. The world camera's own second pass, which the halo splits off,
-  takes 1.14 ms on this view.
+- **The blur is uneven**: the reduce, dilate and blur passes run in 53% of frames, so their 0.38 ms
+  average is about 0.7 ms in each frame that has them.
+- **The rest of the weapon costs 0.71 ms**, split by a temporary switch (not committed) that kept the
+  viewmodel camera on with no weapon, three alternating runs, all with its blur off: no weapon
+  7.39 ms, camera forced on 7.54, crowbar 8.10. **The camera alone costs 0.15 ms; drawing the model
+  0.56 ms.** A trace of the forced case shows the third main pass with a vertex interval and no
+  fragment interval: with nothing drawn, the GPU does not load or resolve the frame. So the empty
+  camera cannot size that reload. That most of the 0.56 ms (0.71 ms of pass fragment time) is the
+  reload and resolve of the whole 4x MSAA HDR frame for a small model is a **guess**.
 - Bloom moves to the viewmodel camera; it does not run twice.
 
 ### Causes by the time a fix could save
@@ -80,8 +86,8 @@ GPU pass time the weapon adds, ms a frame (passes overlap; GPU busy is the total
 | # | Cause | Saving, ms a frame | Evidence | Simplest fix that keeps the picture |
 |---|---|---|---|---|
 | 1 | Viewmodel motion blur: prepass, costlier pass, blur chain (O59) | up to 1.18 with a weapon | Fact | Keep the effect and limit its prepass and passes to the weapon's screen rectangle (guess that the picture and the saving hold). |
-| 2 | Second camera for the viewmodel (O60) | up to 0.75 with a weapon | Cost fact, make-up guess | Draw the viewmodel at the end of the world's last pass with a compressed depth range, so the frame is not loaded and resolved again (guess). |
-| 3 | Crowd `PostUpdate` in Bevy bookkeeping: visibility, bounds, transforms, change checks (O61) | about 1.1 present, savable part unknown | Fact for the time | Give the visibility and change checks less to look at: fewer visible-checked entities (guess). |
+| 2 | Second camera for the viewmodel (O60) | up to 0.71 with a weapon (camera 0.15, model draw and its pass 0.56) | Cost fact, make-up of the 0.56 guess | Draw the viewmodel at the end of the world's last pass with a compressed depth range, so the frame is not loaded and resolved again (guess). |
+| 3 | Crowd `PostUpdate` in Bevy bookkeeping: visibility, bounds, transforms, change checks (O61) | about 1.1 present, no saving shown | Fact for the time | Give the visibility and change checks less to look at: fewer visible-checked entities (guess). |
 | 4 | Multithreaded executor on a schedule with almost no parallel work | 0.22 main thread, 0.14 frame in the crowd | Fact | Run `PostUpdate` on the single-threaded executor; one line, after checking that no system relies on parallel timing. |
 | 5 | `studio_decals::present` on the crowd | about 0.2 | Fact for the time | Skin only the hit triangles, or move the skinning off the main thread (guess). |
 

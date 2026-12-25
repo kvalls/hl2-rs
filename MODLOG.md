@@ -5,9 +5,9 @@
 - Agent/model: Claude Code desktop, Claude Sonnet 5.6 (`claude-sonnet-5-6`). No subagents.
 - Changed: `docs/performance.md`, `docs/optimization-backlog.md` (O59, O60, O61). No code.
 - Why: two frame costs at maxed settings had no names.
-- Tested how: release builds at 3456x2168, muted; a Chrome trace of the static spawn and the crowd split by system, a temporary single-threaded-executor switch, three alternating untraced runs per case, one Metal System Trace each without a weapon, with a crowbar and with its blur off. Temporary edits removed.
-- Result: of the crowd's untimed `PostUpdate` 92% has a name (executor gaps, Bevy visibility, change checks and transforms, studio decals, audio); none of it waits for the GPU. The weapon costs 1.93 ms: viewmodel motion blur 1.18, the rest 0.75. See `docs/performance.md`.
-- Still broken or not tested: what the 0.75 ms is made of (guess: full-frame load and resolve), live window and pacing, Windows, other weapons.
+- Tested how: release builds at 3456x2168, muted; a Chrome trace of the static spawn and the crowd split by system, a temporary single-threaded-executor switch, three alternating untraced runs per case, one Metal System Trace each without a weapon, with a crowbar and with its blur off. Temporary edits removed. The weapon split added three rounds with the viewmodel camera forced on and one trace.
+- Result: of the crowd's untimed `PostUpdate` 92% has a name (executor gaps, Bevy visibility, change checks and transforms, studio decals, audio); none of it waits for the GPU. The weapon costs 1.93 ms: viewmodel motion blur 1.18, the rest 0.71 (empty viewmodel camera 0.15, model draw 0.56, by a temporary forced-camera switch). See `docs/performance.md`.
+- Still broken or not tested: what the 0.56 ms of the model draw is made of (guess: full-frame load and resolve), waits inside systems' own parallel tasks, live window and pacing, Windows, other weapons.
 - Next: the coordinator picks from the ranking.
 
 ## 2026-12-25 - Stage 3: matched 1920x1080 pairs of the six playtest rows
