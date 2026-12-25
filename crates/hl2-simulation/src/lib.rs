@@ -29,6 +29,7 @@ pub mod grab;
 pub mod halo_visibility;
 pub mod impact_damage;
 pub mod lightstyles;
+pub mod map_effects;
 pub mod muzzle_effects;
 pub mod npc;
 mod npc_acttables;

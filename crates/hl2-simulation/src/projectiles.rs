@@ -9,7 +9,7 @@ use glam::Vec3;
 mod detonation;
 pub use detonation::EnvExplosion;
 mod effects;
-pub use effects::{Effect, EffectKind};
+pub use effects::{DustMaterial, Effect, EffectKind};
 use modkit_core::World;
 use serde::Serialize;
 

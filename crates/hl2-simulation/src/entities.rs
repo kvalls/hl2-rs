@@ -434,6 +434,7 @@ pub struct Scene {
     pub dynamic_lights: crate::dynamic_lights::DynamicLights,
     pub beams: crate::env_beam::EnvBeams,
     pub sprites: crate::env_sprite::EnvSprites,
+    pub map_effects: crate::map_effects::MapEffects,
     pub func_trains: crate::func_train::FuncTrains,
     /// The new game's intro: script_intro and env_credits' logo.
     pub intro: crate::script_intro::Intro,
@@ -445,7 +446,7 @@ pub struct Scene {
     /// Player feet from the latest tick; FACE targets of `!player` turn toward it.
     player_feet: Vec3,
     /// Duration of the latest tick (NPC movement turning runs after the scene tick).
-    tick_dt: f32,
+    pub(crate) tick_dt: f32,
     /// Inputs for the AI (step 14): (target entity, lowercase input, parameter,
     /// activator). The AI runtime drains them; without it they are dropped.
     pub ai_inputs: Vec<(usize, String, String, usize)>,

@@ -679,6 +679,7 @@ pub fn present(
     let view = (sim.view_origin().to_array(), direction);
     frame_quads::env_beams(&game, &mut effects, view);
     frame_quads::env_sprites(&game, &mut effects, &sim.physics, view);
+    frame_quads::map_effects(&game, &mut effects, &sim.physics, view);
     playing::particle_systems(&game, &sim, &mut effects, direction);
     frame_quads::stunstick_glows(&game, &mut effects, direction);
     effects.draws = effects.source.quads.len();
