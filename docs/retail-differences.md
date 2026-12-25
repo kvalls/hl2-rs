@@ -176,6 +176,18 @@ Updated 2026-12-25. Every open or partial row was re-read against the code and i
 
 Use the [current gates](optimization-backlog.md#fidelity-gates) when scheduling optimisation. O33 is rejected. Saves and achievements stay P3 by owner priority.
 
+## Open differences against a recompiled Linux build
+
+Differences against a native Linux build recompiled for macOS, and gaps found in code while
+tracing them. That build is not a proven picture of Windows retail, so these rows are documented,
+not fixed (owner, 2026-12-26). "Witness" says what else supports a row. Add one row per difference.
+SDK files are in Source SDK `materialsystem/stdshaders/`.
+
+| Difference | Where | Cause | Reach | Witness | Planned change and proof | Status |
+|---|---|---|---|---|---|---|
+| Door wood is glossier: pale vertical streaks on the upper panels where the reference has a faint grain. | `d1_trainstation_02` entrance doors (`door01a_skin3`): eye (-3125, -2048, 128), yaw 150, 165, 180, 215; eye (-3125, -2024, 128), yaw 198. Strongest from yaw 180 to 215. | Likely, not proven by a build. HL2-RS uses `$envmaptint` as authored (`envmap_parameters`, `crates/hl2-bevy/src/assets.rs:523`; applied in `source.wesl:254`, contrast in `:255`). The SDK's VertexLitGeneric converts it from gamma to linear (`vertexlitgeneric_dx9_helper.cpp:1096`). The door's .56 becomes .28 and `$envmapcontrast 1` squares it, which predicts 0.25 times our reflection. In the yaw 180 pair the reference's linear blue changes by 0.28 to 0.29 of ours on the upper panels (some diffuse light included) and by 0.95 on the lower wood, which has little sheen. | About 285 installed VertexLitGeneric materials with a tint and `env_cubemap` but no `$phong` (tints near 1 do not change), many of them Combine props; up to 13 Refract materials (`refract_dx9_helper.cpp:281` converts too). LightmappedGeneric (`lightmappedgeneric_dx9_helper.cpp:677`) and the skin shader (`skin_dx9_helper.cpp:786`, the pistol) use the tint raw, as HL2-RS does. | SDK code: yes. Windows capture: no. | Convert in `envmap_parameters` with `linear_modulation`, before map strengths, for VertexLitGeneric and Refract only; `$phong` materials stay raw only where `WantsSkinShader` (`vertexlitgeneric_dx9_helper.cpp:38`) selects the skin shader. No shader edit. Proof: a Windows capture of the door poses, then the same poses with only this change; a Combine metal prop with tint .5, the `combine_innerwall001` wall and a weapon on two maps; the pistol and a reflective LightmappedGeneric surface stay the same. | not fixed, waits for the owner |
+| `$envmapfresnel` has no effect: reflections on these models are not scaled by the view angle. | Read in code only, not seen in a pair; maps not looked up. | The SDK's skin shader scales the reflection by the `$phongfresnelranges` term when it is set (`skin_dx9_helper.cpp:791`, `skin_ps20b.fxc:238`). Nothing in HL2-RS reads the key. | `dog_sheet`, `combine_helicopter01` and its gib copy, barnacle `roots`. `combine_helicopter02` sets it too, but has no bump map and so does not reach the skin shader. | SDK code: yes. Windows capture: no. | Read the key and scale the reflection in the phong variant. Proof: a Windows capture of one of these models facing the eye and at a grazing angle. | not fixed, waits for the owner |
+
 ## Reported in play on 2026-12-24
 
 Reported by the owner. Where the report asks what retail does, settle that first: "retail does

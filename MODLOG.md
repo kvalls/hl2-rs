@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-26 - Document the glossy door wood and `$envmapfresnel`
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.
+- Changed: `docs/retail-differences.md`: new section "Open differences against a recompiled Linux build" with two rows. No code.
+- Why: the owner wants differences against that build documented, not fixed: it is not a proven picture of Windows retail.
+- Tested how: read the installed materials, the SDK shaders and the HL2-RS path; compared linear colors of the existing yaw 180 pair. Nothing was built or run.
+- Result: the likely cause of the door's gloss is `$envmaptint` used raw where the SDK's VertexLitGeneric converts it from gamma to linear. The predicted factor of 0.25 fits the measured 0.28 to 0.29, which includes some diffuse light.
+- Still broken or not tested: both differences remain. The cause is not proven by a changed build; other models, `$envmapfresnel` in a picture and Windows retail are **not tested**.
+- Next: the owner decides, ideally after a Windows capture of the door.
+
 ## 2026-12-25 - Stage 3: matched 1920x1080 pairs of the six playtest rows
 
 - Agent/model: Claude Code desktop, Claude Sonnet 5.6 (`claude-sonnet-5-6`). No subagents.
