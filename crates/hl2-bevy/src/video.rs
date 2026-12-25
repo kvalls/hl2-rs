@@ -1058,7 +1058,7 @@ mod tests {
         }
     }
 
-    fn frame(resolution: UVec2) -> GameFrame {
+    pub(super) fn frame(resolution: UVec2) -> GameFrame {
         GameFrame {
             image: Handle::default(),
             resolution,

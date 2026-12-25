@@ -1,5 +1,18 @@
 # MODLOG
 
+## 2026-12-25 - Walls and props no longer turn black with a weapon held
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.
+- Changed:
+  - `crates/hl2-bevy/src/video/outputs.rs`: `skip_covered_outputs` checks that the last camera's output mode is `REPLACE`, not only that it is not `Skip`; new test `a_camera_that_becomes_last_replaces_the_frame`.
+  - `crates/hl2-bevy/src/rendering/material.rs`: the shader test of O56 names its file from the crate's folder, as the other tests do; no behavior change.
+  - `docs/performance.md`, `docs/optimization-backlog.md` (also the owner's target, O9 moved to stage 5, the first crowd CPU step), `STATUS.md`.
+- Why: the viewmodel camera is always the last one when active, so it never passed through `Skip` and kept Bevy's default output mode, which alpha-blends over a cleared frame. Opaque surfaces have stored a water depth in alpha since `50a93ed5` (2026-12-13), 0 above the plane, so they came out black.
+- Tested how: headless captures on the old build, one change at a time (default settings, no motion blur, no MSAA, no HDR, weapon given at tick 150, pistol, indirect drawing, no model lighting, no effects, no HUD: all black); eight captures on the new build (two Canals views, `d2_coast_01`, `d1_trainstation_02`, flashlight on and off); the new test, which fails without the fix; six timing runs and four controls on Canals. macOS only.
+- Result: the picture is right in all eight. Canals outdoors with the crowbar: 9.21 ms (p95 10.06, p99 10.42), with the flashlight 10.35 (11.25, 11.64). No weapon: 7.28 and 8.32, as in stage 2. Old and new build cost the same with a weapon (9.14 and 9.19).
+- Still broken or not tested: a live window (it shows the same frame image, so the fault is expected there too), a weapon picked up in play (the fault does not depend on how it was given, by the code), Windows. That `50a93ed5` brought it in is read from the code, not from a build. The 2 ms a held weapon costs are not split by pass.
+- Next: stage 3, comparison views.
+
 ## 2026-12-25 - Rank the remaining frame-time costs (stage 2)
 
 - Agent/model: Claude Code desktop, Claude Sonnet 5.6 (`claude-sonnet-5-6`). No subagents.

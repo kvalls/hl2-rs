@@ -149,7 +149,15 @@ pub(crate) fn skip_covered_outputs(mut cameras: OutputCameras, frame: Option<Res
             continue;
         };
         let writes = writes_frame(camera.order, last);
-        if writes == matches!(camera.output_mode, CameraOutputMode::Skip) {
+        let correct = match camera.output_mode {
+            CameraOutputMode::Skip => !writes,
+            // Not just "not Skip": a camera that has always been last still has the default
+            // mode, which Bevy alpha-blends, and opaque pixels keep a water depth in alpha.
+            CameraOutputMode::Write { blend_state, .. } => {
+                writes && blend_state == Some(BlendState::REPLACE)
+            }
+        };
+        if !correct {
             camera.output_mode = if writes {
                 // The copy replaces the frame: nothing beneath it was written this frame.
                 CameraOutputMode::Write {
@@ -166,11 +174,51 @@ pub(crate) fn skip_covered_outputs(mut cameras: OutputCameras, frame: Option<Res
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::{
+        ecs::system::RunSystemOnce,
+        prelude::{Handle, World},
+    };
 
     #[test]
     fn only_the_last_camera_writes_the_frame() {
         assert!(writes_frame(2, 2));
         assert!(!writes_frame(1, 2));
         assert!(!writes_frame(-2, 2));
+    }
+
+    /// The viewmodel camera first turns on with the default output mode when a weapon is picked
+    /// up. Alpha-blended, its copy showed walls and props over a water plane as black.
+    #[test]
+    fn a_camera_that_becomes_last_replaces_the_frame() {
+        let mut world = World::new();
+        world.insert_resource(super::super::tests::frame(UVec2::new(64, 64)));
+        let mut camera = |order, is_active| {
+            let camera = Camera {
+                order,
+                is_active,
+                ..Default::default()
+            };
+            let target = RenderTarget::Image(Handle::<Image>::default().into());
+            world.spawn((camera, target)).id()
+        };
+        let (view, viewmodel) = (camera(0, true), camera(1, false));
+        let mut run = |weapon: bool| {
+            world.get_mut::<Camera>(viewmodel).unwrap().is_active = weapon;
+            world.run_system_once(skip_covered_outputs).unwrap();
+            [view, viewmodel].map(|e| world.get::<Camera>(e).unwrap().output_mode)
+        };
+        let replaces = |mode: &CameraOutputMode| {
+            matches!(mode, CameraOutputMode::Write { blend_state, clear_color: ClearColorConfig::None }
+                if *blend_state == Some(BlendState::REPLACE))
+        };
+        assert!(replaces(&run(false)[0]));
+        for weapon in [true, false, true] {
+            let modes = run(weapon);
+            let (last, other) = (modes[usize::from(weapon)], modes[usize::from(!weapon)]);
+            assert!(replaces(&last), "weapon {weapon}: {last:?}");
+            if weapon {
+                assert!(matches!(other, CameraOutputMode::Skip));
+            }
+        }
     }
 }

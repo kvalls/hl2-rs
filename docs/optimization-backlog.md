@@ -11,14 +11,17 @@ game held it on 2026-12-01 and lost it by 2026-12-16; O56 brought most of it bac
 at a time (a second build or game spoils the timings). A stage starts from the numbers of the one
 before it.
 
+Target (owner, 2026-12-25): `frame_total` p99 under 8.33 ms in every measured scene including the
+crowd, a mean of about 7 ms or less, and no repeatable hitch in a live run.
+
 | Stage | Item | Done when |
 |---|---|---|
 | 1 | O56 — the main 3D pass cost about ten times what it did on 2026-12-01. | **Done 2026-12-25**: static spawn 22.9 to 6.0 ms, door glass 40.3 to 6.4, crowd 36.2 to 9.3, still over 8.33 ms. |
-| 2 | New baseline: static spawn, `quiet.json`, `mixed-crowd.json`, `door-glass.json`, Canals with the flashlight on; GPU time per pass and CPU stages. | **Done 2026-12-25** ([ranking](performance.md#stage-2-the-largest-costs-at-maxed-settings-2026-12-25)): main pass, then crowd `PostUpdate` and simulation, transmissive pass, sky and reflection views, flashlight. Over budget: crowd (9.3 ms) and Canals outdoors with the light (8.34 ms, p99 9.34; measured without a weapon, which turns the map's surfaces black). |
+| 2 | New baseline: static spawn, `quiet.json`, `mixed-crowd.json`, `door-glass.json`, Canals with the flashlight on; GPU time per pass and CPU stages. | **Done 2026-12-25** ([ranking](performance.md#stage-2-the-largest-costs-at-maxed-settings-2026-12-25)): main pass, then crowd `PostUpdate` and simulation, transmissive pass, sky and reflection views, flashlight. Over budget: crowd (9.3 ms) and Canals outdoors with the light (8.34 ms, p99 9.34). With a weapon held that view takes 9.21 ms (p99 10.42), and 10.35 (p99 11.64) with the light. |
 | 3 | Fresh comparison views for the four fidelity gates below. | The owner has the pairs to judge. |
-| 4 | One foreground session: O1, O3, O4, O9, O28, O55. | Displayed frames are counted. Target: the slowest 1% under 8.33 ms. The flashlight on Canals took 9.73 ms on 2026-12-02. |
-| 5 | The largest cost of stages 2 and 4, one item at a time. | The target holds. Stop there. |
-| 6 | O10, O49, O9 — load memory, load wait, first-use compiles. | Each row's own criteria. These are hitches and memory, not frame rate. |
+| 4 | One foreground session: O1, O3, O4, O9, O28, O55. | Displayed frames are counted, against the target above. The flashlight on Canals took 9.73 ms on 2026-12-02. |
+| 5 | The largest cost of stages 2 and 4, one item at a time, and O9 (first-use shader compiles) beside the crowd work. First crowd CPU step: attribute the untimed 2.34 ms of `PostUpdate`, starting on the static spawn, where `PostUpdate` already takes 2.15 ms, then confirm on the crowd; find out whether part of it is waiting. | The target holds. Stop there. |
+| 6 | O10, O49 — load memory, load wait. | Each row's own criteria. These are load time and memory, not frame rate. |
 
 O6, O31, O43 and O53 waited for stage 2; their rows now carry its numbers. Retail gaps that hold up no
 performance work follow stage 6, or fill the time while a stage waits for the owner.

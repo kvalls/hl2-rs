@@ -759,7 +759,10 @@ mod tests {
     /// tangent frame of `bump_normal` (both together cost 2 to 3x with MSAA on Metal).
     #[test]
     fn opaque_pipelines_compile_no_discard_and_one_tangent_frame() {
-        let shader = include_str!("../../assets/shaders/source.wesl");
+        let shader = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/assets/shaders/source.wesl"
+        ));
         let mut blocks: Vec<&str> = Vec::new();
         for line in shader.lines() {
             let code = line.split("//").next().unwrap().trim();

@@ -320,7 +320,7 @@ prefixes, draft preservation and binding commands. Physical keys and Windows
 
 ## Independent work first
 
-**Open defect (2026-12-25):** on `d1_canals_01` a held weapon (`give weapon_crowbar` is enough) turns walls and props black; water, sky and viewmodel draw. Same with the shader of before O56. Cause and other maps **not tested**.
+**Fixed (2026-12-25):** a held weapon turned walls and props black on maps with fogged water below the eye (`d1_canals_01`, `d2_coast_01`). The viewmodel camera's copy into the game frame was alpha-blended; it now replaces the frame (`video/outputs.rs`, unit test). Captures with the crowbar, flashlight on and off, are right on both maps and `d1_trainstation_02`. Canals outdoors with a weapon takes 9.21 ms (10.35 with the flashlight), over budget. A live window and Windows are **not tested**.
 
 Chosen next (2026-12-25): build the current tree and replay Alyx's climb in `ep1_citadel_00`.
 Accepted when the map reaches its level change without help; the climb is the first check, Alyx's

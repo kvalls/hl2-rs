@@ -8,7 +8,7 @@ a full crowd trace (the earlier one covered 198 frames at the end of the run).
 
 `d1_canals_01` views, three runs each, one discarded warm-up; `frame_total` mean / p95 / p99 in ms.
 The flashlight is turned on by `give item_suit; impulse 100` in a movement script, with
-`sv_infinite_aux_power 1`; the eye stays still and **no weapon is held** (see below).
+`sv_infinite_aux_power 1`; the eye stays still and **no weapon is held** (with one: below).
 
 | View (eye, yaw, pitch) | Flashlight on | Off |
 |---|---|---|
@@ -20,12 +20,27 @@ Host records of those 12 runs: 9 `comparable`, 1 `insufficient_telemetry`, 2 `re
 by the player. The nearest number here is the traced GPU busy p99 of the outdoor view, 8.29 ms, from
 another view and without a weapon, so the two are not a comparison.
 
-**A held weapon turns lit surfaces black on `d1_canals_01`.** After `give weapon_crowbar` (or
-`impulse 101`) walls and props render black while water, sky and the viewmodel draw; without a weapon
-the same views are right, and the build matches the O56 capture of the water. The `source.wesl` of
-before O56 does the same. Not fixed here; the cause and other maps are **not tested**. A first set of
-Canals runs made with `impulse 101` was discarded for this reason, so the tables miss the cost of the
-viewmodel and its blur.
+**With a weapon held** (crowbar), the same outdoor view and method on the build that fixed the black
+surfaces (below), 3456x2168, three runs each after a warm-up, mean / p95 / p99 in ms:
+
+| Outdoors along the canal | Flashlight on | Off |
+|---|---|---|
+| Crowbar held | 10.35 / 11.25 / 11.64 | 9.21 / 10.06 / 10.42 |
+| No weapon, one control run each, same build | 8.32 / 9.03 / 9.39 | 7.28 / 7.93 / 8.24 |
+
+The weapon costs about 2 ms a frame (viewmodel camera, its passes and motion blur; not split
+further), so this view is over 8.33 ms with the flashlight off as well. The fix costs nothing: one run
+each with the light off took 9.14 ms before it and 9.19 after. Host records of the six runs: 4
+`comparable`, 2 `insufficient_telemetry`.
+
+**The black surfaces with a weapon, fixed 2026-12-25.** The last 3D camera copies the picture into the
+game frame. When a weapon first came out, the viewmodel camera did so with Bevy's default output mode,
+which alpha-blends every camera after the first over a cleared frame. Opaque surfaces keep the depth
+under the nearest water plane in alpha, 0 above it, so walls and props turned black on any map with
+fogged water below the eye (seen on `d1_canals_01` and `d2_coast_01`; `d1_trainstation_02` has no such
+water and was right). Default settings and maxed ones without
+motion blur, MSAA or HDR showed it too. The copy now always replaces the frame. The tables
+below were taken without a weapon and miss the cost of the viewmodel.
 
 GPU ms per frame by pass, fragment plus vertex, Metal System Trace (one trace per scene). Passes
 overlap, so they do not add up to GPU busy. A dash is a pass that was not among the listed rows.
@@ -78,8 +93,9 @@ GPU, the flashlight with the main pass), so they do not add up.
 | 6 | Flashlight (`frame_total`, on minus off) | Lamp wall; Canals outdoors | 1.13; 1.06 | none |
 | 7 | Bloom | Crowd; Canals | 0.74; 0.55 | none |
 
-Over 8.33 ms: the crowd (mean 9.28) and Canals outdoors with the flashlight (mean 8.34, p99 9.34).
-**Not tested**: a live window and pacing, Windows, a flashlight route in motion, Canals with a weapon,
+Over 8.33 ms: the crowd (mean 9.28) and Canals outdoors with the flashlight (mean 8.34, p99 9.34) or
+with a weapon held (mean 9.21, with the flashlight 10.35).
+**Not tested**: a live window and pacing, Windows, a flashlight route in motion, GPU passes with a weapon,
 the pass split of the lamp view without the light.
 
 ## The main pass cost: two shader traps (2026-12-25, O56)
