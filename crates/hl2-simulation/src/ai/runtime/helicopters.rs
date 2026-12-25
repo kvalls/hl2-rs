@@ -13,7 +13,7 @@ use super::super::host::flight_trace;
 use super::super::track_pather::{Paths, View};
 use super::birds::Air;
 use super::scanners::break_body;
-use super::{center_z, AiRuntime, Disposition, PlayerState, PLAYER};
+use super::{center_z, eye_z, AiRuntime, Disposition, PlayerState, PLAYER};
 use crate::ai_hull::HullType;
 use crate::entities::Scene;
 use crate::npc_weapons::NpcShot;
@@ -155,20 +155,13 @@ impl Stage<'_> {
 
     fn npc_enemy(&self, scene: &Scene, id: usize) -> Enemy {
         let feet = scene.states[id].origin;
-        // A bullseye is a box around its origin, a target for the chopper's gun on d1_canals_02.
-        let class = self.class(id);
-        let (middle, eyes) = if class == "npc_bullseye" {
-            (0., 0.)
-        } else {
-            (center_z(self.world, id), crate::ai_hull::eye_height(class))
-        };
-        let center = feet + Vec3::Z * middle;
+        let center = feet + Vec3::Z * center_z(self.world, id);
         let bounds = self.physics.entity_world_bounds(id);
         Enemy {
             entity: id,
             player: false,
             center,
-            eyes: feet + Vec3::Z * eyes,
+            eyes: feet + Vec3::Z * eye_z(self.world, id),
             bounds: bounds.unwrap_or((center, center)),
             velocity: Vec3::ZERO,
             visible: false,

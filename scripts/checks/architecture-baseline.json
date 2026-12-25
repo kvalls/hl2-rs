@@ -139,7 +139,7 @@
   "crates/hl2-bevy/src/rendering.rs": 1331,
   "crates/hl2-bevy/src/video.rs": 1022,
   "crates/hl2-simulation/src/ai/default_schedules.rs": 1247,
-  "crates/hl2-simulation/src/ai/runtime.rs": 2194,
+  "crates/hl2-simulation/src/ai/runtime.rs": 2191,
   "crates/hl2-simulation/src/gameplay.rs": 2679,
   "crates/hl2-simulation/src/npc.rs": 1006,
   "crates/hl2-simulation/src/physics.rs": 2235,
@@ -204,7 +204,7 @@
    111
   ],
   "crates/hl2-simulation/src/ai/runtime.rs::think": [
-   1079
+   1076
   ],
   "crates/hl2-simulation/src/ai/runtime.rs::tick": [
    236

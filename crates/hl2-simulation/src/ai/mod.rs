@@ -18,6 +18,7 @@ pub mod headcrab;
 pub mod host;
 pub mod hover;
 pub mod humanoid;
+pub mod line_of_fire;
 pub mod manhack;
 pub mod memory;
 pub mod metropolice;

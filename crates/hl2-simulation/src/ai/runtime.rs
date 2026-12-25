@@ -894,7 +894,7 @@ impl AiRuntime {
             if !events.is_empty() {
                 let knock_out = self.knock_out_player(id, world, scene, physics, player);
                 let ctx = self.context(id, world, scene, player, now, 0.);
-                let aim = self.weapon_aim(id, scene, player, now);
+                let aim = self.weapon_aim(id, (world, scene), player, now);
                 let def = self.actors[&id]
                     .weapon
                     .as_ref()
@@ -1221,6 +1221,7 @@ impl AiRuntime {
             .relationships
             .get(my_class, classify("player", precriminal))
             .1;
+        let spared = self.spared(id, (world, scene), transients, &player, precriminal);
         let actor = self.actors.get_mut(&id).expect("actor");
         // The gather leaves a provocation from between two thinks (a forced busy, an assault
         // cue) for a new schedule to clear.
@@ -1566,16 +1567,10 @@ impl AiRuntime {
                     // GatherAttackConditions: the weapon's LOS from Weapon_ShootPosition to
                     // the enemy's eyes, else its BodyTarget, and
                     // CBaseCombatWeapon::WeaponRangeAttack1Condition(flDot, flDist).
-                    // WeaponLOSCondition sets COND_WEAPON_SIGHT_OCCLUDED when the world
-                    // blocks the shot (friends do not block our sight traces yet).
-                    let shoot = origin + Vec3::Z * 55.;
-                    let los = sight.visible(shoot, t_eye, &[id, enemy])
-                        || sight.visible(shoot, t_center, &[id, enemy]);
-                    if los {
-                        actor.npc.conditions.set(COND_WEAPON_HAS_LOS);
-                    } else {
-                        actor.npc.conditions.set(COND_WEAPON_SIGHT_OCCLUDED);
-                    }
+                    let held = |at| spared.in_the_way(&sight, (id, origin), (enemy, at));
+                    let held = held(t_eye).and_then(|_| held(t_center));
+                    let los = held.is_none();
+                    (actor.npc.conditions).set(held.unwrap_or(COND_WEAPON_HAS_LOS));
                     let to = t_feet - origin;
                     let dot = to.truncate().normalize_or_zero().dot(forward);
                     // CWeaponRPG::WeaponRangeAttack1Condition ignores vertical distance.
@@ -2075,6 +2070,8 @@ impl AiRuntime {
             weapon: actor.weapon.as_ref().map(|w| w.class.clone()),
             rules: actor.class.activity_rules(),
             on_fire,
+            spared: &spared,
+            enemy: actor.npc.enemy,
             weapon_activity: None,
             tolerance: Default::default(),
             step_aside: &mut self.pushes.spots,
