@@ -31,6 +31,12 @@ const KEY_HOLD: f32 = 9.;
 const STUCK_AFTER: f64 = 0.6;
 /// How long one try to get round it lasts (s).
 const SIDESTEP: f64 = 0.5;
+/// In a fight the trigger is pulled this often a second; quicker shots scatter more.
+const PULLS: f64 = 5.;
+/// Where shots and blows go: from a character's face down to its chest.
+const CHEST: Vec3 = Vec3::new(0., 0., -14.);
+/// Half as wide as somebody's chest: the view is on him when it is no further off.
+const CHEST_WIDTH: f32 = 9.;
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(untagged)]
@@ -80,12 +86,17 @@ pub struct Step {
     pub hop: bool,
     /// Strikes or shoots as long as the step lasts.
     pub attack: bool,
+    /// Fights this character, by its name or class, until it is dead: aims at it and strikes
+    /// or shoots. With the same name in `go` he goes after it.
+    pub fight: Option<String>,
     pub crouch: bool,
     pub sprint: bool,
     pub slow: bool,
     /// Puts the player's feet there at once. Only for a stretch that this game cannot walk yet
     /// (a ladder): a playtest walks everything else.
     pub set: Option<[f32; 3]>,
+    /// Takes this weapon in hand when the step begins, if he has it.
+    pub weapon: Option<String>,
     pub actions: Vec<crate::gameplay::Action>,
 }
 
@@ -96,6 +107,21 @@ impl Step {
             Some(Go::Place(place)) => Some(place.into()),
             _ => None,
         }
+    }
+
+    /// Whom he goes after, wherever it moves.
+    fn chased(&self) -> Option<&String> {
+        match &self.go {
+            Some(Go::Entity(name)) => self.fight.as_ref().filter(|f| *f == name),
+            _ => None,
+        }
+    }
+
+    /// What he does at once when the step begins.
+    pub fn begins_with(&self) -> Vec<crate::gameplay::Action> {
+        let take = |name: &String| crate::gameplay::Action::Weapon { name: name.clone() };
+        let weapon = self.weapon.iter().map(take);
+        self.actions.iter().cloned().chain(weapon).collect()
     }
 }
 
@@ -119,6 +145,7 @@ pub struct Hands {
     pub forward: f32,
     pub side: f32,
     pub press_use: bool,
+    pub attack: bool,
     /// The step that starts with this tick.
     pub starts: Option<usize>,
 }
@@ -199,6 +226,14 @@ impl Walker {
         self.steps.get(self.at).map(|step| (self.at, step))
     }
 
+    /// Leaves the rest of the way out.
+    pub fn end(&mut self, why: &str) {
+        if !self.done() {
+            self.troubles.push(format!("step {}: {why}", self.at));
+            self.at = self.steps.len();
+        }
+    }
+
     /// I/O lines of the map since the last tick.
     pub fn hear(&mut self, lines: &[String]) {
         let Some(event) = self.steps.get(self.at).and_then(|s| s.until.as_deref()) else {
@@ -226,7 +261,14 @@ impl Walker {
             hands.starts = Some(self.at);
         }
         let step = self.steps.get(self.at)?.clone();
-        let way = self.way(seen.feet.truncate());
+        let way = match step.chased() {
+            Some(name) => (seen.place_of)(name).and_then(|place| {
+                let to = place.truncate() - seen.feet.truncate();
+                (to.length() > REACH + 6.).then(|| to.normalize())
+            }),
+            None => self.way(seen.feet.truncate()),
+        };
+        hands.attack = step.attack;
         self.turn(seen, &step, way, &mut hands);
         self.press_keys(seen, way, &mut hands);
         if let Some([forward, side]) = step.keys {
@@ -244,6 +286,9 @@ impl Walker {
         self.from = seen.feet.truncate();
         self.used = false;
         self.heard = false;
+        if self.steps[self.at].chased().is_some() {
+            return;
+        }
         if let Some(Go::Entity(name)) = &self.steps[self.at].go {
             if let Some(thing) = (seen.place_of)(name).map(|place| place.truncate()) {
                 let before = (thing - self.from).normalize_or_zero() * REACH;
@@ -261,6 +306,7 @@ impl Walker {
         step.wait <= 0.
             && step.until.is_none()
             && !step.press_use
+            && step.fight.is_none()
             && (self.steps.get(self.at + 1)).is_some_and(|s| s.place().is_some())
     }
 
@@ -281,7 +327,10 @@ impl Walker {
         }
         let late = seen.time - since > step.timeout;
         let there = self.arrived.is_some_and(|at| seen.time - at >= step.wait);
-        let done = there && (!step.press_use || self.used) && (step.until.is_none() || self.heard);
+        let done = there
+            && (!step.press_use || self.used)
+            && (step.until.is_none() || self.heard)
+            && (step.fight.as_ref()).is_none_or(|name| (seen.place_of)(name).is_none());
         if late && !done {
             let name = step.label.clone().unwrap_or_default();
             self.troubles.push(format!(
@@ -308,7 +357,8 @@ impl Walker {
             } else {
                 0.
             };
-            let last = step.wait > 0. || step.until.is_some() || step.press_use;
+            let last =
+                step.wait > 0. || step.until.is_some() || step.press_use || step.fight.is_some();
             let goes_on = (self.steps.get(index + 1)).is_some_and(|s| s.place().is_some());
             if along + ahead <= length || last || !goes_on {
                 let point = from + line.normalize_or_zero() * (along + ahead).min(length);
@@ -334,11 +384,12 @@ impl Walker {
             })
         };
         let ahead = way.map(|way| Vec2::new(way.y.atan2(way.x).to_degrees(), 0.));
+        let foe = step.fight.as_ref().and_then(|name| (seen.place_of)(name));
         let wanted = match &step.look {
             Some(Look::Place(place)) => towards(Vec3::from(*place)),
             Some(Look::Direction(angles)) => Some(Vec2::from(*angles)),
             Some(Look::Entity(name)) => (seen.place_of)(name).map_or(ahead, towards),
-            None => ahead,
+            None => foe.map_or(ahead, |place| towards(place + CHEST)),
         };
         let error = wanted.map_or(Vec2::ZERO, |w| {
             Vec2::new(wrap(w.x - seen.yaw), w.y - seen.pitch)
@@ -351,6 +402,11 @@ impl Walker {
         }
         hands.yaw = wrap(seen.yaw + self.turning.x * TICK);
         hands.pitch = (seen.pitch + self.turning.y * TICK).clamp(-89., 89.);
+        if let Some(foe) = foe {
+            let wide = (CHEST_WIDTH / foe.distance(seen.eye)).atan().to_degrees();
+            let aimed = error.length() < wide.max(ON_TARGET / 2.);
+            hands.attack |= aimed && (seen.time * PULLS).fract() < 0.5;
+        }
         // Someone who wants to use a thing looks at it first.
         if step.press_use && error.length() > ON_TARGET {
             self.turning = self.turning.clamp_length_min(26.);
@@ -505,6 +561,65 @@ mod tests {
         let left = feet.distance(Vec2::new(200., 300.));
         assert!((20. ..70.).contains(&left), "{left}");
         assert!(hands.press_use);
+    }
+
+    #[test]
+    fn a_route_that_ends_early_says_where() {
+        let mut walker = Walker::new(vec![Step::default(), Step::default()]).unwrap();
+        walker.end("he died");
+        walker.end("again");
+        assert!(walker.done());
+        assert_eq!(walker.troubles, ["step 0: he died"]);
+    }
+
+    #[test]
+    fn a_step_can_begin_with_a_weapon_in_hand() {
+        let step: Step =
+            serde_json::from_str(r#"{"weapon": "weapon_crowbar", "wait": 1.0}"#).unwrap();
+        let crowbar = |a: &crate::gameplay::Action| matches!(a, crate::gameplay::Action::Weapon { name } if name == "weapon_crowbar");
+        assert!(step.begins_with().iter().all(crowbar));
+        assert_eq!(step.begins_with().len(), 1);
+    }
+
+    #[test]
+    fn a_fight_goes_on_until_the_other_is_dead() {
+        let route = serde_json::json!([
+            {"fight": "statue", "go": "statue", "timeout": 9.0},
+            {"fight": "nobody"},
+            {"go": [0, 0]}
+        ]);
+        let mut walker = Walker::new(serde_json::from_value(route).unwrap()).unwrap();
+        let mut feet = Vec3::ZERO;
+        let (mut yaw, mut pitch, mut pulls, mut held) = (0., 0., 0, false);
+        for tick in 0..400 {
+            let time = f64::from(tick) * f64::from(TICK);
+            // Somebody walks away from him and falls after five seconds.
+            let foe = Vec3::new(200., 100. + time as f32 * 20., 62.);
+            let place = |name: &str| (name == "statue" && time < 5.).then_some(foe);
+            let seen = Seen {
+                time,
+                feet,
+                eye: feet + Vec3::Z * 64.,
+                velocity: Vec3::X * 190.,
+                yaw,
+                pitch,
+                place_of: &place,
+            };
+            let hands = walker.tick(&seen).unwrap();
+            (yaw, pitch) = (hands.yaw, hands.pitch);
+            let turned = glam::Mat2::from_angle(yaw.to_radians());
+            let pressed = turned * Vec2::new(hands.forward, -hands.side);
+            feet += (pressed.normalize_or_zero() * 190. * TICK).extend(0.);
+            pulls += i32::from(hands.attack && !held);
+            held = hands.attack;
+            assert_eq!(walker.at, if time < 5. { 0 } else { 2 }, "at {time}");
+            if (4.0..4.99).contains(&time) {
+                let away = foe.truncate().distance(feet.truncate());
+                assert!((25. ..60.).contains(&away), "{away} at {time}");
+            }
+        }
+        assert!((15..26).contains(&pulls), "{pulls}");
+        assert!(walker.troubles.is_empty(), "{:?}", walker.troubles);
     }
 
     #[test]

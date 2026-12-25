@@ -43,6 +43,9 @@ pub enum Action {
     Confirm,
     Cancel,
     Previous,
+    Weapon {
+        name: String,
+    },
     Reload,
     Use,
     Impulse,
@@ -717,13 +720,7 @@ impl Gameplay {
         for action in self.take_actions(player, physics, direction, fly) {
             let result = match action {
                 Action::Loadout => {
-                    for name in self.weapons.keys() {
-                        self.inventory.give(name, &self.weapons, self.scene.time);
-                    }
-                    self.inventory.refill_ammo(&self.weapons);
-                    self.inventory.suit = true;
-                    self.inventory
-                        .give("weapon_crowbar", &self.weapons, self.scene.time);
+                    self.inventory.take_all(&self.weapons, self.scene.time);
                     continue;
                 }
                 Action::Slot { slot } => {
@@ -744,6 +741,9 @@ impl Gameplay {
                 }
                 Action::Cancel => self.selection.cancel(),
                 Action::Previous => self.selection.last(&self.inventory, &self.weapons),
+                Action::Weapon { name } => {
+                    self.selection.named(&self.inventory, &self.weapons, &name)
+                }
                 Action::Reload => {
                     self.inventory
                         .reload(&self.weapons, &mut self.scene, &self.world);

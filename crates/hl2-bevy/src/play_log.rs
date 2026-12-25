@@ -131,6 +131,7 @@ pub fn write(mut log: ResMut<PlayLog>, simulation: Res<Simulation>, game: Option
     }
     let mut line = simulation.play_line();
     line["t"] = serde_json::json!((game.scene.time * 1000.).round() / 1000.);
+    line["hp"] = serde_json::json!(game.inventory.health.round());
     let actors = changed(&mut log.rows, &game);
     if !actors.is_empty() {
         line["a"] = actors.into();
