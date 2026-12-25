@@ -1,5 +1,18 @@
 # MODLOG
 
+## 2026-12-25 - Review the priorities and blockers of both backlogs
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6. No subagents.
+- Changed: documentation only.
+  - `docs/retail-differences.md`: a new order of ready work. Combine balls are a P1 row of their own, split from Combine effects. Lowered: set-piece spawners (P1 to P2), NPC decision timing (P1 to P3), and to P3 the Keyboard page, console commands, push and hazard triggers, and speed and client commands, where little is left or only the deferred save system. Reports fixed on 2026-12-24 have no priority any more; those to confirm are in the playtest queue. The end of `ep1_citadel_00` and thumpers are in the triage. Dropships are 29 in 18 maps, not 58 in 36. The installed human models carry IK chains.
+  - `docs/optimization-backlog.md`: O4, O6 and O38 from P2 to P3. O53 waits for tooling, not for a foreground window. The human comparison holds back tuning of O1, O3 and O55, not their measurement. O9 has no open owner question.
+  - `STATUS.md`: the next task and its acceptance check.
+- Why: owner request. The previous review checked whether the rows were true, not their order or what they wait for.
+- Tested how: priorities against `docs/DESIGN.md` "Task priority"; entities and outputs read from the 79 installed Half-Life 2 maps, IK chain counts from twelve installed models; detailed rows compared with the triage; `scripts/checks/architecture.py` and `scripts/checks/test_hl2_performance_trace.py`.
+- Result: seven retail and seven optimization entries can start without the owner. One foreground session serves six optimization items.
+- Still broken or not tested: nothing was played or built. That the Citadel cannot be finished without Combine balls is read from map outputs, **not tested**. IK rules of sequences and the export of encoder state changes are **not checked**. Claims were read in STATUS only, not in the open issues and pull requests.
+- Next: replay Alyx's climb in `ep1_citadel_00` on a build of the current tree.
+
 ## 2026-12-25 - Review both backlogs after the merges and take a new frame-time baseline
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6. No subagents.

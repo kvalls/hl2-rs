@@ -4,7 +4,8 @@ Backlogs reviewed (2026-12-25). Two NPC walk fixes that the merge of 2026-12-24 
 again, and NPC classes without AI (turrets, antlions, striders, gunships, dropships and others) have a
 row of their own. New frame-time baseline: the last merge leaves the frame as it was, crowd physics
 costs 0.92 ms a tick instead of 0.78, and rendering about 5 ms more than recorded on 2026-12-16
-(cause unknown, item O56). No row was checked again in play. See MODLOG "Review both backlogs after
+(cause unknown, item O56). Priorities and blockers were reviewed after that: Combine balls are a P1 row
+of their own, because they switch shield walls in the Citadel. No row was checked again in play. See MODLOG "Review both backlogs after
 the merges and take a new frame-time baseline".
 
 Main is merged (2026-12-25). Sessions 80 to 82 of main and this branch are one tree; where both had
@@ -311,13 +312,14 @@ prefixes, draft preservation and binding commands. Physical keys and Windows
 
 ## Independent work first
 
-[O49](docs/optimization-backlog.md#work-order-by-dependency): map installs fell from
-about 71 to 16 ms on the main thread ([timings](docs/performance.md#lightmap-upload-packing-2026-12-19)).
-Next, name the longest frame after an install and measure the request-to-cue
-times. The owner confirmed the Station and City 17 playtest. No repeat
-comparison is due. O6 and O10 follow. For retail work, check outside-volume followers first.
+Chosen next (2026-12-25): build the current tree and replay Alyx's climb in `ep1_citadel_00`.
+Accepted when the map reaches its level change without help; the climb is the first check, Alyx's
+next walk and Dog's are the known later stops. If it cannot, the row becomes P0. Then the fresh captures for the
+[owner comparisons](docs/retail-differences.md#human-playtest-queue) and the first airboat. The
+full orders are in [retail differences](docs/retail-differences.md#selecting-work) and the
+[optimization backlog](docs/optimization-backlog.md#work-order-by-dependency), which starts with O56.
 
-O55, O1 and O3 await the [owner comparisons](docs/retail-differences.md#human-playtest-queue).
+Tuning of O55, O1 and O3 awaits the owner comparisons; their live measurement does not.
 Foreground timing is a separate requirement. O33 remains rejected.
 
 ## Studio lighting (2026-12-18)
