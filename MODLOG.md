@@ -1,5 +1,18 @@
 # MODLOG
 
+## 2026-12-25 - Review both backlogs after the merges and take a new frame-time baseline
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6. No subagents.
+- Changed: documentation only.
+  - `docs/retail-differences.md`: reopened the weighted walk choice and the facing of walks without a `move_yaw` blend, both lost in the merge of 2026-12-24. Closed `$phong`, rim light and lightwarp. Corrected buttons, vehicles, breakable panes, door sounds, playback easing and the Episode One report. Added entity counts, and rows for NPC classes without AI, inputs without an effect, rappelling, vortigaunts that charge, thumpers, and what main's playtests had left only in STATUS.
+  - `docs/optimization-backlog.md`: added O56. Closed O15 and O17, which had no action of their own. Moved the eight rejected items to a section of their own. O16 says that its broad phase was replaced by Rapier's; O10 names the old map's late release as the next step; O40's broken table row is repaired.
+  - `docs/performance.md`: the new baseline.
+- Why: owner request.
+- Tested how: every row read against the code at `f19a89a4`; entities counted in the 79 installed Half-Life 2 maps; headless captures of two builds (macOS, Apple M1 Pro); `scripts/checks/architecture.py` and `scripts/checks/test_hl2_performance_trace.py`.
+- Result: the last merge leaves the frame time as it was, but crowd physics rose from 0.78 to 0.92 ms a tick. Rendering takes about 5 ms a frame more than recorded on 2026-12-16, cause unknown.
+- Still broken or not tested: no row was checked again in play. The playtest leftovers, the end of `ep1_citadel_00` and the captures for the human comparisons need a run on the merged build. Windows is **not tested**.
+- Next: O56.
+
 ## 2026-12-25 - Merge main (sessions 80 to 82) into the retail-fidelity branch
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6. No subagents.

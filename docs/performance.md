@@ -1,4 +1,34 @@
 # Performance measurements - 2026-10-05
+## HEAD baseline after the merges (2026-12-25, O56)
+
+Apple M1 Pro, macOS Metal, release builds, `capture.py headless --mode stages` on
+`d1_trainstation_02` at 3456x2168, muted. Owner's video settings for both: everything at its
+highest, 4x MSAA, anisotropic 16x, full HDR, motion blur of the viewmodel, VSync off, map
+extensions off. Old is `033c5a68`, before the merge of main's sessions 80 to 82; new is
+`f19a89a4`. Order old, new, new, old; means of the two runs, in ms.
+
+| Scene | Stage | Old | New |
+|---|---|---|---|
+| Static spawn (one run each) | `frame_total` / `render_graph` | 23.15 / 21.05 | 23.04 / 20.95 |
+| | `fixed_simulation` per tick | 1.03 | 1.02 |
+| `quiet.json` | `frame_total` / `render_graph` | 23.67 / 21.21 | 22.86 / 20.73 |
+| | `fixed_simulation` per tick | 1.04 | 1.01 |
+| `mixed-crowd.json` | `frame_total` / `render_graph` | 37.21 / 33.46 | 38.19 / 34.77 |
+| | `fixed_simulation` per tick | 3.30 | 3.46 |
+| | `sim_physics` per tick, mean / p95 | 0.78 / 1.09 | 0.92 / 1.57 |
+| | `sim_ai` / `sim_scene` per tick | 0.82 / 0.54 | 0.76 / 0.55 |
+| | `animation` / `shadows` / `render_assets` per frame | 1.18 / 0.83 / 0.95 | 1.15 / 0.81 / 0.69 |
+
+- The merge does not change the frame beyond the spread of the runs (crowd: 36.6 and 39.7 ms for
+  the same build). Crowd physics is dearer in both new runs than in either old one.
+- Against 2026-12-16 `render_graph` is about 5 ms higher in every scene, in both builds. That
+  record names no video settings, so a change of settings is not ruled out. One run with
+  anisotropic 8x was too noisy to use.
+- The settings file sits beside the executable. A build in a fresh checkout runs with the
+  defaults and showed 6.2 ms for the same static scene: set `HL2RS_SETTINGS` for both sides.
+- Seven of the eight paired runs had background CPU load or memory pressure (`review_required`).
+  GPU time per pass, a live window and Windows are **not tested**.
+
 ## Messages with a snapshot, `say_context` (2026-12-20)
 
 Apple M1 Pro CPU and GPU, macOS Metal, release, d1_trainstation_02 (1,155 entities), muted

@@ -1,5 +1,12 @@
 # STATUS
 
+Backlogs reviewed (2026-12-25). Two NPC walk fixes that the merge of 2026-12-24 took back are open
+again, and NPC classes without AI (turrets, antlions, striders, gunships, dropships and others) have a
+row of their own. New frame-time baseline: the last merge leaves the frame as it was, crowd physics
+costs 0.92 ms a tick instead of 0.78, and rendering about 5 ms more than recorded on 2026-12-16
+(cause unknown, item O56). No row was checked again in play. See MODLOG "Review both backlogs after
+the merges and take a new frame-time baseline".
+
 Main is merged (2026-12-25). Sessions 80 to 82 of main and this branch are one tree; where both had
 built the same feature, the version closer to the Source SDK stays with the other's additions. The
 first six maps play to the end of their route files, Use opens doors that stand ajar, the lift of
