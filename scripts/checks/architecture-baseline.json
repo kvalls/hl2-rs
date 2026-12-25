@@ -142,7 +142,7 @@
   "crates/hl2-simulation/src/ai/runtime.rs": 2194,
   "crates/hl2-simulation/src/gameplay.rs": 2679,
   "crates/hl2-simulation/src/npc.rs": 1006,
-  "crates/hl2-simulation/src/physics.rs": 2439,
+  "crates/hl2-simulation/src/physics.rs": 2235,
   "crates/hl2-simulation/src/projectiles.rs": 1079,
   "crates/hl2-ui/src/gameui/options.rs": 2519,
   "crates/hl2-ui/src/hud.rs": 1150,
@@ -268,9 +268,6 @@
   ],
   "crates/hl2-simulation/src/pcf_runtime.rs::simulate_instance": [
    225
-  ],
-  "crates/hl2-simulation/src/physics.rs::add_constraints": [
-   173
   ],
   "crates/hl2-simulation/src/physics.rs::add_model_instance": [
    197

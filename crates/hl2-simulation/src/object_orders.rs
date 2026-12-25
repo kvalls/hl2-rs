@@ -10,6 +10,8 @@ use glam::{Quat, Vec3};
 use modkit_core::{movement::TICK, World};
 use std::collections::BTreeMap;
 
+pub mod devices;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Order {
     /// EnableMotion: it may move from now on.
@@ -25,6 +27,8 @@ pub enum Order {
         origin: Vec3,
         rotation: Option<Quat>,
     },
+    /// An input of a constraint, a motor, a thruster or a sensor.
+    Device(devices::Input),
     /// CTriggerPush::Touch: a speed at once, or for this tick the force that gives it to 100 kg in
     /// a second.
     Push {
@@ -67,6 +71,7 @@ impl Inventory {
                 Order::Sleep => physics.rest_object(id, true),
                 Order::Drop => self.drop_carried(weapons, physics, scene, world, id),
                 Order::Move { origin, rotation } => physics.teleport_object(id, origin, rotation),
+                Order::Device(input) => scene.device_input(world, physics, id, input),
                 Order::Push { velocity, once } => {
                     let mass = physics.entity_mass(id).unwrap_or(100.).max(1.);
                     let share = if once { 1. } else { 100. * TICK / mass };
@@ -74,6 +79,7 @@ impl Inventory {
                 }
             }
         }
+        scene.hear_devices(world, physics);
         // What damage has left of those that enough of it sets moving (0 until the first hit).
         for id in physics.held_by_health() {
             let health = scene.states.get(id).map_or(0., |state| state.value);
