@@ -221,6 +221,8 @@ pub struct Metropolice {
     pub assault: Option<Assault>,
     /// The assault behavior selected the current schedule.
     pub running_assault: bool,
+    /// CAI_StandoffBehavior (ai_goal_standoff).
+    pub standoff: Option<super::standoff::Standoff>,
     /// CAI_ActBusyBehavior (ai_goal_actbusy Activate / ForceNPCToActBusy).
     pub actbusy: super::actbusy::ActBusy,
     /// HandleInteraction's COND_METROPOLICE_PHYSOBJECT_ASSAULT, raised between thinks
@@ -571,6 +573,9 @@ impl Metropolice {
             }
         }
         let schedule = self.select_inner(npc, ctx);
+        if self.running_behavior || self.actbusy.running || self.running_assault {
+            super::standoff::make_way(&mut self.standoff, npc);
+        }
         if was_assault && !self.running_assault {
             if let Some(assault) = &mut self.assault {
                 assault.end_selection();
@@ -586,6 +591,18 @@ impl Metropolice {
             _ => return None,
         };
         (self.has_baton && current != schedule).then_some(schedule)
+    }
+    /// The assault behavior's turn, then the standoff's; their base selection is CAI_BaseNPC's.
+    fn assault_or_standoff(&mut self, npc: &mut AiNpc, ctx: &Context) -> Option<String> {
+        let assault = self.assault.as_mut().filter(|_| true);
+        let schedule = match assault {
+            Some(assault) if assault.can_select(npc, ctx) => {
+                self.running_assault = true;
+                assault.select(npc, ctx)
+            }
+            _ => super::standoff::turn(&mut self.standoff, npc, ctx.now)?,
+        };
+        Some(schedule.map_or_else(|| default_select_schedule(npc, ctx), String::from))
     }
     fn select_inner(&mut self, npc: &mut AiNpc, ctx: &Context) -> String {
         self.running_behavior = false;
@@ -660,15 +677,8 @@ impl Metropolice {
         if let Some(schedule) = self.actbusy.turn(npc, ctx, base.as_deref()) {
             return schedule;
         }
-        if let Some(assault) = &mut self.assault {
-            if assault.can_select(npc, ctx) {
-                self.running_assault = true;
-                // A behavior's base selection is CAI_BaseNPC's.
-                return assault
-                    .select(npc, ctx)
-                    .map(String::from)
-                    .unwrap_or_else(|| default_select_schedule(npc, ctx));
-            }
+        if let Some(schedule) = self.assault_or_standoff(npc, ctx) {
+            return schedule;
         }
         if self.keep_facing_player && !self.player_is_criminal() {
             return "SCHED_TARGET_FACE".into();
@@ -760,7 +770,8 @@ impl Behavior for Metropolice {
         if let Some(name) = self.gun.translate(name, npc, ctx) {
             return name.into();
         }
-        let running = self.running_behavior || self.running_assault;
+        let stands_off = self.standoff.as_ref().is_some_and(|s| s.running);
+        let running = self.running_behavior || self.running_assault || stands_off;
         let name = match name {
             "SCHED_ESTABLISH_LINE_OF_FIRE" => gun::LINE_OF_FIRE,
             "SCHED_CHASE_ENEMY" if !running => "SCHED_METROPOLICE_CHASE_ENEMY",
@@ -773,7 +784,10 @@ impl Behavior for Metropolice {
                 return t.into();
             }
         }
-        name.into()
+        super::standoff::translate(&self.standoff, name.into())
+    }
+    fn ignored_interrupts(&self, npc: &AiNpc) -> Conditions {
+        super::standoff::ignored_interrupts(&self.standoff, npc)
     }
     /// BuildScheduleTestBits.
     fn custom_interrupts(&self, npc: &AiNpc) -> Conditions {
@@ -846,6 +860,10 @@ impl Behavior for Metropolice {
             if let Some(status) = self.actbusy.start_task(npc, task, arg, ctx, motor) {
                 return Some(status);
             }
+        }
+        let standoff = super::standoff::running(&mut self.standoff);
+        if let Some(status) = standoff.and_then(|s| s.start_task(task, ctx, motor)) {
+            return Some(status);
         }
         Some(match task {
             "TASK_METROPOLICE_ACTIVATE_BATON" => {

@@ -101,7 +101,7 @@ impl AiRuntime {
     /// CAI_ChangeHintGroup::InputActivate: every qualified NPC takes NewHintGroup (empty
     /// clears it) and the changer's `hintlimiting` (SetHintGroup).
     pub(super) fn change_hint_group(
-        &self,
+        &mut self,
         (world, scene, controller): (&World, &mut Scene, &mut Controller),
         changer: usize,
         activator: usize,
@@ -122,6 +122,7 @@ impl AiRuntime {
             (scene.keyvalue_overrides).insert((id, "hintgroup".into()), new_group.clone());
             (scene.keyvalue_overrides).insert((id, "hintlimiting".into()), limit.into());
             controller.limit_to_hint_group(id, world, &new_group, limiting);
+            self.standoff_constraints_changed(id, scene.time);
         }
     }
 }
@@ -194,7 +195,7 @@ mod tests {
             ..Default::default()
         };
         let mut scene = Scene::new(&world);
-        let ai = AiRuntime::new(&world, None);
+        let mut ai = AiRuntime::new(&world, None);
         assert!(ai.actors.contains_key(&0));
         let mut controller = Controller::new(None, Default::default());
         assert_eq!(group(&world, &scene, 0), "start");
@@ -237,7 +238,7 @@ mod tests {
             .world("d1_trainstation_06")
             .unwrap();
         let mut scene = Scene::new(&world);
-        let ai = AiRuntime::new(&world, None);
+        let mut ai = AiRuntime::new(&world, None);
         let mut controller = Controller::new(None, Default::default());
         let named = |name: &str| {
             (world.entities.iter().enumerate())

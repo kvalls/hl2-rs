@@ -74,7 +74,7 @@ impl AiRuntime {
             best_sound_volume: 0.,
             best_sound_alarms: false,
             // m_flDistTooFar (SF_NPC_LONG_RANGE is not read yet).
-            dist_too_far: 1024.,
+            dist_too_far: actor.class.dist_too_far(),
             enemy_sees_me: self.enemy_sees(id, scene, player),
             airborne,
             innate_range,

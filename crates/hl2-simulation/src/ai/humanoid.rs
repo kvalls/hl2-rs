@@ -259,6 +259,8 @@ pub struct Humanoid {
     pub assault: Option<Assault>,
     /// The assault behavior selected the current schedule.
     pub running_assault: bool,
+    /// CAI_StandoffBehavior (ai_goal_standoff).
+    pub standoff: Option<super::standoff::Standoff>,
     /// CAI_ActBusyBehavior (CNPC_PlayerCompanion::CreateBehaviors).
     pub actbusy: super::actbusy::ActBusy,
     /// The time of this think (custom interrupts read it).
@@ -348,6 +350,7 @@ impl Humanoid {
             kind,
             requests: Vec::new(),
             assault: None,
+            standoff: None,
             actbusy: Default::default(),
             running_assault: false,
             now: 0.,
@@ -788,7 +791,10 @@ impl Behavior for Humanoid {
                 return t.into();
             }
         }
-        name
+        super::standoff::translate(&self.standoff, name)
+    }
+    fn ignored_interrupts(&self, npc: &AiNpc) -> Conditions {
+        super::standoff::ignored_interrupts(&self.standoff, npc)
     }
     fn custom_interrupts(&self, npc: &AiNpc) -> Conditions {
         let mut c = Conditions::default();

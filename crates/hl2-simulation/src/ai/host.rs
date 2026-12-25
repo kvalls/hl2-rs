@@ -3,6 +3,7 @@
 use super::runtime::push::Spots;
 use super::schedule::{Goal, Motor, MoveStatus};
 use super::senses::SightWorld;
+use super::standoff::{behind, Tactics};
 use crate::{
     ai_hull::HullType,
     attention::Target,
@@ -49,6 +50,8 @@ pub struct SceneMotor<'a> {
     pub weapon_activity: Option<(String, f32)>,
     /// The path tolerance of the running schedule.
     pub tolerance: Tolerance,
+    /// The battle lines, low cover and posture of a standoff.
+    pub tactics: Tactics,
     /// Where a companion steps out of the player's way.
     pub step_aside: &'a mut Spots,
     /// Diagnostics: refused move requests by reason.
@@ -98,6 +101,7 @@ impl SceneMotor<'_> {
     /// weapon's acttable, kept only when the model has the result.
     fn translate_activity(&self, activity: &str) -> String {
         let weapon = self.weapon.as_deref().unwrap_or("");
+        let activity = self.low_activity(weapon, activity).unwrap_or(activity);
         // CNPC_Combine::NPC_TranslateActivity: nothing changes the activity while it
         // burns (ACT_COMBINE_BUGBAIT).
         let activity = if self.rules.combine && self.on_fire {
@@ -131,6 +135,13 @@ impl SceneMotor<'_> {
         let translated = crate::npc_weapons::translate(weapon, activity)
             .filter(|t| self.scene.actor_has_activity(self.world, self.entity, t));
         self.walk_or_run(translated.unwrap_or(activity)).to_owned()
+    }
+    /// What a standoff's posture makes of `activity`, when the model has it with this weapon.
+    fn low_activity(&self, weapon: &str, activity: &str) -> Option<&'static str> {
+        let has = |name: &str| (self.scene).actor_has_activity(self.world, self.entity, name);
+        let low = self.tactics.posture.translate(activity)?;
+        let armed = crate::npc_weapons::translate(weapon, low);
+        (has(low) || armed.is_some_and(has)).then_some(low)
     }
     /// TranslateActivity's last resort: a model with no walk runs, and one with no run walks. A
     /// scanner has only ACT_RUN, so its hover's ACT_WALK plays the inspect sequences.
@@ -285,16 +296,36 @@ impl Motor for SceneMotor<'_> {
     /// FindCoverNode with CAI_BaseNPC::IsCoverPosition (the threat's eye cannot see the
     /// node's eye point: feet + the standing eye offset, MASK_BLOCKLOS ignoring this NPC).
     fn find_cover(&mut self, threat: Vec3, threat_eye: Vec3, min: f32, max: f32) -> Option<Vec3> {
+        let origin = self.scene.states[self.entity].origin;
+        self.find_cover_near(origin, (threat, threat_eye), min, max)
+    }
+    /// A low cover hint has to hide only a crouched NPC's eyes; IsValidCover keeps the place
+    /// behind the battle lines.
+    fn find_cover_near(
+        &mut self,
+        near: Vec3,
+        (threat, threat_eye): (Vec3, Vec3),
+        min: f32,
+        max: f32,
+    ) -> Option<Vec3> {
         let sight = PhysicsSight {
             physics: self.physics,
             world: self.world,
         };
-        let me = self.entity;
-        let origin = self.scene.states[me].origin;
+        let (me, tactics) = (self.entity, &self.tactics);
         self.controller
-            .find_cover_node(origin, threat, min, max, |feet| {
-                !sight.visible(threat_eye, feet + Vec3::Z * EYE_HEIGHT, &[me])
+            .find_cover_node(near, threat, min, max, |feet| {
+                let eye = if tactics.covers_low(feet) {
+                    CROUCHED_EYE_HEIGHT
+                } else {
+                    EYE_HEIGHT
+                };
+                behind(&tactics.fronts, feet)
+                    && !sight.visible(threat_eye, feet + Vec3::Z * eye, &[me])
             })
+    }
+    fn set_tactics(&mut self, tactics: &Tactics) {
+        self.tactics = tactics.clone();
     }
     /// FindLosNode with TestShootPosition (WeaponLOSCondition from the node's
     /// Weapon_ShootPosition, m_HackedGunPos 55 above the feet, to the threat's eye).
@@ -305,9 +336,11 @@ impl Motor for SceneMotor<'_> {
         };
         let me = self.entity;
         let origin = self.scene.states[me].origin;
+        let fronts = &self.tactics.fronts;
         self.controller
             .find_los_node(origin, threat, min, max, |feet| {
-                sight.visible(feet + Vec3::Z * GUN_HEIGHT, threat_eye, &[me])
+                behind(fronts, feet)
+                    && sight.visible(feet + Vec3::Z * GUN_HEIGHT, threat_eye, &[me])
             })
     }
     /// FindBackAwayPos from the NPC's feet, its own body excluded.

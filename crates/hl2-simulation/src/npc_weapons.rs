@@ -658,6 +658,8 @@ pub struct ShotRegulator {
     pub in_rest: bool,
     weapon_burst: (u32, u32),
     weapon_rest: (f32, f32),
+    /// The bursts and rests a standoff keeps to (CAI_StandoffBehavior::OnUpdateShotRegulator).
+    held: Option<((u32, u32), (f32, f32))>,
     fire_rate: f32,
     seed: u64,
 }
@@ -677,6 +679,7 @@ impl ShotRegulator {
             in_rest: false,
             weapon_burst: (spec.min_burst, spec.max_burst),
             weapon_rest: (spec.min_rest, spec.max_rest),
+            held: None,
             fire_rate: spec.fire_rate,
             seed: seed | 1,
         };
@@ -687,6 +690,11 @@ impl ShotRegulator {
     /// OnUpdateShotRegulator; `enemy_distance` is WorldSpaceCenter to the enemy's
     /// WorldSpaceCenter (None without an enemy).
     pub fn on_update(&mut self, enemy_distance: Option<f32>) {
+        if let Some((shots, rest)) = self.held {
+            (self.min_burst, self.max_burst) = shots;
+            (self.min_rest, self.max_rest) = rest;
+            return;
+        }
         (self.min_burst, self.max_burst) = self.weapon_burst;
         (self.min_burst_interval, self.max_burst_interval) = (self.fire_rate, self.fire_rate);
         (self.min_rest, self.max_rest) = self.weapon_rest;
@@ -712,6 +720,15 @@ impl ShotRegulator {
             self.min_rest *= 0.6;
             self.max_rest *= 0.6;
         }
+    }
+    /// Bursts and rests to keep to instead of the weapon's; None gives those back.
+    pub fn hold(&mut self, ranges: Option<((u32, u32), (f32, f32))>) {
+        self.held = ranges;
+        self.on_update(None);
+    }
+    /// SetBurstShotsRemaining(1).
+    pub fn last_shot(&mut self) {
+        self.burst_remaining = 1;
     }
     fn unit(&mut self) -> f32 {
         self.seed ^= self.seed << 13;

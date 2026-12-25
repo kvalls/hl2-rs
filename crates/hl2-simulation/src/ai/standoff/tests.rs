@@ -182,8 +182,7 @@ fn low_cover_makes_the_fighter_crouch() {
         &facing_enemy(1.),
         &mut ground,
     );
-    let hosted = Some(s);
-    assert_eq!(posture(&hosted), Posture::Crouching);
+    assert_eq!(s.tactics().posture, Posture::Crouching);
     assert_eq!(
         Posture::Crouching.translate("ACT_IDLE"),
         Some("ACT_COVER_LOW")

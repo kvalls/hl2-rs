@@ -5,8 +5,9 @@
 //! entities and hands each think's facts over. SDK behavior; retail not compared. Not modeled: the
 //! sentences, lateral cover, node locks and a soldier's own shot regulator.
 use super::conditions::{
-    COND_CAN_MELEE_ATTACK1, COND_CAN_RANGE_ATTACK1, COND_ENEMY_OCCLUDED, COND_LIGHT_DAMAGE,
-    COND_LOW_PRIMARY_AMMO, COND_NO_PRIMARY_AMMO, COND_TOO_FAR_TO_ATTACK,
+    Conditions, COND_CAN_MELEE_ATTACK1, COND_CAN_RANGE_ATTACK1, COND_ENEMY_OCCLUDED,
+    COND_LIGHT_DAMAGE, COND_LOW_PRIMARY_AMMO, COND_NEW_ENEMY, COND_NO_PRIMARY_AMMO,
+    COND_TOO_FAR_TO_ATTACK,
 };
 use super::schedule::{AiNpc, Context, Motor, TaskStatus};
 use super::state::NpcState;
@@ -140,6 +141,7 @@ pub struct Tactics {
     pub fronts: Vec<Front>,
     /// Where a hint says that the place covers a crouched NPC.
     pub low_cover: Arc<[Vec3]>,
+    pub posture: Posture,
 }
 impl Tactics {
     /// A hint node is the node it stands on; the node's floor may lie a little below.
@@ -161,15 +163,11 @@ pub enum Posture {
 }
 impl Posture {
     /// CAI_MappedActivityBehavior_Temporary::UpdateTranslateActivityMap: what the posture makes
-    /// of an activity, when the model has it.
+    /// of an activity, when the model has it. (Crouched walks and runs are not modeled.)
     pub fn translate(self, activity: &str) -> Option<&'static str> {
         use Posture::{Crouching, Peeking};
         Some(match (self, activity) {
             (Crouching, "ACT_IDLE" | "ACT_IDLE_ANGRY") => "ACT_COVER_LOW",
-            (Crouching, "ACT_WALK") => "ACT_WALK_CROUCH",
-            (Crouching, "ACT_RUN") => "ACT_RUN_CROUCH",
-            (Crouching, "ACT_WALK_AIM") => "ACT_WALK_CROUCH_AIM",
-            (Crouching, "ACT_RUN_AIM") => "ACT_RUN_CROUCH_AIM",
             (Crouching | Peeking, "ACT_RELOAD") => "ACT_RELOAD_LOW",
             (Peeking, "ACT_IDLE" | "ACT_IDLE_ANGRY" | "ACT_COVER_LOW") => "ACT_RANGE_AIM_LOW",
             (Peeking, "ACT_RANGE_ATTACK1") => "ACT_RANGE_ATTACK1_LOW",
@@ -349,6 +347,13 @@ impl Standoff {
         }
         None
     }
+    /// What the motor respects while the standoff runs.
+    pub fn tactics(&self) -> Tactics {
+        Tactics {
+            posture: self.posture,
+            ..self.facts.tactics.clone()
+        }
+    }
     /// GatherConditions' first part: the enemy to forget so that another one is chosen.
     pub fn forgets_enemy(&mut self, now: f64) -> bool {
         let forgets = self.running && std::mem::take(&mut self.force_new_enemy);
@@ -372,10 +377,6 @@ impl Standoff {
                 }
             });
     }
-    /// TranslateSchedule: nobody runs at the enemy.
-    pub fn translate(&self, schedule: &str) -> Option<&'static str> {
-        (schedule == "SCHED_CHASE_ENEMY").then_some("SCHED_ESTABLISH_LINE_OF_FIRE")
-    }
     /// StartTask: TASK_FIND_COVER_FROM_ENEMY, first near the goal position, then near the NPC,
     /// last without the battle lines. The other searches only stay behind the lines.
     pub fn start_task(
@@ -384,7 +385,8 @@ impl Standoff {
         ctx: &Context,
         motor: &mut dyn Motor,
     ) -> Option<TaskStatus> {
-        motor.set_tactics(&self.facts.tactics);
+        let tactics = self.tactics();
+        motor.set_tactics(&tactics);
         if task != "TASK_FIND_COVER_FROM_ENEMY" {
             return None;
         }
@@ -409,13 +411,12 @@ impl Standoff {
         place = place.or_else(|| near_self(motor));
         if place.is_none() && anew {
             // Any cover is better than standing in the open.
-            let open = Tactics {
+            motor.set_tactics(&Tactics {
                 fronts: Vec::new(),
-                low_cover: self.facts.tactics.low_cover.clone(),
-            };
-            motor.set_tactics(&open);
+                ..tactics.clone()
+            });
             place = near_self(motor);
-            motor.set_tactics(&self.facts.tactics);
+            motor.set_tactics(&tactics);
         }
         let Some(place) = place.filter(|&place| motor.path_to(place, true)) else {
             return Some(TaskStatus::Failed);
@@ -430,10 +431,47 @@ impl Standoff {
     }
 }
 
-/// The posture of a running standoff, for the activities (NPC_TranslateActivity).
-pub fn posture(standoff: &Option<Standoff>) -> Posture {
-    let running = standoff.as_ref().filter(|s| s.running);
-    running.map_or(Posture::Standing, |s| s.posture)
+/// The hosted standoff while it is the current behavior.
+pub fn running(hosted: &mut Option<Standoff>) -> Option<&mut Standoff> {
+    hosted.as_mut().filter(|s| s.running)
+}
+/// The standoff's turn in BehaviorSelectSchedule: None when it does not run, Some(None) for
+/// CAI_BaseNPC's selection.
+pub fn turn(
+    hosted: &mut Option<Standoff>,
+    npc: &mut AiNpc,
+    now: f64,
+) -> Option<Option<&'static str>> {
+    let standoff = hosted.as_mut()?;
+    if standoff.can_select(npc) {
+        return Some(standoff.select(npc, now));
+    }
+    make_way(hosted, npc);
+    None
+}
+/// Another behavior took over.
+pub fn make_way(hosted: &mut Option<Standoff>, npc: &mut AiNpc) {
+    if let Some(standoff) = running(hosted) {
+        standoff.end(npc);
+    }
+}
+/// TranslateSchedule after the class's: nobody runs at the enemy.
+pub fn translate(hosted: &Option<Standoff>, schedule: String) -> String {
+    let runs = hosted.as_ref().is_some_and(|s| s.running);
+    if runs && schedule == "SCHED_CHASE_ENEMY" {
+        "SCHED_ESTABLISH_LINE_OF_FIRE".into()
+    } else {
+        schedule
+    }
+}
+/// BuildScheduleTestBits: a new enemy does not keep the NPC from its cover.
+pub fn ignored_interrupts(hosted: &Option<Standoff>, npc: &AiNpc) -> Conditions {
+    let runs = hosted.as_ref().is_some_and(|s| s.running);
+    if runs && npc.schedule.as_deref() == Some("SCHED_TAKE_COVER_FROM_ENEMY") {
+        Conditions::of(&[COND_NEW_ENEMY])
+    } else {
+        Conditions::default()
+    }
 }
 
 #[cfg(test)]
