@@ -70,9 +70,12 @@ pub(super) fn path_corner(scene: &mut Scene, d: &Delivery) -> bool {
     passed
 }
 
-/// InPass (OnPass), EnablePath, DisablePath and TogglePath.
+/// InPass (OnPass), EnablePath, DisablePath and TogglePath, and the three for its alternate path.
 pub(super) fn path_track(scene: &mut Scene, d: &Delivery) -> bool {
     let id = d.id;
+    if d.input.ends_with("alternatepath") {
+        return alternate_path(scene, d);
+    }
     let enabled = || {
         scene
             .trains
@@ -99,6 +102,20 @@ pub(super) fn path_track(scene: &mut Scene, d: &Delivery) -> bool {
         _ => return false,
     };
     scene.trains.path_enabled.insert(id, value);
+    true
+}
+
+fn alternate_path(scene: &mut Scene, d: &Delivery) -> bool {
+    let flags = crate::entities::number(d.entity, "spawnflags", 0.) as u32;
+    let own = flags & crate::ai::track_pather::PATH_ALTERNATE != 0;
+    let now = scene.trains.path_alternate.get(&d.id).copied();
+    let on = match d.input {
+        "enablealternatepath" => true,
+        "disablealternatepath" => false,
+        "togglealternatepath" => !now.unwrap_or(own),
+        _ => return false,
+    };
+    scene.trains.path_alternate.insert(d.id, on);
     true
 }
 

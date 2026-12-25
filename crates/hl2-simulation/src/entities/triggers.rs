@@ -189,9 +189,13 @@ impl Scene {
             "filter_activator_name" => f
                 .get("filtername")
                 .is_some_and(|n| !n.is_empty() && n.eq_ignore_ascii_case(name)),
-            "filter_activator_class" => f
-                .get("filterclass")
-                .is_some_and(|c| c.eq_ignore_ascii_case(class)),
+            "filter_activator_class" => {
+                let wanted = f.get("filterclass").unwrap_or("");
+                // The sensor under a chopper is no entity of its own here: the chopper sets off
+                // the triggers that tell it where to drop its bombs.
+                wanted.eq_ignore_ascii_case(class)
+                    || wanted == "npc_helicoptersensor" && class == "npc_helicopter"
+            }
             _ => return true,
         };
         matched != negated

@@ -46,6 +46,7 @@ impl PreparedEffects {
         let fixed = [
             hl2_simulation::projectiles::GRENADE_MODEL,
             hl2_simulation::projectiles::FRAG_MODEL,
+            hl2_simulation::projectiles::chopper_bomb::MODEL,
             hl2_simulation::weapon_crossbow::BOLT_MODEL,
             hl2_simulation::weapon_rpg::MISSILE_LAUNCH_MODEL,
             hl2_simulation::weapon_rpg::MISSILE_MODEL,

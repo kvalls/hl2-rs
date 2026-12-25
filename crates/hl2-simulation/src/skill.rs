@@ -107,6 +107,7 @@ impl Skill {
             "npc_crow" | "npc_pigeon" | "npc_seagull" => sk("sk_crow_health", 1.),
             "npc_bullseye" => sk("sk_bullseye_health", 35.),
             "npc_strider" => sk("sk_strider_health", 350.),
+            "npc_helicopter" => sk("sk_helicopter_health", 5600.),
             _ => return None,
         })
     }

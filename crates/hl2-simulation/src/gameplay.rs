@@ -294,6 +294,7 @@ pub fn bullet_impulse(ammo_type: &str) -> f32 {
     match ammo_type.to_ascii_lowercase().as_str() {
         "357" => impulse(800., 5000.),
         "buckshot" => impulse(400., 1200.),
+        "helicoptergun" => impulse(400., 1225.),
         // Pistol, SMG1, AR2.
         _ => impulse(200., 1225.),
     }
@@ -1424,7 +1425,7 @@ impl Inventory {
                     }
                     // TakeDamage -> PassesDamageFilter: the attacker's friends refuse its
                     // projectiles, blasts and thrown props (the bolt's force goes too).
-                    if refuse_damage(world, scene, id, damage.attacker)
+                    if hits::refuse_damage(world, scene, id, damage.blow())
                         || scene.answers_hit(world, id, &damage)
                     {
                         scene.npc_hit_forces.remove(&id);
@@ -1958,18 +1959,6 @@ fn is_character(world: &World, scene: &Scene, attacker: Attacker) -> bool {
         Attacker::None => false,
     }
 }
-/// TakeDamage's PassesDamageFilter refusal (`damage_refused`) with its outputs: a refused
-/// player fires OnDamagedByPlayer and OnDamagedByPlayerSquad. True when refused.
-pub fn refuse_damage(world: &World, scene: &mut Scene, id: usize, attacker: Attacker) -> bool {
-    if !damage_refused(world, scene, id, attacker) {
-        return false;
-    }
-    if attacker == Attacker::Player {
-        scene.fire(id, "OnDamagedByPlayer", usize::MAX);
-        scene.fire(id, "OnDamagedByPlayerSquad", usize::MAX);
-    }
-    true
-}
 /// CAI_BaseNPC::PassesDamageFilter's friendly rule (retail server.dll FUN_10057d20): NPCs
 /// with bits_CAP_FRIENDLY_DMG_IMMUNE (player companions and the named characters) refuse
 /// damage from another character that likes them (the attacker's IRelationType toward
@@ -2111,7 +2100,7 @@ pub fn apply_hit(
     let damage = hits::club_damage(e, melee, scene.states[id].value, damage);
     // TakeDamage -> PassesDamageFilter: the shooter's friends keep their health (TraceAttack
     // already bled; the player's refusal fires OnDamagedByPlayer / OnDamagedByPlayerSquad).
-    if refuse_damage(world, scene, id, attacker.attacker()) {
+    if hits::refuse_hit(world, scene, id, attacker, (ammo_type, melee, damage)) {
         return false;
     }
     scene.last_npc_hit = Some(NpcHitReport {
@@ -2351,14 +2340,14 @@ pub fn npc_fire_bullets(
                 Some(hitbox) => hitbox,
             }
         });
-        let player_hit = player_distance.filter(|t| *t < world_distance);
+        let player_hit = hits::meets_player(scene, shot, player_distance, world_distance);
         // The impact (or RagdollImpact) strikes client ragdolls along the shot.
         scene.ragdoll_impacts.push(crate::ragdolls::Impact::Shot {
             start: shot.origin,
             end: shot.origin + direction * player_hit.unwrap_or(world_distance),
         });
         if let Some(t) = player_hit {
-            out.player_hits.push((shot.origin, shot.damage));
+            (out.player_hits).push((shot.origin, hits::strike_player(scene, shot)));
             // CBasePlayer::TraceAttack bleeds before OnTakeDamage (which refuses the damage
             // while gordon_invulnerable is on), and CWeaponAR2::DoImpactEffect adds its
             // AR2Impact on the player too (native hall run: both show on a player hit).

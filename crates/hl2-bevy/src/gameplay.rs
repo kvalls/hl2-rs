@@ -1113,15 +1113,8 @@ impl Gameplay {
             let Some((kind, attachment)) = hl2_simulation::muzzle_effects::parse(&options) else {
                 continue;
             };
-            if let Some(frame) = self.ai.weapon_world_model(npc).and_then(|model| {
-                self.scene.merged_attachment_frame(
-                    &self.world,
-                    npc,
-                    &format!("{model}#0"),
-                    Some(&attachment),
-                    1,
-                )
-            }) {
+            let (world, scene) = (&self.world, &self.scene);
+            if let Some(frame) = self.ai.muzzle_frame(world, scene, npc, &attachment) {
                 self.push_shot_effect(ShotEffect::NpcFlash(kind, frame));
                 if kind == hl2_simulation::muzzle_effects::MuzzleKind::Combine {
                     self.push_shot_effect(ShotEffect::MuzzleLight(

@@ -142,6 +142,8 @@ pub struct Trains {
     pub links: Option<Links>,
     /// EnablePath / DisablePath / TogglePath overrides of SF_PATH_DISABLED.
     pub path_enabled: BTreeMap<usize, bool>,
+    /// EnableAlternatePath and the like: overrides of SF_PATH_ALTERNATE.
+    pub path_alternate: BTreeMap<usize, bool>,
     /// The pushers that moved in the latest scene tick.
     pub pushes: Vec<Push>,
     /// The sliding doors and linear movers that rose or sank in the latest scene tick: lifts for
