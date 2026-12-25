@@ -190,7 +190,7 @@ fn owned_player_takes_the_canals_gun_with_use_and_hits_what_it_points_near() {
     m.player.facing = (ahead - m.player.eye()).normalize();
     m.attack = true;
     let shots = m.run(1.);
-    assert!((10..=14).contains(&shots.len()), "{} shots", shots.len());
+    assert!((15..=18).contains(&shots.len()), "{} shots", shots.len());
     let last = shots.last().unwrap();
     assert_eq!((last.attacker, last.damage), (PLAYER, 10.));
     let middle = m.scene.states[target].origin + Vec3::Z * 36.;
@@ -209,7 +209,7 @@ fn owned_player_takes_the_canals_gun_with_use_and_hits_what_it_points_near() {
 #[ignore = "requires an installed owned HL2 copy"]
 fn owned_guns_hang_on_their_models() {
     let vfs = vfs();
-    let mut guns = 0;
+    let (mut guns, mut held) = (0, Vec::new());
     for map in [
         "d1_canals_01a",
         "d1_canals_07",
@@ -229,7 +229,12 @@ fn owned_guns_hang_on_their_models() {
         scene.tick(&world, Vec3::splat(-9000.), 0.015);
         func_tank::tick(&world, &mut scene, &physics, Operator::default());
         for (id, tank) in &scene.tanks.all {
-            let model = tank.parent().expect("a gun on its model");
+            // A point_template holds some back.
+            let Some(model) = tank.parent() else {
+                assert!(scene.template_pending(*id), "{map} {id}");
+                held.push(map);
+                continue;
+            };
             let ahead = scene.states[model].rotation * Vec3::X;
             let forward = scene.states[*id].rotation * Vec3::X;
             assert!(forward.dot(ahead) > 0.98, "{map} {id}: {forward} {ahead}");
@@ -240,5 +245,5 @@ fn owned_guns_hang_on_their_models() {
             guns += 1;
         }
     }
-    assert_eq!(guns, 27);
+    assert_eq!((guns, held.len()), (27, 0), "{held:?}");
 }

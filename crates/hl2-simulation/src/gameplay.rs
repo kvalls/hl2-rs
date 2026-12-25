@@ -2371,7 +2371,7 @@ pub fn npc_fire_bullets(
                     shot.attacker,
                     shot.origin,
                     shot.origin + direction * t,
-                    shot.weapon == "weapon_ar2",
+                    shot.ar2_tracer(),
                 ));
             }
             continue;
@@ -2381,7 +2381,7 @@ pub fn npc_fire_bullets(
                 shot.attacker,
                 shot.origin,
                 shot.origin + direction * world_distance.min(8192.),
-                shot.weapon == "weapon_ar2",
+                shot.ar2_tracer(),
             ));
         }
         if let Some(hit) = hit {

@@ -114,15 +114,13 @@ impl FuncTank {
         if let Some(ammo) = self.bullet.ammo() {
             let directions = (0..count).map(|_| scatter(forward, cone, &mut || self.uniform()));
             let directions = directions.collect();
-            // Without an `effecthandling` its tracers and impacts are the ammunition's own.
-            let ar2 = self.effects == Effects::Ar2;
             out.shots.push(NpcShot {
                 attacker: match self.crew.gunner.filter(|_| self.crew.manned) {
                     Some(Gunner::Player) => usize::MAX,
                     Some(Gunner::Npc(npc)) => npc,
                     None => id,
                 },
-                weapon: if ar2 { "weapon_ar2" } else { "" }.into(),
+                weapon: "func_tank".into(),
                 origin: barrel.w_axis.truncate(),
                 directions,
                 damage: self.damage,
@@ -137,6 +135,7 @@ impl FuncTank {
                     } else {
                         self.damage
                     },
+                    ar2_tracer: self.effects == Effects::Ar2,
                 }),
             });
         }

@@ -826,6 +826,8 @@ pub struct MountedGun {
     pub model: Option<usize>,
     /// What one takes of the player (`bullet_damage_vs_player`).
     pub player_damage: f32,
+    /// Its tracers are the AR2's; its hits are not (CFuncTank has no DoImpactEffect).
+    pub ar2_tracer: bool,
 }
 
 impl NpcShot {
@@ -834,6 +836,11 @@ impl NpcShot {
         let gun = self.gun.map_or(self.attacker, |gun| gun.tank);
         let model = self.gun.and_then(|gun| gun.model).unwrap_or(gun);
         [self.attacker, gun, model]
+    }
+
+    /// GetTracerType: "AR2Tracer".
+    pub fn ar2_tracer(&self) -> bool {
+        self.weapon == "weapon_ar2" || self.gun.is_some_and(|gun| gun.ar2_tracer)
     }
 }
 
