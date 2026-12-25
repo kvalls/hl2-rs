@@ -267,16 +267,61 @@ fn owned_model_turns_its_gun_where_it_aims() {
     }
 }
 
+fn owned_map(name: &str) -> World {
+    let game = source_assets::install::discover().unwrap();
+    let data = std::fs::read(game.join(format!("hl2/maps/{name}.bsp"))).unwrap();
+    let bsp = source_assets::bsp::Bsp::parse(&data).unwrap();
+    bsp.world(name).unwrap()
+}
+
+/// The basin of d1_canals_02: its trigger sends the chopper in, and it hunts the player there.
+#[test]
+#[ignore = "requires an installed owned HL2 copy"]
+fn owned_basin_chopper_comes_and_shoots_at_the_player() {
+    let mut r = Rig::new(owned_map("d1_canals_02"));
+    let id = r.named("underground_npc_basincopter1");
+    r.player.feet = Vec3::new(336., -900., -800.);
+    r.run(0.5, |_| {});
+    for (input, parameter, delay) in [
+        ("StartBreakableMovement", "", 0.),
+        ("Activate", "", 0.1),
+        (
+            "FlyToSpecificTrackViaPath",
+            "canals_path_heliinyourface1",
+            0.25,
+        ),
+        ("MoveTopSpeed", "", 0.5),
+    ] {
+        r.scene
+            .send_named("underground_npc_basincopter1", input, parameter, delay);
+    }
+    r.scene.send_named(
+        "underground_relat_basincopter02",
+        "ApplyRelationship",
+        "",
+        0.,
+    );
+    let mut track = Vec::new();
+    r.run(40., |r| {
+        let h = &r.scene.parts.helicopters.machines[&id];
+        track.push((
+            r.scene.time,
+            r.scene.states[id].origin,
+            h.pather.current,
+            rounds(r),
+        ));
+    });
+    for (time, at, node, shots) in track.iter().step_by(66) {
+        let name = node.and_then(|n| r.world.entities[n].get("targetname"));
+        println!("{time:.1} {at:.0} {} {shots}", name.unwrap_or(""));
+    }
+    assert!(rounds(&r) > 100, "{} rounds", rounds(&r));
+}
+
 #[test]
 #[ignore = "requires an installed owned HL2 copy"]
 fn owned_first_fly_by_leaves_its_maker_and_follows_its_track() {
-    let game = source_assets::install::discover().unwrap();
-    let data = std::fs::read(game.join("hl2/maps/d1_canals_01.bsp")).unwrap();
-    let world = source_assets::bsp::Bsp::parse(&data)
-        .unwrap()
-        .world("d1_canals_01")
-        .unwrap();
-    let mut r = Rig::new(world);
+    let mut r = Rig::new(owned_map("d1_canals_01"));
     // In room3, where the trigger is.
     r.player.feet = Vec3::new(208., -2328., 380.);
     let id = r.named("chopper_flyby_01");

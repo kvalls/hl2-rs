@@ -7,6 +7,8 @@ use glam::Vec3;
 use modkit_core::World;
 use serde::Serialize;
 
+pub mod wash;
+
 /// HELICOPTER_THINK_INTERVAL.
 pub const THINK: f64 = 0.1;
 /// SF_NOROTORWASH and SF_AWAITINPUT.

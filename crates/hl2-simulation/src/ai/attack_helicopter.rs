@@ -263,6 +263,9 @@ pub struct Helicopter {
     pub gone_at: Option<f64>,
     /// The volume its rotor goes to; None before it sounds.
     pub rotor_volume: Option<f32>,
+    pub wash: base_helicopter::wash::Wash,
+    /// Where its wash meets the ground or the water, if that is within its reach.
+    pub wash_at: Option<Vec3>,
     seed: u64,
 }
 
@@ -318,6 +321,8 @@ impl Helicopter {
             silent: false,
             gone_at: None,
             rotor_volume: None,
+            wash: Default::default(),
+            wash_at: None,
             seed: 0x9e37_79b9_7f4a_7c15 ^ (id as u64 + 1).wrapping_mul(0x2545_f491_4f6c_dd1d),
         })
     }
@@ -332,6 +337,10 @@ impl Helicopter {
         self.started = true;
         self.next_think = now + base_helicopter::THINK;
         self.last_think = now;
+    }
+
+    pub fn washes(&self) -> bool {
+        self.started && self.flags & base_helicopter::NO_ROTOR_WASH == 0
     }
 
     pub fn rotor(&self) -> &'static str {

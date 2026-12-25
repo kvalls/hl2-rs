@@ -8,7 +8,7 @@ use super::super::attack_helicopter::{
     damage, Around, Command, Enemy, Helicopter, Message, Mounts, EXPLODE, FIRE_GUN, ROTOR_BLAST,
     SEARCH_DISTANCE,
 };
-use super::super::base_helicopter;
+use super::super::base_helicopter::{self, wash};
 use super::super::host::flight_trace;
 use super::super::track_pather::{Paths, View};
 use super::birds::Air;
@@ -21,6 +21,7 @@ use crate::physics::{angles, Physics};
 use crate::projectiles::{Attacker, Damage, DamageTarget, Effect, EffectKind};
 use crate::sounds::{entity_emitter, PatchOp, SoundRequest};
 use glam::Vec3;
+use modkit_core::movement::CollisionWorld;
 use modkit_core::World;
 
 /// UpdateRotorWashVolume: from silent to full in this long.
@@ -70,6 +71,36 @@ impl Stage<'_> {
             .filter(|(mins, maxs)| mins.cmple(high).all() && maxs.cmpge(low).all())
             .take(MISS_TARGETS)
             .collect()
+    }
+
+    /// A loose prop its wash could push.
+    fn loose(&self, scene: &Scene, entity: usize) -> Option<wash::Loose> {
+        let class = self.class(entity);
+        let prop = class.starts_with("prop_physics") || class == "func_physbox";
+        if !prop || scene.states[entity].killed {
+            return None;
+        }
+        Some(wash::Loose {
+            entity,
+            at: self.physics.entity_pose(entity)?.0,
+            mass: self.physics.entity_mass(entity)?,
+        })
+    }
+
+    /// Where the wash of a rotor at `from` lands: on the first ground or water under it.
+    fn under(&self, from: Vec3) -> Vec3 {
+        const STEP: f32 = 16.;
+        let brush = |entity: usize| {
+            let model = (self.world.entities.get(entity)).map_or(Some("*"), |e| e.get("model"));
+            model.is_some_and(|m| m.starts_with('*'))
+        };
+        let floor = from - Vec3::Z * wash::ALTITUDE;
+        let hit = self.physics.filtered_ray(from, floor, &brush);
+        let ground = hit.map_or(floor, |hit| hit.position);
+        let steps = (0..((from.z - ground.z) / STEP) as i32).map(|i| i as f32 * STEP);
+        let mut points = steps.map(|down| from - Vec3::Z * down);
+        let water = points.find(|at| self.physics.liquid(*at).is_some());
+        water.unwrap_or(ground) + Vec3::Z * wash::OVER_GROUND
     }
 
     /// Where its gun, muzzle and bomb bay are.
@@ -328,7 +359,7 @@ impl AiRuntime {
             precriminal: scene.globals.is_on("gordon_precriminal"),
         };
         let mut fleet = std::mem::take(&mut scene.parts.helicopters);
-        fleet.paths.refresh(&scene.trains.path_enabled);
+        fleet.paths.refresh(&scene.trains);
         let ids: Vec<usize> = fleet.machines.keys().copied().collect();
         for id in ids {
             self.tick_helicopter(&stage, scene, &mut fleet, id);
@@ -361,8 +392,32 @@ impl AiRuntime {
                 show_damage(&mut h, stage, scene, id);
             }
             carry(&mut h, stage.physics, scene, id);
+            if thinks {
+                h.wash_at = h.washes().then(|| stage.under(h.body.origin));
+            }
+            self.wash(&mut h, stage, scene, id);
         }
         fleet.machines.insert(id, h);
+    }
+
+    /// RotorWashThink: what lies loose under it is blown away, with its own sound.
+    fn wash(&mut self, h: &mut Helicopter, stage: &Stage, scene: &mut Scene, id: usize) {
+        let Some(point) = h.wash_at else { return };
+        let pushed = h.wash.pushes();
+        let around = || {
+            let entities = 0..stage.world.entities.len();
+            entities.filter_map(|e| stage.loose(scene, e)).collect()
+        };
+        let find = |entity: usize| stage.loose(scene, entity);
+        let speeds = h.wash.blow(scene.time, point, find, around);
+        let swats = speeds.into_iter();
+        self.prop_swats
+            .extend(swats.map(|(entity, speed)| (entity, speed, Vec3::ZERO)));
+        if h.wash.pushes() != pushed && h.rotor_volume.is_some() {
+            let volume = if pushed { 0. } else { 1. };
+            let seconds = 1.;
+            say(scene, id, ROTOR_BLAST, PatchOp::Volume { volume, seconds });
+        }
     }
 
     /// What the map told it, then its think when it is due.

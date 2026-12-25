@@ -10,8 +10,11 @@ use std::collections::{BTreeMap, BTreeSet};
 mod leading;
 pub use leading::Beside;
 
-/// SF_PATH_DISABLED.
+/// SF_PATH_DISABLED, SF_PATH_ALTREVERSE (the other way back, not on) and SF_PATH_ALTERNATE (it
+/// is taken).
 const PATH_DISABLED: u32 = 1;
+const PATH_ALTERNATE_BACK: u32 = 4;
+pub const PATH_ALTERNATE: u32 = 0x8000;
 /// How long it keeps to a point on the path before it looks for a better one.
 const ENEMY_PATH_EVERY: f64 = 1.;
 
@@ -25,6 +28,21 @@ pub struct Node {
     /// The speed it asks of who passes it; 0 for none.
     pub speed: f32,
     enabled: bool,
+    /// The nodes its map links it to, and its other way with whether that leads back.
+    links: (Option<usize>, Option<usize>),
+    alternate: Option<(usize, bool)>,
+}
+
+impl Node {
+    /// CPathTrack::GetNext and GetPrevious: the other way in place of one of them while it is on.
+    fn choose(&mut self, alternate: bool) {
+        (self.next, self.previous) = self.links;
+        match self.alternate.filter(|_| alternate) {
+            Some((other, false)) => self.next = Some(other),
+            Some((other, true)) => self.previous = Some(other),
+            None => {}
+        }
+    }
 }
 
 /// The map's path_tracks and their links.
@@ -50,6 +68,8 @@ impl Paths {
                 radius: number("radius").unwrap_or(0.),
                 speed: number("speed").unwrap_or(0.),
                 enabled: number("spawnflags").unwrap_or(0.) as u32 & PATH_DISABLED == 0,
+                links: (None, None),
+                alternate: None,
             };
             paths.nodes.insert(id, node);
             if let Some(name) = e.get("targetname") {
@@ -57,20 +77,38 @@ impl Paths {
             }
         }
         for (id, e) in tracks() {
-            let Some(next) = e.get("target").and_then(|t| paths.named(t)) else {
-                continue;
-            };
-            paths.nodes.entry(id).and_modify(|n| n.next = Some(next));
-            // CPathTrack::SetPrevious: the last track that leads here.
-            (paths.nodes.entry(next)).and_modify(|n| n.previous = Some(id));
+            let flags = crate::entities::number(e, "spawnflags", 0.) as u32;
+            let named = |key: &str| e.get(key).and_then(|name| paths.named(name));
+            let (next, alternate) = (named("target"), named("altpath"));
+            let back = flags & PATH_ALTERNATE_BACK != 0;
+            (paths.nodes.entry(id)).and_modify(|n| {
+                n.links.0 = next;
+                n.alternate = alternate.map(|other| (other, back));
+            });
+            // CPathTrack::SetPrevious: the last track that leads here, but for its own alternate.
+            for to in [next, alternate].into_iter().flatten() {
+                let own = world.entities[to].get("altpath").unwrap_or("");
+                if !own.eq_ignore_ascii_case(e.get("targetname").unwrap_or("")) {
+                    (paths.nodes.entry(to)).and_modify(|n| n.links.1 = Some(id));
+                }
+            }
+        }
+        for (id, e) in tracks() {
+            let flags = crate::entities::number(e, "spawnflags", 0.) as u32;
+            let on = flags & PATH_ALTERNATE != 0;
+            paths.nodes.entry(id).and_modify(|n| n.choose(on));
         }
         paths
     }
 
-    /// EnablePath and DisablePath since the map's start.
-    pub fn refresh(&mut self, enabled: &BTreeMap<usize, bool>) {
-        for (id, &on) in enabled {
+    /// What the map's inputs did to its tracks since its start: which are on, and which lead
+    /// their other way.
+    pub fn refresh(&mut self, trains: &crate::trains::Trains) {
+        for (id, &on) in &trains.path_enabled {
             self.nodes.entry(*id).and_modify(|n| n.enabled = on);
+        }
+        for (id, &on) in &trains.path_alternate {
+            self.nodes.entry(*id).and_modify(|n| n.choose(on));
         }
     }
 

@@ -140,3 +140,29 @@ fn it_slows_for_the_end_of_its_way() {
     p.update(&view(&paths, 1000., &sees));
     assert_eq!(p.arrival_velocity(&paths), Vec3::ZERO);
 }
+
+#[test]
+fn a_track_leads_its_other_way_while_the_map_has_it_so() {
+    let mut fork = track("b", "c", "1000 0 0");
+    fork.properties.push(("altpath".into(), "side".into()));
+    let world = World {
+        entities: vec![
+            track("a", "b", "0 0 0"),
+            fork,
+            track("c", "", "2000 0 0"),
+            track("side", "", "1000 900 0"),
+        ],
+        ..Default::default()
+    };
+    let mut paths = Paths::new(&world);
+    assert_eq!(paths.walk(0, true), [0, 1, 2]);
+    assert_eq!(paths.walk(3, false), [3, 1, 0]);
+    let mut trains = crate::trains::Trains::default();
+    trains.path_alternate.insert(1, true);
+    paths.refresh(&trains);
+    assert_eq!(paths.walk(0, true), [0, 1, 3]);
+    trains.path_alternate.insert(1, false);
+    trains.path_enabled.insert(2, false);
+    paths.refresh(&trains);
+    assert_eq!(paths.walk(0, true), [0, 1]);
+}
