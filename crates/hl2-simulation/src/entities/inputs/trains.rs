@@ -70,7 +70,7 @@ pub(super) fn path_corner(scene: &mut Scene, d: &Delivery) -> bool {
     passed
 }
 
-/// InPass (OnPass), EnablePath, DisablePath and TogglePath.
+/// InPass (OnPass), InTeleport (OnTeleport), EnablePath, DisablePath and TogglePath.
 pub(super) fn path_track(scene: &mut Scene, d: &Delivery) -> bool {
     let id = d.id;
     let enabled = || {
@@ -91,6 +91,10 @@ pub(super) fn path_track(scene: &mut Scene, d: &Delivery) -> bool {
     let value = match d.input {
         "inpass" => {
             scene.fire(id, "OnPass", d.pending.activator);
+            return true;
+        }
+        "inteleport" => {
+            scene.fire(id, "OnTeleport", d.pending.activator);
             return true;
         }
         "enablepath" => true,

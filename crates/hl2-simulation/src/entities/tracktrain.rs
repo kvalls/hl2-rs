@@ -4,7 +4,8 @@
 use super::{number, Scene};
 use crate::sounds::SoundRequest;
 use crate::trains::{
-    angle_distance, Links, Push, Train, FIXED_ORIENTATION, NO_CONTROL, NO_PITCH, PATH_DISABLE_TRAIN,
+    angle_distance, Links, Push, Train, FIXED_ORIENTATION, NO_CONTROL, NO_PITCH,
+    PATH_DISABLE_TRAIN, PATH_TELEPORT,
 };
 use crate::view_control::angles_toward;
 use glam::Vec3;
@@ -249,8 +250,39 @@ impl Scene {
         if next != path {
             train.path = Some(next);
             self.arrive_at_node(world, id, next);
+            self.train_teleport(world, id, next);
         }
         self.fire(id, "OnNext", id);
+    }
+
+    /// CFuncTrackTrain::Next past a node: when the one after it is a teleport, the train goes
+    /// there at once (TeleportToPathTrack, which first came with PR #5 by @OrbitalMan). It
+    /// reaches that node by its next look ahead and keeps its velocity until then.
+    fn train_teleport(&mut self, world: &World, id: usize, passed: usize) {
+        let forward = self.trains.trains[&id].dir >= 0.;
+        let links = self.trains.links.as_ref();
+        let Some(node) = links.and_then(|l| l.next_in_dir(passed, forward)) else {
+            return;
+        };
+        if number(&world.entities[node], "spawnflags", 0.) as u32 & PATH_TELEPORT == 0 {
+            return;
+        }
+        let at = world.entities[node].origin();
+        let train = &self.trains.trains[&id];
+        let look = (self.trains.look_ahead(world, node, at, train.length, false)).point;
+        let mut angles = train.angles;
+        if train.flags & FIXED_ORIENTATION == 0 && look != at {
+            let (pitch, yaw) = angles_toward(if forward { look - at } else { at - look });
+            angles.y = yaw;
+            if train.flags & NO_PITCH == 0 {
+                angles.x = pitch;
+            }
+        }
+        let train = self.trains.trains.get_mut(&id).expect("train");
+        (train.angles, train.angular) = (angles, Vec3::ZERO);
+        self.states[id].origin = at;
+        self.states[id].rotation = crate::physics::angles(angles);
+        self.fire(node, "OnTeleport", id);
     }
 
     /// UpdateTrainVelocity: linear or eased blends between the speeds of the nodes around it.
