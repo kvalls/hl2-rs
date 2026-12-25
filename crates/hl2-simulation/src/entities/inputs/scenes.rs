@@ -46,6 +46,15 @@ pub(super) fn scripted_sequence(scene: &mut Scene, d: &Delivery) -> bool {
     true
 }
 
+/// BeginRappel of the police and the soldiers.
+pub(super) fn rappeller(scene: &mut Scene, d: &Delivery) -> bool {
+    let begins = d.input == "beginrappel";
+    if begins {
+        scene.makers.begin_rappel(d.id);
+    }
+    begins
+}
+
 /// ForceSpawn of an env_entity_maker, as often as it is asked.
 pub(super) fn entity_maker(scene: &mut Scene, d: &Delivery) -> bool {
     if d.input != "forcespawn" {

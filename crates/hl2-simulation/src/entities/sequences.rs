@@ -232,7 +232,7 @@ impl Scene {
     }
 
     /// `animate` with an activity only when the actor's rig has a sequence for it.
-    pub(super) fn animate_activity_if_present(&mut self, world: &World, id: usize, activity: &str) {
+    pub(crate) fn animate_activity_if_present(&mut self, world: &World, id: usize, activity: &str) {
         if self.actor_has_activity(world, id, activity) {
             self.animate(world, id, activity, false);
         }

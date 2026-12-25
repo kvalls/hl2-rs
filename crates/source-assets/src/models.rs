@@ -369,7 +369,8 @@ mod geometry;
 mod prop_data;
 mod root_motion;
 pub use ai_activities::{
-    class_ai_activities, HUMANOID_AI_ACTIVITIES, NPC_BASE_AI_ACTIVITIES, ZOMBIE_AI_ACTIVITIES,
+    class_ai_activities, HUMANOID_AI_ACTIVITIES, METROPOLICE_AI_ACTIVITIES, NPC_BASE_AI_ACTIVITIES,
+    ZOMBIE_AI_ACTIVITIES,
 };
 pub use geometry::{read_model_levels, read_model_variant, root_lod_index, ModelLevels};
 pub use prop_data::resolve_prop_data;
@@ -870,70 +871,6 @@ pub fn append_model_physics(world: &mut World, vfs: &Vfs, model: &str) -> Result
     world.model_collision.insert(key, pieces?);
     Ok(())
 }
-/// studiohdr_t keyvalueindex/keyvaluesize (offsets 312/316 in MDL 44-49): the model's
-/// $keyvalues text (prop_data, physgun_interactions, ...).
-/// Activities the metrocop AI sets (class schedules, policing, flinches, melee) and
-/// their stunstick/pistol/SMG1 acttable translations.
-/// (DESIGN 14w adds the pistol, SMG1 and stunstick acttable results.)
-pub const METROPOLICE_AI_ACTIVITIES: &[&str] = &[
-    "ACT_PUSH_PLAYER",
-    "ACT_MELEE_ATTACK1",
-    "ACT_MELEE_ATTACK_SWING",
-    "ACT_ACTIVATE_BATON",
-    "ACT_DEACTIVATE_BATON",
-    "ACT_POLICE_HARASS1",
-    "ACT_POLICE_HARASS2",
-    "ACT_IDLE_ANGRY",
-    "ACT_IDLE_ANGRY_MELEE",
-    "ACT_IDLE_ANGRY_PISTOL",
-    "ACT_IDLE_ANGRY_SMG1",
-    "ACT_WALK",
-    "ACT_RUN",
-    "ACT_WALK_PISTOL",
-    "ACT_RUN_PISTOL",
-    "ACT_WALK_RIFLE",
-    "ACT_RUN_RIFLE",
-    "ACT_WALK_ANGRY",
-    "ACT_SMALL_FLINCH",
-    "ACT_BIG_FLINCH",
-    "ACT_FLINCH_PHYSICS",
-    "ACT_COWER",
-    "ACT_RANGE_ATTACK_PISTOL",
-    "ACT_RANGE_ATTACK_SMG1",
-    "ACT_GESTURE_RANGE_ATTACK_PISTOL",
-    "ACT_GESTURE_RANGE_ATTACK_SMG1",
-    "ACT_RELOAD_PISTOL",
-    "ACT_RELOAD_SMG1",
-    "ACT_DUCK_DODGE",
-    "ACT_TO_COMBAT_SOUND",
-    "ACT_COVER_PISTOL_LOW",
-    "ACT_COVER_SMG1_LOW",
-    "ACT_GESTURE_RELOAD_PISTOL",
-    "ACT_GESTURE_RELOAD_SMG1",
-    "ACT_IDLE_PISTOL",
-    "ACT_IDLE_SMG1",
-    "ACT_IDLE_SMG1_RELAXED",
-    "ACT_IDLE_SMG1_STIMULATED",
-    "ACT_RANGE_AIM_PISTOL_LOW",
-    "ACT_RANGE_AIM_SMG1_LOW",
-    "ACT_RANGE_ATTACK1",
-    "ACT_RANGE_ATTACK_SMG1_LOW",
-    "ACT_RELOAD",
-    "ACT_RELOAD_PISTOL_LOW",
-    "ACT_RELOAD_SMG1_LOW",
-    "ACT_RUN_AIM_PISTOL",
-    "ACT_RUN_AIM_RIFLE",
-    "ACT_RUN_CROUCH_AIM_RIFLE",
-    "ACT_RUN_CROUCH_RIFLE",
-    "ACT_RUN_RIFLE_RELAXED",
-    "ACT_RUN_RIFLE_STIMULATED",
-    "ACT_WALK_AIM_PISTOL",
-    "ACT_WALK_AIM_RIFLE",
-    "ACT_WALK_CROUCH_AIM_RIFLE",
-    "ACT_WALK_CROUCH_RIFLE",
-    "ACT_WALK_RIFLE_RELAXED",
-    "ACT_WALK_RIFLE_STIMULATED",
-];
 pub fn studio_keyvalues(mdl: &[u8]) -> Result<Option<String>> {
     if bytes(mdl, 0, 4)? != b"IDST" {
         bail!("model magic mismatch");

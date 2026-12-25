@@ -114,7 +114,11 @@ pub(crate) fn update(
     } = &mut *game;
     let was_on = scene.flashlight.state().is_some_and(|state| state.on);
     let state = scene.flashlight.step(
-        name != "ep2",
+        // Flashlight_UseLegacyVersion: only a game that runs from a folder named hl2, episodic,
+        // lostcoast or hl1 lights it with the suit's power. The installed release runs them all
+        // from hl2_complete and shows the light's own battery (seen in d1_trainstation_06; first
+        // found by @OrbitalMan, PR #5).
+        false,
         std::mem::take(&mut sim.flashlight_toggles),
         !sim.player.dead,
         (!sim.paused && !sim.loading).then_some(time.delta_secs()),
