@@ -294,8 +294,8 @@ pub fn bullet_impulse(ammo_type: &str) -> f32 {
     match ammo_type.to_ascii_lowercase().as_str() {
         "357" => impulse(800., 5000.),
         "buckshot" => impulse(400., 1200.),
-        // Pistol, SMG1, AR2.
-        _ => impulse(200., 1225.),
+        "airboatgun" => impulse(10., 600.),
+        _ => impulse(200., 1225.), // Pistol, SMG1, AR2.
     }
 }
 /// CBreakable's modifiers: func_breakdmg_bullet 0.5, func_breakdmg_club 1.5,

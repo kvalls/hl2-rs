@@ -16,8 +16,11 @@ const WATER_FAST: &str = "Airboat_water_fast";
 const SPLASH: &str = "Airboat_impact_splash";
 const SMACK: &str = "Airboat_impact_hard";
 
-/// Every sound of the boat, for the host to prepare.
+/// Every sound of the boat but its gun's, for the host to prepare.
 pub const SOUNDS: &[&str] = &[
+    // The installed script's crash sounds.
+    "ATV_impact_medium",
+    "ATV_impact_heavy",
     START,
     STOP,
     ENGINE,

@@ -154,6 +154,32 @@ fn a_boat_without_its_script_is_left_alone() {
     assert!(!scene.vehicles.occupied() && !scene.vehicles.use_from_seat());
 }
 
+#[test]
+fn a_boats_own_outputs_reach_the_map() {
+    let mut world = World::default();
+    let boat = [("classname", AIRBOAT), ("PlayerOn", "gate,Kill,,0,1")];
+    world.entities.push(entity(&boat));
+    let gate = [("classname", "func_brush"), ("targetname", "gate")];
+    world.entities.push(entity(&gate));
+    let mut scene = Scene::new(&world);
+    scene.fire(0, "PlayerOn", usize::MAX);
+    scene.tick(&world, Vec3::ZERO, TICK);
+    assert!(scene.states[1].killed);
+}
+
+#[test]
+fn a_vehicle_clip_takes_enable_and_disable() {
+    let mut world = World::default();
+    let clip = [("classname", "func_vehicleclip"), ("targetname", "clip")];
+    world.entities.push(entity(&clip));
+    let mut scene = Scene::new(&world);
+    for (input, solid) in [("Disable", false), ("Enable", true)] {
+        scene.send_named("clip", input, "", 0.);
+        scene.tick(&world, Vec3::ZERO, TICK);
+        assert_eq!(scene.states[0].collides(), solid, "{input}");
+    }
+}
+
 /// d1_canals_06 with its boat, which waits in the template of a new game.
 struct Canals {
     world: World,
@@ -288,6 +314,37 @@ impl Canals {
     }
 }
 
+/// `EnableGun`, half a second of fire to the side, and the charge that comes back.
+fn the_gun_fires_where_he_looks(canals: &mut Canals) {
+    let (boat, world) = (canals.boat, canals.world.clone());
+    assert!((canals.scene).vehicle_input(&world, boat, "enablegun", true));
+    canals.player.turned = (0., 40.);
+    canals.tick();
+    canals.player.turned = (0., 0.);
+    canals.run(0.1);
+    canals.scene.vehicles.keys.fire = true;
+    canals.run(0.5);
+    canals.scene.vehicles.keys.fire = false;
+    let shots = canals.scene.vehicles.take_shots();
+    let gun = canals.scene.vehicles.get(boat).unwrap().gun.clone();
+    let looks = canals.scene.parts.vehicles[&boat].gun;
+    println!("gun {gun:?}, {} tracers", shots.bullets.tracers.len());
+    // It stands to the right of the driver, so its angle to a near wall is another than his.
+    assert!((10. ..70.).contains(&gun.yaw) && !gun.stopped, "{gun:?}");
+    assert_eq!(looks, (gun.yaw, gun.pitch));
+    assert!((85..=92).contains(&gun.charge()), "{}", gun.charge());
+    let (id, start, end, _) = *shots.bullets.tracers.last().unwrap();
+    let view = crate::physics::angles(canals.player.angles) * Vec3::X;
+    let eye = canals.player.eye;
+    let seen = canals.physics.bullet_ray(eye, view, 1e4, &[boat]);
+    let off = seen.unwrap().position.distance(end) / end.distance(start);
+    println!("from {start:.1} to {end:.1}, {off:.3} of the way off what he sees");
+    assert!(id == boat && off < 0.1, "{off}");
+    canals.player.turned = (0., -40.);
+    canals.tick();
+    canals.player.turned = (0., 0.);
+}
+
 /// A level change keeps the boat's place, speed, driver and view; the boat of a new game there
 /// is this one.
 fn drives_on_in_the_next_map(canals: &Canals) {
@@ -333,6 +390,8 @@ fn owned_airboat_is_entered_driven_and_left_on_d1_canals_06() {
     let vehicle = canals.scene.vehicles.get(boat).unwrap();
     assert!(vehicle.seat.drives());
 
+    the_gun_fires_where_he_looks(&mut canals);
+
     canals.scene.vehicles.keys.forward = true;
     let start = canals.boat().origin;
     let mut fastest = 0f32;
@@ -346,6 +405,7 @@ fn owned_airboat_is_entered_driven_and_left_on_d1_canals_06() {
     }
     let way = canals.boat().origin.distance(start);
     println!("{way:.0} units, at most {fastest:.0} units/s");
+    println!("crash damage {:?}", canals.scene.player_damage);
     assert!(way > 600. && fastest > 250.);
 
     canals.scene.vehicles.keys = Keys::default();

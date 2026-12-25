@@ -28,6 +28,7 @@ fn tells(entity: &Entity) -> bool {
 pub fn physics_step(world: &World, scene: &mut Scene, physics: &mut Physics, dt: f32) {
     scene.drive_vehicles(world, physics, dt);
     physics.tick(dt);
+    scene.crash_vehicles(world, physics);
     let mut asleep = std::mem::take(&mut scene.aftermath.asleep);
     let added = world.entities.iter().enumerate().skip(asleep.seen);
     asleep

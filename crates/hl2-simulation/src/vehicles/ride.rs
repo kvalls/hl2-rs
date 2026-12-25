@@ -8,12 +8,18 @@ use modkit_core::{movement::TICK, World};
 use source_assets::vehicle_models::{Entry, VehicleModel};
 
 use super::{
+    airboat::gun::{self, Bullet},
     exits::{Exit, EYE_HEIGHT},
     seat::SeatEvent,
     view::{Blend, EyeSpring, Look},
     Vehicles, EYES, FEET,
 };
-use crate::{entities::Scene, physics::Physics, projectiles::quat_angles};
+use crate::{
+    entities::Scene,
+    gameplay::{apply_hit, bullet_impulse, HitSource, NpcBullets, MAX_TRACE_LENGTH},
+    physics::Physics,
+    projectiles::quat_angles,
+};
 
 /// The player as the host knows him, angles in degrees, pitch positive down.
 #[derive(Clone, Copy, Debug)]
@@ -168,6 +174,7 @@ impl Stage<'_> {
         let feet = feet.map_or(seat.0 - EYE_HEIGHT, |frame| frame.w_axis.truncate());
         let (eye, angles) = self.view(&mut riding, seat);
         self.vehicles.ride = Some(riding);
+        self.shoot(id, eye, angles);
         Some(Ride::Seated { feet, eye, angles })
     }
 
@@ -283,6 +290,51 @@ impl Stage<'_> {
         (eye, riding.look.from(seat.1))
     }
 
+    /// The gun follows the view, and fires while the driver holds the attack key.
+    fn shoot(&mut self, id: usize, eye: Vec3, angles: Vec3) {
+        let vehicles = &mut *self.vehicles;
+        let Some(vehicle) = vehicles.all.get_mut(&id) else {
+            return;
+        };
+        if !vehicle.gun.mounted || vehicle.seat.moving() {
+            return;
+        }
+        let forward = crate::physics::angles(angles) * Vec3::X;
+        let seen = (self.physics).bullet_ray(eye, forward, MAX_TRACE_LENGTH, &[id]);
+        let at = seen.map_or(eye + forward * MAX_TRACE_LENGTH, |hit| hit.position);
+        let frame = |scene: &Scene, name| {
+            let mut frames = scene.attachment_frames(self.world, id, &[name]);
+            frames.pop().flatten()
+        };
+        if let Some(gun) = frame(self.scene, "gun") {
+            vehicle.gun.aim(gun, at);
+            vehicle.looks.gun = (vehicle.gun.yaw, vehicle.gun.pitch);
+            self.scene.parts.vehicles.insert(id, vehicle.looks);
+        }
+        let held = vehicles.keys.fire && vehicle.seat.drives();
+        let clock = (self.scene.time, TICK);
+        let volley = (vehicle.gun).trigger(id, held, clock, &mut self.scene.sounds);
+        let Some((volley, muzzle)) = volley.zip(frame(self.scene, "muzzle")) else {
+            return;
+        };
+        let start = muzzle.w_axis.truncate();
+        let ahead = if vehicle.gun.stopped {
+            muzzle.x_axis.truncate().normalize_or(forward)
+        } else {
+            (at - start).normalize_or(forward)
+        };
+        if volley.heavy {
+            vehicles.shots.flashes.push(muzzle);
+        }
+        for bullet in vehicle.gun.bullets(volley, ahead) {
+            let push = if volley.heavy { 1000. } else { 1. };
+            let shot = (id, start, bullet, push);
+            let uniform = &mut || vehicle.gun.uniform();
+            let out = &mut vehicles.shots.bullets;
+            fly(self.scene, self.world, self.physics, shot, uniform, out);
+        }
+    }
+
     /// The outputs, and the sounds of the engine.
     fn tell(&mut self, id: usize, events: &[SeatEvent]) {
         let now = self.scene.time;
@@ -297,12 +349,60 @@ impl Stage<'_> {
                 }
                 SeatEvent::PlayerOff => {
                     vehicle.noise.stop(id, &mut self.scene.sounds);
+                    vehicle.gun.silence(id, &mut self.scene.sounds);
                     self.scene.fire(id, "PlayerOff", PLAYER);
                 }
                 SeatEvent::Seated => {}
             }
         }
     }
+}
+
+/// One bullet of the gun of vehicle `id` from its muzzle, with `push` times the force of its ammo.
+fn fly(
+    scene: &mut Scene,
+    world: &World,
+    physics: &mut Physics,
+    (id, start, bullet, push): (usize, Vec3, Bullet, f32),
+    uniform: &mut dyn FnMut() -> f32,
+    out: &mut NpcBullets,
+) {
+    let direction = bullet.direction;
+    let hit = physics.bullet_ray(start, direction, gun::RANGE, &[id]);
+    let end = (hit.as_ref()).map_or(start + direction * gun::RANGE, |hit| hit.position);
+    (scene.ragdoll_impacts).push(crate::ragdolls::Impact::Shot { start, end });
+    if bullet.tracer {
+        out.tracers.push((id, start, end, false));
+    }
+    let Some(hit) = hit else {
+        return;
+    };
+    // `apply_hit` gives the ammo's own force once.
+    let more = bullet_impulse(gun::AMMO) * (push - 1.) / 39.37;
+    physics.impulse_at(hit.entity, direction * more, hit.position);
+    if bullet.impact {
+        out.impacts.push((hit, direction));
+    }
+    let damage = scene.skill.get("sk_plr_dmg_airboat", 3.);
+    let source = HitSource {
+        player: true,
+        npc: None,
+        origin: start,
+    };
+    let blood = &mut out.blood;
+    apply_hit(
+        world,
+        scene,
+        physics,
+        damage,
+        gun::AMMO,
+        &hit,
+        direction,
+        false,
+        source,
+        uniform,
+        blood,
+    );
 }
 
 fn frame_angles(frame: &Mat4) -> Vec3 {

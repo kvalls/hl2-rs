@@ -1,6 +1,6 @@
 //! The player's Use key.
-use super::Gameplay;
-use hl2_simulation::{physics::Physics, player_use::UseView};
+use super::{Gameplay, ShotEffect};
+use hl2_simulation::{muzzle_effects::MuzzleKind, physics::Physics, player_use::UseView};
 use modkit_core::movement::Player;
 
 impl super::Action {
@@ -17,6 +17,28 @@ impl Gameplay {
     /// The +USE carry (CPlayerPickupController::Init) and a vehicle holster the weapon.
     pub fn weapon_away(&self) -> bool {
         self.inventory.carrying() || self.scene.vehicles.occupied()
+    }
+
+    /// The attack key is down, and no menu or selection has used the press.
+    pub(crate) fn attack_held(&self) -> bool {
+        self.primary && !self.primary_consumed
+    }
+
+    /// This tick's bullets of a vehicle's gun: what they hit, their tracers and its flash.
+    pub(crate) fn show_vehicle_shots(&mut self, physics: &Physics) {
+        let shots = self.scene.vehicles.take_shots();
+        for (hit, direction) in shots.bullets.impacts {
+            (self.impacts).add_shot(hit, direction, &self.world, physics, &mut self.scene);
+        }
+        for (hit, color) in shots.bullets.blood {
+            (self.impacts).add_blood(hit, color, &self.world, physics, &self.scene);
+        }
+        for (_, start, end, _) in shots.bullets.tracers {
+            self.push_shot_effect(ShotEffect::NpcTracer(start, end, false));
+        }
+        for frame in shots.flashes {
+            self.push_shot_effect(ShotEffect::NpcFlash(MuzzleKind::Smg1, frame));
+        }
     }
 
     /// CHL2_Player::PlayerUse: a held prop is let go of or one in reach picked up, else the

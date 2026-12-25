@@ -4,7 +4,7 @@
 
 use glam::Vec3;
 
-use super::{airboat, seat::Seat, Vehicles};
+use super::{airboat, airboat::gun::Gun, seat::Seat, Vehicles};
 use super::{airboat::looks, airboat::looks::Looks, airboat::Boat, airboat::Motion, ride::Riding};
 use crate::{entities::Scene, physics::Physics};
 use modkit_core::World;
@@ -15,7 +15,7 @@ pub struct Crossing {
     seat: Seat,
     boat: Boat,
     looks: Looks,
-    has_gun: bool,
+    gun: Gun,
     riding: Riding,
 }
 
@@ -32,7 +32,7 @@ impl Scene {
             seat: vehicle.seat.clone(),
             boat: vehicle.boat.clone(),
             looks: vehicle.looks,
-            has_gun: vehicle.has_gun,
+            gun: vehicle.gun.clone(),
             riding,
         })
     }
@@ -62,8 +62,9 @@ impl Scene {
         let state = &mut self.states[id];
         (state.origin, state.rotation) = (motion.origin, motion.rotation);
         (vehicle.seat, vehicle.boat) = (crossing.seat, crossing.boat);
-        (vehicle.looks, vehicle.has_gun) = (crossing.looks, crossing.has_gun);
-        self.set_bodygroup(world, id, looks::GUN, i32::from(vehicle.has_gun));
+        (vehicle.looks, vehicle.gun) = (crossing.looks, crossing.gun);
+        vehicle.spared_until = self.time + super::crash::SPARED;
+        self.set_bodygroup(world, id, looks::GUN, i32::from(vehicle.gun.mounted));
         let (propeller, blur) = vehicle.looks.propeller();
         self.set_bodygroup(world, id, looks::PROPELLER, i32::from(propeller));
         self.set_bodygroup(world, id, looks::BLUR, i32::from(blur));

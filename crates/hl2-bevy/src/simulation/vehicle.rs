@@ -5,6 +5,7 @@
 
 use glam::Vec3;
 use hl2_simulation::{
+    ai::senses::sound,
     footsteps,
     vehicles::{
         airboat::Keys,
@@ -24,7 +25,24 @@ pub(super) fn keys(sim: &Simulation, game: &mut Gameplay) {
         back: held(sim.input.forward < 0.),
         left: held(sim.input.side < 0.),
         right: held(sim.input.side > 0.),
+        fire: held(game.attack_held()),
     };
+}
+
+/// NPCs hear him drive and get out of the way of what comes at them (`ProcessMovement`,
+/// `CreateDangerSounds`). A sound lasts longer than the ticks between two of them.
+fn warn(sim: &Simulation, game: &mut Gameplay) {
+    if !sim.host_tick.is_multiple_of(6) {
+        return;
+    }
+    let (now, vehicles) = (game.scene.time, &game.scene.vehicles);
+    if vehicles.driven().is_some_and(|(_, v)| v.throttle() > 0.) {
+        let feet = sim.player.feet;
+        game.ai.insert_sound(sound::PLAYER, feet, 3500., 0.1, now);
+    }
+    if let Some((spot, radius)) = vehicles.danger(&sim.physics) {
+        game.ai.insert_sound(sound::DANGER, spot, radius, 0.25, now);
+    }
 }
 
 /// The player's tick in a vehicle; false while he is in none and moves himself.
@@ -65,8 +83,10 @@ pub(super) fn ride(sim: &mut Simulation, game: &mut Gameplay) -> bool {
             let motion = driven.and_then(|id| sim.physics.vehicle_motion(id));
             player.velocity = motion.map_or(Vec3::ZERO, |(motion, _)| motion.velocity);
             sim.vehicle = Some((sim.yaw, sim.pitch));
+            warn(sim, game);
         }
     }
+    game.show_vehicle_shots(&sim.physics);
     sim.physics.remove_player_shadow();
     // Hits hurt him here too, but neither they nor the map's triggers move him.
     game.player_impulse = Vec3::ZERO;

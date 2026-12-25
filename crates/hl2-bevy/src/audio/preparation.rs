@@ -70,6 +70,11 @@ impl PreparedAudio {
                         .iter()
                         .copied(),
                 )
+                .chain(
+                    hl2_simulation::vehicles::airboat::gun::SOUNDS
+                        .iter()
+                        .copied(),
+                )
                 .map(str::to_owned),
         );
         let mut paths = BTreeSet::new();

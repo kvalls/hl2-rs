@@ -23,6 +23,8 @@ pub struct Looks {
     pub turned: f32,
     steer: f32,
     gauge: f32,
+    /// Yaw and pitch of the gun, degrees.
+    pub gun: (f32, f32),
 }
 
 impl Looks {
@@ -57,8 +59,13 @@ impl Looks {
         }
     }
 
-    pub fn values(&self) -> [(&'static str, f32); 2] {
-        [("vehicle_steer", self.steer), ("Gauge", self.gauge)]
+    pub fn values(&self) -> [(&'static str, f32); 4] {
+        [
+            ("vehicle_steer", self.steer),
+            ("Gauge", self.gauge),
+            ("vehicle_weapon_yaw", self.gun.0),
+            ("vehicle_weapon_pitch", self.gun.1),
+        ]
     }
 }
 
@@ -92,7 +99,7 @@ mod tests {
     fn the_steering_follows_the_driver_softly() {
         let mut looks = Looks::default();
         looks.step(true, 0., 1., 0.5, 0.015);
-        let [(_, first), (_, gauge)] = looks.values();
+        let [(_, first), (_, gauge), ..] = looks.values();
         assert!((first - 0.2).abs() < 1e-6 && gauge == 0.5);
         for _ in 0..30 {
             looks.step(true, 0., 1., 0.5, 0.015);

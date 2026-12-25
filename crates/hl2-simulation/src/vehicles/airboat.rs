@@ -12,6 +12,7 @@ use glam::{Quat, Vec3};
 use super::script::VehicleScript;
 use super::{approach, remap_clamped, INCHES_PER_MILE_PER_HOUR};
 
+pub mod gun;
 pub mod looks;
 pub mod sounds;
 
@@ -54,6 +55,8 @@ pub struct Keys {
     pub back: bool,
     pub left: bool,
     pub right: bool,
+    /// The attack key.
+    pub fire: bool,
 }
 
 /// Throttle and steering from -1 to 1, steering positive to the right. The boat has no brake

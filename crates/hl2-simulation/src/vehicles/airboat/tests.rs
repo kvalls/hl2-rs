@@ -101,6 +101,7 @@ const NONE: Keys = Keys {
     back: false,
     left: false,
     right: false,
+    fire: false,
 };
 const FORWARD: Keys = Keys {
     forward: true,

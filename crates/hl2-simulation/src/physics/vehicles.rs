@@ -109,6 +109,12 @@ impl Physics {
         body.apply_torque_impulse(push.turn * mass, wake);
     }
 
+    /// Part of a dead body's ragdoll.
+    pub(crate) fn is_ragdoll(&self, collider: ColliderHandle) -> bool {
+        let body = self.colliders.get(collider).and_then(Collider::parent);
+        body.is_some_and(|body| self.world_sides.ragdoll_bodies.contains_key(&body))
+    }
+
     /// Asks a question as if an entity were not there.
     pub(crate) fn without_entity<T>(&mut self, id: usize, ask: impl FnOnce(&Self) -> T) -> T {
         let own = self.entity_colliders.get(&id).cloned().unwrap_or_default();

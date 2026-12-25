@@ -16,10 +16,11 @@ use crate::{
     entities::Scene,
     physics::{vehicles::Around, Physics},
 };
-use airboat::{looks, looks::Looks, sounds::Heard, sounds::Noise, Boat, Hull, Keys};
+use airboat::{gun::Gun, looks, looks::Looks, sounds::Heard, sounds::Noise, Boat, Hull, Keys};
 use seat::{Seat, SeatRules, Stand};
 
 pub mod airboat;
+mod crash;
 pub mod crossing;
 mod exits;
 pub mod ride;
@@ -61,8 +62,9 @@ pub struct Vehicle {
     noise: Noise,
     /// How long the start sound is, seconds.
     start_length: f32,
-    /// `EnableGun`.
-    pub has_gun: bool,
+    pub gun: Gun,
+    /// Until then no crash hurts the driver.
+    spared_until: f64,
     /// The physics has given its body the script's mass.
     ready: bool,
     /// Along the vehicle, inches per second.
@@ -108,7 +110,8 @@ impl Vehicle {
             looks: Looks::default(),
             noise: Noise::default(),
             start_length: start.unwrap_or(2.),
-            has_gun: flag("EnableGun"),
+            gun: Gun::new(flag("EnableGun")),
+            spared_until: 0.,
             ready: false,
             speed: 0.,
         })
@@ -137,15 +140,20 @@ impl Vehicle {
         (self.miles_per_hour() / top.max(1.)).min(1.)
     }
 
-    /// The controls and forces of one step. An empty vehicle that has come to rest sleeps.
-    fn step(&mut self, id: usize, world: &World, physics: &mut Physics, input: Input) {
+    /// The controls and forces of one step, and the sound of a crash in the last one. An empty
+    /// vehicle that has come to rest sleeps.
+    fn step(
+        &mut self,
+        id: usize,
+        world: &World,
+        physics: &mut Physics,
+        input: Input,
+    ) -> Option<&str> {
         if !self.ready {
             self.ready = physics.set_up_vehicle(id, &self.script.body, airboat::GRAVITY);
         }
-        let Some((motion, asleep)) = physics.vehicle_motion(id).filter(|_| self.ready) else {
-            return;
-        };
-        self.speed = motion.speed();
+        let (motion, asleep) = physics.vehicle_motion(id).filter(|_| self.ready)?;
+        let before = std::mem::replace(&mut self.speed, motion.speed());
         if self.seat.drives() {
             let keys = input.keys;
             (self.boat.controls).drive(keys, self.speed, &self.script, input.dt);
@@ -153,12 +161,14 @@ impl Vehicle {
             self.boat.controls.reset();
         }
         if asleep && !self.seat.occupied() {
-            return;
+            return None;
         }
         let around = Around { physics, world, id };
         let clock = (input.time, input.dt);
         let push = self.boat.step(&self.hull, &motion, &around, clock);
         physics.push_vehicle(id, &push, self.seat.occupied());
+        let drives = self.seat.drives();
+        drives.then(|| crash::crash_sound(&self.script.sounds, before, self.speed))?
     }
 }
 
@@ -193,6 +203,14 @@ pub struct Vehicles {
     ride: Option<ride::Riding>,
     /// The vehicle he comes in from the last map, until his first tick here.
     arriving: Option<crossing::Crossing>,
+    shots: Shots,
+}
+
+/// What its gun hit since the host last asked, and its flashes (muzzle frames).
+#[derive(Default)]
+pub struct Shots {
+    pub bullets: crate::gameplay::NpcBullets,
+    pub flashes: Vec<glam::Mat4>,
 }
 
 impl Vehicles {
@@ -209,6 +227,21 @@ impl Vehicles {
 
     pub fn get(&self, id: usize) -> Option<&Vehicle> {
         self.all.get(&id)
+    }
+
+    pub fn take_shots(&mut self) -> Shots {
+        std::mem::take(&mut self.shots)
+    }
+
+    /// Where NPCs get out of his way, and how far around it (`CreateDangerSounds`): 0.7 s ahead,
+    /// toward where he steers.
+    pub fn danger(&self, physics: &Physics) -> Option<(Vec3, f32)> {
+        let (id, vehicle) = self.driven()?;
+        let (motion, _) = physics.vehicle_motion(id)?;
+        let speed = motion.speed();
+        let aside = motion.rotation * Vec3::X * vehicle.boat.controls.steering * 0.5;
+        let ahead = (motion.forward() + aside).normalize_or_zero();
+        (speed > 120.).then(|| (motion.origin + ahead * speed * 0.7, speed * 0.4))
     }
 
     /// For replays: what he is in and how it goes.
@@ -249,7 +282,7 @@ impl Scene {
             }
             match Vehicle::load(world, id, entity, vfs) {
                 Ok(vehicle) => {
-                    self.set_bodygroup(world, id, looks::GUN, i32::from(vehicle.has_gun));
+                    self.set_bodygroup(world, id, looks::GUN, i32::from(vehicle.gun.mounted));
                     self.set_bodygroup(world, id, looks::PROPELLER, 1);
                     self.vehicles.all.insert(id, vehicle);
                 }
@@ -274,7 +307,8 @@ impl Scene {
         };
         for (&id, vehicle) in &mut vehicles.all {
             if self.states[id].collides() {
-                vehicle.step(id, world, physics, input);
+                let crash = vehicle.step(id, world, physics, input);
+                self.sounds.extend(crash.map(Into::into));
                 self.present_vehicle(world, physics, id, vehicle, dt);
             }
         }
@@ -355,7 +389,7 @@ impl Scene {
                 self.vehicles.leaving |= inside;
             }
             "enablegun" => {
-                vehicle.has_gun = on;
+                vehicle.gun.enable(on);
                 self.set_bodygroup(world, id, looks::GUN, i32::from(on));
             }
             "wake" => {

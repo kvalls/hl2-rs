@@ -283,9 +283,11 @@ pub(super) fn record_prop_break(world: &World, scene: &mut Scene, physics: &Phys
 
 /// A bullet or club's damage kind against a breakable.
 pub(super) fn bullet_kind(ammo_type: &str, melee: bool) -> u32 {
-    use crate::player_damage::{DMG_BUCKSHOT, DMG_BULLET, DMG_CLUB};
+    use crate::player_damage::{DMG_AIRBOAT, DMG_BUCKSHOT, DMG_BULLET, DMG_CLUB};
     if melee {
         DMG_CLUB
+    } else if ammo_type.eq_ignore_ascii_case("AirboatGun") {
+        DMG_AIRBOAT
     } else if ammo_type.eq_ignore_ascii_case("Buckshot") {
         DMG_BULLET | DMG_BUCKSHOT
     } else {
