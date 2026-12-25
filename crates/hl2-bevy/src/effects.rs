@@ -682,12 +682,17 @@ pub fn present(
     // center and world bounds).
     {
         let eye = glam::Vec3::from_array(sim.eye().to_array());
-        let points =
-            |(min, max): (glam::Vec3, glam::Vec3)| hl2_simulation::pcf_runtime::ControlPoints {
+        use hl2_simulation::pcf_runtime::{BURNING_CHARACTER, ControlPoints, Playing};
+        let points = |id: usize, (min, max): (glam::Vec3, glam::Vec3)| Playing {
+            key: id,
+            system: BURNING_CHARACTER,
+            points: ControlPoints {
                 origin: (min + max) * 0.5,
                 model_min: min,
                 model_max: max,
-            };
+            },
+            stopped: false,
+        };
         let fires = &game.scene.fires;
         let bodies = fires.flames.keys().filter_map(|&id| {
             let state = game.scene.states.get(id).filter(|s| !s.killed)?;
@@ -695,16 +700,17 @@ pub fn present(
                 state.origin - glam::Vec3::splat(16.),
                 state.origin + glam::Vec3::splat(16.),
             ));
-            Some((id, points(bounds)))
+            Some(points(id, bounds))
         });
         // The corpse keeps the NPC's id, so its flames carry on from the body.
         let corpses = fires
             .burning_corpses(game.scene.time)
-            .filter_map(|id| Some((id, points(game.ragdolls.bounds(id, &sim.physics)?))));
-        let flames: Vec<_> = bodies.chain(corpses).collect();
+            .filter_map(|id| Some(points(id, game.ragdolls.bounds(id, &sim.physics)?)));
+        let charging = game.scene.charging_looks();
+        let playing: Vec<_> = bodies.chain(corpses).chain(charging).collect();
         effects
             .source
-            .burning(&flames, eye, direction, game.scene.time, sim.paused());
+            .play(&playing, eye, direction, game.scene.time, sim.paused());
     }
     frame_quads::stunstick_glows(&game, &mut effects, direction);
     effects.draws = effects.source.quads.len();
