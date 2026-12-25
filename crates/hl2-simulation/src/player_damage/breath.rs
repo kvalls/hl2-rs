@@ -15,7 +15,7 @@ pub(super) struct Breath {
     /// m_AirFinished.
     lasts_until: f64,
     /// When he last breathed or held his breath.
-    seen: f64,
+    seen: Option<f64>,
     /// m_PainFinished.
     hurts_at: f64,
     /// m_idrowndmg less m_idrownrestored.
@@ -30,10 +30,10 @@ impl PlayerDamage {
         }
         let breath = &mut self.breath;
         // A new life, another map, or he flew through the walls meanwhile.
-        if (now - breath.seen).abs() > 0.5 {
+        if (breath.seen).is_none_or(|seen| (now - seen).abs() > 0.5) {
             breath.lasts_until = now + AIR;
         }
-        breath.seen = now;
+        breath.seen = Some(now);
         let lasts_until = breath.lasts_until;
         if air {
             if lasts_until < now {
@@ -79,6 +79,16 @@ impl PlayerDamage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_first_breath_is_no_gasp() {
+        let mut damage = PlayerDamage::default();
+        for tick in 0..60 {
+            let now = f64::from(tick) * 0.015;
+            assert!(damage.breathe(&Inventory::default(), now, true).is_none());
+        }
+        assert!(damage.sounds.is_empty(), "{:?}", damage.sounds);
+    }
 
     #[test]
     fn he_drowns_after_seven_seconds_and_gets_it_back_in_the_air() {
