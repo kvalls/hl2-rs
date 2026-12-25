@@ -12,9 +12,11 @@ use serde::{Deserialize, Serialize};
 use source_assets::{keyvalues, vpk::Vfs};
 use std::collections::BTreeMap;
 
+mod breaking;
 mod health;
 mod hits;
 mod pickups;
+pub use breaking::Breakables;
 pub use health::{npc_health, npc_max_health, npc_spawn_health};
 pub use hits::{breakable_health, prop_data_of};
 
@@ -1474,7 +1476,7 @@ impl Inventory {
                     let Some(state) = scene.states.get_mut(id) else {
                         continue;
                     };
-                    if state.killed {
+                    if state.killed || scene.breakables.is_breaking(id) {
                         continue;
                     }
                     let npc = entity.class().starts_with("npc_");
@@ -1486,7 +1488,7 @@ impl Inventory {
                     self.hits += 1;
                     // CBreakableProp::OnTakeDamage: m_hLastAttacker (combat characters only).
                     if !npc && by_character {
-                        scene.prop_attackers.insert(id, damage.attacker);
+                        scene.breakables.attackers.insert(id, damage.attacker);
                     }
                     if damage.dissolve {
                         // The native dissolver keeps a timed ragdoll and effects.
@@ -1620,33 +1622,8 @@ impl Inventory {
                         if npc {
                             scene.npc_deaths.push(id);
                             hits::npc_death_force(scene, id, &damage);
-                        }
-                        // CBreakableProp::Break -> PhysBreakSound: the surfaceprop's break
-                        // cue from the world at the prop (it is about to be removed).
-                        if let Some(name) = (!npc)
-                            .then(|| physics.prop_materials.get(&id))
-                            .flatten()
-                            .and_then(|prop| world.surface_materials.get(prop))
-                            .and_then(|m| m.break_sound.clone())
-                        {
-                            let origin = physics
-                                .entity_pose(id)
-                                .map_or(scene.states[id].origin, |(p, _)| p);
-                            scene.sounds.push(crate::sounds::SoundRequest {
-                                origin: Some(origin),
-                                ..name.as_str().into()
-                            });
-                        }
-                        // CBreakableProp::Break: an explosive prop (prop_data
-                        // explosive_damage/radius over the ExplodeDamage/ExplodeRadius
-                        // keyvalues, not on *_override props) calls ExplosionCreate at its
-                        // center with both scaled by the model scale; env_explosion takes
-                        // integers and a zero radius means magnitude x 2.5.
-                        if !npc && entity.class().starts_with("prop_physics") {
-                            hits::prop_explosion(scene, physics, entity, id, data, damage.attacker);
-                        }
-                        if !npc {
-                            hits::record_prop_break(world, scene, physics, id);
+                        } else {
+                            breaking::fall_apart(world, scene, physics, id, damage.attacker);
                         }
                         hits::remove_killed(scene, entity, id);
                         physics.set_entity(
@@ -1656,10 +1633,15 @@ impl Inventory {
                             false,
                         );
                     }
+                    if !npc {
+                        let left = scene.states[id].value;
+                        scene.tell_health(world, id, left, breaking::activator(damage.attacker));
+                    }
                     let _ = damage.direction; // Full native damage-force transport is separate.
                 }
             }
         }
+        breaking::finish(world, scene, physics);
     }
     /// One pellet's DispatchTraceAttack: CBaseEntity::TraceAttack adds multidamage only with
     /// m_takedamage, so a hit on the world (CWorld, static props) is applied on its own and

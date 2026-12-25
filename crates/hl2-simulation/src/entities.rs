@@ -511,8 +511,8 @@ pub struct Scene {
     pub ragdoll_impacts: Vec<crate::ragdolls::Impact>,
     /// Debug option (ours, F4 overlay): the player's hits hurt friendly-immune NPCs.
     pub player_hurts_friendlies: bool,
-    /// CBreakableProp m_hLastAttacker: the last player or NPC whose damage a prop took.
-    pub prop_attackers: BTreeMap<usize, crate::projectiles::Attacker>,
+    /// Breakable props and brushes in the middle of something.
+    pub(crate) breakables: crate::gameplay::Breakables,
     /// CBreakableProp::SetPhysicsAttacker: when the player last picked up or dropped a
     /// prop (+USE, gravity gun pickup/drop/launch/punt; m_flLastPhysicsInfluenceTime).
     pub physics_attackers: BTreeMap<usize, f64>,
@@ -744,7 +744,7 @@ impl Scene {
             npc_hit_forces: BTreeMap::new(),
             ragdoll_impacts: Vec::new(),
             player_hurts_friendlies: false,
-            prop_attackers: BTreeMap::new(),
+            breakables: Default::default(),
             physics_attackers: BTreeMap::new(),
             ragdoll_matrices: BTreeMap::new(),
             tongues: BTreeMap::new(),

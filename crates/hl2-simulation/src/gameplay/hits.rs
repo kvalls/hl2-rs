@@ -31,7 +31,7 @@ fn prop_health(world: &World, entity: &Entity, id: usize) -> Option<f32> {
         .map(|d| d.health)
 }
 
-/// Whether damage can break this non-NPC: a breakable brush, or a prop_physics with health.
+/// Whether damage can break this non-NPC: a breakable brush or a prop_physics, with health.
 /// Health 0 or none is DAMAGE_EVENTS_ONLY (prop_data 0, or a prop_physics with neither prop_data
 /// health nor a health keyvalue).
 pub(super) fn breaks(world: &World, entity: &Entity, id: usize) -> bool {
@@ -42,7 +42,8 @@ pub(super) fn breaks(world: &World, entity: &Entity, id: usize) -> bool {
     {
         return false;
     }
-    prop || matches!(class, "func_breakable" | "func_physbox")
+    let brush = matches!(class, "func_breakable" | "func_physbox");
+    prop || (brush && super::breaking::brush_takes_damage(entity))
 }
 
 /// Whether damage breaks it at last. One that never breaks has no health to lose, but any
@@ -191,15 +192,12 @@ pub(super) fn prop_explosion(
     // attacker within 2 s (retail FUN_1021ce50), else this damage's.
     // "Player allies get immunity from barrels exploded by the
     // player."
-    let attacker =
-        scene
-            .prop_attackers
-            .get(&id)
-            .copied()
-            .unwrap_or(match scene.physics_attacker(id, 2.) {
-                Attacker::None => attacker,
-                physics => physics,
-            });
+    let attacker = scene.breakables.attackers.get(&id).copied().unwrap_or(
+        match scene.physics_attacker(id, 2.) {
+            Attacker::None => attacker,
+            physics => physics,
+        },
+    );
     let key = |k: &str| {
         entity
             .get(k)
