@@ -1,5 +1,25 @@
 # Local validation — 2026-10-05
 
+## Playtest queue views (2026-12-25)
+
+Release package on macOS Metal, Apple M1 Pro, 1920×1080, `--background --mute`, a separate
+`HL2RS_SETTINGS` profile, 4× MSAA, full HDR, 16× anisotropic, picmip -1, motion blur, water
+reflecting all, FOV 75, `cl_drawhud 0`. One movement script per map: fly, set eye, yaw and
+pitch, wait 240 ticks, `screenshot`. Eyes are fly-camera eyes; positive pitch looks up.
+
+| Row | Eyes and angles (yaw/pitch) | Seen in the stills |
+|---|---|---|
+| Canals water, pistol | (703, -600, -38) 70, 90, 110/-14; (704, -600, -30) 90/-20 | Mirrored walls and bars, ripple |
+| Coast | (0, -5888, Z) 180: Z 48/-14, 8/-5, -36/14, -36 yaw 160/14, 48/-14 | Flat teal mass under water, wavy skyline; clear again above |
+| Shield | (-1856, -800, 60) 80, 90, 100, 110/0 | Blue cracked lattice; distortion not judgeable from stills |
+| Door glass | (-5088.68, -4635.38, 64.03) plus (-48,-12), (-24,-6), (0,0), (24,6); 283.95/-1.65 | Ribbed panes; dark room |
+| Drum | (704, -5876, 540) 270 to (748, -5892, 540) 225, four steps, -5 | Dents and rings lit from one side |
+| Plaza, pistol | (-3125, -2048, 128) 150, 165, 180, 198, 215/0; Combine wall (-1856, -800, 60) 80, 100/0 | Doors, weapon sheen, green door light |
+
+A native reference run was **not tested**: two startup scripts ran their waits before the map
+had loaded, so no posed view came out. Continuous motion, Windows retail and frame cost are
+**not tested**.
+
 ## Studio tangents and reflections (2026-12-18)
 
 `cargo test --locked -p hl2-bevy --lib -- station_studio_lighting_references studio_tangent weapon_draw_positions level_switches_and_template static_prop_cubemaps owned_station_static_props_bind_nearest_cubemap --include-ignored --test-threads=1`

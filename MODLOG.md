@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-25 - Stage 3: rewrite views of the six playtest rows
+
+- Agent/model: Claude Code desktop, Claude Sonnet 5.6 (`claude-sonnet-5-6`). No subagents.
+- Changed: `docs/validation.md`, `docs/retail-differences.md`, `docs/optimization-backlog.md`. No code.
+- Why: the recorded views predate linear-light texture filtering.
+- Tested how: release build, muted background captures, 28 stills on one local ignored page.
+- Result: all six rows have rewrite views; see `docs/validation.md`.
+- Still broken or not tested: native views (two startup scripts ran before the map loaded), motion, Windows. No row is marked as matching.
+- Next: native views of the same poses, or the owner compares in play.
+
 ## 2026-12-25 - Walls and props no longer turn black with a weapon held
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.
