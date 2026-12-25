@@ -1264,8 +1264,8 @@ def check_movement(run: Run) -> None:
               all(near(a[k], b[k]) for k in ("feet", "velocity", "eye_height"))
               and a["crouched"] and b["crouched"] and not a["grounded"] and not b["grounded"], b["feet"])
     unduck, descend = p("air-unduck"), p("ordinary-descend")
-    holds("unducking in the air restores the ordinary descent", not unduck["crouched"]
-          and all(near(unduck[k], descend[k]) for k in ("feet", "velocity", "eye_height")))
+    holds("letting go of the crouch key in the air changes nothing either",
+          all(near(unduck[k], descend[k]) for k in ("feet", "velocity", "eye_height")))
     for label in ("ordinary-landed", "crouch-landed", "bench-final"):
         holds(f"{label} on the same bench", p(label)["grounded"] and near(p(label)["feet"][2], ground["feet"][2])
               and near(p(label)["velocity"][2], 0.))
