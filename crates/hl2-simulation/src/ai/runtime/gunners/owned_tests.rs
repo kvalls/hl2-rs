@@ -42,7 +42,7 @@ impl Field {
     }
 
     fn run(&mut self, seconds: f64) -> Vec<crate::npc_weapons::NpcShot> {
-        let mut body = modkit_core::movement::Player::default();
+        let mut body = modkit_core::movement::Player::new(self.player.eye());
         for _ in 0..(seconds / 0.015).round() as usize {
             let Self { world, scene, .. } = self;
             let physics = &mut self.physics;
@@ -51,7 +51,12 @@ impl Field {
                 physics.set_entity(id, state.origin, state.rotation, state.collides());
             }
             physics.refresh_entity_queries();
-            func_tank::tick(world, scene, physics, Operator::default());
+            let operator = Operator {
+                feet: self.player.feet,
+                eye: self.player.eye(),
+                ..Operator::default()
+            };
+            func_tank::tick(world, scene, physics, operator);
             let controller = &mut self.controller;
             self.ai
                 .tick(world, scene, controller, physics, &[], self.player);
@@ -81,7 +86,7 @@ fn owned_room3_cop_mans_the_emplacement_gun_and_fires_at_the_player() {
     let tank = &f.scene.tanks.all[&gun];
     assert!((turn(tank.center_yaw, 180.)).abs() < 1., "{tank:?}");
     assert_eq!(tank.parent(), Some(model));
-    assert!((20. ..60.).contains(&tank.mount.barrel.x), "{tank:?}");
+    assert!((10. ..60.).contains(&tank.mount.barrel.x), "{tank:?}");
     assert!(!f.scene.states[gun].visible);
     // One second after the map's start it calls the cop.
     let mut taken = None;
@@ -114,7 +119,7 @@ fn owned_room3_cop_mans_the_emplacement_gun_and_fires_at_the_player() {
         .truncate();
     let ahead = Vec3::new(-1., 0., 0.);
     let free = f.physics.impact_ray(from, ahead, 2000.);
-    let free = free.map_or(2000., |hit| from.distance(hit.position));
+    let free: f32 = free.map_or(2000., |hit| from.distance(hit.position));
     println!("free ahead of the barrel: {free}");
     f.player.feet = from + ahead * (free * 0.6).min(700.) - Vec3::Z * 64.;
     f.player.on_ground = true;

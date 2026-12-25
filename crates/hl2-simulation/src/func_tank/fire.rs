@@ -233,7 +233,7 @@ impl FuncTank {
 
     /// WorldBarrelPosition: the barrel attachment of the model it hangs on, else the end of its
     /// own barrel; the frame also places the flash.
-    pub(super) fn barrel(&self, world: &World, scene: &Scene, id: usize) -> Mat4 {
+    pub fn barrel(&self, world: &World, scene: &Scene, id: usize) -> Mat4 {
         let on_model = (self.parent().zip(self.hold.barrel.as_deref()))
             .and_then(|(parent, name)| scene.attachment_frames(world, parent, &[name])[0]);
         on_model.unwrap_or_else(|| {

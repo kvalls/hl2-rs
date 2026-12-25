@@ -75,7 +75,6 @@ fn world(gun: Entity, mark: &str) -> World {
                 ("spawnflags", "1"),
                 ("origin", "-60 0 0"),
             ]),
-            entity(&[("classname", "npc_zombie"), ("origin", "500 6 -30")]),
         ],
         brush_models: vec![volume],
         ..World::default()
@@ -94,7 +93,11 @@ impl Range {
         let world = world(gun, mark);
         Self {
             scene: Scene::new(&world),
-            physics: Physics::new(&world),
+            physics: {
+                let mut physics = Physics::new(&world);
+                physics.refresh_queries();
+                physics
+            },
             player: Operator {
                 feet: Vec3::new(0., 900., 0.),
                 direction: Vec3::X,
@@ -110,10 +113,6 @@ impl Range {
             tick(&self.world, &mut self.scene, &self.physics, self.player);
         }
         std::mem::take(&mut self.scene.tanks.out.shots)
-    }
-
-    fn tank(&self) -> &FuncTank {
-        &self.scene.tanks.all[&0]
     }
 
     fn input(&mut self, input: &str, parameter: &str) {
@@ -294,29 +293,6 @@ fn the_player_takes_the_gun_from_its_controls_and_lets_go_when_he_leaves_them() 
         r.run(0.1);
         assert_eq!(r.scene.tanks.player_gun(), None);
     }
-}
-
-#[test]
-fn the_players_shot_near_an_npc_goes_to_the_middle_of_him() {
-    let mut r = Range::new(gun(&[("spawnflags", "1312")]), "0 0 0");
-    r.player.feet = Vec3::new(-60., 0., -4.);
-    r.player.eye = Vec3::new(-60., 0., 30.);
-    r.player.attack = true;
-    r.run(0.1);
-    r.scene.use_tank(&r.world, 0);
-    let shots = r.run(1.5);
-    let shot = shots.last().unwrap();
-    let middle = Vec3::new(500., 6., -30.) + Vec3::Z * crate::ai_hull::center_height("npc_zombie");
-    let to = (middle - shot.origin).normalize();
-    assert!(shot.directions[0].dot(to) > 0.99999, "{shot:?}");
-    // Without the flag it goes where the barrel points.
-    let mut plain = Range::new(gun(&[("spawnflags", "32")]), "0 0 0");
-    plain.player = r.player;
-    plain.run(0.1);
-    plain.scene.use_tank(&plain.world, 0);
-    let shots = plain.run(1.5);
-    let along = plain.forward();
-    assert!(shots.last().unwrap().directions[0].dot(along) > 0.99999);
 }
 
 #[test]

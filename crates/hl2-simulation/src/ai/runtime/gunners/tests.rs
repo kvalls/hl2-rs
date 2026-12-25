@@ -27,7 +27,16 @@ fn world(flags: &str, precriminal: bool) -> World {
             ("squadname", name),
         ])
     };
+    // A floor up to z 0.
+    let sides = [Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y, Vec3::Z, -Vec3::Z];
+    let floor = modkit_core::Brush {
+        contents: 1,
+        planes: (sides.into_iter().zip([4000., 4000., 4000., 4000., 0., 10.]))
+            .map(|(normal, distance)| modkit_core::Plane { normal, distance })
+            .collect(),
+    };
     World {
+        brushes: vec![floor],
         entities: vec![
             entity(&[
                 ("classname", "func_tank"),
@@ -83,10 +92,21 @@ impl Rig {
         let world = world(flags, precriminal);
         let mut ai = AiRuntime::new(&world, None);
         ai.enabled = true;
+        let mut controller = Controller::new(None, Default::default());
+        let hull = crate::ai_hull::HullType::Human;
+        let ground = crate::npc::ground_for_hull(hull, 1., 18., 1.).unwrap();
+        for cop in [COP, OTHER] {
+            let walk = crate::npc::tests::named_locomotion("walk_all");
+            controller
+                .register_ai_actor(cop, 1., ground, walk)
+                .unwrap();
+        }
+        let mut physics = Physics::new(&world);
+        physics.refresh_queries();
         Self {
             scene: Scene::new(&world),
-            physics: Physics::new(&world),
-            controller: Controller::new(None, Default::default()),
+            physics,
+            controller,
             ai,
             player: PlayerState {
                 feet: Vec3::new(-3000., 0., 0.),
@@ -103,7 +123,11 @@ impl Rig {
         for _ in 0..(seconds / 0.015).round() as usize {
             let Self { world, scene, .. } = self;
             scene.tick(world, self.player.feet, 0.015);
-            let operator = Operator::default();
+            let operator = Operator {
+                feet: self.player.feet,
+                eye: self.player.eye(),
+                ..Operator::default()
+            };
             func_tank::tick(world, scene, &self.physics, operator);
             self.ai.tick(
                 world,
@@ -113,6 +137,9 @@ impl Rig {
                 &[],
                 self.player,
             );
+            let body = modkit_core::movement::Player::new(self.player.eye());
+            let (controller, physics) = (&mut self.controller, &mut self.physics);
+            crate::actors::tick_npcs(controller, scene, world, physics, &body, false);
         }
         std::mem::take(&mut self.scene.tanks.out.shots)
     }
@@ -174,14 +201,18 @@ fn a_gunner_leaves_when_called_off_and_when_he_dies() {
     assert!(!r.gunner(COP).mounted && r.gunner(COP).tank.is_none());
     assert!(r.ai.weapon_world_model(COP).is_some() || r.ai.weapon_defs.is_empty());
     assert!(!r.scene.parts.guns.contains_key(&COP));
-    // Busy for ten seconds: the gun that calls whoever is near finds only the other.
+    // Nobody can take it while someone stands in its place.
     r.run(8.);
+    assert_eq!(r.tank().crew.gunner, None);
+    // Busy for ten seconds: the gun that calls whoever is near finds only the other.
+    r.scene.states[COP].origin.y = -500.;
+    r.run(1.9);
     assert_eq!(r.tank().crew.npc(), Some(OTHER));
     r.scene.states[OTHER].killed = true;
     r.run(0.1);
     assert_eq!(r.tank().crew.gunner, None);
     // He is free again: the gun takes him back.
-    r.run(12.);
+    r.run(8.);
     assert_eq!(r.tank().crew.npc(), Some(COP));
 }
 
@@ -220,7 +251,7 @@ fn a_gunner_hurt_by_a_player_behind_him_leaves_the_gun() {
     r.send("findnpctomantank", "cop");
     r.run(1.);
     assert!(r.gunner(COP).mounted);
-    let mut hurt = |r: &mut Rig, feet: Vec3| {
+    let hurt = |r: &mut Rig, feet: Vec3| {
         r.player.feet = feet;
         r.scene.npc_damage.push(crate::entities::NpcDamage {
             victim: COP,

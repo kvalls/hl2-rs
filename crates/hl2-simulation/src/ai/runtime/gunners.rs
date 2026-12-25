@@ -6,7 +6,7 @@ use super::super::conditions::{COND_SEE_ENEMY, COND_SEE_PLAYER};
 use super::super::gunner::{Gunner, Order, Post, COND_FUNCTANK_DISMOUNT};
 use super::super::host::yaw_of;
 use super::super::senses::SightWorld;
-use super::context::{center_z, eye_z};
+use super::context::eye_z;
 use super::{AiActor, AiRuntime, CopRequest, PhysicsSight, PlayerState, PLAYER};
 use crate::entities::{named, Scene};
 use crate::func_tank::{self, turn, Call, FuncTank, GunPose, Operator, Tanks, Target};
