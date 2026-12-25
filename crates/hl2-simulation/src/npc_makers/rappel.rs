@@ -1,12 +1,15 @@
 //! NPCs that rope down (Source SDK `ai_behavior_rappel.cpp`): they hang where they were placed until
 //! BeginRappel, then slide to the ground, the slower the nearer it is. Meanwhile nothing else moves
-//! them or thinks for them. Not done: the rope is not drawn, they do not shoot on their way, and
-//! they do not clear the spot for the next one (SCHED_CLEAR_RAPPEL_POINT).
+//! them or thinks for them. Not done: they do not shoot on their way, and they do not clear the
+//! spot for the next one (SCHED_CLEAR_RAPPEL_POINT).
+
+pub mod line;
 
 use super::{npc_hull, NpcMakers};
 use crate::entities::Scene;
 use crate::npc_probe::{Hull, NpcCollisionWorld, Query};
 use crate::physics::Physics;
+use crate::projectile_visuals::Quad;
 use glam::Vec3;
 use modkit_core::{Entity, World};
 
@@ -21,6 +24,8 @@ const THINK: f64 = 0.1;
 pub struct Roped {
     /// BeginRappel came.
     begun: bool,
+    /// Where he hung when it came: m_vecRopeAnchor.
+    anchor: Option<Vec3>,
     speed: f32,
     looks_at: f64,
 }
@@ -55,8 +60,20 @@ impl NpcMakers {
         self.roped.entry(id).or_default().begun = true;
     }
 
+    /// The lines of those who slide, and of those who are down.
+    pub fn rappel_lines(&self, scene: &Scene, world: &World, eye: Vec3, out: &mut Vec<Quad>) {
+        for (&id, rope) in &self.roped {
+            let shown = rope.anchor.filter(|_| !scene.states[id].killed);
+            out.extend(shown.and_then(|at| line::taut(scene, world, id, at, eye)));
+        }
+        for line in &self.dropped {
+            line.quads(eye, out);
+        }
+    }
+
     pub(super) fn slide(&mut self, world: &World, scene: &mut Scene, physics: &Physics, dt: f32) {
         let now = scene.time;
+        self.dropped.retain_mut(|line| line.fall(now, dt));
         let mut down = Vec::new();
         for (&id, rope) in &mut self.roped {
             let state = &scene.states[id];
@@ -73,6 +90,7 @@ impl NpcMakers {
                 ..Default::default()
             };
             let feet = state.origin;
+            rope.anchor.get_or_insert(feet);
             if now >= rope.looks_at {
                 let line = Hull {
                     mins: Vec3::ZERO,
@@ -91,7 +109,11 @@ impl NpcMakers {
             }
         }
         for (id, landed) in down {
-            self.roped.remove(&id);
+            // CutZipline, also of one who died on it (CleanupOnDeath).
+            let anchor = self.roped.remove(&id).and_then(|rope| rope.anchor);
+            let feet = scene.states[id].origin;
+            self.dropped
+                .extend(anchor.map(|at| line::Dropped::new(id, at, feet, now)));
             if landed {
                 scene.fire(id, "OnRappelTouchdown", id);
                 scene.animate_activity_if_present(world, id, "ACT_IDLE");
@@ -163,8 +185,19 @@ mod tests {
         let fastest = run(&mut scene, 40);
         assert!((fastest - 600.).abs() < 1., "{fastest}");
         assert!(scene.makers.roped(0));
+        let lines = |scene: &Scene| {
+            let mut quads = Vec::new();
+            let eye = Vec3::new(300., 0., 64.);
+            scene.makers.rappel_lines(scene, &world, eye, &mut quads);
+            quads.len()
+        };
+        // His model is not here, so neither is the harness the taut line runs to.
+        assert_eq!(lines(&scene), 0);
         run(&mut scene, 260);
         assert!(!scene.makers.roped(0));
+        assert!(lines(&scene) > 0, "the line comes down after him");
+        run(&mut scene, 220);
+        assert_eq!(lines(&scene), 0, "and is removed");
         assert!(
             scene.states[0].origin.z.abs() < 0.1,
             "{}",

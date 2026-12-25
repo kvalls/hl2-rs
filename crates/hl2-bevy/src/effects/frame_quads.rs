@@ -1,4 +1,5 @@
-//! Quads added every frame from the scene: env_beam segments and active stunsticks' halos.
+//! Quads added every frame from the scene: env_beam segments, the lines of those who rope down and
+//! active stunsticks' halos.
 use super::Effects;
 use crate::gameplay::Gameplay;
 
@@ -56,7 +57,7 @@ pub(super) fn env_sprites(
         .quads((eye, right, up), position, size, visible, &mut source.quads);
 }
 
-/// env_beam segments this frame, facing [`effect_view`].
+/// env_beam segments and rappel lines this frame, facing [`effect_view`].
 pub(super) fn env_beams(game: &Gameplay, effects: &mut Effects, view: ([f32; 3], glam::Vec3)) {
     let scene = &game.scene;
     let states = &scene.states;
@@ -70,6 +71,8 @@ pub(super) fn env_beams(game: &Gameplay, effects: &mut Effects, view: ([f32; 3],
         &mut || xorshift(rng),
         &mut source.quads,
     );
+    let makers = &scene.makers;
+    makers.rappel_lines(scene, &game.world, view.0, &mut source.quads);
 }
 
 /// Active stunsticks' halos (C_WeaponStunStick::DrawModel), new sizes every frame.
