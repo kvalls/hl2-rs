@@ -10,7 +10,7 @@
 - Result: see STATUS "Current session 82" and DESIGN "14z-z23" to "14z-z25".
 - Frame time: **not measured**. New work per tick: up to six water questions for the player on maps with water, four small hull traces only where the ground under him is steep, two for a walker's step down. Dynamic props have simple solids now instead of their triangles.
 - Still broken or not tested: STATUS "Current session 82"; swimming out over an edge is tested in unit tests only, not beside retail; weapons under water, splashes, floating objects.
-- Second half, tested: Runtime code 44199d2b: 1140 tests of the simulation, 93 of the core and 135 of source-assets, Clippy over the workspace and the architecture check pass. b8b055d8 (all of it but the teleporting trains and what stops a look) kept every outcome of the gameplay replays, 75 of 75. The gameplay replays of 44199d2b and its CI run 51827667673 were still going when this was written; UI replays were not run again.
+- Second half, tested: Runtime code 44199d2b: 1140 tests of the simulation, 93 of the core and 135 of source-assets, Clippy over the workspace and the architecture check pass. Gameplay replays, 75: one outcome changed and was recorded (pallet-on-npc-hull: a pallet no longer hides a spawner from the player, so the spawner keeps waiting; CBaseProp::CalculateBlockLOS), the others are unchanged. UI replays were not run again.
 - Next: artifacts/s82/next-session-prompt.txt.
 
 ## 2026-12-24 session 81: ladders, landings, frozen props; the first maps played from start to exit in both games (Claude Code desktop, claude-opus-5-6)
