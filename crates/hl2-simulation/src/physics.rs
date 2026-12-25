@@ -9,7 +9,9 @@ use std::sync::Mutex;
 mod brush_entities;
 mod collisions;
 pub mod constraints;
+mod devices;
 mod diagnostics;
+pub mod drives;
 mod followers;
 mod hooks;
 mod hull;
@@ -24,6 +26,7 @@ pub use player_shadow::ShadowMove;
 mod player_convex;
 mod rays;
 mod round_sweep;
+pub mod sensors;
 mod shadow_push;
 mod solids;
 mod springs;
@@ -585,6 +588,8 @@ pub struct Physics {
     pub motion: motion::Motion,
     springs: Vec<springs::Spring>,
     joints: constraints::Constraints,
+    drives: drives::Drives,
+    sensors: sensors::Sensors,
     /// Props the player threw from a +USE carry (CPhysicsProp m_bThrownByPlayer): the
     /// next NPC they hit gets g_interactionHitByPlayerThrownPhysObj; cleared then or
     /// when the body sleeps.
@@ -749,8 +754,7 @@ impl Physics {
         for (_, body) in p.bodies.iter_mut() {
             body.recompute_mass_properties_from_colliders(&p.colliders);
         }
-        p.add_constraints(world);
-        p.add_springs(world);
+        p.add_devices(world);
         p.add_collision_pairs(world);
         p.filter_sleeping_contacts();
         p.refresh_queries();
@@ -1144,6 +1148,7 @@ impl Physics {
         if let Some(body) = dynamic {
             self.set_body_enabled(body, enabled);
         }
+        self.follow_mover(id, origin, rotation);
         self.move_npc_shadow(id, origin, enabled);
         if let Some(set) = self.studio_hitboxes.get(&id) {
             for (c, ..) in &set.boxes {
@@ -1298,9 +1303,10 @@ impl Physics {
                 (body.linvel(), body.angvel(), body.center_of_mass()),
             );
         }
-        self.pull_springs(dt);
+        let gravity = Vec3::new(0., 0., -600. * SCALE);
+        self.work_devices(gravity, dt);
         self.pipeline.step(
-            Vec3::new(0., 0., -600. * SCALE),
+            gravity,
             &IntegrationParameters {
                 dt,
                 ..Default::default()
@@ -1318,7 +1324,7 @@ impl Physics {
             &(),
         );
         self.time += f64::from(dt);
-        self.break_overloaded(dt);
+        self.break_overloaded();
         // physics_performanceparams_t::Defaults (SDK performance.h; CPhysicsHook keeps
         // them): world-space speed limits of 2000 u/s and 3600 deg/s per object.
         for (_, body) in self.bodies.iter_mut() {

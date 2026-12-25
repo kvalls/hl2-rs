@@ -1,40 +1,47 @@
 //! The map's constraints (Source SDK server/physconstraint.cpp): two objects, or an object and the
 //! world, hold together until the map breaks the constraint (Break), switches it off (TurnOff) or
-//! its load is over `forcelimit` or `torquelimit`. Rapier's impulse joints stand in for IVP's
+//! it takes more than `forcelimit` or `torquelimit`. Rapier's impulse joints stand in for IVP's
 //! constraints. Not modeled: the solver groups of phys_constraintsystem (Rapier solves every joint
-//! together), mass scales, following a teleport, the sounds of a moving hinge.
+//! together), mass scales, the sounds of a moving hinge or slide.
 
 use super::{angles, pose, vector, Physics, SCALE};
 use glam::{Quat, Vec3};
 use modkit_core::{parse_vec3, Entity, World};
 use rapier3d::prelude::{
-    ActiveHooks, GenericJoint, GenericJointBuilder, ImpulseJointHandle, JointAxesMask, JointAxis,
-    MassProperties, RigidBodyBuilder, RigidBodyHandle, RopeJointBuilder,
+    ActiveHooks, GenericJoint, GenericJointBuilder, ImpulseJoint, ImpulseJointHandle,
+    IntegrationParameters, JointAxesMask, JointAxis, MassProperties, RigidBody, RigidBodyBuilder,
+    RigidBodyHandle, RopeJointBuilder,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
+mod movers;
+mod pulley;
+use pulley::Pulley;
+
 /// The classes this module builds.
-const CLASSES: [&str; 6] = [
+const CLASSES: [&str; 7] = [
     "phys_hinge",
     "phys_ballsocket",
     "phys_ragdollconstraint",
     "phys_lengthconstraint",
     "phys_slideconstraint",
+    "phys_pulleyconstraint",
     "phys_constraint",
 ];
 
 /// physconstraint.cpp spawnflags.
 const DISABLE_COLLISION: u32 = 0x1;
-/// SF_SLIDE_LIMIT_ENDS, SF_LENGTH_RIGID and SF_RAGDOLL_FREEMOVEMENT, by class.
-const LIMIT_ENDS: u32 = 0x2;
+/// SF_SLIDE_LIMIT_ENDS, SF_PULLEY_RIGID, SF_LENGTH_RIGID and SF_RAGDOLL_FREEMOVEMENT, by class.
+const BY_CLASS: u32 = 0x2;
 const START_INACTIVE: u32 = 0x4;
 const ASSUME_WORLD_GEOMETRY: u32 = 0x8;
 /// Looks for its objects only when it is turned on.
 const NO_CONNECT_UNTIL_ACTIVATED: u32 = 0x10;
 
-/// Break limits are the weight (pounds) that may hang on the constraint, torque limits that weight
-/// times inches (halflife2.fgd), under Source's gravity of 600 units/s^2.
-const POUND_WEIGHT: f32 = 0.453_592_37 * 600. * SCALE;
+/// lbs2kg.
+const POUND: f32 = 0.453_592_37;
+/// How strongly a motor of a joint goes for its speed; its largest force is what counts.
+const MOTOR: f32 = 1e3;
 
 /// What the map asks of a constraint.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -43,14 +50,23 @@ pub enum Input {
     Break,
     TurnOn,
     TurnOff,
+    /// SetVelocity of a phys_slideconstraint (units/s along its axis).
+    Speed(f32),
+}
+
+/// What holds the two objects of a constraint.
+pub(super) enum Hold {
+    Joint(ImpulseJointHandle),
+    Pulley(Pulley),
 }
 
 /// A constraint of the map; the world's side is a fixed body and comes first.
-struct Constraint {
+pub(super) struct Constraint {
     bodies: [RigidBodyHandle; 2],
-    joint: ImpulseJointHandle,
+    entities: [Option<usize>; 2],
+    hold: Hold,
     on: bool,
-    /// The force (N) and the torque (N m) it breaks at; 0: never.
+    /// What it breaks at (see [`Given::breaks`]); 0: never.
     limits: [f32; 2],
     /// Its objects pass through each other (PhysDisableEntityCollisions).
     apart: bool,
@@ -59,36 +75,83 @@ struct Constraint {
 #[derive(Default)]
 pub(super) struct Constraints {
     made: BTreeMap<usize, Constraint>,
-    /// Those whose point_template has not spawned them yet.
-    waiting: BTreeSet<usize>,
+    /// Constraints, drives and sensors whose point_template has not spawned them yet.
+    pub(super) waiting: BTreeSet<usize>,
     /// Those that broke since the last `take_broken`, and where.
     broken: Vec<(usize, Vec3)>,
     /// The fixed body that stands for the world.
     world: Option<RigidBodyHandle>,
+    movers: BTreeMap<usize, RigidBodyHandle>,
+    /// The root solids of the map's ragdolls, which a constraint holds.
+    ragdolls: BTreeMap<usize, RigidBodyHandle>,
 }
 
-/// The objects a constraint names.
+/// One of the objects a constraint names.
+#[derive(Clone, Copy)]
+struct End {
+    body: RigidBodyHandle,
+    /// None: the world.
+    entity: Option<usize>,
+    /// Where an info_constraint_anchor or the object itself is (world units).
+    point: Vec3,
+}
+
+/// The objects a constraint names, the world first.
 struct Attached {
-    bodies: [RigidBodyHandle; 2],
-    /// The first is the world.
-    to_world: bool,
+    ends: [End; 2],
     /// attach1 is the object and attach2 the world (hl_constraint_info_t swapped).
     swapped: bool,
 }
 
-fn number(e: &Entity, key: &str) -> f32 {
+impl Attached {
+    fn to_world(&self) -> bool {
+        self.ends[0].entity.is_none()
+    }
+}
+
+/// What a constraint gave an object in one step: a push (kg m/s) and a turn around its mass
+/// center (kg m^2/s).
+struct Given {
+    push: Vec3,
+    turn: Vec3,
+    mass: f32,
+}
+
+impl Given {
+    /// Retail's rule (vphysics FUN_1000a410 and FUN_1002bf50): a constraint breaks when the speed
+    /// it gives one of its objects in a step times the root of the object's mass reaches the force
+    /// limit (pounds as kg, inches as meters), or the turn reaches the torque limit (pounds as kg,
+    /// degrees as radians).
+    fn breaks(&self, limits: [f32; 2]) -> bool {
+        let force = self.push.length() / self.mass.max(1e-6).sqrt();
+        let over = |limit: f32, load: f32| limit > 0. && load >= limit;
+        over(limits[0], force) || over(limits[1], self.turn.length())
+    }
+}
+
+pub(super) fn number(e: &Entity, key: &str) -> f32 {
     let value = e.get(key).and_then(|v| v.trim().parse::<f32>().ok());
     value.filter(|v| v.is_finite()).unwrap_or(0.)
 }
 
+/// The entities of a name, in the order of the map.
+pub(super) fn named<'a>(world: &'a World, name: &'a str) -> impl Iterator<Item = usize> + 'a {
+    let entities = world.entities.iter().enumerate();
+    let is = move |e: &Entity| {
+        e.get("targetname")
+            .is_some_and(|n| n.trim().eq_ignore_ascii_case(name))
+    };
+    entities.filter(move |(_, e)| is(e)).map(|(id, _)| id)
+}
+
 /// UTIL_SnapDirectionToAxis: a direction within 0.002 of a world axis is that axis.
-pub(super) fn snapped(direction: Vec3) -> Vec3 {
+fn snapped(direction: Vec3) -> Vec3 {
     let axis = (0..3).find(|&i| direction[i].abs() > 1. - 0.002);
     axis.map_or(direction, |i| Vec3::AXES[i] * direction[i].signum())
 }
 
 /// The direction from the entity to the point that `key` names.
-fn axis_to(e: &Entity, key: &str) -> Option<Vec3> {
+pub(super) fn axis_to(e: &Entity, key: &str) -> Option<Vec3> {
     let axis = (e.get(key).and_then(parse_vec3)? - e.origin()).normalize_or_zero();
     (axis.length_squared() > 0.5).then(|| snapped(axis))
 }
@@ -105,15 +168,18 @@ impl Physics {
     }
 
     /// CPhysConstraint::ActivateConstraint: holds the objects as they stand to each other now.
-    fn add_constraint(&mut self, world: &World, id: usize) {
+    pub(super) fn add_constraint(&mut self, world: &World, id: usize) {
         let Some(e) = world.entities.get(id) else {
             return;
         };
+        if !CLASSES.contains(&e.class()) {
+            return;
+        }
         let made = self
             .attached(world, e)
             .ok_or("no physics attachment")
-            .and_then(|attached| Ok((self.joint(e, &attached)?, attached)));
-        let (joint, attached) = match made {
+            .and_then(|attached| Ok((self.hold(e, &attached)?, attached)));
+        let (hold, attached) = match made {
             Ok(made) => made,
             Err(error) => {
                 self.constraint_errors
@@ -122,10 +188,9 @@ impl Physics {
             }
         };
         let flags = crate::npc_makers::flags(e);
-        let [a, b] = attached.bodies;
         let mut limits = [
-            number(e, "forcelimit") * POUND_WEIGHT,
-            number(e, "torquelimit") * POUND_WEIGHT * SCALE,
+            number(e, "forcelimit") * POUND * SCALE,
+            (number(e, "torquelimit") * POUND).to_radians(),
         ];
         // A ball socket turns freely; a ragdoll constraint takes no limits.
         match e.class() {
@@ -133,67 +198,150 @@ impl Physics {
             "phys_ragdollconstraint" => limits = [0.; 2],
             _ => {}
         }
-        let joint = self.impulses.insert(a, b, joint, true);
         let constraint = Constraint {
-            bodies: [a, b],
-            joint,
+            bodies: attached.ends.map(|end| end.body),
+            entities: attached.ends.map(|end| end.entity),
+            hold,
             on: flags & START_INACTIVE == 0,
             limits,
             apart: false,
         };
+        self.insert_constraint(id, constraint, flags & DISABLE_COLLISION != 0);
+    }
+
+    fn insert_constraint(&mut self, id: usize, constraint: Constraint, apart: bool) {
         self.joints.made.insert(id, constraint);
-        self.joints.waiting.remove(&id);
-        self.set_apart(id, flags & DISABLE_COLLISION != 0);
-        self.refresh_joint(joint);
+        self.set_apart(id, apart);
+        self.refresh_constraint(id);
         self.constraints += 1;
+    }
+
+    /// A hinge between an object and the world that is not a constraint of the map (phys_motor);
+    /// it goes with the entity that made it.
+    pub(super) fn hinge_to_world(
+        &mut self,
+        id: usize,
+        object: usize,
+        at: Vec3,
+        axis: Vec3,
+        apart: bool,
+    ) {
+        let Some(body) = self.object_body(object) else {
+            return;
+        };
+        let world = self.world_body();
+        let frame = pose(at, Quat::from_rotation_arc(Vec3::X, axis));
+        let joint = self
+            .joint_at(JointAxesMask::LOCKED_REVOLUTE_AXES, [world, body], frame)
+            .build();
+        let constraint = Constraint {
+            bodies: [world, body],
+            entities: [None, Some(object)],
+            hold: Hold::Joint(self.impulses.insert(world, body, joint, true)),
+            on: true,
+            limits: [0.; 2],
+            apart: false,
+        };
+        self.insert_constraint(id, constraint, apart);
+    }
+
+    /// The fixed body that stands for the world.
+    fn world_body(&mut self) -> RigidBodyHandle {
+        let bodies = &mut self.bodies;
+        let make = || bodies.insert(RigidBodyBuilder::fixed());
+        *self.joints.world.get_or_insert_with(make)
+    }
+
+    /// FindPhysicsAnchor: the first object of the name `key` gives, or the parent of the
+    /// info_constraint_anchor of that name.
+    fn end(&mut self, world: &World, e: &Entity, key: &str) -> Option<End> {
+        let name = e.get(key).map(str::trim).filter(|n| !n.is_empty())?;
+        let is_anchor = |id: &usize| world.entities[*id].class() == "info_constraint_anchor";
+        let anchor = named(world, name)
+            .find(is_anchor)
+            .map(|id| &world.entities[id]);
+        let name = anchor.and_then(|a| a.get("parentname")).unwrap_or(name);
+        let ids: Vec<usize> = named(world, name.trim()).collect();
+        let (entity, body) =
+            (ids.into_iter()).find_map(|id| Some((id, self.attachable(world, id)?)))?;
+        let now = *self.bodies.get(body)?.position();
+        let offset = anchor.map_or(Vec3::ZERO, |a| {
+            let parent = &world.entities[entity];
+            let turned = parent.get("angles").and_then(parse_vec3);
+            let built = pose(parent.origin(), angles(turned.unwrap_or(Vec3::ZERO)));
+            built.inverse_transform_point(vector(a.origin()))
+        });
+        Some(End {
+            body,
+            entity: Some(entity),
+            point: now.transform_point(offset) / SCALE,
+        })
     }
 
     /// CPhysConstraint::GetConstraintObjects: the world stands in for an object that is missing,
     /// always as the first.
     fn attached(&mut self, world: &World, e: &Entity) -> Option<Attached> {
-        let body = |key: &str| {
-            let name = e.get(key).map(str::trim).filter(|n| !n.is_empty())?;
-            let named = |e: &Entity| {
-                (e.get("targetname")).is_some_and(|n| n.trim().eq_ignore_ascii_case(name))
-            };
-            self.object_body(world.entities.iter().position(named)?)
-        };
-        let (first, second) = (body("attach1"), body("attach2"));
-        let only = match (first, second) {
-            (Some(a), Some(b)) => {
-                return Some(Attached {
-                    bodies: [a, b],
-                    to_world: false,
-                    swapped: false,
-                })
+        let (first, second) = (self.end(world, e, "attach1"), self.end(world, e, "attach2"));
+        let (ends, swapped) = match (first, second) {
+            (Some(first), Some(second)) => ([first, second], false),
+            (first, second) => {
+                let world = End {
+                    body: self.world_body(),
+                    entity: None,
+                    point: Vec3::ZERO,
+                };
+                ([world, first.or(second)?], first.is_some())
             }
-            (first, second) => first.or(second)?,
         };
-        let bodies = &mut self.bodies;
-        let world =
-            *(self.joints.world).get_or_insert_with(|| bodies.insert(RigidBodyBuilder::fixed()));
-        Some(Attached {
-            bodies: [world, only],
-            to_world: true,
-            swapped: first.is_some(),
-        })
+        Some(Attached { ends, swapped })
     }
 
-    /// The joint of a constraint, with both objects where they are now.
-    fn joint(&mut self, e: &Entity, attached: &Attached) -> Result<GenericJoint, &'static str> {
-        let class = e.class();
+    /// A joint around `frame`, with both objects where they are now.
+    fn joint_at(
+        &self,
+        locked: JointAxesMask,
+        bodies: [RigidBodyHandle; 2],
+        frame: rapier3d::prelude::Pose,
+    ) -> GenericJointBuilder {
+        let local = |handle: RigidBodyHandle| {
+            (self.bodies.get(handle)).map_or(frame, |body| body.position().inv_mul(&frame))
+        };
+        GenericJointBuilder::new(locked)
+            .local_frame1(local(bodies[0]))
+            .local_frame2(local(bodies[1]))
+    }
+
+    /// CreateConstraint of each class.
+    fn hold(&mut self, e: &Entity, attached: &Attached) -> Result<Hold, &'static str> {
         let flags = crate::npc_makers::flags(e);
-        let origin = e.origin();
-        let [a, b] = attached.bodies;
-        let frame_rotation = match class {
+        if e.class() == "phys_pulleyconstraint" {
+            let points = attached.ends.map(|end| (end.body, end.point));
+            let pulley = Pulley::new(e, points, flags & BY_CLASS != 0, &self.bodies);
+            return pulley.map(Hold::Pulley).ok_or("no position2");
+        }
+        let [a, b] = attached.ends.map(|end| end.body);
+        let joint = self.joint(e, attached, flags)?;
+        Ok(Hold::Joint(self.impulses.insert(a, b, joint, true)))
+    }
+
+    fn joint(
+        &mut self,
+        e: &Entity,
+        attached: &Attached,
+        flags: u32,
+    ) -> Result<GenericJoint, &'static str> {
+        let class = e.class();
+        let bodies = attached.ends.map(|end| end.body);
+        let (origin, object) = (e.origin(), bodies[1]);
+        let turned = match class {
             "phys_hinge" => {
                 let axis = axis_to(e, "hingeaxis").ok_or("bad hinge axis")?;
                 // CPhysHinge::Spawn, SF_CONSTRAINT_ASSUME_WORLD_GEOMETRY on a hinge of the
                 // world: the object's mass center is snapped onto the axis
                 // (masscenteroverride_t::SnapToAxis) and IVP makes it a BecomeHinged object;
                 // here the snapped body keeps an ordinary revolute joint to the world.
-                if flags & ASSUME_WORLD_GEOMETRY != 0 && attached.to_world {
-                    self.snap_mass_center_to_axis(b, origin, axis);
+                if flags & ASSUME_WORLD_GEOMETRY != 0 && attached.to_world() {
+                    self.snap_mass_center_to_axis(object, origin, axis);
                 }
                 Quat::from_rotation_arc(Vec3::X, axis)
             }
@@ -203,18 +351,12 @@ impl Physics {
             }
             _ => angles(e.get("angles").and_then(parse_vec3).unwrap_or(Vec3::ZERO)),
         };
-        let frame = pose(origin, frame_rotation);
-        let local = |handle: RigidBodyHandle| {
-            (self.bodies.get(handle)).map_or(frame, |body| body.position().inv_mul(&frame))
-        };
-        let with = |axes: JointAxesMask| {
-            let builder = GenericJointBuilder::new(axes);
-            builder.local_frame1(local(a)).local_frame2(local(b))
-        };
+        let frame = pose(origin, turned);
+        let with = |locked: JointAxesMask| self.joint_at(locked, bodies, frame);
         // A motor to standing still with a limited force is the friction.
         let friction = |joint: GenericJointBuilder, axis: JointAxis, force: f32| {
             if force > 0. {
-                let still = joint.motor_velocity(axis, 0., 1e3);
+                let still = joint.motor_velocity(axis, 0., MOTOR);
                 still.motor_max_force(axis, force)
             } else {
                 joint
@@ -229,11 +371,12 @@ impl Physics {
                 friction(joint, JointAxis::AngX, force).build()
             }
             "phys_slideconstraint" => {
-                let joint = with(JointAxesMask::LOCKED_PRISMATIC_AXES);
+                // A force in kg in/s^2 (retail vphysics FUN_1000bd50).
                 let force = number(e, "slidefriction") * SCALE;
+                let joint = with(JointAxesMask::LOCKED_PRISMATIC_AXES);
                 let mut joint = friction(joint, JointAxis::LinX, force);
-                if flags & LIMIT_ENDS != 0 {
-                    let at = self.bodies.get(b).map_or(Vec3::ZERO, |b| b.translation());
+                if flags & BY_CLASS != 0 {
+                    let at = (self.bodies.get(object)).map_or(Vec3::ZERO, |b| b.translation());
                     joint = joint.limits(JointAxis::LinX, slide_limits(e, at / SCALE));
                 }
                 joint.build()
@@ -242,13 +385,10 @@ impl Physics {
             "phys_ragdollconstraint" => {
                 let limit =
                     |min: &str, max: &str| [number(e, min), number(e, max)].map(f32::to_radians);
-                let free = flags & LIMIT_ENDS != 0;
-                let held = if free {
-                    JointAxesMask::empty()
-                } else {
-                    JointAxesMask::LOCKED_SPHERICAL_AXES
-                };
-                with(held)
+                // SF_RAGDOLL_FREEMOVEMENT: only the turning is limited.
+                let free = flags & BY_CLASS != 0;
+                let locked = [JointAxesMask::LOCKED_SPHERICAL_AXES, JointAxesMask::empty()];
+                with(locked[usize::from(free)])
                     .limits(JointAxis::AngX, limit("xmin", "xmax"))
                     .limits(JointAxis::AngY, limit("ymin", "ymax"))
                     .limits(JointAxis::AngZ, limit("zmin", "zmax"))
@@ -273,7 +413,7 @@ impl Physics {
         };
         let anchor = |side: usize| {
             let at = vector(ends[side]);
-            let body = self.bodies.get(attached.bodies[side]);
+            let body = self.bodies.get(attached.ends[side].body);
             body.map_or(at, |body| body.position().inverse_transform_point(at))
         };
         let rope = RopeJointBuilder::new(length * SCALE)
@@ -287,23 +427,42 @@ impl Physics {
         let Some(constraint) = self.joints.made.get_mut(&id) else {
             return;
         };
-        constraint.apart = apart;
-        let (joint, bodies) = (constraint.joint, constraint.bodies);
-        if let Some(joint) = self.impulses.get_mut(joint, false) {
-            joint.data.set_contacts_enabled(!apart);
-        }
-        if Some(bodies[0]) != self.joints.world {
+        if constraint.apart == apart {
             return;
         }
-        let object = bodies[1];
-        let mut others = self.joints.made.values();
-        if others.any(|c| c.apart && c.bodies == bodies) {
-            self.world_sides.world_disabled_bodies.insert(object);
-        } else {
-            self.world_sides.world_disabled_bodies.remove(&object);
+        constraint.apart = apart;
+        let (bodies, entities) = (constraint.bodies, constraint.entities);
+        if let Hold::Joint(joint) = constraint.hold {
+            if let Some(joint) = self.impulses.get_mut(joint, false) {
+                joint.data.set_contacts_enabled(!apart);
+            }
         }
-        let colliders = self.bodies.get(object).map(|b| b.colliders().to_vec());
-        for c in colliders.unwrap_or_default() {
+        let mut others = self.joints.made.values();
+        let apart = others.any(|c| c.apart && c.bodies == bodies);
+        match entities {
+            [None, _] if apart => {
+                self.world_sides.world_disabled_bodies.insert(bodies[1]);
+            }
+            [None, _] => {
+                self.world_sides.world_disabled_bodies.remove(&bodies[1]);
+            }
+            [Some(a), Some(b)] if apart => {
+                self.world_sides.disabled_pairs.insert((a.min(b), a.max(b)));
+            }
+            [Some(a), Some(b)] => {
+                self.world_sides
+                    .disabled_pairs
+                    .remove(&(a.min(b), a.max(b)));
+            }
+            _ => {}
+        }
+        let colliders = |body: RigidBodyHandle| self.bodies.get(body).map(|b| b.colliders());
+        let colliders: Vec<_> = (bodies.into_iter())
+            .filter_map(colliders)
+            .flatten()
+            .copied()
+            .collect();
+        for c in colliders {
             if let Some(collider) = self.colliders.get_mut(c) {
                 let hooks = collider.active_hooks() | ActiveHooks::FILTER_CONTACT_PAIRS;
                 collider.set_active_hooks(hooks);
@@ -311,13 +470,16 @@ impl Physics {
         }
     }
 
+    fn refresh_constraint(&mut self, id: usize) {
+        if let Some(Hold::Joint(joint)) = self.joints.made.get(&id).map(|c| &c.hold) {
+            self.refresh_joint(*joint);
+        }
+    }
+
     /// A joint works while both its objects are in the simulation and its constraint is on.
     fn refresh_joint(&mut self, handle: ImpulseJointHandle) {
-        let off = self
-            .joints
-            .made
-            .values()
-            .any(|c| c.joint == handle && !c.on);
+        let is = |hold: &Hold| matches!(hold, Hold::Joint(joint) if *joint == handle);
+        let off = (self.joints.made.values()).any(|c| !c.on && is(&c.hold));
         let there = |body| self.bodies.get(body).is_some_and(|b| b.is_enabled());
         let Some(joint) = self.impulses.get(handle) else {
             return;
@@ -334,7 +496,7 @@ impl Physics {
     /// its joints. Rapier 0.36 works a joint again as soon as either of its bodies is back, and
     /// panics in the solver when neither may move (@OrbitalMan, PR #5).
     pub(super) fn set_body_enabled(&mut self, handle: RigidBodyHandle, enabled: bool) {
-        let changes = |b: &rapier3d::prelude::RigidBody| b.is_enabled() != enabled;
+        let changes = |b: &RigidBody| b.is_enabled() != enabled;
         if !self.bodies.get(handle).is_some_and(changes) {
             return;
         }
@@ -347,15 +509,15 @@ impl Physics {
         }
     }
 
-    /// Break, TurnOn and TurnOff of a constraint.
+    /// Break, TurnOn, TurnOff and SetVelocity of a constraint.
     pub fn constraint_input(&mut self, world: &World, id: usize, input: Input) {
-        let flags = (world.entities.get(id)).map_or(0, crate::npc_makers::flags);
+        let Some(e) = world.entities.get(id) else {
+            return;
+        };
+        let flags = crate::npc_makers::flags(e);
         let late = flags & NO_CONNECT_UNTIL_ACTIVATED != 0;
         match input {
-            Input::Break => {
-                let at = world.entities.get(id).map_or(Vec3::ZERO, Entity::origin);
-                self.break_constraint(id, at);
-            }
+            Input::Break => self.break_constraint(id, e.origin()),
             Input::TurnOn => {
                 if late && !self.joints.made.contains_key(&id) {
                     self.add_constraint(world, id);
@@ -368,6 +530,7 @@ impl Physics {
                 self.switch_constraint(id, false);
                 self.set_apart(id, false);
             }
+            Input::Speed(speed) => self.drive_slide(id, speed, number(e, "systemloadscale")),
         }
     }
 
@@ -376,8 +539,35 @@ impl Physics {
             return;
         };
         constraint.on = on;
-        let (joint, bodies) = (constraint.joint, constraint.bodies);
-        self.refresh_joint(joint);
+        let bodies = constraint.bodies;
+        self.refresh_constraint(id);
+        self.wake(bodies);
+    }
+
+    /// CPhysSlideConstraint::InputSetVelocity: a motor along the slide, strong enough to give its
+    /// load that speed in one tick, `systemloadscale` times.
+    fn drive_slide(&mut self, id: usize, speed: f32, load_scale: f32) {
+        let Some(constraint) = self.joints.made.get(&id) else {
+            return;
+        };
+        let (Hold::Joint(joint), bodies) = (&constraint.hold, constraint.bodies) else {
+            return;
+        };
+        let mass = |body: RigidBodyHandle| {
+            let body = self.bodies.get(body).filter(|b| b.is_dynamic());
+            body.map(|b| b.mass())
+        };
+        let load = match bodies.map(mass) {
+            [Some(a), Some(b)] => (a + b) / 2.,
+            [a, b] => 1. + a.or(b).unwrap_or(0.),
+        };
+        let scale = if load_scale == 0. { 1. } else { load_scale };
+        let force = (speed * scale * load / TICK).abs() * SCALE;
+        if let Some(joint) = self.impulses.get_mut(*joint, true) {
+            let axis = JointAxis::LinX;
+            joint.data.set_motor_velocity(axis, speed * SCALE, MOTOR);
+            joint.data.set_motor_max_force(axis, force);
+        }
         self.wake(bodies);
     }
 
@@ -392,47 +582,35 @@ impl Physics {
     /// CPhysConstraint::OnBreak: it lets go for good. Its sound comes from half way between its
     /// objects, or from the only one.
     fn break_constraint(&mut self, id: usize, at: Vec3) {
-        let objects = self.joints.made.get(&id).map(|c| c.bodies);
-        let places: Vec<Vec3> = objects
-            .into_iter()
-            .flatten()
-            .filter(|body| Some(*body) != self.joints.world)
-            .filter_map(|body| Some(self.bodies.get(body)?.translation() / SCALE))
-            .collect();
-        let at = match places.as_slice() {
-            [] => at,
-            places => places.iter().sum::<Vec3>() / places.len() as f32,
-        };
+        let made = self.joints.made.get(&id);
+        let objects = made.map_or(Vec::new(), |c| {
+            let objects = c.bodies.into_iter().zip(c.entities);
+            let place = |(body, entity): (RigidBodyHandle, Option<usize>)| {
+                entity
+                    .and(self.bodies.get(body))
+                    .map(RigidBody::translation)
+            };
+            objects.filter_map(place).collect()
+        });
+        let middle = objects.iter().sum::<Vec3>() / objects.len().max(1) as f32 / SCALE;
+        let at = if objects.is_empty() { at } else { middle };
         self.remove_constraint(id);
         self.joints.broken.push((id, at));
     }
 
     /// The constraint is gone (CPhysConstraint's destructor): its objects are free.
-    pub(crate) fn remove_constraint(&mut self, id: usize) {
+    pub(super) fn remove_constraint(&mut self, id: usize) {
         self.set_apart(id, false);
         if let Some(constraint) = self.joints.made.remove(&id) {
-            self.impulses.remove(constraint.joint, true);
+            if let Hold::Joint(joint) = constraint.hold {
+                self.impulses.remove(joint, true);
+            }
             self.wake(constraint.bodies);
         }
     }
 
-    /// The constraints that hold something or wait for their template.
-    pub(crate) fn constraint_ids(&self) -> Vec<usize> {
-        let made = self.joints.made.keys();
-        made.chain(&self.joints.waiting).copied().collect()
-    }
-
-    /// A template keeps the constraint: it is made when it spawns, from how its objects stand then.
-    pub(crate) fn await_constraint(&mut self, id: usize) {
-        self.remove_constraint(id);
-        self.joints.waiting.insert(id);
-    }
-
-    /// The template of a waiting constraint spawned it.
-    pub(crate) fn spawn_constraint(&mut self, world: &World, id: usize) {
-        if self.joints.waiting.remove(&id) {
-            self.add_constraint(world, id);
-        }
+    pub(super) fn constraint_ids(&self) -> impl Iterator<Item = usize> + '_ {
+        self.joints.made.keys().copied()
     }
 
     /// The constraints that broke since the last call, and where.
@@ -441,25 +619,46 @@ impl Physics {
     }
 
     /// Breaks what the last step loaded over its limits.
-    pub(super) fn break_overloaded(&mut self, dt: f32) {
+    pub(super) fn break_overloaded(&mut self) {
         let mut over = Vec::new();
         for (id, constraint) in &self.joints.made {
-            if !constraint.on || constraint.limits == [0.; 2] {
-                continue;
-            }
-            let Some(joint) = self.impulses.get(constraint.joint) else {
-                continue;
-            };
-            let load = joint_load(joint, dt);
-            if (constraint.limits.iter().zip(load))
-                .any(|(limit, load)| *limit > 0. && load > *limit)
-            {
-                over.push(*id);
+            if constraint.on && constraint.limits != [0.; 2] {
+                let given = self.given(constraint);
+                if given.iter().any(|given| given.breaks(constraint.limits)) {
+                    over.push(*id);
+                }
             }
         }
         for id in over {
             self.break_constraint(id, Vec3::ZERO);
         }
+    }
+
+    /// What a constraint gave its movable objects in the last step. Rapier keeps the impulses of
+    /// the last of its substeps, which stands for all of them.
+    fn given(&self, constraint: &Constraint) -> Vec<Given> {
+        let (push, turn, at) = match &constraint.hold {
+            Hold::Joint(joint) => {
+                let Some(joint) = self.impulses.get(*joint).filter(|j| j.data.is_enabled()) else {
+                    return Vec::new();
+                };
+                let Some(first) = self.bodies.get(joint.body1()) else {
+                    return Vec::new();
+                };
+                let frame = first.position() * joint.data.local_frame1;
+                let [push, turn] = joint_impulses(joint).map(|part| frame.rotation * part);
+                (push, turn, Some(frame.translation))
+            }
+            Hold::Pulley(pulley) => (Vec3::X * pulley.pulled(), Vec3::ZERO, None),
+        };
+        let objects = constraint.bodies.into_iter();
+        let objects = objects.filter_map(|body| self.bodies.get(body).filter(|b| b.is_dynamic()));
+        let given = |body: &RigidBody| Given {
+            push,
+            turn: turn + at.map_or(Vec3::ZERO, |at| (at - body.center_of_mass()).cross(push)),
+            mass: body.mass(),
+        };
+        objects.map(given).collect()
     }
 
     /// masscenteroverride_t::SnapToAxis: move a body's mass center to the closest point
@@ -489,12 +688,15 @@ impl Physics {
     }
 }
 
-/// The force (N) and the torque (N m) a joint worked with in a step.
-fn joint_load(joint: &rapier3d::prelude::ImpulseJoint, dt: f32) -> [f32; 2] {
-    let i = &joint.impulses;
-    let force = Vec3::new(i[0], i[1], i[2]).length();
-    let torque = Vec3::new(i[3], i[4], i[5]).length();
-    [force / dt, torque / dt]
+/// gpGlobals->interval_per_tick.
+const TICK: f32 = 0.015;
+
+/// A joint's push and turn in a step, along the axes of its first frame.
+fn joint_impulses(joint: &ImpulseJoint) -> [Vec3; 2] {
+    let substeps = IntegrationParameters::default().num_solver_iterations as f32;
+    let (limits, motors) = (&joint.data.limits, &joint.data.motors);
+    let along = |i: usize| joint.impulses[i] + limits[i].impulse + motors[i].impulse;
+    [0, 3].map(|i| Vec3::new(along(i), along(i + 1), along(i + 2)) * substeps)
 }
 
 /// SF_SLIDE_LIMIT_ENDS: the object's origin stays between the constraint and `slideaxis`, or where
@@ -508,4 +710,4 @@ fn slide_limits(e: &Entity, at: Vec3) -> [f32; 2] {
 }
 
 #[cfg(test)]
-mod tests;
+pub(in crate::physics) mod tests;

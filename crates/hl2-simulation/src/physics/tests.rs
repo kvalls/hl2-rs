@@ -773,7 +773,7 @@ fn a_prop_created_asleep_stays_asleep_on_fixed_geometry() {
     }
 }
 #[test]
-fn hinged_prop_keeps_its_pivot_while_ropes_stay_off() {
+fn hinged_prop_keeps_its_pivot() {
     let (mut physics, body) = constrained_prop(&[
         ("classname", "phys_hinge"),
         ("attach1", "block"),
@@ -799,17 +799,6 @@ fn hinged_prop_keeps_its_pivot_while_ropes_stay_off() {
     assert!(held.distance(Vec3::new(100., 200., 60.)) < 0.5, "{held}");
     let state = physics.body_state(body).unwrap();
     assert!(state.position.z > 10., "fell: {}", state.position);
-    // Ropes are disabled (rejected in session 15): reported, not joined.
-    let (physics, _) = constrained_prop(&[
-        ("classname", "phys_lengthconstraint"),
-        ("attach2", "block"),
-        ("origin", "100 200 200"),
-        ("attachpoint", "100 200 60"),
-    ]);
-    assert_eq!(
-        (physics.constraints, physics.constraint_errors.len()),
-        (0, 1)
-    );
     // Unknown attachments are reported, not joined.
     let (physics, _) = constrained_prop(&[
         ("classname", "phys_ballsocket"),

@@ -10,7 +10,7 @@ use glam::{Quat, Vec3};
 use modkit_core::World;
 use std::collections::BTreeMap;
 
-mod devices;
+pub mod devices;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Order {
@@ -27,8 +27,8 @@ pub enum Order {
         origin: Vec3,
         rotation: Option<Quat>,
     },
-    /// Break, TurnOn or TurnOff of a constraint.
-    Constraint(crate::physics::constraints::Input),
+    /// An input of a constraint, a motor, a thruster or a sensor.
+    Device(devices::Input),
 }
 
 impl Scene {
@@ -65,10 +65,10 @@ impl Inventory {
                 Order::Sleep => physics.rest_object(id, true),
                 Order::Drop => self.drop_carried(weapons, physics, scene, world, id),
                 Order::Move { origin, rotation } => physics.teleport_object(id, origin, rotation),
-                Order::Constraint(input) => physics.constraint_input(world, id, input),
+                Order::Device(input) => physics.device_input(world, id, input, scene.time),
             }
         }
-        scene.hear_constraints(world, physics);
+        scene.hear_devices(world, physics);
         // What damage has left of those that enough of it sets moving (0 until the first hit).
         for id in physics.held_by_health() {
             let health = scene.states.get(id).map_or(0., |state| state.value);

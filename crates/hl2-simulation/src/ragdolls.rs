@@ -482,6 +482,7 @@ impl Ragdolls {
             if flags & SF_RAGDOLLPROP_STARTASLEEP != 0 {
                 physics.ragdoll_sleep(&bodies);
             }
+            physics.hold_ragdoll(world, id, bodies[0]);
             // SetAbsAngles(vec3_angle): the entity's model space is unrotated from now on;
             // its origin follows the root solid.
             let state = &mut scene.states[id];
