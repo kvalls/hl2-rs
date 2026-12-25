@@ -5,16 +5,20 @@
 use super::super::attack_helicopter::fleet::{Drop, Fleet};
 use super::super::attack_helicopter::gun::Numbers;
 use super::super::attack_helicopter::{
-    Around, Command, Enemy, Helicopter, Message, Mounts, FIRE_GUN, ROTOR_BLAST, SEARCH_DISTANCE,
+    damage, Around, Command, Enemy, Helicopter, Message, Mounts, EXPLODE, FIRE_GUN, ROTOR_BLAST,
+    SEARCH_DISTANCE,
 };
 use super::super::base_helicopter;
 use super::super::host::flight_trace;
 use super::super::track_pather::{Paths, View};
+use super::birds::Air;
+use super::scanners::break_body;
 use super::{center_z, AiRuntime, Disposition, PlayerState, PLAYER};
 use crate::ai_hull::HullType;
 use crate::entities::Scene;
 use crate::npc_weapons::NpcShot;
 use crate::physics::{angles, Physics};
+use crate::projectiles::{Attacker, Damage, DamageTarget, Effect, EffectKind};
 use crate::sounds::{entity_emitter, PatchOp, SoundRequest};
 use glam::Vec3;
 use modkit_core::World;
@@ -224,6 +228,85 @@ fn silence(h: &mut Helicopter, scene: &mut Scene, id: usize) {
     }
 }
 
+/// Its health now and the most it had.
+fn health(stage: &Stage, scene: &Scene, id: usize) -> (f32, f32) {
+    let entity = &stage.world.entities[id];
+    (
+        crate::gameplay::npc_health(scene, entity, id),
+        crate::gameplay::npc_max_health(scene, entity, id),
+    )
+}
+
+fn effect(scene: &mut Scene, kind: EffectKind, position: Vec3, normal: Vec3) {
+    scene.impact_effects.push(Effect {
+        id: 0,
+        magnitude: 1.,
+        kind,
+        position,
+        normal,
+        at: scene.time,
+        radius: 100.,
+    });
+}
+
+/// ExplodeAndThrowChunk without its chunk: the blast hurts nobody.
+fn blast(scene: &mut Scene, at: Vec3, player: PlayerState) {
+    effect(scene, EffectKind::GrenadeExplosion, at, Vec3::Z);
+    scene.sounds.push(SoundRequest {
+        origin: Some(at),
+        .."BaseExplosionEffect.Sound".into()
+    });
+    let shake = (25., 150., 1., 750.);
+    scene.shakes.start(at, shake, player.feet, scene.time);
+}
+
+/// What it lost since its last think shows: blasts, trails of smoke and its output.
+fn show_damage(h: &mut Helicopter, stage: &Stage, scene: &mut Scene, id: usize) {
+    let mut out = Vec::new();
+    let shown = h.show_damage(health(stage, scene, id), &mut out);
+    for command in out {
+        if let Command::Sound(name) = command {
+            scene.sounds.push(SoundRequest {
+                origin: Some(scene.states[id].origin),
+                ..name.into()
+            });
+        }
+    }
+    if let Some(percent) = shown.percent {
+        scene.fire_value(id, "OnHealthChanged", percent, id);
+    }
+    if shown.blast {
+        let at = h.hit_place();
+        blast(scene, at, stage.player);
+    }
+    let names = ["Damage0", "Damage1", "Damage2", "Damage3", "Damage4"];
+    let trails = h.hurt.trails.min(damage::TRAILS);
+    if trails > 0 {
+        for frame in scene.attachment_frames(stage.world, id, &names[..trails]) {
+            let at = frame.map_or(h.body.origin, |f| f.w_axis.truncate());
+            effect(scene, EffectKind::TrailSmoke, at, h.body.velocity);
+        }
+    }
+}
+
+/// Event_Killed without a place to crash: it comes apart where it is.
+fn fall_apart(h: &mut Helicopter, stage: &Stage, scene: &mut Scene, id: usize) {
+    silence(h, scene, id);
+    scene.fire(id, "OnShotDown", id);
+    scene.sounds.push(SoundRequest {
+        origin: Some(h.body.origin),
+        ..EXPLODE.into()
+    });
+    effect(scene, EffectKind::GrenadeExplosion, h.body.origin, Vec3::Z);
+    let air = Air {
+        world: stage.world,
+        physics: stage.physics,
+        hull: HullType::LargeCentered.bounds(),
+        id,
+    };
+    break_body(&air, scene, (h.body.velocity, Vec3::ZERO));
+}
+
 impl AiRuntime {
     pub(super) fn tick_helicopters(
         &mut self,
@@ -261,6 +344,8 @@ impl AiRuntime {
         let state = &scene.states[id];
         if state.killed || !state.visible {
             silence(&mut h, scene, id);
+        } else if state.corpse {
+            fall_apart(&mut h, stage, scene, id);
         } else if h.gone_at.is_some_and(|at| scene.time >= at) {
             silence(&mut h, scene, id);
             let state = &mut scene.states[id];
@@ -273,6 +358,7 @@ impl AiRuntime {
             }
             if thinks {
                 rotor_sound(&mut h, scene, id, stage.player);
+                show_damage(&mut h, stage, scene, id);
             }
             carry(&mut h, stage.physics, scene, id);
         }
@@ -295,11 +381,10 @@ impl AiRuntime {
         let looks = |h: &Helicopter| view(h, at, enemy.map(|e| e.center), &sees);
         let inside =
             |(mins, maxs): &(Vec3, Vec3), p: Vec3| p.cmpge(*mins).all() && p.cmple(*maxs).all();
-        let max = scene.skill.npc_health("npc_helicopter").unwrap_or(1.);
         let around = Around {
             enemy,
             mounts: stage.mounts(h, scene, id),
-            health: (scene.states[id].value, max),
+            health: health(stage, scene, id),
             numbers: Numbers::of(&scene.skill),
             spheres: &fleet.spheres,
             boxes: &fleet.boxes,
@@ -325,6 +410,12 @@ impl AiRuntime {
             scene.fire(node, "OnPass", id);
         }
         for command in out {
+            if let Command::SetHealth(share) = command {
+                let value = share * health(stage, scene, id).1;
+                scene.states[id].value = value;
+                h.health_set(value);
+                continue;
+            }
             self.helicopter_command(command, scene, (fleet, bay), id);
         }
     }
@@ -370,6 +461,16 @@ impl AiRuntime {
                 velocity,
                 mega,
                 contact,
+            }),
+            Command::SetHealth(_) => {}
+            Command::SelfDestruct => scene.entity_damage.push(Damage {
+                target: DamageTarget::Entity(id),
+                amount: f32::from(u16::MAX),
+                kind: 0,
+                dissolve: false,
+                direction: Vec3::Z,
+                origin: scene.states[id].origin,
+                attacker: Attacker::None,
             }),
         }
     }

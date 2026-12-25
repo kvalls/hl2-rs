@@ -3,7 +3,9 @@
 use super::super::base_helicopter::{avoid_boxes, avoid_spheres, brush_boxes};
 use super::super::base_helicopter::{AvoidBox, AvoidSphere};
 use super::super::track_pather::Paths;
+use super::damage::Blow;
 use super::Helicopter;
+use crate::entities::NpcDamage;
 use glam::Vec3;
 use modkit_core::animation::Rig;
 use modkit_core::World;
@@ -74,6 +76,18 @@ impl Fleet {
     pub fn spares_player(&self, shooter: usize) -> bool {
         let machine = self.machines.get(&shooter);
         machine.is_some_and(Helicopter::spares_player)
+    }
+
+    /// Whether a helicopter takes nothing of a hit (`Helicopter::refuses`).
+    pub fn refuses(&self, id: usize, by: Blow) -> bool {
+        let machine = self.machines.get(&id);
+        machine.is_some_and(|machine| machine.refuses(id, by))
+    }
+
+    pub fn struck(&mut self, report: &NpcDamage) {
+        if let Some(machine) = self.machines.get_mut(&report.victim) {
+            machine.struck(report);
+        }
     }
 
     /// A shooter's bullet hit the player.

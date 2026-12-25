@@ -115,12 +115,12 @@ fn it_leads_its_enemy_along_the_path_and_turns_when_he_does() {
     assert_eq!((p.desired.x, p.dest), (1300., Some(2)));
     hunts(&mut p, 900., Vec3::new(500., -100., -300.));
     assert_eq!((p.current, p.forward), (Some(2), true));
-    let v = view(&paths, 900., &sees);
+    let v = view(&paths, 1100., &sees);
     // On its way it does not fly past that point, and keeps to its side of the path.
-    assert_eq!(p.point_along(&v, 200., 0.).x, 1100.);
+    assert_eq!(p.point_along(&v, 100., 0.).x, 1200.);
     assert_eq!(p.point_along(&v, 900., 50.), Vec3::new(1300., -50., 0.));
-    assert!((p.distance_to_enemy(&v) + 400.).abs() < 1., "behind it");
-    assert!((p.distance_to_desired(&v) - 400.).abs() < 1.);
+    assert!((p.distance_to_enemy(&v) + 600.).abs() < 1., "behind it");
+    assert!((p.distance_to_desired(&v) - 200.).abs() < 1.);
     assert_eq!(p.enemy_speeds(Vec3::new(-300., 40., 0.)), (-300., -40.));
     // Behind him now: back to the first segment.
     p.lead_distance = -300.;

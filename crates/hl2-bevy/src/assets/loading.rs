@@ -381,6 +381,11 @@ fn prepare_models(
     for model in weapon_models.iter().chain(&lying) {
         let _ = models::append_model_physics(world, vfs, model);
     }
+    // A chopper's bombs are physics objects too.
+    if world.entities.iter().any(|e| e.class() == "npc_helicopter") {
+        let bomb = hl2_simulation::projectiles::chopper_bomb::MODEL;
+        let _ = models::append_model_physics(world, vfs, bomb);
+    }
     // The thrown frag is a VPhysics object (CGrenadeFrag::CreateVPhysics): a Rapier body
     // from w_grenade.phy (12-sided prism as a round cylinder, the .phy's IVP inertia) and
     // SDK spawn orientation. Session 13 replay against five native throws (lob, roll,

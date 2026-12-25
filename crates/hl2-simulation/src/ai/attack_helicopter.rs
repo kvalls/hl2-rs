@@ -12,6 +12,7 @@ use serde::Serialize;
 pub mod bombs;
 pub mod bullrush;
 mod chase;
+pub mod damage;
 pub mod fleet;
 pub mod gun;
 
@@ -22,6 +23,8 @@ pub const FIRE_GUN: &str = "NPC_AttackHelicopter.FireGun";
 const CHARGE_GUN: &str = "NPC_AttackHelicopter.ChargeGun";
 const DROP_MINE: &str = "NPC_AttackHelicopter.DropMine";
 const MEGABOMB_ALERT: &str = "NPC_AttackHelicopter.MegabombAlert";
+const BADLY_DAMAGED: &str = "NPC_AttackHelicopter.BadlyDamagedAlert";
+pub const EXPLODE: &str = "NPC_CombineGunship.Explode";
 pub const SOUNDS: &[&str] = &[
     ROTORS,
     ROTORS_LOUD,
@@ -30,11 +33,15 @@ pub const SOUNDS: &[&str] = &[
     CHARGE_GUN,
     DROP_MINE,
     MEGABOMB_ALERT,
+    BADLY_DAMAGED,
+    EXPLODE,
+    crate::projectiles::chopper_bomb::PING,
 ];
 
 /// The inputs `Helicopter::input` takes.
 pub const INPUTS: &[&str] = &[
     "activate",
+    "becomeindestructible",
     "choosefarthestpathpoint",
     "choosenearestpathpoint",
     "disablebombing",
@@ -64,7 +71,9 @@ pub const INPUTS: &[&str] = &[
     "movespecifiedspeed",
     "movetopspeed",
     "resetidletime",
+    "selfdestruct",
     "setangles",
+    "sethealthfraction",
     "settrack",
     "startalwaysleadingvehicle",
     "startbombexplodeoncontact",
@@ -190,6 +199,9 @@ pub enum Command {
         /// It explodes on whatever it touches.
         contact: bool,
     },
+    /// SetHealthFraction, of the most it had.
+    SetHealth(f32),
+    SelfDestruct,
 }
 
 /// What the map told it to do to its enemy.
@@ -240,6 +252,7 @@ pub struct Helicopter {
     pub gun: gun::Gun,
     pub bombs: bombs::Bombs,
     pub rush: bullrush::Rush,
+    pub hurt: damage::Hurt,
     /// The world has it where its spawn put it.
     pub placed: bool,
     /// The time its body was last moved.
@@ -299,6 +312,7 @@ impl Helicopter {
             gun: gun::Gun::default(),
             bombs: bombs::Bombs::default(),
             rush: bullrush::Rush::default(),
+            hurt: damage::Hurt::default(),
             placed: false,
             last_step: 0.,
             silent: false,
@@ -383,6 +397,14 @@ impl Helicopter {
                 self.rush.start(view.now);
             }
             "startbullrushbehavior" => {}
+            "becomeindestructible" => self.hurt.indestructible = true,
+            "selfdestruct" => out.push(Command::SelfDestruct),
+            "sethealthfraction" => {
+                let percent = parameter.trim().parse().unwrap_or(0f32);
+                if percent > 0. {
+                    out.push(Command::SetHealth(percent * 0.01));
+                }
+            }
             "kill" => {
                 self.silent = true;
                 self.gone_at = Some(view.now + base_helicopter::KILL_DELAY);
@@ -585,7 +607,11 @@ impl Helicopter {
         let up = wanted.normalize_or(Vec3::Z);
         let (forward, right, _) = self.body.axes();
         let pitch = (forward.dot(up).asin().to_degrees() * 0.75).clamp(-30., 45.);
-        let roll = right.dot(up).asin().to_degrees().clamp(-45., 45.);
+        // A blast's roll counts in radians: the whole 45 degrees until it has eased off.
+        let struck = self.ease_roll();
+        let roll = (right.dot(up).asin() + struck)
+            .to_degrees()
+            .clamp(-45., 45.);
         let yaw = if self.face.truncate().length() < 1e-3 {
             self.body.angles.y
         } else {

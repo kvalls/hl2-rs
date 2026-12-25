@@ -268,26 +268,34 @@ fn driver(y: f32, speed: f32) -> Enemy {
 #[test]
 fn bombing_a_vehicle_it_leads_it_and_drops_six_bombs_in_a_row() {
     let mut f = Flight::started("0");
-    f.chopper.body.origin = Vec3::new(0., 1500., 1000.);
+    f.paths = Paths::new(&World {
+        entities: vec![
+            track("n1", "n2", "0 500 1000"),
+            track("n2", "", "0 14000 1000"),
+        ],
+        ..Default::default()
+    });
+    // At the start of the path, which it has reached when he comes.
+    f.chopper.body.origin = Vec3::new(0., 500., 1000.);
     f.input("settrack", "n1");
+    f.fly(0.2);
     f.input("startbombingvehicle", "");
     let speed = 400.;
-    for i in 0..80 {
+    for i in 0..140 {
         f.enemy = Some(driver(600. + speed * 0.105 * i as f32, speed));
         f.fly(0.105);
     }
     // 400 units a second: halfway from 1000 to 2000 ahead.
     assert!((f.chopper.pather.lead_distance - 1500.).abs() < 1.);
     let bombs = f.times(|c| matches!(c, Command::Bomb { mega: false, .. }));
-    assert!(bombs.len() >= 6, "{bombs:?}");
+    assert!(bombs.len() > 6, "{bombs:?}");
     let gaps: Vec<_> = bombs.windows(2).map(|w| w[1] - w[0]).collect();
     assert!(
         gaps[..5].iter().all(|g| (0.75..1.25).contains(g)),
         "{gaps:?}"
     );
-    if let Some(sixth) = gaps.get(5) {
-        assert!(*sixth > 2.2, "{gaps:?}");
-    }
+    // Then a longer pause.
+    assert!(gaps[5] > 2.2, "{gaps:?}");
 }
 
 #[test]
