@@ -2493,6 +2493,13 @@ Route test-inputs/routes/d1_trainstation_06.json, start to level change: ours 92
   BeginRappel, slide at 600 units/s, from 240 units above the ground slower, and fire OnRappelTouchdown.
   Not done: the rope is not drawn, no shots on the way, no clearing of the spot.
 - The flashlight has its own battery, shown beside the suit's number.
+- `entities/charging.rs` (41f54e49): d1_canals_01 ends in a boxcar whose door a citizen opens once the
+  vortigaunt has charged the player's suit. `ChargeTarget`: he turns to the player, plays the installed
+  gesture up to its pause event (0.518 of it), sends a charge every half to whole second, five armor each up
+  to thirty, waits a second and fires `OnFinishedChargingTarget`; the scene took 7.7 s of it in the packaged
+  game. The charges fly at up to 320 units/s; neither they nor his glowing hand are drawn yet.
+- `npc_furniture` is solid by its bone followers only (CNPC_Furniture); a body of its own kept the citizen
+  from the door.
 - `gameplay/breaking.rs`: props and breakable brushes take Break, SetHealth, AddHealth and RemoveHealth
   (over 400 connections in the campaign; the boards of d1_canals_01 set their own health to 1 at the first
   hit) and fire OnHealthChanged with what is left. A brush with "only break on trigger", or without any

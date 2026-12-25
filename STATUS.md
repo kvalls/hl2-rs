@@ -2451,14 +2451,16 @@ Branch wip/session82-20261224 off main (session 81, 5eb27a62). JOBS=3. PR #5 (@O
 **Playtests, start to exit in both games** (routes in test-inputs/routes; pictures and videos in the ignored artifacts/s82/evidence).
 
 - d1_trainstation_05, Kleiner's lab: **done in ours too** (563 s; retail 535 s): he gets into the teleporter, rides its lift, sinks in the water of the last jump, over the rail and out. 1728 of our 1743 events are retail's.
-- d1_canals_01: the whole way is planned and written; ours walks it in parts, with the train's ledge and the end not reached yet (see the open list).
+- d1_canals_01: the whole way is planned and written (140 steps, not committed yet); ours walks it in parts: tunnel and first stairs, house to crawl space, the platforms past the shield down to the canal, the boxcar with its scene and on to the level change. Not yet in one go, nor beside retail (see the open list).
 - d1_trainstation_06: 92.7 s ours, 99 s retail, 251 of 256 events: Barney's crowbar, the boards, the wagons, the train, the roofs, the fence, the tunnel.
 
 **Changed (DESIGN "14z-z23" to "14z-z25").** Swimming, air and drowning; the suit's power for sprint and breather, walking speed without the suit; footing by quarters and staying on stairs; dynamic props collide by their collision files; lifts carry who stands on what hangs on them; node graphs a few revisions behind their maps are taken (six maps had no NPC paths at all); env_entity_maker; OnPlayerPickup and OnCacheInteraction; police and soldiers rope down; the flashlight's own battery; windows with a fake room (WindowImposter, from PR #5); hinged doors collide without their handle; the Break and health inputs of props and brushes.
 
 **Open differences found by the playtests** (the lists of sessions 79 to 81 stay, without swimming, attached lifts, magenta windows).
 
-- **d1_canals_01 cannot be left yet:** in the boxcar before the exit the vortigaunt has to charge the player's suit (`ChargeTarget`, then `OnFinishedChargingTarget`); only then the citizen opens the door. Ours does not know the input; nor has PR #5.
+- d1_canals_01, whole walk: the route fights now (both cops of the arrest scene fall to the crowbar, he then holds the dead man's pistol, which needs longer for the two boards after them). Parts not tried yet: the cop on the third flight and the stairs above him, the jump onto the stopped train and its ladder, the vent and the barrel stairs.
+- `item_item_crate` (supply crates, all over the canals) does not exist in ours; PR #5 has it.
+- Vortigaunt: the glow of his hand and the flying charges are not drawn; he does not charge on his own.
 - d1_trainstation_06: the pallet that leans in the first wagon lies flat in ours before he gets there.
 - Rappelling: the rope is not drawn, no shots on the way down, nobody clears the spot.
 - A landing or a start hovers up to two units over the floor in retail until the player walks; ours snaps.
@@ -2466,7 +2468,7 @@ Branch wip/session82-20261224 off main (session 81, 5eb27a62). JOBS=3. PR #5 (@O
 - Water: no splashes, no underwater picture, weapons fire as on land, nothing floats, func_water_analog (d1_canals_03) is no water. PR #5 has all but the last.
 - Barney still pushes the player aside in the lab; the route walks round it.
 
-**Validation.** Runtime code 5c88331a: CI passed on Windows and macOS (run 51703140815); 1961 workspace tests, two known failures that only a release build shows (`rendering::tests`), Clippy and formatting clean; the regression pictures of 59cbf285 (26) show nothing new but the flashlight's battery panel. Gameplay replays, 74: 16 outcomes changed, each explained by the new footing, the doors' slabs or a bottle that rolls another way, and recorded; the movement check no longer wants the legs down in a jump. UI replays, 35: `power_hud` and `flashlight_availability` still expected a flashlight that drains the suit; corrected and passed; `background_reveal` fails as before (PR #5). The Break inputs after it (30ce0d35): 1013 tests of the simulation, Clippy; replays and CI see the newest checkpoint. Frame time: **not measured**.
+**Validation.** Runtime code 5c88331a: CI passed on Windows and macOS (run 51703140815); 1961 workspace tests, two known failures that only a release build shows (`rendering::tests`), Clippy and formatting clean; the regression pictures of 59cbf285 (26) show nothing new but the flashlight's battery panel. Gameplay replays, 74: 16 outcomes changed, each explained by the new footing, the doors' slabs or a bottle that rolls another way, and recorded; the movement check no longer wants the legs down in a jump. UI replays, 35: `power_hud` and `flashlight_availability` still expected a flashlight that drains the suit; corrected and passed; `background_reveal` fails as before (PR #5). The Break inputs after it (30ce0d35): CI passed on Windows and macOS (run 51707038076), gameplay replays 74 of 74. The charging and the furniture (41f54e49): 1016 tests of the simulation, Clippy, gameplay replays 74 of 74; UI replays were not run again, CI run 51711276333 was still going at the handoff. Frame time: **not measured**.
 
 ## Current session 81 (2026-12-24)
 
