@@ -13,6 +13,7 @@ use crate::npc_weapons;
 use crate::npc_weapons::NpcWeapon;
 use crate::npc_weapons::NpcWeaponDef;
 use glam::Vec3;
+use modkit_core::World;
 use std::collections::BTreeMap;
 
 /// The NPC waits for a script to take it.
@@ -38,6 +39,21 @@ impl AiRuntime {
             .and_then(|a| a.weapon.as_ref())
             .or_else(|| self.held_weapons.get(&id))
             .map(|w| w.class.clone())
+    }
+    /// Where an NPC's muzzle flash shows: on its weapon's attachment, else on its own body.
+    pub fn muzzle_frame(
+        &self,
+        world: &World,
+        scene: &Scene,
+        id: usize,
+        attachment: &str,
+    ) -> Option<glam::Mat4> {
+        if let Some(model) = self.weapon_world_model(id) {
+            let key = format!("{model}#0");
+            return scene.merged_attachment_frame(world, id, &key, Some(attachment), 1);
+        }
+        let frames = scene.attachment_frames(world, id, &[attachment]);
+        frames.first().copied().flatten()
     }
 
     pub fn weapon_world_model(&self, id: usize) -> Option<String> {
@@ -152,6 +168,7 @@ impl AiRuntime {
             idle_chatter: COP_CHATTER_ASK_QUESTION,
             harassed: false,
             next_idle_decision: 0.,
+            attention: super::awake::Attention::new(flags),
             fall: None,
             fall_owner: None,
             panic_locomotion: false,

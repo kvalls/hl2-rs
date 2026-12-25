@@ -1136,7 +1136,8 @@ STATION_02 = ("bevy-barrier-hum", "bevy-bugbait", "bevy-bugbait-wall", "bevy-car
 STATION_04 = ("bevy-player-death", "bevy-player-hurt")  # station 02 keeps the player invulnerable
 GAMEPLAY_MAPS = {**{f: "d1_trainstation_01" for f in STATION_01},
                  **{f: "d1_trainstation_02" for f in STATION_02},
-                 **{f: "d1_trainstation_04" for f in STATION_04}}
+                 **{f: "d1_trainstation_04" for f in STATION_04},
+                 "bevy-airboat": "d1_canals_06"}
 # Fixtures used by the UI checks above (by file name stem).
 UI_FIXTURES = tuple(f"bevy-chapters-{game}{suffix}" for game in ("hl2", "episodic", "ep2", "lostcoast")
                     for suffix in ("", "-preview")) + ("bevy-menu-submenus", "bevy-menu-return", "bevy-menu-chapter-return",
@@ -1174,6 +1175,9 @@ KNOWN_COLLISION_WARNINGS = {
         "models/props_junk/wood_crate001a_damaged.mdl: invalid KeyValues entry"},
     "d1_trainstation_02": {
         "models/props_c17/doll01.mdl: unsupported PHY root rotation; dynamic prop uses its render hull"},
+    # The installed collision file belongs to another build of the model.
+    "d1_canals_06": {
+        "models/props_wasteland/bridge_railing.mdl: PHY/MDL checksum mismatch; using render collision fallback"},
 }
 
 
@@ -1373,6 +1377,26 @@ def check_luggage_shove(run: Run) -> None:
     holds("the citizen stepped back to luggage_stepaway", off <= 48, f"{off:.1f} units away")
     closer = distance(step_away, bench) - distance(citizen("finish"), bench)
     holds("he walks off toward luggage_guy_lean", closer >= 40, f"{closer:.1f} units closer")
+
+
+def check_airboat(run: Run) -> None:
+    """d1_canals_06 from its start: the player walks to the boat a new game makes, +USE puts him into
+    it, the fan brings it over the water to the vehicle script's 34 mph (598 units/s), he brakes with
+    it and gets out beside the boat."""
+    def ride(label: str) -> dict | None:
+        return run.sample(label)["gameplay"].get("vehicle")
+
+    expect("nobody drives at first", ride("at-the-boat"), None)
+    seated, fast, braked = ride("seated"), ride("fast"), ride("braked")
+    holds("he sits in the boat and has the controls", bool(seated) and seated["drives"], seated)
+    holds("full throttle reaches the top speed", bool(fast) and 570 <= fast["speed"] <= 640, fast)
+    way = sum((a - b) ** 2 for a, b in zip(fast["origin"], seated["origin"])) ** 0.5
+    holds("it went over the water", way >= 1000, f"{way:.0f} units")
+    holds("the fan brakes it", bool(braked) and abs(braked["speed"]) < 176, braked)
+    expect("he is out of it", ride("out"), None)
+    feet = run.sample("out")["player"]["feet"]
+    off = sum((a - b) ** 2 for a, b in zip(feet[:2], braked["origin"])) ** 0.5
+    holds("he stands or swims beside it", off <= 250, f"{off:.0f} units away")
 
 
 def check_pen_barney_leads(run: Run) -> None:
@@ -1577,6 +1601,7 @@ GAMEPLAY_CHECKS: dict[str, Callable[[Run], None]] = {
     "bevy-door-swing": check_door_swing,
     "bevy-door-inputs": check_door_inputs,
     "bevy-luggage-shove": check_luggage_shove,
+    "bevy-airboat": check_airboat,
     "bevy-pen-barney-leads": check_pen_barney_leads,
     "bevy-attention": check_attention,
     **{f"bevy-effect-{n}": check_effect(n) for n in ("grenade", "ball", "decal", "explosion", "decal-door")},

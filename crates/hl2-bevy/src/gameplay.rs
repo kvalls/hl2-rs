@@ -43,8 +43,13 @@ pub enum Action {
     Confirm,
     Cancel,
     Previous,
+    Weapon {
+        name: String,
+    },
     Reload,
     Use,
+    /// The Use key is still down after the tick of its press.
+    HoldUse,
     Impulse,
     /// Seed an isolated test actor; never called by ordinary campaign play.
     ActorPose {
@@ -144,6 +149,7 @@ pub struct Gameplay {
     pub actions: Vec<Action>,
     queued_primary: bool,
     pub(crate) queued_secondary: bool,
+    pub use_held: bool,
     primary_consumed: bool,
     pub(crate) secondary_consumed: bool,
     pub unplayed_sounds: u64,
@@ -328,7 +334,7 @@ impl Gameplay {
         }
         let mut ai = hl2_simulation::ai::runtime::AiRuntime::new(&world, Some(vfs));
         ai.enabled = AI_ENABLED.load(std::sync::atomic::Ordering::Relaxed);
-        // The Props tab: every installed (and map pak) model with a .phy.
+        scene.load_vehicles(&world, vfs);
         Ok(Self::from_prepared(
             world,
             empty::PreparedGameplay {
@@ -672,11 +678,6 @@ impl Gameplay {
         self.scene.ai_set_activity(&world, id, idle);
         Ok(id)
     }
-    fn push_shot_effect(&mut self, effect: ShotEffect) {
-        self.shot_serial += 1;
-        self.shot_effects
-            .push((self.shot_serial, self.scene.time, effect));
-    }
     pub fn consume_attacks(&mut self) {
         self.primary_consumed = true;
         self.secondary_consumed = true;
@@ -684,6 +685,7 @@ impl Gameplay {
         self.secondary = false;
         self.queued_primary = false;
         self.queued_secondary = false;
+        self.use_held = false;
         self.actions.clear();
     }
     pub fn buttons(&mut self, primary: bool, secondary: bool) {
@@ -717,13 +719,7 @@ impl Gameplay {
         for action in self.take_actions(player, physics, direction, fly) {
             let result = match action {
                 Action::Loadout => {
-                    for name in self.weapons.keys() {
-                        self.inventory.give(name, &self.weapons, self.scene.time);
-                    }
-                    self.inventory.refill_ammo(&self.weapons);
-                    self.inventory.suit = true;
-                    self.inventory
-                        .give("weapon_crowbar", &self.weapons, self.scene.time);
+                    self.inventory.take_all(&self.weapons, self.scene.time);
                     continue;
                 }
                 Action::Slot { slot } => {
@@ -744,14 +740,17 @@ impl Gameplay {
                 }
                 Action::Cancel => self.selection.cancel(),
                 Action::Previous => self.selection.last(&self.inventory, &self.weapons),
+                Action::Weapon { name } => {
+                    self.selection.named(&self.inventory, &self.weapons, &name)
+                }
                 Action::Reload => {
                     self.inventory
                         .reload(&self.weapons, &mut self.scene, &self.world);
                     continue;
                 }
-                Action::Use => {
+                Action::Use | Action::HoldUse => {
                     let view = UseView::new(eye, direction, player.feet, player.crouched);
-                    self.use_key(physics, player, &view, fly);
+                    self.use_action(action, physics, player, (&view, fly));
                     continue;
                 }
                 Action::Impulse => {
@@ -874,7 +873,7 @@ impl Gameplay {
             self.primary_consumed |= self.primary;
             self.secondary_consumed |= self.secondary;
         }
-        let allowed = self.selection.pending.is_none() && !carrying;
+        let allowed = self.selection.pending.is_none() && !self.weapon_away();
         let primary = allowed && (self.primary || self.queued_primary) && !self.primary_consumed;
         let secondary = allowed
             && (self.secondary || self.queued_secondary)
@@ -1114,15 +1113,8 @@ impl Gameplay {
             let Some((kind, attachment)) = hl2_simulation::muzzle_effects::parse(&options) else {
                 continue;
             };
-            if let Some(frame) = self.ai.weapon_world_model(npc).and_then(|model| {
-                self.scene.merged_attachment_frame(
-                    &self.world,
-                    npc,
-                    &format!("{model}#0"),
-                    Some(&attachment),
-                    1,
-                )
-            }) {
+            let (world, scene) = (&self.world, &self.scene);
+            if let Some(frame) = self.ai.muzzle_frame(world, scene, npc, &attachment) {
                 self.push_shot_effect(ShotEffect::NpcFlash(kind, frame));
                 if kind == hl2_simulation::muzzle_effects::MuzzleKind::Combine {
                     self.push_shot_effect(ShotEffect::MuzzleLight(

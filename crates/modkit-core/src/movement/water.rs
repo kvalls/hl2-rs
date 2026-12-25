@@ -182,6 +182,10 @@ impl Player {
             self.velocity += gained;
             self.wish_velocity += gained;
         }
+        self.carried_along((world, dt), Self::swim_along);
+    }
+
+    fn swim_along(&mut self, world: &impl CollisionWorld, dt: f32) {
         self.swept_velocity = self.velocity;
         let (from, maxs) = (self.feet, self.hull_maxs());
         let to = from + self.velocity * dt;

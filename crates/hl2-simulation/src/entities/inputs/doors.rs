@@ -1,5 +1,5 @@
 //! Doors and linear movers: `func_door`, `func_door_rotating`, `prop_door_rotating` and
-//! `func_movelinear` (Open, Close, Toggle, OpenAwayFrom, SetPosition).
+//! `func_movelinear`, also as `func_water_analog` (Open, Close, Toggle, OpenAwayFrom, SetPosition).
 
 use super::{Delivery, Scene};
 use crate::entities::door_use::{SWING_OPEN, SWING_SHUT};

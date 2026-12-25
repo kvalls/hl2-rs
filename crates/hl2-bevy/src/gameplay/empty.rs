@@ -40,6 +40,7 @@ impl Gameplay {
             actions: vec![],
             queued_primary: false,
             queued_secondary: false,
+            use_held: false,
             primary_consumed: false,
             secondary_consumed: false,
             unplayed_sounds: 0,

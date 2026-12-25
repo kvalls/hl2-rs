@@ -273,6 +273,8 @@ fn prepare_world(
     }
     // CreateRagGib models (the zombie's legs), precached like the zombie's Precache.
     hl2_simulation::ai::spawn::append_gib_pool(&mut world);
+    // What the map's supply crates and resupplies can drop.
+    hl2_simulation::crates::append_pool(&mut world);
     // CNPC_Citizen::SelectModel (citizen types, random heads), before models load.
     hl2_simulation::citizens::select_models(&mut world, hl2_simulation::ai::spawn::POOL_KEY);
     let commentary_enabled = config.gameplay.commentary;
@@ -376,11 +378,20 @@ fn prepare_models(
     // Dropped NPC weapons are VPhysics objects (CBaseCombatWeapon::FallInit): their
     // world models' .phy (a model without one is not dropped).
     let lying: std::collections::BTreeSet<_> = (world.model_instances.iter())
-        .filter(|instance| instance.kind.starts_with("weapon_"))
+        .filter(|instance| {
+            ["weapon_", "item_"]
+                .iter()
+                .any(|own| instance.kind.starts_with(own))
+        })
         .map(|instance| instance.model.clone())
         .collect();
     for model in weapon_models.iter().chain(&lying) {
         let _ = models::append_model_physics(world, vfs, model);
+    }
+    // A chopper's bombs are physics objects too.
+    if world.entities.iter().any(|e| e.class() == "npc_helicopter") {
+        let bomb = hl2_simulation::projectiles::chopper_bomb::MODEL;
+        let _ = models::append_model_physics(world, vfs, bomb);
     }
     // The thrown frag is a VPhysics object (CGrenadeFrag::CreateVPhysics): a Rapier body
     // from w_grenade.phy (12-sided prism as a round cylinder, the .phy's IVP inertia) and

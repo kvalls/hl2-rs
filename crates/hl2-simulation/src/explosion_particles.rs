@@ -50,6 +50,8 @@ enum Motion {
     Spore(u64),
     /// CDustParticle::UpdateVelocity: speed decays to 0.0001 in 0.5 s and stops at 32 u/s.
     Dust,
+    /// C_AR2Explosion::SimulateParticles (`map_bursts`).
+    Ar2Dust,
     Trail {
         gravity: f32,
         drag: f32,
@@ -181,6 +183,7 @@ impl Particle {
                 };
                 self.position += self.velocity * dt;
             }
+            Motion::Ar2Dust => map_bursts::ar2_dust_step(self, dt),
             Motion::Trail {
                 gravity,
                 drag,
@@ -276,6 +279,9 @@ impl Particles {
                     self.trail_smoke(effect, &bullet::MANHACK_TRAIL, &mut rng)
                 }
                 EffectKind::ManhackSparks => self.spark_fan(effect, &mut rng),
+                EffectKind::MapMuzzleFlash | EffectKind::DustPuff(_) | EffectKind::Ar2Dust(_) => {
+                    self.map_burst(effect, physics, &mut rng)
+                }
                 // Sprite-only (projectile_visuals) or not drawn yet.
                 EffectKind::BoltGlow | EffectKind::Sparks => {}
             }
@@ -717,6 +723,7 @@ pub fn force_direction(origin: Vec3, magnitude: f32, physics: &Physics) -> Vec3 
 }
 
 mod bullet;
+mod map_bursts;
 pub use bullet::SPARK_FAN_LIFE;
 
 #[cfg(test)]

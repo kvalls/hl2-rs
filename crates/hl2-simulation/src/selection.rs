@@ -62,6 +62,18 @@ pub fn can_be_selected(inv: &Inventory, weapons: &BTreeMap<String, Weapon>, name
         || inv.secondary_for(name, weapons) > 0
 }
 
+impl Inventory {
+    /// Every weapon, their ammunition and the suit; the crowbar in hand.
+    pub fn take_all(&mut self, weapons: &BTreeMap<String, Weapon>, time: f64) {
+        for name in weapons.keys() {
+            self.give(name, weapons, time);
+        }
+        self.refill_ammo(weapons);
+        self.suit = true;
+        self.give("weapon_crowbar", weapons, time);
+    }
+}
+
 impl Selection {
     pub fn new() -> Self {
         // The retail cvar hud_showemptyweaponslots defaults to 1.
@@ -210,6 +222,21 @@ impl Selection {
         }
     }
 
+    /// The console's `use <weapon>` (CBasePlayer::SelectItem): takes it in hand if he has it.
+    pub fn named(
+        &mut self,
+        inv: &Inventory,
+        weapons: &BTreeMap<String, Weapon>,
+        name: &str,
+    ) -> SelectionResult {
+        self.pending = None;
+        let other = name != inv.active && can_be_selected(inv, weapons, name);
+        SelectionResult {
+            weapon: other.then(|| name.into()),
+            ..SelectionResult::default()
+        }
+    }
+
     pub fn last(&mut self, inv: &Inventory, weapons: &BTreeMap<String, Weapon>) -> SelectionResult {
         self.pending = None;
         SelectionResult {
@@ -327,6 +354,22 @@ mod tests {
         let result = selection.wheel(&inv, &defs, -1, 1.);
         assert_eq!(result.weapon.as_deref(), Some("weapon_crowbar"));
         assert!(selection.pending.is_none());
+    }
+    #[test]
+    fn a_weapon_asked_for_by_name_is_taken_if_he_has_it_and_can_shoot_it() {
+        let (mut inv, defs) = setup();
+        inv.active = "weapon_crowbar".into();
+        let mut selection = Selection::new();
+        selection.pending = Some("weapon_357".into());
+        let named = selection.named(&inv, &defs, "weapon_pistol");
+        assert_eq!(named.weapon.as_deref(), Some("weapon_pistol"));
+        assert!(selection.pending.is_none());
+        for not in ["weapon_crowbar", "weapon_rpg"] {
+            assert_eq!(selection.named(&inv, &defs, not).weapon, None, "{not}");
+        }
+        inv.owned.insert("weapon_pistol".into(), 0);
+        inv.pistol_ammo = 0;
+        assert_eq!(selection.named(&inv, &defs, "weapon_pistol").weapon, None);
     }
     #[test]
     fn unarmed_scroll_starts_at_endpoints_and_expiry_restarts_from_active() {

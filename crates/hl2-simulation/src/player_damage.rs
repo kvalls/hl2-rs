@@ -13,6 +13,8 @@ pub const DMG_CRUSH: u32 = 1 << 0;
 pub const DMG_BULLET: u32 = 1 << 1;
 pub const DMG_SLASH: u32 = 1 << 2;
 pub const DMG_BURN: u32 = 1 << 3;
+/// Passed on by the vehicle the player is in.
+pub const DMG_VEHICLE: u32 = 1 << 4;
 pub const DMG_FALL: u32 = 1 << 5;
 pub const DMG_BLAST: u32 = 1 << 6;
 pub const DMG_CLUB: u32 = 1 << 7;
@@ -30,6 +32,8 @@ pub const DMG_ACID: u32 = 1 << 20;
 pub const DMG_SLOWBURN: u32 = 1 << 21;
 pub const DMG_NEVERGIB: u32 = 1 << 12;
 pub const DMG_PLASMA: u32 = 1 << 24;
+/// The airboat's gun, which hurts a helicopter.
+pub const DMG_AIRBOAT: u32 = 1 << 25;
 pub const DMG_DISSOLVE: u32 = 1 << 26;
 pub const DMG_BUCKSHOT: u32 = 1 << 29;
 /// hl2_shareddefs.h DMG_SNIPER (DMG_LASTGENERICFLAG << 1).

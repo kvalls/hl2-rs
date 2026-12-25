@@ -24,7 +24,7 @@ pub fn resolve(world: &mut World, vfs: &Vfs) {
             }
             "func_door" => sliding(entity, "DoorSound"),
             "func_door_rotating" => sliding(entity, "RotDoorSound"),
-            "func_movelinear" => linear(entity),
+            "func_movelinear" | "func_water_analog" => linear(entity),
             _ => continue,
         };
         found.insert(id, sounds);

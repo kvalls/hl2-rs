@@ -68,8 +68,9 @@ impl PhysicsHooks for WorldSideMaterials {
                 }
             }
         }
-        if self.clip_brushes.contains(&context.collider1)
-            || self.clip_brushes.contains(&context.collider2)
+        let clip = |c| self.clip_brushes.contains(&c);
+        if (clip(context.collider1) || clip(context.collider2))
+            && !super::vehicles::meets_clip(context)
         {
             return None;
         }

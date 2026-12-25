@@ -285,8 +285,7 @@ impl Inventory {
                     && (physics.dynamic.contains_key(&hit.entity)
                         || world.entities.get(hit.entity).is_some_and(|e| {
                             e.class().starts_with("npc_")
-                                || matches!(e.class(), "func_breakable" | "func_physbox")
-                                || e.class().starts_with("prop_physics")
+                                || crate::brush_solidity::takes_non_npc_damage(e)
                         })))
                 .then_some(hit.entity),
             ),

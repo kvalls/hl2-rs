@@ -17,6 +17,9 @@ pub struct Command {
     pub(crate) primary: bool,
     #[serde(default)]
     pub(crate) secondary: bool,
+    /// The Use key stays down, as a valve wheel or a charger needs it.
+    #[serde(default)]
+    pub(crate) use_held: bool,
     pub(crate) label: Option<String>,
     pub(crate) eye: Option<[f32; 3]>,
     pub(crate) yaw: Option<f32>,
@@ -108,6 +111,9 @@ impl super::Simulation {
     /// The route's move for this tick; it waits while the player has no control.
     fn route_command(&mut self, game: Option<&crate::gameplay::Gameplay>) -> Option<Command> {
         let game = game?;
+        if let Some(route) = self.route.as_mut().filter(|_| self.player.dead) {
+            route.end("he died");
+        }
         if self.frozen() || self.paused() || self.player.dead {
             return None;
         }
@@ -123,7 +129,7 @@ impl super::Simulation {
         });
         let command = hands.zip(route.step()).map(|(hands, (at, step))| {
             let starts = hands.starts == Some(at);
-            let mut actions = if starts { step.actions.clone() } else { vec![] };
+            let mut actions = if starts { step.begins_with() } else { vec![] };
             if hands.press_use {
                 actions.push(crate::gameplay::Action::Use);
             }
@@ -131,8 +137,9 @@ impl super::Simulation {
                 tick: self.host_tick,
                 actions,
                 ui: vec![],
-                primary: step.attack,
+                primary: hands.attack,
                 secondary: false,
+                use_held: false,
                 label: step.label.clone().filter(|_| starts),
                 eye: step.set.filter(|_| starts).map(|[x, y, z]| [x, y, z + 64.]),
                 yaw: Some(hands.yaw),
@@ -187,7 +194,7 @@ impl super::Simulation {
             let named = entity.get("targetname");
             let fits =
                 named.is_some_and(|n| n.eq_ignore_ascii_case(name)) || entity.class() == name;
-            (fits && !state.killed).then(|| (id, entity.class()))
+            (fits && !state.dead()).then(|| (id, entity.class()))
         })?;
         let origin = self.physics.entity_pose(id).map(|pose| pose.0);
         let height = if class.starts_with("npc_") { 62. } else { 0. };
@@ -249,6 +256,7 @@ impl super::Simulation {
                 }
             }
         } else if let Some(game) = game.as_deref_mut() {
+            game.use_held = c.use_held;
             game.buttons(c.primary, c.secondary);
             game.actions.extend(c.actions);
         }
