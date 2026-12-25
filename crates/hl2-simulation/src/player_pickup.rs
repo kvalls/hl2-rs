@@ -64,7 +64,13 @@ impl Inventory {
             self.carry_shutdown(weapons, physics, scene, world, false);
             return None;
         }
-        let id = scene.find_use(world, physics, view)?;
+        let found = scene.find_use(world, physics, view);
+        let [used, denied] = crate::player_use::SOUNDS;
+        if found.is_none_or(|found| !found.character) {
+            let sound = if found.is_some() { used } else { denied };
+            scene.sounds.push(sound.into());
+        }
+        let id = found?.entity;
         if !can_pickup(world, physics, id) {
             return Some(id);
         }

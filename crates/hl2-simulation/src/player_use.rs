@@ -1,10 +1,9 @@
 //! What the player's Use key reaches, after `CBasePlayer::FindUseEntity` (Source SDK
 //! `game/shared/baseplayer_shared.cpp`): the thing under the crosshair, else what boxes swept
 //! below and above it meet, else a usable thing near the line of view. Props, buttons, doors,
-//! and characters all go through this one search. By @OrbitalMan (PR #5, 03ec2e68), here without its
-//! buttons' states, chargers and wheels.
+//! wheels and characters all go through this one search. By @OrbitalMan (PR #5, 03ec2e68).
 use crate::{
-    entities::{number, Scene},
+    entities::{buttons, number, Scene},
     grab,
     physics::{is_projectile_entity, Physics},
     player_pickup::can_pickup,
@@ -12,6 +11,8 @@ use crate::{
 use glam::Vec3;
 use modkit_core::{Entity, World};
 
+/// CHL2_Player::PlayerUse: something to use is there (a character answers for himself), or nothing.
+pub const SOUNDS: [&str; 2] = ["HL2Player.Use", "HL2Player.UseDeny"];
 /// PLAYER_USE_RADIUS (baseplayer_shared.h).
 pub const USE_RADIUS: f32 = 80.;
 /// FindUseEntity's down tangents after the forward line (45, 30, 20, 15, 10, -10, -15).
@@ -88,6 +89,8 @@ impl UseView {
 struct Caps {
     /// On the press of the key (FCAP_IMPULSE_USE and the ones that only claim the press).
     press: bool,
+    /// While it is held (FCAP_CONTINUOUS_USE).
+    held: bool,
     /// Also from beside the crosshair (FCAP_USE_IN_RADIUS).
     near: bool,
 }
@@ -95,20 +98,36 @@ struct Caps {
 impl Caps {
     const PRESS: Self = Self {
         press: true,
+        held: false,
         near: false,
     };
     const NEAR: Self = Self {
         near: true,
         ..Self::PRESS
     };
+
+    fn usable(self) -> bool {
+        self.press || self.held
+    }
+}
+
+/// What a Use goes to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UseTarget {
+    pub entity: usize,
+    /// It works for as long as the key is held.
+    pub held: bool,
+    /// A character, who answers for himself instead of the use sound.
+    pub character: bool,
 }
 
 /// The classes that can have FCAP_USE_IN_RADIUS.
 fn used_beside(class: &str) -> bool {
-    matches!(
-        class,
-        "func_button" | "func_door" | "func_door_rotating" | "prop_door_rotating"
-    )
+    buttons::is_button(class)
+        || matches!(
+            class,
+            "func_door" | "func_door_rotating" | "prop_door_rotating" | "item_ammo_crate"
+        )
 }
 
 fn flags(e: &Entity) -> u32 {
@@ -128,12 +147,15 @@ impl Scene {
         let Some(e) = world.entities.get(id) else {
             return Caps::default();
         };
+        if let Some(held) = buttons::takes_use(e) {
+            return Caps { held, ..Caps::NEAR };
+        }
         let flags = flags(e);
         let when = |usable: bool, caps: Caps| if usable { caps } else { Caps::default() };
         match e.class() {
             "func_door" | "func_door_rotating" => when(flags & DOOR_USABLE != 0, Caps::NEAR),
             "prop_door_rotating" => when(flags & DOOR_IGNORES_USE == 0, Caps::NEAR),
-            "func_button" => Caps::NEAR,
+            "item_ammo_crate" => Caps::NEAR,
             "func_brush" | "func_monitor" => when(flags & BRUSH_IGNORES_USE == 0, Caps::PRESS),
             // FCAP_DIRECTIONAL_USE: it takes the press, though no one drives it here.
             "func_tracktrain" => Caps::PRESS,
@@ -167,11 +189,11 @@ impl Scene {
         let own = self.own_caps(world, physics, id);
         let class = world.entities.get(id).map_or("", |e| e.class());
         // A brush claims the press but does nothing with it.
-        let passes = !own.press || matches!(class, "func_brush" | "func_monitor");
+        let passes = !own.usable() || matches!(class, "func_brush" | "func_monitor");
         let parent = state.and_then(|s| s.parent.as_ref()).filter(|_| passes);
         parent
             .and_then(|p| self.answers_use_above(world, physics, p.entity, depth - 1))
-            .or(own.press.then_some((id, own)))
+            .or(own.usable().then_some((id, own)))
     }
 
     /// CalcNearestPoint: on the entity's own box for brushes, solid or not, else on its shape.
@@ -189,13 +211,28 @@ impl Scene {
     }
 
     /// FindUseEntity.
-    pub fn find_use(&self, world: &World, physics: &Physics, view: &UseView) -> Option<usize> {
+    pub fn find_use(&self, world: &World, physics: &Physics, view: &UseView) -> Option<UseTarget> {
         let found = self
             .use_by_trace(world, physics, view)
             .unwrap_or_else(|traced| self.use_nearby(world, physics, view, traced))
             .or_else(|| self.ally_behind_rails(world, physics, view))?;
         let found = self.seen_character(world, physics, view, found);
-        Some(self.answers_use(world, physics, found)?.0)
+        let (entity, caps) = self.answers_use(world, physics, found)?;
+        let class = world.entities.get(entity).map_or("", |e| e.class());
+        Some(UseTarget {
+            entity,
+            held: caps.held,
+            character: class.starts_with("npc_"),
+        })
+    }
+
+    /// `find_use` for a key that is still held: only what works while it is (chargers, wheels).
+    pub fn find_held_use(&self, world: &World, physics: &Physics, view: &UseView) -> Option<usize> {
+        if !self.buttons.any_held() {
+            return None;
+        }
+        let found = self.find_use(world, physics, view)?;
+        found.held.then_some(found.entity)
     }
 
     /// The traces: `Ok` for what is under the crosshair, else the last thing a box met.

@@ -244,7 +244,7 @@ fn ambient(
     }
     ambient
 }
-/// What the map's ladders, its water and its vortigaunts are heard with.
+/// What the map's ladders, its water, its vortigaunts and what the player uses are heard with.
 fn way_cues(game: &crate::gameplay::Gameplay) -> Vec<String> {
     let mut cues = Vec::new();
     let steps = |name: &str| {
@@ -260,6 +260,10 @@ fn way_cues(game: &crate::gameplay::Gameplay) -> Vec<String> {
     if !game.world.water_brushes.is_empty() {
         cues.extend(steps("water").chain(steps("wade")));
         cues.extend(hl2_simulation::swimming::SOUNDS.map(str::to_owned));
+    }
+    cues.extend(hl2_simulation::player_use::SOUNDS.map(str::to_owned));
+    for entity in &game.world.entities {
+        cues.extend(hl2_simulation::entities::buttons::sound_cues(entity));
     }
     let mut entities = game.world.entities.iter();
     if entities.any(|entity| entity.class() == "npc_vortigaunt") {

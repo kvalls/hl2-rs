@@ -1,5 +1,6 @@
 //! Which brush entities are solid (SDK: SOLID_BSP without FSOLID_NOT_SOLID): their colliders,
 //! and the brush models static decals attach to.
+use crate::entities::buttons::{self, is_button};
 use modkit_core::Entity;
 
 /// A solid brush entity: one of the solid classes, not made non-solid by its keys
@@ -29,7 +30,7 @@ pub fn solid(e: &Entity) -> bool {
             | "func_physbox"
             | "func_detail"
             | "func_tracktrain"
-    );
+    ) || is_button(e.class());
     let passable_train = e.class() == "func_tracktrain"
         && e.get("spawnflags")
             .and_then(|f| f.trim().parse::<u32>().ok())
@@ -37,6 +38,16 @@ pub fn solid(e: &Entity) -> bool {
             & crate::trains::PASSABLE
             != 0;
     class && !passable_train && e.get("solid") != Some("0") && e.get("Solidity") != Some("1")
+}
+
+/// The brushes that damage reaches: what breaks, and the buttons that take a hit as a push.
+pub fn takes_damage(e: &Entity) -> bool {
+    matches!(e.class(), "func_breakable" | "func_physbox") || buttons::takes_damage(e)
+}
+
+/// Everything but characters that damage reaches.
+pub fn takes_non_npc_damage(e: &Entity) -> bool {
+    takes_damage(e) || is_breakable_prop(e.class())
 }
 
 /// Whether `class` is a breakable physics or supply prop (`prop_physics*` or `item_item_crate`).

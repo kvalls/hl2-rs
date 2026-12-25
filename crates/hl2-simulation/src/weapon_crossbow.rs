@@ -366,9 +366,7 @@ pub(crate) struct BoltOutcome {
 fn takes_damage(world: &World, physics: &Physics, id: usize) -> bool {
     physics.dynamic.contains_key(&id)
         || world.entities.get(id).is_some_and(|e| {
-            e.class().starts_with("npc_")
-                || crate::brush_solidity::is_breakable_prop(e.class())
-                || matches!(e.class(), "func_breakable" | "func_physbox")
+            e.class().starts_with("npc_") || crate::brush_solidity::takes_non_npc_damage(e)
         })
 }
 

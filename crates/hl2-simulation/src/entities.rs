@@ -10,6 +10,7 @@ mod choreography;
 mod npc_damage;
 pub use npc_damage::NpcDamage;
 pub use parts::MovingParts;
+pub mod buttons;
 pub mod charging;
 mod color_correction;
 mod door_sounds;
@@ -277,6 +278,10 @@ pub struct State {
     /// Dead but still in the world, playing its own death (a barnacle on its ceiling): drawn,
     /// not solid and no target.
     pub corpse: bool,
+    /// Code made it something to pass through (FSOLID_NOT_SOLID).
+    pub not_solid: bool,
+    /// Solid although it is not drawn: a button that only its `rendermode` hides.
+    pub solid_unseen: bool,
 }
 impl State {
     /// A door at or going to its closed position (TS_AT_BOTTOM / TS_GOING_DOWN).
@@ -297,7 +302,8 @@ impl State {
     pub fn collides(&self) -> bool {
         !self.killed
             && !self.corpse
-            && self.visible
+            && !self.not_solid
+            && (self.visible || self.solid_unseen)
             && self.parent.as_ref().is_none_or(|p| p.attachment.is_none())
     }
 }
@@ -518,6 +524,8 @@ pub struct Scene {
     pub player_hurts_friendlies: bool,
     /// Breakable props and brushes in the middle of something.
     pub(crate) breakables: crate::gameplay::Breakables,
+    /// Buttons, levers and valve wheels.
+    pub buttons: buttons::Buttons,
     /// Supply and ammo crates, and the resupplies that pick what the player needs.
     pub crates: crate::crates::Crates,
     /// CBreakableProp::SetPhysicsAttacker: when the player last picked up or dropped a

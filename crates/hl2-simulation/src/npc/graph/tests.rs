@@ -138,6 +138,7 @@ fn owned_switch_is_found_in_its_lever() {
     let forward = (Vec3::new(-7079., -1273., 55.) - eye).normalize();
     let view = UseView::new(eye, forward, feet, false);
     let used = map.scene.find_use(&map.world, &map.physics, &view);
+    let used = used.map(|found| found.entity);
     assert_eq!(used, Some(map.named("tport_switch")));
 }
 

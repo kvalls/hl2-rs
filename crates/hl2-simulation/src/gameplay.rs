@@ -1467,16 +1467,16 @@ impl Inventory {
                     }
                     // TakeDamage -> PassesDamageFilter: the attacker's friends refuse its
                     // projectiles, blasts and thrown props (the bolt's force goes too).
-                    if refuse_damage(world, scene, id, damage.attacker) {
+                    if refuse_damage(world, scene, id, damage.attacker)
+                        || scene.hit_button(world, id, breaking::activator(damage.attacker))
+                    {
                         scene.npc_hit_forces.remove(&id);
                         continue;
                     }
                     let by_character = is_character(world, scene, damage.attacker);
                     let class_health = scene.skill.npc_entity_health(entity);
-                    let Some(state) = scene.states.get_mut(id) else {
-                        continue;
-                    };
-                    if state.killed || scene.breakables.is_breaking(id) {
+                    let state = &mut scene.states[id];
+                    if scene.breakables.is_breaking(id) {
                         continue;
                     }
                     let npc = entity.class().starts_with("npc_");
@@ -2091,9 +2091,7 @@ pub fn apply_hit(
         // damage source (CBreakableProp::OnTakeDamage: prop_data health,
         // GetBreakableDamage modifiers, break sound, gibs); that path decides whether
         // the entity can break.
-        if matches!(e.class(), "func_breakable" | "func_physbox")
-            || crate::brush_solidity::is_breakable_prop(e.class())
-        {
+        if crate::brush_solidity::takes_non_npc_damage(e) {
             let kind = hits::bullet_kind(ammo_type, melee);
             let at = (direction, hit.position);
             let event = hits::entity_damage(id, damage, kind, at, attacker.attacker());

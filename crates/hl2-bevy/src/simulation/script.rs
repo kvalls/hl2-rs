@@ -17,6 +17,9 @@ pub struct Command {
     pub(crate) primary: bool,
     #[serde(default)]
     pub(crate) secondary: bool,
+    /// The Use key stays down, as a valve wheel or a charger needs it.
+    #[serde(default)]
+    pub(crate) use_held: bool,
     pub(crate) label: Option<String>,
     pub(crate) eye: Option<[f32; 3]>,
     pub(crate) yaw: Option<f32>,
@@ -136,6 +139,7 @@ impl super::Simulation {
                 ui: vec![],
                 primary: hands.attack,
                 secondary: false,
+                use_held: false,
                 label: step.label.clone().filter(|_| starts),
                 eye: step.set.filter(|_| starts).map(|[x, y, z]| [x, y, z + 64.]),
                 yaw: Some(hands.yaw),
@@ -252,6 +256,7 @@ impl super::Simulation {
                 }
             }
         } else if let Some(game) = game.as_deref_mut() {
+            game.use_held = c.use_held;
             game.buttons(c.primary, c.secondary);
             game.actions.extend(c.actions);
         }

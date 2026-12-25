@@ -157,8 +157,8 @@ impl Scene {
             } else {
                 self.send(id, "Toggle", "");
             }
-        } else if entity.class() == "func_button" {
-            self.fire(id, "OnPressed", usize::MAX);
+        } else if super::buttons::is_button(entity.class()) {
+            self.use_button(world, id, usize::MAX);
         } else {
             self.prop_player_used(world, id);
         }
@@ -410,20 +410,25 @@ impl Scene {
         }
     }
 
+    /// One draw from the scene's own random numbers: low..high.
+    pub(crate) fn random_range(&mut self, low: f32, high: f32) -> f32 {
+        self.random = self
+            .random
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1);
+        let unit = (self.random >> 40) as f32 / (1u64 << 24) as f32;
+        low + (high - low) * unit
+    }
+
     /// CTimerEntity::ResetTimer: RandomFloat(LowerRandomBound, UpperRandomBound) with
     /// UseRandomTime, else RefireTime (at least LOGIC_TIMER_MIN_INTERVAL 0.01).
     pub(super) fn timer_interval(&mut self, e: &modkit_core::Entity) -> f64 {
         if number(e, "UseRandomTime", 0.) != 0. {
-            self.random = self
-                .random
-                .wrapping_mul(6364136223846793005)
-                .wrapping_add(1);
-            let unit = (self.random >> 40) as f32 / (1u64 << 24) as f32;
             let (low, high) = (
                 number(e, "LowerRandomBound", 0.),
                 number(e, "UpperRandomBound", 0.),
             );
-            f64::from(low + (high - low) * unit).max(0.015)
+            f64::from(self.random_range(low, high)).max(0.015)
         } else {
             number(e, "RefireTime", 1.).max(0.01).max(0.015) as f64
         }

@@ -17,3 +17,11 @@ pub enum ShotEffect {
     /// A light that goes off once.
     Light(FlashLight),
 }
+
+impl super::Gameplay {
+    pub(super) fn push_shot_effect(&mut self, effect: ShotEffect) {
+        self.shot_serial += 1;
+        self.shot_effects
+            .push((self.shot_serial, self.scene.time, effect));
+    }
+}
