@@ -301,10 +301,37 @@ pub(super) fn refuse_damage(
         return false;
     }
     if attacker == Attacker::Player {
-        scene.fire(id, "OnDamagedByPlayer", usize::MAX);
-        scene.fire(id, "OnDamagedByPlayerSquad", usize::MAX);
+        damaged_by_player(scene, id);
     }
     true
+}
+
+/// It counts as being harmed by the player's squad too.
+fn damaged_by_player(scene: &mut Scene, id: usize) {
+    scene.fire(id, "OnDamagedByPlayer", usize::MAX);
+    scene.fire(id, "OnDamagedByPlayerSquad", usize::MAX);
+}
+
+/// The outputs of whatever just lost health. An NPC's (CAI_BaseNPC::OnTakeDamage_Alive) come once
+/// a tick, however many pellets hit it, and two more with them when the player did it; every hit
+/// that leaves it half of its health or less fires OnHalfHealth.
+pub(super) fn fire_damaged(world: &World, scene: &mut Scene, id: usize) {
+    let mut reports = (scene.npc_damage.iter()).filter(|report| report.victim == id);
+    let Some(first) = reports.next() else {
+        scene.fire(id, "OnDamaged", usize::MAX);
+        return;
+    };
+    let (by_player, again) = (first.by_player, reports.next().is_some());
+    if !again {
+        scene.fire(id, "OnDamaged", usize::MAX);
+        if by_player {
+            damaged_by_player(scene, id);
+        }
+    }
+    let half = super::npc_max_health(scene, &world.entities[id], id) / 2.;
+    if scene.states[id].value <= half {
+        scene.fire(id, "OnHalfHealth", usize::MAX);
+    }
 }
 
 /// The same for a bullet or a club, by its ammo.
@@ -358,6 +385,7 @@ pub(super) fn bullet_kind(ammo_type: &str, melee: bool) -> u32 {
 /// A bullet's or a club's hit for the AI's OnTakeDamage_Alive, with its damage force, and the
 /// victim's OnDamaged output.
 pub(super) fn report_hit(
+    world: &World,
     scene: &mut Scene,
     id: usize,
     by_player: bool,
@@ -366,7 +394,7 @@ pub(super) fn report_hit(
 ) {
     let report = crate::entities::NpcDamage::hit(id, by_player, damage, force, club);
     scene.npc_damage.push(report);
-    scene.fire(id, "OnDamaged", usize::MAX);
+    fire_damaged(world, scene, id);
 }
 
 /// A club hit takes all of a barnacle's health, and half as much again from a manhack

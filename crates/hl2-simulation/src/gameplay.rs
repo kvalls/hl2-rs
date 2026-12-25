@@ -1571,7 +1571,7 @@ impl Inventory {
                         }
                     }
                     let dead = scene.states[id].value <= 0.;
-                    scene.fire(id, "OnDamaged", usize::MAX);
+                    hits::fire_damaged(world, scene, id);
                     if dead {
                         let origin = scene.states[id].origin;
                         hits::flame_out(scene, id, origin, npc);
@@ -2113,7 +2113,7 @@ pub fn apply_hit(
     });
     scene.states[id].value -= damage;
     let push = direction * force;
-    hits::report_hit(scene, id, attacker.player, (damage, push), melee);
+    hits::report_hit(world, scene, id, attacker.player, (damage, push), melee);
     if scene.states[id].value <= 0. {
         scene.fire(id, "OnDeath", usize::MAX);
         scene.npc_deaths.push(id);
