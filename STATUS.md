@@ -2444,6 +2444,37 @@ Main validation: five setup/control tests pass; workspace checks pass with **459
 
 Checkpoint: 2026-10-16 session 21 (native canals pistol comparison: metrocop pistol regulator, assault behavior, aiscripted_schedule, player hitboxes; on wip/npc-ai-20261014, not on main); 2026-10-16 session 20 (F4 overlay redesign, AI on by default + ai_disable, citizen heads, DX-level VMT blocks, RPG launch flash, grate fences/gates, combine ball rules; on wip/npc-ai-20261014, not on main); 2026-10-15 session 19 (template makers, StartNPC, NPC health/hitboxes/sneak attacks, NPC weapons in hands, muzzle flashes/tracers, stunstick glow; on wip/npc-ai-20261014, not on main); 2026-10-15 session 18 (terminal-cop policing like native; DESIGN 14w NPC weapons: equip, weapon-model events, pistol fire/reload; on wip/npc-ai-20261014, not on main); 2026-10-14 session 17 (explosions break props, explosive barrels, arsenal + physics merged to main with deferred leftovers, step 14 next); 2026-10-14 session 16 (prop data, chunk gibs, displacement and clip collision, world hinges); 2026-10-13 session 15 (stacked-prop margin, prop CCD frame drop, gibs, NPC studio decals, hinges, debris props; branch head after b0dc562 + debris); session 14 (frag pickup, stuck-on-props fix, NPC hull boxes, prop drag fractions, VPhysics contact margin, prop impact damage/break sound; branch head 5e170d0+docs); session 13 (frag rigid body default); 2026-10-12 session 12 (Claude Code desktop, claude-opus-5-5): cloud arsenal + physics branches validated and fixed locally on `wip/cloud-physics-20261010` (not merged); 2026-10-10 session 11 (arsenal WIP); main unchanged since session 10 (dedeb19 README).
 
+## Current session 83 (2026-12-25)
+
+Branch wip/session83-20261225 off main (session 82, f0e7cb89). JOBS=3. PR #5 (@OrbitalMan, head 033c5a68) had neither the line of fire nor the transition animations.
+
+**Merged:** s82/physics (ed2b9adf): constraints that break, slides, pulleys, motors, thrusters, sensors, magnets, ropes. One replay outcome changed and was recorded: bottles created asleep stay where the map puts them until something touches them, so the second shot of `pistol-breaks-bottle-skin4` meets the bottle beside.
+
+**Playtests play like a person now (owner, 2026-12-25; DESIGN "14z-z27").** The routes use wall chargers, break supply crates, take what lies there; the walkers of both games reload at every lull, and fight whoever is in sight before they walk on: gun in hand, chest or head, cover with an empty magazine or little health. Retail's walker reads the characters around him from the recording the game writes while it runs, ours from the scene.
+
+The fighting walker on d1_canals_01 (route of 173 steps):
+
+- Retail, the part from the barrel scene to the supply crates: four cops shot one after the other, 100 health after the wall charger, nothing given up, alive.
+- Retail, the whole map from its start: over the railway, through the house, both cops on the balcony over the roof shot; nine cops in all, 93 rounds. Dead after 234 s, two thirds of the way: without a round left he stood still in sight of the footbridge, 1000 units away, whose makers send new cops for ever.
+- Ours, the whole map: the same way as far as the roof, then without a round in front of the two cops on the balcony; dead after 151 s.
+- Before the walkers fought (they reloaded and used the chargers only), ours walked the map from its start to the level change in 268 s with 99 health; retail did so without the chargers in 277 s.
+- The rule both runs asked for is written and unit tested, but **not yet walked in either game**: without a round left he goes only for whom he can walk up to and otherwise walks on, and he leaves alone whoever is more than 800 units away (before: 1300).
+- Entity I/O up to the roof: 136 of our 137 events are retail's too (retail 164). What ours lacked: OnDamagedByPlayer of the two railway cops (13 times, corrected since); the rest are boards and cops of a longer fight.
+
+**Changed after the comparison with retail:**
+
+- Cops, soldiers and companions keep their shots off their squadmates (companions off the player too) and step aside for a free line of fire (`ai/line_of_fire.rs`). On d1_canals_01 the rear cop at the boards goes round his mate and shoots 2.2 s after he appeared (retail 2.1 s); before, he shot through his mate.
+- Both line-of-fire tasks go by the enemy's real place (TASK_GET_PATH_TO_ENEMY_LKP_LOS too, as in the SDK). With the last known place, cops who had lost the player found their own spot good enough three times a second and switched between aiming and standing for a minute.
+- Shots at an NPC aim by that NPC's own height. Bullseyes were aimed at as if they were people, 27 to 64 units too high, so scripted shots at boards went over them.
+- An NPC the player hits fires OnDamagedByPlayer and OnDamagedByPlayerSquad at every hit (once a tick), and OnHalfHealth while it has half of its health or less; before, the first two came only with refused damage and the last never. The railway cops of d1_canals_01 stop shooting past the player that way. Unit tests; not yet compared in the game, and the replays ran without it. Open: a companion of the player's squad who hits an NPC fires OnDamagedByPlayerSquad too in the SDK.
+
+**Open differences of d1_canals_01** (besides the lists of sessions 79 to 82):
+
+- Transition animations (standtoshootpistol, shoottostandpistol, crouching, cover): not begun, plan in DESIGN "14z-z27".
+- OnFoundPlayer of barrelpush_cop3 and ledgejump_cop1 starts their schedules more often in retail (9 to 4, 3 to 1).
+- `barrelpush_cop1_assault_rp` fires OnArrival only in ours.
+- The health kit and rounds at (760, -6196, 520) and the battery at (686, -3390, 257) are not on the route: no way there was found in our physics.
+
 ## Current session 82 (2026-12-25)
 
 Branch wip/session82-20261224 off main (session 81, 5eb27a62). JOBS=3. PR #5 (@OrbitalMan, head 033c5a68) was searched for every item; what came from it is credited in the commits.
@@ -3278,6 +3309,13 @@ Claude Code desktop, `claude-opus-5-5`. No subagents. New branch `wip/session35-
 - Tests: hl2-simulation 371 (new: settle timing and impact reset; a landed ragdoll rests and an impact wakes it, a forced sleep holds), strict Clippy and fmt clean; hl2-bevy: only the two known release-only should_panic image tests fail (PR #2's, since session 32). Owned suite (HL2_ROOT, --ignored): 63 pass, 0 fail (artifacts/s35/owned-suite.log). Regression artifacts/s35-regression: movement 26/26, weapons 17/17, attention 26/26; finals vs s34-regression: Breen slate 9 px (max 5), the rest identical.
 
 ### Open bugs and issues for future branches (consolidated 2026-10-28, owner request)
+
+Session 83 (details in "Current session 83"; the open lists of sessions 79 to 82 stand in their own sections):
+- d1_canals_01 has not been walked to its exit by the walkers that fight; their last rules (without a round he walks on, 800 units at most) were not run in either game.
+- Transition animations between standing, aiming and cover are missing (DESIGN "14z-z27" has the plan).
+- Two cops start their schedules on OnFoundPlayer more often in retail; one assault point fires OnArrival only in ours.
+- A companion who hits an NPC does not fire its OnDamagedByPlayerSquad.
+- The frame time of the new line of fire was not measured.
 
 Session 78 (details in "Current session 78"):
 - Decals: the color of blood is matched for a frame of gamma 0.3, not exact elsewhere (DESIGN "14z-z12"); a static prop's marks follow the world rule, so their v is upside down.

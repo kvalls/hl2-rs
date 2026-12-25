@@ -2537,6 +2537,68 @@ fits on a map; try06.py plays a stretch from any place; nplay.sh plays the route
 Tools of this step: a worktree per topic whose third-party builds are hard links; never link our own crates, or the
 trees overwrite each other's programs.
 
+14z-z27. Supplies and reloading in playtests, the line of fire, transition animations (2026-12-25)
+
+A playtest plays as a person does (owner, 2026-12-25): whoever is hurt or short of rounds uses the wall chargers,
+breaks the supply crates on his way and takes what lies there, and he fills up his magazine at every lull. Both
+walkers, ours (`simulation/route.rs`) and the one that drives the retail game, follow the same rules:
+
+- `"use": true, "hold": 4.0` keeps Use pressed for so many seconds: a wall charger gives a point of health every tenth
+  of a second and stops by itself at full health.
+- He reloads by himself once he shot and nobody he fights has been there for 0.3 s. A step without `fight` in the middle
+  of a fight takes him behind cover, so he reloads there too. A full magazine ignores the key, as in Source.
+- He fights by himself (`simulation/route/fight.rs`): whoever would shoot or strike him, lives, is nearer than 800
+  units and stands in sight comes before the route, whose step waits meanwhile. He takes his gun instead of the crowbar,
+  aims at the chest, or at the head where only that shows, shoots the nearest one until it is gone, keeps his eyes on the
+  place for a second and walks on; what the route wants he takes in hand again at the next step that strikes or fights
+  with it. With an empty magazine, or once for every foe with less than 35 health, he goes back the way he came to the
+  nearest place nobody sees. A foe he cannot get in ten seconds of fighting in all is left alone for as long. Steps
+  that jump, hold keys, chase somebody by name or say `"calm": true` (out of the way of a rolling barrel) keep to the
+  route. Without a round left he goes only for whom he can walk up to (600 units, about his own height) and from
+  everybody else he walks on. The pistol's trigger is down for a fifth of a quarter second: it regains its aim only while the trigger is up.
+- What he knows: in ours the scene's NPCs, their feelings toward the player and the sight rays of the AI. In retail the
+  recording that the game writes while it plays, decoded at once (every character near the player, his health, weapon
+  and magazine, up to a second old and carried on by their speed), and the brushes of the installed map for what hides them.
+
+The line of fire (`ai/line_of_fire.rs`, Source SDK 2013: CBaseCombatWeapon::WeaponLOSCondition,
+CAI_BaseNPC::WeaponLOSCondition, PointInSpread, CAI_TacticalServices::FindLateralLos). Found on d1_canals_01, where two
+cops assault boards one behind the other: in retail the rear one steps beside the front one and breaks his own boards,
+in ours he shot through his mate's back.
+
+- A shot needs a free line from the gun (55 units up) to the enemy's eyes, else to its middle. The first body in that
+  line decides: a hated one takes the shot, anybody else blocks it (COND_WEAPON_BLOCKED_BY_FRIEND).
+- A squadmate also blocks it from beside the line: nearer than the enemy, less than 96 units off on the map, and either
+  within the cosine 0.99145 of the shot's direction or his body (hull width x 1.414) reaches the line. Companions spare
+  the player in the same way (COND_WEAPON_PLAYER_IN_SPREAD).
+- SCHED_ESTABLISH_LINE_OF_FIRE looks beside the NPC before it asks the node graph: where it stands, then five steps of 48
+  units to its left and right, nearest first; from there it must see the enemy, have a free shot and get there in a
+  straight walk. Both path tasks use the enemy's real place, also the one named after the last known position: with that
+  one, three cops who had lost the player found their own spot good enough three times a second, for a minute.
+- Shots at an NPC aim by its own height (`ai_hull::aim_height`: three quarters of the way to its middle up to its eyes;
+  a bullseye is a point). Bullseyes were aimed at like people, so scripted shots at boards went over them.
+- `AiRuntime::spared` collects bodies and squadmates once per think of an armed NPC; `SceneMotor` asks the
+  same rule for places.
+
+Next step, not begun: transition animations. In retail a cop who draws up to shoot plays `standtoshootpistol` before
+`pistolangryidle2` and `shoottostandpistol` afterwards; ours jumps from pose to pose. What the SDK and the installed
+models say:
+
+- A sequence names the node it begins on and the one it ends on (mstudioseqdesc_t +112, +116, flags +120); the model has a
+  node table with names (studiohdr 248, 252, 256). Included models' nodes are merged by name, and then the graph's answer
+  is the goal node itself. police_animations: standing_pistol and shooting_pistol, linked by the two sequences above; the
+  SMG has no such link, crouching and low cover have. male_shared (citizens, Barney) has standing, crouching, shooting,
+  RPG and cover nodes with their links; combine_soldier has none.
+- CAI_BaseNPC::MaintainActivity: while the sequence shown is not the ideal one and both have different nodes, the first
+  sequence that begins on the node he is on and ends on the goal's plays through as ACT_TRANSITION, then the ideal one.
+  No node on either side, the same node or no such sequence: straight to the ideal one. A new ideal activity during a
+  transition waits for its end, the NPC does not move meanwhile, and an activity counts as finished only when the
+  ideal sequence itself is.
+- Where: `source-assets` reads nodes into `modkit_core::animation::Sequence` and loads the linking sequences together with
+  the ones they link; `entities/sequences.rs` picks the transition; `SceneMotor::set_activity` and `activity_finished`
+  wait for it; `Controller::set_playback` holds the walker as it does for a fast headcrab's pause.
+- Retail's times to compare with (d1_canals_01, both cops appear at 117.49 s): cop 1 standtoshootpistol 117.77, ready at
+  118.29, shots 118.92, 120.28, 121.44; cop 2 standtoshootpistol 117.63, beside his mate at 119.62, shot 119.73.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.
