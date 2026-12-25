@@ -13,7 +13,7 @@ use source_assets::{vpk::Vfs, vtf};
 use std::collections::{BTreeMap, HashMap};
 mod canister_trails;
 mod electric_spark;
-mod eyes;
+pub(crate) mod eyes;
 pub const SPRITES: &[&str] = &[
     "effects/ar2_altfire1",
     "effects/ar2_altfire1b",

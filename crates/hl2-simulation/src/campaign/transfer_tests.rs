@@ -201,7 +201,7 @@ fn same_named_props_round_trip_with_live_motion_damage_and_stable_identity() {
     let v = Vec3::new(10., 20., 30.);
     let spin = Vec3::new(0., 17., 90.);
     physics.set_body_velocity(handle, v, spin);
-    physics.disable_motion(2);
+    physics.disable_motion(2, crate::physics::motion::Hold::default());
     let mut b = map("b", "100 0 0");
     b.entities.push(entity(
         "prop_physics",

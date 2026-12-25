@@ -74,6 +74,12 @@ pub struct Step {
     #[serde(default = "patience")]
     pub timeout: f64,
     pub jump: bool,
+    /// The jump key stays down for the whole step: up in the water.
+    pub rise: bool,
+    /// Jumps again and again on the way, until he is up somewhere.
+    pub hop: bool,
+    /// Strikes or shoots as long as the step lasts.
+    pub attack: bool,
     pub crouch: bool,
     pub sprint: bool,
     pub slow: bool,

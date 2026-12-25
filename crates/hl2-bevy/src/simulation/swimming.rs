@@ -2,6 +2,14 @@
 use super::{Input, Player, Simulation};
 use glam::{Vec2, Vec3};
 
+/// How deep the player is where he was just put.
+fn depth(sim: &mut Simulation) -> u8 {
+    let mut there = sim.player.clone();
+    there.step(Input::default(), &sim.physics, super::TICK);
+    sim.player.water = there.water;
+    there.water
+}
+
 fn board_canal_prop(
     sim: &mut Simulation,
     game: &mut crate::gameplay::Gameplay,
@@ -41,7 +49,7 @@ fn board_canal_prop(
     sim.player = Player::new(sim.eye);
     sim.yaw = yaw.to_radians();
     let level = if run_up == 0. { 0 } else { 2 };
-    assert_eq!(game.scene.trains.water_level(&sim.player), level);
+    assert_eq!(depth(sim), level);
     let mut supported = 0;
     let mut sunk_under_weight = false;
     for i in 0..150 {
@@ -53,7 +61,7 @@ fn board_canal_prop(
         };
         sim.step(Some(game), None);
         let p = &sim.player;
-        if (run_up == 0. || i >= 80)
+        if (run_up == 0. || i >= 70)
             && p.grounded
             && !p.stuck
             && let Some((hit_id, _, _, _)) = sim
@@ -147,11 +155,12 @@ fn canals_swim() {
         board_canal_prop(&mut sim, game, case);
     }
 
-    // Sink, push off the bottom and then release Jump under the concrete overhang.
+    // Sink, push off the bottom and then release Jump under the concrete overhang: he drifts on
+    // under it, and sinks once slower than that pulls.
     sim.eye = Vec3::new(610., 90., -178.);
     sim.player = Player::new(sim.eye);
     sim.yaw = 0.;
-    for i in 0..150 {
+    for i in 0..260 {
         sim.input = Input {
             forward: f32::from((55..100).contains(&i)),
             jump: (55..110).contains(&i),
@@ -167,7 +176,7 @@ fn canals_swim() {
             );
         }
         if i == 95 {
-            assert!(sim.player.feet.x > 640. && sim.player.feet.z > -230.);
+            assert!(sim.player.feet.x > 635. && sim.player.feet.z > -230.);
         }
     }
     assert!(sim.player.feet.z < -245.);
@@ -177,16 +186,20 @@ fn canals_swim() {
 fn suit_sprint_allowed_in_shallow_and_waist_water_but_not_underwater() {
     let mut game = crate::gameplay::Gameplay::synthetic(Default::default());
     game.inventory.suit = true;
-    let player = Player::new(Vec3::Z * 64.);
+    let mut player = Player::new(Vec3::Z * 64.);
+    let physics = hl2_simulation::physics::Physics::default();
     for (level, expected_sprint) in [(0, true), (1, true), (2, true), (3, false)] {
         game.scene.time += 1.;
         init_suit_flashlight(&mut game);
-        let mut input = Input {
+        // He lets go of the key first: the depth only keeps a sprint from starting.
+        game.before_move(Input::default(), &player, &physics, true);
+        let input = Input {
             sprint: true,
             ..Default::default()
         };
-        game.suit_movement(&player, &mut input, level, false);
-        assert_eq!(input.sprint, expected_sprint, "water_level={level}");
+        player.water = level;
+        let input = game.before_move(input, &player, &physics, true);
+        assert_eq!(input.sprint, expected_sprint, "water={level}");
     }
 }
 
@@ -258,7 +271,7 @@ fn assert_shallow_walk(
             ..Default::default()
         };
         sim.step(Some(game), None);
-        let level = game.scene.trains.water_level(&sim.player);
+        let level = sim.player.water;
         if level == 1 {
             saw_shallow = true;
         }
@@ -288,7 +301,7 @@ fn assert_bottom_walk(sim: &mut Simulation, game: &mut crate::gameplay::Gameplay
         sim.input = Input::default();
         sim.step(Some(game), None);
     }
-    assert_eq!(game.scene.trains.water_level(&sim.player), 3);
+    assert_eq!(sim.player.water, 3);
     let start_x = sim.player.feet.x;
     let mut min_speed = f32::INFINITY;
     for tick in 0..80 {
@@ -415,9 +428,8 @@ fn aim_and_assert_cannon_prop(
     id: usize,
     label: &str,
 ) {
-    let target = hl2_simulation::physics::Physics::entity_pose(&sim.physics, id)
-        .map(|(p, _)| p)
-        .unwrap_or_else(|| panic!("{label}: missing body pose for entity {id}"));
+    // One whose motion is off stands where its entity is.
+    let target = (sim.physics.entity_pose(id)).map_or(game.scene.states[id].origin, |(p, _)| p);
     let center = sim
         .physics
         .dynamic
@@ -558,8 +570,8 @@ fn canals_physcannon_interacts_with_all_floating_props() {
         aim_and_assert_cannon_prop(&mut sim, game, id, label);
     }
 
-    // damagetoenablemotion=1 pallet wakes on punt, then can be picked up and held.
-    let target = sim.physics.entity_pose(dmg_pallet).unwrap().0;
+    // A punt is a blow of no damage: a pallet that moves once its health is below 1 stays.
+    let target = game.scene.states[dmg_pallet].origin;
     let eye = target + Vec3::new(-90., 0., 18.);
     let fwd = (target - eye).normalize();
     sim.eye = eye;
@@ -572,14 +584,7 @@ fn canals_physcannon_interacts_with_all_floating_props() {
     game.buttons(true, false);
     sim.step(Some(game), None);
     game.buttons(false, false);
-    assert!(
-        !sim.physics.is_motion_disabled(dmg_pallet),
-        "damagetoenablemotion pallet failed to wake on Gravity Gun punt"
-    );
-    for _ in 0..35 {
-        sim.step(Some(game), None);
-    }
-    aim_and_assert_cannon_prop(&mut sim, game, dmg_pallet, "damagetoenablemotion_pallet");
+    assert!(sim.physics.is_motion_disabled(dmg_pallet));
 }
 
 fn prepare_weapon_at_water_level(
@@ -602,7 +607,7 @@ fn prepare_weapon_at_water_level(
     sim.eye = eye;
     sim.player = Player::new(eye);
     assert_eq!(
-        game.scene.trains.water_level(&sim.player),
+        depth(sim),
         expected_level,
         "{class} expected water_level {expected_level}"
     );

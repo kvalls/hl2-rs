@@ -2,7 +2,7 @@
 //! tick (DESIGN 14b), or a hull-box NPC's model-shaped colliders when its model has none. Only
 //! traces see them (CBaseAnimating::TestHitboxes; the NPC's hull box moves and touches): the
 //! broad phase never holds them, so they form no contact pairs and cost nothing when they move.
-use super::{angles, mat4_pose, npc_hull, Physics, SCALE, TRACE_ONLY_NPC_GROUPS};
+use super::{angles, mat4_pose, npc_shadow::named_hull, Physics, SCALE, TRACE_ONLY_NPC_GROUPS};
 use crate::npc_probe::CONTENTS_MONSTER;
 use glam::{Mat4, Quat, Vec3};
 use modkit_core::{animation::Rig, ModelInstance, World};
@@ -117,7 +117,7 @@ impl Physics {
         asset: &[modkit_core::Surface],
         query_start: Option<usize>,
     ) -> bool {
-        let studio = npc_hull(&instance.kind).is_some()
+        let studio = named_hull(world, instance).is_some()
             && world
                 .rigs
                 .get(&instance.asset_key())
@@ -141,7 +141,7 @@ impl Physics {
         surfaceprop: Option<&str>,
         query_start: Option<usize>,
     ) {
-        let (Some(id), Some((mins, maxs))) = (instance.entity, npc_hull(&instance.kind)) else {
+        let (Some(id), Some((mins, maxs))) = (instance.entity, named_hull(world, instance)) else {
             return;
         };
         for c in self.entity_colliders.get(&id).cloned().unwrap_or_default() {

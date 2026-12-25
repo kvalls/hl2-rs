@@ -135,10 +135,10 @@ pub(super) fn model_motion(
         if !wanted.contains(&name) || result.contains_key(&name) {
             continue;
         }
-        // Owned Barney geometry is v44 and includes v48 animation models. Only the
-        // shared header/label/include traversal applies to other container versions.
-        if version != 48 {
-            bail!("movement decoding requires MDL version 48: {path}:{name}");
+        // The animations' movement records are laid out alike from version 44 (the installed
+        // male_cheaple and police_cheaple) to 48.
+        if !(44..=48).contains(&version) {
+            bail!("movement decoding requires MDL versions 44 to 48: {path}:{name}");
         }
         let animations = AnimationTable {
             count: animation_count,

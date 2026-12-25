@@ -14,6 +14,7 @@ use source_assets::scenes::EventType;
 use source_assets::vpk::Vfs;
 mod ai_turns;
 mod ambient;
+mod audit;
 mod brush_triggers;
 mod doors;
 mod filters;
@@ -767,85 +768,26 @@ fn metrocops_idle_on_their_weapon_translated_idle_activity() {
     assert_eq!(scene.states[1].animation, "smg1idle1");
     assert_eq!(scene.states[2].animation, "idle_baton");
 }
+/// Scene keeps whether a camera is enabled; `ai::combine_camera` moves it.
 #[test]
-fn combine_cameras_deploy_retract_and_redeploy() {
-    use modkit_core::{
-        animation::{Clip, Rig, Sequence},
-        ModelInstance,
-    };
-    let clip = |frames: usize, looping: bool| Clip {
-        layer: Default::default(),
-        events: Vec::new(),
-        fps: 30.,
-        looping,
-        frames: vec![vec![]; frames],
-    };
-    let seq = |name: &str, activity: &str, order: u32| Sequence::new(name, activity, 1, order);
+fn combine_cameras_are_enabled_and_disabled_by_flag_and_input() {
     let w = World {
         entities: vec![
             entity("npc_combine_camera", "cam", &[]),
             entity("npc_combine_camera", "sleeper", &[("spawnflags", "128")]),
         ],
-        model_instances: (0..2)
-            .map(|id| ModelInstance {
-                model: "camera.mdl".into(),
-                origin: Vec3::ZERO,
-                angles: Vec3::ZERO,
-                scale: 1.,
-                kind: "npc_combine_camera".into(),
-                solid: false,
-                solid_mode: None,
-                entity: Some(id),
-                ..Default::default()
-            })
-            .collect(),
-        rigs: BTreeMap::from([(
-            "camera.mdl#0".into(),
-            Rig {
-                clips: BTreeMap::from([
-                    ("idle".into(), clip(11, true)),
-                    ("idlealert".into(), clip(11, true)),
-                    ("ai_retract".into(), clip(48, false)),
-                ]),
-                sequences: vec![
-                    seq("idle", "ACT_COMBINE_CAMERA_CLOSED_IDLE", 0),
-                    seq("idlealert", "ACT_COMBINE_CAMERA_OPEN_IDLE", 1),
-                    seq("ai_retract", "ACT_COMBINE_CAMERA_CLOSE", 2),
-                ],
-                ..Default::default()
-            },
-        )]),
         ..Default::default()
     };
     let mut scene = Scene::new(&w);
-    // Spawn: deployed unless StartInactive.
-    assert_eq!(scene.states[0].animation, "idlealert");
-    assert_eq!(scene.states[1].animation, "idle");
-    assert!(!scene.states[1].enabled);
-    // Toggle off plays the close transition, then rests in closed idle.
+    let enabled = |scene: &Scene| [scene.states[0].enabled, scene.states[1].enabled];
+    assert_eq!(enabled(&scene), [true, false]);
     scene.send(0, "Toggle", "");
-    scene.tick(&w, Vec3::ZERO, 0.015);
-    assert_eq!(scene.states[0].animation, "ai_retract");
-    for _ in 0..120 {
-        scene.tick(&w, Vec3::ZERO, 0.015);
-    }
-    assert_eq!(scene.states[0].animation, "idle");
-    // Enable redeploys; enabling an enabled camera changes nothing.
-    scene.send(0, "Enable", "");
     scene.send(1, "Enable", "");
     scene.tick(&w, Vec3::ZERO, 0.015);
-    assert_eq!(
-        (
-            scene.states[0].animation.as_str(),
-            scene.states[1].animation.as_str()
-        ),
-        ("idlealert", "idlealert")
-    );
-    assert!(
-        scene.diagnostics.unsupported.is_empty(),
-        "{:?}",
-        scene.diagnostics.unsupported
-    );
+    assert_eq!(enabled(&scene), [false, true]);
+    scene.send(1, "SetAngry", "");
+    scene.tick(&w, Vec3::ZERO, 0.015);
+    assert_eq!(scene.ai_inputs.len(), 1);
 }
 #[test]
 fn a_scanners_pose_reaches_its_parameters_and_the_pose_signature() {
@@ -871,12 +813,12 @@ fn a_scanners_pose_reaches_its_parameters_and_the_pose_signature() {
         face_yaw,
         ..Default::default()
     };
-    scene.scanner_poses.insert(0, turned(10.));
+    scene.parts.scanners.insert(0, turned(10.));
     assert_eq!(scene.actor_pose_values(&rig, 0), [0.75]);
     let first = scene.pose_signature(0);
     assert_ne!(first, rest);
     // A cached pose would freeze the face: every change has to show in the key.
-    scene.scanner_poses.insert(0, turned(11.));
+    scene.parts.scanners.insert(0, turned(11.));
     assert_ne!(scene.pose_signature(0), first);
 }
 

@@ -18,6 +18,15 @@ fn initial_animation(e: &Entity) -> String {
         .to_lowercase()
 }
 
+/// The value a math_counter, logic_branch or logic_compare begins with.
+fn start_value(e: &Entity) -> f32 {
+    let key = match e.class() {
+        "logic_branch" | "logic_compare" => "InitialValue",
+        _ => "startvalue",
+    };
+    number(e, key, 0.)
+}
+
 /// How a door or other mover travels, from its keyvalues.
 struct Motion {
     direction: Vec3,
@@ -53,8 +62,10 @@ impl Motion {
         // CFuncMoveLinear::Spawn sizes a MoveDistance of 0 or less from the brush.
         let travel = Some(number(e, "movedistance", 0.))
             .filter(|d| *d > 0.)
-            .unwrap_or(sized)
-            .max(0.01);
+            .unwrap_or(sized);
+        // A lip wider than the brush sends it the other way (the lift that takes Kleiner up:
+        // "down", 8 units thick, lip 96); one just as wide leaves it where it is.
+        let travel = if travel.abs() < 0.01 { 0.01 } else { travel };
         let rotating = matches!(e.class(), "func_door_rotating" | "prop_door_rotating");
         let prop_door = (e.class() == "prop_door_rotating").then(|| prop_door_start(e, flags));
         let angle = prop_door.map_or_else(
@@ -213,7 +224,7 @@ impl Scene {
         self.spawn_breakable_surfs(world);
         self.sprites.spawn(world);
         self.render_fx.spawn(world);
-        self.trains.player_ladders.spawn(world);
+        self.trains.player_ladders.spawn(&world.entities);
         self.trains.water = modkit_core::BrushSet::new(world.water_brushes.clone());
         self.dynamic_lights.spawn(world, self.time);
         // Again, with the styles of those.
@@ -359,7 +370,7 @@ impl Scene {
             rate: if rotating {
                 speed.to_radians() / angle.abs().max(0.001)
             } else {
-                speed / travel
+                speed / travel.abs()
             },
             locked: flags & 2048 != 0
                 || e.get("locked") == Some("1")
@@ -377,7 +388,7 @@ impl Scene {
             touchers: Vec::new(),
             touch_armed: false,
             last_trigger: -1e6,
-            value: number(e, "startvalue", 0.),
+            value: start_value(e),
             timer_at: if e.class() == "logic_relay" {
                 0.
             } else {

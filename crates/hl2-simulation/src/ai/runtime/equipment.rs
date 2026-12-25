@@ -301,6 +301,11 @@ impl AiRuntime {
             self.barnacles.insert(id, barnacle);
             return true;
         }
+        if let Some(camera) = crate::ai::combine_camera::Camera::for_entity(e) {
+            self.applied_relationships.stale = true;
+            self.cameras.insert(id, camera);
+            return true;
+        }
         match Self::actor_for(id, e, &self.weapon_defs) {
             Some(actor) => {
                 self.applied_relationships.stale = true;

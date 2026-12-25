@@ -44,8 +44,17 @@ impl Gameplay {
             // borrow. In particular, do not re-read the limit partway through.
             let start = self.world.entities.len();
             for request in group {
-                let copy = request.instantiate(&self.world, self.world.entities.len());
+                let mut copy = request.instantiate(&self.world, self.world.entities.len());
+                if let (true, Some(instance)) = (copy.0.class().starts_with("weapon_"), &mut copy.1)
+                {
+                    // A weapon is an object that falls, like a physics prop.
+                    (instance.kind, instance.solid) = ("prop_physics".into(), true);
+                }
                 let id = self.insert_copy(request.source, copy, physics);
+                if self.world.entities[id].class().starts_with("weapon_") {
+                    // CBaseCombatWeapon::FallInit: COLLISION_GROUP_WEAPON.
+                    physics.set_weapon_group(id);
+                }
                 if request.velocity != Vec3::ZERO {
                     physics.add_entity_velocity(id, request.velocity, Vec3::ZERO);
                 }

@@ -18,6 +18,7 @@ mod world_edits;
 pub use world_edits::WorldChange;
 pub(crate) mod world_swap;
 pub use world_swap::Swapped;
+mod steps;
 mod weapons_stage;
 mod zombies;
 use anyhow::Result;
@@ -175,7 +176,7 @@ pub struct Gameplay {
     weapon_sounds: hl2_simulation::sounds::WeaponAnimationSounds,
     /// Client sound events of entity animations (NPC footsteps).
     entity_sounds: hl2_simulation::sounds::EntityAnimationSounds,
-    pub footsteps: hl2_simulation::footsteps::Footsteps,
+    pub(crate) body: steps::Body,
     /// Local player damage intake at the current skill (see [`Gameplay::set_skill`]).
     pub player_damage: hl2_simulation::player_damage::PlayerDamage,
     /// Client "Damage" messages not yet shown by the HUD.
@@ -282,8 +283,8 @@ impl Gameplay {
     /// CBasePlayer::Event_Killed and DeathSound, the tick the health runs out.
     fn player_dies(&mut self, player: &mut modkit_core::movement::Player, suit: bool) {
         use hl2_simulation::player_damage::DMG_FALL;
+        player.stand();
         player.dead = true;
-        player.crouched = false;
         self.scene.player_dead = true;
         self.inventory.stop_suit_zoom(self.scene.time);
         self.zoom_held = false;
@@ -327,96 +328,6 @@ impl Gameplay {
                 .push(hl2_simulation::sounds::SoundRequest {
                     volume: Some(0.25),
                     ..name.into()
-                });
-        }
-    }
-    /// CategorizeGroundSurface for the next movement step: the surfaceprop of the
-    /// face under the feet (the same lookup as the footsteps), or the defaults when
-    /// nothing is found or the surface table is not loaded.
-    pub fn ground_surface(
-        &self,
-        physics: &Physics,
-        feet: Vec3,
-    ) -> modkit_core::movement::GroundSurface {
-        self.impacts
-            .ground_property(&self.world, physics, &self.scene, feet, 4.)
-            .and_then(|prop| self.world.surface_materials.get(&prop.to_lowercase()))
-            .map(|m| modkit_core::movement::GroundSurface {
-                friction: m.friction,
-                max_speed_factor: m.max_speed_factor,
-                jump_factor: m.jump_factor,
-            })
-            .unwrap_or_default()
-    }
-    /// SDK step sounds for one movement tick: UpdateStepSound with the state before the move,
-    /// then the jump or landing step the move produced.
-    pub fn step_sounds(
-        &mut self,
-        physics: &Physics,
-        before: hl2_simulation::footsteps::State,
-        feet: Vec3,
-        player: &modkit_core::movement::Player,
-    ) {
-        let world = self.world.clone();
-        let surface_at = |game: &Self, at: Vec3| {
-            game.impacts
-                .ground_property(&world, physics, &game.scene, at, 4.)
-                .map(|prop| game.impacts.step_surface(&prop))
-        };
-        let mut steps = Vec::new();
-        let mut footsteps = std::mem::take(&mut self.footsteps);
-        let after_water_level = self.scene.trains.water_level(player);
-        if !player.dead
-            && let Some(enter) = footsteps.crossing(after_water_level)
-        {
-            self.scene.sounds.push("Player.Swim".into());
-            // CONTENTS_WATER only on entry. Slime also plays the exit sound.
-            let ankle = player.feet + Vec3::Z;
-            if !enter
-                || self
-                    .scene
-                    .trains
-                    .water
-                    .trace(ankle, ankle, Vec3::ZERO, Vec3::ZERO, 0x20)
-                    .start_solid
-            {
-                self.scene.sounds.push("Player.Wade".into());
-            }
-            let speed = before.velocity.length().max(player.velocity.length()).max(
-                before
-                    .velocity
-                    .truncate()
-                    .length()
-                    .hypot(player.landed.unwrap_or(0.)),
-            );
-            self.scene.player_splash(player.feet, speed);
-        }
-        steps.extend(footsteps.update(before, TICK, || {
-            if before.on_ladder {
-                Some(self.impacts.step_surface("ladder"))
-            } else if before.water_level != 0 {
-                Some(self.impacts.step_surface(if before.water_level == 1 {
-                    "water"
-                } else {
-                    "wade"
-                }))
-            } else {
-                surface_at(self, feet)
-            }
-        }));
-        if player.jumped {
-            steps.extend(footsteps.jump(surface_at(self, feet)));
-        }
-        if let Some(fall) = player.landed {
-            steps.extend(footsteps.land(fall, || surface_at(self, player.feet)));
-        }
-        self.footsteps = footsteps;
-        for step in steps {
-            self.scene
-                .sounds
-                .push(hl2_simulation::sounds::SoundRequest {
-                    volume: Some(step.volume),
-                    ..step.sound.into()
                 });
         }
     }
@@ -771,21 +682,13 @@ impl Gameplay {
         performance: Option<&crate::performance::Performance>,
     ) {
         self.tick_actions(physics, player, eye, direction, fly);
-        // VPhysics objects move in the physics world; scene logic (trigger touches of
-        // physics objects and their filters) reads their current pose.
-        for &id in physics.dynamic.keys() {
-            if let (Some((origin, rotation)), Some(state)) =
-                (physics.entity_pose(id), self.scene.states.get_mut(id))
-            {
-                state.origin = origin;
-                state.rotation = rotation;
-            }
-        }
+        self.scene.follow_objects(physics);
         timed(performance, "sim_scene", || {
             (self.scene).clear_the_way(&self.world, physics, player, TICK);
             self.scene.tick(&self.world, player.feet, TICK);
         });
-        self.apply_motion_changes(physics);
+        self.inventory
+            .carry_out_orders(&self.weapons, &self.world, &mut self.scene, physics);
         if let Some(remove_suit) = self.scene.strip_player.take() {
             self.strip_player(physics, remove_suit);
             self.scene.strip_weapons = false;
@@ -793,19 +696,15 @@ impl Gameplay {
             self.strip_weapons(physics);
         }
         self.tick_npc_makers(physics, player, eye, direction);
-        self.inventory.water_level = if fly {
-            0
-        } else {
-            self.scene.trains.water_level(player)
-        };
+        self.inventory.water_level = if fly { 0 } else { player.water };
         self.weapons_stage(physics, player, eye, direction);
         self.tick_crates(physics, player);
         for (id, state) in self.scene.states.iter().enumerate() {
             physics.set_entity(id, state.origin, state.rotation, state.collides());
         }
-        // Studio hitboxes follow each NPC's animated skeleton (bullet hitgroups).
+        // NPCs' hitboxes and animated props' solids follow their skeletons.
         timed(performance, "sim_hitboxes", || {
-            hl2_simulation::gameplay::pose_npc_hitboxes(&self.world, &self.scene, physics);
+            hl2_simulation::posed_colliders::pose(&self.world, &self.scene, physics);
         });
         self.tick_projectiles_and_aim(physics, player, eye, direction);
         timed(performance, "sim_query_refresh", || {

@@ -100,3 +100,17 @@ impl AiRuntime {
             .collect()
     }
 }
+
+/// WorldSpaceCenter / EyePosition heights of an NPC by class (`ai_hull`).
+pub(super) fn center_z(world: &World, id: usize) -> f32 {
+    world
+        .entities
+        .get(id)
+        .map_or(36., |e| crate::ai_hull::center_height(e.class()))
+}
+pub(super) fn eye_z(world: &World, id: usize) -> f32 {
+    world
+        .entities
+        .get(id)
+        .map_or(64., |e| crate::ai_hull::eye_height(e.class()))
+}

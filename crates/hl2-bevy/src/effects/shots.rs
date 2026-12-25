@@ -1,4 +1,4 @@
-//! This frame's new shot effects and the scanners' lit eyes.
+//! This frame's new shot effects and the scanners' and cameras' lit eyes.
 use super::Effects;
 use crate::gameplay::Gameplay;
 
@@ -25,6 +25,8 @@ pub(super) fn shot_effects(
     } = effects;
     source.eye_flares.clear();
     let eyes = game.ai.scanner_eyes(&game.world, &game.scene);
+    source.eye_flares.extend(eyes);
+    let eyes = game.ai.camera_eyes(&game.world, &game.scene);
     source.eye_flares.extend(eyes);
     source.manhack_glows.clear();
     let glows = game.ai.manhack_glows(&game.world, &game.scene);

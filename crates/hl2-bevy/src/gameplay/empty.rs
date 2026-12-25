@@ -58,7 +58,7 @@ impl Gameplay {
             caption_messages: vec![],
             weapon_sounds: Default::default(),
             entity_sounds: Default::default(),
-            footsteps: Default::default(),
+            body: Default::default(),
             player_damage: prepared.player_damage,
             damage_messages: Vec::new(),
             suit: Default::default(),

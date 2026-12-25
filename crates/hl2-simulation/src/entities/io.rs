@@ -348,7 +348,11 @@ impl Scene {
                     p.parameter.trim().to_string(),
                 );
             }
-            "kill" => self.remove_entity(id),
+            // Removal takes the children along in either case (UpdateOnRemove).
+            "kill" | "killhierarchy" => self.remove_entity(id),
+            "fireuser1" | "fireuser2" | "fireuser3" | "fireuser4" => {
+                self.fire(id, &format!("OnUser{}", &input[8..]), p.activator);
+            }
             "enable" => self.set_enabled(e, id, true),
             "disable" => self.set_enabled(e, id, false),
             "toggleenabled" if class.starts_with("env_soundscape") => {
@@ -573,6 +577,7 @@ fn is_ai_input(class: &str, input: &str) -> bool {
             "setpolicegoal" | "activatebaton" | "enablemanhacktoss"
         ),
         "ai_goal_police" => matches!(input, "enableknockout" | "disableknockout"),
+        "npc_combine_camera" => matches!(input, "setangry" | "setidle"),
         "npc_barnacle" => matches!(input, "droptongue" | "setdroptonguespeed" | "letgo"),
         "npc_citizen" | "npc_barney" | "npc_alyx" => input == "giveweapon",
         "npc_crow" | "npc_pigeon" | "npc_seagull" => input == "flyaway",
@@ -618,6 +623,7 @@ fn is_ai_input(class: &str, input: &str) -> bool {
                 | "playerstoppedblocking"
         ),
         "info_node_link" | "info_node_link_controller" => matches!(input, "turnon" | "turnoff"),
+        "info_node_hint" => matches!(input, "enablehint" | "disablehint"),
         "ai_relationship" => matches!(input, "applyrelationship" | "revertrelationship"),
         "ai_changehintgroup" => input == "activate",
         "ai_script_conditions" => matches!(input, "enable" | "disable"),

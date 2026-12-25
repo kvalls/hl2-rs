@@ -3,44 +3,6 @@ use super::Gameplay;
 use glam::Vec3;
 
 impl Gameplay {
-    pub(crate) fn suit_movement(
-        &mut self,
-        player: &modkit_core::movement::Player,
-        input: &mut modkit_core::movement::Input,
-        water_level: u8,
-        ladder: bool,
-    ) {
-        let allowed = input.sprint
-            && self.inventory.suit
-            && input.max_speed.is_none()
-            && !player.dead
-            && !input.crouch
-            && !player.crouched
-            && water_level < 3
-            && !ladder
-            && self.ai.barnacle_hold().is_none()
-            && !self.scene.globals.is_on("suit_no_sprint");
-        self.player_breath(water_level == 3 && !player.dead);
-        input.sprint = self.scene.flashlight.sprint(
-            input.sprint,
-            allowed,
-            player.velocity.truncate().length_squared() > 0.01,
-            self.scene.time,
-        );
-    }
-    pub(crate) fn player_breath(&mut self, underwater: bool) {
-        let now = self.scene.time;
-        let powered = self
-            .scene
-            .flashlight
-            .breather(underwater && self.inventory.suit, now);
-        if let Some(hit) =
-            self.player_damage
-                .breathe(&mut self.inventory, now, !underwater || powered)
-        {
-            self.scene.player_damage.push(hit);
-        }
-    }
     /// After the player move: this tick's damage (trigger_hurt, blasts, then the
     /// landing's fall damage) through the SDK player path, then death
     /// (Event_Killed/DeathSound). Returns true when the player died this tick.
@@ -50,7 +12,9 @@ impl Gameplay {
         // (d1_trainstation_01-03 and parts of 04); TakeHealth is separate.
         let invulnerable = self.god_mode || self.scene.globals.is_on("gordon_invulnerable");
         let mut infos = std::mem::take(&mut self.scene.player_damage);
-        if let Some(speed) = player.landed {
+        // Water breaks every fall (CheckFalling).
+        let fall = player.landed.filter(|_| player.water == 0);
+        if let Some(speed) = fall {
             let damage = hl2_simulation::gameplay::fall_damage(speed);
             if damage > 0. {
                 // CMoveHelperServer::PlayerFallingDamage: the world inflicts DMG_FALL.
@@ -65,7 +29,7 @@ impl Gameplay {
             } else if !invulnerable
                 && self.player_damage.take(&mut self.inventory, info) > 0.
                 && info.kind & DMG_FALL != 0
-                && player.landed.is_some()
+                && fall.is_some()
             {
                 self.scene.sounds.push("Player.FallDamage".into());
             }
@@ -87,9 +51,7 @@ impl Gameplay {
         }
         // PlayerFallingDamage: a landing that leaves the player dead cuts to black
         // (FlPlayerFallDeathDoesScreenFade, duration 0, hold 9999, OUT | STAYOUT).
-        if player
-            .landed
-            .is_some_and(|speed| hl2_simulation::gameplay::fall_damage(speed) > 0.)
+        if fall.is_some_and(|speed| hl2_simulation::gameplay::fall_damage(speed) > 0.)
             && self.inventory.health <= 0.
             && !player.dead
         {

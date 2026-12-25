@@ -95,12 +95,9 @@ pub(super) fn walk<W: NpcCollisionWorld>(
     query: Query<'_>,
     think: &mut Think,
 ) -> Walk {
-    let end = step.start + step.direction * step.amount;
-    let movement = if step.validated {
-        npc_probe::ground_move_from_valid(world, step.start, end, actor.ground, query)
-    } else {
-        npc_probe::ground_move(world, step.start, end, actor.ground, query)
-    };
+    let stride = (step.direction, step.amount);
+    let validated = step.validated;
+    let movement = npc_probe::short_step(world, step.start, stride, actor.ground, query, validated);
     if movement.completed {
         return Walk::Moved(movement);
     }

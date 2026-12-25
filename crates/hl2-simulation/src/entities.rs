@@ -12,6 +12,8 @@ mod filters;
 mod npc_damage;
 pub use npc_damage::NpcDamage;
 pub mod buttons;
+pub use parts::MovingParts;
+pub mod charging;
 mod color_correction;
 mod door_sounds;
 mod facing_queue;
@@ -30,6 +32,8 @@ pub use choreography::movement::MoveFacing;
 pub use tick_flags::TickFlags;
 mod next_script;
 mod parenting;
+mod parts;
+mod riding;
 pub use parenting::Parent;
 pub mod pushers;
 mod sequences;
@@ -172,10 +176,7 @@ fn resolve_target_slot<'a>(world: &'a World, scene: usize, name: &'a str) -> &'a
     name
 }
 fn scene_actor_class(class: &str) -> bool {
-    class.starts_with("npc_")
-        || class.starts_with("prop_dynamic")
-        // Retail cycler_actor is a CFlextalkActor, whose native hierarchy includes CBaseFlex.
-        || class == "cycler_actor"
+    modkit_core::is_actor_class(class) || class.starts_with("prop_dynamic")
 }
 #[derive(Clone)]
 pub(crate) struct Output {
@@ -429,6 +430,8 @@ pub struct Scene {
     /// Explosive props broken this tick (CBreakableProp::Break -> ExplosionCreate):
     /// world-space center, integer magnitude and radius, PropaneTank.Burst, attacker.
     pub prop_explosions: Vec<(Vec3, f32, f32, bool, crate::projectiles::Attacker)>,
+    /// env_explosions told to explode this tick.
+    pub env_explosions: Vec<crate::projectiles::EnvExplosion>,
     /// PROPINTER_PHYSGUN_BREAK_EXPLODE breaks this tick: the break origin, m_explodeRadius
     /// and the attacker whose damage filter the ignition passes (`ignite_near`).
     pub prop_ignitions: Vec<(Vec3, f32, crate::projectiles::Attacker)>,
@@ -605,13 +608,11 @@ pub struct Scene {
     pub ragdoll_matrices: BTreeMap<usize, Vec<glam::Mat4>>,
     /// Barnacle ropes, written over the tongue bones in `actor_matrices`.
     pub tongues: BTreeMap<usize, crate::ai::barnacle::TonguePose>,
-    /// Scanners' faceplates, tails, dynamos and flaps, over the model's pose parameters.
-    pub scanner_poses: BTreeMap<usize, crate::ai::scanner::pose::Pose>,
-    /// Each manhack's panels, in degrees (`ai::manhack::PANELS`), this tick's gravity gun hand on
-    /// NPCs, and the NPCs it may hold, listed by the AI stage.
-    pub manhack_panels: BTreeMap<usize, [f32; 4]>,
+    /// The parts that machines among the NPCs turn themselves.
+    pub parts: MovingParts,
     /// Last scene time consumed by `ai_auto_movement` for `(actor -> (sequence_name, time))`.
     ai_auto_motion_time: BTreeMap<usize, (String, f64)>,
+    /// This tick's gravity gun hand on NPCs, and the NPCs it may hold, listed by the AI stage.
     pub npc_physgun: Vec<(usize, crate::weapon_physcannon::NpcPhysgun)>,
     pub physgun_npcs: Vec<crate::weapon_physcannon::PhysgunNpc>,
     /// Advances every ragdoll update (render pose cache key).

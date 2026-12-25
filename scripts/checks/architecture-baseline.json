@@ -90,9 +90,7 @@
   "a9113a641cb5",
   "b018ebaf47db",
   "b1f6bf83d509",
-  "b37979a42461",
   "b5d102b845ac",
-  "b834caf3ed6c",
   "ba26c28f42a7",
   "ba5494309285",
   "bd75b3a27c29",
@@ -121,9 +119,9 @@
  ],
  "files": {
   "crates/hl2-simulation/src/ai/default_schedules.rs": 1247,
-  "crates/hl2-simulation/src/ai/runtime.rs": 2123,
-  "crates/hl2-simulation/src/gameplay.rs": 2261,
-  "crates/hl2-simulation/src/physics.rs": 2259,
+  "crates/hl2-simulation/src/ai/runtime.rs": 2114,
+  "crates/hl2-simulation/src/gameplay.rs": 2231,
+  "crates/hl2-simulation/src/physics.rs": 2127,
   "crates/hl2-simulation/src/sounds.rs": 1003,
   "crates/hl2-ui/src/gameui/options.rs": 2519,
   "crates/source-ui/src/widgets.rs": 2176
@@ -154,7 +152,7 @@
    103
   ],
   "crates/hl2-simulation/src/ai/metropolice.rs::select_inner": [
-   126
+   111
   ],
   "crates/hl2-simulation/src/ai/runtime.rs::think": [
    1072
@@ -198,9 +196,6 @@
   "crates/hl2-simulation/src/gameplay.rs::definitions": [
    118
   ],
-  "crates/hl2-simulation/src/gameplay.rs::tick": [
-   121
-  ],
   "crates/hl2-simulation/src/muzzle_effects.rs::particles": [
    215
   ],
@@ -223,7 +218,7 @@
    170
   ],
   "crates/hl2-simulation/src/physics.rs::add_model_instance": [
-   143
+   141
   ],
   "crates/hl2-simulation/src/projectile_visuals.rs::frame": [
    164
@@ -268,7 +263,7 @@
    134
   ],
   "crates/modkit-core/src/movement.rs::step": [
-   129
+   116
   ],
   "crates/source-assets/src/animation.rs::load_sequences": [
    194
@@ -298,13 +293,13 @@
  "min_tests": {
   "hl2-advanced-options": 62,
   "hl2-bevy": 506,
-  "hl2-debug": 204,
+  "hl2-debug": 205,
   "hl2-map-edit": 41,
   "hl2-map-extensions": 290,
-  "hl2-simulation": 1404,
+  "hl2-simulation": 1453,
   "hl2-ui": 397,
-  "modkit-core": 115,
-  "source-assets": 186,
+  "modkit-core": 124,
+  "source-assets": 188,
   "source-ui": 172
  },
  "test_files": {

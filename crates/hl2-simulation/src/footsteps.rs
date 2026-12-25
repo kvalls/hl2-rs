@@ -1,6 +1,7 @@
 //! Player footstep, jump and landing sounds (SDK CBasePlayer::UpdateStepSound / PlayStepSound,
 //! CGameMovement jump and CheckFalling with the HL2_DLL constants).
 use glam::Vec3;
+use modkit_core::movement::water;
 
 /// PLAYER_FALL_PUNCH_THRESHOLD: slower landings make no sound.
 const FALL_PUNCH: f32 = 303.;
@@ -24,10 +25,20 @@ pub struct State {
     pub grounded: bool,
     pub crouched: bool,
     pub on_ladder: bool,
-    pub water_level: u8,
-    pub swim_stroke: bool,
+    /// How deep the feet go in (`Player::water`).
+    pub water: u8,
     /// Noclip/fly: no steps.
     pub noclip: bool,
+}
+impl State {
+    /// What the steps sound like in water that does not go over his eyes.
+    pub fn water_surface(&self) -> Option<&'static str> {
+        match self.water {
+            water::FEET => Some("water"),
+            water::WAIST => Some("wade"),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -40,19 +51,13 @@ pub struct Step {
 pub struct Footsteps {
     /// m_flStepSoundTime in milliseconds.
     timer: f32,
-    swim_timer: f32,
-    wet: Option<bool>,
+    /// iSkipStep: one wading step in four is not heard.
     wade_phase: u8,
     /// m_nStepside: 1 plays stepleft, 0 stepright.
     side: bool,
     pub played: u64,
 }
 impl Footsteps {
-    /// Only a dry/wet boundary plays the crossing cues, regardless of depth changes.
-    pub fn crossing(&mut self, level: u8) -> Option<bool> {
-        let wet = level != 0;
-        (self.wet.replace(wet)? != wet).then_some(wet)
-    }
     /// One movement tick. `surface` is only queried when a step is due.
     pub fn update(
         &mut self,
@@ -63,20 +68,10 @@ impl Footsteps {
         if self.timer > 0. {
             self.timer = (self.timer - 1000. * dt).max(0.);
         }
-        self.swim_timer = (self.swim_timer - 1000. * dt).max(0.);
         if state.noclip {
             return None;
         }
-        if !state.on_ladder && state.water_level >= 2 && state.swim_stroke && self.swim_timer == 0.
-        {
-            self.swim_timer = 1000.;
-            self.played += 1;
-            return Some(Step {
-                sound: "Player.Swim".into(),
-                volume: 1.,
-            });
-        }
-        if self.timer > 0. || (!state.on_ladder && state.water_level == 3) {
+        if self.timer > 0. || (!state.on_ladder && state.water == water::EYES) {
             return None;
         }
         let speed = state.velocity.length();
@@ -95,7 +90,7 @@ impl Footsteps {
             self.timer = 450.;
             return self.play(&surface, if state.crouched { 0.5 * 0.65 } else { 0.5 });
         }
-        if state.water_level >= 2 {
+        if state.water == water::WAIST {
             self.wade_phase = (self.wade_phase + 1) % 4;
             if self.wade_phase == 1 {
                 return None;
@@ -139,16 +134,20 @@ impl Footsteps {
     pub fn jump(&mut self, surface: Option<Surface>) -> Option<Step> {
         self.play(&surface?, 1.)
     }
-    /// CheckFalling / PlayerRoughLandingEffects with the HL2 fall thresholds.
+    /// CheckFalling / PlayerRoughLandingEffects with the HL2 fall thresholds; `wet`: water
+    /// over the feet takes the edge off.
     pub fn land(
         &mut self,
         fall_speed: f32,
+        wet: bool,
         surface: impl FnOnce() -> Option<Surface>,
     ) -> Option<Step> {
         if fall_speed < FALL_PUNCH {
             return None;
         }
-        let volume = if fall_speed > MAX_SAFE_FALL {
+        let volume = if wet {
+            0.5
+        } else if fall_speed > MAX_SAFE_FALL {
             1.
         } else if fall_speed > MAX_SAFE_FALL / 2. {
             0.85
@@ -194,29 +193,24 @@ mod tests {
             grounded: true,
             crouched: false,
             on_ladder: false,
-            water_level: 0,
-            swim_stroke: false,
+            water: 0,
             noclip: false,
         }
     }
 
     #[test]
-    fn water_crossings_and_stroke_timer_are_independent_of_wading() {
+    fn three_of_four_wading_steps_are_heard_and_none_under_water() {
         let mut f = Footsteps::default();
-        assert_eq!(
-            [0, 1, 2, 3, 2, 0].map(|l| f.crossing(l)),
-            [None, Some(true), None, None, None, Some(false)]
-        );
         let mut state = walking(150.);
-        state.water_level = 2;
-        assert!(f.update(state, 0.015, concrete).is_none());
-        assert_eq!(f.update(state, 0.015, concrete).unwrap().volume, 0.65);
-        state.swim_stroke = true;
-        assert_eq!(
-            f.update(state, 0.015, concrete).unwrap().sound,
-            "Player.Swim"
-        );
-        assert!(f.update(state, 0.015, concrete).is_none());
+        state.water = water::WAIST;
+        let heard: Vec<_> = (0..200)
+            .filter_map(|tick| f.update(state, 0.015, concrete).map(|step| (tick, step)))
+            .collect();
+        assert_eq!(heard[0].0, 1, "the first is skipped");
+        assert!(heard.iter().all(|(_, step)| step.volume == 0.65));
+        assert_eq!(heard[1].0 - heard[0].0, 40);
+        state.water = water::EYES;
+        assert!((0..200).all(|_| f.update(state, 0.015, concrete).is_none()));
     }
 
     #[test]
@@ -296,9 +290,9 @@ mod tests {
     fn jump_and_landing_volumes() {
         let mut f = Footsteps::default();
         assert_eq!(f.jump(concrete()).unwrap().volume, 1.);
-        assert!(f.land(300., concrete).is_none());
-        assert_eq!(f.land(310., concrete).unwrap().volume, 0.85);
+        assert!(f.land(300., false, concrete).is_none());
+        assert_eq!(f.land(310., false, concrete).unwrap().volume, 0.85);
         assert_eq!(f.timer, 400.);
-        assert_eq!(f.land(600., concrete).unwrap().volume, 1.);
+        assert_eq!(f.land(600., false, concrete).unwrap().volume, 1.);
     }
 }

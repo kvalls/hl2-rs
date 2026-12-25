@@ -36,7 +36,7 @@ impl Physics {
     /// for any killed prop (`set_entity`), so its body, motion and material tables stay
     /// consistent.
     pub fn remove_brush_entity(&mut self, id: usize) {
-        if self.dynamic.contains_key(&id) {
+        if self.object_body(id).is_some() {
             return;
         }
         for c in self.entity_colliders.remove(&id).unwrap_or_default() {

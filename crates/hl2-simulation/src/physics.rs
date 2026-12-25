@@ -1,9 +1,7 @@
 //! Rapier collision/rigid-body adapter. This is not Valve's proprietary VPhysics solver.
 use crate::npc_probe::{ActorHull, Hull, HullTrace, NpcCollisionWorld, Query, CONTENTS_MONSTER};
 use glam::{Mat4, Quat, Vec3};
-use modkit_core::{
-    movement::CollisionWorld, trace_brushes, Brush, BrushSet, Surface, Trace, World,
-};
+use modkit_core::{trace_brushes, Brush, BrushSet, Surface, Trace, World};
 use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::prelude::*;
 use std::collections::{BTreeMap, HashMap};
@@ -14,11 +12,13 @@ mod collisions;
 mod diagnostics;
 mod drag_step;
 pub mod fluid;
+mod followers;
 pub mod friction;
 pub mod hitboxes;
 mod hooks;
+mod hull;
 mod model_colliders;
-mod motion;
+pub mod motion;
 mod npc_shadow;
 #[path = "physics_npc_trace.rs"]
 mod npc_trace;
@@ -32,6 +32,7 @@ mod rays;
 mod round_sweep;
 mod shadow_push;
 mod solids;
+mod springs;
 mod world_brushes;
 pub use collisions::{impact_order, PhysicsCollision};
 use drag_step::{apply_drag, drag_geometry};
@@ -543,30 +544,32 @@ pub struct Physics {
     npc_hitboxes: std::collections::HashSet<ColliderHandle>,
     /// NPCs whose traces use their animated studio hitboxes.
     studio_hitboxes: BTreeMap<usize, hitboxes::StudioHitboxSet>,
-    collider_hitgroups: HashMap<ColliderHandle, i32>,
+    followers: BTreeMap<usize, followers::Followers>,
     collider_hitbox_bones: HashMap<ColliderHandle, usize>,
+    collider_hitgroups: HashMap<ColliderHandle, i32>,
     /// Diagnostics: wall-clock milliseconds of the last tick.
     pub last_step_ms: f64,
     /// Props launched by the gravity gun whose first collision has not happened yet
     /// (CPhysicsProp m_bFirstCollisionAfterLaunch).
     pub launched: std::collections::HashSet<usize>,
-    /// Props a launch stuck in the world (StickAtPosition: motion disabled, debris,
-    /// SF_PHYSPROP_ENABLE_ON_PHYSCANNON until a gravity gun or +USE pickup) and the
-    /// position they return to when freed (SetEnableMotionPosition: before the embed).
-    pub stuck: HashMap<usize, Vec3>,
+    /// Objects whose motion is off, and those it was just turned on for.
+    pub motion: motion::Motion,
+    springs: Vec<springs::Spring>,
+    /// The map's water and slime.
+    liquids: modkit_core::Liquids,
     /// Props the player threw from a +USE carry (CPhysicsProp m_bThrownByPlayer): the
     /// next NPC they hit gets g_interactionHitByPlayerThrownPhysObj, once and until they sleep.
     pub thrown_by_player: std::collections::HashSet<usize>,
     /// Props with SF_PHYSPROP_PREVENT_PICKUP (0x200).
     pub no_pickup: std::collections::HashSet<usize>,
     pub(super) fluids: fluid::FluidState,
-    motion: motion::MotionState,
     hidden: brush_entities::pushers::Hidden,
 }
 impl Physics {
     pub fn new(world: &World) -> Self {
         let mut p = Self {
             player_world_brushes: BrushSet::new(world.brushes.clone()),
+            liquids: modkit_core::Liquids::new(&world.water_brushes),
             air_density: crate::drag::AIR_DENSITY,
             ..Self::default()
         };
@@ -602,12 +605,11 @@ impl Physics {
             p.add_model_instance(world, instance, &mut shape_cache, (None, static_index));
         }
         // Fold additional (authored) mass properties in before the first query.
-        for handle in p.dynamic.values() {
-            if let Some(body) = p.bodies.get_mut(*handle) {
-                body.recompute_mass_properties_from_colliders(&p.colliders);
-            }
+        for (_, body) in p.bodies.iter_mut() {
+            body.recompute_mass_properties_from_colliders(&p.colliders);
         }
         p.add_constraints(world);
+        p.add_springs(world);
         p.add_collision_pairs(world);
         p.filter_sleeping_contacts();
         p.refresh_queries();
@@ -684,7 +686,7 @@ impl Physics {
                 e.get(key)
                     .filter(|n| !n.trim().is_empty())
                     .and_then(named)
-                    .and_then(|target| self.dynamic.get(&target).copied())
+                    .and_then(|target| self.object_body(target))
             };
             let (a, b) = (body("attach1"), body("attach2"));
             if a.is_none() && b.is_none() {
@@ -833,6 +835,8 @@ impl Physics {
     /// masscenteroverride_t::SnapToAxis: move a body's mass center to the closest point
     /// on the line through `point` along `axis` (world space), keeping mass and inertia.
     fn snap_mass_center_to_axis(&mut self, handle: RigidBodyHandle, point: Vec3, axis: Vec3) {
+        // CanPickupObject refuses what IsHinged.
+        self.no_pickup.extend(self.entity_of_body(handle));
         let Some(body) = self.bodies.get_mut(handle) else {
             return;
         };
@@ -863,10 +867,8 @@ impl Physics {
         shape_cache: &mut BTreeMap<(String, bool, Option<String>, bool), PropShapes>,
         (query_start, static_index): (Option<usize>, Option<usize>),
     ) {
-        if instance.background {
-            return;
-        }
-        if !instance.solid {
+        let runtime = query_start.is_some();
+        if instance.background || !instance.solid || self.add_followers(world, instance, runtime) {
             return;
         }
         let Some(asset) = world.model_assets.get(&instance.asset_key()) else {
@@ -894,7 +896,7 @@ impl Physics {
         let authored = (motion.has_body || motion.pickup)
             .then(|| world.model_physics.get(&instance.asset_key()))
             .flatten();
-        let native_eligible = model_colliders::map_pieces(world, instance) || authored.is_some();
+        let native_eligible = instance.solid_as_compiled(&world.entities) || authored.is_some();
         let key = (
             instance.asset_key(),
             motion.has_body,
@@ -1054,6 +1056,7 @@ impl Physics {
         self.move_npc_shadow(id, origin, enabled);
         self.enable_hitboxes(id, enabled);
         let target = dynamic.is_none().then(|| pose(origin, rotation));
+        self.place_still(id, target, enabled);
         if let Some(colliders) = self.entity_colliders.get(&id) {
             for h in colliders {
                 let Some(c) = self.colliders.get(*h) else {
@@ -1196,6 +1199,7 @@ impl Physics {
                 (body.linvel(), body.angvel(), body.center_of_mass()),
             );
         }
+        self.pull_springs(dt);
         self.pipeline.step(
             Vec3::new(0., 0., -600. * SCALE),
             &IntegrationParameters {
@@ -1230,9 +1234,11 @@ impl Physics {
                 body.set_angvel(w * (max_w / w.length()), false);
             }
         }
+        self.tell_landing(&mut before);
         self.collect_collisions(&before);
         self.collect_frictions(&before);
         self.resolve_collisions(&before, dt);
+        self.start_by_blows();
         self.changed_entity_colliders.clear();
         self.settle_interactive_debris();
     }
@@ -1746,97 +1752,6 @@ impl Physics {
         self.entity_colliders.insert(id, colliders);
         self.dynamic.insert(id, handle);
     }
-    /// COLLISION_GROUP_DEBRIS -> COLLISION_GROUP_INTERACTIVE_DEBRIS when the player
-    /// picks up, punts or holds the entity (other groups are left alone).
-    /// CBreakableProp::StickAtPosition: teleport to `position`, EnableMotion(false),
-    /// SF_PHYSPROP_ENABLE_ON_PHYSCANNON and COLLISION_GROUP_DEBRIS; `save` is the
-    /// position before the embed, where EnableMotion puts it back.
-    pub fn stick(&mut self, id: usize, position: Vec3, save: Vec3) {
-        let Some(&handle) = self.dynamic.get(&id) else {
-            return;
-        };
-        let Some(body) = self.bodies.get_mut(handle) else {
-            return;
-        };
-        let mut pose = *body.position();
-        let p = position * SCALE;
-        pose.translation = Vec3::new(p.x, p.y, p.z);
-        body.set_body_type(RigidBodyType::Fixed, true);
-        body.set_position(pose, true);
-        body.set_linvel(Vec3::new(0., 0., 0.), false);
-        body.set_angvel(Vec3::new(0., 0., 0.), false);
-        for collider in body.colliders().to_vec() {
-            if let Some(c) = self.colliders.get_mut(collider) {
-                c.set_collision_groups(DEBRIS_GROUPS);
-            }
-        }
-        self.interactive_debris.remove(&handle);
-        self.stuck.insert(id, save);
-    }
-    /// Physgun_OnPhysGunPickup (gravity gun pickups and punts, +USE pickups): held
-    /// debris becomes interactive debris, and a stuck prop
-    /// (SF_PHYSPROP_ENABLE_ON_PHYSCANNON) moves again (CPhysicsProp::EnableMotion: back
-    /// at its enable-motion position, out of the wall, before motion resumes).
-    pub fn make_interactive_debris(&mut self, id: usize) {
-        let Some(&handle) = self.dynamic.get(&id) else {
-            return;
-        };
-        if let Some(save) = self.stuck.remove(&id) {
-            if let Some(body) = self.bodies.get_mut(handle) {
-                let mut pose = *body.position();
-                let p = save * SCALE;
-                pose.translation = Vec3::new(p.x, p.y, p.z);
-                body.set_body_type(RigidBodyType::Dynamic, true);
-                body.set_position(pose, true);
-            }
-        }
-        let Some(body) = self.bodies.get(handle) else {
-            return;
-        };
-        let mut changed = false;
-        for collider in body.colliders().to_vec() {
-            if let Some(c) = self.colliders.get_mut(collider) {
-                if c.collision_groups() == DEBRIS_GROUPS {
-                    c.set_collision_groups(INTERACTIVE_DEBRIS_GROUPS);
-                    changed = true;
-                }
-            }
-        }
-        if changed {
-            self.interactive_debris.insert(handle);
-        }
-    }
-    pub fn is_interactive_debris(&self, id: usize) -> bool {
-        self.dynamic
-            .get(&id)
-            .is_some_and(|h| self.interactive_debris.contains(h))
-    }
-    /// Interactive debris converts back to debris when it comes to rest.
-    fn settle_interactive_debris(&mut self) {
-        if self.interactive_debris.is_empty() {
-            return;
-        }
-        let bodies = &self.bodies;
-        let asleep: Vec<RigidBodyHandle> = self
-            .interactive_debris
-            .iter()
-            .copied()
-            .filter(|h| bodies.get(*h).is_none_or(|b| b.is_sleeping()))
-            .collect();
-        for handle in asleep {
-            self.interactive_debris.remove(&handle);
-            let Some(body) = self.bodies.get(handle) else {
-                continue;
-            };
-            for collider in body.colliders().to_vec() {
-                if let Some(c) = self.colliders.get_mut(collider) {
-                    if c.collision_groups() == INTERACTIVE_DEBRIS_GROUPS {
-                        c.set_collision_groups(DEBRIS_GROUPS);
-                    }
-                }
-            }
-        }
-    }
     /// COLLISION_GROUP_WEAPON for a dropped weapon's body (`WEAPON_GROUPS`).
     pub fn set_weapon_group(&mut self, id: usize) {
         let Some(body) = self.dynamic.get(&id).and_then(|h| self.bodies.get(*h)) else {
@@ -1879,7 +1794,7 @@ impl Physics {
             self.entity_colliders.remove(&id);
             self.prop_materials.remove(&id);
         }
-        self.remove_motion_by_handle(handle);
+        self.forget_object(handle);
         self.drag_fractions.remove(&handle);
         self.drag_geometry.remove(&handle);
         self.ccd_gated.remove(&handle);
@@ -1965,7 +1880,7 @@ impl Physics {
     }
     /// The entity's VPhysics body (map prop or bound runtime body).
     pub fn entity_body(&self, id: usize) -> Option<RigidBodyHandle> {
-        self.dynamic.get(&id).copied()
+        self.object_body(id)
     }
     /// World center of mass (units); the body's linear velocity is the velocity there.
     pub fn center_of_mass(&self, handle: RigidBodyHandle) -> Option<Vec3> {
@@ -2027,9 +1942,9 @@ impl Physics {
             Quat::from_xyzw(q.x, q.y, q.z, q.w),
         ))
     }
-    /// IPhysicsObject::ApplyForceOffset: an impulse (kg m/s, world) at a world point
-    /// (units) on the entity's body.
+    /// ApplyForceOffset: an impulse (kg m/s) at a world point (units) on the entity's body.
     pub fn impulse_at(&mut self, id: usize, impulse: Vec3, point: Vec3) {
+        self.start_by_push(id, impulse);
         if let Some(b) = self.dynamic.get(&id).and_then(|h| self.bodies.get_mut(*h)) {
             let p = vector(point);
             b.apply_impulse_at_point(Vec3::new(impulse.x, impulse.y, impulse.z), p, true);
@@ -2196,53 +2111,6 @@ impl Physics {
         })
     }
 }
-impl CollisionWorld for Physics {
-    fn trace_hull(&self, start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3) -> Trace {
-        let half = (maxs - mins) * 0.5;
-        let center = (maxs + mins) * 0.5;
-        let mut result = self
-            .player_world_brushes
-            .trace(start, end, mins, maxs, PLAYER_BRUSH_MASK);
-        // Continuous SAT for cuboids/convex polyhedra includes their face planes,
-        // player box face axes, and every convex-edge/box-edge bevel axis. Cache
-        // planes by current shape/pose and only query broadphase candidates.
-        let margin = Vec3::splat(0.03125);
-        let bounds = rapier3d::parry::bounding_volume::Aabb::new(
-            vector(start.min(end) + mins - margin),
-            vector(start.max(end) + maxs + margin),
-        );
-        let mut cache = self
-            .player_convex_cache
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        for (handle, collider) in self
-            .queries(QueryFilter::default())
-            .intersect_aabb_conservative(bounds)
-        {
-            if collider.is_enabled()
-                && !collider.is_sensor()
-                && PLAYER_GROUPS.test(collider.collision_groups())
-                && !self.player_passes.contains(&handle)
-                && !self.world_brush_contents.contains_key(&handle)
-                && !self.is_trace_only(handle)
-            {
-                if let Some(brush) = cache.brush(handle, collider) {
-                    let hit = trace_brushes(std::slice::from_ref(brush), start, end, mins, maxs, 1);
-                    result.start_solid |= hit.start_solid;
-                    result.all_solid |= hit.all_solid;
-                    if hit.fraction < result.fraction {
-                        result.fraction = hit.fraction;
-                        result.normal = hit.normal;
-                    }
-                }
-            }
-        }
-        self.trace_entity_player_clips(cache, (start, end, mins, maxs), &mut result);
-        self.trace_hull_non_convex(start, end, center, half, &mut result);
-        result
-    }
-}
-
 /// A body's angular speed (degrees per second, in its principal frame) for an angular
 /// velocity `w`, and the summed |I_k w_k| over its principal axes.
 fn angular_motion(body: &RigidBody, w: &Vec3) -> (f32, f32) {

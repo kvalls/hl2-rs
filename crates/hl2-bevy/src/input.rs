@@ -217,6 +217,22 @@ struct Devices<'a> {
 }
 
 impl Devices<'_> {
+    /// The movement keys; the maximum speed and the ground come from the simulation, step by step.
+    fn movement(&self, cfg: Option<&Config>, jump_suppressed: bool) -> Input {
+        let pressed = |action: &str| self.pressed(action, cfg);
+        let axis = |ahead: &str, back: &str| f32::from(pressed(ahead)) - f32::from(pressed(back));
+        Input {
+            forward: axis("+forward", "+back"),
+            side: axis("+moveright", "+moveleft"),
+            up: axis("+moveup", "+movedown"),
+            jump: pressed("+jump") && !jump_suppressed,
+            crouch: pressed("+duck"),
+            sprint: pressed("+speed"),
+            slow: pressed("+walk"),
+            ..Input::default()
+        }
+    }
+
     fn pressed(&self, action: &str, config: Option<&Config>) -> bool {
         match trigger(action, config) {
             Some(Trigger::Key(key)) => self.keys.pressed(key),
@@ -510,8 +526,8 @@ fn apply_active_controls(
         sim.pitch = (sim.pitch - dy * radians * pitch_sign).clamp(-1.55, 1.55);
     }
     let turn = f32::from(devices.pressed("+right", cfg)) - f32::from(devices.pressed("+left", cfg));
-    let forward =
-        f32::from(devices.pressed("+forward", cfg)) - f32::from(devices.pressed("+back", cfg));
+    let keys = devices.movement(cfg, sim.jump_suppressed);
+    let forward = keys.forward;
     let look = f32::from(devices.pressed("+lookup", cfg))
         - f32::from(devices.pressed("+lookdown", cfg))
         + if klook { forward } else { 0. };
@@ -522,19 +538,9 @@ fn apply_active_controls(
     sim.pitch = (sim.pitch + look * CL_PITCHSPEED.to_radians() * dt).clamp(-1.55, 1.55);
     sim.input = Input {
         forward: if klook { 0. } else { forward },
-        side: (f32::from(devices.pressed("+moveright", cfg))
-            - f32::from(devices.pressed("+moveleft", cfg))
-            + if strafe { turn } else { 0. })
-        .clamp(-1., 1.),
+        side: (keys.side + if strafe { turn } else { 0. }).clamp(-1., 1.),
         yaw: sim.yaw,
-        jump: devices.pressed("+jump", cfg) && !sim.jump_suppressed,
-        crouch: devices.pressed("+duck", cfg),
-        up: devices.pressed("+moveup", cfg),
-        down: devices.pressed("+movedown", cfg),
-        sprint: devices.pressed("+speed", cfg),
-        slow: devices.pressed("+walk", cfg),
-        // max_speed and the ground surface are set per fixed step by the simulation.
-        ..Input::default()
+        ..keys
     };
 }
 
@@ -941,7 +947,7 @@ mod tests {
         );
         assert_eq!(sim.yaw, yaw_before, "+strafe arrows must not turn");
         assert_eq!(sim.input.side, 1.);
-        assert!(sim.input.up && sim.input.down);
+        assert_eq!(sim.input.up, 0., "both cancel");
 
         keys = ButtonInput::default();
         keys.press(KeyCode::KeyV);

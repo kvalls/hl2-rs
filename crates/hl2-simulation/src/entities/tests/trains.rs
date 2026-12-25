@@ -454,3 +454,12 @@ fn a_placed_brush_entity_travels_and_follows_from_its_new_pose() {
     let refused = scene.place_entity(&world, 3, Some(Vec3::ZERO), None);
     assert!(refused.unwrap_err().contains("func_rotating"));
 }
+
+/// Playback reads no files: what a train may play is loaded with the map.
+#[test]
+fn the_sounds_of_trains_are_loaded_with_the_map() {
+    let world = line_world();
+    let wanted = Scene::new(&world).required_sound_requests(&world);
+    let names: Vec<_> = wanted.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(names, ["Trainyard.train_move", "Trainyard.train_stop"]);
+}

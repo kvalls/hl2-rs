@@ -4,14 +4,14 @@
 //! controller's own rules for its speed).
 //!
 //! Unlike Source's, this shadow does not collide with the world: its height always follows
-//! the player's, [`Physics::hull_toward`] stands in for the walls and a fixed drop in speed
-//! for the floor's friction. It has no gravity either; on what physics moves it presses down
+//! the player's, [`Physics::hull_toward`] and `short_of_walls` stand in for the walls and a
+//! fixed drop in speed for the floor's friction. It has no gravity either; on what physics moves it presses down
 //! by itself.
 
 use super::{
-    and_groups, pose, vector, Physics, NPC_GROUP, PLAYER_PUSH_MASS_LIMIT, PLAYER_PUSH_SPEED_LIMIT,
-    PLAYER_SHADOW_MASS, PROJECTILE_GROUP, RAGDOLL_GROUP, SCALE, SHADOW_GROUP,
-    VPHYSICS_CONTACT_MARGIN,
+    and_groups, pose, vector, Physics, PreStep, NPC_GROUP, PLAYER_GROUPS, PLAYER_PUSH_MASS_LIMIT,
+    PLAYER_PUSH_SPEED_LIMIT, PLAYER_SHADOW_MASS, PROJECTILE_GROUP, RAGDOLL_GROUP, SCALE,
+    SHADOW_GROUP, VPHYSICS_CONTACT_MARGIN,
 };
 use glam::{Quat, Vec3};
 use modkit_core::movement::{CollisionWorld, Player};
@@ -20,11 +20,14 @@ use rapier3d::prelude::{
     Aabb, ActiveHooks, CoefficientCombineRule, Collider, ColliderBuilder, ColliderHandle, Cuboid,
     Group, QueryFilter, RigidBody, RigidBodyBuilder, RigidBodyHandle, SharedShape,
 };
+use std::collections::HashMap;
 
 /// IsRideablePhysics: ground of more than twice the player's mass carries the player.
 const RIDEABLE_MASS: f32 = 2. * PLAYER_SHADOW_MASS;
 /// The controller puts its object at the target when that is farther away than this.
 const TELEPORT_DISTANCE: f32 = 24.;
+/// The feet are that much lower than the shadow after a step down.
+const STEP_DOWN: f32 = 2.;
 /// m_outStepHeight above which the shadow goes to the player instead of only up.
 const STEP_TELEPORT: f32 = 4.;
 /// The "player" surfaceprop's friction (SetupVPhysicsShadow).
@@ -45,10 +48,14 @@ const CREEP: f32 = 3.;
 const LOOK_AHEAD: f32 = 24.;
 /// The player's moves stop this far from what blocks them.
 const DIST_EPSILON: f32 = 0.03125;
+/// sv_stepsize: what is no higher does not stop a player on foot.
+const STEP: f32 = 18.;
 /// Objects this close touch (VPhysics keeps a contact while its gap is small).
 const TOUCH_GAP: f32 = 0.1;
 /// How deep the shadow may sink into its support.
 const GIVE: f32 = 1.;
+/// The shadow touches what the player landed on within this many steps.
+const LANDING_TICKS: u8 = 3;
 
 /// One move of the player as the shadow needs it.
 #[derive(Clone, Copy, Debug)]
@@ -108,6 +115,9 @@ pub(super) struct ShadowState {
     /// Where `update_player_shadow` last saw `player.feet`; an external teleport before the
     /// next feedback pass invalidates the stale shadow state so it cannot snap the player back.
     feet: Option<Vec3>,
+    /// How fast the player fell onto that ground, and for how many ticks more the shadow may
+    /// first touch it.
+    fall: (f32, u8),
 }
 
 /// Half of VEC_HULL or VEC_DUCK_HULL; the body's origin is the hull's center.
@@ -187,7 +197,10 @@ impl Physics {
             return;
         };
         let (mut position, current) = (body.translation() / SCALE, body.linvel() / SCALE);
-        if player.step_height > STEP_TELEPORT {
+        // Whoever walks down a step (StayOnGround) is not driven after his feet into what he came
+        // from: the installed game's controller has no downward speed to do that with.
+        let stepped_down = player.grounded && ground.is_none() && position.z - target.z > STEP_DOWN;
+        if player.step_height > STEP_TELEPORT || stepped_down {
             position = target;
         } else if player.step_height > 0.1 {
             position.z = target.z;
@@ -214,8 +227,18 @@ impl Physics {
                 velocity = rubbed(velocity, dt);
             }
             let velocity = planes.lean(velocity, wanted);
-            let velocity = self.short_of_immovable(player, position, velocity, held, dt);
+            let mut velocity = self.short_of_immovable(player, position, velocity, held, dt);
+            if touched || ground.is_some() {
+                velocity = self.short_of_walls(half, position, velocity, dt);
+            }
             velocity - Vec3::Z * self.press(ground) * dt
+        };
+        let fall = match (ground, self.shadow.ground) {
+            (Some(_), None) => (player.swept.z.min(0.), LANDING_TICKS),
+            (Some(_), Some(_)) if self.shadow.fall.1 > 0 => {
+                (self.shadow.fall.0, self.shadow.fall.1 - 1)
+            }
+            _ => (0., 0),
         };
         self.shadow = ShadowState {
             touched,
@@ -224,8 +247,21 @@ impl Physics {
             driven: velocity,
             dt,
             feet: Some(player.feet),
+            fall,
         };
         self.sync_player_shadow_body(handle, position, velocity);
+    }
+
+    /// The shadow meets what the player lands on as fast as he fell: the retail controller
+    /// corrects it only along the wish there, which has no height. This one is led to where he
+    /// stands, so the impacts of the step are told instead.
+    pub(super) fn tell_landing(&self, before: &mut HashMap<RigidBodyHandle, PreStep>) {
+        let shadow = self
+            .player_shadow
+            .and_then(|(body, _)| before.get_mut(&body));
+        if let Some((velocity, ..)) = shadow {
+            velocity.z = velocity.z.min(self.shadow.fall.0 * SCALE);
+        }
     }
 
     /// CBasePlayer::VPhysicsShadowUpdate: after the physics step, a player whose shadow
@@ -609,6 +645,40 @@ impl Physics {
         };
         let into = velocity.dot(hit.normal1);
         velocity - hit.normal1 * (into - into * hit.time_of_impact).max(0.)
+    }
+
+    /// What the walls leave of the shadow's velocity: one that does not simply follow the player
+    /// (who lands on a crate at full speed and is stopped by the wall behind it) would fly on
+    /// through them and then pull the player back. What the player steps onto is no wall.
+    fn short_of_walls(&self, half: Vec3, from: Vec3, mut velocity: Vec3, dt: f32) -> Vec3 {
+        let raised = Vec3::Z * (STEP * 0.5);
+        let shape = Cuboid::new(vector(half - raised));
+        let solid = |handle: ColliderHandle, collider: &Collider| {
+            collider.is_enabled()
+                && !self.npc_hitboxes.contains(&handle)
+                && !self.player_passes.contains(&handle)
+        };
+        let filter = QueryFilter::exclude_dynamic()
+            .groups(PLAYER_GROUPS)
+            .exclude_sensors()
+            .predicate(&solid);
+        for _ in 0..3 {
+            let Some((_, hit)) = self.queries(filter).cast_shape(
+                &pose(from + raised, Quat::IDENTITY),
+                vector(velocity.with_z(0.) * dt),
+                &shape,
+                ShapeCastOptions::with_max_time_of_impact(1.),
+            ) else {
+                break;
+            };
+            let wall = hit.normal1.with_z(0.).normalize_or_zero();
+            let into = velocity.dot(wall);
+            if into <= 0.01 {
+                break;
+            }
+            velocity -= wall * into * (1. - hit.time_of_impact);
+        }
+        velocity
     }
 
     /// As far as the hull gets from `from` toward `to`, along what it meets on the way.

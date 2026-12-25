@@ -7,6 +7,7 @@ mod brush_set;
 pub use brush_set::BrushSet;
 pub mod decals;
 pub mod lighting;
+mod liquids;
 pub mod look;
 pub mod movement;
 mod opened;
@@ -17,6 +18,7 @@ pub mod step_smoothing;
 pub mod studio_decals;
 pub mod viewmodel;
 pub mod world_extension;
+pub use liquids::{Liquid, Liquids, CONTENTS_LIQUID, CONTENTS_SLIME};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Vertex {
@@ -102,7 +104,28 @@ pub struct FlexSource {
 pub struct Entity {
     pub properties: Vec<(String, String)>,
 }
+fn is_plain_actor_class(class: &str) -> bool {
+    matches!(class, "generic_actor" | "cycler_actor")
+}
+/// `Entity::is_actor` by class.
+pub fn is_actor_class(class: &str) -> bool {
+    class.starts_with("npc_") || is_plain_actor_class(class)
+}
 impl Entity {
+    /// Whether this is its targetname; names have no case in Source.
+    pub fn is_named(&self, name: &str) -> bool {
+        self.get("targetname")
+            .is_some_and(|own| own.eq_ignore_ascii_case(name))
+    }
+    /// Whether scripts and scenes may take it: an NPC, or an actor without a mind of its own
+    /// (genericactor.cpp; Lamarr in Kleiner's lab is one).
+    pub fn is_actor(&self) -> bool {
+        is_actor_class(self.class())
+    }
+    /// The actors of genericactor.cpp.
+    pub fn is_plain_actor(&self) -> bool {
+        is_plain_actor_class(self.class())
+    }
     pub fn get(&self, key: &str) -> Option<&str> {
         self.properties
             .iter()
@@ -133,9 +156,6 @@ pub struct Plane {
     pub normal: Vec3,
     pub distance: f32,
 }
-/// Source BSP brush contents used for contact-based climbing.
-pub const CONTENTS_LIQUID: u32 = 0x10 | 0x20;
-pub const CONTENTS_LADDER: u32 = 0x2000_0000;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Brush {
@@ -177,8 +197,7 @@ pub struct World {
     pub name: String,
     pub surfaces: Vec<Surface>,
     pub brushes: Vec<Brush>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub ladder_brushes: Vec<Brush>,
+    /// The map's water and slime (`CONTENTS_LIQUID`), which nothing collides with.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub water_brushes: Vec<Brush>,
     /// Space a world extension opened where the map's visibility data says solid. Empty for a
@@ -297,6 +316,10 @@ pub struct World {
     /// Prop data of breakable brushes by their `propdata` keyvalue.
     #[serde(default)]
     pub brush_prop_data: std::collections::BTreeMap<i32, PropData>,
+    /// The bones of an animated prop that carry a solid, each with its pieces in the bone's
+    /// space, per model asset key.
+    #[serde(default)]
+    pub bone_followers: std::collections::BTreeMap<String, Vec<(usize, Vec<ConvexPiece>)>>,
     /// What each door entity sounds like.
     #[serde(default)]
     pub door_sounds: std::collections::BTreeMap<usize, DoorSounds>,
@@ -628,6 +651,19 @@ pub struct ModelInstance {
     pub look: String,
 }
 impl ModelInstance {
+    /// Whether it collides as its model's collision file says (SOLID_VPHYSICS, the editor's
+    /// default for props), not as it looks.
+    pub fn solid_as_compiled(&self, entities: &[Entity]) -> bool {
+        match self.kind.as_str() {
+            "static_prop" => self.solid_mode == Some(6),
+            // A plain slab without the handle, on which the player climbed.
+            "prop_door_rotating" => true,
+            "prop_dynamic" | "prop_dynamic_override" | "dynamic_prop" => (self.entity)
+                .and_then(|id| entities.get(id))
+                .is_none_or(|prop| prop.get("solid").unwrap_or("6").trim() == "6"),
+            _ => false,
+        }
+    }
     pub fn asset_key(&self) -> String {
         let (model, skin, look) = (self.model.to_lowercase(), self.skin, &self.look);
         if self.body == 0 {

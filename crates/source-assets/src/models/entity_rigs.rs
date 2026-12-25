@@ -28,10 +28,6 @@ const COMMON_SEQUENCES: &[&str] = &[
     "swing",
     "attack",
     "death1",
-    // npc_combine_camera deploy/retire activities (matched lowercase).
-    "act_combine_camera_open_idle",
-    "act_combine_camera_closed_idle",
-    "act_combine_camera_close",
 ];
 
 /// One rig to load: the instance it belongs to, its model and the sequences it keeps.
@@ -110,16 +106,11 @@ fn wanted(
     ) {
         wanted.extend(HUMANOID_AI_ACTIVITIES.iter().map(|a| a.to_lowercase()));
     }
-    if instance.kind.starts_with("npc_") {
+    if modkit_core::is_actor_class(&instance.kind) {
         wanted.extend(NPC_BASE_AI_ACTIVITIES.iter().map(|a| a.to_lowercase()));
     }
     if super::charger_model(&instance.kind).is_some() {
         wanted.insert("emptyclick".into());
-    }
-    // The handle, which CBasePropDoor::OnUse turns.
-    if instance.kind == "prop_door_rotating" {
-        wanted.insert("act_door_open".into());
-        wanted.insert("act_door_locked".into());
     }
     if instance.kind == "item_ammo_crate" {
         wanted.insert("open".into());

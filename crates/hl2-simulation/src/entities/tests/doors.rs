@@ -64,6 +64,26 @@ fn a_door_starts_open_back_or_ajar_by_its_spawn_position() {
     assert_eq!(counts(&ajar), [1., 0., 0., 0.]);
 }
 
+/// CBasePropDoor::OnUse opens a door that stands ajar, even one that Use closes: the way out of
+/// d1_trainstation_01.
+#[test]
+fn use_opens_a_door_that_stands_ajar() {
+    let keys = [
+        ("spawnpos", "3"),
+        ("ajarangles", "0 165 0"),
+        ("spawnflags", "8192"),
+    ];
+    let (world, mut ajar) = door(&keys);
+    let user = Some(Vec3::new(-50., 0., 0.));
+    ajar.use_prop_door(&world, 0, user, crate::entities::pushers::Blocker::Player);
+    run(&world, &mut ajar, 2.);
+    assert_eq!(counts(&ajar), [1., 0., 0., 0.]);
+    // Open, it closes.
+    ajar.use_prop_door(&world, 0, user, crate::entities::pushers::Blocker::Player);
+    run(&world, &mut ajar, 2.);
+    assert_eq!(counts(&ajar), [1., 1., 1., 0.]);
+}
+
 /// InputOpen on a locked or open door, InputClose on a closed one: nothing, no output either.
 #[test]
 fn inputs_without_effect_fire_nothing() {
@@ -112,15 +132,14 @@ fn sounding(class: &str, more: &[(&str, &str)]) -> (World, Scene) {
     (world, scene)
 }
 
-/// The sounds of the next `seconds`; one that is stopped has a "-".
+/// The sounds since the last call and of the next `seconds`; one that is stopped has a "-".
 fn heard(world: &World, scene: &mut Scene, seconds: f32) -> Vec<String> {
-    scene.sounds.clear();
     for _ in 0..(seconds / 0.015) as usize {
         scene.tick(world, Vec3::ZERO, 0.015);
     }
     let name =
         |s: &crate::sounds::SoundRequest| format!("{}{}", if s.stop { "-" } else { "" }, s.name);
-    scene.sounds.iter().map(name).collect()
+    std::mem::take(&mut scene.sounds).iter().map(name).collect()
 }
 
 #[test]
@@ -134,7 +153,7 @@ fn a_prop_door_is_heard_at_its_handle_on_its_way_and_at_its_end() {
     scene.use_entity_at(&world, 0, Vec3::new(50., 0., 0.));
     assert_eq!(
         heard(&world, &mut scene, 3.),
-        ["closing", "-closing", "closed"]
+        ["unlocked", "closing", "-closing", "closed"]
     );
     scene.send(0, "Lock", "");
     heard(&world, &mut scene, 0.1);
@@ -150,4 +169,38 @@ fn a_silent_door_makes_no_sound() {
     let (world, mut scene) = sounding("func_door_rotating", &[("spawnflags", "4096")]);
     scene.send(0, "Open", "");
     assert_eq!(heard(&world, &mut scene, 3.), [""; 0]);
+}
+
+/// Kleiner's lift: "down", but its lip is wider than it is thick, so it goes up.
+#[test]
+fn a_lip_wider_than_the_door_sends_it_the_other_way() {
+    let lift = |lip| World {
+        entities: vec![entity(
+            "func_door",
+            "lift",
+            &[
+                ("model", "*1"),
+                ("movedir", "90 0 0"),
+                ("lip", lip),
+                ("speed", "50"),
+                ("wait", "-1"),
+            ],
+        )],
+        brush_models: vec![modkit_core::BrushModel {
+            id: 1,
+            mins: Vec3::new(-52., -12., -2.),
+            maxs: Vec3::new(4., 40., 6.),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    for (lip, seconds, height) in [("96", 0.9, 44.), ("96", 2., 88.), ("4", 2., -4.)] {
+        let world = lift(lip);
+        let mut scene = Scene::new(&world);
+        scene.send(0, "Open", "");
+        run(&world, &mut scene, seconds);
+        let state = &scene.states[0];
+        let at = (state.origin.z, state.fraction);
+        assert!((at.0 - height).abs() < 2., "lip {lip}: {at:?}");
+    }
 }

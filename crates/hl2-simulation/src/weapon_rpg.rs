@@ -290,7 +290,7 @@ impl Inventory {
                 hit.position,
                 hit.normal,
                 (hit.entity != usize::MAX
-                    && (physics.dynamic.contains_key(&hit.entity)
+                    && (physics.object_body(hit.entity).is_some()
                         || world.entities.get(hit.entity).is_some_and(|e| {
                             e.class().starts_with("npc_")
                                 || matches!(e.class(), "func_breakable" | "func_physbox")

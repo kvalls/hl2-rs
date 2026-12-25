@@ -14,6 +14,7 @@ mod doors;
 mod env;
 mod lights;
 mod logic;
+mod objects;
 mod player;
 mod scenes;
 mod spawners;
@@ -44,7 +45,6 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("env_fire", beams::fire),
     ("env_firesource", beams::fire),
     ("env_firesensor", beams::fire),
-    ("func_breakable", breakable),
     ("func_breakable_surf", |scene, d| {
         let (parameter, activator) = (&d.pending.parameter, d.pending.activator);
         scene.breakable_surf_input(d.id, d.input, parameter, activator)
@@ -65,14 +65,29 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("path_track", trains::path_track),
     ("path_corner", trains::path_corner),
     ("point_teleport", trains::point_teleport),
+    ("point_playermoveconstraint", player::move_constraint),
+    ("prop_physics", objects::object),
+    ("prop_physics_multiplayer", objects::object),
+    ("prop_physics_override", objects::object),
+    ("item_item_crate", objects::object),
+    ("func_physbox", objects::object),
+    ("func_physbox_multiplayer", objects::object),
+    ("func_breakable", objects::breakable),
+    ("prop_dynamic", objects::breakable),
+    ("prop_dynamic_override", objects::breakable),
     ("logic_relay", logic::relay),
     ("logic_branch", logic::branch),
     ("logic_case", logic::case),
+    ("logic_compare", logic::compare),
     ("math_counter", logic::counter),
+    ("math_remap", logic::remap),
     ("trigger_changelevel", triggers::changelevel),
     ("logic_choreographed_scene", scenes::choreographed_scene),
     ("scripted_sequence", scenes::scripted_sequence),
     ("point_template", scenes::template),
+    ("npc_metropolice", scenes::rappeller),
+    ("npc_combine_s", scenes::rappeller),
+    ("npc_vortigaunt", scenes::vortigaunt),
     ("env_entity_maker", spawners::entity_maker),
     ("env_headcrabcanister", spawners::canister),
     ("npc_launcher", spawners::launcher),
@@ -85,6 +100,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("env_tonemap_controller", env::tonemap_controller),
     ("color_correction", env::color_correction),
     ("color_correction_volume", env::color_correction),
+    ("env_explosion", env::explosion),
     ("env_physexplosion", env::physexplosion),
     ("env_physimpact", env::physimpact),
     ("ambient_generic", env::ambient_generic),
@@ -130,14 +146,6 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("item_dynamic_resupply", |scene, d| {
         scene.resupply_input(d.id, d.input)
     }),
-    ("prop_physics", moving_breakable),
-    ("prop_physics_override", moving_breakable),
-    ("prop_physics_multiplayer", moving_breakable),
-    ("item_item_crate", moving_breakable),
-    ("prop_dynamic", breakable),
-    ("prop_dynamic_override", breakable),
-    ("func_physbox", moving_breakable),
-    ("func_physbox_multiplayer", motion),
 ];
 
 fn button(scene: &mut Scene, d: &Delivery) -> bool {
@@ -157,23 +165,6 @@ fn button(scene: &mut Scene, d: &Delivery) -> bool {
         _ => return scene.valve_input(d),
     };
     scene.press_button(d.world, d.id, press, activator);
-    true
-}
-
-fn breakable(scene: &mut Scene, d: &Delivery) -> bool {
-    scene.breakable_input(d.world, d.id, (d.input, d.value), d.pending.activator)
-}
-
-fn moving_breakable(scene: &mut Scene, d: &Delivery) -> bool {
-    motion(scene, d) || breakable(scene, d)
-}
-
-fn motion(scene: &mut Scene, d: &Delivery) -> bool {
-    match d.input {
-        "enablemotion" => scene.trains.motion_changes.push((d.id, true)),
-        "disablemotion" => scene.trains.motion_changes.push((d.id, false)),
-        _ => return false,
-    }
     true
 }
 

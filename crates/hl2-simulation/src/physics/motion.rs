@@ -1,50 +1,92 @@
-//! Hammer `MotionDisabled` / `EnableMotion` / `DisableMotion` and `damagetoenablemotion` state.
+//! Objects whose motion is off (IPhysicsObject::EnableMotion): props and boxes the map starts that
+//! way, what an input stopped and what a launch stuck in a wall; and what sets them moving: the
+//! map's inputs, a pickup or a punt, a blow, damage (Source SDK server/props.cpp CPhysicsProp,
+//! server/physobj.cpp CPhysBox). Such an object stands on a fixed body and follows its entity; [`Physics::dynamic`] holds only those that may move.
 
-use super::Physics;
-use glam::Vec3;
-use rapier3d::prelude::{MassProperties, RigidBodyHandle, RigidBodyType};
-use std::collections::{BTreeMap, BTreeSet};
+use super::{Physics, DEBRIS_GROUPS, INTERACTIVE_DEBRIS_GROUPS, SCALE};
+use glam::{Quat, Vec3};
+use modkit_core::Entity;
+use rapier3d::prelude::{MassProperties, Pose, RigidBodyBuilder, RigidBodyHandle, RigidBodyType};
+use std::collections::{BTreeMap, HashMap};
 
-#[derive(Default)]
-pub(in crate::physics) struct MotionState {
-    disabled: BTreeSet<usize>,
-    enable_on_physcannon: BTreeSet<usize>,
-    damage_to_enable: BTreeMap<usize, f32>,
+/// What sets an object moving whose motion is off.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Hold {
+    /// SF_PHYSPROP_ENABLE_ON_PHYSCANNON, SF_PHYSBOX_ENABLE_ON_PHYSCANNON: a pickup or a punt.
+    by_hand: bool,
+    /// `forcetoenablemotion`: a blow's speed times the mass behind it.
+    by_force: f32,
+    /// `damagetoenablemotion`: damage that leaves less health than this.
+    by_damage: f32,
+    /// SF_PHYSPROP_PREVENT_PLAYER_TOUCH_ENABLE and the box's: the player's blows do not count.
+    spares_player: bool,
 }
 
-impl MotionState {
-    pub(super) fn register(
-        &mut self,
-        id: usize,
-        disabled: bool,
-        enable_on_physcannon: bool,
-        damage_to_enable: f32,
-    ) {
-        if disabled {
-            self.disabled.insert(id);
+impl Hold {
+    /// What frees this prop or box, and whether the map starts it with its motion off.
+    fn read(e: &Entity) -> (Self, bool) {
+        let flags = crate::npc_makers::flags(e);
+        let (off, by_hand, spares_player) = if e.class().starts_with("func_physbox") {
+            (0x8000, 0x2_0000, 0x80_0000)
         } else {
-            self.disabled.remove(&id);
-        }
-        if enable_on_physcannon {
-            self.enable_on_physcannon.insert(id);
-        } else {
-            self.enable_on_physcannon.remove(&id);
-        }
-        if disabled && damage_to_enable > 0. {
-            self.damage_to_enable.insert(id, damage_to_enable);
-        } else {
-            self.damage_to_enable.remove(&id);
-        }
+            (0x8, 0x40, 0x400)
+        };
+        let number = |key: &str| {
+            let value = e.get(key).and_then(|v| v.trim().parse::<f32>().ok());
+            value.filter(|v| v.is_finite()).unwrap_or(0.)
+        };
+        let hold = Self {
+            by_hand: flags & by_hand != 0,
+            by_force: number("forcetoenablemotion"),
+            by_damage: number("damagetoenablemotion"),
+            spares_player: flags & spares_player != 0,
+        };
+        let starts = flags & off != 0 || hold.by_force > 0. || hold.by_damage > 0.;
+        (hold, starts)
     }
 
-    pub(super) fn remove(&mut self, id: usize) {
-        self.disabled.remove(&id);
-        self.enable_on_physcannon.remove(&id);
-        self.damage_to_enable.remove(&id);
+    /// The hold of an object the map starts with its motion off; `None` when it may move.
+    pub(crate) fn of(e: &Entity) -> Option<Self> {
+        let (hold, starts) = Self::read(e);
+        starts.then_some(hold)
+    }
+
+    /// What frees an object that DisableMotion stops: blows and damage free it only once.
+    pub fn after_stop(e: &Entity) -> Self {
+        Self {
+            by_hand: Self::read(e).0.by_hand,
+            ..Self::default()
+        }
+    }
+}
+
+/// The objects whose motion is off.
+#[derive(Default)]
+pub struct Motion {
+    /// The fixed bodies of those that wait to move, and what sets them moving.
+    still: BTreeMap<usize, (RigidBodyHandle, Hold)>,
+    /// Props a launch stuck in the world (StickAtPosition: motion disabled, debris,
+    /// SF_PHYSPROP_ENABLE_ON_PHYSCANNON until a gravity gun or +USE pickup) and the
+    /// position they return to when freed (SetEnableMotionPosition: before the embed).
+    pub stuck: HashMap<usize, Vec3>,
+    /// Those that were set moving since the last `take_started`: OnMotionEnabled is due.
+    started: Vec<usize>,
+}
+
+/// The body of an object: a fixed one while it is held.
+pub(super) fn builder(hold: Option<Hold>) -> RigidBodyBuilder {
+    match hold {
+        Some(_) => RigidBodyBuilder::fixed(),
+        None => RigidBodyBuilder::dynamic(),
     }
 }
 
 impl Physics {
+    /// Whether an object's motion is off, by the map, an input or a launch that stuck it.
+    pub fn is_motion_disabled(&self, id: usize) -> bool {
+        self.motion.still.contains_key(&id) || self.motion.stuck.contains_key(&id)
+    }
+
     /// IPhysicsObject::SetVelocity: world units/s and rad/s; the body wakes.
     pub(crate) fn launch_body(&mut self, body: RigidBodyHandle, velocity: Vec3, spin: Vec3) {
         if let Some(b) = self.bodies.get_mut(body) {
@@ -52,45 +94,11 @@ impl Physics {
             b.set_angvel(spin, true);
         }
     }
-    pub(crate) fn register_motion(
-        &mut self,
-        id: usize,
-        disabled: bool,
-        enable_on_physcannon: bool,
-        damage_to_enable: f32,
-    ) {
-        self.motion
-            .register(id, disabled, enable_on_physcannon, damage_to_enable);
-    }
-
-    /// Removes per-entity motion metadata when `handle`'s entity is cleaned up.
-    pub(super) fn remove_motion_by_handle(&mut self, handle: RigidBodyHandle) {
-        if let Some(id) = self
-            .dynamic
-            .iter()
-            .find(|(_, &h)| h == handle)
-            .map(|(&id, _)| id)
-        {
-            self.motion.remove(id);
-        }
-    }
-
-    pub fn is_motion_disabled(&self, id: usize) -> bool {
-        self.motion.disabled.contains(&id)
-    }
-
-    pub fn can_enable_on_physcannon(&self, id: usize) -> bool {
-        self.motion.enable_on_physcannon.contains(&id)
-    }
-
-    pub fn has_damage_to_enable_motion(&self, id: usize) -> bool {
-        self.is_motion_disabled(id) && self.motion.damage_to_enable.contains_key(&id)
-    }
 
     /// Authored mass (kg) even while the body is temporarily `RigidBodyType::Fixed`
     /// (`body.mass()` returns 0 for Fixed bodies).
     pub fn authored_mass(&self, id: usize) -> Option<f32> {
-        let body = self.bodies.get(*self.dynamic.get(&id)?)?;
+        let body = self.bodies.get(self.object_body(id)?)?;
         let local = body.mass_properties().local_mprops;
         if local.inv_mass > 0. {
             Some(local.mass())
@@ -103,7 +111,7 @@ impl Physics {
     /// IPhysicsObject::SetMass on an entity's body: the inertia goes with the mass. False when
     /// the entity has no body.
     pub(crate) fn set_entity_mass(&mut self, id: usize, mass: f32) -> bool {
-        let Some(&handle) = self.dynamic.get(&id) else {
+        let Some(handle) = self.object_body(id) else {
             return false;
         };
         let Some(body) = self.bodies.get_mut(handle) else {
@@ -130,26 +138,6 @@ impl Physics {
             let blended = (velocity * super::SCALE).lerp(body.linvel(), 1. - share);
             body.set_linvel(blended, true);
         }
-    }
-
-    /// Switches a motion-disabled body from `Fixed` to `Dynamic` and wakes it (`EnableMotion`).
-    /// Returns `true` if the body transitioned from disabled to enabled.
-    pub fn enable_motion(&mut self, id: usize) -> bool {
-        if !self.motion.disabled.contains(&id) {
-            return false;
-        }
-        let Some(&handle) = self.dynamic.get(&id) else {
-            return false;
-        };
-        let Some(body) = self.bodies.get_mut(handle) else {
-            return false;
-        };
-        self.motion.disabled.remove(&id);
-        self.motion.damage_to_enable.remove(&id);
-        body.set_body_type(RigidBodyType::Dynamic, true);
-        body.recompute_mass_properties_from_colliders(&self.colliders);
-        body.wake_up(true);
-        true
     }
 
     /// Takes an entity's body out of the simulation (hidden, killed or non-solid) or puts it
@@ -180,201 +168,300 @@ impl Physics {
         }
     }
 
-    /// Freezes a dynamic body in place as `Fixed` (`DisableMotion`).
-    pub fn disable_motion(&mut self, id: usize) -> bool {
-        let Some(&handle) = self.dynamic.get(&id) else {
+    /// Takes in the body of a prop or box of the map.
+    pub(super) fn add_object(&mut self, id: usize, body: RigidBodyHandle, hold: Option<Hold>) {
+        match hold {
+            Some(hold) => {
+                self.motion.still.insert(id, (body, hold));
+            }
+            None => {
+                self.ccd_gated.insert(body, 0.);
+                self.dynamic.insert(id, body);
+            }
+        }
+    }
+
+    /// The body of an object, whether it may move or not.
+    pub(crate) fn object_body(&self, id: usize) -> Option<RigidBodyHandle> {
+        let still = || self.motion.still.get(&id).map(|(body, _)| *body);
+        self.dynamic.get(&id).copied().or_else(still)
+    }
+
+    /// Forgets the object whose body goes out of the simulation.
+    pub(super) fn forget_object(&mut self, handle: RigidBodyHandle) {
+        self.motion.still.retain(|_, (body, _)| *body != handle);
+        let own = self.dynamic.iter().find(|(_, body)| **body == handle);
+        if let Some(id) = own.map(|(id, _)| *id) {
+            self.motion.stuck.remove(&id);
+        }
+    }
+
+    /// The entity a body belongs to.
+    pub(super) fn entity_of_body(&self, body: RigidBodyHandle) -> Option<usize> {
+        let collider = *self.bodies.get(body)?.colliders().first()?;
+        let id = self.colliders.get(collider)?.user_data.checked_sub(1)?;
+        usize::try_from(id).ok()
+    }
+
+    /// An object that may not move stands where its entity is.
+    pub(super) fn place_still(&mut self, id: usize, target: Option<Pose>, enabled: bool) {
+        let still = self.motion.still.get(&id).map(|(body, _)| *body);
+        let (Some(handle), Some(target)) = (still, target) else {
+            return;
+        };
+        self.set_body_enabled(handle, enabled);
+        let Some(body) = self.bodies.get_mut(handle) else {
+            return;
+        };
+        if *body.position() != target {
+            body.set_position(target, false);
+        }
+    }
+
+    /// CPhysicsProp::EnableMotion and CPhysBox::EnableMotion: the object may move from now on and
+    /// is awake. A stuck prop first returns to where it was before it went into the wall. False
+    /// for what has no body.
+    pub fn enable_motion(&mut self, id: usize) -> bool {
+        let Some(handle) = self.object_body(id) else {
             return false;
         };
+        let held = self.motion.still.remove(&id).is_some();
+        let back = self.motion.stuck.remove(&id);
         let Some(body) = self.bodies.get_mut(handle) else {
             return false;
         };
-        self.motion.disabled.insert(id);
-        body.set_linvel(glam::Vec3::ZERO, false);
-        body.set_angvel(glam::Vec3::ZERO, false);
-        body.set_body_type(RigidBodyType::Fixed, false);
+        if held || back.is_some() {
+            body.set_body_type(RigidBodyType::Dynamic, true);
+            body.recompute_mass_properties_from_colliders(&self.colliders);
+        }
+        if let Some(back) = back {
+            let mut pose = *body.position();
+            pose.translation = back * SCALE;
+            body.set_position(pose, true);
+        }
+        body.wake_up(true);
+        if held {
+            self.add_object(id, handle, None);
+        }
+        self.motion.started.push(id);
         true
     }
 
-    /// Enables motion if `id` is motion-disabled with `damagetoenablemotion <= damage`.
-    pub fn enable_motion_on_damage(&mut self, id: usize, damage: f32) -> bool {
-        if !self.is_motion_disabled(id) {
-            return false;
-        }
-        let Some(&threshold) = self.motion.damage_to_enable.get(&id) else {
-            return false;
+    /// EnableMotion(false): the object stops where it is.
+    pub fn disable_motion(&mut self, id: usize, hold: Hold) {
+        let Some(handle) = self.dynamic.remove(&id) else {
+            return;
         };
-        if threshold > 0. && damage >= threshold {
-            self.enable_motion(id)
-        } else {
-            false
+        self.ccd_gated.remove(&handle);
+        self.motion.stuck.remove(&id);
+        if let Some(body) = self.bodies.get_mut(handle) {
+            body.set_linvel(Vec3::ZERO, false);
+            body.set_angvel(Vec3::ZERO, false);
+            body.set_body_type(RigidBodyType::Fixed, false);
+        }
+        self.motion.still.insert(id, (handle, hold));
+    }
+
+    /// The objects set moving since the last call.
+    pub fn take_started(&mut self) -> Vec<usize> {
+        std::mem::take(&mut self.motion.started)
+    }
+
+    /// CanBePickedUpByPhyscannon for an object whose motion is off: the mass (kg) of one that a
+    /// pickup or a punt sets moving.
+    pub(crate) fn waiting_mass(&self, id: usize) -> Option<f32> {
+        let held = self.motion.still.get(&id);
+        held.filter(|(_, hold)| hold.by_hand)?;
+        self.authored_mass(id)
+    }
+
+    /// The objects a pickup would set moving.
+    pub(crate) fn waiting(&self) -> impl Iterator<Item = usize> + '_ {
+        let by_hand = self
+            .motion
+            .still
+            .iter()
+            .filter(|(_, (_, hold))| hold.by_hand);
+        by_hand.map(|(id, _)| *id)
+    }
+
+    /// The objects that enough damage sets moving.
+    pub(crate) fn held_by_health(&self) -> Vec<usize> {
+        let held = self.motion.still.iter();
+        let held = held.filter(|(_, (_, hold))| hold.by_damage > 0.);
+        held.map(|(id, _)| *id).collect()
+    }
+
+    /// CPhysicsProp::OnTakeDamage: damage whose push (kg m/s) is as strong as
+    /// `forcetoenablemotion` sets it moving.
+    pub(super) fn start_by_push(&mut self, id: usize, push: Vec3) {
+        let held = self.motion.still.get(&id);
+        let strong = |hold: &Hold| hold.by_force > 0. && push.length() / SCALE >= hold.by_force;
+        if held.is_some_and(|(_, hold)| strong(hold)) {
+            self.enable_motion(id);
+        }
+    }
+
+    /// CPhysicsProp::OnTakeDamage: damage that leaves it less health than `damagetoenablemotion`
+    /// sets it moving.
+    pub fn start_by_damage(&mut self, id: usize, health: f32) {
+        let held = self.motion.still.get(&id);
+        if held.is_some_and(|(_, hold)| hold.by_damage > 0. && health < hold.by_damage) {
+            self.enable_motion(id);
+        }
+    }
+
+    /// CPhysicsProp::VPhysicsCollision: a blow of enough speed times mass sets it moving, with the
+    /// momentum that hit it (ComputeEnablingImpulse).
+    pub(super) fn start_by_blows(&mut self) {
+        if self.motion.still.is_empty() {
+            return;
+        }
+        let mut due = Vec::new();
+        for event in &self.resolved_collisions {
+            for side in 0..2 {
+                let held =
+                    event.entities[side].and_then(|id| Some((id, self.motion.still.get(&id)?)));
+                let Some((id, (_, hold))) = held.filter(|(_, (_, hold))| hold.by_force > 0.) else {
+                    continue;
+                };
+                let other = 1 - side;
+                let body = self
+                    .colliders
+                    .get(event.colliders[other])
+                    .and_then(|c| c.parent());
+                let player = body.is_some() && body == self.player_shadow.map(|(body, _)| body);
+                let mass = event.masses[other];
+                if player && hold.spares_player || event.speed * mass < hold.by_force {
+                    continue;
+                }
+                let arm = event.position - event.origins[other];
+                let speed = event.pre_velocities[other] + event.spins[other].cross(arm);
+                due.push((id, speed * mass * SCALE, event.position));
+            }
+        }
+        for (id, push, at) in due {
+            if self.motion.still.contains_key(&id) && self.enable_motion(id) {
+                self.impulse_at(id, push, at);
+            }
+        }
+    }
+
+    /// CBaseEntity::Teleport of an object: where it goes and how it stands there; it keeps its
+    /// speed.
+    pub fn teleport_object(&mut self, id: usize, origin: Vec3, rotation: Option<Quat>) {
+        let body = self
+            .object_body(id)
+            .and_then(|body| self.bodies.get_mut(body));
+        if let Some(body) = body {
+            let rotation = rotation.unwrap_or(body.position().rotation);
+            body.set_position(super::pose(origin, rotation), true);
+        }
+    }
+
+    /// IPhysicsObject::Wake and Sleep.
+    pub fn rest_object(&mut self, id: usize, rest: bool) {
+        let body = self
+            .dynamic
+            .get(&id)
+            .and_then(|body| self.bodies.get_mut(*body));
+        match (body, rest) {
+            (Some(body), true) => body.sleep(),
+            (Some(body), false) => body.wake_up(true),
+            (None, _) => {}
+        }
+    }
+
+    /// CBreakableProp::StickAtPosition: teleport to `position`, EnableMotion(false),
+    /// SF_PHYSPROP_ENABLE_ON_PHYSCANNON and COLLISION_GROUP_DEBRIS; `save` is the
+    /// position before the embed, where EnableMotion puts it back.
+    pub fn stick(&mut self, id: usize, position: Vec3, save: Vec3) {
+        let Some(&handle) = self.dynamic.get(&id) else {
+            return;
+        };
+        let Some(body) = self.bodies.get_mut(handle) else {
+            return;
+        };
+        let mut pose = *body.position();
+        pose.translation = position * SCALE;
+        body.set_body_type(RigidBodyType::Fixed, true);
+        body.set_position(pose, true);
+        body.set_linvel(Vec3::ZERO, false);
+        body.set_angvel(Vec3::ZERO, false);
+        for collider in body.colliders().to_vec() {
+            if let Some(c) = self.colliders.get_mut(collider) {
+                c.set_collision_groups(DEBRIS_GROUPS);
+            }
+        }
+        self.interactive_debris.remove(&handle);
+        self.motion.stuck.insert(id, save);
+    }
+
+    /// Physgun_OnPhysGunPickup (gravity gun pickups and punts, +USE pickups): what waits for a
+    /// hand and what is stuck may move again, and held debris becomes interactive debris
+    /// (COLLISION_GROUP_INTERACTIVE_DEBRIS; other groups are left alone).
+    pub fn physgun_pickup(&mut self, id: usize) {
+        let waits = self
+            .motion
+            .still
+            .get(&id)
+            .is_some_and(|(_, hold)| hold.by_hand);
+        if waits || self.motion.stuck.contains_key(&id) {
+            self.enable_motion(id);
+        }
+        let Some(&handle) = self.dynamic.get(&id) else {
+            return;
+        };
+        let Some(body) = self.bodies.get(handle) else {
+            return;
+        };
+        let mut changed = false;
+        for collider in body.colliders().to_vec() {
+            if let Some(c) = self.colliders.get_mut(collider) {
+                if c.collision_groups() == DEBRIS_GROUPS {
+                    c.set_collision_groups(INTERACTIVE_DEBRIS_GROUPS);
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            self.interactive_debris.insert(handle);
+        }
+    }
+
+    pub fn is_interactive_debris(&self, id: usize) -> bool {
+        self.dynamic
+            .get(&id)
+            .is_some_and(|h| self.interactive_debris.contains(h))
+    }
+
+    /// Interactive debris converts back to debris when it comes to rest.
+    pub(super) fn settle_interactive_debris(&mut self) {
+        if self.interactive_debris.is_empty() {
+            return;
+        }
+        let bodies = &self.bodies;
+        let asleep: Vec<RigidBodyHandle> = self
+            .interactive_debris
+            .iter()
+            .copied()
+            .filter(|h| bodies.get(*h).is_none_or(|b| b.is_sleeping()))
+            .collect();
+        for handle in asleep {
+            self.interactive_debris.remove(&handle);
+            let Some(body) = self.bodies.get(handle) else {
+                continue;
+            };
+            for collider in body.colliders().to_vec() {
+                if let Some(c) = self.colliders.get_mut(collider) {
+                    if c.collision_groups() == INTERACTIVE_DEBRIS_GROUPS {
+                        c.set_collision_groups(DEBRIS_GROUPS);
+                    }
+                }
+            }
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use modkit_core::{BrushModel, Entity, ModelInstance, PhysicsSolid, Surface, Vertex, World};
-
-    fn entity(pairs: &[(&str, &str)]) -> Entity {
-        Entity {
-            properties: pairs
-                .iter()
-                .map(|(k, v)| ((*k).into(), (*v).into()))
-                .collect(),
-        }
-    }
-
-    fn vertex(p: [f32; 3]) -> Vertex {
-        Vertex {
-            position: glam::Vec3::from_array(p),
-            uv: glam::Vec2::ZERO,
-            color: [255; 4],
-            light_uv: glam::Vec2::ZERO,
-            skin: None,
-            normal: glam::Vec3::Z,
-        }
-    }
-
-    fn prop_world(spawnflags: &str, damage_to_enable: &str) -> World {
-        let mut props = vec![
-            ("classname", "prop_physics"),
-            ("model", "models/box.mdl"),
-            ("spawnflags", spawnflags),
-        ];
-        if !damage_to_enable.is_empty() {
-            props.push(("damagetoenablemotion", damage_to_enable));
-        }
-        let mut world = World {
-            entities: vec![entity(&props)],
-            model_instances: vec![ModelInstance {
-                background: false,
-                entity: Some(0),
-                kind: "prop_physics".into(),
-                model: "models/box.mdl".into(),
-                origin: glam::Vec3::new(0., 0., 100.),
-                angles: glam::Vec3::ZERO,
-                skin: 0,
-                body: 0,
-                scale: 1.,
-                solid: true,
-                solid_mode: None,
-                look: String::new(),
-            }],
-            ..Default::default()
-        };
-        world.model_assets.insert(
-            "models/box.mdl#0".into(),
-            vec![Surface {
-                background: false,
-                material: "wood".into(),
-                vertices: [
-                    [-8., -8., -8.],
-                    [8., -8., -8.],
-                    [8., 8., -8.],
-                    [-8., 8., -8.],
-                    [-8., -8., 8.],
-                    [8., -8., 8.],
-                    [8., 8., 8.],
-                    [-8., 8., 8.],
-                ]
-                .into_iter()
-                .map(vertex)
-                .collect(),
-                indices: vec![
-                    0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6, 0, 4, 5, 0, 5, 1, 2, 6, 7, 2, 7, 3,
-                ],
-                lightmap: None,
-                flex_source: None,
-            }],
-        );
-        world.model_physics.insert(
-            "models/box.mdl#0".into(),
-            PhysicsSolid {
-                mass: 20.,
-                surfaceprop: "wood".into(),
-                ..Default::default()
-            },
-        );
-        world
-    }
-
-    #[test]
-    fn motion_disabled_prop_preserves_authored_mass_and_toggles_with_enable_disable() {
-        let world = prop_world("72", "");
-        let mut physics = Physics::new(&world);
-        assert!(physics.is_motion_disabled(0));
-        assert!(physics.can_enable_on_physcannon(0));
-        assert_eq!(physics.authored_mass(0), Some(20.));
-        assert!(!physics.bodies[physics.dynamic[&0]].is_dynamic());
-
-        // Fixed body does not fall under gravity.
-        for _ in 0..10 {
-            physics.tick(0.015);
-        }
-        assert!((physics.entity_pose(0).unwrap().0.z - 100.).abs() < 0.01);
-
-        assert!(physics.enable_motion(0));
-        assert!(!physics.is_motion_disabled(0));
-        assert!(physics.bodies[physics.dynamic[&0]].is_dynamic());
-        for _ in 0..15 {
-            physics.tick(0.015);
-        }
-        assert!(physics.entity_pose(0).unwrap().0.z < 95.);
-
-        assert!(physics.disable_motion(0));
-        assert!(physics.is_motion_disabled(0));
-        assert!(!physics.bodies[physics.dynamic[&0]].is_dynamic());
-    }
-
-    #[test]
-    fn damage_to_enable_motion_wakes_prop_only_when_threshold_met() {
-        let world = prop_world("8", "5");
-        let mut physics = Physics::new(&world);
-        assert!(physics.is_motion_disabled(0));
-        assert!(physics.has_damage_to_enable_motion(0));
-        assert!(!physics.enable_motion_on_damage(0, 4.9));
-        assert!(physics.is_motion_disabled(0));
-        assert!(physics.enable_motion_on_damage(0, 5.));
-        assert!(!physics.is_motion_disabled(0));
-        assert!(!physics.has_damage_to_enable_motion(0));
-        assert!(physics.bodies[physics.dynamic[&0]].is_dynamic());
-    }
-
-    #[test]
-    fn physbox_motion_disabled_and_enable_on_physcannon_work() {
-        let mut world = World {
-            entities: vec![entity(&[
-                ("classname", "func_physbox"),
-                ("model", "*1"),
-                ("origin", "0 0 80"),
-                ("spawnflags", "163840"), // 0x8000 | 0x20000
-            ])],
-            brush_models: vec![BrushModel {
-                id: 1,
-                surfaces: Vec::new(),
-                brushes: vec![super::super::tests::bounds_brush(
-                    glam::Vec3::splat(-8.),
-                    glam::Vec3::splat(8.),
-                )],
-                mins: glam::Vec3::splat(-8.),
-                maxs: glam::Vec3::splat(8.),
-            }],
-            ..Default::default()
-        };
-        world.brush_model_physics.insert(
-            1,
-            PhysicsSolid {
-                mass: 30.,
-                surfaceprop: "wood".into(),
-                ..Default::default()
-            },
-        );
-        let mut physics = Physics::new(&world);
-        assert!(physics.is_motion_disabled(0));
-        assert!(physics.can_enable_on_physcannon(0));
-        assert!((physics.authored_mass(0).unwrap() - 30.).abs() < 1e-4);
-        assert!(physics.enable_motion(0));
-        assert!(physics.bodies[physics.dynamic[&0]].is_dynamic());
-    }
-}
+mod tests;

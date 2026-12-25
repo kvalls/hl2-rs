@@ -6,6 +6,7 @@ use bevy::{
     image::Image,
     math::Vec4,
 };
+use hl2_simulation::ai::combine_camera;
 use hl2_simulation::env_sprite::{self, DrawVariant};
 use hl2_simulation::projectile_visuals::{
     GLOW_SUFFIX, KIND_ALPHA_ADD, ProjectileVisuals, load_sprite,
@@ -31,7 +32,14 @@ pub(super) fn shading(name: &str) -> f32 {
 
 /// Other effects that have a depth-disabled kRenderGlow variant.
 fn glows(name: &str) -> bool {
-    name == DOT_SPRITE || name == EYE_SPRITE || name == HALO_SPRITE
+    [
+        DOT_SPRITE,
+        EYE_SPRITE,
+        HALO_SPRITE,
+        combine_camera::GLOW_SPRITE,
+        combine_camera::FLASH_SPRITE,
+    ]
+    .contains(&name)
 }
 
 #[derive(Default)]

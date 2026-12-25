@@ -26,15 +26,13 @@ pub(crate) const SCALE: f32 = 1. / 39.37;
 /// DOT_30DEGREE (player.h): the carry's angle alignment.
 pub const DOT_30DEGREE: f32 = 0.866_025_4;
 
+/// The mass of an object that moves, or that a pickup sets moving.
 pub(crate) fn body_mass(physics: &Physics, id: usize) -> Option<f32> {
-    if physics.is_motion_disabled(id) {
-        return None;
-    }
-    let handle = physics.dynamic.get(&id)?;
-    Some(physics.bodies.get(*handle)?.mass())
+    let waits = || physics.waiting_mass(id);
+    physics.entity_mass(id).or_else(waits)
 }
 pub(crate) fn center(physics: &Physics, id: usize) -> Option<Vec3> {
-    let body = physics.bodies.get(*physics.dynamic.get(&id)?)?;
+    let body = physics.bodies.get(physics.object_body(id)?)?;
     let c = body.center_of_mass();
     Some(Vec3::new(c.x, c.y, c.z) / SCALE)
 }
@@ -45,11 +43,7 @@ fn rotation(physics: &Physics, id: usize) -> Option<Quat> {
 }
 /// Half extents of the body's colliders (world AABB), in inches.
 pub(crate) fn half_extents(physics: &Physics, id: usize) -> Vec3 {
-    let Some(body) = physics
-        .dynamic
-        .get(&id)
-        .and_then(|h| physics.bodies.get(*h))
-    else {
+    let Some(body) = (physics.object_body(id)).and_then(|h| physics.bodies.get(h)) else {
         return Vec3::ZERO;
     };
     let mut aabb: Option<Aabb> = None;
@@ -118,12 +112,16 @@ pub enum CarryAngles {
     Level(Quat),
 }
 impl CarryAngles {
+    /// A func_physbox carries its own `preferredcarryangles` (SF_PHYSBOX_USEPREFERRED).
     pub fn for_entity(world: &modkit_core::World, entity: usize) -> Option<Self> {
-        if !world
-            .entities
-            .get(entity)
-            .is_some_and(|e| e.class().starts_with("prop_physics"))
-        {
+        let e = world.entities.get(entity)?;
+        if e.class() == "func_physbox" {
+            let preferred = crate::npc_makers::flags(e) & 0x1_0000 != 0;
+            let angles = e.get("preferredcarryangles").filter(|_| preferred);
+            let angles = angles.and_then(modkit_core::parse_vec3)?;
+            return Some(Self::Level(source_angles(angles.to_array())));
+        }
+        if !e.class().starts_with("prop_physics") {
             return None;
         }
         let data = world
@@ -197,10 +195,9 @@ impl GrabController {
         ignore_pitch: bool,
         alignment: Option<f32>,
     ) -> Option<Self> {
+        // CPlayerPickupController::Init / Physgun_OnPhysGunPickup.
+        physics.physgun_pickup(id);
         let handle = physics.dynamic.get(&id).copied()?;
-        // CPlayerPickupController::Init / Physgun_OnPhysGunPickup: held debris becomes
-        // interactive debris.
-        physics.make_interactive_debris(id);
         let current = rotation(physics, id).unwrap_or_default();
         let target = center(physics, id)?;
         let authored = physics.bodies.get(handle)?.colliders().iter().all(|c| {

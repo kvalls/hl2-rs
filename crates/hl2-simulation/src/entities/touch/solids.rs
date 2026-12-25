@@ -4,7 +4,7 @@
 //! PhysicsTouchTriggers for a mover and everything parented to it). d1_trainstation_04's
 //! elevator takes its lighting origin from such a trigger; trams and vehicles set off others.
 use super::{is_vphysics_class, Scene};
-use crate::{brush_solidity, npc_makers::is_npc_class};
+use crate::{brush_solidity, entities::triggers::brush_model_of, npc_makers::is_npc_class};
 use glam::{Mat3, Vec3};
 use modkit_core::{Entity, World};
 
@@ -43,31 +43,109 @@ impl Scene {
             .is_some_and(|(center, half)| self.touches(world, trigger, center, half))
     }
 
+    /// Whether the box around VPhysics object `n` meets the trigger's brushes: natively a crate
+    /// that stands in d1_trainstation_01's thin trigger under the window counts, though its
+    /// middle is above it.
+    pub(super) fn object_touches(&self, world: &World, trigger: usize, n: usize) -> bool {
+        let own = self.touch_candidates.boxes.get(&n).copied().flatten();
+        let small = (self.states[n].origin, Vec3::splat(2.));
+        let (center, half) = own.map_or(small, |own| self.posed(n, own));
+        self.touches(world, trigger, center, half)
+    }
+
     /// The box around a solid where it stands: center and half size.
     fn solid_box(&self, world: &World, n: usize) -> Option<(Vec3, Vec3)> {
-        let model = self.ent(world, n).get("model").unwrap_or("");
-        let (mins, maxs) = if let Some(id) = model.strip_prefix('*') {
-            let id = id.parse::<usize>().ok()?;
-            let model = world.brush_models.iter().find(|m| m.id == id)?;
-            (model.mins, model.maxs)
-        } else {
-            let instance = world.model_instances.iter().find(|i| i.entity == Some(n))?;
-            let pieces = world.model_collision.get(&instance.asset_key())?;
-            pieces
-                .iter()
-                .flat_map(|piece| &piece.vertices)
-                .fold((Vec3::MAX, Vec3::MIN), |(a, b), &v| (a.min(v), b.max(v)))
-        };
-        if mins.cmpgt(maxs).any() {
-            return None;
-        }
+        own_box(world, n, self.ent(world, n)).map(|own| self.posed(n, own))
+    }
+
+    /// The box in the world around an entity's own box (center and half size in its frame).
+    fn posed(&self, n: usize, (center, half): (Vec3, Vec3)) -> (Vec3, Vec3) {
         let state = &self.states[n];
         let axes = Mat3::from_quat(state.rotation);
-        let half = (maxs - mins) / 2.;
         let reach = axes.x_axis.abs() * half.x + axes.y_axis.abs() * half.y;
-        Some((
-            state.origin + axes * ((mins + maxs) / 2.),
+        (
+            state.origin + axes * center,
             reach + axes.z_axis.abs() * half.z,
-        ))
+        )
+    }
+}
+
+/// The box around an entity's brushes or collision model in its own frame.
+pub(super) fn own_box(world: &World, n: usize, e: &Entity) -> Option<(Vec3, Vec3)> {
+    let (mins, maxs) = if let Some(model) = brush_model_of(world, e) {
+        (model.mins, model.maxs)
+    } else {
+        let instance = world.model_instances.iter().find(|i| i.entity == Some(n))?;
+        let pieces = world.model_collision.get(&instance.asset_key())?;
+        pieces
+            .iter()
+            .flat_map(|piece| &piece.vertices)
+            .fold((Vec3::MAX, Vec3::MIN), |(a, b), &v| (a.min(v), b.max(v)))
+    };
+    let thing = mins.cmple(maxs).all();
+    thing.then(|| ((mins + maxs) / 2., (maxs - mins) / 2.))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entity(keys: &[(&str, &str)]) -> Entity {
+        let own = |(k, v): &(&str, &str)| (k.to_string(), v.to_string());
+        Entity {
+            properties: keys.iter().map(own).collect(),
+        }
+    }
+
+    fn block(id: usize, half: Vec3) -> modkit_core::BrushModel {
+        let planes = [Vec3::X, Vec3::Y, Vec3::Z].into_iter().flat_map(|n| {
+            [n, -n].map(|normal| modkit_core::Plane {
+                normal,
+                distance: normal.abs().dot(half),
+            })
+        });
+        modkit_core::BrushModel {
+            id,
+            surfaces: Vec::new(),
+            brushes: vec![modkit_core::Brush {
+                planes: planes.collect(),
+                contents: 1,
+            }],
+            mins: -half,
+            maxs: half,
+        }
+    }
+
+    #[test]
+    fn a_crate_touches_a_thin_trigger_under_its_middle() {
+        // As under the window of d1_trainstation_01: the trigger is 6 high, the crate 40.
+        let world = World {
+            entities: vec![
+                entity(&[
+                    ("classname", "func_physbox"),
+                    ("model", "*1"),
+                    ("origin", "0 0 100"),
+                ]),
+                entity(&[
+                    ("classname", "trigger_once"),
+                    ("model", "*2"),
+                    ("origin", "8 0 83"),
+                    ("spawnflags", "8"),
+                    ("OnTrigger", "!self,FireUser1,,0,-1"),
+                ]),
+            ],
+            brush_models: vec![
+                block(1, Vec3::splat(20.)),
+                block(2, Vec3::new(13., 19., 3.)),
+            ],
+            ..Default::default()
+        };
+        let mut scene = Scene::new(&world);
+        scene.states[0].origin.z = 110.;
+        scene.tick(&world, Vec3::splat(-500.), 0.015);
+        assert!(!scene.states[1].killed, "the crate is held above it");
+        scene.states[0].origin.z = 100.;
+        scene.tick(&world, Vec3::splat(-500.), 0.015);
+        assert!(scene.states[1].killed, "it stands in it");
     }
 }

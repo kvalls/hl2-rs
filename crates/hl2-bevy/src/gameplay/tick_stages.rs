@@ -5,18 +5,6 @@ use hl2_simulation::physics::Physics;
 use modkit_core::movement::{Player, TICK};
 
 impl Gameplay {
-    pub(super) fn apply_motion_changes(&mut self, physics: &mut Physics) {
-        for (id, enable) in std::mem::take(&mut self.scene.trains.motion_changes) {
-            if enable {
-                if physics.enable_motion(id) {
-                    self.scene.fire(id, "OnMotionEnabled", usize::MAX);
-                }
-            } else {
-                physics.disable_motion(id);
-            }
-        }
-    }
-
     pub(super) fn tick_actions(
         &mut self,
         physics: &mut Physics,
@@ -28,8 +16,8 @@ impl Gameplay {
         self.scene.player_noclip = fly;
         self.selection
             .tick(&self.inventory, &self.weapons, self.scene.time);
-        let actions = self.take_actions();
-        let just_used = actions.iter().any(|a| matches!(a, Action::Use));
+        let just_used = self.actions.iter().any(|a| matches!(a, Action::Use));
+        let actions = self.take_actions(player, physics, direction, fly);
         for action in actions {
             self.apply_action(action, physics, player, (eye, direction, fly));
         }
@@ -543,7 +531,7 @@ impl Gameplay {
         // Explosive props broken by that damage explode before their gibs spawn; chains
         // resolve within the tick (bounded).
         for _ in 0..32 {
-            if self.scene.prop_explosions.is_empty() {
+            if !self.scene.explosions_wait() {
                 break;
             }
             let blast = self.projectiles.explode_props(

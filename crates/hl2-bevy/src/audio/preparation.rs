@@ -72,6 +72,7 @@ impl PreparedAudio {
             cues::FIXED
                 .iter()
                 .copied()
+                .chain(hl2_simulation::ai::combine_camera::SOUNDS.iter().copied())
                 .chain(hl2_simulation::fire::SOUNDS.iter().copied())
                 .chain(hl2_simulation::impact_damage::SOUNDS.iter().copied())
                 .map(str::to_owned),
@@ -196,15 +197,11 @@ fn collect_movement_cues(game: &crate::gameplay::Gameplay, cues: &mut BTreeSet<S
                     .flatten(),
             );
         }
-        cues.extend(
-            [
-                "Player.Swim",
-                "Player.Wade",
-                "Player.DrownStart",
-                "Player.DrownContinue",
-            ]
-            .map(String::from),
-        );
+        cues.extend(hl2_simulation::swimming::SOUNDS.map(str::to_owned));
+    }
+    let mut entities = game.world.entities.iter();
+    if entities.any(|entity| entity.class() == "npc_vortigaunt") {
+        cues.extend(hl2_simulation::entities::charging::SOUNDS.map(str::to_owned));
     }
 }
 

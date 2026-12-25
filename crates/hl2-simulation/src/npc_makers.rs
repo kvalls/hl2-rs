@@ -7,6 +7,7 @@
 //! (`copy_requests`, created by the host with DESIGN 14r runtime entities, then
 //! `adopt`ed). An npc_maker names a class instead: its NPCs are all copies, of that class's
 //! hidden entity (`ai::spawn`). StartNPC runs once per NPC on its first live tick.
+pub mod rappel;
 use std::collections::{BTreeMap, BTreeSet};
 
 use glam::Vec3;
@@ -22,8 +23,10 @@ pub const SF_NPC_FALL_TO_GROUND: u32 = 1 << 2;
 /// whatever its spawnflags say, and a scanner and a bird that starts in the air have FL_FLY.
 fn stays_where_placed(class: &str, flags: u32) -> bool {
     use crate::ai::bird::{Kind, SF_FLYING};
-    matches!(class, "npc_barnacle" | "npc_cscanner" | "npc_manhack")
-        || Kind::for_class(class).is_some() && flags & SF_FLYING != 0
+    matches!(
+        class,
+        "npc_barnacle" | "npc_combine_camera" | "npc_cscanner" | "npc_manhack"
+    ) || Kind::for_class(class).is_some() && flags & SF_FLYING != 0
 }
 /// SF_NPC_FADE_CORPSE.
 const SF_NPC_FADE_CORPSE: u32 = 1 << 9;
@@ -180,6 +183,8 @@ pub struct NpcMakers {
     started: BTreeSet<usize>,
     /// MOVETYPE_STEP NPCs off the ground: vertical speed.
     falling: BTreeMap<usize, f32>,
+    /// Who hangs on a rope, or waits to.
+    roped: BTreeMap<usize, rappel::Roped>,
     /// info_npc_spawn_destination m_TimeNextAvailable.
     destination_free_at: BTreeMap<usize, f64>,
     rng: u32,
@@ -299,6 +304,7 @@ impl NpcMakers {
         self.death_notices(scene);
         self.start_npcs(world, scene, physics);
         self.fall(world, scene, physics, dt);
+        self.slide(world, scene, physics, dt);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -806,17 +812,16 @@ impl NpcMakers {
                 continue;
             };
             let parented = e.get("parentname").is_some_and(|p| !p.is_empty());
-            let rappel = e
-                .get("waitingtorappel")
-                .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("yes"));
             if parented {
                 continue;
             }
-            if flags(e) & SF_NPC_FALL_TO_GROUND != 0 || rappel {
+            if rappel::waits(e) {
+                rappel::hang(&mut self.roped, world, scene, id);
+                continue;
+            }
+            if flags(e) & SF_NPC_FALL_TO_GROUND != 0 {
                 // SetGroundEntity(NULL): MOVETYPE_STEP gravity drops it.
-                if !rappel {
-                    self.falling.insert(id, 0.);
-                }
+                self.falling.insert(id, 0.);
                 continue;
             }
             let origin = scene.states[id].origin;

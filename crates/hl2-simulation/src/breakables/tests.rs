@@ -162,3 +162,17 @@ fn a_physbox_reports_damage_that_cannot_hurt_it() {
     assert!(!scene.states[0].killed);
     assert_eq!(seen(&scene), [0., 0., 1.]);
 }
+
+#[test]
+fn a_board_that_sets_its_health_when_hurt_breaks_at_the_second_hit() {
+    // The 26 boards of d1_canals_01.
+    let own = [
+        ("health", "40"),
+        ("OnHealthChanged", "crate,SetHealth,1,0,-1"),
+    ];
+    let (world, mut scene, mut physics) = scene("prop_physics", &own);
+    hit(&world, &mut scene, &mut physics, (5., DMG_CLUB));
+    assert_eq!((scene.states[0].value, scene.states[0].killed), (1., false));
+    hit(&world, &mut scene, &mut physics, (5., DMG_CLUB));
+    assert!(scene.states[0].killed);
+}

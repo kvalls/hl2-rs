@@ -7,6 +7,7 @@ pub mod ally_speech;
 pub mod assault;
 pub mod barnacle;
 pub mod bird;
+pub mod combine_camera;
 pub mod conditions;
 pub mod default_schedules;
 pub mod efficiency;

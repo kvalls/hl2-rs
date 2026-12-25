@@ -63,8 +63,8 @@ impl Simulation {
                 });
             }
         }
-        let time = game.scene.time;
-        game.scene.flashlight.sprint(false, false, false, time);
+        self.player.water = 0;
+        game.body_rests(&self.player);
         // Hits hurt him here too, but neither they nor the map's triggers move him.
         game.player_impulse = Vec3::ZERO;
         game.scene.trains.teleport = None;

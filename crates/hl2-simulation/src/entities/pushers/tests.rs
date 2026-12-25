@@ -645,10 +645,10 @@ fn using_a_door_turns_its_handle_before_it_opens() {
         open.tick();
         open.scene.states[0].target == 0.
     });
-    // 0.667 of 12 frames at 30 a second: 0.267 s.
+    // 0.667 of 12 frames at 30 a second: 0.267 s, seen by the third think of 0.1 s.
     let waited = ticks.count();
     assert_eq!(
-        (turned.as_str(), (16..=19).contains(&waited)),
+        (turned.as_str(), (20..=22).contains(&waited)),
         ("open", true),
         "{waited}"
     );

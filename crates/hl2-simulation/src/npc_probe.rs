@@ -191,10 +191,15 @@ pub fn stand<W: NpcCollisionWorld>(
             Vec3::new(contact_max.x, 0., mins.z),
         ),
     ];
-    pairs.into_iter().any(|(a, b, c, d)| {
-        supported(world.npc_trace_hull(up, down, Hull { mins: a, maxs: b }, query))
-            && supported(world.npc_trace_hull(up, down, Hull { mins: c, maxs: d }, query))
-    })
+    // Whatever the trace starts in, as long as it meets something (retail: a node just inside
+    // the floor of an elevator above the shaft's floor); whether the hull fits is `fits`.
+    let rests = |mins: Vec3, maxs: Vec3| {
+        let hit = world.npc_trace_hull(up, down, Hull { mins, maxs }, query);
+        hit.trace.fraction < 1. && !hit.transient
+    };
+    pairs
+        .into_iter()
+        .any(|(a, b, c, d)| rests(a, b) && rests(c, d))
 }
 
 /// Retail CanFitAtPosition's 0.01 upward hull check.
@@ -260,6 +265,26 @@ pub fn ground_move<W: NpcCollisionWorld>(
     ground_steps(world, start, desired_end, config, query, shaky)
 }
 
+/// CAI_MoveProbe::IterativeFloorPoint: the floor under a point that may lie up to a step inside it,
+/// where a ground move begins (GroundMoveLimit).
+pub fn floor_point<W: NpcCollisionWorld>(
+    world: &W,
+    at: Vec3,
+    config: GroundConfig,
+    query: Query<'_>,
+) -> Option<Vec3> {
+    const DOWN: f32 = 12. * 60.;
+    let base = Hull {
+        maxs: config.hull.maxs.with_z(config.hull.mins.z),
+        ..config.hull
+    };
+    let up = config.step_height * config.step_down_multiplier + 0.1;
+    let from = at + Vec3::Z * up;
+    let trace = (world.npc_trace_hull(from, at - Vec3::Z * DOWN, base, query)).trace;
+    let floor = !trace.start_solid && trace.fraction < 1.;
+    floor.then(|| from - Vec3::Z * (up + DOWN) * trace.fraction)
+}
+
 /// Whether a ground move from `start` gets to `end` (MoveLimit): all the way across the floor, and
 /// to half the hull's height above or below it at most, at least a step (TestGroundMove). A mark
 /// may hang over its floor; a ledge over or under the goal does not count.
@@ -286,6 +311,31 @@ pub fn ground_move_from_valid<W: NpcCollisionWorld>(
     query: Query<'_>,
 ) -> GroundMove {
     ground_steps(world, start, desired_end, config, query, false)
+}
+
+/// A step of one tick. GroundMoveLimit asks for a place to stand every LOCAL_STEP_SIZE only, and
+/// the game moves a think's way at once: where a shorter step ends on an edge (the side of a
+/// stair), it counts if the whole one from here stands again.
+pub fn short_step<W: NpcCollisionWorld>(
+    world: &W,
+    start: Vec3,
+    (direction, amount): (Vec3, f32),
+    config: GroundConfig,
+    query: Query<'_>,
+    validated: bool,
+) -> GroundMove {
+    let end = start + direction * amount;
+    let moved = if validated {
+        ground_move_from_valid(world, start, end, config, query)
+    } else {
+        ground_move(world, start, end, config, query)
+    };
+    let edge = moved.reason == Some(BlockReason::UnsupportedGround) && amount < LOCAL_STEP_SIZE;
+    let whole = start + direction * LOCAL_STEP_SIZE;
+    if edge && ground_move(world, start, whole, config, query).completed {
+        return ground_steps(world, start, end, config, query, true);
+    }
+    moved
 }
 
 /// How far a ground move from `start` would get, and at what height (without the stand tests).

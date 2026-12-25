@@ -1,5 +1,21 @@
 # MODLOG
 
+## 2026-12-25 - Merge main (sessions 80 to 82) into the retail-fidelity branch
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6. No subagents.
+- Changed: main's 41 commits since 5528964b are merged. Where both sides had built the same feature, one implementation stays: the one closer to the Source SDK, with what only the other had added to it.
+  - From main: the player's movement (crouch times, the legs a jump draws up, footing by quarters, stairs, swimming in one `Player::step`), `player_ladders`, the player's shadow standing on objects, suit power as devices, breath and drowning recovery, objects whose motion is off (`physics/motion.rs`), Combine cameras, rappelling, vortigaunts that charge the suit, `logic_compare`, `math_remap`, `env_explosion` `Explode`, `point_playermoveconstraint`, `phys_spring`, node graphs a few revisions old, collision files of props that stay put, plain actors, names without case, routes and the play log.
+  - From this branch: doors and lifts that push or stop (`entities/pushers.rs`), `env_entity_maker` with its gates and velocity, `breakables`, `trigger_teleport`, `trigger_push` and gravity, the +USE search with chargers and wheels, water splashes, buoyancy and the submerged picture, `WindowImposter` with tint and distance fade, vehicles, launchers and item crates.
+  - Taken back into use: `BeginRappel`, the `func_useableladder` inputs, the wet, wading and swimming sounds on the new step, the breather and the sprint in the power panel, `EnableMotion` by damage and by the gravity gun, the precache of the cameras' and the charging sounds, collision of weapons that lie on the map, so that an `env_entity_maker` copy of one falls.
+  - Removed: climbing by touching a `CONTENTS_LADDER` brush. Half-Life 2's movement (`CHL2GameMovement::LadderMove`) never looks for them; authored ladders and those of map extensions are lines and stay.
+  - Fixed on the way: a `func_rotating` with its not-solid flag (64) no longer stops what it turns around. The rings of Kleiner's teleporter held the lift of `d1_trainstation_05`, which then killed the player with a point of damage a tick. A slide that meets the same slightly uneven face twice moves off it again instead of sticking. Use opens a `prop_door_rotating` that stands ajar (CBasePropDoor::OnUse) where it closed one that Use may close: the way out of `d1_trainstation_01`.
+  - Test changed to the SDK's rule: a gravity-gun punt is a blow of no damage, so it does not start a pallet that `damagetoenablemotion` 1 holds. Swimming limits of `canals_swim` follow the SDK's quarter friction while rising.
+- Why: owner request; retail behavior decides between the two sides.
+- Tested how (macOS, Apple M1 Pro): `cargo test --locked --workspace`; the tests that need the owned game, `cargo test --locked -p hl2-simulation -p hl2-bevy -p hl2-ui -p source-assets --lib -- --ignored`; strict Clippy; the route files of `d1_trainstation_01` to `d1_trainstation_06` in the packaged game; both replay groups, `NO_BUILD=1 python3 scripts/checks/replays.py`.
+- Result: all tests pass. The six routes reach the next map, or the end of the route in `d1_trainstation_04`: `d1_trainstation_01` in 315.8 s (315.2 s on main), `_03` in 136.3 s (139.3 s), `_05` in 545.8 s (542.0 s). In `_05` the walker takes 14 s to find the way through the vending machine (2.3 s on main): its door brush no longer blocks the player (SF_DOOR_NONSOLID_TO_PLAYER), so it stops 2 units further aside of a gap of 12. All 35 interface replays pass. Of the 85 gameplay replays 71 pass as recorded; 14 were recorded anew and pass on a second run. In those the counts of map events move, probably because all random choices draw from one stream and `d1_trainstation_02` sends out other citizens; a probe that ends exactly on the floor (128 units) finds nothing in `player-on-npc-hull`; grenades fly as before; a walk into a pile of boxes ends between the two sides' places.
+- Still broken or not tested: a route's step limit does not survive a change of map (as on main), so a route goes on in the next map until it is stopped. Windows, frame times and the native game side by side are **not tested**. The routes were played at four times the speed.
+- Next: a play through `d1_canals_01a` for the merged swimming, then frame times of the player's step.
+
 ## 2026-12-25 - Consecutive map loads do not retain memory (investigation, no code change)
 
 - Agent/model: started by Antigravity (Gemini Carbon, then Claude Sonnet 5.5); measured again, concluded and committed by Claude Code (Claude Opus 5.6).
@@ -5648,6 +5664,39 @@ Plugin rules read: yes; exceptions: none (the hl2-debug kind-index match gains t
     leave them);
   - Windows runtime.
 - Next — none.
+## 2026-12-25 session 82: swimming, footing, node graphs; Kleiner's lab and d1_trainstation_06 played from start to exit in both games (Claude Code desktop, claude-opus-5-6)
+
+- Agent/model: Claude Code desktop, `claude-opus-5-6`. No subagents. First in @OrbitalMan's PR #5 and rebuilt or taken over here: swimming, air, sprint and breather on the suit's power, their lines in the power panel, WindowImposter, the flashlight's own battery, the idea of env_entity_maker as host copies, the health inputs of what breaks.
+- Changed: wip/session82-20261224: 9137a8d7 lifts carry who stands on what hangs on them; 882d162a swimming, air, the suit's power, walking speed without the suit, footing by quarters, feet that stay on stairs; b1788ff2 dynamic props collide as their collision files say; a642cc05 node graphs a few revisions behind their maps; a0a4a616 windows with a fake room; b3191750 env_entity_maker, OnPlayerPickup, OnCacheInteraction; 757ed109 a step down takes the player's shadow along, d1_trainstation_06's route; 59cbf285 police and soldiers rope down, the flashlight's battery; c189deb1 no gasp at a map's start; 5c88331a hinged doors collide as their collision files say; 30ce0d35 the Break, SetHealth, AddHealth and RemoveHealth inputs of props and breakable brushes, with OnHealthChanged; 41f54e49 a vortigaunt's ChargeTarget fills the suit, npc_furniture blocks nobody.
+- Why: the lab could not be left (no water movement, a lift that carried nobody, a pad that collided with its picture), and in d1_trainstation_06 nobody could plan a way: six maps came with node graphs older than themselves, and we refused those.
+- Tested how: the same route file in both games, step times and entity I/O compared, picture pairs of d1_trainstation_06; swimming tick by tick in d1_canals_01a; Source SDK 2013 for each rule and the retail server's own functions for swimming, drowning, suit power and sprint; the installed graphs, collision files and maps; unit tests in the crate that owns each rule (1961, two known failures that only a release build shows); all replays, twice stopped for what they found: a gasp at every map start and a player lifted onto a door's handle.
+- Result: see STATUS "Current session 82" and DESIGN "14z-z23" to "14z-z25".
+- Frame time: **not measured**. New work per tick: up to six water questions for the player on maps with water, four small hull traces only where the ground under him is steep, two for a walker's step down. Dynamic props have simple solids now instead of their triangles.
+- Still broken or not tested: STATUS "Current session 82"; swimming out over an edge is tested in unit tests only, not beside retail; weapons under water, splashes, floating objects.
+- Next: artifacts/s82/next-session-prompt.txt.
+
+## 2026-12-24 session 81: ladders, landings, frozen props; the first maps played from start to exit in both games (Claude Code desktop, claude-opus-5-6)
+
+- Agent/model: Claude Code desktop, `claude-opus-5-6`. No subagents. Taken over from @OrbitalMan's PR #5 and completed: the first ladder version, trigger_teleport, the Use search (nearly unchanged), the idea of fixed bodies for props whose motion is off.
+- Changed: wip/session81-20261224: bb34dc89 player ladders, crouch times and the legs a jump draws up; ca9affa6 landings, objects whose motion is off and what sets them moving, trigger_teleport, point_playermoveconstraint, phys_spring, boxes in the player's hands; 0c916ae6 damage and strong hits free held props, triggers feel the whole box of a physics object; a1ffd9e1 the player's Use search; 3bdd7fcb a scene's walk goes on under its own sequence; ec329b61 Eli, Mossman, Breen, the G-Man and Grigori can walk for scenes. The routes of the first maps walk from start to exit.
+- Why: the owner could not leave d1_trainstation_01 without piling up props, nor d1_trainstation_02 at all; the earlier playtests had been set down behind both ladders.
+- Tested how: the same route file in both games, with a video and picture pairs of each (retail's from its recorded demo); Source SDK 2013, the retail server's code where the SDK leaves a number open, and the installed maps for each rule; unit tests in the crate that owns it.
+- Result: see STATUS "Current session 81".
+- Frame time: not measured. 1354 props and 265 boxes of the campaign have a fixed body more; first thing to measure next.
+- Still broken or not tested: see STATUS "Current session 81". The runner of d1_trainstation_03 and the walks of Mossman, Breen, the G-Man and Grigori are not seen in the packaged game yet; the strength of phys_spring is not compared with retail.
+- Next: artifacts/s81/next-session-prompt.txt.
+
+## 2026-12-24 session 80: Combine cameras, d1_trainstation_04 and Kleiner's lab beside retail (Claude Code desktop, claude-opus-5-6)
+
+- Agent/model: Claude Code desktop, `claude-opus-5-6`. No subagents.
+- Changed: wip/session80-20261224: 742c54bd Combine cameras; 57697865 used prop doors; e0e83079 waiting walks and bone followers; then made node links, NPCs on trains and lifts, cops with guns, short steps; names without case, plain actors (Lamarr), movements of version 44 models, logic_compare, doors with a wide lip; d0ee1879 inputs nobody took; 94c39a1c forgotten task failures; 0689c4ee the texture guard of the loader.
+- Why: the owner's first priority: every level beside the retail game until ours is the same.
+- Tested how: one route file per map in both games; entity I/O with times, each character's animation and place per tick, the sounds each game started; Source SDK 2013 for each rule; unit tests in the crate that owns it.
+- Result: see STATUS "Current session 80" and DESIGN "14z-z17" to "14z-z20".
+- Frame time: **not measured** by step time. Three replays run side by side by session 79's build and this one drew the same number of frames to 1% (1072 and 1066, 710 and 708, 286 and 288), which rules out a large cost only. The texture guard costs memory only on maps that went over the old one.
+- Still broken or not tested: STATUS "Open differences found by the playtests".
+- Next: artifacts/s80/next-session-prompt.txt.
+
 ## 2026-12-24 session 79: the first maps played beside retail; scenes, scripts, props and queues follow its rules (Claude Code desktop, claude-opus-5-6)
 
 - Agent/model: Claude Code desktop, `claude-opus-5-6`. No subagents.

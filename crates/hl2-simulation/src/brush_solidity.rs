@@ -3,8 +3,12 @@
 use crate::entities::buttons::{self, is_button};
 use modkit_core::Entity;
 
+/// SF_ROTATING_NOT_SOLID: the rings of Kleiner's teleporter turn around whoever rides its lift.
+const ROTATING_NOT_SOLID: u32 = 64;
+
 /// A solid brush entity: one of the solid classes, not made non-solid by its keys
-/// (`solid 0`, func_brush `Solidity 1`, a func_tracktrain's SF_TRACKTRAIN_PASSABLE).
+/// (`solid 0`, func_brush `Solidity 1`, a func_tracktrain's SF_TRACKTRAIN_PASSABLE,
+/// a func_rotating's SF_ROTATING_NOT_SOLID).
 pub fn solid(e: &Entity) -> bool {
     // func_lod (SDK func_lod.cpp CFunc_LOD): SOLID_BSP, and its "Solid" key is inverted:
     // any non-zero value adds FSOLID_NOT_SOLID (d1_trainstation_01's lod_turnstyle_frame,
@@ -32,13 +36,13 @@ pub fn solid(e: &Entity) -> bool {
             | "func_detail"
             | "func_tracktrain"
     ) || is_button(e.class());
-    let passable_train = e.class() == "func_tracktrain"
-        && e.get("spawnflags")
-            .and_then(|f| f.trim().parse::<u32>().ok())
-            .unwrap_or(0)
-            & crate::trains::PASSABLE
-            != 0;
-    class && !passable_train && e.get("solid") != Some("0") && e.get("Solidity") != Some("1")
+    let passes = match e.class() {
+        "func_tracktrain" => crate::trains::PASSABLE,
+        "func_rotating" => ROTATING_NOT_SOLID,
+        _ => 0,
+    };
+    let passable = crate::npc_makers::flags(e) & passes != 0;
+    class && !passable && e.get("solid") != Some("0") && e.get("Solidity") != Some("1")
 }
 
 /// The brush classes damage reaches (CBreakable and its subclasses: func_breakable,
@@ -71,6 +75,13 @@ mod tests {
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect(),
         }
+    }
+
+    #[test]
+    fn a_rotating_brush_is_solid_unless_its_flag_says_no() {
+        let ring = |flags| entity(&[("classname", "func_rotating"), ("spawnflags", flags)]);
+        assert!(solid(&ring("16")));
+        assert!(!solid(&ring("336")));
     }
 
     #[test]

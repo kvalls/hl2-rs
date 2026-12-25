@@ -22,12 +22,27 @@ impl Gameplay {
             walks: player.wish_velocity != glam::Vec3::ZERO,
         }
     }
-    /// This tick's actions. CHL2_Player::PlayerRunCommand: no +USE on a barnacle.
-    pub(super) fn take_actions(&mut self) -> Vec<super::Action> {
+    /// This tick's actions. CHL2_Player::PlayerRunCommand: no +USE on a barnacle; and a ladder
+    /// that takes the key keeps it from everything else.
+    pub(super) fn take_actions(
+        &mut self,
+        player: &Player,
+        physics: &Physics,
+        facing: glam::Vec3,
+        fly: bool,
+    ) -> Vec<super::Action> {
         let mut actions = std::mem::take(&mut self.actions);
-        if self.ai.player_held() {
-            actions.retain(|action| !matches!(action, super::Action::Use));
+        let ladders = &mut self.scene.trains.player_ladders;
+        let elsewhere = fly || self.scene.vehicles.occupied();
+        if elsewhere {
+            ladders.cancel();
         }
+        let uses = |action: &super::Action| matches!(action, super::Action::Use);
+        let taken = self.ai.player_held()
+            || (!elsewhere && !player.dead)
+                && actions.iter().any(uses)
+                && ladders.press_use(player, physics, facing);
+        actions.retain(|action| !(taken && uses(action)));
         actions
     }
     /// Props on a barnacle's tongue follow its tip.

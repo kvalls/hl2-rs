@@ -1,7 +1,8 @@
 //! Triggers and touches: soundscapes, trigger_hurt, filters and player containment.
 
 use super::{number, HurtState, Scene, PLAYER};
-use crate::trains::{BodyPush, BodyTeleport, Teleport};
+use crate::object_orders::Order;
+use crate::trains::{BodyPush, Teleport};
 use glam::Vec3;
 use modkit_core::{parse_vec3, BrushModel, Entity, World};
 use std::collections::BTreeMap;
@@ -266,15 +267,14 @@ impl Scene {
             if other == PLAYER {
                 self.trains.teleport = Some(Teleport { feet: dest, angles });
             } else {
+                let rotation = angles.map(crate::physics::angles);
                 self.states[other].origin = dest;
-                if let Some(a) = angles {
-                    self.states[other].rotation = crate::physics::angles(a);
+                if let Some(rotation) = rotation {
+                    self.states[other].rotation = rotation;
                 }
-                self.trains.body_teleports.push(BodyTeleport {
-                    id: other,
-                    origin: dest,
-                    angles,
-                });
+                let origin = dest;
+                let order = Order::Move { origin, rotation };
+                self.trains.object_orders.push((other, order));
             }
         }
     }

@@ -16,6 +16,7 @@ use super::{number, Scene, PLAYER};
 use crate::npc_makers::is_npc_class;
 use glam::Vec3;
 use modkit_core::{Entity, World};
+use std::collections::BTreeMap;
 
 /// The NPCs and VPhysics objects that may touch triggers, gathered once per tick on the
 /// first trigger that accepts them (the lists keep their capacity between ticks).
@@ -24,6 +25,8 @@ pub(super) struct Candidates {
     fresh: bool,
     npcs: Vec<usize>,
     objects: Vec<usize>,
+    /// Each object's own box (center and half size in its frame), made once.
+    boxes: BTreeMap<usize, Option<(Vec3, Vec3)>>,
     /// Other solids that moved, gathered when a trigger that takes everything asks.
     solids: Vec<usize>,
     solids_fresh: bool,
@@ -164,6 +167,8 @@ impl Scene {
                 candidates.npcs.push(n);
             } else if is_vphysics_class(class) {
                 candidates.objects.push(n);
+                let own = || solids::own_box(world, n, self.ent(world, n));
+                candidates.boxes.entry(n).or_insert_with(own);
             }
         }
         candidates.fresh = true;
@@ -190,7 +195,7 @@ impl Scene {
     }
 
     /// Whether `other` still overlaps trigger `id`: the player's hull at the feet, an NPC's
-    /// hull at its origin, a VPhysics object's origin (the small-object test), another solid's box.
+    /// hull at its origin, the box around a VPhysics object or another solid.
     fn still_touching(&self, world: &World, id: usize, other: usize) -> bool {
         if other == PLAYER {
             return self.player_inside(world, id, self.player_feet);
@@ -203,7 +208,7 @@ impl Scene {
         }
         let class = self.ent(world, other).class();
         if is_vphysics_class(class) {
-            self.touches(world, id, state.origin, Vec3::splat(2.))
+            self.object_touches(world, id, other)
         } else if is_npc_class(class) {
             self.player_inside(world, id, state.origin)
         } else {
@@ -323,8 +328,7 @@ impl Scene {
         }
         if rules.objects {
             for &n in &candidates.objects {
-                let small = Vec3::splat(2.);
-                if alive(n) && starts(n, &|| self.touches(world, id, origin(n), small)) {
+                if alive(n) && starts(n, &|| self.object_touches(world, id, n)) {
                     entering.push(n);
                 }
             }

@@ -233,6 +233,92 @@ fn a_moving_box_carries_the_player_on_it() {
 }
 
 #[test]
+fn who_lands_on_a_crate_as_a_wall_stops_him_stays_there() {
+    // The shadow used to fly on into the wall, which then threw the player back at 120 units/s.
+    let mut physics = floor();
+    let crate_at = Vec3::new(110., 0., 20.1);
+    let body = free_box(&mut physics, Vec3::splat(20.), 30., crate_at);
+    physics.colliders.insert(
+        ColliderBuilder::cuboid(8. * SCALE, 200. * SCALE, 200. * SCALE)
+            .translation(vector(Vec3::new(148., 0., 200.))),
+    );
+    physics.refresh_queries();
+    let mut player = standing_at(Vec3::new(104.8, 0., 49.));
+    player.crouched = true;
+    player.velocity = Vec3::new(225., 0., -70.);
+    for n in 0..60 {
+        let input = Input {
+            crouch: true,
+            ..Input::default()
+        };
+        tick(&mut physics, &mut player, input);
+        if n > 6 {
+            assert!((player.feet.x - 124.).abs() < 0.3, "{n}: {}", player.feet);
+            assert!((player.feet.z - 40.).abs() < 1., "{n}: {}", player.feet);
+        }
+    }
+    let moved = place(&physics, body).distance(crate_at);
+    assert!(moved < 1., "the crate went {moved}");
+}
+
+#[test]
+fn a_landing_gives_a_crate_on_the_floor_the_whole_blow() {
+    // The floor under the crate stops both within a few steps; the damage goes by the first.
+    for lift in 0..8 {
+        let mut physics = floor();
+        free_box(&mut physics, Vec3::splat(20.), 25., Vec3::Z * 20.2);
+        let mut player = standing_at(Vec3::Z * (200. + lift as f32));
+        let mut hit = None;
+        for _ in 0..80 {
+            tick(&mut physics, &mut player, Input::default());
+            let landing = |event: &&crate::physics::PhysicsCollision| event.masses[1] == 85.;
+            hit = hit.or_else(|| physics.resolved_collisions.iter().find(landing).cloned());
+        }
+        let hit = hit.expect("no impact");
+        let met = -hit.pre_velocities[1].z;
+        let (crate_got, player_lost) = (-hit.post_velocities[0].z, met + hit.post_velocities[1].z);
+        // Falling 160 units (from 200, the crate is 40 high) gives 438 units/s.
+        assert!((430. ..470.).contains(&met), "{lift}: met at {met}");
+        let share = |given: f32| given / (met + 9.);
+        assert!(
+            (share(crate_got) - 85. / 110.).abs() < 0.05,
+            "{lift}: {hit:?}"
+        );
+        assert!(
+            (share(player_lost) - 25. / 110.).abs() < 0.05,
+            "{lift}: {hit:?}"
+        );
+    }
+}
+
+/// d1_trainstation_06's yard: three plastic crates lie on the ballast. Stepping down from them flung
+/// the player over the roofs while his shadow was driven down after his feet, into the crate.
+#[test]
+fn who_steps_down_from_a_light_crate_stays_on_the_ground() {
+    for mass in [3., 12., 40.] {
+        let mut physics = floor();
+        let half = Vec3::new(16., 12., 7.5);
+        let crate_ = free_box(&mut physics, half, mass, Vec3::Z * 7.5);
+        let mut player = standing_at(Vec3::new(-60., 0., 0.));
+        let (mut highest, mut on_top) = (0f32, false);
+        for _ in 0..90 {
+            tick(&mut physics, &mut player, walk(0.));
+            highest = highest.max(player.feet.z);
+            on_top |= player.feet.z > 14.;
+        }
+        assert!(on_top, "{mass} kg");
+        assert!(highest < 17., "{mass} kg: {highest}");
+        assert!(
+            player.grounded && player.feet.z < 0.1,
+            "{mass} kg: {}",
+            player.feet
+        );
+        assert!(player.feet.x > 100., "{mass} kg: {}", player.feet);
+        assert!(place(&physics, crate_).z < 9., "{mass} kg");
+    }
+}
+
+#[test]
 fn a_player_at_rest_on_a_crate_stays_there() {
     for mass in [5., 30., 120., 400.] {
         let mut physics = floor();
@@ -536,4 +622,23 @@ fn external_teleport_off_a_prop_is_not_pulled_back_by_stale_shadow() {
         "stale shadow pulled teleported player back to {}",
         player.feet
     );
+}
+
+/// Two planks that may not move bridge the gap between d1_trainstation_04's roofs. By their
+/// pictures' triangles they held the player where he stepped onto them.
+#[test]
+#[ignore = "requires an installed owned HL2 copy"]
+fn owned_planks_carry_the_player_over_the_street() {
+    let mut physics = Physics::new(&owned_map("d1_trainstation_04"));
+    let mut player = standing_at(Vec3::new(-5224., -4200., 545.));
+    let south = Input {
+        yaw: -std::f32::consts::FRAC_PI_2,
+        ..walk(0.)
+    };
+    for n in 0..110 {
+        tick(&mut physics, &mut player, south);
+        assert!(!player.stuck, "stuck at tick {n}");
+    }
+    let feet = player.feet;
+    assert!(feet.y < -4400. && feet.z > 505., "{feet}");
 }

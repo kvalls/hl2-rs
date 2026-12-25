@@ -297,7 +297,7 @@ impl Controller {
         self.extension.as_ref().map(Extension::listed)
     }
     /// Before the goals move: the clock, a few more links, and the updates that waited.
-    pub(super) fn begin_tick<W: NpcCollisionWorld>(
+    pub(super) fn advance<W: NpcCollisionWorld>(
         &mut self,
         world: &W,
         dt: f32,

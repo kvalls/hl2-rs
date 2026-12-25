@@ -17,11 +17,6 @@ impl Gameplay {
         if player.dead || self.scene.use_from_seat() {
             return;
         }
-        let speed = self.inventory.player_max_speed().unwrap_or(190.);
-        let ladders = &mut self.scene.trains.player_ladders;
-        if !fly && ladders.use_key(player, physics, direction, speed) {
-            return;
-        }
         // What is carried is let go of first.
         let (weapons, scene) = (&self.weapons, &mut self.scene);
         if (self.inventory).drop_carried(weapons, &self.world, scene, physics) {

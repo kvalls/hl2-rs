@@ -241,10 +241,13 @@ impl Scene {
                 }
             }
         }
-        if let Some(pose) = self.scanner_poses.get(&id) {
+        if let Some(pose) = self.parts.scanners.get(&id) {
             pose.apply(rig, &mut params);
         }
-        if let Some(open) = self.manhack_panels.get(&id) {
+        if let Some(aim) = self.parts.cameras.get(&id) {
+            aim.apply(rig, &mut params);
+        }
+        if let Some(open) = self.parts.manhack_panels.get(&id) {
             let panels = crate::ai::manhack::PANELS.map(|name| rig.pose_parameter(name));
             for (i, open) in panels
                 .into_iter()
@@ -279,10 +282,13 @@ impl Scene {
         if let Some(twist) = self.scene_actors.twists.get(&id) {
             hash = mix(mix(hash, twist.spine), twist.body);
         }
-        if let Some(pose) = self.scanner_poses.get(&id) {
+        if let Some(pose) = self.parts.scanners.get(&id) {
             hash = pose.values().into_iter().fold(hash, mix);
         }
-        if let Some(open) = self.manhack_panels.get(&id) {
+        if let Some(aim) = self.parts.cameras.get(&id) {
+            hash = mix(mix(hash, aim.yaw), aim.pitch);
+        }
+        if let Some(open) = self.parts.manhack_panels.get(&id) {
             hash = open.iter().copied().fold(hash, mix);
         }
         if let Some(aim) = self.gun_aim(id) {

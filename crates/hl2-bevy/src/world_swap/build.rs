@@ -255,10 +255,9 @@ struct OwnChanges {
 /// Refuses what the live map derives once per load and no swap follows; returns the map's own
 /// entities that go or come back.
 fn check_base(old: &World, new: &World) -> Result<OwnChanges> {
-    let brushes = |w: &World| [w.ladder_brushes.clone(), w.water_brushes.clone()].concat();
-    let (a, b) = (brushes(old), brushes(new));
-    if a.len() != b.len() || !a.iter().zip(&b).all(|(a, b)| same_brush(a, b)) {
-        bail!("water or ladder brushes change");
+    let (a, b) = (&old.water_brushes, &new.water_brushes);
+    if a.len() != b.len() || !a.iter().zip(b).all(|(a, b)| same_brush(a, b)) {
+        bail!("water brushes change");
     }
     let entities = old.entities.iter().zip(&new.entities);
     // A load decal that changes, goes or comes back is all in the faces.

@@ -102,12 +102,7 @@ impl Scene {
             .entities
             .iter()
             .enumerate()
-            .find(|(id, e)| {
-                e.class().starts_with("npc_")
-                    && !self.states[*id].killed
-                    && e.get("targetname")
-                        .is_some_and(|n| n.eq_ignore_ascii_case(target))
-            })
+            .find(|(id, e)| e.is_actor() && !self.states[*id].killed && e.is_named(target))
             .map(|(id, _)| id)?;
         self.states[id].origin = origin;
         self.states[id].rotation = physics::angles(Vec3::new(0., yaw, 0.));
@@ -247,6 +242,7 @@ impl Scene {
         }
         result.extend(self.commentary.required_sound_requests());
         result.extend(super::door_sounds::required(world));
+        result.extend(super::tracktrain::required_sounds(world));
         result
     }
 
@@ -382,9 +378,22 @@ impl Scene {
     fn restore_scene_animation(&mut self, actor: usize) {
         let state = &mut self.states[actor];
         if let Some(animation) = state.scene_animation.take() {
-            state.animation = animation.previous;
-            state.animation_started = animation.previous_started;
-            state.animation_done = animation.previous_done;
+            // A walk that the scene still waits for shows over its sequence.
+            let (shown, started, done) = match &mut state.movement_animation {
+                Some(m) => (
+                    &mut m.previous,
+                    &mut m.previous_started,
+                    &mut m.previous_done,
+                ),
+                None => (
+                    &mut state.animation,
+                    &mut state.animation_started,
+                    &mut state.animation_done,
+                ),
+            };
+            *shown = animation.previous;
+            *started = animation.previous_started;
+            *done = animation.previous_done;
         }
     }
 

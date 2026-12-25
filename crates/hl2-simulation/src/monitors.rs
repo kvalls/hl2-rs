@@ -35,12 +35,7 @@ pub struct Cameras {
 }
 fn named(world: &World, name: &str) -> Option<usize> {
     (!name.is_empty())
-        .then(|| {
-            world
-                .entities
-                .iter()
-                .position(|e| e.get("targetname") == Some(name))
-        })
+        .then(|| world.entities.iter().position(|e| e.is_named(name)))
         .flatten()
 }
 fn camera_named(world: &World, name: &str) -> Option<usize> {

@@ -3,15 +3,16 @@
 //! call UTIL_ScreenShake(origin, 25, 150, 1 s, 750, SHAKE_START); env_explosion, explosive
 //! props and the RPG missile do not), explosion scorch decals, and leaving the world.
 use super::{
-    ball_hittable_entity, guide_ball, whiz_near_player, Damage, Effect, EffectKind, Fuse,
+    ball_hittable_entity, guide_ball, whiz_near_player, Attacker, Damage, Effect, EffectKind, Fuse,
     Projectile, ProjectileHull, ProjectileKind, ProjectileSpawn, Projectiles, FRAG_BLIP, FRAG_WARN,
 };
 use crate::{
     entities::Scene,
     physics::{is_projectile_entity, Physics, RayHit},
+    sounds::SoundRequest,
 };
 use glam::Vec3;
-use modkit_core::World;
+use modkit_core::{Entity, World};
 
 /// One decal trace queued by a projectile (preserving impact direction for prop projection).
 #[derive(Clone, Debug)]
@@ -185,6 +186,81 @@ impl Projectiles {
             radius,
         });
         let origin = blast_origin(position, normal, physics);
+        self.radius_damage(
+            (origin, magnitude, radius, attacker),
+            (world, scene, physics),
+            (player_feet, player_ducked),
+            damage,
+        );
+    }
+
+    /// CEnvExplosion::InputExplode for every env_explosion told to. Debris without a fireball,
+    /// the smoke and spark flags and the scorch flag are not told apart yet.
+    pub(super) fn explode_entities(
+        &mut self,
+        (world, scene, physics): (&World, &mut Scene, &mut Physics),
+        player: (Vec3, bool),
+        damage: &mut Vec<Damage>,
+    ) {
+        for explosion in std::mem::take(&mut scene.env_explosions) {
+            let EnvExplosion {
+                origin,
+                magnitude,
+                radius,
+                ..
+            } = explosion;
+            // The picture stands 24 units off a floor less than 32 below; the damage does not.
+            let above = origin + Vec3::Z * 8.;
+            // MASK_SOLID_BRUSHONLY: the world and brush entities.
+            let brush = |id: usize| {
+                let model = world.entities.get(id).map(|e| e.get("model"));
+                model.is_none_or(|m| m.is_some_and(|m| m.starts_with('*')))
+            };
+            let floor = physics.filtered_ray(above, above - Vec3::Z * 40., &brush);
+            let position = floor.map_or(origin, |hit| hit.position + hit.normal * 24.);
+            if !explosion.has(EnvExplosion::NO_FIREBALL) {
+                self.effect(Effect {
+                    id: 0,
+                    magnitude,
+                    kind: EffectKind::GrenadeExplosion,
+                    position,
+                    normal: floor.map_or(Vec3::Z, |hit| hit.normal),
+                    at: scene.time,
+                    radius,
+                });
+            }
+            if !explosion.has(EnvExplosion::NO_SOUND) {
+                scene.sounds.push(SoundRequest {
+                    origin: Some(position),
+                    .."BaseExplosionEffect.Sound".into()
+                });
+            }
+            scene.ragdoll_impacts.push(crate::ragdolls::Impact::Blast {
+                origin: position,
+                magnitude,
+                radius,
+            });
+            if !explosion.has(EnvExplosion::NO_DAMAGE) {
+                let blast = (
+                    blast_origin(origin, Vec3::Z, physics),
+                    magnitude,
+                    radius,
+                    Attacker::None,
+                );
+                self.radius_damage(blast, (world, scene, physics), player, damage);
+            }
+        }
+    }
+
+    /// CGameRules::RadiusDamage from `origin`: less with the distance, and behind what is in the
+    /// way.
+    fn radius_damage(
+        &mut self,
+        (origin, magnitude, radius, attacker): (Vec3, f32, f32, Attacker),
+        (world, scene, physics): (&World, &mut Scene, &mut Physics),
+        (player_feet, player_ducked): (Vec3, bool),
+        damage: &mut Vec<Damage>,
+    ) {
         if radius <= 0. {
             return;
         }
@@ -199,7 +275,7 @@ impl Projectiles {
         let target = origin.clamp(mins, maxs);
         let amount = magnitude * (1. - origin.distance(target) / radius);
         if amount > 0. && physics.projectile_ray(origin, target, &[]).is_none() {
-            damage.push(super::Damage {
+            damage.push(Damage {
                 target: super::DamageTarget::Player,
                 amount,
                 kind: crate::player_damage::DMG_BLAST,
@@ -209,6 +285,49 @@ impl Projectiles {
                 attacker,
             });
         }
+    }
+}
+
+/// An env_explosion that was told to explode (SDK explode.cpp).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EnvExplosion {
+    pub origin: Vec3,
+    pub magnitude: f32,
+    pub radius: f32,
+    pub flags: u32,
+}
+impl EnvExplosion {
+    const NO_DAMAGE: u32 = 1;
+    const REPEATABLE: u32 = 2;
+    const NO_FIREBALL: u32 = 4;
+    const NO_SOUND: u32 = 0x40;
+
+    pub fn of(entity: &Entity, origin: Vec3) -> Self {
+        let number = |key| crate::entities::number(entity, key, 0.);
+        let magnitude = number("iMagnitude").trunc();
+        let radius = number("iRadiusOverride").trunc();
+        Self {
+            origin,
+            magnitude,
+            radius: if radius > 0. {
+                radius
+            } else {
+                (magnitude * 2.5).trunc()
+            },
+            flags: number("spawnflags") as u32,
+        }
+    }
+    fn has(&self, flag: u32) -> bool {
+        self.flags & flag != 0
+    }
+    pub fn repeats(&self) -> bool {
+        self.has(Self::REPEATABLE)
+    }
+}
+impl Scene {
+    /// Whether something still has to explode this tick.
+    pub fn explosions_wait(&self) -> bool {
+        !self.prop_explosions.is_empty() || !self.env_explosions.is_empty()
     }
 }
 
@@ -1108,5 +1227,46 @@ pub(crate) mod tests {
         frag_scorch(Vec3::new(0.0, 0.0, 4.0), &world, &physics, &mut decals);
         assert_eq!(decals.len(), 1);
         assert!(decals[0].hit.normal.z > 0.9);
+    }
+
+    /// d1_canals_01a's barrels: one with damage, one for show (flags 1), one for its sound only.
+    #[test]
+    fn an_env_explosion_hurts_shows_and_sounds_as_its_flags_say() {
+        let entity = |pairs: &[(&str, &str)]| Entity {
+            properties: (pairs.iter())
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+        };
+        let explode = |flags: &str| {
+            let world = World {
+                entities: vec![entity(&[
+                    ("classname", "env_explosion"),
+                    ("targetname", "boom"),
+                    ("iMagnitude", "100"),
+                    ("spawnflags", flags),
+                ])],
+                ..Default::default()
+            };
+            let mut scene = Scene::new(&world);
+            let mut physics = Physics::new(&world);
+            let mut projectiles = Projectiles::default();
+            assert!(scene.send_named("boom", "Explode", "", 0.));
+            let mut result = None;
+            for _ in 0..30 {
+                scene.tick(&world, Vec3::ZERO, 0.015);
+                if scene.explosions_wait() {
+                    scene.sounds.clear();
+                    let feet = Vec3::new(100., 0., 0.);
+                    let damage =
+                        projectiles.explode_props(&world, &mut scene, &mut physics, feet, false);
+                    let shown = projectiles.effects.len();
+                    result = Some((damage.len(), shown, scene.sounds.len()));
+                }
+            }
+            (result.unwrap(), scene.states[0].killed)
+        };
+        assert_eq!(explode("0"), ((1, 1, 1), true));
+        assert_eq!(explode("3"), ((0, 1, 1), false));
+        assert_eq!(explode("69"), ((0, 0, 0), true));
     }
 }

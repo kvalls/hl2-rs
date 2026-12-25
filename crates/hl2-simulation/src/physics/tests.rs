@@ -6,7 +6,7 @@ mod rays;
 mod runtime_spawns;
 mod shadow;
 use super::*;
-use modkit_core::movement::{Input, Player, TICK};
+use modkit_core::movement::{CollisionWorld, Input, Player, TICK};
 fn box_surface(min: Vec3, max: Vec3) -> Surface {
     let vertices = (0..8)
         .map(|i| modkit_core::Vertex {
@@ -292,6 +292,43 @@ fn runtime_spawn_copies_a_template_npc_with_hull_and_trace_shape() {
         )
         .unwrap();
     assert_eq!(template.entity, 0);
+}
+/// d1_canals_01's boxcar door: npc_furniture is solid by its bone followers only, and has none.
+#[test]
+fn furniture_without_followers_stops_nobody() {
+    let blocks = |class: &str| {
+        let instance = modkit_core::ModelInstance {
+            background: false,
+            model: "synthetic_door.mdl".into(),
+            origin: Vec3::ZERO,
+            angles: Vec3::ZERO,
+            skin: 0,
+            body: 0,
+            scale: 1.,
+            kind: class.into(),
+            solid: true,
+            solid_mode: Some(6),
+            entity: Some(0),
+            look: String::new(),
+        };
+        let door = box_surface(Vec3::new(-2., -50., 0.), Vec3::new(2., 50., 100.));
+        let world = World {
+            entities: vec![modkit_core::Entity {
+                properties: vec![("classname".into(), class.into())],
+            }],
+            model_assets: BTreeMap::from([(instance.asset_key(), vec![door])]),
+            model_instances: vec![instance],
+            ..Default::default()
+        };
+        let (mins, maxs) = (Vec3::new(-16., -16., 0.), Vec3::new(16., 16., 72.));
+        let (from, to) = (Vec3::new(-60., 0., 1.), Vec3::new(60., 0., 1.));
+        Physics::new(&world)
+            .trace_hull(from, to, mins, maxs)
+            .fraction
+            < 1.
+    };
+    assert!(blocks("prop_dynamic"));
+    assert!(!blocks("npc_furniture"));
 }
 #[test]
 fn npc_hull_box_carries_the_player_while_traces_hit_the_model_shape() {
@@ -615,12 +652,12 @@ fn hardest_impacts_come_first_and_a_freed_stuck_prop_leaves_the_wall() {
     assert!((body.translation().x / SCALE - 8.).abs() < 1e-3);
     // A punt or pickup frees it (EnableMotion) back at the position it hit the wall
     // from, as interactive debris (OnPhysGunPickup for world-stick props).
-    physics.make_interactive_debris(0);
+    physics.physgun_pickup(0);
     let body = &physics.bodies[physics.dynamic[&0]];
     assert!(body.is_dynamic());
     assert!(body.translation().x.abs() < 1e-3);
     assert!(physics.is_interactive_debris(0));
-    assert!(physics.stuck.is_empty());
+    assert!(physics.motion.stuck.is_empty());
 }
 #[test]
 fn picked_up_debris_hits_npcs_until_it_sleeps() {
@@ -646,7 +683,7 @@ fn picked_up_debris_hits_npcs_until_it_sleeps() {
         physics.colliders[body.colliders()[0]].collision_groups()
     };
     assert!(!groups(&physics).test(hull));
-    physics.make_interactive_debris(0);
+    physics.physgun_pickup(0);
     assert!(physics.is_interactive_debris(0));
     // NPC hulls collide; the player and other debris still do not.
     assert!(groups(&physics).test(hull));
@@ -1825,74 +1862,6 @@ fn stacked_props_keep_one_margin_like_a_prop_on_the_floor() {
     );
     assert!((stack_gap - 0.5).abs() < 0.1, "stack gap {stack_gap}");
 }
-/// A standing player held at `feet` who walks toward +x.
-fn walking(feet: Vec3, speed: f32, held: Option<usize>) -> ShadowMove {
-    ShadowMove {
-        old_feet: feet,
-        feet,
-        velocity: Vec3::ZERO,
-        swept: Vec3::new(speed, 0., 0.),
-        crouched: false,
-        grounded: true,
-        step_height: 0.,
-        wish_velocity: Vec3::new(speed, 0., 0.),
-        held,
-    }
-}
-#[test]
-fn player_shadow_shoves_light_props_but_not_heavy_ones() {
-    for (mass, moves) in [(20., true), (500., false)] {
-        let (mut physics, body) = shadow_scene(mass, true, 8.);
-        // The player stands against the box (hull edge x 16, box edge x 32) and
-        // keeps walking into it; movement leaves the feet where they are.
-        let feet = Vec3::new(15.9, 0., 0.);
-        for _ in 0..40 {
-            physics.update_player_shadow(&walking(feet, 190., None), TICK);
-            physics.tick(TICK);
-        }
-        let x = physics.bodies[body].translation().x * 39.37;
-        assert_eq!(x > 41., moves, "{mass} kg box at x {x}");
-        // The shadow follows the player and never wanders into the world.
-        let (shadow, _) = physics.player_shadow.unwrap();
-        let s = physics.bodies[shadow].translation() * 39.37;
-        assert!((s.z - 36.).abs() < 1. && s.x < 20., "{s:?}");
-    }
-}
-#[test]
-fn player_shadow_does_not_push_the_held_object_or_sink_the_prop_it_stands_on() {
-    let (mut physics, body) = shadow_scene(20., true, 8.);
-    physics.dynamic.insert(7, body);
-    let feet = Vec3::new(15.9, 0., 0.);
-    for _ in 0..40 {
-        physics.update_player_shadow(&walking(feet, 190., Some(7)), TICK);
-        physics.tick(TICK);
-    }
-    assert!(physics.bodies[body].translation().x * 39.37 < 40.5);
-    // Landing on and standing on a light box on the floor: the shadow neither rams
-    // it into the floor nor lifts it into the player's hull (owner report: stuck on
-    // top of props). Feet fall onto the box top (z 16) and stay there.
-    let (mut physics, body) = shadow_scene(5., true, 8.);
-    for tick in 0..80 {
-        let z = (40. - tick as f32 * 6.).max(16.);
-        let feet = Vec3::new(40., 0., z);
-        let old = Vec3::new(40., 0., (46. - tick as f32 * 6.).max(16.));
-        let standing = ShadowMove {
-            old_feet: old,
-            grounded: z <= 16.,
-            ..walking(feet, 0., None)
-        };
-        physics.update_player_shadow(&standing, TICK);
-        physics.tick(TICK);
-    }
-    let z = physics.bodies[body].translation().z * 39.37;
-    assert!((z - 8.).abs() < 0.2, "box sank or rose to z {z}");
-    let feet = Vec3::new(40., 0., 16.);
-    assert!(
-        physics.hull_contacts(feet, 72.).iter().all(|c| c.2 < 0.05),
-        "{:?}",
-        physics.hull_contacts(feet, 72.)
-    );
-}
 pub(super) fn npc_floor_world() -> World {
     World {
         brushes: vec![bounds_brush(
@@ -1908,37 +1877,6 @@ fn a_barnacle_body_is_a_small_box_under_its_origin_not_its_tongue() {
     let (mins, maxs) = npc_hull("npc_barnacle").unwrap();
     assert_eq!((mins.z, maxs.z), (-40., 0.));
     assert_eq!((mins.x, maxs.x), (-16., 16.));
-}
-
-#[test]
-fn player_shadow_ccd_stays_off_at_walk_speed_and_enables_when_fast() {
-    let mut physics = Physics::new(&npc_floor_world());
-    physics.update_player_shadow(
-        &ShadowMove {
-            old_feet: Vec3::ZERO,
-            feet: Vec3::new(3., 0., 0.),
-            velocity: Vec3::new(190., 0., 0.),
-            swept: Vec3::new(190., 0., 0.),
-            crouched: false,
-            grounded: true,
-            step_height: 0.,
-            wish_velocity: Vec3::new(190., 0., 0.),
-            held: None,
-        },
-        0.015,
-    );
-    let (handle, _) = physics.player_shadow.expect("player shadow created");
-    physics.tick(0.015);
-    assert!(
-        !physics.bodies[handle].is_ccd_enabled(),
-        "normal walk speed should not enable CCD and force per-tick QBVH rebuilds"
-    );
-    physics.bodies[handle].set_linvel(Vec3::new(4000. * SCALE, 0., 0.), true);
-    physics.tick(0.015);
-    assert!(
-        physics.bodies[handle].is_ccd_enabled(),
-        "extreme velocity (> hull thickness per tick) should still enable CCD"
-    );
 }
 
 #[test]

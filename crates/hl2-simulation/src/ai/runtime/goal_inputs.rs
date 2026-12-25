@@ -107,6 +107,10 @@ impl AiRuntime {
                 self.barnacle_input(target, &input, parameter.trim().parse().unwrap_or(0.));
                 continue;
             }
+            if class == "npc_combine_camera" {
+                self.camera_input(world, scene, target, &input);
+                continue;
+            }
             if class == "npc_cscanner" {
                 let message = (input.as_str(), parameter.as_str(), activator);
                 self.scanner_input(world, scene.time, target, message);
@@ -144,6 +148,10 @@ impl AiRuntime {
                 self.apply_relationship(world, scene, target, input == "applyrelationship");
                 continue;
             }
+            if class == "info_node_hint" {
+                self.switch_hint(target, input == "enablehint");
+                continue;
+            }
             if matches!(class, "info_node_link" | "info_node_link_controller") {
                 self.dynamic_link_input(controller, target, &input);
                 continue;
@@ -160,24 +168,25 @@ impl AiRuntime {
                 "giveweapon" => self.give_weapon(controller, target, class, &parameter),
                 "killweapon" => self.kill_weapon(controller, target, class),
                 "setpolicegoal" => self.set_police_goal(world, target, &parameter),
-                "activatebaton" => {
-                    if let Some(actor) = self.actors.get_mut(&target) {
-                        if let AiClass::Metropolice(cop) = &mut actor.class {
-                            let on = !matches!(parameter.trim(), "" | "0");
-                            cop.set_baton_state(&mut actor.npc, on);
-                        }
-                    }
-                }
+                "activatebaton" => self.activate_baton(target, &parameter),
                 "enableknockout" | "disableknockout" => {
-                    if let Some(goal) = self.goals.get_mut(&target) {
-                        goal.override_knockout = input == "enableknockout";
-                    }
+                    let on = input == "enableknockout";
+                    (self.goals.entry(target)).and_modify(|goal| goal.override_knockout = on);
                 }
                 _ => {}
             }
         }
         self.think_actbusy_queues(world, scene);
         self.think_path_walks(world, scene, controller);
+    }
+
+    fn activate_baton(&mut self, target: usize, parameter: &str) {
+        if let Some(actor) = self.actors.get_mut(&target) {
+            if let AiClass::Metropolice(cop) = &mut actor.class {
+                let on = !matches!(parameter.trim(), "" | "0");
+                cop.set_baton_state(&mut actor.npc, on);
+            }
+        }
     }
 
     /// SetPoliceGoal: the cop polices the named ai_goal_police (CAI_PolicingBehavior::Enable
@@ -635,6 +644,10 @@ impl AiRuntime {
                     continue;
                 }
                 pairs.push((a, b));
+                // Said anew, it stands over what the camera made of them (AddEntityRelationship).
+                if let Some(camera) = self.cameras.get_mut(&a) {
+                    camera.accepted.remove(&b);
+                }
                 if reciprocal {
                     pairs.push((b, a));
                 }

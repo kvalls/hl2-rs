@@ -6,6 +6,7 @@ use glam::vec2;
 use hl2_simulation::{
     flashlight::{Context, Flashlight},
     gameplay::Inventory,
+    suit_power::Device,
 };
 use source_assets::{keyvalues, vpk::Vfs};
 use source_ui::canvas::Canvas;
@@ -130,7 +131,7 @@ fn installed_auxiliary_layout_localization_fades_and_visibility() {
     // The battery stays; full suit power has faded away.
     let battery = hud.canvas.drain().len();
     assert_eq!(hud.power_report()["color"][3], 0.);
-    light.sprint(true, true, true, 1.5);
+    light.suit_power.set(Device::Sprint, true, 1.5);
     light.suit_power.power = 90.;
     draw(&hud, &light, &inv, 2.);
     draw(&hud, &light, &inv, 3.);
@@ -211,7 +212,8 @@ fn installed_oxygen_device_draws_oxygen_label_and_stacks_with_sprint() {
         ..Default::default()
     };
     controller.step(0, true, None, context);
-    assert!(controller.breather(true, 1.));
+    let power = controller.power().unwrap();
+    assert!(power.set(Device::Breather, true, 1.));
     let mut inv = Inventory::default();
     inv.suit = true;
     inv.health = 100.;
@@ -228,7 +230,7 @@ fn installed_oxygen_device_draws_oxygen_label_and_stacks_with_sprint() {
         one_device.len()
     );
 
-    light.sprint(true, true, true, 2.5);
+    light.suit_power.set(Device::Sprint, true, 2.5);
     draw(&hud, &light, &inv, 2.5);
     draw(&hud, &light, &inv, 3.5);
     let two_devices = hud.canvas.drain();

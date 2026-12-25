@@ -448,6 +448,17 @@ fn mount(
     Ok((vfs, bsp))
 }
 
+/// The weapons that lie on the map are VPhysics objects once a maker copies them.
+fn append_lying_weapon_physics(world: &mut World, vfs: &Vfs) {
+    let lying: BTreeSet<_> = (world.model_instances.iter())
+        .filter(|instance| instance.kind.starts_with("weapon_"))
+        .map(|instance| instance.model.clone())
+        .collect();
+    for model in lying {
+        let _ = source_assets::models::append_model_physics(world, vfs, &model);
+    }
+}
+
 fn prepare_models(
     world: &mut World,
     vfs: &Vfs,
@@ -509,6 +520,7 @@ fn prepare_models(
             }
         }
     }
+    source_assets::bone_followers::resolve(world, vfs);
     let _gibs_without_physics = source_assets::models::append_break_physics(world, vfs);
     timing.mark("model_gibs");
     // NPC weapon world models: only those used by map/pooled NPCs or scripts (DESIGN 14w).
@@ -530,6 +542,7 @@ fn prepare_models(
         world.warnings.push(failure);
     }
     timing.mark("model_rigs");
+    append_lying_weapon_physics(world, vfs);
     // The thrown frag is a VPhysics object (CGrenadeFrag::CreateVPhysics): a Rapier body
     // from w_grenade.phy (12-sided prism as a round cylinder, the .phy's IVP inertia) and
     // SDK spawn orientation. Session 13 replay against five native throws (lob, roll,

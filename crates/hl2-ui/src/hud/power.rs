@@ -7,6 +7,7 @@ use super::{
 use crate::gameui::localize::Localization;
 use anyhow::{Context, Result};
 use glam::{vec2, Vec2};
+use hl2_simulation::suit_power::Device;
 use hl2_simulation::{flashlight::Flashlight, gameplay::Inventory};
 use source_assets::keyvalues::Entry;
 use source_ui::{
@@ -95,7 +96,7 @@ pub(super) struct PowerHud {
 }
 struct PowerState {
     power: f32,
-    devices: u32,
+    devices: usize,
     low: Option<bool>,
     viewport: Vec2,
     time: f64,
@@ -174,6 +175,9 @@ impl PowerHud {
     }
 }
 
+/// What runs on the suit's power, in the order the panel names it, and its prepared label.
+const RUNNING: [(Device, usize); 2] = [(Device::Breather, 2), (Device::Sprint, 1)];
+
 impl PowerState {
     fn observe(
         &mut self,
@@ -208,8 +212,10 @@ impl PowerState {
             self.battery_initialized = true;
         }
         let power = light.suit_power.power;
-        let devices =
-            u32::from(light.suit_power.breathing()) + u32::from(light.suit_power.sprinting());
+        let devices = RUNNING
+            .iter()
+            .filter(|(device, _)| light.suit_power.on(*device))
+            .count();
         let (count, enabled) = hud.power.bar.chunks(power);
         for event in self
             .transitions(power, devices, enabled <= count / 4, resized)
@@ -223,7 +229,7 @@ impl PowerState {
     fn transitions(
         &mut self,
         power: f32,
-        devices: u32,
+        devices: usize,
         low: bool,
         resized: bool,
     ) -> [Option<&'static str>; 3] {
@@ -305,17 +311,13 @@ impl WeaponHud {
             ),
             tint,
         );
-        let active_labels = [
-            (light.suit_power.breathing(), 2usize),
-            (light.suit_power.sprinting(), 1usize),
-        ];
         let mut label = vec2(
             rect.x + self.power.device_pos.x * scale,
             rect.y + self.power.device_pos.y * scale,
         );
-        for (active, index) in active_labels {
-            if active {
-                self.power.text.draw(index, label, tint);
+        for (device, name) in RUNNING {
+            if light.suit_power.on(device) {
+                self.power.text.draw(name, label, tint);
                 label.y += self.power.device_gap * scale;
             }
         }

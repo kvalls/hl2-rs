@@ -425,9 +425,12 @@ pub(super) fn club_damage(e: &Entity, melee: bool, health: f32, damage: f32) -> 
     }
 }
 /// Takes a dead entity out of the world. A barnacle stays on its ceiling as a corpse and plays
-/// its own death, and a scanner's body stays until its dive or its gibs end it.
+/// its own death, a camera retracts, and a scanner's body stays until its dive or its gibs end it.
 pub(super) fn remove_killed(scene: &mut Scene, e: &Entity, id: usize) {
-    if matches!(e.class(), "npc_barnacle" | "npc_cscanner" | "npc_manhack") {
+    if matches!(
+        e.class(),
+        "npc_barnacle" | "npc_combine_camera" | "npc_cscanner" | "npc_manhack"
+    ) {
         scene.states[id].corpse = true;
     } else {
         scene.remove_entity(id);
@@ -670,16 +673,13 @@ pub(crate) fn break_sound(world: &World, scene: &mut Scene, physics: &Physics, i
     });
 }
 
-/// Wakes a `damagetoenablemotion` entity when a hit meets its threshold, firing `OnMotionEnabled`.
-pub(super) fn wake_on_damage(
-    scene: &mut Scene,
-    physics: &mut Physics,
-    id: usize,
-    amount: f32,
-    attacker: Attacker,
-) {
-    if amount > 0. && physics.enable_motion_on_damage(id, amount) {
-        scene.fire(id, "OnMotionEnabled", attacker.activator());
+/// A hit on an object that `damagetoenablemotion` holds: it moves when its health is below that,
+/// as it always is for what never breaks (CPhysicsProp::OnTakeDamage). What the damage itself takes
+/// is looked at when the scene's orders are carried out.
+pub(crate) fn wake_on_damage(world: &World, scene: &Scene, physics: &mut Physics, id: usize) {
+    if physics.is_motion_disabled(id) {
+        let health = breakable_health(world, scene, id).unwrap_or(0.);
+        physics.start_by_damage(id, health);
     }
 }
 

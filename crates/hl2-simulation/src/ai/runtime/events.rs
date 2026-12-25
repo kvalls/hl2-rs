@@ -57,7 +57,8 @@ impl AiRuntime {
     ) -> bool {
         let state = &scene.states[id];
         let removed = state.killed;
-        let out = removed || !state.visible || self.held_npcs.contains(&id);
+        let held = self.held_npcs.contains(&id) || scene.makers.roped(id);
+        let out = removed || !state.visible || held;
         if removed {
             if let Some(key) = self.actors.get_mut(&id).and_then(|a| a.goal.take()) {
                 controller.cancel(key);

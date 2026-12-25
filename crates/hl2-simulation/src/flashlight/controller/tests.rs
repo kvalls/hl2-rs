@@ -52,9 +52,13 @@ fn pause_preserves_the_battery_and_campaign_rebase_preserves_recharge_delay() {
     assert!(initial < 100.);
     let paused = player.step(0, true, None, context(100., true));
     assert_eq!(paused.battery, initial);
-    player.sprint(true, true, true, 100.);
+    let sprint = |player: &mut PlayerFlashlight, on: bool| {
+        let power = player.power().unwrap();
+        power.set(crate::suit_power::Device::Sprint, on, 100.);
+    };
+    sprint(&mut player, true);
     player.step(0, true, Some(1.), context(100., true));
-    player.sprint(false, true, true, 100.);
+    sprint(&mut player, false);
     let off = player.state().unwrap().suit_power.power;
     player.rebase_clock(100., 0.);
     let early = player.step(0, true, Some(0.25), context(0.25, true));

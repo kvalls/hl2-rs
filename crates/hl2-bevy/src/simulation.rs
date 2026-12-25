@@ -243,60 +243,6 @@ impl Simulation {
     pub fn flying(&self) -> bool {
         self.fly
     }
-    /// Moves the player for one tick (their own move, or the tongue that holds them); returns
-    /// the feet after what carried them (a train or lift) and before that move.
-    fn move_player(
-        &mut self,
-        input: Input,
-        water_level: u8,
-        game: Option<&mut crate::gameplay::Gameplay>,
-    ) -> glam::Vec3 {
-        let _span = hl2_simulation::profile_span!("player_move");
-        // player_speedmod: CGameMovement scales the frame time by the lagged movement value.
-        let dt = TICK
-            * game
-                .as_ref()
-                .map_or(1., |g| g.scene.player_mods.time_scale());
-        let feet = self.player.feet;
-        let mut carried = feet;
-        if let Some(game) = game {
-            ride::apply(self, game);
-            carried = self.player.feet;
-            self.physics.carry_player_shadow(carried - feet);
-            if let Some(by) = game.ai.barnacle_hold() {
-                game.scene.trains.player_ladders.cancel();
-                self.player.carried(by, &self.physics, dt);
-                return carried;
-            }
-            let ladders = &mut game.scene.trains.player_ladders;
-            if !self.frozen() && ladders.hint_due(&self.player, &self.physics, game.scene.time) {
-                game.scene.intro.key_hint = Some(("#Valve_Hint_Ladder".into(), game.scene.time));
-            }
-            let handled = ladders.step(&mut self.player, &self.physics, input, self.pitch);
-            if let Some((id, output)) = ladders.take_output() {
-                game.scene.fire(id, output, usize::MAX);
-                if output == "OnPlayerGotOnLadder" {
-                    game.scene
-                        .sounds
-                        .push(hl2_simulation::player_ladders::MOUNT_SOUND.into());
-                }
-            }
-            if handled {
-                return carried;
-            }
-            let slime =
-                water_level >= 2 && input.jump && game.scene.trains.in_slime(self.player.feet);
-            if !self.player.dead
-                && self
-                    .player
-                    .water_move(water_level, slime, input, self.pitch, &self.physics, dt)
-            {
-                return carried;
-            }
-        }
-        self.player.step(input, &self.physics, dt);
-        carried
-    }
     pub fn loading_failed(&mut self) {
         self.loading = false;
         self.transition = true;
@@ -628,15 +574,13 @@ impl Simulation {
         if self.fly {
             if let Some(game) = game {
                 game.scene.trains.player_ladders.cancel();
-                game.player_breath(false);
-                game.scene
-                    .flashlight
-                    .sprint(false, false, false, game.scene.time);
+                game.body_rests(&self.player);
             }
             let forward = glam::Vec3::from_array(source_direction(self.yaw, self.pitch).to_array());
             let right = glam::Vec3::new(self.yaw.sin(), -self.yaw.cos(), 0.);
-            let vertical = f32::from(self.input.jump || self.input.up)
-                - f32::from(self.input.crouch || self.input.down);
+            let vertical = (f32::from(self.input.jump) - f32::from(self.input.crouch)
+                + self.input.up)
+                .clamp(-1., 1.);
             let direction =
                 (forward * self.input.forward + right * self.input.side + glam::Vec3::Z * vertical)
                     .normalize_or_zero();
@@ -644,12 +588,8 @@ impl Simulation {
             self.physics.remove_player_shadow();
             return;
         }
-        let water_level = game
-            .as_ref()
-            .map_or(0, |g| g.scene.trains.water_level(&self.player));
         let before = hl2_simulation::footsteps::State {
-            water_level,
-            swim_stroke: self.input.jump && !self.frozen() && !self.player.dead,
+            water: self.player.water,
             velocity: self.player.velocity,
             grounded: self.player.grounded,
             crouched: self.player.crouched,
@@ -674,7 +614,7 @@ impl Simulation {
             .map(|game| game.ground_surface(&self.physics, feet))
             .unwrap_or_default();
         // A scripted camera (point_viewcontrol) freezes the player in place.
-        let mut input = if self.frozen() {
+        let input = if self.frozen() {
             Input {
                 yaw: self.yaw,
                 ..Input::default()
@@ -685,13 +625,7 @@ impl Simulation {
                 (game.scene).give_way(self.input, &self.player, &self.physics)
             })
         };
-        if let Some(game) = game.as_deref_mut() {
-            game.suit_movement(&self.player, &mut input, water_level, before.on_ladder);
-        }
-        if let Some(game) = game.as_deref() {
-            game.scene.player_mods.mask(&mut input);
-        }
-        let carried = self.move_player(input, water_level, game.as_deref_mut());
+        let carried = ride::step(self, input, game.as_deref_mut());
         self.eye = self.player.eye();
         // The player's VPhysics shadow pushes and weighs down movable props.
         let held = game.as_deref().and_then(|game| {

@@ -4,7 +4,7 @@ use crate::{
     ai::{humanoid::Kind, runtime::AiRuntime, spawn},
     entities::Scene,
     globals::GlobalState,
-    physics::{BodyState, Physics},
+    physics::{motion::Hold, BodyState, Physics},
     projectiles::quat_angles,
 };
 use glam::Vec3;
@@ -324,7 +324,9 @@ impl Arrivals {
             }
             if let (Some(m), Some(handle)) = (entry.motion, physics.entity_body(id)) {
                 if m.disabled {
-                    physics.disable_motion(id);
+                    let e = &world.entities[id];
+                    let hold = Hold::of(e).unwrap_or_else(|| Hold::after_stop(e));
+                    physics.disable_motion(id, hold);
                 } else {
                     physics.enable_motion(id);
                     if m.asleep {
@@ -339,5 +341,7 @@ impl Arrivals {
                 }
             }
         }
+        // They go on moving: nobody enabled their motion here.
+        physics.take_started();
     }
 }

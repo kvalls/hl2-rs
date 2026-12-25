@@ -328,7 +328,6 @@ pub use chunks::{
     shooter_models, used_chunk_models,
 };
 use collision::append_map_collision;
-pub use collision::moving_part;
 pub mod ai_activities;
 mod entity_rigs;
 mod geometry;
@@ -345,7 +344,8 @@ mod runtime_skins;
 pub use runtime_skins::runtime_skins;
 mod static_props;
 pub use ai_activities::{
-    class_ai_activities, HUMANOID_AI_ACTIVITIES, NPC_BASE_AI_ACTIVITIES, ZOMBIE_AI_ACTIVITIES,
+    class_ai_activities, HUMANOID_AI_ACTIVITIES, METROPOLICE_AI_ACTIVITIES, NPC_BASE_AI_ACTIVITIES,
+    ZOMBIE_AI_ACTIVITIES,
 };
 pub use geometry::{read_model_levels, read_model_variant, root_lod_index, ModelLevels};
 pub use prop_data::{brush_prop_data, resolve_prop_data, FUNC_BREAKABLE_DAMAGE};
@@ -397,13 +397,12 @@ pub fn append_models(world: &mut World, vfs: &Vfs) -> ModelReport {
 fn append_entity_models(world: &mut World, vfs: &Vfs) {
     let mut has_dynamic_phy = BTreeMap::new();
     for (entity_id, entity) in world.entities.iter().enumerate() {
-        if !entity.class().starts_with("npc_")
+        if !entity.is_actor()
             && !entity.class().starts_with("weapon_")
             && !entity.class().starts_with("item_")
             && !matches!(
                 entity.class(),
-                "cycler_actor"
-                    | "env_headcrabcanister"
+                "env_headcrabcanister"
                     | "prop_physics"
                     | "prop_physics_multiplayer"
                     | "prop_physics_override"
@@ -516,7 +515,7 @@ fn record_npc_mass(
     let is_npc = instance
         .entity
         .and_then(|id| entities.get(id))
-        .is_some_and(|e| e.class().starts_with("npc_"));
+        .is_some_and(modkit_core::Entity::is_actor);
     if is_npc && !model_mass.contains_key(&instance.asset_key()) {
         model_mass.insert(instance.asset_key(), mass);
     }
@@ -691,7 +690,7 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
         // NPC deaths become ragdolls (C_BaseAnimating::BecomeRagdollOnClient); map
         // prop_ragdolls are ragdolls from the start (CRagdollProp::Spawn). Another instance
         // of the model (a prop_physics mattress) may have loaded the rig first.
-        if (instance.kind.starts_with("npc_")
+        if (modkit_core::is_actor_class(&instance.kind)
             || instance.kind == "prop_ragdoll"
             || instance.kind == "raggib")
             && !ragdolls_read.contains(&instance.asset_key())
@@ -801,70 +800,6 @@ pub fn append_model_physics(world: &mut World, vfs: &Vfs, model: &str) -> Result
     world.model_collision.insert(key, pieces?);
     Ok(())
 }
-/// studiohdr_t keyvalueindex/keyvaluesize (offsets 312/316 in MDL 44-49): the model's
-/// $keyvalues text (prop_data, physgun_interactions, ...).
-/// Activities the metrocop AI sets (class schedules, policing, flinches, melee) and
-/// their stunstick/pistol/SMG1 acttable translations.
-/// (DESIGN 14w adds the pistol, SMG1 and stunstick acttable results.)
-pub const METROPOLICE_AI_ACTIVITIES: &[&str] = &[
-    "ACT_PUSH_PLAYER",
-    "ACT_MELEE_ATTACK1",
-    "ACT_MELEE_ATTACK_SWING",
-    "ACT_ACTIVATE_BATON",
-    "ACT_DEACTIVATE_BATON",
-    "ACT_POLICE_HARASS1",
-    "ACT_POLICE_HARASS2",
-    "ACT_IDLE_ANGRY",
-    "ACT_IDLE_ANGRY_MELEE",
-    "ACT_IDLE_ANGRY_PISTOL",
-    "ACT_IDLE_ANGRY_SMG1",
-    "ACT_WALK",
-    "ACT_RUN",
-    "ACT_WALK_PISTOL",
-    "ACT_RUN_PISTOL",
-    "ACT_WALK_RIFLE",
-    "ACT_RUN_RIFLE",
-    "ACT_WALK_ANGRY",
-    "ACT_SMALL_FLINCH",
-    "ACT_BIG_FLINCH",
-    "ACT_FLINCH_PHYSICS",
-    "ACT_COWER",
-    "ACT_RANGE_ATTACK_PISTOL",
-    "ACT_RANGE_ATTACK_SMG1",
-    "ACT_GESTURE_RANGE_ATTACK_PISTOL",
-    "ACT_GESTURE_RANGE_ATTACK_SMG1",
-    "ACT_RELOAD_PISTOL",
-    "ACT_RELOAD_SMG1",
-    "ACT_DUCK_DODGE",
-    "ACT_TO_COMBAT_SOUND",
-    "ACT_COVER_PISTOL_LOW",
-    "ACT_COVER_SMG1_LOW",
-    "ACT_GESTURE_RELOAD_PISTOL",
-    "ACT_GESTURE_RELOAD_SMG1",
-    "ACT_IDLE_PISTOL",
-    "ACT_IDLE_SMG1",
-    "ACT_IDLE_SMG1_RELAXED",
-    "ACT_IDLE_SMG1_STIMULATED",
-    "ACT_RANGE_AIM_PISTOL_LOW",
-    "ACT_RANGE_AIM_SMG1_LOW",
-    "ACT_RANGE_ATTACK1",
-    "ACT_RANGE_ATTACK_SMG1_LOW",
-    "ACT_RELOAD",
-    "ACT_RELOAD_PISTOL_LOW",
-    "ACT_RELOAD_SMG1_LOW",
-    "ACT_RUN_AIM_PISTOL",
-    "ACT_RUN_AIM_RIFLE",
-    "ACT_RUN_CROUCH_AIM_RIFLE",
-    "ACT_RUN_CROUCH_RIFLE",
-    "ACT_RUN_RIFLE_RELAXED",
-    "ACT_RUN_RIFLE_STIMULATED",
-    "ACT_WALK_AIM_PISTOL",
-    "ACT_WALK_AIM_RIFLE",
-    "ACT_WALK_CROUCH_AIM_RIFLE",
-    "ACT_WALK_CROUCH_RIFLE",
-    "ACT_WALK_RIFLE_RELAXED",
-    "ACT_WALK_RIFLE_STIMULATED",
-];
 pub fn studio_keyvalues(mdl: &[u8]) -> Result<Option<String>> {
     if bytes(mdl, 0, 4)? != b"IDST" {
         bail!("model magic mismatch");

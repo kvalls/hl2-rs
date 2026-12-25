@@ -202,8 +202,9 @@ impl Physics {
     }
     fn object(&self, collider: ColliderHandle) -> Option<Object> {
         let collider = self.colliders.get(collider)?;
+        let moves = |body: &RigidBodyHandle| self.bodies.get(*body).is_some_and(|b| b.is_dynamic());
         let still = Object::Still(collider.user_data);
-        Some(collider.parent().map_or(still, Object::Body))
+        Some((collider.parent().filter(moves)).map_or(still, Object::Body))
     }
     /// A dynamic body and its velocities before the step (m/s, rad/s; it slept without an entry).
     fn moving(
@@ -253,7 +254,15 @@ impl Physics {
             }
         }
         let met = speed + 600. * SCALE * dt;
-        let normal = normal.clamp_length_max((1. + bounce) * met / yielding.max(f32::MIN_POSITIVE));
+        let most = (1. + bounce) * met / yielding.max(f32::MIN_POSITIVE);
+        // The player's shadow gets a new velocity every tick, before Rapier's soft contacts
+        // have stopped it on what stands on the floor: its first touch is the whole blow.
+        let shadow = self.player_shadow.map(|(body, _)| Object::Body(body));
+        let normal = if objects.map(Some).contains(&shadow) {
+            normal.normalize_or_zero() * most
+        } else {
+            normal.clamp_length_max(most)
+        };
         let reach = coefficient * normal.length();
         normal + friction.unwrap_or(Vec3::ZERO).clamp_length_max(reach)
     }

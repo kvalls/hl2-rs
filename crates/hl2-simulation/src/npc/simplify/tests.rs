@@ -20,6 +20,7 @@ fn walker(feet: Vec3, points: &[Vec3], full_in: f32) -> Goal {
         yaw: 0.,
         animation_time: 0.,
         retry_time: 0.,
+        superseded: false,
         contact_normal: Vec3::ZERO,
         simplify: Timer {
             full_in,

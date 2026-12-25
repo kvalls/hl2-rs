@@ -57,7 +57,7 @@ pub const GROUND_HUMANS: [&str; 2] = ["npc_barney", "npc_kleiner"];
 /// Human-hull NPC classes registered for AI goals (step 14); scenes and scripted_sequences
 /// move them too while they own the actor. SetHullType(HULL_HUMAN) in CNPC_MetroPolice,
 /// CNPC_Combine and CNPC_PlayerCompanion (npc_citizen, npc_alyx) Spawn.
-pub const AI_GROUND_HUMANS: [&str; 16] = [
+pub const AI_GROUND_HUMANS: [&str; 22] = [
     "npc_metropolice",
     "npc_combine_s",
     "npc_citizen",
@@ -75,6 +75,15 @@ pub const AI_GROUND_HUMANS: [&str; 16] = [
     "npc_seagull",
     // Moved by scenes and scripts (d1_trainstation_01's sweeping vort_sweepy); no AI layer.
     "npc_vortigaunt",
+    // CGenericActor (d1_trainstation_05's Lamarr runs to her jump); no AI layer.
+    "generic_actor",
+    // HULL_HUMAN, MOVETYPE_STEP, bits_CAP_MOVE_GROUND (their Spawn in Source SDK game/server/hl2):
+    // moved by scenes and scripts (d1_trainstation_05 waits for Eli's walk); no AI layer.
+    "npc_eli",
+    "npc_mossman",
+    "npc_breen",
+    "npc_gman",
+    "npc_monk",
 ];
 /// AI movers' walk/run per weapon class ("" unarmed): Weapon_TranslateActivity of
 /// ACT_WALK/ACT_RUN when the model has the result (else the base activity), played as
@@ -237,13 +246,36 @@ fn load_graph(
     let parsed = vfs
         .read(&format!("maps/graphs/{map}.ain"))
         .and_then(|data| {
-            data.map(|d| source_assets::navigation::Graph::parse(&d, revision))
+            data.map(|d| source_assets::navigation::Graph::parse(&d))
                 .transpose()
         });
-    parsed.unwrap_or_else(|error| {
+    let mut graph = parsed.unwrap_or_else(|error| {
         world.warnings.push(format!("NPC graph: {error:#}"));
         None
-    })
+    });
+    if let Some(graph) = &mut graph {
+        if graph.map_revision != revision {
+            let behind = format!("of map revision {}, not {revision}", graph.map_revision);
+            world
+                .warnings
+                .push(format!("NPC graph {behind}: taken as shipped"));
+        }
+        crate::npc::made_links::add(world, graph);
+    }
+    graph
+}
+/// A plain actor whose model has neither a walk nor a run (a face on a screen), or Eli in his pod
+/// (CNPC_Eli::Spawn: with a parent he cannot move).
+fn stands_only(world: &World, instance: &modkit_core::ModelInstance) -> bool {
+    let actor = instance.entity.map(|id| &world.entities[id]);
+    let held = |e: &modkit_core::Entity| e.get("parentname").is_some_and(|name| !name.is_empty());
+    if actor.is_some_and(|e| e.class() == "npc_eli" && held(e)) {
+        return true;
+    }
+    actor.is_some_and(modkit_core::Entity::is_plain_actor)
+        && !world.rigs.get(&instance.asset_key()).is_some_and(|rig| {
+            (rig.sequences.iter()).any(|s| matches!(s.activity.as_str(), "ACT_WALK" | "ACT_RUN"))
+        })
 }
 /// VFS-derived registration data for one ground or AI actor, safe to build off the main thread.
 pub struct PreparedActor {
@@ -266,10 +298,11 @@ fn prepare_actor_data(
 ) -> Result<Option<(PreparedActor, std::collections::BTreeSet<String>)>> {
     let class = world.entities[actor].class();
     let ai_only = AI_GROUND_HUMANS.contains(&class);
-    if !GROUND_HUMANS.contains(&class) && !ai_only {
+    if !GROUND_HUMANS.contains(&class) && !ai_only || stands_only(world, instance) {
         return Ok(None);
     }
-    let hull = crate::ai_hull::class_hull(class).unwrap_or(crate::ai_hull::HullType::Human);
+    let hull = crate::ai_hull::entity_hull(&world.entities[actor])
+        .unwrap_or(crate::ai_hull::HullType::Human);
     let ground = crate::npc::ground_for_hull(hull, instance.scale, 18., 1.)
         .map_err(|e| anyhow::anyhow!("{e:?}"))?;
     let (motion, variants, move_caps, wanted) = if ai_only {
@@ -471,13 +504,14 @@ pub fn tick_npcs(
     player: &Player,
     fly: bool,
 ) {
+    scene.carry_npcs(world, physics, controller);
     let poses: Vec<_> = world
         .entities
         .iter()
         .enumerate()
         .filter_map(|(entity, e)| {
             let s = &scene.states[entity];
-            if !e.class().starts_with("npc_") || s.killed || !s.visible {
+            if !e.is_actor() || s.killed || !s.visible {
                 return None;
             }
             let forward = s.rotation * glam::Vec3::X;

@@ -7,124 +7,16 @@
 mod controller;
 pub use controller::PlayerFlashlight;
 
+use crate::suit_power::SuitPower;
 use glam::Vec3;
 use serde::Serialize;
 
-/// Suit power device bits (`bits_SUIT_DEVICE_*`).
-pub const BREATHER_DEVICE: u32 = 4;
-const SPRINT_DEVICE: u32 = 1;
-const SPRINT_DRAIN: f32 = 12.5;
-const SPRINT_MIN_POWER: f32 = 10.;
-/// Suit power recharge, percent per second, and the device-free time before it starts.
-const CHARGE_RATE: f32 = 12.5;
-const RECHARGE_DELAY: f64 = 0.5;
 /// The flashlight's battery, percent per second.
 const BATTERY_DRAIN: f32 = 1.1111;
 const BATTERY_CHARGE: f32 = 50.;
 
 pub const SOUND_ON: &str = "HL2Player.FlashLightOn";
 pub const SOUND_OFF: &str = "HL2Player.FlashLightOff";
-pub const SPRINT_START: &str = "HL2Player.SprintStart";
-pub const SPRINT_NO_POWER: &str = "HL2Player.SprintNoPower";
-
-/// The HEV suit's auxiliary power, shared by sprint and the underwater breather.
-#[derive(Clone, Debug, Serialize)]
-pub struct SuitPower {
-    /// 0..100.
-    pub power: f32,
-    devices: u32,
-    load: f32,
-    all_off_at: f64,
-    #[serde(skip)]
-    sprint_moving: bool,
-    #[serde(skip)]
-    pub infinite: bool,
-}
-
-impl Default for SuitPower {
-    fn default() -> Self {
-        Self {
-            power: 100.,
-            devices: 0,
-            load: 0.,
-            all_off_at: 0.,
-            sprint_moving: false,
-            infinite: false,
-        }
-    }
-}
-
-impl SuitPower {
-    fn add(&mut self, device: u32, rate: f32) -> bool {
-        if self.devices & device != 0 {
-            return false;
-        }
-        self.devices |= device;
-        self.load += rate;
-        true
-    }
-
-    /// Removing a device costs a tenth of its drain rate (the engine's defence against tapping).
-    fn remove(&mut self, device: u32, rate: f32, now: f64) -> bool {
-        if self.devices & device == 0 {
-            return false;
-        }
-        self.drain(rate * 0.1);
-        self.devices &= !device;
-        self.load -= rate;
-        if self.devices == 0 {
-            self.all_off_at = now;
-        }
-        true
-    }
-
-    /// False when the power ran out.
-    fn drain(&mut self, amount: f32) -> bool {
-        if self.infinite {
-            return true;
-        }
-        self.power -= amount;
-        if self.power < 0.01 {
-            self.power = 0.;
-            return false;
-        }
-        true
-    }
-
-    /// One frame: recharge when no device has run for half a second, else drain the load; false when
-    /// it ran out.
-    fn update(&mut self, dt: f32, now: f64) -> bool {
-        if self.devices == 0 {
-            if self.power < 100. && now >= self.all_off_at + RECHARGE_DELAY {
-                self.power = (self.power + CHARGE_RATE * dt).min(100.);
-            }
-            return true;
-        }
-        let load = if self.sprinting() && !self.sprint_moving {
-            (self.load - SPRINT_DRAIN).max(0.)
-        } else {
-            self.load
-        };
-        let powered = self.drain(load * dt);
-        if !powered {
-            self.remove(SPRINT_DEVICE, SPRINT_DRAIN, now);
-        }
-        powered
-    }
-
-    pub fn sprinting(&self) -> bool {
-        self.devices & SPRINT_DEVICE != 0
-    }
-
-    pub fn breathing(&self) -> bool {
-        self.devices & BREATHER_DEVICE != 0
-    }
-
-    pub fn active(&self) -> bool {
-        self.devices != 0
-    }
-}
-
 /// What the flashlight's rules depend on.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Context {
@@ -143,8 +35,6 @@ pub struct Flashlight {
     /// The flashlight's own battery (0..100).
     pub battery: f32,
     pub suit_power: SuitPower,
-    #[serde(skip)]
-    sprint_held: bool,
     /// Sounds to play (soundscript names), drained by the host.
     #[serde(skip)]
     pub sounds: Vec<&'static str>,
@@ -157,32 +47,12 @@ impl Default for Flashlight {
             disabled: false,
             battery: 100.,
             suit_power: SuitPower::default(),
-            sprint_held: false,
             sounds: Vec::new(),
         }
     }
 }
 
 impl Flashlight {
-    /// Update the sprint device from the raw speed button and movement restrictions.
-    /// Exhaustion or a denied press requires a fresh press after recovery.
-    pub fn sprint(&mut self, held: bool, allowed: bool, moving: bool, now: f64) -> bool {
-        let pressed = held && !self.sprint_held;
-        self.sprint_held = held;
-        self.suit_power.sprint_moving = moving;
-        if !held || !allowed {
-            self.suit_power.remove(SPRINT_DEVICE, SPRINT_DRAIN, now);
-        } else if pressed {
-            if self.suit_power.power >= SPRINT_MIN_POWER {
-                self.suit_power.add(SPRINT_DEVICE, SPRINT_DRAIN);
-                self.sounds.push(SPRINT_START);
-            } else {
-                self.sounds.push(SPRINT_NO_POWER);
-            }
-        }
-        self.suit_power.sprinting()
-    }
-
     /// `impulse 100`.
     pub fn toggle(&mut self, context: Context) {
         if self.on {

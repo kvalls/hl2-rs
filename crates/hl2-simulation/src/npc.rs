@@ -27,7 +27,8 @@ mod tolerance;
 mod tracks;
 mod turning;
 mod update;
-pub use restrictions::NavRestrictions;
+mod waiting;
+pub use restrictions::{made_links, NavRestrictions};
 pub use tolerance::Tolerance;
 pub(crate) use tracks::DirectionalStride;
 use tracks::Strides;
@@ -294,6 +295,8 @@ struct Goal {
     yaw: f32,
     animation_time: f32,
     retry_time: f32,
+    /// A later walk took the actor before this one found a route: it never begins.
+    superseded: bool,
     contact_normal: Vec3,
     simplify: simplify::Timer,
     /// Held by the actor's pause; animation_time counts the pause meanwhile.
@@ -646,6 +649,7 @@ impl Controller {
             yaw: pose.yaw_degrees,
             animation_time: 0.,
             retry_time: 0.,
+            superseded: false,
             contact_normal: Vec3::ZERO,
             simplify: Default::default(),
             paused: false,
@@ -714,8 +718,8 @@ impl Controller {
         if ui_paused {
             return Vec::new();
         }
-        let mut updates = self.begin_tick(world, dt);
-        self.note_walking();
+        let mut updates = self.advance(world, dt);
+        self.begin_tick(world, poses, transients, dt);
         let extended = self.extension.as_ref().map(|e| &e.graph);
         let routed = extended.or(self.graph.as_ref());
         for (key, goal) in &mut self.goals {
@@ -1128,6 +1132,39 @@ pub(crate) mod tests {
         assert!(r.set_dynamic(1, false) && r.off_links == [0].into());
         assert!(!r.set_dynamic(2, true));
     }
+    /// d1_trainstation_04's elevator_link: no such link is in the graph file, and it is off until
+    /// the doors open.
+    #[test]
+    fn a_node_link_with_hulls_is_added_to_the_graph() {
+        let mut g = graph(&[Vec3::ZERO, Vec3::X * 40.], &[]);
+        g.hammer_ids = vec![1388, 1454];
+        let link = |flags: &str| {
+            let pairs = [
+                ("classname", "info_node_link"),
+                ("StartNode", "1388"),
+                ("EndNode", "1454"),
+                ("linktype", "1"),
+                ("initialstate", "0"),
+                ("spawnflags", flags),
+            ];
+            let own = |(k, v): (&str, &str)| (k.to_owned(), v.to_owned());
+            World {
+                entities: vec![modkit_core::Entity {
+                    properties: pairs.map(own).into(),
+                }],
+                ..Default::default()
+            }
+        };
+        made_links::add(&link("0"), &mut g);
+        assert!(g.links.is_empty());
+        let world = link("5");
+        made_links::add(&world, &mut g);
+        assert_eq!(g.links.len(), 1);
+        assert_eq!(g.links[0].accepted_move_types[..4], [1, 0, 1, 0]);
+        let mut r = NavRestrictions::from_world(&world, &g);
+        assert_eq!((r.missing_dynamic, r.off_links.len()), (0, 1));
+        assert!(r.set_dynamic(0, true) && r.off_links.is_empty());
+    }
     fn graph(points: &[Vec3], edges: &[(usize, usize)]) -> Graph {
         Graph {
             version: 37,
@@ -1410,6 +1447,45 @@ pub(crate) mod tests {
         }
         assert!(controller.status(key(1)).unwrap().is_arrived());
         assert!(feet.x >= 187.);
+    }
+    /// A gap that no whole step of 16 units ends in does not stop who walks over it, though a
+    /// tick's way does end there (the side of the stairs to d1_trainstation_04's attic).
+    #[test]
+    fn a_tick_that_ends_on_an_edge_does_not_stop_a_walk() {
+        let mut world = world(vec![]);
+        world.brushes = vec![
+            cube(Vec3::new(-200., -50., -16.), Vec3::new(0., 50., 0.)),
+            cube(Vec3::new(8., -50., -16.), Vec3::new(400., 50., 0.)),
+        ];
+        let physics = Physics::new(&world);
+        let mut controller = make_controller(None);
+        let mut feet = Vec3::X * -100.;
+        controller.request(key(1), request(Vec3::X * 100.), pose(feet), &physics, &[]);
+        for _ in 0..400 {
+            tick(&mut controller, &physics, &mut feet, 0.015, false);
+        }
+        assert!(feet.x > 80., "{feet}");
+    }
+    /// Alyx on her way to d1_trainstation_04's elevator: the scene orders the second walk before
+    /// the first is over.
+    #[test]
+    fn a_walk_ordered_during_another_begins_when_that_one_is_over() {
+        let physics = Physics::new(&world(vec![]));
+        let mut controller = make_controller(None);
+        let mut feet = Vec3::ZERO;
+        controller.request(key(1), request(Vec3::X * 100.), pose(feet), &physics, &[]);
+        controller.request(key(2), request(Vec3::X * 300.), pose(feet), &physics, &[]);
+        let mut stood = 0;
+        for _ in 0..80 {
+            tick(&mut controller, &physics, &mut feet, 0.1, false);
+            let first = controller.status(key(1)).unwrap().is_arrived();
+            stood += u32::from(first && !controller.status(key(2)).unwrap().is_moving());
+            if controller.status(key(2)).unwrap().is_arrived() {
+                break;
+            }
+        }
+        assert!(feet.x > 280., "{feet}");
+        assert!((2..=4).contains(&stood), "stands for two thinks: {stood}");
     }
     #[test]
     fn scene_ownership_and_script_animation_cannot_be_stolen_by_retry() {

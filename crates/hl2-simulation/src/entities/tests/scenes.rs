@@ -581,6 +581,62 @@ fn scene_actor_conditions_hold_section_until_explicit_resume() {
     scene.tick(&world, Vec3::ZERO, 0.11);
     assert_eq!(scene.states[2].target, 1.);
 }
+/// CBaseFlex::ProcessSequenceSceneEvent (d1_trainstation_03's cit_raidrunner_1): the walk that a
+/// scene waits for goes on under the scene's sequence, which shows once the actor has arrived.
+#[test]
+fn a_walk_goes_on_under_its_own_scenes_sequence() {
+    let world = performer(vec![
+        entity(
+            "logic_choreographed_scene",
+            "scene",
+            &[("target1", "actor"), ("OnTrigger1", "count,Add,1,0,-1")],
+        ),
+        entity("npc_citizen", "actor", &[("DefaultAnim", "idle")]),
+        entity("info_target", "mark", &[("origin", "100 0 0")]),
+        entity("math_counter", "count", &[]),
+    ]);
+    let mut data = Arc::unwrap_or_clone(choreography(&[
+        (EventType::MoveTo, 0., "mark"),
+        (EventType::Sequence, 0.05, "Performance"),
+        (EventType::Section, 0.1, "noaction"),
+        (EventType::FireTrigger, 0.2, "1"),
+    ]));
+    data.actors.push(source_assets::scenes::Actor {
+        name: "!target1".into(),
+        channels: Vec::new(),
+    });
+    data.events[0].parameters[1] = "run".into();
+    data.events[0].flags |= 1;
+    for event in &mut data.events[..2] {
+        event.actor = Some(0);
+        event.end = Some(1.);
+    }
+    let mut scene = Scene::new(&world);
+    scene.queue.clear();
+    scene.install_choreography(0, Arc::new(data));
+    scene.send(0, "Start", "");
+    scene.tick(&world, Vec3::ZERO, 0.015);
+    let key = crate::npc::GoalKey {
+        scene: 0,
+        event: 0,
+        actor: 1,
+    };
+    let walked = |scene: &mut Scene, x: f32, clip: Option<(&str, f32)>| {
+        scene.apply_movement(key, Vec3::new(x, 0., 0.), 0., clip, clip.is_none());
+    };
+    walked(&mut scene, 10., Some(("run_all", 0.1)));
+    scene.tick(&world, Vec3::ZERO, 0.2);
+    walked(&mut scene, 40., Some(("run_all", 0.3)));
+    let shown = |scene: &Scene| (scene.states[1].origin.x, scene.states[1].animation.clone());
+    assert_eq!(shown(&scene), (40., "run_all".into()));
+    assert_eq!(scene.states[3].value, 0., "the scene waits for the walk");
+    walked(&mut scene, 100., None);
+    assert_eq!(shown(&scene), (100., "performance".into()));
+    scene.tick(&world, Vec3::ZERO, 0.2);
+    assert_eq!(scene.states[3].value, 1.);
+    scene.tick(&world, Vec3::ZERO, 1.);
+    assert_eq!(shown(&scene), (100., "idle".into()));
+}
 #[test]
 fn movement_arrival_resolves_section_and_cancel_restores_body_animation() {
     let world = World {
@@ -695,21 +751,14 @@ fn movement_arrival_resolves_section_and_cancel_restores_body_animation() {
         assert_eq!(scene.states[3].value, count, "{time_left:?}");
     }
 }
-#[test]
-fn scene_sequence_uses_installed_clip_scene_clock_and_restores_baseline() {
+/// A world whose entity 1 has a model with the sequence "performance", a second long.
+fn performer(entities: Vec<Entity>) -> World {
     use modkit_core::{
         animation::{Clip, Rig},
         ModelInstance,
     };
-    let world = World {
-        entities: vec![
-            entity(
-                "logic_choreographed_scene",
-                "scene",
-                &[("target1", "actor")],
-            ),
-            entity("npc_citizen", "actor", &[("DefaultAnim", "idle")]),
-        ],
+    World {
+        entities,
         model_instances: vec![ModelInstance {
             background: false,
             model: "actor.mdl".into(),
@@ -741,7 +790,19 @@ fn scene_sequence_uses_installed_clip_scene_clock_and_restores_baseline() {
             },
         )]),
         ..Default::default()
-    };
+    }
+}
+
+#[test]
+fn scene_sequence_uses_installed_clip_scene_clock_and_restores_baseline() {
+    let world = performer(vec![
+        entity(
+            "logic_choreographed_scene",
+            "scene",
+            &[("target1", "actor")],
+        ),
+        entity("npc_citizen", "actor", &[("DefaultAnim", "idle")]),
+    ]);
     let mut data = Arc::unwrap_or_clone(choreography(&[
         (EventType::Sequence, 0., "Performance"),
         (EventType::Gesture, 0.25, "wave"),

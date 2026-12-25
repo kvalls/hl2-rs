@@ -3474,39 +3474,214 @@ that are kicked about.
 
 Not the same yet: the APC of the street (npc_vehicledriver), the windows (`WindowImposter`).
 
-14z-z17. Plan: Combine cameras (2026-12-24, not started)
+14z-z17. Combine cameras (2026-12-24)
 
-The most heard and seen difference on the first three maps: retail's npc_combine_camera deploys,
-sweeps or follows somebody, pings and hums once a second and takes photos; ours stands still and
-silent. Source npc_combinecamera.cpp:
+`ai/combine_camera` is npc_combinecamera.cpp as recorded demos of the retail game show it: it
+deploys and retracts through its transitions ("deploy", "retract"), thinks every 3 ticks while it
+searches and every 7 while it follows somebody (SetNextThink rounds to ticks), sweeps 45 degrees to
+each side at 4 degrees a think, pings every 69 ticks, finds the player within its inner radius,
+accepts anybody else until an ai_relationship is applied anew, and takes four photos 35 ticks apart
+when angry. `ai/runtime/cameras` gives it whom it senses and where its lens looks (the attachment
+"eyes" steers a closed loop, as UpdateFacing does); its lens, scanners' parts and manhacks' panels
+are `Scene::parts`. SetTargetEntity is an unhandled input in retail too. Open: retail's eye glow adds
+about seven times the light of ours at the same size.
 
-- State: enabled unless spawn flag 128. Enable deploys (deploy animation, then open idle, Move sound,
-  height 64), Disable retires (closed idle, height 24, eye disabled). `camera_activity` in
-  entities/sequences.rs has the activities; the deploy animation is skipped at the map's start.
-- Searching, every 0.05 s: goal pitch 15, goal yaw = its own yaw + sin(2 time) x 45, Ping once a
-  second, eye idle. With an enemy, every 0.1 s: the goal points from the eyes at the enemy's center.
-- Enemy: none with flag 64; else the best one it senses within the outer radius, in its view cone
-  (0.5) and visible (cone 0.707). outerradius defaults to 300, innerradius to 450; swapped when the
-  outer one is smaller. SetTargetEntity is to be checked in retail.
-- A new enemy within the inner radius: OnFoundEnemy; the player: eye found, OnFoundPlayer, and Active
-  or with flag 32 SetAngry; anybody else: eye happy for 2 s, neutral from then on. Enemy lost:
-  BecomeIdle, not angry any more.
-- Facing: per think aim_pitch and aim_yaw each move at most 0.1 x (180 with an enemy, else 60)
-  degrees / 1.5 towards the goal; the Move sound at most once a second while one moved over 0.1.
-- Angry: Angry sound, 0.4 s later up to four photos 0.5 s apart: flash sprite (light_glow03,
-  attachment 2) at 255 for 0.1 s, gone over 0.25 s, Click sound.
-- Eye glow (glow1, attachment 2; scale/brightness): idle green 0.4/164; seeking orange, blinking
-  0.25/164 and 0.2/64; found orange 0.45/220; happy green 0.5/255; angry red 0.4/164; disabled green
-  0.1/0.
-- 50 health, Die sound; no shadow; nobody can stand on it.
+14z-z18. d1_trainstation_04 beside the retail game (2026-12-24)
 
-Where it goes: `ai/scanner` is the closest NPC to follow (its `pose.rs` sets pose parameters, which
-`entities/choreography/pose.rs` puts into the drawn pose; `ai/host.rs` answers sight queries).
+The route leads from the attic over the roofs and through the knockout to Alyx's elevator and the
+secret door; both games play it to the end. What was missing, each with a test:
 
-Steps: (1) state and thinks in a simulation module, with tests (sweep, ping rate, view cone, photos);
-(2) pose parameters, glow and flash in the host; (3) packaged comparison with the retail runs of the
-three maps (count and times of deploy.wav and ping.wav, OnFoundPlayer, the gate's SetAngry); (4) frame
-time with the cameras of d1_trainstation_01 in view, before and after.
+- A scene's walk ordered while its actor still walks for another event waits for him to stand
+  (`npc/waiting.rs`, ProcessMoveToSceneEvent).
+- `World::bone_followers`: a prop_dynamic whose model lists bone_followers (44 gates, elevator doors
+  and guns of the campaign) has a collider per bone (`physics/followers.rs`) that `posed_colliders`
+  moves with the animation, as it moves NPCs' hitboxes.
+- prop_physics that may not move collide with their .phy, not with their picture's triangles.
+- info_node_link adds the link its hulls ask for (`npc/restrictions/made_links.rs`); a ground node's
+  info bits do not exclude it; a node sees a goal along a line from the goal; a node may also fit a
+  step higher; a place to stand only needs something below it.
+- NPCs on a moving func_tracktrain go with it (`entities/riding.rs`).
+- Cops with guns: `ai/metropolice/gun.rs` (advance, charge, line of fire, hide and reload). Squad
+  shooting slots, manhacks, bursts and airboats are not modeled.
+- A tick's step may end on an edge when the whole 16-unit step stands (`npc_probe::short_step`).
+- A used prop door moves when its handle has turned (`entities/door_use.rs`): the first think that
+  sees AE_DOOR_OPEN passed or the animation past its last visible cycle.
+
+14z-z19. d1_trainstation_05 beside the retail game (2026-12-24)
+
+Kleiner's lab from Alyx's door to the first teleport scene: all 319 events of our run are among
+retail's 460, whose walk went on for 30 s. What was missing, each with a test unless it says otherwise:
+
+- `Entity::is_actor`: generic_actor and cycler_actor (16 in the campaign, Lamarr among them) are
+  loaded, drawn, scripted and moved like NPCs; their hull is the one they name (`hull_name`,
+  `ai_hull::entity_hull`). Seen in the packaged game: she pounces, runs, jumps to the locker, taunts
+  and leaves, at retail's places within 2 units.
+- Names have no case (`Entity::is_named`): a script that asks for "barney" finds "Barney".
+- A model of version 44 (group01/male_cheaple.mdl) keeps its movements in the same place as 48.
+- `logic_compare`; logic_branch and logic_compare start at InitialValue; a branch toggles.
+- A sliding door whose lip is wider than the door goes the other way (Kleiner's lift, the teleport's
+  grates). NPCs ride sliding doors and linear movers up and down (`Trains::lifts`).
+- The second leg of a detour begins on the floor under its corner, which may be a platform
+  (`npc_probe::floor_point`, GroundMoveLimit).
+- The map's textures went over the loader's own memory guard and the floor was drawn as missing
+  (`MAX_DECODED_BYTES`, now 1 GiB plus mips; seen in pictures only).
+
+Left to PR #5, which has them: buttons (Press; Barney opens the suit's case with it), chargers,
+skins, env_steam, env_entity_maker, breakables. Nobody has SetBodyGroup (Kleiner and his clipboard).
+
+14z-z20. Which authored inputs do nothing (2026-12-24)
+
+`cargo test --release -p hl2-simulation --lib -- --ignored owned_campaign_inputs --nocapture` sends
+every output of every campaign map once, without models, and prints the inputs no entity takes, the
+most frequent first. The first list had 396 kinds; about 170 of them are in PR #5. Taken from it so
+far: env_explosion.Explode (196; shares the grenades' blast, `projectiles/detonation.rs`; the smoke,
+spark and scorch flags are not told apart), info_node_hint EnableHint and DisableHint (act-busy hints
+only), FireUser1 to 4, KillHierarchy, math_counter Multiply, Divide and GetValue, math_remap,
+func_rotating StopAtStartPos. The sounds of 138 func_tracktrains are loaded with their map. None of
+these but the train's sound was seen in the packaged game yet. The largest left that nobody has:
+prop_dynamic SetBodyGroup (197), env_ar2explosion (94), gunship and helicopter paths, ai_battle_line,
+ai_ally_manager, ai_goal_standoff, func_tank, env_alyxemp.
+
+14z-z21. Player ladders, crouch times and the legs of a jump (2026-12-24, bb34dc89)
+
+The owner could not leave d1_trainstation_01's storage room or d1_trainstation_02's plaza: there were
+no ladders, and the playtest routes had been set down behind them. `player_ladders.rs` has
+func_useableladder with its func_ladderendpoint pairs and info_ladder_dismount points: getting on by
+walking at a ladder or with Use, climbing at 200 units/s, dismount points, jumping off and letting go,
+parented and disabled ladders, OnPlayerGotOnLadder and OnPlayerGotOffLadder, steps and the mount sound.
+The first version is @OrbitalMan's (PR #5: 361dc5b4, df6f9ef7, 01b1d3f8), corrected and completed from
+the Source SDK (hl_gamemovement.cpp, func_ladder.cpp); its numbers equal the retail server's.
+
+`modkit-core/src/movement/legs.rs` has what CGameMovement::Duck does with the legs: 0.4 s to crouch,
+0.2 s to stand up, and in the single-player game every jump draws the legs up for 0.51 s, so that it
+clears 57 units instead of 21 (retail server, private analysis); they come down on whatever lies within
+36 units under them. Without it nobody gets onto the plaza's dumpster.
+
+Checked with one route in both games: the same jump over the dumpster's edge (feet at 57 to 58), the
+same climb, the same place at the top (-3152 -4582 224.5). Holding only Forward leaves the player
+hanging 3.5 units below the top in both.
+
+14z-z22. Landings, objects whose motion is off, and what holds Kleiner's plug (2026-12-24, ca9affa6)
+
+- A landing. The player is an 85 kg body that is led to where the player stands, so the speed it meets
+  a crate with depended on the tick. Now the impact counts the fall speed (`Physics::tell_landing`), the
+  first touch is not shortened by soft contacts, and a prop whose model gives it health takes physics
+  damage whatever its spawnflags say (SDK props_shared.cpp ParsePropFromKV). The crate under the
+  storage room's window breaks as in retail. The shadow also stops at walls: who jumps against a wall
+  onto a crate is no longer thrown back.
+- Motion off (`physics/motion.rs`). prop_physics and func_physbox with motion disabled (spawnflag 8,
+  or 0x8000 for the box) had no body at all, or could not be started. They stand on fixed bodies now
+  (the idea is @OrbitalMan's, PR #5) and are set moving by EnableMotion, a pickup or punt, a blow over
+  their mass, `damagetoenablemotion` or `forcetoenablemotion`; DisableMotion, Wake, Sleep and ForceDrop
+  answer, OnMotionEnabled fires. The scene's orders reach the physics through one queue
+  (`object_orders.rs`, `Scene::follow_objects`).
+- The plug's other parts: trigger_teleport (first version @OrbitalMan's), point_playermoveconstraint
+  (`move_constraint.rs`, `movement/leash.rs`: the player slows down in the leash's outer width),
+  phys_spring (`physics/springs.rs`; its strength is not compared with retail) and a func_physbox in
+  the player's hands with its preferred carry angles (`player_pickup.rs`, `grab.rs`).
+- Touches. A VPhysics object touched a trigger only where its origin stood in it. Retail tests the
+  object's box: the crate that is put under the window stands in a 6 units high trigger whose top is
+  below the crate's middle (the jump hint's timer). `entities/touch/solids.rs` tests the whole box.
+- Use (`player_use.rs`, @OrbitalMan's, PR #5: 03ec2e68, here without its buttons' states, chargers and
+  wheels). The key reached only what one line of 96 units hit. Now it is CBasePlayer::FindUseEntity: the
+  line, then boxes swept below and above it, then usable things beside the line of view; what has no use
+  of its own passes it on to what it is attached to. The switch of Kleiner's teleporter is a brush of 4 by
+  6 by 4 units inside its lever's model.
+- A scene's walk under its own sequence (`entities/choreography/movement.rs`). A scene that waits for a
+  walk waited for ever when its SEQUENCE event began before the actor had arrived, because the sequence
+  ended the walk. CBaseFlex::ProcessSequenceSceneEvent only fades the sequence out while the actor still
+  walks. Here the walk shows over the sequence, which shows from the arrival on (without the fade).
+  d1_trainstation_03's runner, held up by the man in the doorway, stood there for good.
+- Walkers (`actors.rs`). Only Barney, Kleiner and the classes with an AI layer could walk for a scene, so
+  one that waits for Eli never went on. npc_eli, npc_mossman, npc_breen, npc_gman and npc_monk are
+  registered too: human hull, step movement and bits_CAP_MOVE_GROUND in their Spawn (Source SDK
+  `game/server/hl2`). Eli with a parent stays in his pod.
+- Cost: 1354 props and 265 boxes of the campaign have a fixed body more. Frame time: see MODLOG.
+
+14z-z23. The player in water, his air and the suit's power (2026-12-24, 882d162a)
+
+The Source SDK's `CGameMovement` and the installed server were read side by side: CheckWater,
+WaterMove, CheckWaterJump, WaterJump, the deep half of FullWalkMove, CheckJumpButton, the drowning in
+`CBasePlayer::WaterMove` and the suit power functions are the same but for small numbers. The idea and
+the first version of all of it are @OrbitalMan's (PR #5); the movement was written anew after the SDK
+because PR #5's differs in three places that a player feels (below).
+
+- `modkit-core/liquids.rs`: the map's water and slime brushes, asked point by point; `CollisionWorld::
+  liquid`. Depth is told at the feet, the middle of the hull and the eyes (`Player::water`, 0 to 3).
+- `movement/water.rs`: from the waist on the wished speed is cut to 80 %, friction slows in every
+  direction, and the speed already there, whatever its direction, counts against the wished one. A body
+  that rises off the ground has a quarter of the friction and of the push (`m_surfaceFriction`): with the
+  jump key he rises at 104.2 units/s. Retail (d1_canals_01a, same route): 104.3; sinking 48.0 against
+  48.2. An edge in front of the waist with room over it lifts him out by itself; once the feet are dry he
+  is on his own again.
+- `player_damage/breath.rs`: seven seconds of air, then ten health a second, given back in the air ten
+  every two seconds. The suit's power is his air, and retail does not ask for the suit: without it the
+  power stays at 100 and nobody drowns.
+- `suit_power.rs`: sprint 12.5, flashlight 2.222 (only where a game lights it with the suit), breather 6.7
+  percent a second. Retail's HandleSpeedChanges is the old form: only a change of the sprint key starts or
+  ends a sprint, letting go of duck with it held starts one if the standing hull fits, ten percent are
+  needed, standing still costs nothing. Without the suit one always walks (150). A movement script sets
+  the speed itself; keys and routes go through the suit.
+- Water breaks every fall; steps in water take the "water" and "wade" surfaces; going in and out, strokes
+  and the ears under water are heard (`swimming.rs`). The power panel names oxygen, flashlight, sprint.
+
+Not done: splashes, underwater fog and pictures, weapons under water, floating objects, currents,
+`func_water_analog` (one in the campaign: d1_canals_03). PR #5 has all but the last two.
+
+14z-z24. Footing, steps down, lifts and what models collide with (2026-12-24, 882d162a, 9137a8d7, b1788ff2, 757ed109, 5c88331a)
+
+Kleiner's teleporter pad could not be entered. Four rules were missing:
+
+- `movement/ground.rs`: ground too steep under the whole hull may carry a quarter of it
+  (TryTouchGroundInQuadrants), and whoever walks keeps his feet on what is up to 18 units lower
+  (StayOnGround). Before, he fell down every stair.
+- Dynamic props collided with their picture. The pad's picture reaches 12 units further out than its
+  collision file. `ModelInstance::solid_as_compiled` says who collides by the file; a file with several
+  solids still falls back to the picture. Hinged doors are in it too: their picture has the handle, and a
+  player who walked against a closed door was lifted onto it.
+- A pusher is its whole hierarchy: who stands on a model that hangs on a lift rides it
+  (`Scene::stands_on`), the player as well (`simulation/ride.rs`). Doors that shove somebody aside stay
+  with PR #5 (`entities/pushers.rs`).
+- A step down takes the player's physics shadow along. The new StayOnGround moved the feet 15 units in a
+  tick, the shadow was driven after them into the plastic crate he had stood on, and the impulse threw him
+  over the roofs of d1_trainstation_06 at 737 units/s. Test:
+  `who_steps_down_from_a_light_crate_stays_on_the_ground`.
+
+Known difference: retail does not snap a landing or a start to the floor, so its player hovers up to two
+units over it until he walks (feet at -94 against our -96 at d1_canals_01a's start).
+
+14z-z25. d1_trainstation_06 beside the retail game (2026-12-25)
+
+Route test-inputs/routes/d1_trainstation_06.json, start to level change: ours 92.7 s, retail 99 s.
+251 of our 256 events are retail's (265; most of the rest came after our run had ended). What was missing:
+
+- Six maps came with node graphs a few revisions behind them (d1_trainstation_06, d1_canals_03,
+  d2_coast_07, d2_prison_01, _06, _08). We refused such files and nobody could plan a way: Barney stayed in
+  his room. The SDK takes its games' own graphs as they are (`ai_networkmanager.cpp`).
+- `env_entity_maker` (`npc_makers/entity_makers.rs`, host `gameplay/entity_makers.rs`): ForceSpawn copies what
+  a point_template holds to where the maker is; the crowbar leaves Barney's hand within two units of
+  retail's place and lands where retail's does. The campaign has 70, among them those that arm a player
+  who starts a canal map afresh. Five look for free room first: not done.
+- A weapon that is taken fires OnPlayerPickup; whatever is found fires OnCacheInteraction.
+- `npc_makers/rappel.rs`: 33 police and soldiers rope down (`ai_behavior_rappel.cpp`): they hang until
+  BeginRappel, slide at 600 units/s, from 240 units above the ground slower, and fire OnRappelTouchdown.
+  Not done: the rope is not drawn, no shots on the way, no clearing of the spot.
+- The flashlight has its own battery, shown beside the suit's number.
+- `entities/charging.rs` (41f54e49): d1_canals_01 ends in a boxcar whose door a citizen opens once the
+  vortigaunt has charged the player's suit. `ChargeTarget`: he turns to the player, plays the installed
+  gesture up to its pause event (0.518 of it), sends a charge every half to whole second, five armor each up
+  to thirty, waits a second and fires `OnFinishedChargingTarget`; the scene took 7.7 s of it in the packaged
+  game. The charges fly at up to 320 units/s; neither they nor his glowing hand are drawn yet.
+- `npc_furniture` is solid by its bone followers only (CNPC_Furniture); a body of its own kept the citizen
+  from the door.
+- `gameplay/breaking.rs`: props and breakable brushes take Break, SetHealth, AddHealth and RemoveHealth
+  (over 400 connections in the campaign; the boards of d1_canals_01 set their own health to 1 at the first
+  hit) and fire OnHealthChanged with what is left. A brush with "only break on trigger", or without any
+  health, no longer breaks from damage. All of it was first in PR #5, whose `breakables.rs` also has contact
+  damage, SetMass and prop data for brushes: at a merge, PR #5's module replaces this one.
+
+Tools of this step: `hop`, `rise` and `attack` in routes; artifacts/s82/grid.py draws where the player's hull
+fits on a map; try06.py plays a stretch from any place; nplay.sh plays the route in retail.
 
 ## Paused: private decompilation coverage (passes01-14 record)
 

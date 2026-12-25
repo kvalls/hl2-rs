@@ -198,12 +198,14 @@ fn trigger_teleport_handles_angles_preserve_flag_landmark_filter_and_props() {
     assert_eq!(f_scene.trains.teleport, None);
     assert_eq!(f_scene.states[2].origin, Vec3::new(50., 60., 70.));
     assert_eq!(
-        f_scene.trains.body_teleports,
-        vec![crate::trains::BodyTeleport {
-            id: 2,
-            origin: Vec3::new(50., 60., 70.),
-            angles: Some(Vec3::new(0., 90., 0.)),
-        }]
+        f_scene.trains.object_orders,
+        vec![(
+            2,
+            crate::object_orders::Order::Move {
+                origin: Vec3::new(50., 60., 70.),
+                rotation: Some(crate::physics::angles(Vec3::new(0., 90., 0.))),
+            }
+        )]
     );
 }
 

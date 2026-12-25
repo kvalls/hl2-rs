@@ -131,16 +131,6 @@ impl Scene {
             .collect()
     }
 
-    /// Seconds into the entity's current sequence at which it has an event, if it has it.
-    pub(super) fn event_time(&self, world: &World, id: usize, event: i32) -> Option<f64> {
-        let mut instances = world.model_instances.iter();
-        let instance = instances.find(|i| i.entity == Some(id))?;
-        let rig = world.rigs.get(&instance.asset_key())?;
-        let clip = rig.clips.get(&self.states.get(id)?.animation)?;
-        let found = clip.events.iter().find(|e| e.id == event)?;
-        Some(f64::from(found.cycle * clip.duration()))
-    }
-
     /// SequenceDuration of the actor's current sequence (0 without a clip).
     pub fn ai_sequence_duration(&self, world: &World, id: usize) -> f32 {
         world
@@ -244,7 +234,7 @@ impl Scene {
     }
 
     /// `animate` with an activity only when the actor's rig has a sequence for it.
-    pub(super) fn animate_activity_if_present(&mut self, world: &World, id: usize, activity: &str) {
+    pub(crate) fn animate_activity_if_present(&mut self, world: &World, id: usize, activity: &str) {
         if self.actor_has_activity(world, id, activity) {
             self.animate(world, id, activity, false);
         }
@@ -305,9 +295,7 @@ impl Scene {
         self.states[id].animation_done = None;
         self.fire(id, "OnAnimationDone", usize::MAX);
         let class = self.ent(world, id).class();
-        if class == "npc_combine_camera" {
-            self.camera_activity(world, id, false);
-        } else if class.starts_with("prop_dynamic") {
+        if class.starts_with("prop_dynamic") {
             let default = self.states[id].default_animation.clone();
             if !default.is_empty() {
                 self.set_animation(world, id, &default);
@@ -315,32 +303,17 @@ impl Scene {
         }
     }
 
-    /// Combine camera activity for its enabled state (MaintainActivity toward the ideal
-    /// activity): open idle when enabled; when disabled the close transition plays first
-    /// (if `transition`), then closed idle. The reversed opening transition is not modeled.
-    /// CNPC_CombineCamera::Spawn: deployed (open idle) unless spawnflag 0x80 (StartInactive),
-    /// which keeps it closed and disabled.
+    /// CNPC_CombineCamera::Spawn: enabled unless spawnflag 0x80 (StartInactive); it deploys in its
+    /// first think (`ai::combine_camera`).
     pub(super) fn spawn_combine_cameras(&mut self, world: &World) {
         for id in 0..world.entities.len() {
             if world.entities[id].class() == "npc_combine_camera"
                 && world.entities[id].get(crate::ai::spawn::POOL_KEY).is_none()
             {
-                let enabled =
-                    super::number(&world.entities[id], "spawnflags", 0.) as u32 & 0x80 == 0;
-                self.states[id].enabled = enabled;
-                self.camera_activity(world, id, false);
+                let flags = super::number(&world.entities[id], "spawnflags", 0.) as u32;
+                self.states[id].enabled = flags & 0x80 == 0;
+                self.animate(world, id, "ACT_COMBINE_CAMERA_CLOSED_IDLE", false);
             }
-        }
-    }
-
-    pub(super) fn camera_activity(&mut self, world: &World, id: usize, transition: bool) {
-        let open = self.states[id].animation.eq_ignore_ascii_case("idlealert");
-        if self.states[id].enabled {
-            self.animate(world, id, "ACT_COMBINE_CAMERA_OPEN_IDLE", false);
-        } else if transition && open {
-            self.animate(world, id, "ACT_COMBINE_CAMERA_CLOSE", true);
-        } else {
-            self.animate(world, id, "ACT_COMBINE_CAMERA_CLOSED_IDLE", false);
         }
     }
 
@@ -414,8 +387,8 @@ impl Scene {
             .enumerate()
             .filter(|(i, e)| {
                 !self.states[*i].killed
-                    && e.class().starts_with("npc_")
-                    && (e.get("targetname") == Some(name) || e.class() == name)
+                    && e.is_actor()
+                    && (e.is_named(name) || e.class().eq_ignore_ascii_case(name))
             })
             .min_by(|(a, _), (b, _)| {
                 self.states[*a]

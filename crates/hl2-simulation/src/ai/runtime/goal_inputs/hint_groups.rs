@@ -91,6 +91,13 @@ pub(in crate::ai::runtime) fn fire_assault_output(
 }
 
 impl AiRuntime {
+    /// CAI_Hint::InputEnableHint and InputDisableHint, for the hints act-busy goals look for.
+    pub(super) fn switch_hint(&mut self, hint: usize, on: bool) {
+        if let Some(hint) = self.busy_hints.iter_mut().find(|h| h.entity == hint) {
+            hint.disabled = !on;
+        }
+    }
+
     /// CAI_ChangeHintGroup::InputActivate: every qualified NPC takes NewHintGroup (empty
     /// clears it) and the changer's `hintlimiting` (SetHintGroup).
     pub(super) fn change_hint_group(

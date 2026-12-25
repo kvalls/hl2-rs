@@ -1,4 +1,4 @@
-//! A static prop's VPhysics collision as the map loader reads it.
+//! A prop's VPhysics collision as the map loader reads it.
 use super::{read_physics, ModelReport};
 use crate::vpk::Vfs;
 use anyhow::{Context, Result};
@@ -50,20 +50,12 @@ pub fn read_static_collision(
     Ok(Some((pieces, surfaceprop)))
 }
 
-/// A SOLID_VPHYSICS `prop_dynamic` that moves with its parent.
-pub fn moving_part(entity: &Entity) -> bool {
-    entity.class().starts_with("prop_dynamic")
-        && entity.get("solid") == Some("6")
-        && entity
-            .get("parentname")
-            .is_some_and(|name| !name.is_empty())
-}
-
-/// The collision a map instance takes from its `.phy` as it loads. A static prop with solid
-/// mode 6 takes its pieces and surfaceprop; other solid modes warn once. A rotating door
-/// takes its pieces (CBasePropDoor::Spawn is SOLID_VPHYSICS), so hardware drawn on the
-/// panel, such as handles, does not block; one without a `.phy` keeps its drawn mesh. So does a
-/// `moving_part`.
+/// The collision a map instance takes from its `.phy` as it loads
+/// (`ModelInstance::solid_as_compiled`). A static prop takes its pieces and surfaceprop; other
+/// solid modes warn once. A rotating door and a dynamic prop take their pieces as they are stored
+/// (PhysModelCreateUnmoveable: whatever the root bone does), so hardware drawn on a panel, such
+/// as handles, does not block. A file with one solid per bone is `bone_followers`' part, and
+/// without a readable file a prop goes on colliding as it looks.
 pub(super) fn append_map_collision(
     collision: &mut BTreeMap<String, Vec<ConvexPiece>>,
     surfaceprops: &mut BTreeMap<String, String>,
@@ -73,14 +65,12 @@ pub(super) fn append_map_collision(
     collision_modes_reported: &mut BTreeSet<(String, Option<u8>)>,
     collision_attempted: &mut BTreeSet<String>,
 ) {
-    let entity = instance.entity.and_then(|id| entities.get(id));
-    let part = entity.is_some_and(moving_part);
-    let door = instance.kind == "prop_door_rotating" || part;
-    if !instance.solid || !(door || instance.kind == "static_prop") || instance.background {
+    if !instance.solid || instance.background {
         return;
     }
-    if !door && instance.solid_mode != Some(6) {
-        if collision_modes_reported.insert((instance.asset_key(), instance.solid_mode)) {
+    let fixed = instance.kind == "static_prop";
+    if !instance.solid_as_compiled(entities) {
+        if fixed && collision_modes_reported.insert((instance.asset_key(), instance.solid_mode)) {
             report.collision_warnings.push(format!(
                 "{}: static-prop solid mode {:?} is unsupported; using render collision fallback",
                 instance.model, instance.solid_mode
@@ -88,24 +78,22 @@ pub(super) fn append_map_collision(
         }
         return;
     }
-    if !collision_attempted.insert(instance.asset_key()) {
+    let key = instance.asset_key();
+    if !collision_attempted.insert(key.clone()) {
         return;
     }
-    if door {
-        match read_physics(vfs, &instance.model).and_then(|read| read.map(|r| r.1).transpose()) {
-            Ok(Some(pieces)) => {
-                collision.insert(instance.asset_key(), pieces);
-            }
-            Ok(None) => (),
-            // One solid per bone (CDynamicProp's bone followers): it keeps its drawn mesh.
-            Err(_) if part => (),
-            Err(error) => report
-                .collision_warnings
-                .push(format!("{}: {error:#}", instance.model)),
+    if fixed {
+        if let Some((pieces, prop)) = static_collision(vfs, &instance.model, report) {
+            collision.insert(key.clone(), pieces);
+            surfaceprops.insert(key, prop);
         }
-    } else if let Some((pieces, prop)) = static_collision(vfs, &instance.model, report) {
-        collision.insert(instance.asset_key(), pieces);
-        surfaceprops.insert(instance.asset_key(), prop);
+        return;
+    }
+    let read = read_physics(vfs, &instance.model);
+    if let Some((_, Ok(pieces))) = read.ok().flatten() {
+        report.collision_models_loaded += 1;
+        report.collision_pieces_loaded += pieces.len();
+        collision.insert(key, pieces);
     }
 }
 

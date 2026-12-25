@@ -45,8 +45,10 @@ use vmt_vars::{direct_properties, material_properties};
 
 pub(super) const MAX_TEXTURE_DIMENSION: usize = 2048;
 pub(super) const MAX_TEXTURE_BYTES: usize = 64 * 1024 * 1024;
-/// 512 MiB of largest levels and the third their mip chains add.
-pub(crate) const MAX_DECODED_BYTES: usize = 512 * 1024 * 1024 / 3 * 4;
+/// 1 GiB of largest levels and the third their mip chains add: a guard against broken files, not a
+/// rule of Source (d1_trainstation_05 needs more than half of it).
+pub(crate) const MAX_DECODED_BYTES: usize = 1024 * 1024 * 1024 / 3 * 4;
+pub(crate) const OVER_BUDGET: &str = "map decoded texture budget exceeds 1365 MiB";
 pub(super) const MAX_MATERIALS: usize = 16384;
 /// Animation frames, each with its authored mip chain (largest first).
 pub type TextureFrames = Arc<Vec<Arc<Vec<Image>>>>;
@@ -610,7 +612,7 @@ fn load_envmap(
         .checked_add(cube.bytes())
         .context("decoded VTF byte count overflow")?;
     if total > MAX_DECODED_BYTES {
-        bail!("map decoded texture budget exceeds 683 MiB");
+        bail!(OVER_BUDGET);
     }
     *decoded_bytes = total;
     Ok(Some((path, cube)))
@@ -740,6 +742,7 @@ pub(crate) fn load_material(
             MaterialData::default()
         }
     };
+    material.window_imposter = envmap_select::window_imposter(&definition);
     if definition
         .properties
         .get("$basetexture")
@@ -908,7 +911,7 @@ fn cached_texture(
         .checked_add(image.data.len())
         .context("decoded VTF byte count overflow")?;
     if total > MAX_DECODED_BYTES {
-        bail!("map decoded texture budget exceeds 683 MiB");
+        bail!(OVER_BUDGET);
     }
     *decoded_bytes = total;
     let image = Arc::new(image);

@@ -3,18 +3,33 @@
 //! handle turns first and the door starts at its animation's event, and the room a leaf sweeps
 //! is looked at before it closes by itself or opens away from the player.
 
-use super::super::{number, Scene};
+use super::super::{door_sounds::DoorSound, number, sequence_finish, Scene};
 use super::{player_hull, Blocker};
 use crate::{npc_probe::ActorHull, physics::Physics};
 use glam::{Quat, Vec3};
-use modkit_core::{movement::Player, World};
+use modkit_core::{animation::Clip, movement::Player, World};
 
 /// SF_DOOR_USE_CLOSES.
 const USE_CLOSES: u32 = 8192;
-/// AE_DOOR_OPEN.
-const DOOR_OPEN_EVENT: i32 = 1;
+const AE_DOOR_OPEN: i32 = 1;
+/// CDynamicProp::AnimThink, every 0.1 s in whole ticks.
+const THINK: f64 = 0.105;
+/// The inputs that a turned handle gives the door and its linked leaves (DoorActivate): Open and
+/// Close without the handle's sound.
+pub(in crate::entities) const SWING_OPEN: &str = "swingopen";
+pub(in crate::entities) const SWING_SHUT: &str = "swingshut";
 /// DoorOpenMoveDone adds this to `returndelay`.
 pub(in crate::entities) const RETURN_MARGIN: f64 = 0.1;
+
+/// Seconds from the handle to the motion: the first think that sees the event passed, or the
+/// animation over, which it is from its last visible cycle on (StudioFrameAdvance).
+fn handle_time(clip: &Clip) -> f64 {
+    let Some(event) = clip.events.iter().find(|e| e.id == AE_DOOR_OPEN) else {
+        return 0.;
+    };
+    let passed = f64::from(event.cycle * clip.duration()).min(sequence_finish(clip));
+    (passed / THINK).ceil().max(1.) * THINK
+}
 
 /// Whoever used a door, until its handle's animation comes to the event.
 #[derive(Clone, Copy, Debug)]
@@ -87,18 +102,17 @@ impl Scene {
             s.fraction.abs() < 0.00001,
             (s.fraction - 1.).abs() < 0.00001,
         );
-        let (opening, closed, open) = (s.target > 0., closed && s.target <= 0., open);
+        // IsDoorAjar: it rests on the way, where the map put it.
+        let ajar = !closed && !open && (s.target - s.fraction).abs() < 0.00001;
+        let (opening, closed) = (s.target > 0. && !ajar, closed && s.target <= 0.);
         let use_closes = number(&world.entities[master], "spawnflags", 0.) as u32 & USE_CLOSES != 0;
         if closed || opening && open && use_closes {
             if s.locked {
                 self.turn_handle(world, master, "ACT_DOOR_LOCKED");
-                self.door_sound(
-                    world,
-                    master,
-                    super::super::door_sounds::DoorSound::Handle { locked: true },
-                );
+                self.door_sound(world, master, DoorSound::Handle { locked: true });
                 self.fire(master, "OnLockedUse", by.activator());
             } else if !self.pushers.uses.contains_key(&master) {
+                self.door_sound(world, master, DoorSound::Handle { locked: false });
                 let delay = self.turn_handle(world, master, "ACT_DOOR_OPEN");
                 let door_use = DoorUse {
                     at: self.time + delay,
@@ -128,7 +142,11 @@ impl Scene {
         {
             return 0.;
         }
-        self.event_time(world, id, DOOR_OPEN_EVENT).unwrap_or(0.)
+        let instance = world.model_instances.iter().find(|i| i.entity == Some(id));
+        instance
+            .and_then(|i| world.rigs.get(&i.asset_key()))
+            .and_then(|rig| rig.clips.get(&self.states[id].animation))
+            .map_or(0., handle_time)
     }
 
     fn send_leaves(
@@ -156,9 +174,9 @@ impl Scene {
         let used = self.pushers.uses.remove(&id).expect("a used door");
         let s = &self.states[id];
         let input = if s.target <= 0. {
-            "Open"
+            SWING_OPEN
         } else if used.can_close && (s.fraction - 1.).abs() < 0.00001 {
-            "Close"
+            SWING_SHUT
         } else {
             return;
         };
@@ -319,5 +337,38 @@ impl Scene {
         self.states[id].return_at = None;
         let output = if target > 0. { "OnOpen" } else { "OnClose" };
         self.fire(id, output, activator);
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use modkit_core::animation::{ClipEvent, ClipLayer};
+
+    /// Ticks from the handle to the motion in the retail game (demos of d1_trainstation_02 and
+    /// _03): 14 for door01_left's 13 frames, 21 for door02_double's 101.
+    #[test]
+    fn a_door_moves_when_its_handle_has_turned() {
+        let clip = |frames: usize, cycle: Option<f32>| Clip {
+            events: (cycle.iter())
+                .map(|&cycle| ClipEvent {
+                    cycle,
+                    id: AE_DOOR_OPEN,
+                    flags: 0,
+                    name: String::new(),
+                    options: String::new(),
+                })
+                .collect(),
+            fps: 30.,
+            looping: false,
+            frames: vec![Vec::new(); frames],
+            layer: ClipLayer {
+                fade_out: 0.2,
+                ..Default::default()
+            },
+        };
+        let ticks = |clip| (handle_time(&clip) / 0.015).round() as i32;
+        assert_eq!(ticks(clip(13, Some(0.667))), 14);
+        assert_eq!(ticks(clip(101, Some(0.08))), 21);
+        assert_eq!(ticks(clip(13, None)), 0);
     }
 }

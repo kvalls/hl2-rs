@@ -230,3 +230,15 @@ fn a_walk_outlasts_the_end_of_its_scene() {
         assert_eq!(s.states[1].animation, "idle");
     }
 }
+
+/// d1_trainstation_05: the script asks for "barney", who is named "Barney", and another one for
+/// Lamarr, a generic_actor.
+#[test]
+fn a_script_finds_its_actor_whatever_the_case_and_class() {
+    let mut world = world(&[("m_iszPlay", "action"), ("m_iszEntity", "Actor")]);
+    world.entities[1] = entity("generic_actor", "aCTOR", &[("DefaultAnim", "idle")]);
+    let mut scene = Scene::new(&world);
+    scene.send(0, "BeginSequence", "");
+    run(&world, &mut scene, 0.1);
+    assert_eq!(scene.states[1].animation, "action");
+}

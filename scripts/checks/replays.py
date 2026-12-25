@@ -1100,7 +1100,7 @@ def check_power_hud():
     def battery(drawn: dict):
         power, state = drawn["hud"]["power"], drawn["flashlight"]["state"]
         holds("the light drains its battery alone", power["battery_initialized"]
-              and not power["device"] and power["suit_power"] == 100
+              and not power["device"] and power["suit_power"] == 100 and power["color"][3] == 0
               and 90 < state["battery"] < 100 and state["on"], power)
     on = run("power_hud_on", "d1_trainstation_02", "bevy-flashlight-hud-on")
     battery(on)
@@ -1570,7 +1570,7 @@ def samples_of(run: Run) -> dict:
 
 
 def check_movement(run: Run) -> None:
-    """Bench jumps: air duck keeps the trajectory, pause freezes the player, held jump re-arms."""
+    """Bench jumps: the crouch key in the air changes nothing, pause freezes the player, held jump re-arms."""
     s = run.samples()
     sim = run.report["render"]["simulation"]
     p = lambda label: s[label]["player"]
@@ -1586,14 +1586,12 @@ def check_movement(run: Run) -> None:
     holds("the first jump rises", ordinary["velocity"][2] > 0 and ordinary["feet"][2] > ground["feet"][2])
     for phase in ("rise", "apex"):
         a, b = p("ordinary-" + phase), p("crouch-" + phase)
-        holds(f"air duck {phase}: same trajectory, feet raised 36 once",
-              near(a["velocity"], b["velocity"]) and near(a["feet"][:2], b["feet"][:2])
-              and near(b["feet"][2] - a["feet"][2], 36.) and near(eye("ordinary-" + phase), eye("crouch-" + phase))
-              and not a["crouched"] and b["crouched"] and not a["grounded"] and not b["grounded"],
-              b["feet"][2] - a["feet"][2])
+        holds(f"the jump draws the legs up by itself: the crouch key adds nothing to the {phase}",
+              all(near(a[k], b[k]) for k in ("feet", "velocity", "eye_height"))
+              and a["crouched"] and b["crouched"] and not a["grounded"] and not b["grounded"], b["feet"])
     unduck, descend = p("air-unduck"), p("ordinary-descend")
-    holds("unducking in the air restores the ordinary descent", not unduck["crouched"]
-          and all(near(unduck[k], descend[k]) for k in ("feet", "velocity", "eye_height")))
+    holds("letting go of the crouch key in the air changes nothing either",
+          all(near(unduck[k], descend[k]) for k in ("feet", "velocity", "eye_height")))
     for label in ("ordinary-landed", "crouch-landed", "bench-final"):
         holds(f"{label} on the same bench", p(label)["grounded"] and near(p(label)["feet"][2], ground["feet"][2])
               and near(p(label)["velocity"][2], 0.))
@@ -1865,7 +1863,8 @@ def check_entities_weapons(run: Run) -> None:
     holds("the open doorway can be crossed", s["open-passed"]["player"]["feet"][0] > -3199)
     expect("opening completes both leaves", g("open-passed")["io"]["door_completions"], 2)
     holds("the reclosed door blocks the ray", door("reclosed"))
-    expect("E opens both linked leaves", g("use-opened")["io"]["door_completions"], 6)
+    # A used prop door starts to move when its handle has turned, 14 ticks after the use.
+    expect("E opens both linked leaves", g("pistol-pending")["io"]["door_completions"], 6)
     holds("a selection leaves the active weapon in place", g("pistol-pending")["pending"] == "weapon_pistol"
           and g("pistol-pending")["inventory"]["active"] == "weapon_crowbar")
     holds("the pistol fires once and spends one round", g("pistol-fired")["inventory"]["shots"] == 1

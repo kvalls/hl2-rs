@@ -226,9 +226,10 @@ impl Selector {
             if class == "env_soundscape_proxy" {
                 // CEnvSoundscapeProxy::Activate copies the main soundscape and positions.
                 let Some(main) = e.get("MainSoundscapeName").and_then(|name| {
-                    world.entities.iter().find(|m| {
-                        m.get("targetname") == Some(name) && m.class().starts_with("env_soundscape")
-                    })
+                    world
+                        .entities
+                        .iter()
+                        .find(|m| m.is_named(name) && m.class().starts_with("env_soundscape"))
                 }) else {
                     continue;
                 };
@@ -312,7 +313,7 @@ impl Selector {
                 world
                     .entities
                     .iter()
-                    .find(|e| e.get("targetname") == Some(name))
+                    .find(|e| e.is_named(name))
                     .map(modkit_core::Entity::origin)
             });
         }

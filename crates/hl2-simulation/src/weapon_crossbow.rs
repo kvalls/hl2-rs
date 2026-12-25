@@ -382,7 +382,7 @@ pub(crate) struct BoltOutcome {
 /// Whether BoltTouch's m_takedamage != DAMAGE_NO branch applies: NPCs, breakables and
 /// physics props (DAMAGE_EVENTS_ONLY without health).
 fn takes_damage(world: &World, physics: &Physics, id: usize) -> bool {
-    physics.dynamic.contains_key(&id)
+    physics.object_body(id).is_some()
         || world.entities.get(id).is_some_and(|e| {
             e.class().starts_with("npc_")
                 || crate::brush_solidity::is_breakable_prop(e.class())

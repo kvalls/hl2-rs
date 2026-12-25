@@ -3,8 +3,7 @@
 //! whether the NPC may take another enemy.
 use super::super::assault;
 use super::super::conditions::{
-    Conditions, COND_LOST_ENEMY, COND_NEW_ENEMY, COND_NO_PRIMARY_AMMO, COND_PROVOKED,
-    COND_SEE_ENEMY,
+    COND_LOST_ENEMY, COND_NEW_ENEMY, COND_NO_PRIMARY_AMMO, COND_PROVOKED, COND_SEE_ENEMY,
 };
 use super::super::host::{PhysicsSight, SceneMotor};
 use super::super::humanoid::{self, Humanoid};
@@ -45,11 +44,11 @@ pub(super) struct ThinkView<'a> {
 pub(super) fn start_gather(actor: &mut AiActor) {
     let assault = actor.class.assault_mut().as_mut();
     let cued = assault.is_some_and(|a| std::mem::take(&mut a.provoke));
-    let provoked = cued || actor.npc.conditions.has(COND_PROVOKED);
-    actor.npc.conditions = Conditions::default();
-    if provoked {
-        actor.npc.conditions.set(COND_PROVOKED);
+    let mut kept = actor.npc.unfinished_business();
+    if cued {
+        kept.set(COND_PROVOKED);
     }
+    actor.npc.conditions = kept;
 }
 
 /// Whether this think may change the enemy.

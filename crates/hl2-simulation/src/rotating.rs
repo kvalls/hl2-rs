@@ -1,7 +1,7 @@
 //! func_rotating (SDK bmodels.cpp CFuncRotating): turns about its yaw axis (or roll with
 //! Z_AXIS, pitch with X_AXIS) at a target speed; with SF_BRUSH_ACCDCC it spins up and down by
-//! its fan friction in 0.1 s steps, else a new speed applies at once. StopAtStartPos, the
-//! running sound and HurtTouch are not modeled.
+//! its fan friction in 0.1 s steps, else a new speed applies at once. StopAtStartPos brings it to
+//! rest as it stood at the start. The running sound and HurtTouch are not modeled.
 use glam::Vec3;
 
 const START_ON: u32 = 1;
@@ -28,6 +28,9 @@ pub struct Rotating {
     /// The next spin step, or SUB_CallUseToggle for START_ON.
     next: Option<f64>,
     starting: bool,
+    /// The angles it spawned with, and whether it stops at them (StopAtStartPos).
+    home: Vec3,
+    homing: bool,
 }
 
 impl Rotating {
@@ -62,6 +65,8 @@ impl Rotating {
             angles,
             next: starting.then_some(time + 0.2),
             starting,
+            home: angles,
+            homing: false,
         }
     }
 
@@ -72,7 +77,40 @@ impl Rotating {
         if self.accelerates {
             self.next = Some(time + STEP);
         } else {
-            self.speed = self.target.clamp(-self.max, self.max);
+            self.set_speed(self.target);
+        }
+    }
+
+    /// How far it is turned from its start, -180 to 180 degrees.
+    fn turned(&self) -> f32 {
+        let turn = (self.angles - self.home).dot(self.axis.abs());
+        (turn + 180.).rem_euclid(360.) - 180.
+    }
+
+    /// At rest as it stood at the start.
+    fn come_home(&mut self) {
+        (self.speed, self.target) = (0., 0.);
+        (self.homing, self.angles) = (false, self.home);
+    }
+
+    /// UpdateSpeed: on its way home it keeps its last speed until less than a quarter turn is
+    /// left, then slows down with the turn that is left.
+    fn set_speed(&mut self, speed: f32) {
+        let old = std::mem::replace(&mut self.speed, speed.clamp(-self.max, self.max));
+        if !self.homing || speed >= 100. {
+            return;
+        }
+        let left = self.turned().abs();
+        if speed <= 25. && left < 1. {
+            self.come_home();
+        } else if left > 90. {
+            self.speed = old;
+        } else {
+            self.speed = if old > 0. {
+                left.max(20.)
+            } else {
+                -left.max(20.)
+            };
         }
     }
 
@@ -87,6 +125,11 @@ impl Rotating {
         match input {
             "start" => self.set_target(self.max, time),
             "stop" => self.set_target(0., time),
+            "stopatstartpos" => {
+                self.homing = true;
+                self.set_target(0., time);
+                self.next = self.next.map(|_| time);
+            }
             "toggle" => {
                 let speed = if self.speed > 0. { 0. } else { self.max };
                 self.set_target(speed, time);
@@ -123,8 +166,8 @@ impl Rotating {
         } else {
             self.speed.signum()
         };
-        self.speed = (magnitude * sign).clamp(-self.max, self.max);
-        self.speed == self.target
+        self.set_speed(magnitude * sign);
+        self.speed == self.target && !self.homing
     }
 
     /// One tick: a due step or start, then the turn by the angular velocity.
@@ -134,8 +177,12 @@ impl Rotating {
             if std::mem::take(&mut self.starting) {
                 self.use_toggle(time);
             } else if !self.spin_step() {
-                self.next = Some(at + STEP);
+                // GetNextMoveInterval: every tick on the way home.
+                self.next = Some(if self.homing { at } else { at + STEP });
             }
+        }
+        if self.homing && !self.accelerates && self.turned().abs() < (self.speed * dt).abs() {
+            self.come_home();
         }
         self.angles += self.axis * self.speed * dt;
     }
@@ -177,5 +224,29 @@ mod tests {
         r.input("stop", 0., 1.8);
         r.advance(1.905, 0.015);
         assert_eq!(r.speed, 95.);
+    }
+
+    #[test]
+    fn stop_at_start_brings_the_teleport_rings_to_rest_as_they_stood() {
+        // d1_trainstation_05's rings turn at 2750 with fanfriction 1.6; one without ACCDCC.
+        for (flags, max) in [(208, 2750.), (0, 120.)] {
+            let start = Vec3::new(0., 30., 0.);
+            let mut r = Rotating::spawn(flags, max, 1.6, start, 0.);
+            let mut time = 0.;
+            r.input("start", 0., time);
+            let mut run = |r: &mut Rotating, seconds: f64| {
+                let end = time + seconds;
+                while time < end {
+                    time += 0.015;
+                    r.advance(time, 0.015);
+                }
+                time
+            };
+            let now = run(&mut r, 5.);
+            assert!(r.speed > 100. && r.angles != start);
+            assert!(r.input("stopatstartpos", 0., now));
+            run(&mut r, 60.);
+            assert_eq!((r.speed, r.angles), (0., start), "flags {flags}");
+        }
     }
 }

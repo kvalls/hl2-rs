@@ -1,4 +1,5 @@
-//! Logic entities: `logic_relay`, `logic_branch`, `logic_case` and `math_counter`.
+//! Logic entities: `logic_relay`, `logic_branch`, `logic_case`, `logic_compare` and
+//! `math_counter`.
 
 use super::{Delivery, Scene};
 use crate::entities::number;
@@ -58,16 +59,18 @@ pub(super) fn relay(scene: &mut Scene, d: &Delivery) -> bool {
     true
 }
 
-/// SetValue, SetValueTest, Test.
+/// SetValue, Toggle, their ...Test forms, Test.
 pub(super) fn branch(scene: &mut Scene, d: &Delivery) -> bool {
     let (input, id, p) = (d.input, d.id, d.pending);
-    if !matches!(input, "setvalue" | "setvaluetest" | "test") {
-        return false;
+    match input {
+        "setvalue" | "setvaluetest" => scene.states[id].value = d.value,
+        "toggle" | "toggletest" => {
+            scene.states[id].value = f32::from(scene.states[id].value == 0.);
+        }
+        "test" => {}
+        _ => return false,
     }
-    if input != "test" {
-        scene.states[id].value = d.value;
-    }
-    if input != "setvalue" {
+    if input.ends_with("test") {
         scene.fire(
             id,
             if scene.states[id].value != 0. {
@@ -143,10 +146,51 @@ pub(super) fn case(scene: &mut Scene, d: &Delivery) -> bool {
     true
 }
 
-/// Add, Subtract, SetValue, SetValueNoFire.
+/// SetValue, SetCompareValue, SetValueCompare, Compare: what the value is against CompareValue
+/// (CLogicCompare::DoCompare).
+pub(super) fn compare(scene: &mut Scene, d: &Delivery) -> bool {
+    const AGAINST: &str = "comparevalue";
+    let (id, activator) = (d.id, d.pending.activator);
+    match d.input {
+        "setvalue" | "setvaluecompare" => scene.states[id].value = d.value,
+        "setcomparevalue" => {
+            (scene.keyvalue_overrides).insert((id, AGAINST.into()), d.value.to_string());
+        }
+        "compare" => {}
+        _ => return false,
+    }
+    if matches!(d.input, "compare" | "setvaluecompare") {
+        let value = scene.states[id].value;
+        let set = scene.keyvalue_overrides.get(&(id, AGAINST.into()));
+        let against = set
+            .and_then(|v| v.parse().ok())
+            .unwrap_or_else(|| number(d.entity, AGAINST, 0.));
+        if value == against {
+            scene.fire_value(id, "OnEqualTo", value, activator);
+        } else {
+            scene.fire_value(id, "OnNotEqualTo", value, activator);
+            let side = if value > against {
+                "OnGreaterThan"
+            } else {
+                "OnLessThan"
+            };
+            scene.fire_value(id, side, value, activator);
+        }
+    }
+    true
+}
+
+/// Add, Subtract, Multiply, Divide, SetValue, SetValueNoFire, GetValue.
 pub(super) fn counter(scene: &mut Scene, d: &Delivery) -> bool {
     let (input, id, p, value) = (d.input, d.id, d.pending, d.value);
-    if !matches!(input, "add" | "subtract" | "setvalue" | "setvaluenofire") {
+    if input == "getvalue" {
+        scene.fire_value(id, "OnGetValue", scene.states[id].value, p.activator);
+        return true;
+    }
+    if !matches!(
+        input,
+        "add" | "subtract" | "multiply" | "divide" | "setvalue" | "setvaluenofire"
+    ) {
         return false;
     }
     let min = number(d.entity, "min", 0.);
@@ -155,6 +199,9 @@ pub(super) fn counter(scene: &mut Scene, d: &Delivery) -> bool {
     let mut next = match input {
         "add" => old + value,
         "subtract" => old - value,
+        "multiply" => old * value,
+        "divide" if value == 0. => old,
+        "divide" => old / value,
         _ => value,
     };
     if max > min {
@@ -169,6 +216,32 @@ pub(super) fn counter(scene: &mut Scene, d: &Delivery) -> bool {
         if max > min && next <= min && old > min {
             scene.fire(id, "OnHitMin", p.activator);
         }
+    }
+    true
+}
+
+/// math_remap's InValue: from in1..in2 to out1..out2; one outside in1..in2 goes on along the same
+/// line, unless it is ignored (spawnflag 1) or the result is clamped (spawnflag 2).
+pub(super) fn remap(scene: &mut Scene, d: &Delivery) -> bool {
+    if d.input != "invalue" {
+        return false;
+    }
+    let key = |key| number(d.entity, key, 0.);
+    let (a, b) = (key("in1"), key("in2"));
+    let (low, high) = if a == b {
+        (0., 1.)
+    } else {
+        (a.min(b), a.max(b))
+    };
+    let (from, to) = (key("out1"), key("out2"));
+    let flags = key("spawnflags") as u32;
+    let (value, inside) = (d.value, (low..=high).contains(&d.value));
+    if inside || flags & 1 == 0 {
+        let mut out = from + (value - low) * (to - from) / (high - low);
+        if flags & 2 != 0 {
+            out = out.max(from).min(to);
+        }
+        scene.fire_value(d.id, "OutValue", out, d.pending.activator);
     }
     true
 }

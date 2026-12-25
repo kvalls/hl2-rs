@@ -7,6 +7,7 @@ use crate::{
 use glam::Vec3;
 
 pub mod detonation;
+pub use detonation::EnvExplosion;
 mod effects;
 mod launcher;
 pub use effects::{Effect, EffectKind};
@@ -449,6 +450,11 @@ impl Projectiles {
                 });
             }
         }
+        self.explode_entities(
+            (world, scene, physics),
+            (player_feet, player_ducked),
+            &mut damage,
+        );
         damage
     }
     /// Advance only on simulation ticks. Returns damage to be applied through

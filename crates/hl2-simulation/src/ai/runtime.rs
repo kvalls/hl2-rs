@@ -44,6 +44,7 @@ mod aim;
 use actbusy_host::HintSearch;
 mod barnacles;
 mod birds;
+mod cameras;
 mod class;
 mod context;
 mod crabs;
@@ -68,6 +69,7 @@ mod speech;
 mod squads;
 mod toss;
 mod zombies;
+use context::{center_z, eye_z};
 
 /// NPCThink's default interval.
 pub const THINK_INTERVAL: f64 = 0.1;
@@ -408,6 +410,8 @@ pub struct AiRuntime {
     pub prop_swats: Vec<(usize, Vec3, Vec3)>,
     /// Barnacles (`barnacles`), which sit beside the schedule actors.
     barnacles: BTreeMap<usize, barnacles::BarnacleActor>,
+    /// Combine cameras (`cameras`), too.
+    cameras: BTreeMap<usize, super::combine_camera::Camera>,
     /// Where birds can fly.
     #[serde(skip)]
     bird_hints: std::sync::Arc<[bird::FlyHint]>,
@@ -758,6 +762,7 @@ impl AiRuntime {
             ball_launches: Vec::new(),
             prop_swats: Vec::new(),
             barnacles: barnacles::BarnacleActor::all(world),
+            cameras: cameras::all(world),
             bird_hints: birds::fly_hints(world),
             player_holder: None,
             player_hold: None,
@@ -839,7 +844,7 @@ impl AiRuntime {
         let precriminal = scene.globals.is_on("gordon_precriminal");
         self.update_squads(world, scene, physics, controller, player);
         self.note_pushes(world, scene, player, precriminal);
-        self.tick_barnacles(world, scene, controller, physics, player);
+        self.tick_fixtures(world, scene, controller, physics, player);
         let ids: Vec<usize> = self.actors.keys().copied().collect();
         let sight = PhysicsSight { physics, world };
         for id in ids {
@@ -2105,20 +2110,6 @@ impl AiRuntime {
         self.post_movement(id, world, scene, player);
         self.apply_requests(id, world, scene, physics, player);
     }
-}
-
-/// WorldSpaceCenter / EyePosition heights of an NPC by class (`ai_hull`).
-fn center_z(world: &World, id: usize) -> f32 {
-    world
-        .entities
-        .get(id)
-        .map_or(36., |e| crate::ai_hull::center_height(e.class()))
-}
-fn eye_z(world: &World, id: usize) -> f32 {
-    world
-        .entities
-        .get(id)
-        .map_or(64., |e| crate::ai_hull::eye_height(e.class()))
 }
 
 #[cfg(test)]

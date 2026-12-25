@@ -128,37 +128,7 @@ pub fn can_pickup(physics: &Physics, id: usize) -> bool {
     if physics.no_pickup.contains(&id) {
         return false;
     }
-    let mass = if physics.is_motion_disabled(id) {
-        physics
-            .can_enable_on_physcannon(id)
-            .then(|| physics.authored_mass(id))
-            .flatten()
-    } else {
-        body_mass(physics, id)
-    };
-    mass.is_some_and(|m| m > 0. && m <= MAX_MASS)
-}
-
-fn enable_motion_for_cannon(
-    physics: &mut Physics,
-    scene: &mut Scene,
-    id: usize,
-    punt_damage: f32,
-) -> bool {
-    if !physics.is_motion_disabled(id) {
-        return true;
-    }
-    let enabled = if physics.can_enable_on_physcannon(id) {
-        physics.enable_motion(id)
-    } else if punt_damage > 0. {
-        physics.enable_motion_on_damage(id, punt_damage)
-    } else {
-        false
-    };
-    if enabled {
-        scene.fire(id, "OnMotionEnabled", usize::MAX);
-    }
-    enabled
+    body_mass(physics, id).is_some_and(|m| m > 0. && m <= MAX_MASS)
 }
 
 impl Inventory {
@@ -356,8 +326,10 @@ impl Inventory {
         let bodies = physics
             .dynamic
             .keys()
-            .filter(|&&id| can_pickup(physics, id))
-            .filter_map(|&id| center(physics, id).map(|c| (id, c)));
+            .copied()
+            .chain(physics.waiting())
+            .filter(|&id| can_pickup(physics, id))
+            .filter_map(|id| center(physics, id).map(|c| (id, c)));
         for (id, c) in bodies.chain(npc::cone_candidates(scene)) {
             let los = c - eye;
             let distance = los.length();
@@ -433,9 +405,6 @@ impl Inventory {
             return;
         };
         if attach {
-            if !npc::holdable(scene, id) {
-                enable_motion_for_cannon(physics, scene, id, 0.);
-            }
             self.attach(physics, scene, &weapon, world, id, forward);
             play_sound(scene, &weapon, "special1", world, "");
             self.cannon_send(world, &weapon, "ACT_VM_PRIMARYATTACK", time);
@@ -449,10 +418,11 @@ impl Inventory {
                 let speed = npc::pull_speed(toward, npc.mass);
                 scene.npc_physgun.push((id, NpcPhysgun::Push(speed)));
             } else {
-                enable_motion_for_cannon(physics, scene, id, 0.);
                 if let (Some(c), Some(mass)) = (center(physics, id), body_mass(physics, id)) {
                     let pull = npc::pull_speed(eye - c, mass) * mass;
-                    if let Some(body) = physics.bodies.get_mut(physics.dynamic[&id]) {
+                    // The force does nothing to what only a pickup sets moving.
+                    let body = physics.dynamic.get(&id).copied();
+                    if let Some(body) = body.and_then(|body| physics.bodies.get_mut(body)) {
                         let j = pull * SCALE;
                         body.apply_impulse(Vec3::new(j.x, j.y, j.z), true);
                     }
@@ -603,13 +573,7 @@ impl Inventory {
         self.physcannon.next_primary = time + 0.5;
         let hit = physics
             .pick_hull(eye, forward, TRACE_LENGTH, Vec3::splat(8.))
-            .filter(|h| {
-                h.entity != usize::MAX
-                    && physics.dynamic.contains_key(&h.entity)
-                    && (!physics.is_motion_disabled(h.entity)
-                        || physics.can_enable_on_physcannon(h.entity)
-                        || physics.has_damage_to_enable_motion(h.entity))
-            })
+            .filter(|h| h.entity != usize::MAX && physics.object_body(h.entity).is_some())
             .or_else(|| physics.pick_ray(eye, forward, TRACE_LENGTH))
             .filter(|h| h.entity != usize::MAX);
         let Some(hit) = hit else {
@@ -617,14 +581,13 @@ impl Inventory {
             return;
         };
         let id = hit.entity;
-        let vphysics_ready =
-            physics.dynamic.contains_key(&id) && enable_motion_for_cannon(physics, scene, id, 1.);
-        if let Some(handle) = physics.dynamic.get(&id).copied().filter(|_| vphysics_ready) {
+        // The punt is a blow of no damage, then Physgun_OnPhysGunPickup(PUNTED_BY_CANNON).
+        crate::gameplay::hits::wake_on_damage(world, scene, physics, id);
+        physics.physgun_pickup(id);
+        if let Some(handle) = physics.dynamic.get(&id).copied() {
             // PuntVPhysics (single-object props: ratio 1).
             let mass = body_mass(physics, id).unwrap_or(1.);
             let (dv, offset) = punt_impulse(forward, mass);
-            // Physgun_OnPhysGunPickup(PUNTED_BY_CANNON).
-            physics.make_interactive_debris(id);
             scene.prop_physgun_pickup(world, id, crate::entities::PhysGunPickup::Punt);
             if world.entities.get(id).is_some_and(|e| {
                 e.class() == "item_item_crate"
@@ -827,6 +790,8 @@ impl Inventory {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::object_orders::Order;
+    use crate::physics::motion::Hold;
     use rapier3d::prelude::{ColliderBuilder, RigidBodyBuilder};
 
     use crate::sounds::PatchOp;
@@ -1079,11 +1044,13 @@ mod tests {
         scene.send_named("box", "EnableMotion", "", 0.);
         scene.send_named("phys", "DisableMotion", "", 0.);
         scene.tick(&world, Vec3::ZERO, 0.015);
-        assert_eq!(scene.trains.motion_changes, vec![(0, true), (1, false)]);
+        let hold = Hold::after_stop(&world.entities[1]);
+        let orders = vec![(0, Order::Start), (1, Order::Stop(hold))];
+        assert_eq!(scene.trains.object_orders, orders);
     }
 
     #[test]
-    fn motion_disabled_enable_on_physcannon_rejects_use_but_allows_cannon_pickup_and_punt() {
+    fn motion_disabled_enable_on_physcannon_allows_pickup_and_damage_held_allows_punt() {
         let mut world = World::default();
         world.entities.push(modkit_core::Entity {
             properties: vec![
@@ -1093,10 +1060,17 @@ mod tests {
         });
         let mut scene = Scene::new(&world);
         let mut physics = prop(Vec3::new(150., 0., 64.), 10.);
-        physics.disable_motion(0);
-        physics.register_motion(0, true, true, 0.);
-        // +USE rejects motion-disabled props while Gravity Gun accepts SF_PHYSPROP_ENABLE_ON_PHYSCANNON.
-        assert_eq!(crate::grab::body_mass(&physics, 0), None);
+        let held = |pairs: &[(&str, &str)]| {
+            let own = |(k, v): &(&str, &str)| (k.to_string(), v.to_string());
+            Hold::of(&modkit_core::Entity {
+                properties: pairs.iter().map(own).collect(),
+            })
+            .unwrap()
+        };
+        // SF_PHYSPROP_MOTIONDISABLED | SF_PHYSPROP_ENABLE_ON_PHYSCANNON.
+        physics.disable_motion(0, held(&[("spawnflags", "72")]));
+        // CBasePlayer::CanPickupObject accepts it from the hands too.
+        assert_eq!(crate::grab::body_mass(&physics, 0), Some(10.));
         assert!(can_pickup(&physics, 0));
 
         let mut inv = Inventory::default();
@@ -1109,7 +1083,7 @@ mod tests {
         }
         assert_eq!(inv.physcannon.held, Some(0));
         assert!(!physics.is_motion_disabled(0));
-        assert!(scene.diagnostics.outputs_fired >= 1);
+        assert_eq!(physics.take_started(), [0]);
 
         // Drop, lock with damagetoenablemotion = 1, and verify punt wakes and launches it.
         inv.detach(
@@ -1120,10 +1094,8 @@ mod tests {
             true,
             false,
         );
-        physics.disable_motion(0);
-        physics.register_motion(0, true, false, 1.);
+        physics.disable_motion(0, held(&[("damagetoenablemotion", "1")]));
         assert!(!can_pickup(&physics, 0));
-        assert!(physics.has_damage_to_enable_motion(0));
         for _ in 0..35 {
             scene.time += 0.015;
             frame(&mut inv, &mut scene, &mut physics, false, false);
@@ -1156,7 +1128,7 @@ mod tests {
             &mut physics.bodies,
         );
         physics.dynamic.insert(1, blocker);
-        physics.register_motion(1, true, false, 0.);
+        physics.disable_motion(1, Hold::default());
         physics.refresh_entity_queries();
 
         let mut inv = Inventory::default();

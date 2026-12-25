@@ -28,8 +28,7 @@ const PHYSBOX_IGNORES_USE: u32 = 0x2000;
 pub const THROW_FORCE: f32 = 1000.;
 /// CBasePlayer::CanPickupObject for our Rapier props: a dynamic (VPhysics, motion
 /// enabled) prop or supply body of at most 35 kg whose collision box is at most 128 on
-/// every axis (world AABB here; the SDK uses the OBB size). Hinges and
-/// FVPHYSICS_NO_PLAYER_PICKUP are not modeled.
+/// every axis (world AABB here; the SDK uses the OBB size), or one that a pickup sets moving.
 pub fn can_pickup(world: &World, physics: &Physics, id: usize) -> bool {
     // Thrown frags, physics props and loose CItem supplies expose PickupObject.
     if physics.no_pickup.contains(&id) {
@@ -200,7 +199,7 @@ impl Inventory {
     }
     /// Shutdown: DetachEntity (clear the velocity when a dropped object touches
     /// something, else clamp it), then Deploy the holstered weapon again.
-    fn carry_shutdown(
+    pub(crate) fn carry_shutdown(
         &mut self,
         weapons: &BTreeMap<String, Weapon>,
         physics: &mut Physics,

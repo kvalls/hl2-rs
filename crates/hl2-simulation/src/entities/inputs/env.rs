@@ -257,6 +257,20 @@ pub(super) fn color_correction(scene: &mut Scene, d: &Delivery) -> bool {
         .input(d.id, d.input, d.value, scene.time)
 }
 
+/// Explode. CEnvExplosion::Smoke removes one that is not repeatable 0.3 s later.
+pub(super) fn explosion(scene: &mut Scene, d: &Delivery) -> bool {
+    if d.input != "explode" {
+        return false;
+    }
+    let origin = scene.states[d.id].origin;
+    let explosion = crate::projectiles::EnvExplosion::of(d.entity, origin);
+    if !explosion.repeats() {
+        scene.send_delayed(d.id, "Kill", "", 0.3);
+    }
+    scene.env_explosions.push(explosion);
+    true
+}
+
 /// Explode.
 pub(super) fn physexplosion(scene: &mut Scene, d: &Delivery) -> bool {
     if d.input != "explode" {
@@ -283,7 +297,7 @@ pub(super) fn ambient_generic(scene: &mut Scene, d: &Delivery) -> bool {
         .input(d.world, d.id, d.input, d.value, time, &mut scene.sounds)
 }
 
-/// CNPC_CombineCamera Enable / Disable / Toggle drive its open/closed activity.
+/// CNPC_CombineCamera Enable / Disable / Toggle ; its next think deploys or retracts it.
 pub(super) fn combine_camera(scene: &mut Scene, d: &Delivery) -> bool {
     let id = d.id;
     let enabled = match d.input {
@@ -292,10 +306,7 @@ pub(super) fn combine_camera(scene: &mut Scene, d: &Delivery) -> bool {
         "toggle" => !scene.states[id].enabled,
         _ => return false,
     };
-    if enabled != scene.states[id].enabled {
-        scene.states[id].enabled = enabled;
-        scene.camera_activity(d.world, id, true);
-    }
+    scene.states[id].enabled = enabled;
     true
 }
 

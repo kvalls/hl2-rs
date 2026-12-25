@@ -170,7 +170,7 @@ pub fn local_amplitude(center: Vec3, at: Vec3, amplitude: f32, radius: f32) -> O
         return Some(amplitude);
     }
     let distance = center.distance(at);
-    (distance <= radius).then(|| amplitude * (1. - distance / radius))
+    (distance <= radius).then_some(amplitude * (1. - distance / radius))
 }
 
 /// A splitmix64 stream giving floats in -1..1.

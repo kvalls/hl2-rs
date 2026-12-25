@@ -1283,4 +1283,29 @@ pub(crate) mod tests {
         npc.maintain(&schedules, &mut Chase, &ctx, &mut motor);
         assert_eq!(motor.path, Some(Vec3::Y * 64.));
     }
+    /// A cop whose chase and then whose line of fire fail uses up a think's steps with the last
+    /// failure; the next think acts on it.
+    #[test]
+    fn a_failure_on_a_thinks_last_step_is_not_forgotten() {
+        let mut schedules = Schedules::default();
+        let text = "Tasks TASK_SET_FAIL_SCHEDULE SCHEDULE:SCHED_ALERT_STAND TASK_WAIT 0 \
+                    TASK_WAIT 0 TASK_WAIT 0 TASK_WAIT 0 TASK_WAIT 0 TASK_WAIT 0 \
+                    TASK_GET_PATH_TO_TARGET 0 Interrupts";
+        let schedule = Schedule::parse("SCHED_TEST_LONG", text).unwrap();
+        assert_eq!(schedule.tasks.len(), MAX_TASKS_PER_THINK);
+        schedules.0.insert("SCHED_TEST_LONG".into(), schedule);
+        struct Long;
+        impl Behavior for Long {
+            fn select_schedule(&mut self, _: &mut AiNpc, _: &Context) -> String {
+                "SCHED_TEST_LONG".into()
+            }
+        }
+        let mut npc = AiNpc::new(1);
+        let mut motor = FakeMotor::default();
+        npc.maintain(&schedules, &mut Long, &Context::default(), &mut motor);
+        assert!(npc.last_failed_task.is_some());
+        npc.conditions = npc.unfinished_business();
+        npc.maintain(&schedules, &mut Long, &Context::default(), &mut motor);
+        assert_eq!(npc.schedule.as_deref(), Some("SCHED_ALERT_STAND"));
+    }
 }

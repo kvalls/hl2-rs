@@ -1,42 +1,18 @@
 //! Shared contact parameters for map and runtime model colliders.
+use super::motion::{self, Hold};
 use modkit_core::{ModelInstance, PhysicsSolid, SurfaceMaterial, World};
 use rapier3d::prelude::{
-    CoefficientCombineRule, ColliderBuilder, MassProperties, Pose, RigidBodyBuilder,
-    RigidBodyHandle, SharedShape,
+    CoefficientCombineRule, ColliderBuilder, MassProperties, Pose, RigidBodyHandle, SharedShape,
 };
 
 const SF_PHYSPROP_START_ASLEEP: u32 = 0x1;
-const SF_PHYSPROP_MOTIONDISABLED: u32 = 0x8;
-const SF_PHYSPROP_ENABLE_ON_PHYSCANNON: u32 = 0x40;
 
 pub(super) struct PropMotion {
     pub flags: u32,
     pub pickup: bool,
     pub has_body: bool,
-    pub motion_disabled: bool,
-    pub enable_on_physcannon: bool,
-    pub damage_to_enable: f32,
-}
-
-fn entity_f32(world: &World, entity: Option<usize>, key: &str) -> f32 {
-    entity
-        .and_then(|id| world.entities.get(id))
-        .and_then(|e| e.get(key))
-        .and_then(|v| v.trim().parse::<f32>().ok())
-        .filter(|v| v.is_finite())
-        .unwrap_or(0.)
-}
-
-/// Instances whose `.phy` pieces are their collision without a simulated body: static props
-/// with solid mode 6, rotating doors (a door's handles are only drawn), and `prop_dynamic`
-/// parts of something that moves.
-pub(super) fn map_pieces(world: &World, instance: &ModelInstance) -> bool {
-    instance.kind == "static_prop" && instance.solid_mode == Some(6)
-        || instance.kind == "prop_door_rotating"
-        || instance
-            .entity
-            .and_then(|id| world.entities.get(id))
-            .is_some_and(source_assets::models::moving_part)
+    /// What holds it when its motion starts off.
+    pub hold: Option<Hold>,
 }
 
 /// A vehicle the player moves through, but +USE and shots meet.
@@ -55,7 +31,7 @@ pub(super) fn prevent_prop_pickup(world: &World, id: usize) -> bool {
 }
 
 /// A model instance's spawnflags, pickup kind, body ownership, and initial motion state.
-/// `prop_physics` spawnflags: 1 start asleep, 8 motion disabled, 0x40 enable on physcannon.
+/// `prop_physics` spawnflags: 1 start asleep; [`Hold`] reads those about its motion.
 /// `CItem::Spawn` and `CBaseCombatWeapon::FallInit` use bit 1 for a constrained start.
 pub(super) fn prop_motion(world: &World, instance: &ModelInstance) -> PropMotion {
     let flags = instance
@@ -70,9 +46,7 @@ pub(super) fn prop_motion(world: &World, instance: &ModelInstance) -> PropMotion
             flags,
             pickup: true,
             has_body: flags & SF_PHYSPROP_START_ASLEEP == 0,
-            motion_disabled: false,
-            enable_on_physcannon: false,
-            damage_to_enable: 0.,
+            hold: None,
         };
     }
     let has_body = instance.kind.starts_with("prop_physics") || instance.kind == "item_item_crate";
@@ -81,22 +55,15 @@ pub(super) fn prop_motion(world: &World, instance: &ModelInstance) -> PropMotion
             flags,
             pickup: false,
             has_body: false,
-            motion_disabled: false,
-            enable_on_physcannon: false,
-            damage_to_enable: 0.,
+            hold: None,
         };
     }
-    let damage_to_enable = entity_f32(world, instance.entity, "damagetoenablemotion");
-    let force_to_enable = entity_f32(world, instance.entity, "forcetoenablemotion");
-    let motion_disabled =
-        flags & SF_PHYSPROP_MOTIONDISABLED != 0 || damage_to_enable > 0. || force_to_enable > 0.;
+    let entity = instance.entity.and_then(|id| world.entities.get(id));
     PropMotion {
         flags,
         pickup: false,
         has_body: true,
-        motion_disabled,
-        enable_on_physcannon: flags & SF_PHYSPROP_ENABLE_ON_PHYSCANNON != 0,
-        damage_to_enable,
+        hold: entity.and_then(Hold::of),
     }
 }
 
@@ -115,26 +82,15 @@ pub(super) fn insert_prop_body(
     }
     let (linear_damping, angular_damping) =
         solid.map_or((0.05, 0.1), |s| (s.damping, s.rotdamping));
-    let builder = if motion.motion_disabled {
-        RigidBodyBuilder::fixed()
-    } else {
-        RigidBodyBuilder::dynamic()
-            .sleeping(!motion.pickup && motion.flags & SF_PHYSPROP_START_ASLEEP != 0)
-    }
-    .additional_mass_properties(masses.copied().unwrap_or_default())
-    .pose(position)
-    .linear_damping(linear_damping)
-    .angular_damping(angular_damping);
+    let builder = motion::builder(motion.hold)
+        .sleeping(!motion.pickup && motion.flags & SF_PHYSPROP_START_ASLEEP != 0)
+        .additional_mass_properties(masses.copied().unwrap_or_default())
+        .pose(position)
+        .linear_damping(linear_damping)
+        .angular_damping(angular_damping);
     let body = physics.bodies.insert(builder);
     if let Some(id) = entity {
-        physics.ccd_gated.insert(body, 0.);
-        physics.dynamic.insert(id, body);
-        physics.register_motion(
-            id,
-            motion.motion_disabled,
-            motion.enable_on_physcannon,
-            motion.damage_to_enable,
-        );
+        physics.add_object(id, body, motion.hold);
         if !motion.pickup && prevent_prop_pickup(world, id) {
             physics.no_pickup.insert(id);
         }
@@ -243,7 +199,7 @@ pub(super) fn insert_model_colliders(
         if let Some(name) = surfaceprop {
             physics.collider_materials.insert(c, name.to_owned());
         }
-        if instance.kind.starts_with("npc_") {
+        if modkit_core::is_actor_class(&instance.kind) {
             physics.colliders[c].set_collision_groups(super::and_groups(
                 super::NPC_GROUP,
                 rapier3d::geometry::Group::ALL,
@@ -255,7 +211,7 @@ pub(super) fn insert_model_colliders(
         }
         physics.npc_collider_contents.insert(
             c,
-            if instance.kind.starts_with("npc_") {
+            if modkit_core::is_actor_class(&instance.kind) {
                 super::CONTENTS_MONSTER
             } else {
                 1

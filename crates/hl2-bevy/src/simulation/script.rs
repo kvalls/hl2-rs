@@ -251,7 +251,7 @@ impl super::Simulation {
                 tick: self.host_tick,
                 actions,
                 ui: vec![],
-                primary: false,
+                primary: step.attack,
                 secondary: false,
                 label: step.label.clone().filter(|_| starts),
                 eye: step.set.filter(|_| starts).map(|[x, y, z]| [x, y, z + 64.]),
@@ -263,7 +263,9 @@ impl super::Simulation {
                 fly: None,
                 forward: hands.forward,
                 side: hands.side,
-                jump: step.jump && starts,
+                jump: step.jump && starts
+                    || step.rise
+                    || step.hop && (game.scene.time * 3.).fract() < 0.5,
                 crouch: step.crouch,
                 sprint: step.sprint,
                 slow: step.slow,
@@ -353,10 +355,8 @@ impl super::Simulation {
             crouch: c.crouch,
             sprint: c.sprint,
             slow: c.slow,
-            up: c.up,
-            down: c.down,
-            max_speed: None,
-            surface: Default::default(),
+            up: f32::from(c.up) - f32::from(c.down),
+            ..Input::default()
         };
         if self.background_level || self.frozen() {
             // Retail ignores player input on a menu background level and under a
