@@ -2444,6 +2444,30 @@ Main validation: five setup/control tests pass; workspace checks pass with **459
 
 Checkpoint: 2026-10-16 session 21 (native canals pistol comparison: metrocop pistol regulator, assault behavior, aiscripted_schedule, player hitboxes; on wip/npc-ai-20261014, not on main); 2026-10-16 session 20 (F4 overlay redesign, AI on by default + ai_disable, citizen heads, DX-level VMT blocks, RPG launch flash, grate fences/gates, combine ball rules; on wip/npc-ai-20261014, not on main); 2026-10-15 session 19 (template makers, StartNPC, NPC health/hitboxes/sneak attacks, NPC weapons in hands, muzzle flashes/tracers, stunstick glow; on wip/npc-ai-20261014, not on main); 2026-10-15 session 18 (terminal-cop policing like native; DESIGN 14w NPC weapons: equip, weapon-model events, pistol fire/reload; on wip/npc-ai-20261014, not on main); 2026-10-14 session 17 (explosions break props, explosive barrels, arsenal + physics merged to main with deferred leftovers, step 14 next); 2026-10-14 session 16 (prop data, chunk gibs, displacement and clip collision, world hinges); 2026-10-13 session 15 (stacked-prop margin, prop CCD frame drop, gibs, NPC studio decals, hinges, debris props; branch head after b0dc562 + debris); session 14 (frag pickup, stuck-on-props fix, NPC hull boxes, prop drag fractions, VPhysics contact margin, prop impact damage/break sound; branch head 5e170d0+docs); session 13 (frag rigid body default); 2026-10-12 session 12 (Claude Code desktop, claude-opus-5-5): cloud arsenal + physics branches validated and fixed locally on `wip/cloud-physics-20261010` (not merged); 2026-10-10 session 11 (arsenal WIP); main unchanged since session 10 (dedeb19 README).
 
+## Current session 82 (2026-12-25)
+
+Branch wip/session82-20261224 off main (session 81, 5eb27a62). JOBS=3. PR #5 (@OrbitalMan, head 033c5a68) was searched for every item; what came from it is credited in the commits.
+
+**Playtests, start to exit in both games** (routes in test-inputs/routes; pictures and videos in the ignored artifacts/s82/evidence).
+
+- d1_trainstation_05, Kleiner's lab: **done in ours too** (563 s; retail 535 s): he gets into the teleporter, rides its lift, sinks in the water of the last jump, over the rail and out. 1728 of our 1743 events are retail's.
+- d1_canals_01: the whole way is planned and written; ours walks it in parts, with the train's ledge and the end not reached yet (see the open list).
+- d1_trainstation_06: 92.7 s ours, 99 s retail, 251 of 256 events: Barney's crowbar, the boards, the wagons, the train, the roofs, the fence, the tunnel.
+
+**Changed (DESIGN "14z-z23" to "14z-z25").** Swimming, air and drowning; the suit's power for sprint and breather, walking speed without the suit; footing by quarters and staying on stairs; dynamic props collide by their collision files; lifts carry who stands on what hangs on them; node graphs a few revisions behind their maps are taken (six maps had no NPC paths at all); env_entity_maker; OnPlayerPickup and OnCacheInteraction; police and soldiers rope down; the flashlight's own battery; windows with a fake room (WindowImposter, from PR #5); hinged doors collide without their handle; the Break and health inputs of props and brushes.
+
+**Open differences found by the playtests** (the lists of sessions 79 to 81 stay, without swimming, attached lifts, magenta windows).
+
+- **d1_canals_01 cannot be left yet:** in the boxcar before the exit the vortigaunt has to charge the player's suit (`ChargeTarget`, then `OnFinishedChargingTarget`); only then the citizen opens the door. Ours does not know the input; nor has PR #5.
+- d1_trainstation_06: the pallet that leans in the first wagon lies flat in ours before he gets there.
+- Rappelling: the rope is not drawn, no shots on the way down, nobody clears the spot.
+- A landing or a start hovers up to two units over the floor in retail until the player walks; ours snaps.
+- env_entity_maker does not look for free room (spawnflag 8, five in the campaign); env_particlescript SetSequence does nothing (the scanners in d1_trainstation_06's sky).
+- Water: no splashes, no underwater picture, weapons fire as on land, nothing floats, func_water_analog (d1_canals_03) is no water. PR #5 has all but the last.
+- Barney still pushes the player aside in the lab; the route walks round it.
+
+**Validation.** Runtime code 5c88331a: CI passed on Windows and macOS (run 51703140815); 1961 workspace tests, two known failures that only a release build shows (`rendering::tests`), Clippy and formatting clean; the regression pictures of 59cbf285 (26) show nothing new but the flashlight's battery panel. Gameplay replays, 74: 16 outcomes changed, each explained by the new footing, the doors' slabs or a bottle that rolls another way, and recorded; the movement check no longer wants the legs down in a jump. UI replays, 35: `power_hud` and `flashlight_availability` still expected a flashlight that drains the suit; corrected and passed; `background_reveal` fails as before (PR #5). The Break inputs after it (30ce0d35): 1013 tests of the simulation, Clippy; replays and CI see the newest checkpoint. Frame time: **not measured**.
+
 ## Current session 81 (2026-12-24)
 
 Branch wip/session81-20261224 off main (session 80, fast-forwarded into main at the start: 7e12268b). JOBS=3. PR #5 (@OrbitalMan) was searched for every item; what came from it is credited in the commits.
@@ -2464,9 +2488,6 @@ Branch wip/session81-20261224 off main (session 80, fast-forwarded into main at 
 - prop_thumper exists nowhere (d2_coast_03, _04, _11, _12), nor in PR #5.
 - Ropes and cables (keyframe_rope, move_rope) and the tufts of detail grass are missing in the pictures of d1_trainstation_02; both are in PR #5.
 - d1_trainstation_02: the trash can in the sunbeam is dark green here, lit brown in retail (light on a physics prop in direct sun; cause not looked for).
-- **No swimming:** the player falls through water (d1_trainstation_05's last jump, then the canals). PR #5 has it (`simulation/swimming.rs`, 040fbfbb).
-- A model attached to a lift carries nobody: the platform of the lab's teleporter rises through the player and through Alyx (`simulation/ride.rs` carries the player on trains, `entities/riding.rs` NPCs on a lift's own brushes only).
-- d1_trainstation_03: the windows with a fake room behind them (WindowImposter, dev_windowportal) are magenta; PR #5 has the shader (3a51a752).
 - d1_trainstation_05: Barney, walking past, pushes the player 43 units aside before the teleport; retail's player stays where he is.
 - Use does nothing at chargers, levers, valve wheels and ammo crates; PR #5 has them (03ec2e68).
 

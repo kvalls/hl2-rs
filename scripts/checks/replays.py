@@ -776,27 +776,24 @@ def check_hud():
 
 
 def check_power_hud():
-    """Legacy auxiliary power and Episode Two's separate flashlight battery."""
+    """The flashlight lives on its own battery in both games and costs the suit nothing."""
     def run(name: str, map_name: str, fixture: str) -> dict:
         result = game(name, "--map", map_name, "--width", "1920", "--height", "1080",
                       "--movement-script", f"test-inputs/{fixture}.json")
         holds("capture exists", result.capture is not None and result.capture.exists())
         holds("script completed", result.report["render"]["simulation"]["script_finished"])
         return result.report["render"]["presentation"]
-    on = run("power_hud_on", "d1_trainstation_02", "bevy-flashlight-hud-on")
-    power = on["hud"]["power"]
-    holds("legacy device and charge", power["device"] and 90 < power["suit_power"] < 100, power)
-    holds("auxiliary panel visible", power["color"][3] > 0.8, power)
-    expect("one-device layout", power["rect"], [36, 877, 229, 81])
+    for name, map_name in (("power_hud_on", "d1_trainstation_02"), ("power_hud_ep2", "ep2_background01")):
+        on = run(name, map_name, "bevy-flashlight-hud-on")
+        power, state = on["hud"]["power"], on["flashlight"]["state"]
+        holds(map_name + ": its own battery", power["battery_initialized"] and state["on"]
+              and 90 < state["battery"] < 100, state)
+        holds(map_name + ": the suit's panel stays away", not power["device"]
+              and power["suit_power"] == 100 and power["color"][3] == 0, power)
     off = run("power_hud_recharged", "d1_trainstation_02", "bevy-flashlight-hud-recharged")
     power = off["hud"]["power"]
     holds("recharged and faded", not power["device"] and power["suit_power"] == 100
           and power["color"][3] == 0, power)
-    ep2 = run("power_hud_ep2", "ep2_background01", "bevy-flashlight-hud-on")
-    power = ep2["hud"]["power"]
-    state = ep2["flashlight"]["state"]
-    holds("Episode Two battery", power["battery_initialized"] and not power["device"]
-          and power["suit_power"] == 100 and 90 < state["battery"] < 100 and state["on"], power)
 
 
 def check_flashlight_shadows():
@@ -991,8 +988,8 @@ def check_flashlight_availability():
         expect(label + " light", sample["flashlight"]["on"], on)
         expect(label + " permission", sample["flashlight"]["disabled"], disabled)
     state = result.sample("reenabled-on")["gameplay"]["flashlight"]
-    holds("legacy suit power drains", state["battery"] is None
-          and 90 < state["suit_power"]["power"] < 100, state)
+    holds("its own battery drains, not the suit", 90 < state["battery"] < 100
+          and state["suit_power"]["power"] == 100, state)
 
     for label in ("dead-off", "dead-blocked"):
         sample = result.sample(label)

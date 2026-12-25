@@ -2424,6 +2424,84 @@ hanging 3.5 units below the top in both.
   `game/server/hl2`). Eli with a parent stays in his pod.
 - Cost: 1354 props and 265 boxes of the campaign have a fixed body more. Frame time: see MODLOG.
 
+14z-z23. The player in water, his air and the suit's power (2026-12-24, 882d162a)
+
+The Source SDK's `CGameMovement` and the installed server were read side by side: CheckWater,
+WaterMove, CheckWaterJump, WaterJump, the deep half of FullWalkMove, CheckJumpButton, the drowning in
+`CBasePlayer::WaterMove` and the suit power functions are the same but for small numbers. The idea and
+the first version of all of it are @OrbitalMan's (PR #5); the movement was written anew after the SDK
+because PR #5's differs in three places that a player feels (below).
+
+- `modkit-core/liquids.rs`: the map's water and slime brushes, asked point by point; `CollisionWorld::
+  liquid`. Depth is told at the feet, the middle of the hull and the eyes (`Player::water`, 0 to 3).
+- `movement/water.rs`: from the waist on the wished speed is cut to 80 %, friction slows in every
+  direction, and the speed already there, whatever its direction, counts against the wished one. A body
+  that rises off the ground has a quarter of the friction and of the push (`m_surfaceFriction`): with the
+  jump key he rises at 104.2 units/s. Retail (d1_canals_01a, same route): 104.3; sinking 48.0 against
+  48.2. An edge in front of the waist with room over it lifts him out by itself; once the feet are dry he
+  is on his own again.
+- `player_damage/breath.rs`: seven seconds of air, then ten health a second, given back in the air ten
+  every two seconds. The suit's power is his air, and retail does not ask for the suit: without it the
+  power stays at 100 and nobody drowns.
+- `suit_power.rs`: sprint 12.5, flashlight 2.222 (only where a game lights it with the suit), breather 6.7
+  percent a second. Retail's HandleSpeedChanges is the old form: only a change of the sprint key starts or
+  ends a sprint, letting go of duck with it held starts one if the standing hull fits, ten percent are
+  needed, standing still costs nothing. Without the suit one always walks (150). A movement script sets
+  the speed itself; keys and routes go through the suit.
+- Water breaks every fall; steps in water take the "water" and "wade" surfaces; going in and out, strokes
+  and the ears under water are heard (`swimming.rs`). The power panel names oxygen, flashlight, sprint.
+
+Not done: splashes, underwater fog and pictures, weapons under water, floating objects, currents,
+`func_water_analog` (one in the campaign: d1_canals_03). PR #5 has all but the last two.
+
+14z-z24. Footing, steps down, lifts and what models collide with (2026-12-24, 882d162a, 9137a8d7, b1788ff2, 757ed109, 5c88331a)
+
+Kleiner's teleporter pad could not be entered. Four rules were missing:
+
+- `movement/ground.rs`: ground too steep under the whole hull may carry a quarter of it
+  (TryTouchGroundInQuadrants), and whoever walks keeps his feet on what is up to 18 units lower
+  (StayOnGround). Before, he fell down every stair.
+- Dynamic props collided with their picture. The pad's picture reaches 12 units further out than its
+  collision file. `ModelInstance::solid_as_compiled` says who collides by the file; a file with several
+  solids still falls back to the picture. Hinged doors are in it too: their picture has the handle, and a
+  player who walked against a closed door was lifted onto it.
+- A pusher is its whole hierarchy: who stands on a model that hangs on a lift rides it
+  (`Scene::stands_on`), the player as well (`simulation/ride.rs`). Doors that shove somebody aside stay
+  with PR #5 (`entities/pushers.rs`).
+- A step down takes the player's physics shadow along. The new StayOnGround moved the feet 15 units in a
+  tick, the shadow was driven after them into the plastic crate he had stood on, and the impulse threw him
+  over the roofs of d1_trainstation_06 at 737 units/s. Test:
+  `who_steps_down_from_a_light_crate_stays_on_the_ground`.
+
+Known difference: retail does not snap a landing or a start to the floor, so its player hovers up to two
+units over it until he walks (feet at -94 against our -96 at d1_canals_01a's start).
+
+14z-z25. d1_trainstation_06 beside the retail game (2026-12-25)
+
+Route test-inputs/routes/d1_trainstation_06.json, start to level change: ours 92.7 s, retail 99 s.
+251 of our 256 events are retail's (265; most of the rest came after our run had ended). What was missing:
+
+- Six maps came with node graphs a few revisions behind them (d1_trainstation_06, d1_canals_03,
+  d2_coast_07, d2_prison_01, _06, _08). We refused such files and nobody could plan a way: Barney stayed in
+  his room. The SDK takes its games' own graphs as they are (`ai_networkmanager.cpp`).
+- `env_entity_maker` (`npc_makers/entity_makers.rs`, host `gameplay/entity_makers.rs`): ForceSpawn copies what
+  a point_template holds to where the maker is; the crowbar leaves Barney's hand within two units of
+  retail's place and lands where retail's does. The campaign has 70, among them those that arm a player
+  who starts a canal map afresh. Five look for free room first: not done.
+- A weapon that is taken fires OnPlayerPickup; whatever is found fires OnCacheInteraction.
+- `npc_makers/rappel.rs`: 33 police and soldiers rope down (`ai_behavior_rappel.cpp`): they hang until
+  BeginRappel, slide at 600 units/s, from 240 units above the ground slower, and fire OnRappelTouchdown.
+  Not done: the rope is not drawn, no shots on the way, no clearing of the spot.
+- The flashlight has its own battery, shown beside the suit's number.
+- `gameplay/breaking.rs`: props and breakable brushes take Break, SetHealth, AddHealth and RemoveHealth
+  (over 400 connections in the campaign; the boards of d1_canals_01 set their own health to 1 at the first
+  hit) and fire OnHealthChanged with what is left. A brush with "only break on trigger", or without any
+  health, no longer breaks from damage. All of it was first in PR #5, whose `breakables.rs` also has contact
+  damage, SetMass and prop data for brushes: at a merge, PR #5's module replaces this one.
+
+Tools of this step: `hop`, `rise` and `attack` in routes; artifacts/s82/grid.py draws where the player's hull
+fits on a map; try06.py plays a stretch from any place; nplay.sh plays the route in retail.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.

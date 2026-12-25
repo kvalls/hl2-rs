@@ -1,5 +1,16 @@
 # MODLOG
 
+## 2026-12-25 session 82: swimming, footing, node graphs; Kleiner's lab and d1_trainstation_06 played from start to exit in both games (Claude Code desktop, claude-opus-5-6)
+
+- Agent/model: Claude Code desktop, `claude-opus-5-6`. No subagents. First in @OrbitalMan's PR #5 and rebuilt or taken over here: swimming, air, sprint and breather on the suit's power, their lines in the power panel, WindowImposter, the flashlight's own battery, the idea of env_entity_maker as host copies, the health inputs of what breaks.
+- Changed: wip/session82-20261224: 9137a8d7 lifts carry who stands on what hangs on them; 882d162a swimming, air, the suit's power, walking speed without the suit, footing by quarters, feet that stay on stairs; b1788ff2 dynamic props collide as their collision files say; a642cc05 node graphs a few revisions behind their maps; a0a4a616 windows with a fake room; b3191750 env_entity_maker, OnPlayerPickup, OnCacheInteraction; 757ed109 a step down takes the player's shadow along, d1_trainstation_06's route; 59cbf285 police and soldiers rope down, the flashlight's battery; c189deb1 no gasp at a map's start; 5c88331a hinged doors collide as their collision files say; then the Break, SetHealth, AddHealth and RemoveHealth inputs of props and breakable brushes, with OnHealthChanged.
+- Why: the lab could not be left (no water movement, a lift that carried nobody, a pad that collided with its picture), and in d1_trainstation_06 nobody could plan a way: six maps came with node graphs older than themselves, and we refused those.
+- Tested how: the same route file in both games, step times and entity I/O compared, picture pairs of d1_trainstation_06; swimming tick by tick in d1_canals_01a; Source SDK 2013 for each rule and the retail server's own functions for swimming, drowning, suit power and sprint; the installed graphs, collision files and maps; unit tests in the crate that owns each rule (1961, two known failures that only a release build shows); all replays, twice stopped for what they found: a gasp at every map start and a player lifted onto a door's handle.
+- Result: see STATUS "Current session 82" and DESIGN "14z-z23" to "14z-z25".
+- Frame time: **not measured**. New work per tick: up to six water questions for the player on maps with water, four small hull traces only where the ground under him is steep, two for a walker's step down. Dynamic props have simple solids now instead of their triangles.
+- Still broken or not tested: STATUS "Current session 82"; swimming out over an edge is tested in unit tests only, not beside retail; weapons under water, splashes, floating objects.
+- Next: artifacts/s82/next-session-prompt.txt.
+
 ## 2026-12-24 session 81: ladders, landings, frozen props; the first maps played from start to exit in both games (Claude Code desktop, claude-opus-5-6)
 
 - Agent/model: Claude Code desktop, `claude-opus-5-6`. No subagents. Taken over from @OrbitalMan's PR #5 and completed: the first ladder version, trigger_teleport, the Use search (nearly unchanged), the idea of fixed bodies for props whose motion is off.
