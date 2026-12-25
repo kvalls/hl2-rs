@@ -1,0 +1,13 @@
+[
+  {"tick":1,"label":"start","yaw":-118,"pitch":-41},
+  {"tick":200,"label":"walk","forward":1},
+  {"tick":226,"label":"at-the-boat"},
+  {"tick":245,"label":"use","actions":[{"action":"use"}]},
+  {"tick":330,"label":"seated"},
+  {"tick":335,"forward":1},
+  {"tick":540,"label":"fast","forward":1},
+  {"tick":545,"forward":-1},
+  {"tick":660,"label":"braked"},
+  {"tick":670,"label":"use-again","actions":[{"action":"use"}]},
+  {"tick":800,"label":"out"}
+]

@@ -64,33 +64,38 @@ impl Canals {
         let source = self.boat;
         for _ in 0..100 {
             self.tick();
-            for copy in std::mem::take(&mut self.scene.makers.copies) {
-                let mut entity = self.world.entities[copy.source].clone();
-                if entity.class().starts_with("weapon_") {
-                    continue;
-                }
-                let at = format!("{} {} {}", copy.origin.x, copy.origin.y, copy.origin.z);
-                (entity.properties).retain(|(key, _)| !key.eq_ignore_ascii_case("origin"));
-                entity.properties.push(("origin".into(), at));
-                let id = self.scene.spawn_entity(&mut self.world, entity);
-                let instances = &mut self.world.model_instances;
-                let own = instances.iter().find(|i| i.entity == Some(copy.source));
-                if let Some(mut instance) = own.cloned() {
-                    (instance.entity, instance.origin) = (Some(id), copy.origin);
-                    instances.push(instance.clone());
-                    self.physics.add_spawned_instance(&self.world, &instance);
-                }
-                self.scene.copy_vehicle(&self.world, copy.source, id);
-                self.physics.add_vehicle_clip(&self.world, id);
-                if copy.source == source {
-                    self.boat = id;
-                }
-            }
+            self.make_copies();
             if self.boat != source {
                 return;
             }
         }
         panic!("the map made no boat");
+    }
+
+    fn make_copies(&mut self) {
+        let source = self.boat;
+        for copy in std::mem::take(&mut self.scene.makers.copies) {
+            let mut entity = self.world.entities[copy.source].clone();
+            if entity.class().starts_with("weapon_") {
+                continue;
+            }
+            let at = format!("{} {} {}", copy.origin.x, copy.origin.y, copy.origin.z);
+            (entity.properties).retain(|(key, _)| !key.eq_ignore_ascii_case("origin"));
+            entity.properties.push(("origin".into(), at));
+            let id = self.scene.spawn_entity(&mut self.world, entity);
+            let instances = &mut self.world.model_instances;
+            let own = instances.iter().find(|i| i.entity == Some(copy.source));
+            if let Some(mut instance) = own.cloned() {
+                (instance.entity, instance.origin) = (Some(id), copy.origin);
+                instances.push(instance.clone());
+                self.physics.add_spawned_instance(&self.world, &instance);
+            }
+            self.scene.copy_vehicle(&self.world, copy.source, id);
+            self.physics.add_vehicle_clip(&self.world, id);
+            if copy.source == source {
+                self.boat = id;
+            }
+        }
     }
 
     /// The same map as the next one the player drives into, 100 units further up.
@@ -318,4 +323,77 @@ fn owned_airboat_is_entered_driven_and_left_on_d1_canals_06() {
     let damage: Vec<_> = hits.map(|hit| (hit.amount, hit.kind)).collect();
     println!("damage {damage:?}");
     assert!(damage.iter().all(|(_, kind)| kind & DMG_VEHICLE != 0));
+}
+
+/// The packaged replay `bevy-airboat`: its keys at its ticks, and the marks its check asks for.
+#[test]
+#[ignore = "requires an installed owned HL2 copy"]
+fn owned_airboat_replay_reaches_its_marks() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../test-inputs/bevy-airboat.json"
+    );
+    let text = std::fs::read_to_string(path).unwrap();
+    let steps: Vec<serde_json::Value> = serde_json::from_str(&text).unwrap();
+    let mut canals = Canals::new();
+    let mut player = Player::new(canals.world.spawn().0);
+    let (mut yaw, mut pitch, mut forward) = (0f32, 0f32, 0f32);
+    let mut marks = BTreeMap::new();
+    for tick in 1..=800u64 {
+        let step = steps.iter().find(|step| step["tick"] == tick);
+        let number = |key: &str| Some(step?[key].as_f64()? as f32);
+        if step.is_some() {
+            (yaw, pitch) = (
+                number("yaw").unwrap_or(yaw),
+                number("pitch").unwrap_or(pitch),
+            );
+            forward = number("forward").unwrap_or(0.);
+        }
+        canals.scene.vehicles.keys = Keys {
+            forward: forward > 0.,
+            back: forward < 0.,
+            ..Default::default()
+        };
+        if !canals.scene.vehicles.occupied() {
+            canals.player.angles = Vec3::new(-pitch, yaw, 0.);
+            (canals.player.eye, canals.feet) = (player.eye(), player.feet);
+        }
+        if step.is_some_and(|step| step["actions"].is_array())
+            && !canals.scene.vehicles.use_from_seat()
+        {
+            let ahead = crate::physics::angles(canals.player.angles) * Vec3::X;
+            let view = UseView::new(player.eye(), ahead, player.feet, false);
+            let found = canals.scene.find_use(&canals.world, &canals.physics, &view);
+            assert_eq!(found, Some(canals.boat), "+USE from {:.1}", player.feet);
+            (canals.scene).use_entity_at(&canals.world, canals.boat, player.feet);
+        }
+        match canals.tick() {
+            Some(Ride::Left { feet, .. }) => player = Player::new(feet + Vec3::Z * 64.),
+            Some(Ride::Seated { .. }) => {}
+            None => {
+                let input = Input {
+                    forward,
+                    yaw: yaw.to_radians(),
+                    ..Default::default()
+                };
+                player.step(input, &canals.physics, TICK);
+            }
+        }
+        canals.make_copies();
+        if let Some(label) = step.and_then(|step| step["label"].as_str()) {
+            let ride = canals.scene.vehicles.report(&canals.physics);
+            println!("{tick} {label}: feet {:.1}, {ride:?}", player.feet);
+            marks.insert(label, (ride, player.feet));
+        }
+    }
+    let ride = |label: &str| marks[label].0.clone();
+    assert!(ride("at-the-boat").is_none() && ride("out").is_none());
+    assert!(ride("seated").unwrap().drives);
+    let (fast, braked) = (ride("fast").unwrap(), ride("braked").unwrap());
+    assert!((570. ..=640.).contains(&fast.speed));
+    let at = |ride: &Report| Vec3::from_array(ride.origin);
+    assert!(at(&fast).distance(at(&ride("seated").unwrap())) >= 1000.);
+    assert!(braked.speed.abs() < 176., "{braked:?}");
+    let off = (marks["out"].1 - at(&braked)).truncate().length();
+    assert!(off <= 250., "{off}");
 }

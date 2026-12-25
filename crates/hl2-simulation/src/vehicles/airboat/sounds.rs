@@ -32,6 +32,8 @@ pub const SOUNDS: &[&str] = &[
     SMACK,
     super::gun::LOOP,
     super::gun::REV_DOWN,
+    // Nowhere to get out.
+    "HL2Player.UseDeny",
 ];
 
 const ENGINE_VOLUME: (f32, f32) = (0.22, 0.62);
