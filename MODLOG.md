@@ -1,5 +1,19 @@
 # MODLOG
 
+## 2026-12-25 - Two shader traps made the main pass ten times dearer (O56)
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.
+- Changed:
+  - `crates/hl2-bevy/assets/shaders/source.wesl`: `bump_normal` compiles one derivative frame per pipeline and picks the vertex tangent with `select`; the window imposter's `discard` is behind `SOURCE_MAY_DISCARD`.
+  - `crates/hl2-bevy/src/rendering/material.rs`: `MaterialKey::studio_normal` pushes `SOURCE_STUDIO_NORMAL`; a test keeps every `discard` gated and the two frames apart.
+  - `docs/performance.md`, `docs/optimization-backlog.md` (O56 done, O57 and O58 new), `STATUS.md`.
+- Why: the game lost its 120 FPS between 2026-12-05 and 2026-12-16.
+- Tested how: builds of `4c578542`, 2026-12-17, `033c5a68` and the current one with one settings file; one setting off at a time; 27 versions of `source.wesl` in one build; three alternating pairs per scene; Metal System Trace; `sample` of the crowd; before and after captures of seven views; full validation. macOS only.
+- Result: static spawn 22.9 to 6.0 ms, door glass 40.3 to 6.4, shield 32.4 to 5.5, quiet 22.9 to 6.0, crowd 37.2 to 9.6, Canals spawn 8.4 to 4.1. The captures look alike.
+- Rejected on the way: a first version of the fix defined `side` twice, its shaders failed to compile and the missing models made it look faster. Check the log for `ERROR` before trusting a shader timing.
+- Still broken or not tested: the crowd is still over 8.33 ms, as it was on 2026-12-05. A live window, pacing and Windows are **not tested**. Why the Metal compiler scales with the samples is inferred, not proven.
+- Next: stage 2 of the optimization backlog, the new baseline.
+
 ## 2026-12-25 - Plan the way back to 120 FPS
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6. No subagents.

@@ -1,10 +1,17 @@
 # STATUS
 
+The main 3D pass is fast again (2026-12-25, O56). At maxed Retina the static spawn of
+`d1_trainstation_02` takes 6.0 ms a frame instead of 22.9, door glass 6.4 instead of 40.3 and the
+65-NPC crowd 9.6 instead of 37.2 (8.3 on 2026-12-05). Two traps in `source.wesl` were the cause; the
+picture is the same. Left over: lamp halos (O57) and crowd physics (O58). Run
+`cargo test --locked -p hl2-bevy --lib rendering::material`. A live window, its pacing and Windows are
+**not tested**. See MODLOG "Two shader traps made the main pass ten times dearer".
+
 Backlogs reviewed (2026-12-25). Two NPC walk fixes that the merge of 2026-12-24 took back are open
 again, and NPC classes without AI (turrets, antlions, striders, gunships, dropships and others) have a
 row of their own. New frame-time baseline: the last merge leaves the frame as it was, crowd physics
 costs 0.92 ms a tick instead of 0.78, and rendering about 5 ms more than recorded on 2026-12-16
-(cause unknown, item O56). Priorities and blockers were reviewed after that: Combine balls are a P1 row
+(cause found later that day, item O56). Priorities and blockers were reviewed after that: Combine balls are a P1 row
 of their own, because they switch shield walls in the Citadel. No row was checked again in play. See MODLOG "Review both backlogs after
 the merges and take a new frame-time baseline".
 
@@ -317,7 +324,7 @@ Accepted when the map reaches its level change without help; the climb is the fi
 next walk and Dog's are the known later stops. If it cannot, the row becomes P0. Then the fresh captures for the
 [owner comparisons](docs/retail-differences.md#human-playtest-queue) and the first airboat. The
 full orders are in [retail differences](docs/retail-differences.md#selecting-work) and the
-[optimization backlog](docs/optimization-backlog.md#work-order-by-dependency), which starts with O56.
+[optimization backlog](docs/optimization-backlog.md#work-order-by-dependency), whose first stage (O56) is done; stage 2 is the new baseline.
 
 Tuning of O55, O1 and O3 awaits the owner comparisons; their live measurement does not.
 Foreground timing is a separate requirement. O33 remains rejected.

@@ -1,7 +1,56 @@
 # Performance measurements - 2026-10-05
+## The main pass cost: two shader traps (2026-12-25, O56)
+
+Apple M1 Pro, macOS Metal, release builds, headless, muted, `--uncapped --profile`, 3456x2168, the
+owner's maxed settings (4x MSAA, full HDR, anisotropic 16x, viewmodel motion blur) from one file.
+Before is `c50e4061`, after is the fix; order before, after, after, before, before, after. Means of
+three runs, `frame_total` in ms (p95). 2026-12-05 is one run of `4c578542` in the same session.
+
+| Scene | 2026-12-05 | Before | After |
+|---|---|---|---|
+| Static spawn, `d1_trainstation_02` | 3.27 (3.73) | 22.92 (23.40) | 6.00 (6.34) |
+| `door-glass.json` | 4.91 (5.26) | 40.29 (40.82) | 6.44 (6.80) |
+| `shield-barricade.json` | 4.49 (4.87) | 32.44 (33.20) | 5.52 (5.95) |
+| `quiet.json` | 3.29 (3.72) | 22.92 (23.39) | 6.01 (6.38) |
+| `mixed-crowd.json` | 8.32 (11.01) | 37.23 (38.37) | 9.56 (11.95) |
+| `d1_canals_01` spawn (one run before, two after) | 3.53 (4.25) | 8.40 (9.02) | 4.08 (4.71) |
+
+`main_pass_3d` fragment, Metal System Trace, ms a frame: static 19.45 to 2.75, door glass
+37.91 to 4.19, crowd 30.49 to 4.81. GPU busy: door glass 41.9 to 6.4 (no frame over 8.33 ms), crowd
+35.2 to 8.9 (every frame over). Of 41 runs with host records 24 are `comparable`, 12 `review_required`
+and 5 lack telemetry; the idle GPU was at 2 to 3% before each.
+
+Cause, found by swapping only `source.wesl` in one build (27 versions of the file, then parts of it):
+
+1. **Two tangent frames in one shader** (`012cd179`, 2026-12-14): `bump_normal` chose between the
+   world's and the studio models' frame by a material flag read at run time. That version of the file
+   alone took the static scene from 5.8 to 15.1 ms. The cost then grows with the sample count (render
+   graph 3.2, 8.5 and 14.8 ms at 1x, 2x and 4x MSAA) while either frame alone does not. The authored
+   vertex tangents (`b1d7a597`) added a third path with the same effect on NPCs. Now the flag is a
+   pipeline variant (`SOURCE_STUDIO_NORMAL`) and the vertex tangent is picked with `select`.
+2. **A `discard` in every opaque shader** (`50c6b513`, 2026-12-06): the window imposter's test stood
+   outside `SOURCE_MAY_DISCARD`. Opaque surfaces with a `discard` lose the GPU's hidden-surface
+   removal. Gating it gave 22.9 to 16.9 ms on the static scene and 40.3 to 25.4 on door glass. In the
+   shader of 2026-12-05 the same line costs almost nothing: it multiplies the first trap.
+
+Why the Metal compiler behaves so in the first case is inferred from the scaling, not read from its
+output. A unit test keeps every `discard` gated and the two frames apart. The formulas are the same,
+and captures of the plaza, door glass, Canals water, apartment windows and the crowd look alike.
+
+What is left against 2026-12-05:
+
+- **About 2.6 ms where a lamp halo is in view** (O57). `2760bfbb` (2026-12-23) blends halos in gamma
+  space, which needs a copy of the frame: transmissive pass 1.62 ms, copy 0.27, and a second main
+  pass. The build of 2026-12-17 with the same shader fix runs the static scene at 3.37 ms. The rest of
+  the later 5 ms was the first trap made longer by newer shader code.
+- **Crowd physics** (O58): 0.81 to 0.91 ms a tick (p95 1.20 to 1.64) against `033c5a68` at equal
+  frame rate, three runs each. By macOS `sample`, `BroadPhaseBvh::update` grew from 0.13 to 0.22 ms,
+  mostly `Bvh::refit`. The build of 2026-12-05 took 1.06 ms.
+
+**Not tested**: a live window and its pacing, Windows, other GPUs.
 ## Where the frame rate went (2026-12-25, O56)
 
-Read from the existing records, nothing new was run. Apple M1 Pro, macOS Metal, 3456x2168.
+**Settled the same day** by the section above. Read from the existing records, nothing new was run. Apple M1 Pro, macOS Metal, 3456x2168.
 
 | Scene | Earlier | 2026-12-16 (`dfd8b7a0`) |
 |---|---|---|

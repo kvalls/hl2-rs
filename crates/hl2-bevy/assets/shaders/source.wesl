@@ -170,40 +170,52 @@ fn rnm_baked_light(mesh: VertexOutput, normal_layer: f32) -> vec3<f32> {
 }
 // Studio lighting needs the direction of increasing U even when screen Y
 // points down. Recover the handedness from increasing V on mirrored islands.
+// Chosen when the pipeline is built (envmap_saturation.w bit 64), never by a runtime test.
 fn studio_normal_bound() -> bool {
-    return (u32(material.envmap_saturation.w + 0.5) & 64u) != 0u;
+    @if(SOURCE_STUDIO_NORMAL) { return true; }
+    @if(!SOURCE_STUDIO_NORMAL) { return false; }
 }
+fn unit(v: vec3<f32>) -> vec3<f32> { return v * inverseSqrt(max(dot(v, v), 1e-30)); }
+// The normal `bump` (tangent space) names on a face with normal `n`. One frame reaches the end and
+// `select` picks it: a branch per frame makes Metal's cost grow with the MSAA sample count (see
+// docs/performance.md "The main pass cost").
 fn bump_normal(mesh: VertexOutput, n: vec3<f32>, bump: vec3<f32>) -> vec3<f32> {
-    @if(VERTEX_TANGENTS) {
-        // Studio VVD tangent S follows the same pose as the normal. W signs mirrored islands.
-        let tangent = mesh.world_tangent;
-        let side = cross(n, tangent.xyz);
-        if abs(tangent.w) > 0.5 && dot(side, side) > 1e-10 && dot(bump, bump) > 1e-10 {
-            let axis = normalize(side);
-            return normalize(bump.x * cross(axis, n) + bump.y * sign(tangent.w) * axis + bump.z * n);
-        }
-    }
     let p = mesh.world_position.xyz;
     let dp1 = dpdx(p);
     let dp2 = dpdy(p);
     let duv1 = dpdx(mesh.uv);
     let duv2 = dpdy(mesh.uv);
-    if studio_normal_bound() {
-        let det = duv1.x * duv2.y - duv1.y * duv2.x;
-        let along_u = (dp1 * duv2.y - dp2 * duv1.y) * sign(det);
-        let along_v = (dp2 * duv1.x - dp1 * duv2.x) * sign(det);
-        let side = cross(n, along_u);
-        if dot(side, side) < 1e-20 || dot(bump, bump) < 1e-10 { return n; }
-        let axis = normalize(side);
-        let t = select(axis, -axis, dot(axis, along_v) < 0.0);
-        return normalize(bump.x * cross(axis, n) + bump.y * t + bump.z * n);
+    @if(SOURCE_STUDIO_NORMAL) {
+        let turn = sign(duv1.x * duv2.y - duv1.y * duv2.x);
+        let along_u = (dp1 * duv2.y - dp2 * duv1.y) * turn;
+        let along_v = (dp2 * duv1.x - dp1 * duv2.x) * turn;
+        let across = cross(n, along_u);
+        let axis = unit(across);
+        var s = cross(axis, n);
+        var t = select(axis, -axis, dot(axis, along_v) < 0.0);
+        var known = dot(across, across) >= 1e-20;
     }
-    let dp2perp = cross(dp2, n);
-    let dp1perp = cross(n, dp1);
-    let s = dp2perp * duv1.x + dp1perp * duv2.x;
-    let t = dp2perp * duv1.y + dp1perp * duv2.y;
-    if dot(bump, bump) < 1e-10 || dot(s, s) < 1e-20 || dot(t, t) < 1e-20 { return n; }
-    return normalize(bump.x * normalize(s) + bump.y * normalize(t) + bump.z * n);
+    @if(!SOURCE_STUDIO_NORMAL) {
+        let dp2perp = cross(dp2, n);
+        let dp1perp = cross(n, dp1);
+        var s = dp2perp * duv1.x + dp1perp * duv2.x;
+        var t = dp2perp * duv1.y + dp1perp * duv2.y;
+        var known = dot(s, s) >= 1e-20 && dot(t, t) >= 1e-20;
+        s = unit(s);
+        t = unit(t);
+    }
+    @if(VERTEX_TANGENTS) {
+        // Studio VVD tangent S follows the same pose as the normal. W signs mirrored islands.
+        let tangent = mesh.world_tangent;
+        let side = cross(n, tangent.xyz);
+        let given = abs(tangent.w) > 0.5 && dot(side, side) > 1e-10;
+        let given_axis = unit(side);
+        s = select(s, cross(given_axis, n), given);
+        t = select(t, sign(tangent.w) * given_axis, given);
+        known = known || given;
+    }
+    let bent = unit(bump.x * s + bump.y * t + bump.z * n);
+    return select(n, bent, known && dot(bump, bump) >= 1e-10);
 }
 // A cubemap is a picture no lamp changes. A model with baked light of its own (color[0].w)
 // reflects less of it the darker it is, so it does not shine in a room with its lamps off.
@@ -641,7 +653,11 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     // through to the missing base texture.
     if (u32(material.envmap_saturation.w + 0.5) & 16u) != 0u {
         let tint = material_tint();
-        if tint.a < 0.001 { discard; }
+        // Gated like every discard here: one that opaque pipelines compile costs them the GPU's
+        // hidden-surface removal. Imposters blend, so they always have SOURCE_MAY_DISCARD.
+        @if(SOURCE_MAY_DISCARD) {
+            if tint.a < 0.001 { discard; }
+        }
         var room = vec3(0.0);
         @if(SOURCE_ENVMAP) {
             if material.envmap_tint.w > 0.5 {

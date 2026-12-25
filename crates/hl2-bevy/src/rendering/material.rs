@@ -395,7 +395,11 @@ pub(crate) fn make_material(
     material
 }
 
-/// Bit 64 marks a bound studio diffuse normal. The auxiliary vector can
+/// The `envmap_saturation.w` bit of a bound studio diffuse normal; `MaterialKey` turns it into
+/// the `SOURCE_STUDIO_NORMAL` pipeline variant.
+const STUDIO_NORMAL_BIT: u32 = 64;
+
+/// [`STUDIO_NORMAL_BIT`] marks a bound studio diffuse normal. The auxiliary vector can
 /// already hold a self-illumination Fresnel ramp on the same material.
 pub(super) fn bind_studio_normal(
     material: &mut SourceMaterial,
@@ -407,7 +411,8 @@ pub(super) fn bind_studio_normal(
         mask.filter(|_| !plain && definition.diffuse_bump && definition.envmap_bump)
     {
         material.envmap_mask = normal.clone();
-        material.envmap_saturation.w = (material.envmap_saturation.w as u32 | 64) as f32;
+        material.envmap_saturation.w =
+            (material.envmap_saturation.w as u32 | STUDIO_NORMAL_BIT) as f32;
     }
 }
 
@@ -593,6 +598,7 @@ pub struct MaterialKey {
     detail: bool,
     bump_lightmap: bool,
     phong: bool,
+    studio_normal: bool,
 }
 impl From<&SourceMaterial> for MaterialKey {
     fn from(material: &SourceMaterial) -> Self {
@@ -623,6 +629,7 @@ impl From<&SourceMaterial> for MaterialKey {
             detail: material.detail_params.w > 0.5,
             bump_lightmap: material.lighting.params.y > 0.5,
             phong: material.phong,
+            studio_normal: material.envmap_saturation.w as u32 & STUDIO_NORMAL_BIT != 0,
         }
     }
 }
@@ -688,6 +695,9 @@ impl bevy::pbr::Material for SourceMaterial {
             if key.bind_group_data.phong {
                 fragment.shader_defs.push("SOURCE_PHONG".into());
             }
+            if key.bind_group_data.studio_normal {
+                fragment.shader_defs.push("SOURCE_STUDIO_NORMAL".into());
+            }
             if key.bind_group_data.refract {
                 fragment.shader_defs.push("SOURCE_REFRACT".into());
             }
@@ -745,6 +755,37 @@ mod tests {
         assert_eq!(mask.texture_descriptor.format, TextureFormat::Rgba8Unorm);
     }
 
+    /// Opaque pipelines must compile no `discard` (it costs hidden-surface removal) and only one
+    /// tangent frame of `bump_normal` (both together cost 2 to 3x with MSAA on Metal).
+    #[test]
+    fn opaque_pipelines_compile_no_discard_and_one_tangent_frame() {
+        let shader = include_str!("../../assets/shaders/source.wesl");
+        let mut blocks: Vec<&str> = Vec::new();
+        for line in shader.lines() {
+            let code = line.split("//").next().unwrap().trim();
+            if code.contains("discard;") {
+                assert!(
+                    blocks.contains(&"@if(SOURCE_MAY_DISCARD) {"),
+                    "ungated: {line}"
+                );
+            }
+            if code.contains("let turn = ") {
+                assert!(blocks.contains(&"@if(SOURCE_STUDIO_NORMAL) {"));
+            }
+            if code.contains("let dp2perp = ") {
+                assert!(blocks.contains(&"@if(!SOURCE_STUDIO_NORMAL) {"));
+            }
+            for brace in code.matches(['{', '}']) {
+                if brace == "{" {
+                    blocks.push(code);
+                } else {
+                    blocks.pop();
+                }
+            }
+        }
+        assert!(blocks.is_empty());
+    }
+
     #[test]
     fn aux_features_turn_on_only_with_their_texture() {
         use crate::assets::self_illum::{Mode, SelfIllum};
@@ -773,9 +814,11 @@ mod tests {
         bind_studio_normal(&mut studio, &bumped, Some(&aux), true);
         assert_eq!(studio.envmap_mask, white);
         assert_eq!(studio.envmap_saturation.w, 0.);
+        assert!(!MaterialKey::from(&studio).studio_normal);
         bind_studio_normal(&mut studio, &bumped, Some(&aux), false);
         assert_eq!(studio.envmap_mask, aux);
         assert_eq!(studio.envmap_saturation.w, 64.);
+        assert!(MaterialKey::from(&studio).studio_normal);
         let masked = MaterialData {
             self_illum: illum(Mode::Mask),
             ..Default::default()
