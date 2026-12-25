@@ -192,6 +192,12 @@ pub struct Diagnostics {
     pub out_of_world: u64,
     pub collision_budget_exhaustions: u64,
 }
+impl Damage {
+    /// Who dealt it, its kind and how much (`gameplay::hits::refuse_damage`).
+    pub fn blow(&self) -> (Attacker, u32, f32) {
+        (self.attacker, self.kind, self.amount)
+    }
+}
 #[derive(Default)]
 pub struct Projectiles {
     pub active: Vec<Projectile>,
@@ -322,8 +328,7 @@ impl Projectiles {
             } else {
                 1.
             },
-            // CCrossbowBolt::Spawn: BubbleThink 0.1 s after spawn; CMissile::Spawn:
-            // IgniteThink after 0.3 s.
+            // The missile's IgniteThink after 0.3 s, the bolt's BubbleThink after 0.1 s.
             next_think: launch.at
                 + if launch.kind == ProjectileKind::RpgMissile {
                     0.3
@@ -614,19 +619,9 @@ impl Projectiles {
                             crate::sounds::projectile_emitter(projectile.id),
                         ));
                         let before = damage.len();
-                        self.grenade_explosion(
-                            projectile.position,
-                            projectile.damage,
-                            projectile.radius,
-                            Vec3::Z,
-                            projectile.owner,
-                            world,
-                            scene,
-                            physics,
-                            player_feet,
-                            player_ducked,
-                            &mut damage,
-                        );
+                        let place = (world, &mut *scene, &mut *physics);
+                        let player = (player_feet, player_ducked);
+                        self.explode(&projectile, place, player, &mut damage);
                         let blast = damage[before..].iter_mut();
                         blast.for_each(|d| d.kind |= FROM_MISSILE);
                         if let Some(owner) = projectile.npc_owner() {
@@ -842,6 +837,30 @@ impl Projectiles {
         });
         // Weapon balls expire with effects, not radial blast damage.
         scene.sounds.push("NPC_CombineBall.Explosion".into());
+    }
+    /// The blast of a projectile that carries its damage and radius.
+    fn explode(
+        &mut self,
+        projectile: &Projectile,
+        (world, scene, physics): (&World, &mut Scene, &mut Physics),
+        (player_feet, player_ducked): (Vec3, bool),
+        damage: &mut Vec<Damage>,
+    ) {
+        let (at, magnitude, radius) = (projectile.position, projectile.damage, projectile.radius);
+        let owner = projectile.owner;
+        self.grenade_explosion(
+            at,
+            magnitude,
+            radius,
+            Vec3::Z,
+            owner,
+            world,
+            scene,
+            physics,
+            player_feet,
+            player_ducked,
+            damage,
+        );
     }
     #[allow(clippy::too_many_arguments)]
     fn grenade_explosion(

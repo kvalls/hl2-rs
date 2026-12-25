@@ -1,4 +1,4 @@
-use super::super::super::attack_helicopter::ROTORS;
+use super::super::super::attack_helicopter::{EXPLODE, ROTORS};
 use super::*;
 use crate::npc::Controller;
 use modkit_core::Entity;
@@ -135,6 +135,136 @@ fn a_maker_sends_it_along_its_path_until_the_last_node_removes_it() {
     assert!((gone - silent - 3.).abs() < 0.05, "{silent} {gone}");
     let destroyed = |s: &SoundRequest| s.name == ROTORS && s.patch == Some(PatchOp::Destroy);
     assert!(r.heard.iter().any(destroyed));
+}
+
+/// A chopper that lives from the start, 600 units up.
+fn hunting() -> Rig {
+    let mut r = Rig::new(World {
+        entities: vec![entity(&[
+            ("classname", "npc_helicopter"),
+            ("targetname", "chopper"),
+            ("origin", "0 0 600"),
+        ])],
+        ..Default::default()
+    });
+    r.player.feet = Vec3::new(1200., 0., 0.);
+    r
+}
+
+fn rounds(r: &Rig) -> usize {
+    r.ai.shots.iter().map(|s| s.directions.len()).sum()
+}
+
+#[test]
+fn it_shoots_at_the_player_it_hates_and_not_at_one_the_map_spares() {
+    let mut r = hunting();
+    r.run(6., |_| {});
+    // Charged after its grace period of two seconds, it fires five rounds a think.
+    assert!(rounds(&r) > 50, "{}", rounds(&r));
+    let shot = &r.ai.shots[0];
+    assert_eq!((shot.attacker, shot.damage), (0, 6.));
+    assert_eq!(shot.ammo_type, "HelicopterGun");
+    let aim = (r.player.center() - shot.origin).normalize();
+    assert!(shot.directions[0].dot(aim) > 0.97, "the first goes at him");
+    // As d1_canals_01's chopper_state has it.
+    let mut spared = hunting();
+    let pair = (0, PLAYER);
+    spared
+        .ai
+        .relationship_overrides
+        .insert(pair, Disposition::NU);
+    spared.run(6., |_| {});
+    assert_eq!(rounds(&spared), 0);
+}
+
+#[test]
+fn it_does_not_see_through_a_wall() {
+    let mut r = hunting();
+    let sides = [
+        (Vec3::X, 640.),
+        (-Vec3::X, -600.),
+        (Vec3::Y, 2000.),
+        (-Vec3::Y, 2000.),
+        (Vec3::Z, 2000.),
+        (-Vec3::Z, 2000.),
+    ];
+    let plane = |(normal, distance)| modkit_core::Plane { normal, distance };
+    r.world.brushes.push(modkit_core::Brush {
+        contents: 1,
+        planes: sides.into_iter().map(plane).collect(),
+    });
+    r.physics = Physics::new(&r.world);
+    r.run(6., |_| {});
+    assert_eq!(rounds(&r), 0);
+}
+
+#[test]
+fn it_tells_its_losses_smokes_and_comes_apart_at_the_end() {
+    let mut r = hunting();
+    r.player.noclip = true;
+    r.run(0.5, |_| {});
+    let effects = |r: &Rig, kind| {
+        r.scene
+            .impact_effects
+            .iter()
+            .filter(|e| e.kind == kind)
+            .count()
+    };
+    assert_eq!(effects(&r, EffectKind::TrailSmoke), 0);
+    r.scene.states[0].value = 3000.;
+    r.run(0.5, |_| {});
+    // From 5600: past a fifth of its health and past thirteenths.
+    assert!(effects(&r, EffectKind::TrailSmoke) > 0);
+    assert_eq!(effects(&r, EffectKind::GrenadeExplosion), 1);
+    // What the damage paths leave of a dead one.
+    r.scene.states[0].corpse = true;
+    r.run(0.1, |_| {});
+    assert!(r.scene.states[0].killed && !r.scene.states[0].visible);
+    assert!(r.heard.iter().any(|s| s.name == EXPLODE));
+    assert_eq!(effects(&r, EffectKind::GrenadeExplosion), 2);
+}
+
+/// The model's attachments and pose parameters are what the aim counts on.
+#[test]
+#[ignore = "requires an installed owned HL2 copy"]
+fn owned_model_turns_its_gun_where_it_aims() {
+    let game = source_assets::install::discover().unwrap();
+    let vfs = source_assets::vpk::Vfs::mount(&game).unwrap();
+    let mut world = World {
+        entities: vec![entity(&[
+            ("classname", "npc_helicopter"),
+            ("origin", "0 0 600"),
+        ])],
+        ..Default::default()
+    };
+    source_assets::models::append_models(&mut world, &vfs);
+    let mut r = Rig::new(world);
+    r.player.noclip = true;
+    r.run(0.03, |_| {});
+    for (pitch, yaw) in [(0., 0.), (30., 0.), (20., 25.), (60., -35.)] {
+        let h = r.scene.parts.helicopters.machines.get_mut(&0).unwrap();
+        (h.gun.pitch, h.gun.yaw) = (pitch, yaw);
+        let h = h.clone();
+        let stage = Stage {
+            world: &r.world,
+            physics: &r.physics,
+            player: r.player,
+            precriminal: false,
+        };
+        let model = stage.mounts(&h, &r.scene, 0);
+        let bare = World::default();
+        let drawn = Stage {
+            world: &bare,
+            ..stage
+        };
+        let own = drawn.mounts(&h, &r.scene, 0);
+        let aim = |m: &Mounts| (m.muzzle - m.gun).normalize();
+        // The two turns do not add up exactly far from straight ahead.
+        let near = if pitch < 45. { 0.995 } else { 0.94 };
+        assert!(aim(&model).dot(aim(&own)) > near, "{pitch} {yaw}");
+        assert!(model.gun.distance(own.gun) < 5.);
+        assert!(model.bomb.distance(own.bomb) < 5.);
+    }
 }
 
 #[test]

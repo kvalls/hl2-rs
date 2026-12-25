@@ -307,6 +307,30 @@ pub(super) fn refuse_damage(
     true
 }
 
+/// The same for a bullet or a club, by its ammo.
+pub(super) fn refuse_hit(
+    world: &World,
+    scene: &mut Scene,
+    id: usize,
+    source: super::HitSource,
+    (ammo_type, melee, damage): (&str, bool, f32),
+) -> bool {
+    let kind = bullet_kind(ammo_type, melee);
+    refuse_damage(world, scene, id, (source.attacker(), kind, damage))
+}
+
+/// How far along an NPC's bullet meets the player, before anything else in its way. The chopper's
+/// pass him by once a burst has hit him often enough.
+pub(super) fn meets_player(
+    scene: &Scene,
+    shot: &crate::npc_weapons::NpcShot,
+    player: Option<f32>,
+    world: f32,
+) -> Option<f32> {
+    let spared = scene.parts.helicopters.spares_player(shot.attacker);
+    player.filter(|t| *t < world && !spared)
+}
+
 /// An NPC's bullet hits the player: what it takes of him. The chopper's rounds do him another
 /// damage than NPCs (AMMO_INTERPRET_PLRDAMAGE_AS_DAMAGE_TO_PLAYER), and it counts them.
 pub(super) fn strike_player(scene: &mut Scene, shot: &crate::npc_weapons::NpcShot) -> f32 {

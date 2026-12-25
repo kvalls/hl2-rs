@@ -140,10 +140,10 @@
   "crates/hl2-bevy/src/video.rs": 1022,
   "crates/hl2-simulation/src/ai/default_schedules.rs": 1247,
   "crates/hl2-simulation/src/ai/runtime.rs": 2215,
-  "crates/hl2-simulation/src/gameplay.rs": 2753,
+  "crates/hl2-simulation/src/gameplay.rs": 2742,
   "crates/hl2-simulation/src/npc.rs": 1006,
   "crates/hl2-simulation/src/physics.rs": 2445,
-  "crates/hl2-simulation/src/projectiles.rs": 1190,
+  "crates/hl2-simulation/src/projectiles.rs": 1079,
   "crates/hl2-ui/src/gameui/options.rs": 2519,
   "crates/hl2-ui/src/hud.rs": 1150,
   "crates/source-ui/src/widgets.rs": 2176
@@ -288,7 +288,7 @@
    114
   ],
   "crates/hl2-simulation/src/projectiles.rs::tick": [
-   386
+   346
   ],
   "crates/hl2-simulation/src/ragdolls.rs::impacts": [
    126

@@ -281,21 +281,26 @@ fn bombing_a_vehicle_it_leads_it_and_drops_six_bombs_in_a_row() {
     f.fly(0.2);
     f.input("startbombingvehicle", "");
     let speed = 400.;
-    for i in 0..140 {
+    for i in 0..240 {
         f.enemy = Some(driver(600. + speed * 0.105 * i as f32, speed));
         f.fly(0.105);
     }
     // 400 units a second: halfway from 1000 to 2000 ahead.
     assert!((f.chopper.pather.lead_distance - 1500.).abs() < 1.);
+    // A bomb about every second, and a longer pause after six (those that would not have been
+    // fair count too).
     let bombs = f.times(|c| matches!(c, Command::Bomb { mega: false, .. }));
-    assert!(bombs.len() > 6, "{bombs:?}");
-    let gaps: Vec<_> = bombs.windows(2).map(|w| w[1] - w[0]).collect();
-    assert!(
-        gaps[..5].iter().all(|g| (0.75..1.25).contains(g)),
-        "{gaps:?}"
-    );
-    // Then a longer pause.
-    assert!(gaps[5] > 2.2, "{gaps:?}");
+    let mut rows = vec![1];
+    for pair in bombs.windows(2) {
+        let gap = pair[1] - pair[0];
+        if gap > 2.2 {
+            rows.push(1);
+        } else {
+            assert!((0.75..1.25).contains(&gap), "{bombs:?}");
+            *rows.last_mut().unwrap() += 1;
+        }
+    }
+    assert!(rows.len() >= 3 && rows[1] == 6, "{rows:?} {bombs:?}");
 }
 
 #[test]

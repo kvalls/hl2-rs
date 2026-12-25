@@ -1468,8 +1468,7 @@ impl Inventory {
                     }
                     // TakeDamage -> PassesDamageFilter: the attacker's friends refuse its
                     // projectiles, blasts and thrown props (the bolt's force goes too).
-                    let blow = (damage.attacker, damage.kind, damage.amount);
-                    if hits::refuse_damage(world, scene, id, blow) {
+                    if hits::refuse_damage(world, scene, id, damage.blow()) {
                         scene.npc_hit_forces.remove(&id);
                         continue;
                     }
@@ -2146,8 +2145,7 @@ pub fn apply_hit(
     let damage = hits::club_damage(e, melee, scene.states[id].value, damage);
     // TakeDamage -> PassesDamageFilter: the shooter's friends keep their health (TraceAttack
     // already bled; the player's refusal fires OnDamagedByPlayer / OnDamagedByPlayerSquad).
-    let kind = hits::bullet_kind(ammo_type, melee);
-    if hits::refuse_damage(world, scene, id, (attacker.attacker(), kind, damage)) {
+    if hits::refuse_hit(world, scene, id, attacker, (ammo_type, melee, damage)) {
         return false;
     }
     scene.last_npc_hit = Some(NpcHitReport {
@@ -2387,8 +2385,7 @@ pub fn npc_fire_bullets(
                 Some(hitbox) => hitbox,
             }
         });
-        let spared = scene.parts.helicopters.spares_player(shot.attacker);
-        let player_hit = player_distance.filter(|t| *t < world_distance && !spared);
+        let player_hit = hits::meets_player(scene, shot, player_distance, world_distance);
         // The impact (or RagdollImpact) strikes client ragdolls along the shot.
         scene.ragdoll_impacts.push(crate::ragdolls::Impact::Shot {
             start: shot.origin,

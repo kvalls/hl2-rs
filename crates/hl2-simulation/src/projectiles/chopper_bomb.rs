@@ -27,7 +27,9 @@ const SHAKE: (f32, f32, f32) = (25., 150., 1.);
 /// float with seven tenths under water.
 const GRAVITY: f32 = 600.;
 const LIFT: f32 = 1. / 0.7;
-/// How fast water slows it, a second.
+/// Water stops it within units: half its density over the body's own, for a ball this wide.
+const WATER_STOP: f32 = 5.3;
+/// What damps its bobbing, a second.
 const WATER_DRAG: f32 = 2.;
 /// A jump of its speed that no fall gives: it hit something.
 const BUMP: f32 = 40.;
@@ -177,27 +179,15 @@ impl Projectiles {
         &mut self,
         projectile: &Projectile,
         (world, scene, physics): (&World, &mut Scene, &mut Physics),
-        (feet, ducked): (Vec3, bool),
+        player: (Vec3, bool),
         damage: &mut Vec<Damage>,
     ) {
-        self.grenade_explosion(
-            projectile.position,
-            projectile.damage,
-            projectile.radius,
-            Vec3::Z,
-            projectile.owner,
-            world,
-            scene,
-            physics,
-            feet,
-            ducked,
-            damage,
-        );
+        self.explode(projectile, (world, &mut *scene, physics), player, damage);
         let (amplitude, frequency, duration) = SHAKE;
         let shake = (amplitude, frequency, duration, projectile.radius * 2.);
         scene
             .shakes
-            .start(projectile.position, shake, feet, scene.time);
+            .start(projectile.position, shake, player.0, scene.time);
     }
 }
 
@@ -225,7 +215,8 @@ fn follow_body(p: &mut Projectile, world: &World, physics: &mut Physics, dt: f32
     p.angular_velocity = state.local_angular_degrees;
     let wet = submerged(p.position, physics);
     if wet > 0. {
-        let slowed = 1. - (WATER_DRAG * wet * dt).min(1.);
+        let drag = WATER_DRAG + p.velocity.length() / WATER_STOP;
+        let slowed = 1. / (1. + drag * wet * dt);
         p.velocity = (p.velocity + Vec3::Z * GRAVITY * LIFT * wet * dt) * slowed;
         physics.set_body_velocity(body, p.velocity, p.angular_velocity * slowed);
     }
@@ -295,9 +286,19 @@ mod tests {
             }],
             ..Default::default()
         };
+        // Weights as in the model's .phy; the shape is a box.
+        world.model_physics.insert(
+            key(),
+            modkit_core::PhysicsSolid {
+                mass: 35.,
+                damping: 0.01,
+                rotdamping: 2.,
+                ..Default::default()
+            },
+        );
         if water > 0. {
             let (low, high) = (low.with_z(0.), Vec3::new(wide, wide, water));
-            world.water_brushes = vec![block(modkit_core::CONTENTS_WATER, low, high)];
+            world.water_brushes = vec![block(modkit_core::CONTENTS_LIQUID, low, high)];
         }
         world
     }
@@ -337,7 +338,7 @@ mod tests {
                     false,
                     0.015,
                 ));
-                self.physics.step(0.015);
+                self.physics.tick(0.015);
                 let bomb = self.projectiles.active.first().and_then(|p| p.bomb);
                 let now = self.scene.time;
                 woke = woke.or(bomb.and_then(|b| b.ends).map(|_| now));
