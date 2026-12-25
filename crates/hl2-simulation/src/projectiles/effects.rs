@@ -27,6 +27,20 @@ pub enum EffectKind {
     ManhackSmoke,
     /// A manhack's Bump: ManhackSparks, FX_SparkFan's 35 sparks along `normal`.
     ManhackSparks,
+    /// env_muzzleflash's Fire: FX_MuzzleEffect along `normal`, its scale in `magnitude`.
+    MapMuzzleFlash,
+    /// env_dustpuff's SpawnDust: FX_Dust along `normal`, size in `radius`, speed in `magnitude`,
+    /// with the light at the dust.
+    DustPuff([u8; 3]),
+    /// env_ar2explosion's Explode.
+    Ar2Dust(DustMaterial),
+}
+/// The materials env_ar2explosion draws its dust with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum DustMaterial {
+    NoiseSphere,
+    SmokeGrenade,
+    CombineMuzzle,
 }
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct Effect {
@@ -47,7 +61,9 @@ impl Effect {
             EffectKind::BoltGlow => crate::weapon_crossbow::STUCK_GLOW_TIME,
             EffectKind::Sparks | EffectKind::MetalSpark => 0.5,
             EffectKind::Flecks | EffectKind::WoodFlecks => 3.,
-            EffectKind::Dust => 1.,
+            EffectKind::Dust | EffectKind::DustPuff(_) => 1.,
+            EffectKind::MapMuzzleFlash => 0.1,
+            EffectKind::Ar2Dust(_) => 10.2,
             EffectKind::TrailSmoke => 2.,
             EffectKind::ManhackSmoke => 1.,
             EffectKind::ManhackSparks => f64::from(crate::explosion_particles::SPARK_FAN_LIFE),

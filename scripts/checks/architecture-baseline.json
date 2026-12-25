@@ -135,15 +135,15 @@
   "fed629d3999b"
  ],
  "files": {
-  "crates/hl2-bevy/src/gameplay.rs": 1500,
+  "crates/hl2-bevy/src/gameplay.rs": 1492,
   "crates/hl2-bevy/src/rendering.rs": 1331,
   "crates/hl2-bevy/src/video.rs": 1022,
   "crates/hl2-simulation/src/ai/default_schedules.rs": 1247,
   "crates/hl2-simulation/src/ai/runtime.rs": 2215,
-  "crates/hl2-simulation/src/gameplay.rs": 2753,
+  "crates/hl2-simulation/src/gameplay.rs": 2679,
   "crates/hl2-simulation/src/npc.rs": 1006,
-  "crates/hl2-simulation/src/physics.rs": 2445,
-  "crates/hl2-simulation/src/projectiles.rs": 1190,
+  "crates/hl2-simulation/src/physics.rs": 2441,
+  "crates/hl2-simulation/src/projectiles.rs": 1079,
   "crates/hl2-ui/src/gameui/options.rs": 2519,
   "crates/hl2-ui/src/hud.rs": 1150,
   "crates/source-ui/src/widgets.rs": 2176
@@ -165,7 +165,7 @@
    119
   ],
   "crates/hl2-bevy/src/effects.rs::present": [
-   159
+   128
   ],
   "crates/hl2-bevy/src/effects.rs::viewmodel_quads": [
    193
@@ -174,7 +174,7 @@
    273
   ],
   "crates/hl2-bevy/src/gameplay.rs::tick": [
-   749
+   739
   ],
   "crates/hl2-bevy/src/performance.rs::install": [
    136
@@ -234,7 +234,7 @@
    147
   ],
   "crates/hl2-simulation/src/gameplay.rs::apply_hit": [
-   127
+   125
   ],
   "crates/hl2-simulation/src/gameplay.rs::apply_projectile_damage": [
    207
@@ -250,9 +250,6 @@
   ],
   "crates/hl2-simulation/src/gameplay.rs::npc_fire_bullets": [
    105
-  ],
-  "crates/hl2-simulation/src/gameplay.rs::tick": [
-   134
   ],
   "crates/hl2-simulation/src/muzzle_effects.rs::particles": [
    215
@@ -270,7 +267,7 @@
    221
   ],
   "crates/hl2-simulation/src/pcf_runtime.rs::simulate_instance": [
-   235
+   225
   ],
   "crates/hl2-simulation/src/physics.rs::add_constraints": [
    173
@@ -288,7 +285,7 @@
    114
   ],
   "crates/hl2-simulation/src/projectiles.rs::tick": [
-   386
+   346
   ],
   "crates/hl2-simulation/src/ragdolls.rs::impacts": [
    126

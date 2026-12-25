@@ -88,6 +88,8 @@ pub fn class_ai_activities(class: &str) -> &'static [&'static str] {
         "prop_vehicle_airboat" => crate::vehicle_models::AIRBOAT_SEQUENCES,
         "npc_headcrab_black" | "npc_headcrab_poison" => &["ACT_BLACKHEADCRAB_RUN_PANIC"],
         "npc_poisonzombie" => &["ACT_ZOMBIE_POISON_THREAT"],
+        "item_healthcharger" | "item_suitcharger" => &["emptyclick"],
+        "item_ammo_crate" => &["open", "close"],
         "npc_crow" | "npc_pigeon" | "npc_seagull" => &[
             "ACT_FLY",
             "ACT_CROW_TAKEOFF",
@@ -102,6 +104,7 @@ pub fn class_ai_activities(class: &str) -> &'static [&'static str] {
             "retract",
         ],
         "npc_cscanner" => &["ACT_SCANNER_FLARE_START", "ACT_SCANNER_FLARE_END"],
+        "npc_helicopter" => &["ACT_HELICOPTER_DROP_BOMB"],
         "npc_manhack" => &["ACT_FLY", "ACT_MANHACK_UNPACK"],
         "npc_vortigaunt" => &["ACT_VORTIGAUNT_HEAL"],
         "npc_barnacle" => &[

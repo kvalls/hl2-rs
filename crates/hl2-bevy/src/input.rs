@@ -386,6 +386,7 @@ pub(crate) fn controls(
                 game.actions.push(action);
             }
         }
+        game.use_held = devices.pressed("+use", cfg);
         let pressed = |(_, name): &(usize, &str)| devices.just_pressed(name, cfg);
         let slots = SLOTS.iter().copied().enumerate().filter(pressed);
         game.actions
@@ -393,6 +394,9 @@ pub(crate) fn controls(
         sim.flashlight_toggles += u32::from(devices.just_pressed("impulse 100", cfg));
     }
     if typing {
+        if let Some(game) = game.as_deref_mut() {
+            game.use_held = false;
+        }
         return;
     }
     if mouse_look_allowed(overlay_open, &buttons) {

@@ -6,11 +6,13 @@ use super::{Pending, Scene};
 use glam::Vec3;
 use modkit_core::{Entity, World};
 
+mod aircraft;
 mod beams;
 mod doors;
 mod env;
 mod lights;
 mod logic;
+mod map_effects;
 mod objects;
 mod player;
 mod scenes;
@@ -42,6 +44,10 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("func_door_rotating", doors::door),
     ("prop_door_rotating", doors::door),
     ("func_movelinear", doors::movelinear),
+    ("func_water_analog", doors::movelinear),
+    ("func_button", super::buttons::input),
+    ("func_rot_button", super::buttons::input),
+    ("momentary_rot_button", super::buttons::input),
     ("func_useableladder", |scene, d| {
         scene.trains.player_ladders.input(d.id, d.input)
     }),
@@ -55,8 +61,12 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("prop_physics", objects::object),
     ("prop_physics_multiplayer", objects::object),
     ("prop_physics_override", objects::object),
+    ("item_item_crate", objects::object),
     ("func_physbox", objects::object),
     ("func_breakable", objects::breakable),
+    ("func_breakable_surf", |scene, d| {
+        scene.window_input(d.world, d.id, d.input, d.pending.activator)
+    }),
     ("prop_dynamic", objects::breakable),
     ("prop_dynamic_override", objects::breakable),
     ("logic_relay", logic::relay),
@@ -84,6 +94,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("env_physimpact", env::physimpact),
     ("ambient_generic", env::ambient_generic),
     ("npc_combine_camera", env::combine_camera),
+    ("npc_helicopter", aircraft::helicopter),
     ("point_spotlight", env::point_spotlight),
     ("env_shake", env::shake),
     ("script_intro", env::script_intro),
@@ -105,6 +116,16 @@ const HANDLERS: &[(&str, Handler)] = &[
     }),
     ("func_vehicleclip", |scene, d| {
         scene.vehicle_clip_input(d.id, d.input)
+    }),
+    ("env_muzzleflash", map_effects::burst),
+    ("env_dustpuff", map_effects::burst),
+    ("env_ar2explosion", map_effects::burst),
+    ("env_flare", map_effects::flare),
+    ("item_suitcharger", |scene, d| {
+        scene.charger_input(d.world, d.id, d.input, d.value)
+    }),
+    ("item_dynamic_resupply", |scene, d| {
+        scene.resupply_input(d.id, d.input)
     }),
 ];
 

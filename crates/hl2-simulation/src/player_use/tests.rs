@@ -1,37 +1,26 @@
 use super::*;
-use modkit_core::{Brush, BrushModel, Plane};
+use modkit_core::{Brush, BrushModel};
 
 const EYE: Vec3 = Vec3::new(0., 0., 64.);
 
-fn at(class: &str, model: &str, origin: &str, more: &[(&str, &str)]) -> Entity {
-    let own = [("classname", class), ("model", model), ("origin", origin)];
-    let keys = own.iter().chain(more);
+fn entity(class: &str, keys: &[(&str, &str)]) -> Entity {
     Entity {
-        properties: keys.map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+        properties: [("classname", class)]
+            .into_iter()
+            .chain(keys.iter().copied())
+            .map(|(k, v)| (k.into(), v.into()))
+            .collect(),
     }
 }
 
-/// What a Use along `forward` finds among entities of 8-unit cubes (model *1) and 2 by 40 by 40
-/// slabs (model *2).
-fn found(entities: Vec<Entity>, forward: Vec3) -> Option<usize> {
-    let model = |id, half: Vec3| {
-        let sides = [Vec3::X, Vec3::Y, Vec3::Z]
-            .into_iter()
-            .flat_map(|n| [n, -n]);
-        let planes = sides.map(|normal| Plane {
-            normal,
-            distance: normal.abs().dot(half),
-        });
-        BrushModel {
-            id,
-            surfaces: Vec::new(),
-            brushes: vec![Brush {
-                planes: planes.collect(),
-                contents: 1,
-            }],
-            mins: -half,
-            maxs: half,
-        }
+/// Entities of 8-unit cubes (model *1) and 2 by 40 by 40 slabs (model *2).
+fn map(entities: Vec<Entity>) -> (World, Scene, Physics) {
+    let model = |id, half: Vec3| BrushModel {
+        id,
+        brushes: vec![Brush::cuboid(-half, half, 1)],
+        mins: -half,
+        maxs: half,
+        surfaces: Vec::new(),
     };
     let world = World {
         entities,
@@ -44,30 +33,98 @@ fn found(entities: Vec<Entity>, forward: Vec3) -> Option<usize> {
         physics.set_entity(id, state.origin, state.rotation, state.collides());
     }
     physics.tick(0.015);
+    (world, scene, physics)
+}
+
+fn found(entities: Vec<Entity>, forward: Vec3) -> Option<UseTarget> {
+    let (world, scene, physics) = map(entities);
     let view = UseView::new(EYE, forward.normalize(), Vec3::ZERO, false);
     scene.find_use(&world, &physics, &view)
+}
+
+fn at(class: &str, model: &str, origin: &str, flags: &str) -> Entity {
+    entity(
+        class,
+        &[("model", model), ("origin", origin), ("spawnflags", flags)],
+    )
+}
+
+#[test]
+fn a_button_is_found_under_and_beside_the_crosshair() {
+    let button = || vec![at("func_button", "*1", "60 0 64", "1025")];
+    let there = Some(UseTarget {
+        entity: 0,
+        held: false,
+        character: false,
+    });
+    assert_eq!(found(button(), Vec3::X), there);
+    assert_eq!(found(button(), Vec3::new(1., 0.45, 0.)), there);
+    assert_eq!(found(button(), Vec3::new(1., 1.5, 0.)), None);
+    assert_eq!(found(button(), -Vec3::X), None);
+    assert_eq!(
+        found(vec![at("func_button", "*1", "100 0 64", "1025")], Vec3::X),
+        None
+    );
+    assert_eq!(
+        found(vec![at("func_button", "*1", "60 0 64", "1")], Vec3::X),
+        None
+    );
 }
 
 #[test]
 fn a_door_is_found_under_and_beside_the_crosshair_but_not_out_of_reach() {
     let door = |origin: &str, flags: &str| {
-        let more = [("spawnflags", flags)];
-        vec![at("func_door_rotating", "*1", origin, &more)]
+        let door = vec![at("func_door_rotating", "*1", origin, flags)];
+        found(door, Vec3::X).map(|found| found.entity)
     };
-    assert_eq!(found(door("60 0 64", "256"), Vec3::X), Some(0));
-    assert_eq!(found(door("60 14 64", "256"), Vec3::X), Some(0));
-    assert_eq!(found(door("100 0 64", "256"), Vec3::X), None);
-    assert_eq!(found(door("60 0 64", "0"), Vec3::X), None, "no Use Opens");
+    assert_eq!(door("60 0 64", "256"), Some(0));
+    assert_eq!(door("60 14 64", "256"), Some(0));
+    assert_eq!(door("100 0 64", "256"), None);
+    assert_eq!(door("60 0 64", "0"), None, "no Use Opens");
 }
 
 #[test]
-fn a_cover_passes_the_use_on_to_what_it_hangs_on_and_a_wall_does_not() {
-    let switch = [("targetname", "switch"), ("spawnflags", "256")];
-    let switch = at("func_door_rotating", "*1", "60 0 64", &switch);
-    let cover = |parent| at("func_brush", "*2", "50 0 64", &[("parentname", parent)]);
-    assert_eq!(
-        found(vec![switch.clone(), cover("switch")], Vec3::X),
-        Some(0)
+fn a_wall_hides_a_button_and_a_wheel_is_held() {
+    let wheel = at("momentary_rot_button", "*1", "60 0 64", "1024");
+    assert!(found(vec![wheel.clone()], Vec3::X).unwrap().held);
+    let wall = at("func_wall", "*2", "40 0 64", "0");
+    assert_eq!(found(vec![wheel, wall], Vec3::X), None);
+}
+
+#[test]
+fn a_cover_passes_the_use_on_to_what_it_hangs_on() {
+    let lever = entity(
+        "func_rot_button",
+        &[
+            ("targetname", "lever"),
+            ("model", "*1"),
+            ("origin", "60 0 64"),
+            ("spawnflags", "1025"),
+        ],
     );
-    assert_eq!(found(vec![switch, cover("")], Vec3::X), Some(1));
+    let cover = |parent: &str| {
+        entity(
+            "func_brush",
+            &[
+                ("model", "*2"),
+                ("origin", "50 0 64"),
+                ("parentname", parent),
+            ],
+        )
+    };
+    let hit = found(vec![lever.clone(), cover("lever")], Vec3::X).unwrap();
+    assert_eq!(hit.entity, 0);
+    // One that hangs on nothing takes the press and does nothing.
+    assert_eq!(found(vec![lever, cover("")], Vec3::X).unwrap().entity, 1);
+}
+
+#[test]
+fn held_use_finds_only_what_works_while_held() {
+    let held = |class: &str| {
+        let (world, scene, physics) = map(vec![at(class, "*1", "60 0 64", "1024")]);
+        let view = UseView::new(EYE, Vec3::X, Vec3::ZERO, false);
+        scene.find_held_use(&world, &physics, &view)
+    };
+    assert_eq!(held("momentary_rot_button"), Some(0));
+    assert_eq!(held("func_button"), None);
 }

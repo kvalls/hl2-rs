@@ -211,7 +211,7 @@ impl Around<'_> {
 impl Surroundings for Around<'_> {
     fn ray(&self, start: Vec3, end: Vec3) -> Option<Contact> {
         let solid = self.solid(start, end);
-        let water = self.physics.liquids.enter(start, end).map(|(part, _)| part);
+        let water = self.physics.waters.enter(start, end);
         if let Some(part) = water.filter(|part| solid.is_none_or(|(at, ..)| *part < at)) {
             return Some(Contact {
                 point: start.lerp(end, part),
@@ -228,6 +228,6 @@ impl Surroundings for Around<'_> {
     }
 
     fn depth(&self, point: Vec3) -> f32 {
-        self.physics.liquids.depth(point)
+        self.physics.waters.depth(point)
     }
 }

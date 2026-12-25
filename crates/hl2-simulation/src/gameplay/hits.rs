@@ -7,7 +7,7 @@ use modkit_core::{Entity, PropData};
 /// A prop_physics' prop_data, from its model.
 pub fn prop_data_of(world: &World, id: usize) -> Option<&PropData> {
     let entity = world.entities.get(id)?;
-    if !entity.class().starts_with("prop_physics") {
+    if !crate::brush_solidity::is_breakable_prop(entity.class()) {
         return None;
     }
     world
@@ -36,7 +36,7 @@ fn prop_health(world: &World, entity: &Entity, id: usize) -> Option<f32> {
 /// health nor a health keyvalue).
 pub(super) fn breaks(world: &World, entity: &Entity, id: usize) -> bool {
     let class = entity.class();
-    let prop = class.starts_with("prop_physics");
+    let prop = crate::brush_solidity::is_breakable_prop(class);
     if prop_health(world, entity, id) == Some(0.)
         || (prop && spawn_health(world, entity, id).is_none())
     {
@@ -281,7 +281,67 @@ pub(super) fn record_prop_break(world: &World, scene: &mut Scene, physics: &Phys
     }
 }
 
-/// A bullet or club's damage kind against a breakable.
+/// TakeDamage's PassesDamageFilter refusal (`damage_refused`) with its outputs: a refused
+/// player fires OnDamagedByPlayer and OnDamagedByPlayerSquad. A helicopter refuses most kinds of
+/// damage before that. True when refused.
+pub(super) fn refuse_damage(
+    world: &World,
+    scene: &mut Scene,
+    id: usize,
+    (attacker, kind, amount): (Attacker, u32, f32),
+) -> bool {
+    if scene
+        .parts
+        .helicopters
+        .refuses(id, (attacker, kind, amount))
+    {
+        return true;
+    }
+    if !super::damage_refused(world, scene, id, attacker) {
+        return false;
+    }
+    if attacker == Attacker::Player {
+        scene.fire(id, "OnDamagedByPlayer", usize::MAX);
+        scene.fire(id, "OnDamagedByPlayerSquad", usize::MAX);
+    }
+    true
+}
+
+/// The same for a bullet or a club, by its ammo.
+pub(super) fn refuse_hit(
+    world: &World,
+    scene: &mut Scene,
+    id: usize,
+    source: super::HitSource,
+    (ammo_type, melee, damage): (&str, bool, f32),
+) -> bool {
+    let kind = bullet_kind(ammo_type, melee);
+    refuse_damage(world, scene, id, (source.attacker(), kind, damage))
+}
+
+/// How far along an NPC's bullet meets the player, before anything else in its way. The chopper's
+/// pass him by once a burst has hit him often enough.
+pub(super) fn meets_player(
+    scene: &Scene,
+    shot: &crate::npc_weapons::NpcShot,
+    player: Option<f32>,
+    world: f32,
+) -> Option<f32> {
+    let spared = scene.parts.helicopters.spares_player(shot.attacker);
+    player.filter(|t| *t < world && !spared)
+}
+
+/// An NPC's bullet hits the player: what it takes of him. The chopper's rounds do him another
+/// damage than NPCs (AMMO_INTERPRET_PLRDAMAGE_AS_DAMAGE_TO_PLAYER), and it counts them.
+pub(super) fn strike_player(scene: &mut Scene, shot: &crate::npc_weapons::NpcShot) -> f32 {
+    scene.parts.helicopters.struck_player(shot.attacker);
+    if shot.ammo_type == "HelicopterGun" {
+        return scene.skill.get("sk_npc_dmg_helicopter_to_plr", 3.);
+    }
+    shot.damage
+}
+
+/// A bullet or club's damage kind.
 pub(super) fn bullet_kind(ammo_type: &str, melee: bool) -> u32 {
     use crate::player_damage::{DMG_AIRBOAT, DMG_BUCKSHOT, DMG_BULLET, DMG_CLUB};
     if melee {
@@ -323,7 +383,7 @@ pub(super) fn club_damage(e: &Entity, melee: bool, health: f32, damage: f32) -> 
 pub(super) fn remove_killed(scene: &mut Scene, e: &Entity, id: usize) {
     if matches!(
         e.class(),
-        "npc_barnacle" | "npc_combine_camera" | "npc_cscanner" | "npc_manhack"
+        "npc_barnacle" | "npc_combine_camera" | "npc_cscanner" | "npc_helicopter" | "npc_manhack"
     ) {
         scene.states[id].corpse = true;
     } else {

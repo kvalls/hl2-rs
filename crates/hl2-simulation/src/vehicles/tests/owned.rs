@@ -141,7 +141,7 @@ impl Canals {
             (self.player.eye, self.feet) = (player.eye(), player.feet);
             if tick % 10 == 0 && to.length() < 200. {
                 let found = self.scene.find_use(&self.world, &self.physics, &view);
-                if found == Some(self.boat) {
+                if found.is_some_and(|found| found.entity == self.boat) {
                     let (yaw, pitch) = (to.y.atan2(to.x), forward.z.asin());
                     let (yaw, pitch) = (yaw.to_degrees(), pitch.to_degrees());
                     println!(
@@ -364,6 +364,7 @@ fn owned_airboat_replay_reaches_its_marks() {
             let ahead = crate::physics::angles(canals.player.angles) * Vec3::X;
             let view = UseView::new(player.eye(), ahead, player.feet, false);
             let found = canals.scene.find_use(&canals.world, &canals.physics, &view);
+            let found = found.map(|found| found.entity);
             assert_eq!(found, Some(canals.boat), "+USE from {:.1}", player.feet);
             (canals.scene).use_entity_at(&canals.world, canals.boat, player.feet);
         }

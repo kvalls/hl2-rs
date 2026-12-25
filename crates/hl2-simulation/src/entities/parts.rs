@@ -9,6 +9,8 @@ pub struct MovingParts {
     pub scanners: BTreeMap<usize, crate::ai::scanner::pose::Pose>,
     /// Where Combine cameras' lenses are turned.
     pub cameras: BTreeMap<usize, crate::ai::combine_camera::Aim>,
+    /// The helicopters, whose rudders turn with them.
+    pub helicopters: crate::ai::attack_helicopter::fleet::Fleet,
     /// Each manhack's panels, in degrees (`ai::manhack::PANELS`).
     pub manhack_panels: BTreeMap<usize, [f32; 4]>,
     /// Vehicles' gauges and steering.

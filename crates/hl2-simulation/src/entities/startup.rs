@@ -117,8 +117,9 @@ fn prop_door_start(e: &Entity, flags: u32) -> (f32, f32) {
 fn entity_outputs(e: &Entity, diagnostics: &mut Diagnostics) -> Vec<super::Output> {
     let mut outputs = Vec::new();
     for (k, v) in &e.properties {
+        let position = k.eq_ignore_ascii_case("Position") && e.class() == "momentary_rot_button";
         let vehicle = k.starts_with("PlayerO") && e.class() == crate::vehicles::AIRBOAT;
-        if k.starts_with("On") || k == "OutValue" || vehicle {
+        if k.starts_with("On") || k.starts_with("Out") || position || vehicle {
             match output(k, v) {
                 Some(o) => outputs.push(o),
                 None => diagnostics.malformed_outputs += 1,
@@ -158,7 +159,12 @@ impl Scene {
         // MapEntity_ParseAllEntities removes SF_NPC_TEMPLATE NPCs (npc_template_maker).
         self.makers = crate::npc_makers::NpcMakers::new(world, &mut self.states);
         self.spotlights = crate::point_spotlight::Spotlights::new(world);
+        for id in 0..world.entities.len() {
+            (self.buttons).spawn_one(world, &mut self.states, (id, self.time));
+        }
         self.setup_spawn_parents(world);
+        self.spawn_chargers(world);
+        self.spawn_crates(world);
         self.start_logic(world, new_game);
     }
 
@@ -174,6 +180,7 @@ impl Scene {
         super::inputs::spawn_lights(self, world);
         self.beams.spawn(world, self.time);
         self.sprites.spawn(world);
+        self.map_effects.spawn(world, self.time);
         self.trains.player_ladders.spawn(&world.entities);
         self.load_microphones(world);
         self.dynamic_lights.spawn(world, self.time);
@@ -277,6 +284,7 @@ impl Scene {
                 })
                 .to_lowercase(),
             animation_started: 0.,
+            animation_time_override: None,
             default_animation: e.get("DefaultAnim").unwrap_or("").into(),
             animation_done: None,
             scene_animation: None,
@@ -331,6 +339,8 @@ impl Scene {
             outputs,
             parent: None,
             corpse: false,
+            not_solid: false,
+            solid_unseen: false,
         };
         s.origin = s.base_origin + s.translation * s.fraction;
         s.rotation = s.base_rotation * Quat::from_axis_angle(s.axis, s.angle * s.fraction);

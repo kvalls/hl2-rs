@@ -104,6 +104,8 @@ pub fn class_hull(class: &str) -> Option<HullType> {
         "npc_crow" | "npc_pigeon" | "npc_seagull" => Some(HullType::Tiny),
         // CNPC_BaseScanner::Spawn and CNPC_Manhack::Spawn.
         "npc_cscanner" | "npc_manhack" => Some(HullType::TinyCentered),
+        // CNPC_AttackHelicopter::Spawn.
+        "npc_helicopter" => Some(HullType::LargeCentered),
         // CNPC_Vortigaunt::Spawn (SDK hl2/npc_vortigaunt_episodic.cpp, HL2's vortigaunt too).
         "npc_vortigaunt" => Some(HullType::WideHuman),
         _ => None,
@@ -159,6 +161,7 @@ pub fn eye_height(class: &str) -> f32 {
         "npc_crow" | "npc_pigeon" | "npc_seagull" => crate::ai::bird::EYE_HEIGHT,
         "npc_cscanner" => crate::ai::scanner::EYE_HEIGHT,
         "npc_manhack" => crate::ai::manhack::EYE_HEIGHT,
+        "npc_helicopter" => 0.,
         _ => 64.,
     }
 }

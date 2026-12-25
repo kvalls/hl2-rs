@@ -12,6 +12,8 @@ pub const RUNTIME_BODYGROUPS: &[(&str, &[usize])] = &[
     ("npc_manhack", &[1, 2]),
     // CPropAirboat: the gun (EnableGun), the propeller and its blur (UpdatePropeller).
     ("prop_vehicle_airboat", &[1, 2, 3]),
+    // CItem_AmmoCrate: its ammunition is gone while it is open after a use (PR #5).
+    ("item_ammo_crate", &[1]),
 ];
 /// Every body value reachable from `body` by setting `groups` (each to any submodel).
 pub fn body_variants(parts: &[(usize, i32)], body: i32, groups: &[usize]) -> Vec<i32> {

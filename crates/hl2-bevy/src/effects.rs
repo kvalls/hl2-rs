@@ -4,6 +4,7 @@ mod gibs;
 mod initial;
 mod material;
 mod model_reading;
+mod playing;
 mod shots;
 mod sprite_modes;
 use crate::{assets::LoadedMap, gameplay::Gameplay, rendering, simulation::Simulation};
@@ -45,6 +46,7 @@ impl PreparedEffects {
         let fixed = [
             hl2_simulation::projectiles::GRENADE_MODEL,
             hl2_simulation::projectiles::FRAG_MODEL,
+            hl2_simulation::projectiles::chopper_bomb::MODEL,
             hl2_simulation::weapon_crossbow::BOLT_MODEL,
             hl2_simulation::weapon_rpg::MISSILE_LAUNCH_MODEL,
             hl2_simulation::weapon_rpg::MISSILE_MODEL,
@@ -675,38 +677,7 @@ pub fn present(
         !sim.world_running(),
         &sim.physics,
     );
-    let view = (sim.view_origin().to_array(), direction);
-    frame_quads::env_beams(&game, &mut effects, view);
-    frame_quads::env_sprites(&game, &mut effects, &sim.physics, view);
-    // C_EntityFlame's burning_character on burning props (control points: the prop's
-    // center and world bounds).
-    {
-        let eye = glam::Vec3::from_array(sim.eye().to_array());
-        let points =
-            |(min, max): (glam::Vec3, glam::Vec3)| hl2_simulation::pcf_runtime::ControlPoints {
-                origin: (min + max) * 0.5,
-                model_min: min,
-                model_max: max,
-            };
-        let fires = &game.scene.fires;
-        let bodies = fires.flames.keys().filter_map(|&id| {
-            let state = game.scene.states.get(id).filter(|s| !s.killed)?;
-            let bounds = sim.physics.entity_world_bounds(id).unwrap_or((
-                state.origin - glam::Vec3::splat(16.),
-                state.origin + glam::Vec3::splat(16.),
-            ));
-            Some((id, points(bounds)))
-        });
-        // The corpse keeps the NPC's id, so its flames carry on from the body.
-        let corpses = fires
-            .burning_corpses(game.scene.time)
-            .filter_map(|id| Some((id, points(game.ragdolls.bounds(id, &sim.physics)?))));
-        let flames: Vec<_> = bodies.chain(corpses).collect();
-        effects
-            .source
-            .burning(&flames, eye, direction, game.scene.time, sim.paused());
-    }
-    frame_quads::stunstick_glows(&game, &mut effects, direction);
+    frame_quads::of_scene(&game, &sim, &mut effects, direction);
     effects.draws = effects.source.quads.len();
     let quads = std::mem::take(&mut effects.source.quads);
     let Effects {

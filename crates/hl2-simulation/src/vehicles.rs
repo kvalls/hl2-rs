@@ -346,7 +346,7 @@ impl Scene {
             let in_water = bounds.is_some_and(|(mins, maxs)| {
                 let center = (mins + maxs) * 0.5;
                 let (top, bottom) = (center.with_z(maxs.z), center.with_z(mins.z));
-                physics.liquids.at(top).is_some() || physics.liquids.enter(top, bottom).is_some()
+                physics.meets_liquid(top, bottom)
             });
             let heard = Heard {
                 time: self.time,

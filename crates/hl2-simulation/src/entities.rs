@@ -10,6 +10,8 @@ mod choreography;
 mod npc_damage;
 pub use npc_damage::NpcDamage;
 pub use parts::MovingParts;
+pub mod brush_triggers;
+pub mod buttons;
 pub mod charging;
 mod color_correction;
 mod door_sounds;
@@ -34,10 +36,12 @@ pub(crate) use sequences::custom_move_walks;
 mod startup;
 pub use startup::weapon_idle_activity;
 mod touch;
+pub(crate) use touch::own_box;
 mod tracktrain;
-mod triggers;
+pub(crate) mod triggers;
 mod turning;
 mod types;
+mod windows;
 use turning::{angle_diff, clamp_yaw};
 pub use types::{ChoreographyState, PhysGunPickup, SceneAnimationState};
 
@@ -226,6 +230,8 @@ pub struct State {
     pub animation: String,
     pub default_animation: String,
     pub animation_started: f64,
+    /// Seconds into its sequence that code sets by hand (a charger's gauge, a shut crate).
+    pub animation_time_override: Option<f32>,
     animation_done: Option<f64>,
     scene_animation: Option<SceneAnimation>,
     movement_animation: Option<MovementAnimation>,
@@ -274,6 +280,10 @@ pub struct State {
     /// Dead but still in the world, playing its own death (a barnacle on its ceiling): drawn,
     /// not solid and no target.
     pub corpse: bool,
+    /// Code made it something to pass through (FSOLID_NOT_SOLID).
+    pub not_solid: bool,
+    /// Solid although it is not drawn: a button that only its `rendermode` hides.
+    pub solid_unseen: bool,
 }
 impl State {
     /// A door at or going to its closed position (TS_AT_BOTTOM / TS_GOING_DOWN).
@@ -294,7 +304,8 @@ impl State {
     pub fn collides(&self) -> bool {
         !self.killed
             && !self.corpse
-            && self.visible
+            && !self.not_solid
+            && (self.visible || self.solid_unseen)
             && self.parent.as_ref().is_none_or(|p| p.attachment.is_none())
     }
 }
@@ -350,6 +361,7 @@ pub struct Diagnostics {
 pub fn metropolice_idle_activity(entity: &Entity) -> &'static str {
     weapon_idle_activity(entity.get("additionalequipment").unwrap_or(""))
 }
+#[derive(Default)]
 pub struct Scene {
     pub states: Vec<State>,
     /// KeyValues set at runtime by AddOutput, by (entity, lowercase key).
@@ -405,6 +417,7 @@ pub struct Scene {
     /// ScreenFade messages for the local player (env_fade).
     pub screen_fades: Vec<crate::player_damage::ScreenFade>,
     hurt: BTreeMap<usize, HurtState>,
+    watery_deaths: BTreeMap<usize, brush_triggers::WateryDeath>,
     unsupported: BTreeSet<String>,
     choreography: BTreeMap<usize, Choreography>,
     pub movement_commands: Vec<SceneMoveCommand>,
@@ -433,6 +446,7 @@ pub struct Scene {
     pub dynamic_lights: crate::dynamic_lights::DynamicLights,
     pub beams: crate::env_beam::EnvBeams,
     pub sprites: crate::env_sprite::EnvSprites,
+    pub map_effects: crate::map_effects::MapEffects,
     pub func_trains: crate::func_train::FuncTrains,
     /// The new game's intro: script_intro and env_credits' logo.
     pub intro: crate::script_intro::Intro,
@@ -444,7 +458,7 @@ pub struct Scene {
     /// Player feet from the latest tick; FACE targets of `!player` turn toward it.
     player_feet: Vec3,
     /// Duration of the latest tick (NPC movement turning runs after the scene tick).
-    tick_dt: f32,
+    pub(crate) tick_dt: f32,
     /// Inputs for the AI (step 14): (target entity, lowercase input, parameter,
     /// activator). The AI runtime drains them; without it they are dropped.
     pub ai_inputs: Vec<(usize, String, String, usize)>,
@@ -514,6 +528,12 @@ pub struct Scene {
     pub player_hurts_friendlies: bool,
     /// Breakable props and brushes in the middle of something.
     pub(crate) breakables: crate::gameplay::Breakables,
+    /// Buttons, levers and valve wheels.
+    pub buttons: buttons::Buttons,
+    /// Health and suit chargers on the walls.
+    pub chargers: crate::chargers::Chargers,
+    /// Supply and ammo crates, and the resupplies that pick what the player needs.
+    pub crates: crate::crates::Crates,
     /// CBreakableProp::SetPhysicsAttacker: when the player last picked up or dropped a
     /// prop (+USE, gravity gun pickup/drop/launch/punt; m_flLastPhysicsInfluenceTime).
     pub physics_attackers: BTreeMap<usize, f64>,
@@ -690,101 +710,12 @@ impl Scene {
     }
     fn empty_map(world: &World) -> Self {
         Self {
-            states: Vec::new(),
-            time: 0.,
-            sequence: 0,
             random: 1,
-            queue: Vec::new(),
-            touch_origins: Vec::new(),
-            touch_candidates: Default::default(),
-            diagnostics: Diagnostics::default(),
-            transition: None,
-            sounds: Vec::new(),
-            captions: Vec::new(),
-            ambient_active: BTreeMap::new(),
             soundscape: crate::soundscapes::Selector::new(world),
-            player_damage: Vec::new(),
             globals: crate::globals::Globals::spawn(world),
-            entity_damage: Vec::new(),
-            fires: Default::default(),
-            impact_effects: Vec::new(),
-            prop_breaks: Vec::new(),
-            prop_explosions: Vec::new(),
-            env_explosions: Vec::new(),
-            prop_ignitions: Vec::new(),
-            phys_explosions: Vec::new(),
-            phys_impacts: Vec::new(),
-            aftermath: Default::default(),
-            keyvalue_overrides: BTreeMap::new(),
-            lighting_origin_changes: 0,
-            player_dead: false,
-            flashlight: Default::default(),
-            screen_fades: Vec::new(),
-            hurt: BTreeMap::new(),
-            unsupported: BTreeSet::new(),
-            choreography: BTreeMap::new(),
-            movement_commands: Vec::new(),
-            movement_ready: BTreeMap::new(),
-            scene_actors: Default::default(),
-            ai_inputs: Vec::new(),
-            maker_inputs: Vec::new(),
-            io_trace: None,
-            logic_auto_at: None,
-            makers: Default::default(),
-            spotlights: Default::default(),
-            shakes: Default::default(),
-            skill: Default::default(),
-            last_npc_hit: None,
-            npc_damage: Vec::new(),
-            npc_deaths: Vec::new(),
-            npc_death_forces: BTreeMap::new(),
-            npc_max_health: BTreeMap::new(),
-            zombie_splits: Vec::new(),
-            zombie_crab_releases: 0,
-            zombie_chops: 0,
-            crab_releases: Vec::new(),
-            bodies: BTreeMap::new(),
-            npc_death_blasts: BTreeMap::new(),
-            render_colors: BTreeMap::new(),
-            npc_force_points: BTreeMap::new(),
-            npc_hit_groups: BTreeMap::new(),
-            npc_force_bones: BTreeMap::new(),
-            npc_hit_forces: BTreeMap::new(),
-            ragdoll_impacts: Vec::new(),
-            player_hurts_friendlies: false,
-            breakables: Default::default(),
-            physics_attackers: BTreeMap::new(),
-            ragdoll_matrices: BTreeMap::new(),
-            tongues: BTreeMap::new(),
-            vehicles: Default::default(),
-            parts: MovingParts::default(),
-            npc_physgun: Vec::new(),
-            physgun_npcs: Vec::new(),
-            ragdoll_frame: 0,
-            npc_knows_player: Default::default(),
-            ai_sequence_end: BTreeMap::new(),
-            look_targets: Default::default(),
-            gestures: Default::default(),
-            heads: BTreeMap::new(),
-            sequence_transitions: BTreeMap::new(),
-            flex_controllers: BTreeMap::new(),
-            lipsync: Default::default(),
             monitors: crate::monitors::Cameras::new(world),
-            tonemap: Default::default(),
             color_correction: crate::color_correction::ColorCorrection::new(world),
-            view_control: Default::default(),
-            trains: Default::default(),
-            lightstyles: Default::default(),
-            dynamic_lights: Default::default(),
-            beams: Default::default(),
-            sprites: Default::default(),
-            func_trains: Default::default(),
-            intro: Default::default(),
-            commentary: Default::default(),
-            templates: BTreeMap::new(),
-            player_feet: Vec3::ZERO,
-            tick_dt: 0.,
-            ai_auto_motion_time: BTreeMap::new(),
+            ..Default::default()
         }
     }
     /// Whether an entity is a point_template child that has not been spawned yet.
@@ -802,6 +733,7 @@ impl Scene {
             self.fire(camera, "OnEndFollow", usize::MAX);
         }
         self.player_feet = player_feet;
+        self.trains.player_push = Default::default();
         self.think_logic_autos(world);
         self.monitors.tick(&self.states, self.time);
         self.update_color_correction(world);
@@ -863,6 +795,7 @@ impl Scene {
         // Parented children follow this tick's parent poses and animated attachments.
         self.follow_parents(world);
         self.think_effects();
+        self.tick_chargers(world);
         for _ in 0..2048 {
             let Some(index) = self
                 .queue
