@@ -6,6 +6,7 @@ pub(crate) mod movie;
 mod ride;
 pub(crate) mod route;
 pub(crate) mod script;
+mod vehicle;
 mod view;
 use hl2_simulation::physics::Physics;
 use modkit_core::{
@@ -111,6 +112,8 @@ pub struct Simulation {
     death_buttons_released: bool,
     /// `impulse 100` presses and commands since the flashlight last read them.
     pub flashlight_toggles: u32,
+    /// In a vehicle: yaw and pitch as its last tick left them.
+    vehicle: Option<(f32, f32)>,
 }
 impl Simulation {
     pub fn new(
@@ -164,6 +167,7 @@ impl Simulation {
             viewmodel_fov: hl2_simulation::viewmodel_effects::VIEWMODEL_FOV,
             death_buttons_released: true,
             flashlight_toggles: 0,
+            vehicle: None,
         }
     }
     /// The player's eye.
@@ -219,8 +223,11 @@ impl Simulation {
             && (!self.paused || self.background_level)
     }
     /// One tick of a player on foot: what the physics step did to their shadow, their own
-    /// move and where the shadow goes next.
+    /// move and where the shadow goes next. In a vehicle that carries them instead.
     fn walk(&mut self, mut game: Option<&mut crate::gameplay::Gameplay>) {
+        if (game.as_deref_mut()).is_some_and(|game| vehicle::ride(self, game)) {
+            return;
+        }
         let before = hl2_simulation::footsteps::State {
             velocity: self.player.velocity,
             grounded: self.player.grounded,
@@ -320,6 +327,7 @@ impl Simulation {
         self.player = Player::new(eye);
         self.view_control = None;
         self.zoom_fov = None;
+        self.vehicle = None;
         self.with_extensions(|extension, simulation| extension.map_changed(simulation));
         if direct {
             self.fly = false;

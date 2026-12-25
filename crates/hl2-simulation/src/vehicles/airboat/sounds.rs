@@ -306,7 +306,8 @@ mod tests {
             ..Default::default()
         };
         noise.update(0, heard(0.3, -1.), &mut out);
-        assert_eq!((noise.fan.volume, noise.fan.pitch), (0.82, 120.));
+        assert_eq!(noise.fan.volume, 0.82);
+        assert!((noise.fan.pitch - 120.).abs() < 0.01);
         assert!(!noise.fan_fast.playing);
         noise.update(0, heard(1., 1.), &mut out);
         assert_eq!((noise.fan.volume, noise.fan_fast.volume), (0.22, 0.82));

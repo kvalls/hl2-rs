@@ -328,7 +328,7 @@ impl Gameplay {
         }
         let mut ai = hl2_simulation::ai::runtime::AiRuntime::new(&world, Some(vfs));
         ai.enabled = AI_ENABLED.load(std::sync::atomic::Ordering::Relaxed);
-        // The Props tab: every installed (and map pak) model with a .phy.
+        scene.load_vehicles(&world, vfs);
         Ok(Self::from_prepared(
             world,
             empty::PreparedGameplay {
@@ -874,7 +874,7 @@ impl Gameplay {
             self.primary_consumed |= self.primary;
             self.secondary_consumed |= self.secondary;
         }
-        let allowed = self.selection.pending.is_none() && !carrying;
+        let allowed = self.selection.pending.is_none() && !self.weapon_away();
         let primary = allowed && (self.primary || self.queued_primary) && !self.primary_consumed;
         let secondary = allowed
             && (self.secondary || self.queued_secondary)

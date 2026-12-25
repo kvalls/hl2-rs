@@ -53,14 +53,16 @@ impl Physics {
             props.principal_inertia() * scale,
             props.principal_inertia_local_frame,
         );
+        for collider in body.colliders() {
+            if let Some(collider) = self.colliders.get_mut(*collider) {
+                collider.set_collision_groups(VEHICLE_GROUPS);
+                // All of its mass is the body's.
+                collider.set_density(0.);
+            }
+        }
         body.set_additional_mass_properties(props, true);
         body.recompute_mass_properties_from_colliders(&self.colliders);
         body.set_gravity_scale(gravity / (600. * SCALE), true);
-        for collider in body.colliders().to_vec() {
-            if let Some(collider) = self.colliders.get_mut(collider) {
-                collider.set_collision_groups(VEHICLE_GROUPS);
-            }
-        }
         // It moves far in a step: always continuous, never by its thinnest piece.
         self.ccd_gated.remove(&handle);
         true
@@ -104,7 +106,7 @@ impl Physics {
             physics.colliders.get(*c).is_some_and(Collider::is_enabled)
         };
         let own: Vec<_> = own.into_iter().filter(|c| solid(self, c)).collect();
-        let mut switch = |physics: &mut Self, on: bool| {
+        let switch = |physics: &mut Self, on: bool| {
             for c in &own {
                 if let Some(collider) = physics.colliders.get_mut(*c) {
                     collider.set_enabled(on);

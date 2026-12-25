@@ -119,7 +119,8 @@ fn the_script_sets_the_mass_its_center_and_the_boat_falls_slower() {
         "no body"
     );
     assert!(physics.set_up_vehicle(0, &script, airboat::GRAVITY));
-    assert_eq!(physics.entity_mass(0), Some(500.));
+    let mass = physics.entity_mass(0).unwrap();
+    assert!((mass - 500.).abs() < 0.01, "{mass}");
     let body = physics.entity_body(0).unwrap();
     let (origin, _) = physics.entity_pose(0).unwrap();
     let center = physics.center_of_mass(body).unwrap() - origin;

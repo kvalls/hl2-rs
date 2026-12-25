@@ -18,6 +18,7 @@ pub(super) fn before_gameplay_tick(
     game: &mut Gameplay,
     ui: Option<&mut Console>,
 ) {
+    super::vehicle::keys(sim, game);
     if !game.scene.commentary.enabled {
         return;
     }

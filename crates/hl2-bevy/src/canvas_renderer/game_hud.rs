@@ -24,7 +24,8 @@ pub(super) fn draw(hud: &Hud, game: &Gameplay, ui: &Console) {
         // point_viewcontrol or a commentary node's view position takes it).
         let scene = &game.scene;
         let camera = scene.view_control.active().is_some()
-            || scene.commentary.view_control_override().is_some();
+            || scene.commentary.view_control_override().is_some()
+            || scene.vehicles.occupied();
         if !camera {
             hud.source.draw_crosshair(&game.inventory);
         }

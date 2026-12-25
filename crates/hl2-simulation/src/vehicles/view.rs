@@ -270,12 +270,14 @@ mod tests {
         let (eye, angles) = (Vec3::new(50., 0., 0.), Vec3::new(20., 170., 0.));
         let seat = (Vec3::ZERO, Vec3::new(0., -170., 0.));
         let mut blend = Blend::new((5., 1.), (eye, angles), seat.1);
-        assert_eq!(blend.view(5., seat, None), (eye, angles + Vec3::ZERO));
-        let (at, turned) = blend.view(5.5, seat, None);
+        let (at, turned) = blend.view(5., seat, None);
         assert!(
-            (at.x - 25.).abs() < 1e-3 && (turned.y - 180.).abs() < 1e-2,
+            at == eye && between(turned, angles).length() < 1e-3,
             "{turned}"
         );
+        let (at, turned) = blend.view(5.5, seat, None);
+        assert!((at.x - 25.).abs() < 1e-3, "{at}");
+        assert!(short(turned.y - 180.).abs() < 1e-2, "{turned}");
         assert_eq!(blend.view(6., seat, None).0, seat.0);
         let out = Some(Vec3::Y * 80.);
         assert_eq!(blend.view(6., seat, out).0, Vec3::Y * 80.);

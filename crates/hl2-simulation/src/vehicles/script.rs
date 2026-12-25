@@ -248,7 +248,7 @@ pub(crate) mod tests {
             "engine" { "maxspeed" "30" "maxReverseSpeed" "20" "gear" "3" "gear" "2" "autotransmission" "1" }
             "steering"
             {
-                "slowcarspeed" "0" "fastcarspeed" "30" "slowSteeringRate" "8" "fastSteeringRate" "4"
+                "slowcarspeed" "0" "fastcarspeed" "30" "degreesSlow" "60" "slowSteeringRate" "8" "fastSteeringRate" "4"
                 "steeringRestRateSlow" "6" "steeringRestRateFast" "6"
             }
             "axle"

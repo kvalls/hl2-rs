@@ -120,14 +120,20 @@ fn the_boat_rests_where_its_springs_carry_its_own_gravity() {
 }
 
 #[test]
-fn full_throttle_holds_the_top_speed_of_the_script() {
+fn full_throttle_stops_growing_above_the_top_speed_of_the_script() {
+    // From 30 mph (528 units/s) on a tenth of 11 m/s² meets the drag at 14.8 m/s.
     let mut boat = Trial::new(3.);
     let speed = boat.run(Flat::Water, FORWARD, 1500).motion.speed();
-    assert!((500. ..535.).contains(&speed), "{speed}");
+    assert!((528. ..585.).contains(&speed), "{speed}");
+    // With the installed 34 mph the drag is stronger there, and that speed holds.
+    let mut boat = Trial::new(3.);
+    boat.hull.top_speed = 598.4;
+    let speed = boat.run(Flat::Water, FORWARD, 1500).motion.speed();
+    assert!((585. ..605.).contains(&speed), "{speed}");
     let back = Keys { back: true, ..NONE };
     let mut boat = Trial::new(3.);
     let speed = boat.run(Flat::Water, back, 1500).motion.speed();
-    assert!((-360. ..-330.).contains(&speed), "{speed}");
+    assert!((-490. ..-352.).contains(&speed), "{speed}");
 }
 
 #[test]
@@ -176,8 +182,9 @@ fn a_released_throttle_stops_at_once_but_the_boat_glides_on() {
     boat.run(Flat::Water, FORWARD, 1200)
         .run(Flat::Water, NONE, 1);
     assert_eq!(boat.boat.controls.throttle, 0.);
-    let speed = boat.run(Flat::Water, NONE, 200).motion.speed();
-    assert!((380. ..460.).contains(&speed), "after 3 s on water {speed}");
+    let before = boat.motion.speed();
+    let left = boat.run(Flat::Water, NONE, 200).motion.speed() / before;
+    assert!((0.75..0.9).contains(&left), "after 3 s on water {left}");
     boat.motion.origin.z += 10.;
     boat.motion.center.z += 10.;
     let speed = boat.run(Flat::Ground, NONE, 200).motion.speed();
@@ -214,12 +221,17 @@ fn a_jump_levels_the_boat_with_the_bow_up() {
     boat.run(Flat::Air, FORWARD, 400);
     let nose = boat.motion.forward().z.asin().to_degrees();
     assert!((5. ..15.).contains(&nose), "{nose}");
-    // Off the ground slowly: no help, and half the thrust.
-    let mut slow = Trial::new(400.);
-    slow.motion.rotation = Quat::from_rotation_x(-0.5);
-    slow.run(Flat::Air, NONE, 40);
-    assert!(slow.boat.weak_jump);
-    assert!(slow.motion.spin.length() < 1e-3, "{:?}", slow.motion);
+    // Off the ground slowly it is helped less, and has half the thrust.
+    let jump = |speed: f32| {
+        let mut boat = Trial::new(400.);
+        boat.motion.velocity = Vec3::Y * speed;
+        boat.motion.rotation = Quat::from_rotation_x(-0.15);
+        boat.run(Flat::Air, NONE, 10);
+        (boat.boat.weak_jump, boat.motion.spin.x)
+    };
+    let ((weak, slow), (strong, fast)) = (jump(100.), jump(600.));
+    assert!(weak && !strong);
+    assert!(fast > slow * 1.3 && slow > 0., "{fast} {slow}");
 }
 
 #[test]

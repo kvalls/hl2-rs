@@ -65,6 +65,11 @@ impl PreparedAudio {
                 .chain(hl2_simulation::ai::scanner::SOUNDS.iter().copied())
                 .chain(hl2_simulation::fire::SOUNDS.iter().copied())
                 .chain(hl2_simulation::impact_damage::SOUNDS.iter().copied())
+                .chain(
+                    hl2_simulation::vehicles::airboat::sounds::SOUNDS
+                        .iter()
+                        .copied(),
+                )
                 .map(str::to_owned),
         );
         let mut paths = BTreeSet::new();

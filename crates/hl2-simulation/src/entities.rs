@@ -684,7 +684,12 @@ impl Scene {
         Self::with_campaign(world, true)
     }
     pub fn with_campaign(world: &World, new_game: bool) -> Self {
-        let mut scene = Self {
+        let mut scene = Self::empty_map(world);
+        scene.spawn_entities(world, new_game);
+        scene
+    }
+    fn empty_map(world: &World) -> Self {
+        Self {
             states: Vec::new(),
             time: 0.,
             sequence: 0,
@@ -780,9 +785,7 @@ impl Scene {
             player_feet: Vec3::ZERO,
             tick_dt: 0.,
             ai_auto_motion_time: BTreeMap::new(),
-        };
-        scene.spawn_entities(world, new_game);
-        scene
+        }
     }
     /// Whether an entity is a point_template child that has not been spawned yet.
     pub fn template_pending(&self, id: usize) -> bool {
