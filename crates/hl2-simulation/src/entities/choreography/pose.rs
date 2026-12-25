@@ -152,6 +152,7 @@ impl Scene {
         if let Some(aim) = self.parts.cameras.get(&id) {
             aim.apply(rig, &mut params);
         }
+        self.parts.helicopters.pose(id, rig, &mut params);
         if let Some(open) = self.parts.manhack_panels.get(&id) {
             let panels = crate::ai::manhack::PANELS.map(|name| rig.pose_parameter(name));
             for (i, open) in panels
@@ -192,6 +193,9 @@ impl Scene {
         }
         if let Some(aim) = self.parts.cameras.get(&id) {
             hash = mix(mix(hash, aim.yaw), aim.pitch);
+        }
+        if let Some(rudder) = self.parts.helicopters.pose_value(id) {
+            hash = mix(hash, rudder);
         }
         if let Some(open) = self.parts.manhack_panels.get(&id) {
             hash = open.iter().copied().fold(hash, mix);

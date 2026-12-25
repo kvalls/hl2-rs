@@ -51,6 +51,7 @@ mod equipment;
 mod events;
 mod gather;
 mod goal_inputs;
+mod helicopters;
 mod manhacks;
 mod navlinks;
 pub(super) mod push;

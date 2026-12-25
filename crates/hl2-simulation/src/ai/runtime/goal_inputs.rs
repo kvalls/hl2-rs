@@ -90,6 +90,10 @@ impl AiRuntime {
                 self.camera_input(world, scene, target, &input);
                 continue;
             }
+            if class == "npc_helicopter" {
+                self.helicopter_input(world, scene, target, (&input, &parameter));
+                continue;
+            }
             if class == "npc_cscanner" {
                 let message = (input.as_str(), parameter.as_str(), activator);
                 self.scanner_input(world, scene.time, target, message);

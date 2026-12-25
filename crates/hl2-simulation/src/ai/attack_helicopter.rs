@@ -8,10 +8,35 @@ use super::track_pather::{Reach, TrackPather, View};
 use glam::Vec3;
 use serde::Serialize;
 
+pub mod fleet;
+
 pub const ROTORS: &str = "NPC_AttackHelicopter.Rotors";
 pub const ROTORS_LOUD: &str = "NPC_AttackHelicopter.RotorsLoud";
 pub const ROTOR_BLAST: &str = "NPC_AttackHelicopter.RotorBlast";
 pub const SOUNDS: &[&str] = &[ROTORS, ROTORS_LOUD, ROTOR_BLAST];
+
+/// The inputs `Helicopter::input` takes.
+pub const INPUTS: &[&str] = &[
+    "activate",
+    "choosefarthestpathpoint",
+    "choosenearestpathpoint",
+    "disablerotorsound",
+    "disablerotorwash",
+    "enablerotorsound",
+    "enablerotorwash",
+    "flytopathtrack",
+    "flytospecifictrackviapath",
+    "kill",
+    "movespecifiedspeed",
+    "movetopspeed",
+    "setangles",
+    "settrack",
+    "startbreakablemovement",
+    "startpatrol",
+    "startpatrolbreakable",
+    "stopbreakablemovement",
+    "stoppatrol",
+];
 
 /// CHOPPER_MAX_SPEED: 60 miles an hour.
 pub const MAX_SPEED: f32 = 60. * 17.6;
@@ -72,11 +97,18 @@ pub struct Helicopter {
     /// m_vecTargetPosition: where it last saw its enemy.
     target: Vec3,
     pub last_seen: f64,
+    /// Its enemy's entity.
+    pub enemy: Option<usize>,
+    /// The world has it where its spawn put it.
+    pub placed: bool,
+    /// The time its body was last moved.
+    pub last_step: f64,
     /// m_bSuppressSound.
     pub silent: bool,
     /// When an InputKill takes it away.
     pub gone_at: Option<f64>,
-    pub rotor_on: bool,
+    /// The volume its rotor goes to; None before it sounds.
+    pub rotor_volume: Option<f32>,
     seed: u64,
 }
 
@@ -112,7 +144,10 @@ impl Helicopter {
             last_seen: f64::NEG_INFINITY,
             silent: false,
             gone_at: None,
-            rotor_on: false,
+            enemy: None,
+            placed: false,
+            last_step: 0.,
+            rotor_volume: None,
             seed: 0x9e37_79b9_7f4a_7c15 ^ (id as u64 + 1).wrapping_mul(0x2545_f491_4f6c_dd1d),
         })
     }

@@ -111,6 +111,7 @@ pub fn map_default_model(class: &str) -> Option<&'static str> {
             | "npc_combine_camera"
             | "npc_barnacle"
             | "npc_cscanner"
+            | "npc_helicopter"
             | "npc_manhack"
             | "npc_crow"
             | "npc_pigeon"
