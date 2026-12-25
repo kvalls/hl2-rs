@@ -2451,26 +2451,40 @@ Branch wip/session82-20261224 off main (session 81, 5eb27a62). JOBS=3. PR #5 (@O
 **Playtests, start to exit in both games** (routes in test-inputs/routes; pictures and videos in the ignored artifacts/s82/evidence).
 
 - d1_trainstation_05, Kleiner's lab: **done in ours too** (563 s; retail 535 s): he gets into the teleporter, rides its lift, sinks in the water of the last jump, over the rail and out. 1728 of our 1743 events are retail's.
-- d1_canals_01: the whole way is planned and written (140 steps, not committed yet); ours walks it in parts: tunnel and first stairs, house to crawl space, the platforms past the shield down to the canal, the boxcar with its scene and on to the level change. Not yet in one go, nor beside retail (see the open list).
+- d1_canals_01: **walked whole in ours** (251 s, no "set" step, before the crates and windows of the second half were in it); in retail up to the vent of the barrel house (step 84 of 88, he stops at (470, -4956)), and the barrel scene as a part. The walk with everything merged is still to be done in both games.
 - d1_trainstation_06: 92.7 s ours, 99 s retail, 251 of 256 events: Barney's crowbar, the boards, the wagons, the train, the roofs, the fence, the tunnel.
 
 **Changed (DESIGN "14z-z23" to "14z-z25").** Swimming, air and drowning; the suit's power for sprint and breather, walking speed without the suit; footing by quarters and staying on stairs; dynamic props collide by their collision files; lifts carry who stands on what hangs on them; node graphs a few revisions behind their maps are taken (six maps had no NPC paths at all); env_entity_maker; OnPlayerPickup and OnCacheInteraction; police and soldiers rope down; the flashlight's own battery; windows with a fake room (WindowImposter, from PR #5); hinged doors collide without their handle; the Break and health inputs of props and brushes.
 
-**Side branches (2026-12-25, 06:40 UTC on).** Eighteen helpers wrote one missing piece each, on local branches `s82/<topic>` with a report per topic in the ignored artifacts/s82/swarm: player vehicles and the airboat, the jeep's wheels, helicopter, dropship, gunship, antlions, turrets, mines, strider, Grigori and the vortigaunt's fighting, snipers and stalkers, physics constraints and motors, standoff and other goals, effect entities, mounted guns, the APC, the looks of charging and rappelling, and from PR #5 (credited) crates, chargers and buttons. **None of it is merged, reviewed or tried in the packaged game.** The class list they came from: artifacts/s82/classes.py.
+**Second half (2026-12-25, from 06:40 UTC): pieces written by helpers, merged and reviewed** (DESIGN "14z-z26").
+
+- What a player uses and breaks, taken over from PR #5 with credit to @OrbitalMan: supply crates, dynamic resupplies, buttons, levers, valve wheels, health and suit chargers, ammunition crates, missing ammunition pickups, trigger_push, trigger_remove, trigger_waterydeath, windows (they break as a whole).
+- The airboat of d1_canals_06: boarding, driving, gun, crashes, sounds, leaving it, across a level change.
+- The hunter-chopper: tracks, gun, bombs, bullrush, damage only from the airboat's gun and missiles, wreck.
+- Effect entities (env_flare, env_muzzleflash, env_dustpuff, env_ar2explosion), a vortigaunt's glowing hand and charges, the line of those who rope down.
+- The rising water of func_water_analog (d1_canals_03).
+- NPCs look and listen only with the player in their PVS or in combat, some wait to be seen; looks pass grates, windows and small props; bullets pass chain-link models; trains jump to path tracks with the teleport flag.
+
+**Seen in the packaged game:** the boat ride of d1_canals_06 and the first fly-by of d1_canals_01. Everything else of the second half is tested by unit tests and tests over the installed maps only, nothing of it beside retail.
+
+**Still on side branches (local, reports in the ignored artifacts/s82/swarm):** s82/physics is finished and already merged with the rest (constraints that break, slides, pulleys, motors, thrusters, sensors, magnets; no replays yet). Half done: tanks (func_tank and who mans it), goals (standoffs and small AI helpers), water (PR #5's water look, floating, splashes; just begun). First slices only, mostly not compiled: apc, mines, dropship, allies, sniper, wheels, antlions, gunship, turrets, strider.
 
 **Open differences found by the playtests** (the lists of sessions 79 to 81 stay, without swimming, attached lifts, magenta windows).
 
-- d1_canals_01, whole walk: the route fights now (both cops of the arrest scene fall to the crowbar, he then holds the dead man's pistol, which needs longer for the two boards after them). Parts not tried yet: the cop on the third flight and the stairs above him, the jump onto the stopped train and its ladder, the vent and the barrel stairs.
-- `item_item_crate` (supply crates, all over the canals) does not exist in ours; PR #5 has it.
-- Vortigaunt: the glow of his hand and the flying charges are not drawn; he does not charge on his own.
+- Water whose material has no base texture is drawn **magenta** (d1_canals_06, right after the first tunnel). PR #5 has the look of water.
+- In the airboat the HUD still shows the weapon's ammunition; no speed, headlight, wake or spray.
+- `item_item_crate`: OnCacheInteraction fired every tick while the player stood at a crate (seen before the merge; check again).
+- Windows go whole at the first hit (PR #5 has the panes); items placed by the map have no body; trigger_push does not move characters.
+- The chopper: no red lights, spotlight or bomb bay; npc_bullseye has no collider, so on d1_canals_02 it cannot break the planks it shoots at. d1_canals_08 to _10 were not run.
+- d1_canals_06 starts the player two units inside its floor; he is free after 1.6 s.
 - d1_trainstation_06: the pallet that leans in the first wagon lies flat in ours before he gets there.
-- Rappelling: the rope is not drawn, no shots on the way down, nobody clears the spot.
+- Rappelling: no shots on the way down, nobody clears the spot.
 - A landing or a start hovers up to two units over the floor in retail until the player walks; ours snaps.
 - env_entity_maker does not look for free room (spawnflag 8, five in the campaign); env_particlescript SetSequence does nothing (the scanners in d1_trainstation_06's sky).
-- Water: no splashes, no underwater picture, weapons fire as on land, nothing floats, func_water_analog (d1_canals_03) is no water. PR #5 has all but the last.
+- Water: no splashes, no underwater picture, weapons fire as on land, nothing floats. PR #5 has all of it.
 - Barney still pushes the player aside in the lab; the route walks round it.
 
-**Validation.** Runtime code 5c88331a: CI passed on Windows and macOS (run 51703140815); 1961 workspace tests, two known failures that only a release build shows (`rendering::tests`), Clippy and formatting clean; the regression pictures of 59cbf285 (26) show nothing new but the flashlight's battery panel. Gameplay replays, 74: 16 outcomes changed, each explained by the new footing, the doors' slabs or a bottle that rolls another way, and recorded; the movement check no longer wants the legs down in a jump. UI replays, 35: `power_hud` and `flashlight_availability` still expected a flashlight that drains the suit; corrected and passed; `background_reveal` fails as before (PR #5). The Break inputs after it (30ce0d35): CI passed on Windows and macOS (run 51707038076), gameplay replays 74 of 74. The charging and the furniture (41f54e49): 1016 tests of the simulation, Clippy, gameplay replays 74 of 74; UI replays were not run again, CI run 51711276333 was still going at the handoff. Frame time: **not measured**.
+**Validation.** Runtime code 5c88331a: CI passed on Windows and macOS (run 51703140815); 1961 workspace tests, two known failures that only a release build shows (`rendering::tests`), Clippy and formatting clean; the regression pictures of 59cbf285 (26) show nothing new but the flashlight's battery panel. Gameplay replays, 74: 16 outcomes changed, each explained by the new footing, the doors' slabs or a bottle that rolls another way, and recorded; the movement check no longer wants the legs down in a jump. UI replays, 35: `power_hud` and `flashlight_availability` still expected a flashlight that drains the suit; corrected and passed; `background_reveal` fails as before (PR #5). The Break inputs after it (30ce0d35): CI passed on Windows and macOS (run 51707038076), gameplay replays 74 of 74. The charging and the furniture (41f54e49): 1016 tests of the simulation, Clippy, gameplay replays 74 of 74; UI replays were not run again, CI run 51711276333 was still going at the handoff. Frame time: **not measured**. Runtime code 44199d2b: 1140 tests of the simulation, 93 of the core and 135 of source-assets, Clippy over the workspace and the architecture check pass. b8b055d8 (all of it but the teleporting trains and what stops a look) kept every outcome of the gameplay replays, 75 of 75. The gameplay replays of 44199d2b and its CI run 51827667673 were still going when this was written; UI replays were not run again.
 
 ## Current session 81 (2026-12-24)
 

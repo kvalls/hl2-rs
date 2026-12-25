@@ -2509,6 +2509,34 @@ Route test-inputs/routes/d1_trainstation_06.json, start to level change: ours 92
 Tools of this step: `hop`, `rise` and `attack` in routes; artifacts/s82/grid.py draws where the player's hull
 fits on a map; try06.py plays a stretch from any place; nplay.sh plays the route in retail.
 
+14z-z26. What the canals need: things to use, the airboat, the hunter-chopper, rising water (2026-12-25)
+
+- `crates.rs`, `chargers.rs`, `entities/buttons.rs`, `entities/brush_triggers.rs`, `entities/windows.rs`: after
+  PR #5 (@OrbitalMan). What a crate or a resupply can drop is loaded with the map as hidden templates
+  (`crates::append_pool`) and copied by the host. A held Use key comes as `Action::HoldUse`; scripts have
+  `use_held`. Windows stand in for PR #5's panes: at a merge PR #5's `breakable_surf` replaces them.
+- `vehicles.rs` with `vehicles/{seat,ride,exits,view,crash,crossing,script}.rs`: the seat and the ride, independent of
+  the kind of vehicle; `vehicles/airboat.rs` with its gun, looks and sounds is the first kind. The forces follow the
+  installed vphysics.dll's controller (own code): four pontoons on springs, thrust, drag, rudder, waves.
+  `physics/vehicles.rs` gives the body the script's mass, the collision groups of vehicles and of
+  `func_vehicleclip`, and asks what is under a pontoon. In the host `simulation/vehicle.rs` replaces the player's own
+  move while he sits. The jeep is to become a second kind.
+- `ai/track_pather.rs` (CAI_TrackPather), `ai/base_helicopter.rs` (CBaseHelicopter) and `ai/attack_helicopter.rs`:
+  rules without a world; `ai/runtime/helicopters.rs` is the stage that gives them sight, moves the body and carries out
+  their commands. Gunship and dropship are to use the first two. Bombs are projectiles (`projectiles/chopper_bomb.rs`).
+  `Stage::player_vehicle` tells the chopper what the player drives.
+- `map_effects.rs`: one-shot effect entities go to the explosions' particles; what burns on (env_flare) keeps its own
+  state. `effects/playing.rs` in the host lists every particle system the scene plays in one place.
+- `physics/waters.rs`: the map's liquid brushes and the volumes that move with a `func_water_analog`; the player, the
+  airboat and the bombs ask it. Nothing floats yet.
+- `ai/runtime/awake.rs`: only NPCs with the player in their PVS, in combat or with "always think" look and listen.
+  `physics/sight.rs`: what stops a look (CTraceFilterLOS, CBaseProp::CalculateBlockLOS); chain-link models have
+  CONTENTS_GRATE and let bullets by.
+- `Scene` derives Default; `empty_map` names only what the map decides, so a new part needs a field and nothing else.
+
+Tools of this step: a worktree per topic whose third-party builds are hard links; never link our own crates, or the
+trees overwrite each other's programs.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.
