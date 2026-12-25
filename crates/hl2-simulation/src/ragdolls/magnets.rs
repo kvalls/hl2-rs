@@ -90,25 +90,27 @@ fn force(world: &World, scene: &Scene, name: &str, center: Vec3) -> Option<Vec3>
     best.map(|(_, magnet)| magnet.pull(center))
 }
 
-/// CBaseCombatCharacter::Event_Killed: the magnet's force on top of what killed `npc`.
-pub(super) fn add_pull(world: &World, scene: &mut Scene, npc: usize) {
-    let Some(e) = world
-        .entities
-        .get(npc)
-        .filter(|e| e.class().starts_with("npc_"))
-    else {
-        return;
+/// CBaseCombatCharacter::Event_Killed: the force that killed an NPC (taken from the scene) and the
+/// magnet's on top of it.
+pub(super) fn death_force(
+    world: &World,
+    scene: &mut Scene,
+    npc: usize,
+) -> Option<(Vec3, Option<Vec3>)> {
+    let death = scene.npc_death_forces.remove(&npc);
+    let e = world.entities.get(npc);
+    let Some(e) = e.filter(|e| e.class().starts_with("npc_")) else {
+        return death;
     };
     let hull = crate::physics::npc_hull(e.class());
     let middle = hull.map_or(Vec3::Z * 36., |(mins, maxs)| (mins + maxs) / 2.);
-    let Some(state) = scene.states.get(npc) else {
-        return;
-    };
+    let center = scene.states.get(npc)?.origin + middle;
     let name = e.get("targetname").map_or("", str::trim);
-    if let Some(force) = force(world, scene, name, state.origin + middle) {
-        let death = scene.npc_death_forces.entry(npc);
-        death.or_insert((Vec3::ZERO, None)).0 += force;
-    }
+    let Some(pull) = force(world, scene, name, center) else {
+        return death;
+    };
+    let (force, at) = death.unwrap_or((Vec3::ZERO, None));
+    Some((force + pull, at))
 }
 
 #[cfg(test)]
@@ -143,8 +145,7 @@ mod tests {
         world.entities.extend(magnets.iter().map(magnet));
         let mut scene = Scene::new(&world);
         scene.npc_death_forces.insert(0, (Vec3::Y * 10., None));
-        add_pull(&world, &mut scene, 0);
-        let force = scene.npc_death_forces[&0].0 - Vec3::Y * 10.;
+        let force = death_force(&world, &mut scene, 0).unwrap().0 - Vec3::Y * 10.;
         (force != Vec3::ZERO).then_some(force)
     }
 

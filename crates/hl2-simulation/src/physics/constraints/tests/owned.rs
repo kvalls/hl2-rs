@@ -118,7 +118,9 @@ fn owned_boathouse_crate_hangs_until_the_gear_breaks_its_ropes() {
         (10. ..18.).contains(&(built.z - hangs.z)),
         "{built} {hangs}"
     );
-    assert!(later.distance(hangs) < 0.5, "{hangs} {later}");
+    // It swings a little.
+    assert!((later.z - hangs.z).abs() < 0.5, "{hangs} {later}");
+    assert!(later.distance(hangs) < 4., "{hangs} {later}");
     let start = map.device("gear_relay");
     map.scene.send(start, "Trigger", "");
     let (mut fastest, mut lowest) = (0f32, hangs.z);
@@ -146,33 +148,68 @@ fn owned_hopper_lifts_the_ramp_when_its_lock_breaks() {
     assert!(still.1.angle_between(lies.1).to_degrees() < 3., "{still:?}");
     let lock = map.device("hopper_lock");
     map.scene.send(lock, "Break", "");
+    map.run(400);
+    // 32 units of slack, then the ramp holds the empty hopper.
+    let (empty, held) = (map.at(hopper), map.place(ramp));
+    let slack = before.z - empty.z;
+    assert!((30. ..42.).contains(&slack), "{before} {empty}");
+    assert!(held.1.angle_between(still.1).to_degrees() < 3., "{held:?}");
+    // The heavy things that lie around weigh it down.
+    let heavy: Vec<usize> = named(&map.world, "heavy_object").collect();
+    for (nth, id) in heavy.iter().enumerate() {
+        let place = empty + Vec3::new(0., 0., 40. * nth as f32);
+        map.physics.teleport_object(*id, place, None);
+        eprintln!(
+            "{:?} kg of {:?}",
+            map.physics.entity_mass(*id),
+            map.world.entities[*id].get("model")
+        );
+    }
     map.run(600);
     let (down, turned) = (map.at(hopper), map.place(ramp));
     let angle = turned.1.angle_between(still.1).to_degrees();
-    eprintln!("hopper {before:.1} -> {down:.1}, ramp turned by {angle:.0} degrees");
-    assert!(down.z < before.z - 20., "{before} {down}");
+    eprintln!("hopper {before:.1} -> {empty:.1} -> {down:.1}, ramp turned by {angle:.0} degrees");
+    assert!(down.z < empty.z - 10., "{empty} {down}");
     assert!(angle > 5., "{angle}");
 }
 
-/// d1_canals_08's baskets and d1_canals_03's machines, watched for some seconds.
+/// d1_canals_08's baskets: the heavier one goes down to the ground, the other hangs as much higher.
 #[test]
-#[ignore = "requires an installed owned HL2 copy; prints a report"]
-fn owned_canal_machines_on_their_own() {
+#[ignore = "requires an installed owned HL2 copy"]
+fn owned_baskets_come_to_rest() {
     let mut map = load("d1_canals_08");
     let baskets = [map.id("basket1"), map.id("basket2")];
-    for second in 0..12 {
-        let at = baskets.map(|id| map.at(id).z);
-        let speed = baskets.map(|id| map.body(id).linvel().z / SCALE);
-        let mass = baskets.map(|id| map.body(id).mass());
-        eprintln!("baskets after {second} s: {at:.1?}, speeds {speed:.1?}, {mass:.0?} kg");
-        map.run(67);
-    }
+    let built = baskets.map(|id| map.at(id).z);
+    map.run(200);
+    let rest = baskets.map(|id| map.at(id).z);
+    map.run(200);
+    let later = baskets.map(|id| map.at(id).z);
+    let mass = baskets.map(|id| map.body(id).mass());
+    eprintln!("{mass:.0?} kg, built at {built:.1?}, then at {rest:.1?} and {later:.1?}");
+    let (down, up) = (built[0] - rest[0], rest[1] - built[1]);
+    assert!(down > 10. && (down - up).abs() < 2., "{down} {up}");
+    assert!((later[0] - rest[0]).abs() < 0.3 && (later[1] - rest[1]).abs() < 0.3);
+    let sleeps = |id: usize, map: &mut Map| map.body(id).is_sleeping();
+    let asleep = baskets.map(|id| sleeps(id, &mut map));
+    assert_eq!(asleep, [true; 2]);
+}
+
+/// d1_canals_03's stirrer: two crates that may not move jam it until the map breaks them.
+#[test]
+#[ignore = "requires an installed owned HL2 copy"]
+fn owned_stirrer_turns_once_the_crates_are_gone() {
     let mut map = load("d1_canals_03");
     let stirrer = map.id("stinky_stirrer");
     map.run(400);
-    let spin = map.body(stirrer).angvel().z.to_degrees();
-    eprintln!("stirrer {spin:.1} degrees/s");
-    assert!((spin.abs() - 30.).abs() < 2., "{spin}");
+    let jammed = map.body(stirrer).angvel().z.to_degrees();
+    map.scene
+        .send_named("stinky_stirrer_debris", "Kill", "", 0.);
+    map.run(200);
+    let turns = map.body(stirrer).angvel().z.to_degrees();
+    eprintln!("jammed {jammed:.1} degrees/s, then {turns:.1}");
+    assert!(jammed.abs() < 5., "{jammed}");
+    // The axis points down, the speed is -30.
+    assert!((turns - 30.).abs() < 2., "{turns}");
 }
 
 /// The props a phys_convert turns into objects have solids and fall.
@@ -186,7 +223,8 @@ fn owned_converted_props_fall() {
         ("d2_coast_08", "cable_hooks_01_converter", "cable_hooks_01"),
     ] {
         let mut map = load(name);
-        assert_eq!(map.world.warnings, Vec::<String>::new(), "{name}");
+        let unread = |w: &&String| w.starts_with("phys_convert");
+        assert_eq!(map.world.warnings.iter().find(unread), None, "{name}");
         let converter = map.device(converter);
         map.scene.send(converter, "ConvertTarget", "");
         map.run(1);

@@ -20,6 +20,12 @@ impl Physics {
         self.pull_pulleys(gravity, dt);
     }
 
+    /// What is left to do for them after the step.
+    pub(super) fn rest_devices(&mut self) {
+        self.rest_pulleys();
+        self.break_overloaded();
+    }
+
     /// A device whose entity is gone lets go without a word. One that a point_template keeps
     /// (`pending`) is made when it spawns, from how its objects stand then.
     pub(crate) fn follow_devices(

@@ -280,8 +280,7 @@ impl Ragdolls {
             self.skipped += 1;
             return;
         }
-        magnets::add_pull(world, scene, source);
-        let death = scene.npc_death_forces.remove(&source);
+        let death = magnets::death_force(world, scene, source);
         let hit_bone = scene.npc_force_bones.remove(&source);
         let parents: Vec<_> = rig.bones.iter().map(|b| b.parent).collect();
         if let Some((force, position)) = death {

@@ -1325,7 +1325,7 @@ impl Physics {
             &(),
         );
         self.time += f64::from(dt);
-        self.break_overloaded();
+        self.rest_devices();
         // physics_performanceparams_t::Defaults (SDK performance.h; CPhysicsHook keeps
         // them): world-space speed limits of 2000 u/s and 3600 deg/s per object.
         for (_, body) in self.bodies.iter_mut() {

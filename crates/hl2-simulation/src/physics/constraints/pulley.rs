@@ -181,14 +181,32 @@ impl Pulley {
                 if runs || body.is_sleeping() {
                     body.wake_up(runs);
                 }
-                let push = ropes[side].along * (-impulse * self.share[side]);
-                body.apply_impulse_at_point(push, ropes[side].at, false);
+                // Spread over the step like the weight it holds.
+                let force = ropes[side].along * (-impulse * self.share[side] / dt);
+                let arm = ropes[side].at - body.center_of_mass();
+                body.add_force(force, false);
+                body.add_torque(arm.cross(force), false);
             }
         }
     }
 }
 
 impl Physics {
+    /// The ropes' forces are for one step only.
+    pub(in crate::physics) fn rest_pulleys(&mut self) {
+        for constraint in self.joints.made.values() {
+            if !matches!(constraint.hold, super::Hold::Pulley(_)) {
+                continue;
+            }
+            for body in constraint.bodies {
+                if let Some(body) = self.bodies.get_mut(body) {
+                    body.reset_forces(false);
+                    body.reset_torques(false);
+                }
+            }
+        }
+    }
+
     /// One step of every pulley that is on; what a slide drives stays awake.
     pub(in crate::physics) fn pull_pulleys(&mut self, gravity: Vec3, dt: f32) {
         let bodies = &mut self.bodies;
