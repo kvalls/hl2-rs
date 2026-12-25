@@ -10,6 +10,8 @@ pub const RUNTIME_BODYGROUPS: &[(&str, &[usize])] = &[
     // StartEngine brings out) and the blur (MANHACK_BODYGROUP_BLUR 2) that replaces it at
     // speed. Without group 2 the blur bodies were never built and the blade stayed drawn.
     ("npc_manhack", &[1, 2]),
+    // CItem_AmmoCrate: its ammunition is gone while it is open after a use (PR #5).
+    ("item_ammo_crate", &[1]),
 ];
 /// Every body value reachable from `body` by setting `groups` (each to any submodel).
 pub fn body_variants(parts: &[(usize, i32)], body: i32, groups: &[usize]) -> Vec<i32> {

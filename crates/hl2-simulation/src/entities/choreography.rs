@@ -360,6 +360,9 @@ impl Scene {
         let Some(state) = self.states.get(id) else {
             return 0.;
         };
+        if let Some(time) = state.animation_time_override {
+            return time;
+        }
         if let Some(movement) = &state.movement_animation {
             return movement.elapsed;
         }

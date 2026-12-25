@@ -367,7 +367,7 @@ fn takes_damage(world: &World, physics: &Physics, id: usize) -> bool {
     physics.dynamic.contains_key(&id)
         || world.entities.get(id).is_some_and(|e| {
             e.class().starts_with("npc_")
-                || e.class().starts_with("prop_physics")
+                || crate::brush_solidity::is_breakable_prop(e.class())
                 || matches!(e.class(), "func_breakable" | "func_physbox")
         })
 }

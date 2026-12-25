@@ -39,6 +39,12 @@ pub fn solid(e: &Entity) -> bool {
     class && !passable_train && e.get("solid") != Some("0") && e.get("Solidity") != Some("1")
 }
 
+/// Whether `class` is a breakable physics or supply prop (`prop_physics*` or `item_item_crate`).
+/// From @OrbitalMan's PR #5.
+pub fn is_breakable_prop(class: &str) -> bool {
+    class.starts_with("prop_physics") || class == "item_item_crate"
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

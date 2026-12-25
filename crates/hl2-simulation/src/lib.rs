@@ -16,6 +16,7 @@ pub mod actors;
 pub mod ai;
 pub mod ai_hull;
 pub mod citizens;
+pub mod crates;
 pub mod entities;
 pub mod env_beam;
 pub mod env_sprite;

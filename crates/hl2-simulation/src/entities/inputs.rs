@@ -55,6 +55,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("prop_physics", objects::object),
     ("prop_physics_multiplayer", objects::object),
     ("prop_physics_override", objects::object),
+    ("item_item_crate", objects::object),
     ("func_physbox", objects::object),
     ("func_breakable", objects::breakable),
     ("prop_dynamic", objects::breakable),
@@ -100,6 +101,9 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("env_beam", beams::beam),
     ("env_sprite", beams::sprite),
     ("env_microphone", super::microphones::input),
+    ("item_dynamic_resupply", |scene, d| {
+        scene.resupply_input(d.id, d.input)
+    }),
 ];
 
 pub(super) use lights::spawn_lights;

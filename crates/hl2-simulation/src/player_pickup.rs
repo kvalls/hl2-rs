@@ -35,7 +35,7 @@ pub fn can_pickup(world: &World, physics: &Physics, id: usize) -> bool {
     let grenade = is_projectile_entity(id) && physics.dynamic.contains_key(&id);
     let usable = |e: &modkit_core::Entity| match e.class() {
         "func_physbox" => crate::npc_makers::flags(e) & 0x2000 == 0,
-        class => class.starts_with("prop_physics"),
+        class => crate::brush_solidity::is_breakable_prop(class),
     };
     if !grenade && !world.entities.get(id).is_some_and(usable) {
         return false;

@@ -169,7 +169,7 @@ impl Projectiles {
             // entity damage dispatch resolves both and skips unbreakable props.
             let damageable = entity.class().starts_with("npc_")
                 || matches!(entity.class(), "func_breakable" | "func_physbox")
-                || entity.class().starts_with("prop_physics");
+                || crate::brush_solidity::is_breakable_prop(entity.class());
             // BodyTarget, damage filters, water partition and blocked fraction
             // differ among native classes; supported collision shapes supply a
             // real closest point rather than an arbitrary origin-only radius.

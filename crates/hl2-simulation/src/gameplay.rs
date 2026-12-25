@@ -2092,7 +2092,7 @@ pub fn apply_hit(
         // GetBreakableDamage modifiers, break sound, gibs); that path decides whether
         // the entity can break.
         if matches!(e.class(), "func_breakable" | "func_physbox")
-            || e.class().starts_with("prop_physics")
+            || crate::brush_solidity::is_breakable_prop(e.class())
         {
             let kind = hits::bullet_kind(ammo_type, melee);
             let at = (direction, hit.position);

@@ -115,11 +115,12 @@ pub(super) fn fall_apart(
     // keyvalues, not on *_override props) calls ExplosionCreate at its center with both scaled by
     // the model scale; env_explosion takes integers and a zero radius means magnitude x 2.5.
     let entity = &world.entities[id];
-    if entity.class().starts_with("prop_physics") {
+    if crate::brush_solidity::is_breakable_prop(entity.class()) {
         let data = hits::prop_data_of(world, id);
         hits::prop_explosion(scene, physics, entity, id, data, attacker);
     }
     hits::record_prop_break(world, scene, physics, id);
+    scene.on_item_crate_break(world, id, activator(attacker));
 }
 
 /// The end of what an input broke since the last call.

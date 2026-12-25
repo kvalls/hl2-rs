@@ -138,7 +138,7 @@ impl Scene {
             // FCAP_DIRECTIONAL_USE: it takes the press, though no one drives it here.
             "func_tracktrain" => Caps::PRESS,
             "func_physbox" => when(flags & PHYSBOX_TELLS_USE != 0 || pickup(id), Caps::PRESS),
-            class if class.starts_with("prop_physics") => {
+            class if crate::brush_solidity::is_breakable_prop(class) => {
                 when(flags & PROP_TELLS_USE != 0 || pickup(id), Caps::PRESS)
             }
             class if ALLIES.contains(&class) || OTHER_USABLE_NPCS.contains(&class) => Caps::PRESS,

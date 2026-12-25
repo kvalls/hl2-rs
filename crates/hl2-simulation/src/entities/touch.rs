@@ -11,6 +11,7 @@
 //! Enable) touches everything inside it at once (PostClientActive, Enable).
 
 mod solids;
+pub(crate) use solids::own_box;
 
 use super::{is_vphysics_class, number, Scene, PLAYER};
 use crate::npc_makers::is_npc_class;

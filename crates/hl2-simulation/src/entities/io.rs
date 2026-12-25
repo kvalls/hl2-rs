@@ -1,6 +1,7 @@
 //! Entity I/O: firing outputs, resolving targets, queuing and delivering inputs, and +USE.
 
 use super::{glob, inputs, number, Pending, PhysGunPickup, Scene};
+use crate::brush_solidity::is_breakable_prop;
 use glam::Vec3;
 use modkit_core::{Entity, World};
 
@@ -168,7 +169,7 @@ impl Scene {
     pub fn prop_player_used(&mut self, world: &World, id: usize) {
         if world.entities.get(id).is_some_and(|e| {
             let flags = number(e, "spawnflags", 0.) as u32;
-            e.class().starts_with("prop_physics") && flags & 256 != 0
+            is_breakable_prop(e.class()) && flags & 256 != 0
                 || e.class() == "func_physbox" && flags & 0x8_0000 != 0
         }) {
             self.fire(id, "OnPlayerUse", usize::MAX);
@@ -179,7 +180,7 @@ impl Scene {
     /// a gravity gun pickup or a punt (activator: the player).
     pub fn prop_physgun_pickup(&mut self, world: &World, id: usize, reason: PhysGunPickup) {
         let class = world.entities.get(id).map_or("", |e| e.class());
-        if !class.starts_with("prop_physics") && class != "func_physbox" {
+        if !is_breakable_prop(class) && class != "func_physbox" {
             return;
         }
         self.physics_attackers.insert(id, self.time);
@@ -192,12 +193,15 @@ impl Scene {
         if class != "func_physbox" && reason != PhysGunPickup::Punt {
             self.fire(id, "OnPlayerPickup", usize::MAX);
         }
+        if class == "item_item_crate" {
+            self.crate_physgun_pickup(world, id, reason);
+        }
     }
 
     /// OnPhysGunDrop (+USE drop or throw, gravity gun drop or launch).
     pub fn prop_physgun_drop(&mut self, world: &World, id: usize) {
         let class = world.entities.get(id).map_or("", |e| e.class());
-        if class.starts_with("prop_physics") || class == "func_physbox" {
+        if is_breakable_prop(class) || class == "func_physbox" {
             self.physics_attackers.insert(id, self.time);
             self.fire(id, "OnPhysGunDrop", usize::MAX);
         }
@@ -245,7 +249,7 @@ impl Scene {
                 .push((id, input, p.parameter.clone(), p.activator));
             return;
         }
-        let (npc, physics_prop) = (class.starts_with("npc_"), class.starts_with("prop_physics"));
+        let (npc, physics_prop) = (class.starts_with("npc_"), is_breakable_prop(class));
         if (npc || physics_prop) && self.ignite_input(world, id, npc, &input, &p.parameter) {
             return;
         }

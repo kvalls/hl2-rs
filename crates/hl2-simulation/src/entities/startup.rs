@@ -158,6 +158,7 @@ impl Scene {
         self.makers = crate::npc_makers::NpcMakers::new(world, &mut self.states);
         self.spotlights = crate::point_spotlight::Spotlights::new(world);
         self.setup_spawn_parents(world);
+        self.spawn_crates(world);
         self.start_logic(world, new_game);
     }
 
@@ -276,6 +277,7 @@ impl Scene {
                 })
                 .to_lowercase(),
             animation_started: 0.,
+            animation_time_override: None,
             default_animation: e.get("DefaultAnim").unwrap_or("").into(),
             animation_done: None,
             scene_animation: None,

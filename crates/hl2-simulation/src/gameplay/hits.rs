@@ -7,7 +7,7 @@ use modkit_core::{Entity, PropData};
 /// A prop_physics' prop_data, from its model.
 pub fn prop_data_of(world: &World, id: usize) -> Option<&PropData> {
     let entity = world.entities.get(id)?;
-    if !entity.class().starts_with("prop_physics") {
+    if !crate::brush_solidity::is_breakable_prop(entity.class()) {
         return None;
     }
     world
@@ -36,7 +36,7 @@ fn prop_health(world: &World, entity: &Entity, id: usize) -> Option<f32> {
 /// health nor a health keyvalue).
 pub(super) fn breaks(world: &World, entity: &Entity, id: usize) -> bool {
     let class = entity.class();
-    let prop = class.starts_with("prop_physics");
+    let prop = crate::brush_solidity::is_breakable_prop(class);
     if prop_health(world, entity, id) == Some(0.)
         || (prop && spawn_health(world, entity, id).is_none())
     {

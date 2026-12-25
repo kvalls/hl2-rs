@@ -133,6 +133,8 @@ pub fn entity_body(vfs: &Vfs, entity: &modkit_core::Entity, entity_id: usize, mo
             | "npc_fastzombie"
             | "npc_fastzombie_torso"
             | "npc_poisonzombie"
+            // CItem_AmmoCrate::Spawn shows what is in it.
+            | "item_ammo_crate"
     ) {
         return body;
     }
@@ -366,6 +368,7 @@ pub use bodygroups::{body_variants, RUNTIME_BODYGROUPS};
 pub use chunks::used_chunk_models;
 pub mod ai_activities;
 mod geometry;
+pub mod pickups;
 mod prop_data;
 mod root_motion;
 pub use ai_activities::{
@@ -373,6 +376,7 @@ pub use ai_activities::{
     ZOMBIE_AI_ACTIVITIES,
 };
 pub use geometry::{read_model_levels, read_model_variant, root_lod_index, ModelLevels};
+pub use pickups::{charger_model, crate_model, supply_model};
 pub use prop_data::resolve_prop_data;
 pub(crate) use root_motion::clip_root_motion;
 #[cfg(test)]
@@ -448,14 +452,9 @@ fn append_entity_models(world: &mut World, vfs: &Vfs) {
         } else {
             None
         };
-        let item_model = match entity.class() {
-            "item_healthkit" => Some("models/items/healthkit.mdl"),
-            "item_healthvial" => Some("models/healthvial.mdl"),
-            "item_battery" => Some("models/items/battery.mdl"),
-            "item_suit" => Some("models/items/hevsuit.mdl"),
-            "item_ammo_pistol" | "item_ammo_pistol_large" => Some("models/items/boxsrounds.mdl"),
-            _ => None,
-        };
+        let item_model = supply_model(entity.class())
+            .or_else(|| charger_model(entity.class()))
+            .or_else(|| crate_model(entity));
         if let Some(model) = entity
             .get("model")
             .filter(|m| m.ends_with(".mdl"))
@@ -475,9 +474,9 @@ fn append_entity_models(world: &mut World, vfs: &Vfs) {
                     .and_then(|s| s.parse::<f32>().ok())
                     .filter(|s| s.is_finite() && *s > 0.)
                     .unwrap_or(1.),
-                kind: entity.class().into(),
+                kind: pickups::model_kind(entity.class()).into(),
                 // A prop_ragdoll collides through its ragdoll solids, not a model collider.
-                solid: !entity.class().starts_with("item_")
+                solid: (!entity.class().starts_with("item_") || pickups::solid_item(entity.class()))
                     && !entity.class().starts_with("weapon_")
                     && entity.class() != "prop_ragdoll"
                     // CRagGib::Spawn: FSOLID_NOT_SOLID, then a client ragdoll.
