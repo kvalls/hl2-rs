@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-26 - Stage 5 attribution: crowd `PostUpdate` and the held weapon
+
+- Agent/model: Claude Code desktop, Claude Sonnet 5.6 (`claude-sonnet-5-6`). No subagents.
+- Changed: `docs/performance.md`, `docs/optimization-backlog.md` (O59, O60, O61). No code.
+- Why: two frame costs at maxed settings had no names.
+- Tested how: release builds at 3456x2168, muted; a Chrome trace of the static spawn and the crowd split by system, a temporary single-threaded-executor switch, three alternating untraced runs per case, one Metal System Trace each without a weapon, with a crowbar and with its blur off. Temporary edits removed. The weapon split added three rounds with the viewmodel camera forced on and one trace.
+- Result: of the crowd's untimed `PostUpdate` 92% has a name (executor gaps, Bevy visibility, change checks and transforms, studio decals, audio); none of it waits for the GPU. The weapon costs 1.93 ms: viewmodel motion blur 1.18, the rest 0.71 (empty viewmodel camera 0.15, model draw 0.56, by a temporary forced-camera switch). See `docs/performance.md`.
+- Still broken or not tested: what the 0.56 ms of the model draw is made of (guess: full-frame load and resolve), waits inside systems' own parallel tasks, live window and pacing, Windows, other weapons.
+- Next: the coordinator picks from the ranking.
+
 ## 2026-12-26 - Record the coast differences against a recompiled Linux build
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.
@@ -5171,7 +5181,6 @@ Plugin rules read: yes; exceptions: none (the hl2-debug kind-index match gains t
 - Still broken or not tested — Direct comparison to retail and interactive play are **not tested**. Combat can diverge between builds because animation poses also drive hitboxes.
 - Next — Check the result during ordinary play if sliding is still visible.
 
-
 ## 2026-12-04 — Reuse objective maps and spawn three crowds
 
 - Agent/model — Codex desktop, exact model ID not recorded.
@@ -5181,7 +5190,6 @@ Plugin rules read: yes; exceptions: none (the hl2-debug kind-index match gains t
 - Result — All checks passed. Five loads kept one Station 02 world and spawned all 355 actors. The HUD counted 45 elites, 160 plaza Combine and 150 manhacks. All ground troopers settled and all manhacks remained airborne. In the three-batch run, each objective completed independently when its own crowd was cleared.
 - Still broken or not tested — Interactive combat, Windows runtime and direct retail stack behavior are **not tested**. Clearance searches nearby positions at the authored height and reports if none fit.
 - Next — Use `objectives load cfg/3crowds_spawn.json` for crowd playtests.
-
 
 ## 2026-12-02 — Preserve NPC travel speed while aiming sideways
 
@@ -5193,7 +5201,6 @@ Plugin rules read: yes; exceptions: none (the hl2-debug kind-index match gains t
 - Still broken or not tested — Combat diverges when actors move differently. Foreground F4 play, owned retail movement trajectory comparison, and Windows runtime are **not tested**.
 - Next — Verify the feel in the owner's original plaza setup if another slowdown is observed.
 
-
 ## 2026-12-02 — Capture Canals foreground sky and flashlight pacing
 
 - Agent/model — Codex desktop, exact model ID not recorded. Foreground play by the owner.
@@ -5203,7 +5210,6 @@ Plugin rules read: yes; exceptions: none (the hl2-debug kind-index match gains t
 - Result — Zero recorded pipeline compiles or dropped events. GPU busy p99 7.90 ms for first-window frames without the pass and 9.73 ms in the flashlight-on trace, which showed 83.8 effective FPS.
 - Still broken or not tested — View and gameplay changed between windows. Matched fixed-view flashlight A/B, per-system stall attribution, and Windows runtime are **not tested**.
 - Next — Isolate flashlight cost with matched scenery and measure the remaining frame spikes.
-
 
 ## 2026-12-02 — Verify O18 across NPC populations and count optimized sight stacks
 
@@ -5215,7 +5221,6 @@ Plugin rules read: yes; exceptions: none (the hl2-debug kind-index match gains t
 - Still broken or not tested — Whole-frame improvement varies by workload. Windows runtime is **not tested**.
 - Next — Capture live Canals sky and flashlight pacing for O1/O9.
 
-
 ## 2026-12-02 — Complete O47 combat locality and reconcile O50 precache verification
 
 - Agent/model — Codex desktop, exact model ID not recorded. Prior implementation and measurements by Antigravity (Gemini, exact model ID not recorded).
@@ -5225,7 +5230,6 @@ Plugin rules read: yes; exceptions: none (the hl2-debug kind-index match gains t
 - Result — 114 replays passed. Eight active ragdolls cost about 0.82 ms/tick more than the same eight settled. O47 mixed-crowd physics fell 2.68% by median paired ratio. Whole-frame differences were within baseline run variation. O50 measurements include the load and the two developer input paths.
 - Still broken or not tested — Active falling ragdolls retain solver cost. Live Canals sky/flashlight pacing and Windows runtime are **not tested** in this checkpoint.
 - Next — Check O18 NPC sight and AI scaling, then prioritize the remaining costs that reproduce during ordinary play.
-
 
 ## 2026-12-02 — Record Rust and Bevy QA follow-ups
 
@@ -5361,7 +5365,6 @@ Plugin rules read: yes; exceptions: none (the hl2-debug kind-index match gains t
 - Still broken or not tested — full shared replay suite, `O32` manhack sweep, multi-round `sector_locality.py`, Low/High shadow split & 30/60 counts for `O46`, live foreground run, and Windows runtime are **not tested**.
 - Next — hand back to planner for the next backlog priority.
 
-
 ## 2026-12-01 — Lift `frame_windows` history cap and add `fps_below` / `--wait-objective` capture triggers
 
 - Agent/model — Antigravity (Gemini; model id not recorded).
@@ -5375,7 +5378,6 @@ Plugin rules read: yes; exceptions: none (the hl2-debug kind-index match gains t
 - Result — validation and Windows cross-check passed; `git diff -- crates/` touches only `canvas_renderer/frame_windows.rs`.
 - Still broken or not tested — live interactive `--wait-objective` `metal-record` run and Windows runtime are **not tested**.
 - Next — profile `O18`/`O46`/`O47` crowd and prop CPU scaling on HEAD before selecting optimizations.
-
 
 ## 2026-12-01 — Warm ragdoll-fade variants, retain paused viewmodel prepass, and log pipeline state tags (O9)
 
@@ -5391,7 +5393,6 @@ Plugin rules read: yes; exceptions: none (the hl2-debug kind-index match gains t
 - Still broken or not tested — live foreground `d1_canals_01` re-capture and Windows runtime are **not tested**.
 - Next — lift `frame_windows` history cap, add `fps_below` objective + log triggers for `metal-record`, and profile `O18`/`O46`/`O47` crowd/prop CPU scaling.
 
-
 ## 2026-12-01 — Remove Ultra world motion blur tier, keeping Disabled/Enabled/Advanced (O1, O20)
 
 - Agent/model — Antigravity (Gemini; model id not recorded).
@@ -5405,7 +5406,6 @@ Plugin rules read: yes; exceptions: none (the hl2-debug kind-index match gains t
 - Still broken or not tested — live foreground `d1_canals_01` `pacing` re-capture, `check_cutout_alpha.py`, `check_weapon_blur.py`, `check_blur_performance.py`, and Windows runtime are **not tested**.
 - Next — re-verify outdoor live `pacing` or inspect remaining active `viewmodel_animation_blur` p99 spikes (`O20`) / crowd CPU on Rapier `0.36.1` (`O18`/`O47`).
 
-
 ## 2026-12-01 — Live Canals 01 pacing, outdoor Metal GPU trace, and F3/F4 check (O1, O3, O9, O20, O22, O50)
 
 - Agent/model — Antigravity (Gemini; model id not recorded); the owner played in front.
@@ -5415,7 +5415,6 @@ Plugin rules read: yes; exceptions: none (the hl2-debug kind-index match gains t
 - Result — Metal pacing (`1,753` displayed frames): `94.9%` 1-refresh, `4.8%` (`84`) 2-refresh, `0.1%` 3-refresh, `0.2%` 4-refresh, `97` repeated refreshes, **effective `113.7 FPS`**. Metal GPU busy (`1,755` frames): **mean `6.86 ms`, p50 `6.36`, p95 `10.34`, p99 `11.43`, max `12.46`, `322/1,755` frames (`18.3%`) > `8.33 ms`**; top GPU costs are `main_pass_3d` (`2.685` Frag + `0.479` Vert `ms/f`), `early prepass` (`0.936 + 0.333`), Ultra world motion blur (`~1.112 ms/f` across passes at `0.9/f`), active `viewmodel_animation_blur` spikes (`2.293 ms` mean, `4.098 ms` p99, `4.48 ms` max at `0.2/f`, plus `weapon_reduce_4` `0.452` mean / `1.38` max), `source_bloom` (`0.512 + 0.107`), and `simple_pass_3d` (`0.508 + 0.071`). `--profile` (`163,325` samples): `frame_total` mean `8.533 ms` (`p95 <=9.250`, `p99 <=17.500`), `render_views` mean `4.349`, `render_graph` mean `1.764`, `PostUpdate` mean `1.864` (`F3`/`F4` peaks `12.76` / `13.86 ms`). `pipeline_compiles` (`16` total): `0` flashlight depth-shadow compiles; `10` in ordinary play (`3` `effects.wesl`, `7` `source.wesl`), `6` in `dev_late_precache` / post-spawn (`source.wesl` only, `1` + `4` after `F4` + `1`). `resources.jsonl`: RSS p50 `1,115.5 MB` (max `1,218.0`), swap `-19.5 MB`, `outdoor_pacing` GPU busy mean `95.0%` (max `99.0%`).
 - Still broken or not tested — `frame_windows` kept only the trailing `129` 1 s windows (`1,367` earlier windows dropped by the ring cap); Windows runtime is **not tested**. Player also noted during play that broken wooden door planks on `d1_canals_01` disappeared and floor bottles produced no gibs (unverified against retail).
 - Next — cut GPU headroom in `O1`/`O20` (`viewmodel_animation_blur` `4.098 ms` p99 spikes and/or Ultra world blur `~1.11 ms/f`) or re-run headless crowd checks (`O18`/`O47`) on Rapier 0.36.1; optionally add an `fps_below` objective condition and inspect `d1_canals_01` planks/bottle gibs.
-
 
 ## 2026-12-01 — Keep pasted console text visible during caret navigation
 
@@ -7295,7 +7294,6 @@ Plugin rules read: yes; exceptions: none (the hl2-debug kind-index match gains t
 - Result: The automatic run rejected an invalid token, kept the same PID and map with the console closed, reused the authenticated endpoint on repeat attach and removed credentials on normal exit. Manual activation and startup RCON remained functional.
 - Still broken or not tested: The first capture checked UI before the startup transition settled, so the replacement fixture waits for the expected gameplay state. Windows and Linux runtime attachment, windowed focus and separate idle CPU timing are **not tested**. Builds with the manual command but without the new endpoint still need manual activation.
 - Next: Use the updated skill with an ordinary running game.
-
 
 ## 2026-11-27 session 74: dependency replays explained, main past the dependencies, rapier 0.36 compiles (Claude Code desktop, claude-opus-5-5)
 
@@ -11338,7 +11336,6 @@ Rust visibility compile failed, then corrected; evidence retained.
 
 **Next:** Use the saved cvar in any mode or toggle it from background debug; retain default 0 for ordinary aspect-based selection.
 
-
 ## 2026-10-29 Rename viewmodel debug mode and append the latest tuning snapshot
 
 **Agent/model:** Codex desktop; GPT-6 family, exact identifier not exposed. No subagents.
@@ -11352,7 +11349,6 @@ Rust visibility compile failed, then corrected; evidence retained.
 **Still broken or not tested:** Interactive desktop scrolling and Windows GPU runtime not retested; toolkit scroll/selection behavior and the live packaged emission path are verified.
 
 **Next:** Use the renamed command; each subsequent tuning edit brings its snapshot to the end without accumulating stale copies.
-
 
 ## 2026-10-29 Omit implicit zero defaults from viewmodel console snapshots
 
@@ -11368,7 +11364,6 @@ Rust visibility compile failed, then corrected; evidence retained.
 
 **Next:** Continue tuning with compact snapshots; no manual cleanup of implicit zero fields is needed.
 
-
 ## 2026-10-29 Extend confirmation buttons for raster-scale text padding
 
 **Agent/model:** Codex desktop; GPT-6 family, exact identifier not exposed. No subagents.
@@ -11383,7 +11378,6 @@ Rust visibility compile failed, then corrected; evidence retained.
 
 **Next:** Ordinary interactive review of the extended button across display scales and translations.
 
-
 ## 2026-10-29 Document non-retail video controls and developer tools
 
 **Agent/model:** Codex desktop; GPT-6 family, exact identifier not exposed. No subagents.
@@ -11396,7 +11390,6 @@ Rust visibility compile failed, then corrected; evidence retained.
 
 **Next:** Keep the guide synchronized when these controls or their persistence change.
 
-
 ## 2026-10-29 Final UI validation and idle-caption fast path
 
 **Agent/model:** Codex desktop; GPT-6 family, exact identifier not exposed. No subagents.
@@ -11408,7 +11401,6 @@ Rust visibility compile failed, then corrected; evidence retained.
 **Still broken or not tested:** Interactive desktop clipboard roundtrip, Windows GPU runtime, native runtime image parity and sustained thermally controlled timing are not tested. The earlier offset triplet was visible in a baseline capture; missing values were not reproduced. The shared layout now names and retains every axis explicitly.
 
 **Next:** Ordinary interactive platform playtesting; all requested implementation checkpoints are committed. Unrelated scratch files were not changed.
-
 
 ## 2026-10-29 Preserve opaque weapon interiors during Advanced blur
 
@@ -11426,7 +11418,6 @@ Rust visibility compile failed, then corrected; evidence retained.
 
 **Next:** Record final UI evidence and retain the packaged artifacts for review.
 
-
 ## 2026-10-29 Caption style-boundary regression and console draw allocation
 
 **Agent/model:** Codex desktop; GPT-6 family, exact identifier not exposed. No subagents.
@@ -11438,7 +11429,6 @@ Rust visibility compile failed, then corrected; evidence retained.
 **Still broken or not tested:** Native runtime comparison and interactive desktop clipboard roundtrip not tested.
 
 **Next:** Finish packaged captures and weapon-blur evidence.
-
 
 ## 2026-10-29 Console input selection and clipboard editing
 
@@ -11452,7 +11442,6 @@ Rust visibility compile failed, then corrected; evidence retained.
 
 **Next:** Final packaged captures and SMG blur regression/performance checks.
 
-
 ## 2026-10-29 Contain long captions and reflow on resize
 
 **Agent/model:** Codex desktop; GPT-6 family, exact identifier not exposed. No subagents.
@@ -11464,7 +11453,6 @@ Rust visibility compile failed, then corrected; evidence retained.
 **Still broken or not tested:** Packaged commentary visual comparison pending. Native runtime comparison not tested.
 
 **Next:** Commit console editing; verify the final packaged UI.
-
 
 ## 2026-10-29 Confirmation label sizing
 
@@ -11481,7 +11469,6 @@ Rust visibility compile failed, then corrected; evidence retained.
 **Next:** Caption overflow and console selection.
 
 **Checkpoint integration:** Extracted existing scheme loading, font-family discovery, HUD caption drawing, AI-disabled drawing, actor pose access and lifecycle tests to repair pre-existing architecture failures without accepting growth. Tightened the baseline. The viewmodel overlay now labels offset.x/y/z separately and sizes itself for every supplied row. A pre-change packaged capture already showed the triplet; the missing-value report was not reproduced at 1024x768. Workspace validation passed before the presentation-only row clarification; final packaged capture follows.
-
 
 ## 2026-10-29 Merge main into orbitalman/hl2-ui
 
@@ -18684,7 +18671,6 @@ Also fixed: the check scripts' watchdog `sleep` outlived its subshell and kept t
 
 **Still broken/not tested:** native execution,ABI,audio/animation/camera playback,ordinary traversal and Rust parity not tested. Queue/speaker/package finalization now passes;preseal cinematic actor-query failure was corrected and retained. The first-map handoff carries16 explicit gaps;SpeakerThink remains missing/SDK-only for recurrence. **Next:** finalize the first-map handoff,then advance detailed research to trainstation02 while carrying open runtime questions.
 
-
 ## 2026-10-18: first-map scene handoff continuation (research only)
 
 **Agent/model:** Codex desktop, GPT-6 family; exact model identifier not exposed. Material research workers: inventory_review, scene_lifecycle and scripted_sequences, inherited model; exact identifiers not exposed.
@@ -18696,7 +18682,6 @@ Also fixed: the check scripts' watchdog `sleep` outlived its subshell and kept t
 **Tested how/result:** parent reruns of16j scheduler, actor-eligibility, intro-camera and additive16h acceptance pass; the original16h child closure still fails as documented. Native/ABI/ordinary campaign/Rust parity **not tested**. Animation dependency finalization and independent camera audit remain pending. No Rust/build/Git/installed-game changes.
 
 **Next:** finish pending checks and response/context prerequisites, then deliver the first-map implementation/replay checklist before detailed trainstation02 research.
-
 
 ## 2026-10-16 session 21 (cont.): NPC-vs-NPC enemies, ai_relationship, gunfire sounds, chase repath, dynamic graph links, path simplification/turn rate (`wip/npc-ai-20261014`)
 
@@ -20320,13 +20305,11 @@ Follow-up (owner report: Barney was talking to the default blue screen): all eig
 
 Actor gaze origin/forward now come from the owned animated eyes attachment, with model view-offset fallback. Eye presentation caches one skin pose per visible actor and shares it with iris projection, preserving cycler meshes. Malformed/singular/overflowing attachment records are rejected; PVS latching, native head-pose controls and full layered animation remain unfinished.
 
-
 ## 2026-10-05 - authored scene attention
 
 **Agent/model:** not recorded.
 
 Shared simulation now executes compiled LOOKAT events with normalized-time scene/event ramps, timed deduplicated interests, target aliases, pause refresh and cancellation expiry. Bevy projects both eyes toward one selected actor target; monitor/player/self behavior is capture-verified in a deliberately seeded security02 fixture. Retained simulation/reporting consumes the same queue. Head/facial controls and native random/tactical attention remain unfinished; this is not campaign or retail AI parity.
-
 
 ## 2026-10-05: shared pause/console and Bevy campaign host
 
@@ -20337,7 +20320,6 @@ Moved the retained console parser/history/cheat gates and resource-driven pause 
 Added asynchronous owned-map decoding with simulation/script clocks frozen while loading. Successful transitions replace map-owned draws/audio and carry landmark-relative eye position/inventory with rebased weapon deadlines; direct map starts fresh. Missing maps preserve the current level. Testing exposed repeated same-map loads from input-only changelevel brushes; shared touch handling now honors their 0x2 flag while retaining explicit ChangeLevel input. Full saved entity/global/player state and ordinary campaign completion remain unfinished.
 
 267 normal tests, thirteen owned-install tests and strict Clippy pass. Packaged console/campaign captures pass 45 checks, including 720p/borderless1080p UI, actual paused audio sinks, two real station exit transitions, failure recovery and camera cleanup. Retained-host and weapon/movement regressions are recorded in validation.md. No game files or native research are published.
-
 
 ## 2026-10-05: shared effects presented in Bevy
 
@@ -20355,13 +20337,11 @@ Moved the retained owned-resource HUD into engine-independent hl2-ui with an exp
 
 Packaged white-crosshair captures match the accepted retail five-pixel positions at 720/1080. Selection preserves active ammo, secondary-panel motion is captured at start/intermediate/end, and the door/weapon and bench fixtures remain passing. Native font rasterization and blend/gamma equivalence are still partial. Audio, pause/console, projectile/impact presentation and campaign host migration remain open.
 
-
 ## 2026-10-04: Bevy entity, weapon and animated presentation bridge
 
 **Agent/model:** not recorded.
 
 Moved the tested entities/gameplay/NPC/projectile/selection implementations into hl2-simulation and retained host re-exports. Shared actor/viewmodel preparation preserves clip loading. Bevy now runs scene, weapon, moving collider, NPC/projectile, rigid-body and player state in retained order. Local entity meshes follow authoritative poses/visibility; CPU skeletal animation updates bounds; an independent viewmodel pass preserves the existing projection. F3, weapon buckets/wheel, confirming/fire/reload/previous, E use and G test impulse are connected. Quick-click and pause/selection suppression regressions pass. Packaged bench and station-door/secondary-weapon fixtures pass; HUD/audio/effects/campaign host migration remains next.
-
 
 ## 2026-10-04: shared collision and Bevy player movement
 
