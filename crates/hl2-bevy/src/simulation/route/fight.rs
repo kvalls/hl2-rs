@@ -5,8 +5,8 @@
 use glam::{Vec2, Vec3};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Whoever is further away is left alone.
-pub const FAR: f32 = 1300.;
+/// Whoever is further away is left alone: a pistol only wastes its rounds there.
+pub const FAR: f32 = 800.;
 /// How long (s) he waits for somebody to come back into sight.
 const MEMORY: f64 = 1.;
 /// Seconds at one foe that change nothing: he leaves it alone for as long.
@@ -20,6 +20,10 @@ const BACK: f32 = 400.;
 const NEAR_COVER: f32 = 130.;
 /// As near a crowbar has to be.
 const CLUB: f32 = 64.;
+/// Without a round left he goes only for whom he can walk up to: so near, and hardly above or
+/// below him. From everybody else he walks on.
+const CHARGE: f32 = 600.;
+const CHARGE_UP: f32 = 100.;
 /// How far apart the places are that he remembers of his way, and how many.
 const TRAIL_STEP: f32 = 24.;
 const TRAIL: usize = 60;
@@ -37,8 +41,8 @@ pub struct Arms {
     pub weapon: String,
     /// Rounds in the gun; `None`: a club or bare hands.
     pub rounds: Option<i32>,
-    /// He has a gun, if not in his hand.
-    pub gun: bool,
+    /// The gun with rounds left that he takes for a fight, if he has one.
+    pub gun: Option<String>,
     pub health: f32,
 }
 
@@ -95,8 +99,10 @@ impl Fight {
         if let Some(id) = self.foe {
             *self.spent.entry(id).or_default() += passed;
         }
-        let left_alone = |foe: &&Foe| self.tired.get(&foe.id).is_none_or(|&until| until < time);
-        let mut open = foes.iter().filter(left_alone);
+        let rested = |foe: &Foe| self.tired.get(&foe.id).is_none_or(|&until| until < time);
+        let reach = |to: Vec3| to.truncate().length() < CHARGE && to.z.abs() < CHARGE_UP;
+        let mut open =
+            (foes.iter()).filter(|foe| rested(foe) && (arms.gun.is_some() || reach(foe.at - feet)));
         let same = (self.foe).and_then(|id| open.clone().find(|foe| foe.id == id));
         let Some(&foe) = same.or_else(|| open.next()) else {
             return self.waits(time, feet, arms);
@@ -111,11 +117,11 @@ impl Fight {
         self.last = Some((time, foe.at));
         if self.back.is_none() && arms.health < WEAK && self.hid.insert(foe.id) {
             self.back = self.cover(feet, hidden, BACK);
-        } else if self.back.is_none() && arms.rounds == Some(0) {
+        } else if self.back.is_none() && arms.rounds == Some(0) && arms.gun.is_some() {
             self.back = self.cover(feet, hidden, NEAR_COVER);
         }
         let far = (foe.at - feet).truncate().length() > CLUB;
-        let charge = (arms.rounds.is_none() && !arms.gun && far).then(|| towards(feet, foe.at));
+        let charge = (arms.gun.is_none() && far).then(|| towards(feet, foe.at));
         Some(Act {
             look: foe.at,
             shoots: true,
@@ -186,7 +192,7 @@ mod tests {
     const GUN: fn(i32, f32) -> Arms = |rounds, health| Arms {
         weapon: "weapon_pistol".into(),
         rounds: Some(rounds),
-        gun: true,
+        gun: Some("weapon_pistol".into()),
         health,
     };
     const COP: Foe = Foe {
@@ -207,9 +213,13 @@ mod tests {
         assert!(!tick(1.5, &[]).unwrap().shoots);
         assert_eq!(tick(2.5, &[]), None);
         // Whoever cannot be hit does not keep him for good.
-        assert!(tick(3., &[COP]).is_some());
-        assert_eq!(tick(13.1, &[COP]), None);
-        assert_eq!(tick(14., &[COP]), None);
+        let ticks = |from: f64, to: f64| {
+            let count = ((to - from) / 0.015) as u32;
+            (0..count).map(move |tick| from + f64::from(tick) * 0.015)
+        };
+        assert!(ticks(3., 12.5).all(|time| tick(time, &[COP]).is_some()));
+        assert!(ticks(12.5, 13.2).any(|time| tick(time, &[COP]).is_none()));
+        assert!(ticks(13.2, 22.).all(|time| tick(time, &[COP]).is_none()));
     }
 
     #[test]
@@ -237,7 +247,13 @@ mod tests {
             health: 90.,
             ..Default::default()
         };
-        let act = Fight::default().tick((0., Vec3::ZERO), &[COP], &|_| true, &arms);
-        assert_eq!(act.unwrap().way, Some(Vec2::X));
+        let tick = |foe: Foe| Fight::default().tick((0., Vec3::ZERO), &[foe], &|_| true, &arms);
+        assert_eq!(tick(COP).unwrap().way, Some(Vec2::X));
+        // Whom he cannot reach he does not wait for: he walks on.
+        let above = Foe {
+            at: Vec3::new(300., 0., 170.),
+            ..COP
+        };
+        assert_eq!(tick(above), None);
     }
 }

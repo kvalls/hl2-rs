@@ -253,10 +253,21 @@ impl super::Simulation {
         let inventory = &game.inventory;
         let magazine = (game.weapons.get(&inventory.active)).map_or(0, |gun| gun.magazine);
         let clip = inventory.owned.get(&inventory.active).copied();
+        // The one in his hand, else the heaviest that still has rounds.
+        let loaded = |(class, clip): &(&String, &i32)| {
+            let spare = inventory.reserve_for(class, &game.weapons);
+            let gun = game.weapons.get(*class);
+            gun.is_some_and(|gun| gun.magazine > 0) && (**clip > 0 || spare > 0)
+        };
+        let best = |(class, _): &(&String, &i32)| {
+            let weight = game.weapons.get(*class).map(|gun| gun.weight);
+            (**class == inventory.active, weight)
+        };
+        let gun = inventory.owned.iter().filter(loaded).max_by_key(best);
         super::route::Arms {
             weapon: inventory.active.clone(),
             rounds: (magazine > 0).then(|| clip.unwrap_or(0)),
-            gun: magazine > 0,
+            gun: gun.map(|(class, _)| class.clone()),
             health: inventory.health,
         }
     }

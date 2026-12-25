@@ -188,10 +188,9 @@ pub struct Walker {
     sidestep: Option<(f64, i8)>,
     last_side: i8,
     fight: fight::Fight,
-    /// The weapon his route wants, his gun, whether a fight changed what he holds, and when he
-    /// last reached for another weapon.
+    /// The weapon his route wants, whether a fight changed what he holds, and when he last
+    /// reached for another weapon.
     wanted: Option<String>,
-    gun: Option<String>,
     fought: bool,
     asked: f64,
     /// What went wrong, for the log.
@@ -246,7 +245,6 @@ impl Walker {
             last_side: -1,
             fight: Default::default(),
             wanted: None,
-            gun: None,
             fought: false,
             asked: 0.,
             troubles: Vec::new(),
@@ -334,11 +332,7 @@ impl Walker {
             return None;
         }
         let here = (seen.time, seen.feet);
-        let arms = Arms {
-            gun: self.gun.is_some(),
-            ..seen.arms.clone()
-        };
-        let act = (self.fight).tick(here, seen.foes, seen.hidden, &arms)?;
+        let act = (self.fight).tick(here, seen.foes, seen.hidden, &seen.arms)?;
         let waits = |at: f64| at + f64::from(TICK);
         self.since = self.since.map(waits);
         self.arrived = self.arrived.map(waits);
@@ -351,15 +345,13 @@ impl Walker {
     /// strikes or fights with it.
     fn reaches_for(&mut self, seen: &Seen, step: &Step, fights: bool) -> Option<String> {
         const AGAIN: f64 = 0.7;
-        if seen.arms.rounds.is_some() {
-            self.gun = Some(seen.arms.weapon.clone());
-        }
         self.fought |= fights;
         if !fights && !step.attack && step.fight.is_none() {
             return None;
         }
-        let want = if fights { &self.gun } else { &self.wanted };
-        let want = want.clone().filter(|_| self.fought);
+        let gun = || (seen.arms.gun.clone()).or_else(|| Some("weapon_crowbar".into()));
+        let want = if fights { gun() } else { self.wanted.clone() };
+        let want = want.filter(|_| self.fought);
         let Some(want) = want.filter(|want| *want != seen.arms.weapon) else {
             self.fought &= fights;
             return None;
