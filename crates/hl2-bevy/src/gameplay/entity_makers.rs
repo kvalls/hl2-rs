@@ -67,6 +67,8 @@ impl Gameplay {
             physics.set_weapon_group(id);
         }
         self.model_draws.push(id);
+        self.spawn_log
+            .push(serde_json::json!({"entity_maker":self.world.entities[id].class(),"entity":id,"origin":copy.origin.to_array(),"angles":angles.to_array()}));
         Ok(id)
     }
 }

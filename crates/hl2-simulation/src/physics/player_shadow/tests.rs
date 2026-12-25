@@ -291,6 +291,33 @@ fn a_landing_gives_a_crate_on_the_floor_the_whole_blow() {
     }
 }
 
+/// d1_trainstation_06's yard: three plastic crates lie on the ballast. Stepping down from them flung
+/// the player over the roofs while his shadow was driven down after his feet, into the crate.
+#[test]
+fn who_steps_down_from_a_light_crate_stays_on_the_ground() {
+    for mass in [3., 12., 40.] {
+        let mut physics = floor();
+        let half = Vec3::new(16., 12., 7.5);
+        let crate_ = free_box(&mut physics, half, mass, Vec3::Z * 7.5);
+        let mut player = standing_at(Vec3::new(-60., 0., 0.));
+        let (mut highest, mut on_top) = (0f32, false);
+        for _ in 0..90 {
+            tick(&mut physics, &mut player, walk(0.));
+            highest = highest.max(player.feet.z);
+            on_top |= player.feet.z > 14.;
+        }
+        assert!(on_top, "{mass} kg");
+        assert!(highest < 17., "{mass} kg: {highest}");
+        assert!(
+            player.grounded && player.feet.z < 0.1,
+            "{mass} kg: {}",
+            player.feet
+        );
+        assert!(player.feet.x > 100., "{mass} kg: {}", player.feet);
+        assert!(place(&physics, crate_).z < 9., "{mass} kg");
+    }
+}
+
 #[test]
 fn a_player_at_rest_on_a_crate_stays_there() {
     for mass in [5., 30., 120., 400.] {

@@ -26,6 +26,8 @@ use std::collections::HashMap;
 const RIDEABLE_MASS: f32 = 2. * PLAYER_SHADOW_MASS;
 /// The controller puts its object at the target when that is farther away than this.
 const TELEPORT_DISTANCE: f32 = 24.;
+/// The feet are that much lower than the shadow after a step down.
+const STEP_DOWN: f32 = 2.;
 /// m_outStepHeight above which the shadow goes to the player instead of only up.
 const STEP_TELEPORT: f32 = 4.;
 /// The "player" surfaceprop's friction (SetupVPhysicsShadow).
@@ -192,7 +194,10 @@ impl Physics {
             return;
         };
         let (mut position, current) = (body.translation() / SCALE, body.linvel() / SCALE);
-        if player.step_height > STEP_TELEPORT {
+        // Whoever walks down a step (StayOnGround) is not driven after his feet into what he came
+        // from: the installed game's controller has no downward speed to do that with.
+        let stepped_down = player.grounded && ground.is_none() && position.z - target.z > STEP_DOWN;
+        if player.step_height > STEP_TELEPORT || stepped_down {
             position = target;
         } else if player.step_height > 0.1 {
             position.z = target.z;
