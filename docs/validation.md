@@ -2,39 +2,31 @@
 
 ## Playtest queue views (2026-12-25)
 
-Release package built with `--plugins none` (retail video options only), macOS Metal, Apple M1
-Pro, 1280×720, `--background --mute`, a separate
-`HL2RS_SETTINGS` profile, 4× MSAA, full HDR, 16× anisotropic, picmip -1, motion blur, water
-reflecting all, FOV 75, `cl_drawhud 0`. One movement script per map: fly, set eye, yaw and
-pitch, wait 240 ticks, `screenshot`. Eyes are fly-camera eyes; positive pitch looks up.
+44 pairs with a native reference run: a recompiled Linux build, **not Windows retail**, drawing
+through Direct3D 9 on macOS (a prebuilt library). HL2-RS: release build with `--plugins none`,
+Metal. Apple M1 Pro. Both at 1920x1080, `--mute` or a dummy audio driver, `god`, `noclip`,
+`notarget`, `ai_disable`, HUD off, 4 s after each move for exposure.
 
-Read back in every run: FOV 75, `r_rootlod` 0, `mat_picmip` -1, `mat_reducefillrate` 0, forced
-expensive water and entity reflections, `r_shadowrendertotexture` 1, `r_flashlightdepthtexture` 1,
-color correction, MSAA 4 (`mat_aaquality` 0), anisotropy 16, trilinear, HDR 2, motion blur 1,
-vsync 0; the weapon camera is 41.8° vertical (54) and saved images are 1280×720. Gamma is 2.2 in
-the settings file; `mat_monitorgamma`, `mat_specular`, `mat_bumpmap` and `mat_viewportscale` are
-not commands here. The recorded native frames read back only HDR 2, bumpmap 1, specular 1 and
-FOV 75, so no pair has every setting verified.
+A check passed all 44 pairs: both saved images 1920x1080, eye and angles read back with `getpos`
+in each game within 0.1 unit and 0.1 degree, and every setting read back and equal: FOV 75, weapon
+FOV 54, `r_rootlod` 0, `mat_picmip` -1, `mat_reducefillrate` 0, forced expensive water and entity
+reflections, `r_shadowrendertotexture` 1, `r_flashlightdepthtexture` 1, color correction, MSAA 4
+(`mat_aaquality` 0), anisotropy 16, trilinear, HDR 2, motion blur 1, gamma 2.2. HL2-RS has no
+weapon FOV or gamma command without plugins: the first is read from the run report's camera, the
+second from the settings file in use. Vsync does not change the picture and is not compared.
 
-| Row | Eyes and angles (yaw/pitch) | Seen in the stills |
+| Row | Eyes and angles (yaw/replay pitch, positive looks up) | Seen in the stills at normal size |
 |---|---|---|
-| Canals water, pistol | (703, -600, -38) 70, 90, 110/-14; (704, -600, -30) 90/-20 | Mirrored walls and bars, ripple |
-| Coast | (0, -5888, Z) 180: Z 48/-14, 8/-5, -36/14, -36 yaw 160/14, 48/-14 | Flat teal mass under water, wavy skyline; clear again above |
-| Shield | (-1856, -800, 60) 80, 90, 100, 110/0 | Blue cracked lattice; distortion not judgeable from stills |
-| Door glass | (-5088.68, -4635.38, 64.03) plus (-48,-12), (-24,-6), (0,0), (24,6); 283.95/-1.65 | Ribbed panes; dark room |
-| Drum | (704, -5876, 540) 270 to (748, -5892, 540) 225, four steps, -5 | Dents and rings lit from one side |
-| Plaza, pistol | (-3125, -2048, 128) 150, 165, 180, 198, 215/0; Combine wall (-1856, -800, 60) 80, 100/0 | Doors, weapon sheen, green door light |
+| Canals water, pistol | (703, -600, -38) 70, 90, 110/-14; (704, -600, -30) 90/-20 | Water looks close. A square buttress on the left wall in the reference is not drawn by HL2-RS; floating props differ |
+| Coast, .357 | (0, -5888, Z) 180: Z 48/-14, 8/-5, -36/14, -36 yaw 160/14, 48/-14 | Under water the reference is dark murky water with fish, HL2-RS a bright sky and a flat teal island. Above water HL2-RS has a white band of trees on the horizon and a greyer sky |
+| Shield | (-1856, -800, 60) 80, 90, 100, 110/0 | Close; the green light above the shield is absent in HL2-RS with AI disabled. Distortion needs motion |
+| Door glass | (-5088.68, -4635.38, 64.03) plus (-48,-12), (-24,-6), (0,0), (24,6); 283.95/-1.65 | Close; reference panes a little brighter |
+| Drum, crowbar | (704, -5876, 540) 270 to (748, -5892, 540) 225, four steps, -5 | Close: dents, light direction, contact shadow |
+| Plaza, pistol | (-3125, -2048, 128) 150, 165, 180, 215/0; (-3125, -2024, 128) 198/0; (-1856, -800, 60) 80, 100/0 | Door wood visibly glossier in HL2-RS; green light absent as above |
 
-No new native view came out: two startup scripts ran their waits before the map had loaded, and a
-script hooked into the map-load skill manifest did not run, because another folder's manifest
-comes first in the search path. With the hook moved there, its script still ran before the player
-existed (black frame, position 0 0 0).
-Native reference frames recorded 2026-12-14 (1280×720, OpenGL, a recompiled Linux build, not
-Windows retail) pair with the drum at yaw 270 and 225 (specular off; the drum has none) and the
-doors at yaw 180 and 198 (no weapon). Seen at normal size: the drum dents and light match,
-the yaw 225 face is slightly brighter and cooler here; the door wood has clearly more gloss here.
-Native views of all other poses are **not tested**. Continuous motion, Windows retail and frame cost are
-**not tested**.
+Four poses (Canals yaw 90, coast 36 below the surface, shield yaw 90, glass at its middle step)
+also have four frames 0.5 s apart. Judging motion in play, frame cost and Windows are
+**not tested**. No row is marked as matching: the owner judges.
 
 ## Studio tangents and reflections (2026-12-18)
 

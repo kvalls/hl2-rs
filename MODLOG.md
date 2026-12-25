@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-25 - Stage 3: matched 1920x1080 pairs of the six playtest rows
+
+- Agent/model: Claude Code desktop, Claude Sonnet 5.6 (`claude-sonnet-5-6`). No subagents.
+- Changed: `docs/validation.md`, `docs/retail-differences.md`, `docs/optimization-backlog.md`. No code.
+- Why: the earlier 1280x720 views broke the same-resolution rule and had almost no native side.
+- Tested how: release build without plugins and a native reference run driven over its remote console; 44 pairs passed a check of image size, `getpos` view and read-back settings; stills viewed as montages; one ignored local page.
+- Result: see `docs/validation.md`. Strong differences on the coast; missing Canals buttress; glossier plaza door wood; other rows close.
+- Still broken or not tested: judging motion, causes of the differences, frame cost, Windows (retail or build). No row is marked as matching.
+- Next: the owner judges the pairs.
+
 ## 2026-12-25 - Stage 3: rewrite views of the six playtest rows
 
 - Agent/model: Claude Code desktop, Claude Sonnet 5.6 (`claude-sonnet-5-6`). No subagents.
