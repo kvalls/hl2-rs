@@ -36,11 +36,12 @@ asking for render angles. That path supplies no reason to assume
 one signed or unsigned grid at the final calculation.
 
 A separate conditional argument concerns the 128 later return samples.
-If the setup and return refer to the same object and only the reviewed
-pointer assignments can intervene, the nonzero context pointer requires
-the optional helper. Either reuse or a new assignment can fit. If even
-those assignments are excluded, only reuse fits. The recorded reads
-do not establish pointer continuity or the earlier comparison operand.
+Suppose setup and return belong to the same activation on the same
+object. If only the reviewed pointer assignments can occur from the
+first test through both return samples, a nonzero pointer requires
+the optional helper. Either reuse or a new assignment can fit. If
+even those assignments are excluded, only reuse fits. The recorded
+reads do not establish pointer continuity or the comparison operand.
 The two getter records cannot inherit these conditions by association.
 
 ## The earlier time load cannot be the whole explanation (2026-12-26)
@@ -53,10 +54,11 @@ that residual. An empty tag gives no active operand or provenance.
 One candidate setup path loads the time argument into XMM0 for a cache
 update. Nine later calls are required on that path before the final
 virtual dispatch. The matrix calculation necessarily writes XMM0.
-With ordinary finite inputs its final scalar is a product of two
-cosines, bounded in magnitude by one. A later comparison can preserve
-or replace that product. Neither operation explains a surviving
-unchanged time value from the cache update.
+When the trigonometric operations complete normally in range with
+valid storage, its final scalar is a product of two cosines bounded
+in magnitude by one. A later comparison can preserve or replace that
+product. Neither operation explains a time value surviving unchanged
+from the cache update.
 
 There is a second possibility. When the optional context is used,
 the caller stages the time through x87 as the fourth stack argument.
@@ -671,12 +673,13 @@ follows from static reachability.
 ## Diagnostic interval from an incomplete retail run (2026-12-26)
 
 **The retail attempt failed clean acceptance.** The observer flushed the
-last capture marker before continuing that event. The file cannot establish
-that the process resumed from the last stop.
+last marker. In the reviewed code this precedes the call to continue
+the event. The records establish neither that call's outcome nor
+subsequent progress.
 
 Within the retained interval, one lifetime and one module generation account
-for 43 consecutive stops. The getter returned a count of eleven at each of
-twelve checks. The eleven sampled source words agree with their destination
+for 43 consecutive stops. The getter's count helper returned eleven at each
+of twelve checks. The eleven sampled source words agree with their destination
 samples and with the prefix at caller resume. Thirteen remaining words agree
 at the two sampled endpoints. They have no established parameter meaning.
 
@@ -711,9 +714,9 @@ substitutes for the allocator, virtual call, diagnostics and receiver.
 In four calls the sampled context held the header wrapper, mask, array
 address and zero callback. Both original output addresses reached the call
 site. The changed-data test preserved that arrangement while the first
-parameter differed from its value at getter return. The observer stops
-before the initializer executes. The records cannot show a later parameter
-read or rule out writes between samples.
+parameter differed from its value at caller resume. The last selected
+stop precedes the initializer call. The samples cannot show a later
+parameter read or rule out writes between stops.
 
 ## Handoff provenance fixture remains offline (2026-11-06 MM–MN)
 

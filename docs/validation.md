@@ -93,11 +93,11 @@ publication in the run where the selected slot is null. No suffix
 contains a direct sample of the next selected instruction.
 
 Across the earlier cycle recordings 71 of the 96 fitting samples
-match exactly. The other 25 pass the predeclared curved tolerance.
-The separate 32-stop test still has zero successes. Rereading the
-recorded values confirmed that equal cycle words occur under different
-stored ordinals. No time value was assigned to the rejected run by
-matching it to these recordings.
+match exactly. The other 25 pass the curve tolerance selected after
+exploration. The separate 32-stop test still has zero successes.
+Rereading the recorded values confirmed that equal cycle words occur
+under different stored ordinals. Matching them supplied no time for
+the rejected run.
 
 ## Verifying the disputed return and the time comparisons (2026-12-26)
 
@@ -139,10 +139,12 @@ bounded test cannot rule out every wrapped model.
 After inspecting the series, the review selected a level, a short
 rise and a cubic ending. In a local search of 432 combinations per
 series, the weighted rise matched all rising words. The fitted curve
-had errors up to 53 representable steps. The test rule and predictions
-were fixed before reading timing data from a fourth historical
-recording. The level and rise required exact words. The curve allowed
-absolute error up to 0.000002. All 32 test points were supported.
+had errors up to 53 representable steps. The formula, acceptance
+rules and choice of fourth recording were fixed before this test.
+Individual predictions used that recording's sampled inputs. The
+recording had been used for other research. The level and rise required
+exact words. The curve allowed absolute error up to 0.000002. All
+32 test points were supported.
 
 | Segment | Exact in fitting series | Met rule in separate series | Largest test error |
 |---|---:|---:|---:|
@@ -428,7 +430,7 @@ these support later progress. Only four reached the final pre-call
 stop. The checked loop and ending support continuation of the process
 exit event by inference. No explicit return record exists for either
 continuation. The rejected retail trace lacks the later worker and
-ending evidence. Its final readback proves no subsequent execution.
+ending evidence. Its final readback leaves later execution unknown.
 
 A fictional decision table separated selected continuation, subsequent
 progress, peer retirement, process-exit continuation and normal closure.
@@ -620,8 +622,9 @@ process was running as part of either replay.
 
 Two prelaunch checks were clear. The control check after capture failed.
 A valid earlier foreground or cursor observation cannot substitute for the
-missing command-time snapshot. The supervisor recorded an ownership error,
-forced cleanup and two exits with code 52 after 55.094 seconds. The
+missing command-time snapshot. The supervisor recorded an ownership error
+and forced cleanup. Both exit codes were 52. The elapsed reading after
+cleanup was 55.094 seconds. The individual exit times are unknown. The
 70-second watchdog did not fire. Six selected setting entries and cursor
 bounds matched. There were no remaining job members. The evidence cannot
 identify a specific competing program or prove clean application shutdown.
@@ -636,12 +639,20 @@ identify a specific competing program or prove clean application shutdown.
 | Selected interval | Events 436–478, with 13 pairs totaling 744 bytes at the six handoff stops |
 | Missing conclusion | No final continuation witness, process-exit event, end summary or visual check |
 
-Replay only the original records. Stop at the last event and require the
-same lifetime, generation, frame and activation throughout the selected
-interval. Keep thread exits separate from restorations. Independently join
-each pointer, count, byte length, result and recorded payload. Compare the
-two representations of the floating-point registers. All six phase rows
-share a tick value. Their elapsed time cannot be resolved within that tick.
+Replay only the original records and stop at the last event. Keep the
+selected lifetime and generation fixed. Check frame and activation
+against each stage. The first dispatch stop and reads 23 through 32
+precede activation assignment. Reads 33 through 42 already carry it.
+The getter's inner frame pointer is 0x10f0 below the caller frame at
+the count and copy stops. Event 472 samples a 12-byte stack tuple at
+the return instruction. The 96-byte span is sampled at caller resume
+in event 473.
+
+Keep thread exits separate from restorations. Independently join
+each pointer, count, byte length, result and recorded payload.
+Compare both representations of the floating-point registers.
+All six phase rows share a tick. The elapsed time within that tick
+cannot be resolved.
 
 The chronology review rejected 209 altered inputs, the endpoint review
 rejected 502 and the closure review rejected 51. These checks reproduce a
@@ -649,8 +660,9 @@ rejected run. They do not restore the missing observations.
 
 ### Preflight controls
 
-An empty 32-bit test program exercised both loader mappings and 44 safety
-checks. The revised supervisor tests required explicit stream forwarding,
+An empty 32-bit test program provided two live loader observations.
+Its observer separately ran 44 in-memory predicate checks. The revised
+supervisor tests required explicit stream forwarding,
 verified process handles and an empty final job. Both ordinary exit and
 forced termination passed. A review caught a path that could accept command
 completion after the deadline. The corrected supervisor applied the time

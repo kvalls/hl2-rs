@@ -6,10 +6,10 @@ On this Windows machine, all 312 failed requests in a standalone
 self-read test transferred zero bytes. In 234 of them part of the
 source was readable. A positive short count remains unobserved here.
 
-The rejected handoff stopped while the supervisor still had about
-14.9 seconds left on its sampled clock. The failed ownership condition
-remains unidentified. No later record establishes continuation of
-the final stop or normal termination.
+At the ownership refusal, at least 14.906 sampled seconds remained
+on the supervisor clock. The failed condition remains unidentified.
+No later record establishes continuation of the final stop or
+normal termination.
 
 ## Repeated register values have several explanations (2026-12-26 RE–RH)
 
@@ -318,7 +318,7 @@ conditions and did not retain the failing snapshot. Its cause is unknown.
 The available trace ends at event 478. It has no final module unload, process
 exit event or end summary. At that cutoff 34 armed peers lacked a recorded
 retirement. The recorded process exits do not fill those gaps. The last
-accepted retail observation for this chain still ends at getter return.
+accepted retail observation ends at caller resume after the getter.
 
 Preserve the rejected interval for diagnostics only. The controlled tests and
 the partial retail record agree on the sampled handoff layout. There is no
@@ -334,20 +334,22 @@ before launch. See docs/validation.md for the corrected tests.
 ## Cycle and context handoff in controlled tests (2026-12-26 MP–MT, MW)
 
 Four of eight recorded 32-bit test calls reached the initializer call site.
-One returned a null context and three ended earlier by design. Each selected
-getter produced eleven matching source and destination samples. The mutation
-test changed the first pose word while preserving the address. A published
-address alone cannot establish what a later consumer reads.
+One reached a nonzero slot address containing zero. Three stopped earlier
+by design. Each selected getter produced eleven matching source and
+destination samples. The mutation test changed the first pose word while
+preserving the address. A published address alone cannot establish what
+a later consumer reads.
 
 The first observer rejected a third module load before selection. The accepted
 review tracks each actual load interval, including short-lived loads and reuse
 of a base address. A separate reviewer error expected an increment too early.
 The recorded post-store stop precedes that instruction.
 
-The last retail trace still ends at getter return. Require fresh process and
-cursor checks, independent source review, bounded recording, loader origin
-checks, ownership checks before restoration and verified child exit before a
-new retail result can be accepted. Runtime code is unchanged.
+At this checkpoint the last accepted retail trace ends at caller resume.
+Require fresh process and cursor checks, independent source review,
+bounded recording, loader origin checks, ownership checks before
+restoration and verified child exit before a new retail result can be
+accepted. Runtime code is unchanged.
 
 ## Offline handoff contract and integrity closeout (2026-11-06 MM–MO)
 

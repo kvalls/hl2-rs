@@ -236,9 +236,9 @@ only for the selected activation through the initializer call site.
 
 ## Test the handoff from pose parameters to the animation context (2026-12-26)
 
-The previous trace ended when the getter returned. Follow the same call through
-the cycle load and store, the call that builds the context, its return and the
-next initializer call. Use a separate 32-bit test program. Keep the two relocated
+The previous trace ended at caller resume after the getter. In a separate
+32-bit test program, follow the cycle load and store, context construction
+and return, and the next initializer call site. Keep the two relocated
 caller operands and the constructor under byte checks. Mark the allocator and
 any substitutes for virtual or diagnostic calls as test code.
 

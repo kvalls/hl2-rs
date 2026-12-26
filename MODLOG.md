@@ -1,5 +1,20 @@
 # MODLOG
 
+## 2026-12-26 — Clarify what each stop establishes
+
+- Agent/model — Codex Desktop, GPT-6 family, exact identifier unavailable.
+  Chronology and Endpoints independently reviewed the evidence wording.
+- Changed — Distinguished the getter return instruction from caller
+  resume, and the final notification from a continuation receipt.
+  Clarified clock bounds, register assumptions and forecast timing.
+- Why — An unobserved operation can neither be confirmed nor excluded
+  by the final readback alone.
+- Tested how — Matched the affected statements to stop and read
+  ordinals, the reviewed branch conditions and the timing study.
+- Result — The recorded counts and the rejected disposition stand.
+- Still broken or not tested — No new game run, runtime or playback test.
+- Next — Keep phase, completion and shutdown evidence distinct.
+
 ## 2026-12-26 — Check transfer failures and the supervision limits
 
 - Agent/model — Codex Desktop, GPT-6 family, exact identifier unavailable.
@@ -14,7 +29,7 @@
   the recording limits and the ordering of the shutdown samples.
 - Result — All 312 refusals transferred zero bytes. Another 2,297
   successful transfers kept a nonzero error word. The recorded
-  eligibility failure preceded the supervisor deadline.
+  ownership refusal preceded the supervisor deadline.
 - Still broken or not tested — No positive short count, cross-process
   trial of these failures, clean handoff run or Rust test.
 - Next — Keep decision inputs and the continuation outcome separate
@@ -459,7 +474,8 @@
   supervisor admission and forced closure.
 - **Changed** — Documented the safeguards, failed control check and diagnostic
   interval from one Windows retail attempt. No runtime source changed.
-- **Why** — The previous accepted trace stopped at getter return.
+- **Why** — The previous accepted trace stopped at caller resume after
+  the getter.
 - **Tested how** — Checked startup on an empty test program, exercised job
   shutdown and timeout in controlled processes, then reviewed one retail run.
   Independently replayed the recorded interval and the cleanup records.
@@ -483,7 +499,8 @@
 - **Why** — The earlier retail getter trace ended before the cycle load.
 - **Tested how** — Compared eight Windows test runs to five unobserved controls.
   Replayed recorded events, module loads, paired reads and thread contexts.
-- **Result** — Four complete handoffs, one null return and three partial records.
+- **Result** — Four complete handoffs, one paired zero slot and three
+  partial records.
   The changed-data case distinguishes a stable address from stable contents.
 - **Still open** — No new retail observation at this checkpoint. Later parameter
   use, actor identity, rendered pose, the campaign and Rust parity remain open.
