@@ -1,5 +1,24 @@
 # Sources and native research
 
+## What survives between the last two samples (2026-12-26)
+
+The repeated reads at constructor return and just before the initializer
+agree on a four-byte slot, a sixteen-byte context and 96 bytes of pose
+storage. Those account for all 116 shared data addresses. The eight
+additional bytes at the last stop hold two output pointers. The pointed-to
+buffers were never sampled in this interval.
+
+The same eight addresses had already held constructor arguments. Five
+bytes differ between those uses. One byte takes the same value at the
+earlier getter return and final stop, with a different value in between.
+The shared stack addresses alone would obscure this change.
+
+Matching the cycle value across independent recordings also loses
+information. The same word appears at 23 of 128 earlier stops. Adding
+the same mask leaves the first stop in each of three recordings, one
+with stored ordinal zero and two with one. Neither field identifies
+a common actor or activation.
+
 ## A two-result history query (2026-12-26)
 
 The scalar helper passes a pointer to a zeroed word in its own frame.

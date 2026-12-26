@@ -1,5 +1,17 @@
 # STATUS
 
+## The recorded handoff revisits the same stack addresses (2026-12-26 QTâ€“QV)
+
+The last six stops returned 744 data bytes from 152 distinct byte
+addresses. Only 44 of those addresses were new in the selected interval.
+The final two stops agree at the 116 data addresses they share. Another
+eight bytes at the last stop reuse earlier argument storage.
+
+A later event from the same process would not establish progress by
+this caller. In all eight controlled cases the only later event from
+the selected lifetime is its exit. The rejected game record has no
+later event. The initializer's execution remains unverified.
+
 ## The interpolation loop tests a writable result (2026-12-26 QPâ€“QS)
 
 Two decompiler views show a fixed zero. The instructions preserve a

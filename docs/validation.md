@@ -1,5 +1,27 @@
 # Local validation — 2026-10-05
 
+## Address and worker accounting (2026-12-26)
+
+Before the six phases, 45 data transfers covered 172 byte addresses.
+During the phases 26 transfers covered 152, including 108 seen earlier.
+The union contains 216 data addresses. A further 308 code addresses
+give 524 in the selected interval. These are virtual addresses within
+one process and generation. No physical mapping or uninterrupted
+stability follows.
+
+Each of the eight fixture notifications has nine later events. In
+each case the first is the selected worker's exit. The remaining
+eight involve other lifetimes. A later worker even reports a nonzero
+publication in the run where the selected slot is null. No suffix
+contains a direct sample of the next selected instruction.
+
+Across the earlier cycle recordings 71 of the 96 fitting samples
+match exactly. The other 25 pass the predeclared curved tolerance.
+The separate 32-stop test still has zero successes. Rereading the
+recorded values confirmed that equal cycle words occur under different
+stored ordinals. No time value was assigned to the rejected run by
+matching it to these recordings.
+
 ## Verifying the disputed return and the time comparisons (2026-12-26)
 
 A fresh import exceeded its 330-second startup limit. The second import

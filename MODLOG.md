@@ -1,5 +1,24 @@
 # MODLOG
 
+## 2026-12-26 â€” Repeated bytes and events from other workers
+
+- Agent/model â€” Codex Desktop, GPT-6 family, exact identifier unavailable.
+  Guard_review checked the address overlap and Chronology checked all
+  worker lifetimes after the terminal notification.
+- Changed â€” Separated transfer volume from distinct sampled addresses
+  and tested whether later records refer to the selected worker.
+- Why â€” The stack can change uses. A later worker can occupy addresses
+  that appeared in an earlier run.
+- Tested how â€” Rechecked all 501 selected reads, the 72 subsequent
+  fixture events and 128 earlier cycle samples. Compared the fixed
+  prediction and original criterion without fitting again.
+- Result â€” Five bytes changed in reused argument storage. One byte
+  returned to its earlier value. A cycle word and mask together still
+  matched three earlier stops under two stored ordinals.
+- Still broken or not tested â€” No continuous record of memory, clean
+  handoff run, later word use, rendered pose or Rust test.
+- Next â€” Check the floating-point records against the argument path.
+
 ## 2026-12-26 â€” How the scalar result can clear a pending flag
 
 - Agent/model â€” Codex Desktop, GPT-6 family, exact identifier unavailable.
