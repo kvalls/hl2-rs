@@ -151,6 +151,7 @@ mod tests {
             translucent: true,
             refract: Some(super::super::refract::Refract {
                 aftershock: None,
+                core: None,
                 masked: false,
                 amount: 1.,
                 blur: true,

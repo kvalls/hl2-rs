@@ -3,8 +3,8 @@
 //! call UTIL_ScreenShake(origin, 25, 150, 1 s, 750, SHAKE_START); env_explosion, explosive
 //! props and the RPG missile do not), explosion scorch decals, and leaving the world.
 use super::{
-    ball_hittable_entity, guide_ball, whiz_near_player, Attacker, Damage, Effect, EffectKind, Fuse,
-    Projectile, ProjectileHull, ProjectileKind, ProjectileSpawn, Projectiles, FRAG_BLIP, FRAG_WARN,
+    Attacker, Damage, Effect, EffectKind, Fuse, Projectile, ProjectileKind, ProjectileSpawn,
+    Projectiles, FRAG_BLIP, FRAG_WARN,
 };
 use crate::{
     entities::Scene,
@@ -427,6 +427,7 @@ pub(super) fn projectile_from(launch: ProjectileSpawn, id: u64) -> Projectile {
         grounded: false,
         owner: crate::projectiles::Attacker::Player,
         npc_dot: None,
+        ball: ball.then(|| super::balls::Ball::shot(launch.velocity.length())),
         bomb: None,
         guidance: None,
         model_path: launch.model,
@@ -443,110 +444,6 @@ pub(super) fn player_bounds(feet: Vec3, ducked: bool) -> (Vec3, Vec3) {
         feet - Vec3::new(16., 16., 0.),
         feet + Vec3::new(16., 16., if ducked { 36. } else { 72. }),
     )
-}
-
-/// The world-side inputs of one combine-ball tick.
-pub(super) struct BallTick<'a> {
-    pub world: &'a World,
-    pub physics: &'a mut Physics,
-    pub player_feet: Vec3,
-    pub dt: f32,
-}
-
-impl Projectiles {
-    /// One combine-ball tick (extracted from `tick`): elastic sweeps with
-    /// NPC dissolution hits, impact effects, guidance and whiz audio.
-    /// Returns false when the ball is spent.
-    pub(super) fn ball_tick(
-        &mut self,
-        projectile: &mut Projectile,
-        scene: &mut Scene,
-        ctx: BallTick<'_>,
-        damage: &mut Vec<Damage>,
-    ) -> bool {
-        let BallTick {
-            world,
-            physics,
-            player_feet,
-            dt,
-        } = ctx;
-        let mut remaining = dt;
-        let mut excluded = projectile.hit_entities.clone();
-        for attempt in 0..8 {
-            let end = projectile.position + projectile.velocity * remaining;
-            let Some(hit) = physics.projectile_sweep(
-                projectile.position,
-                end,
-                ProjectileHull::Sphere(projectile.radius),
-                &excluded,
-            ) else {
-                projectile.position = end;
-                break;
-            };
-            projectile.position = hit.position;
-            let entity = world.entities.get(hit.entity);
-            if let Some(entity) = entity.filter(|e| {
-                e.class().starts_with("npc_") && !projectile.hit_entities.contains(&hit.entity)
-            }) {
-                excluded.push(hit.entity);
-                if self.ball_hit_npc(projectile, entity, hit.entity, world, scene, damage) {
-                    return false;
-                }
-            }
-            physics.impulse(
-                hit.entity,
-                projectile.velocity.normalize_or_zero(),
-                projectile.mass * projectile.velocity.length() / 39.37,
-            );
-            // Elastic reflection preserves the reviewed desired speed.
-            // Full VPhysics post-collision velocity/materials are absent.
-            let normal = hit.normal.normalize_or_zero();
-            let reflected = projectile.velocity - 2. * projectile.velocity.dot(normal) * normal;
-            if reflected.length_squared() < 1e-6 {
-                self.ball_explosion(projectile, scene, false);
-                return false;
-            }
-            projectile.velocity = reflected.normalize() * projectile.velocity.length();
-            projectile.position += normal * 0.03125;
-            remaining *= 1. - hit.fraction.clamp(0., 1.);
-            // Movable props/characters return after OnHitEntity;
-            // world and non-damageable push brushes dispatch effects.
-            if !entity.is_some_and(ball_hittable_entity) {
-                self.effect(Effect {
-                    id: 0,
-                    magnitude: 0.,
-                    kind: EffectKind::BallImpact,
-                    position: projectile.position,
-                    normal,
-                    at: scene.time,
-                    radius: 16.,
-                });
-                scene.sounds.push("NPC_CombineBall.Impact".into());
-                if scene.time - projectile.last_bounce >= 0.25 {
-                    projectile.last_bounce = scene.time;
-                    self.diagnostics.ball_bounces += 1;
-                    guide_ball(projectile, world, scene, physics);
-                }
-            }
-            if remaining <= 1e-6 {
-                break;
-            }
-            if attempt == 7 {
-                self.diagnostics.collision_budget_exhaustions += 1;
-            }
-        }
-        // Whiz audio is not emitted every frame; one nearby pass has
-        // the native half-second sound throttle. Mixing is still 2D.
-        if scene.time >= projectile.next_whiz {
-            if whiz_near_player(projectile.position, projectile.velocity, player_feet) {
-                scene.sounds.push("NPC_CombineBall.WhizFlyby".into());
-                projectile.next_whiz = scene.time + 0.5;
-            } else {
-                projectile.next_whiz = scene.time + 0.03;
-            }
-        }
-        true
-    }
 }
 
 /// One frag-grenade tick (extracted from `tick`): fuse blips, then VPhysics

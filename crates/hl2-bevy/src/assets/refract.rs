@@ -81,6 +81,7 @@ fn parse_aftershock(def: &Definition, material: &mut MaterialData) -> Option<Ref
         write_depth: false,
         scroll: [0.; 2],
         color_modulate: false,
+        core: None,
         aftershock: Some(Aftershock {
             silhouette: [r, g, b, number("$silhouettethickness", 0.2)],
             fade: [
@@ -110,6 +111,31 @@ pub struct Refract {
     /// scales both warp and blended opacity.
     pub color_modulate: bool,
     pub aftershock: Option<Aftershock>,
+    /// `Core`: `$flowmaptexcoordoffset`, the row of the core's colors.
+    pub core: Option<f32>,
+}
+
+/// Whether a material is `Core` (Source SDK `core_dx9.cpp`, `core_ps2x.fxc`), the ball of the
+/// Citadel's core: a Refract with a cubemap whose bumps flow over it, deeper to its middle, where
+/// it takes a color of its own.
+fn is_core(def: &Definition) -> bool {
+    def.shader.eq_ignore_ascii_case("core")
+        && ["$normalmap", "$flowmap", CORE_COLOR]
+            .iter()
+            .all(|key| def.properties.contains_key(*key))
+}
+
+/// `Core`'s third texture.
+pub(super) const CORE_COLOR: &str = "$corecolortexture";
+
+/// The `aux` texture of a Core.
+pub(super) fn core_color_key(def: &Definition) -> Option<&'static str> {
+    is_core(def).then_some(CORE_COLOR)
+}
+
+/// Whether a shader reflects like Refract: it is, or it is a Core.
+pub(super) fn is_refract(def: &Definition) -> bool {
+    def.shader.eq_ignore_ascii_case("refract") || is_core(def)
 }
 
 /// The Refract parameters of a material, setting its tint, translucency and envmap fresnel the
@@ -119,7 +145,7 @@ pub(super) fn parse(def: &Definition, material: &mut MaterialData) -> Option<Ref
     if def.shader.eq_ignore_ascii_case("aftershock") {
         return parse_aftershock(def, material);
     }
-    if !def.shader.eq_ignore_ascii_case("refract") || !p.contains_key("$normalmap") {
+    if !is_refract(def) || !p.contains_key("$normalmap") {
         return None;
     }
     // $refracttint is gamma space (the helper converts it to linear for the shader).
@@ -132,16 +158,30 @@ pub(super) fn parse(def: &Definition, material: &mut MaterialData) -> Option<Ref
     // what is behind it. The shader returns alpha 1 then, so blending is harmless either way.
     material.translucent = true;
     material.fresnel_reflection = 1.;
+    let core = is_core(def);
+    let number = |key, default| scalar(p, key, default).unwrap_or(default);
     Some(Refract {
         masked: scalar(p, "$masked", 0.).unwrap_or(0.) != 0.,
         amount: scalar(p, "$refractamount", 2.).unwrap_or(2.),
         blur: scalar(p, "$bluramount", 0.).unwrap_or(0.) > 0.,
         tinted: p.contains_key("$refracttinttexture"),
         write_depth: scalar(p, "$nowritez", 0.).unwrap_or(0.) == 0.,
-        scroll: super::water::bump_scroll(def).to_array(),
+        scroll: if core {
+            flow_rate(def)
+        } else {
+            super::water::bump_scroll(def).to_array()
+        },
         color_modulate: scalar(p, "$vertexcolormodulate", 0.).unwrap_or(0.) != 0.,
         aftershock: None,
+        core: core.then(|| number("$flowmaptexcoordoffset", 0.)),
     })
+}
+
+/// `$flowmapscrollrate`, texture units a second.
+fn flow_rate(def: &Definition) -> [f32; 2] {
+    let value = def.properties.get("$flowmapscrollrate");
+    let mut parts = (value.map_or("", |v| v.trim_matches(['[', ']', ' ']))).split_whitespace();
+    std::array::from_fn(|_| parts.next().and_then(|v| v.parse().ok()).unwrap_or(0.))
 }
 
 /// The VMT key of a material's second texture: an Eyes `$iris`, or a Refract material's
@@ -151,6 +191,8 @@ pub(super) fn second_key(def: &Definition, material: &MaterialData) -> Option<&'
         Some("$iris")
     } else if material.refract.is_some_and(|r| r.tinted) {
         Some("$refracttinttexture")
+    } else if material.refract.is_some_and(|r| r.core.is_some()) {
+        Some("$flowmap")
     } else if material.clouds {
         Some(super::clouds::MIDDLE)
     } else {
@@ -177,8 +219,7 @@ pub(super) fn base_key(normal_map: bool) -> &'static str {
 /// normals bending it (`refract_ps2x.fxc` CUBEMAP: `texCUBE(reflect) * normal.a`).
 pub(super) fn envmap_mask(def: &Definition) -> Option<(&str, EnvmapMask)> {
     let p = &def.properties;
-    def.shader
-        .eq_ignore_ascii_case("refract")
+    is_refract(def)
         .then(|| p.get("$normalmap"))
         .flatten()
         .map(|normal| {
@@ -226,6 +267,32 @@ mod tests {
             model_coverage(&mut material, "materials/models/frame.vtf", &image(alpha));
             assert_eq!(material.alpha_cutoff, expected);
         }
+    }
+
+    /// models/props_combine/core_sheet of Episode One.
+    #[test]
+    fn the_citadels_core_flows_and_takes_its_color_from_a_row() {
+        let mut core = definition(&[
+            ("$normalmap", "Models/props_combine/core_normal"),
+            ("$corecolortexture", "models/props_combine/corewarpcolor"),
+            ("$flowmap", "models/props_combine/core_flow"),
+            ("$refractamount", "0.15"),
+            ("$flowmapscrollrate", "[.0475 .133]"),
+            ("$envmap", "env_cubemap"),
+            ("$flowmaptexcoordoffset", "1.0"),
+        ]);
+        core.shader = "Core".into();
+        let mut material = MaterialData::default();
+        assert_eq!(base_for(&core, &mut material), "$normalmap");
+        let refract = material.refract.unwrap();
+        assert_eq!((refract.amount, refract.core), (0.15, Some(1.)));
+        assert_eq!(refract.scroll, [0.0475, 0.133]);
+        assert_eq!(second_key(&core, &material), Some("$flowmap"));
+        assert_eq!(super::super::blend::aux_key(&core), Some(CORE_COLOR));
+        assert!(envmap_mask(&core).is_some());
+        assert!(super::super::envmap_select::reflects_sample(&core));
+        core.properties.remove("$flowmap");
+        assert!(parse(&core, &mut material).is_none(), "nothing to flow");
     }
 
     #[test]

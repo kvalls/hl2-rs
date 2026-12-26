@@ -68,6 +68,7 @@ pub(crate) fn present_render_fx(
         &RenderFxDraw,
         &MeshMaterial3d<SourceMaterial>,
         &mut Visibility,
+        Option<&super::render_color::RenderColorDraw>,
     )>,
     mut materials: ResMut<Assets<SourceMaterial>>,
 ) {
@@ -90,6 +91,7 @@ pub(crate) fn present_render_fx(
         },
         MeshMaterial3d(handle),
         mut visibility,
+        recolored,
     ) in &mut draws
     {
         if *visibility == Visibility::Hidden {
@@ -113,6 +115,15 @@ pub(crate) fn present_render_fx(
             continue;
         }
         let alpha = base_opacity * (f32::from(blend) / 255.);
+        if let Some(draw) = recolored {
+            draw.show(
+                &game.scene.render_fx,
+                entity,
+                alpha,
+                (handle, &mut materials),
+            );
+            continue;
+        }
         if materials
             .get(handle)
             .is_some_and(|m| (m.tint.w - alpha).abs() > 1e-4)

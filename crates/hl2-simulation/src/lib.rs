@@ -92,6 +92,7 @@ pub mod weapon_rpg;
 
 pub mod campaign;
 pub mod captions;
+pub mod combine_balls;
 pub mod commentary;
 pub mod explosion_particles;
 pub mod impacts;

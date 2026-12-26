@@ -364,5 +364,5 @@ pub(super) fn shake(scene: &mut Scene, d: &Delivery) -> bool {
 
 /// point_spotlight's LightOn and LightOff (its beam, DESIGN 14t).
 pub(super) fn point_spotlight(scene: &mut Scene, d: &Delivery) -> bool {
-    scene.spotlights.input(d.id, d.input)
+    scene.spotlights.input(d.id, d.input, &d.pending.parameter)
 }

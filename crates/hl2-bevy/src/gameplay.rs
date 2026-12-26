@@ -359,6 +359,7 @@ impl Gameplay {
         let mut scene = Scene::with_campaign(&world, new_game);
         scene.load_choreography(&world, vfs)?;
         scene.load_seats(&world, vfs);
+        scene.combine_balls.episodic = vfs.read_prefix("maps/ep1_citadel_00.bsp", 4)?.is_some();
         actors::prepare_choreography_animations(&mut world, vfs, &scene);
         let map = world.name.clone();
         let npcs = actors::prepare_npcs(&mut world, vfs, &map, revision, &scene);

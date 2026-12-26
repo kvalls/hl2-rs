@@ -8,6 +8,7 @@ use crate::{
 };
 use bevy::{asset::Assets, image::Image, math::Vec2};
 use glam::{UVec2, Vec3};
+use hl2_simulation::scalable_props;
 use hl2_simulation::shadows::{
     ShadowControl,
     allocator::TextureId,
@@ -71,7 +72,7 @@ impl Caster {
         let entity = &world.entities[id];
         let casts = crate::assets::visible_entity(world, id)
             // CPropScalable::Spawn: EF_NOSHADOW.
-            && entity.class() != hl2_simulation::scalable_props::CLASS
+            && ![scalable_props::CLASS, scalable_props::CORE_BALL].contains(&entity.class())
             && entity
                 .get("disableshadows")
                 .is_none_or(|v| v.trim().parse::<i32>().unwrap_or(0) == 0);

@@ -89,8 +89,20 @@ struct Ring {
     center: Vec3,
     born: f64,
     life: f32,
-    diameter: f32,
+    /// Its first and last diameter.
+    diameter: (f32, f32),
+    width: f32,
     alpha: f32,
+}
+impl Ring {
+    /// Its radius at this part of its life.
+    fn radius(&self, age: f32) -> f32 {
+        (self.diameter.0 + (self.diameter.1 - self.diameter.0) * age) * 0.5
+    }
+    /// The pieces its circle is drawn in.
+    fn segments(diameter: f32) -> usize {
+        (((diameter * 0.075 + 3.) * std::f32::consts::PI) as usize).clamp(6, 1024)
+    }
 }
 #[derive(Default, Serialize)]
 pub struct Diagnostics {
@@ -252,6 +264,28 @@ impl Particles {
         *self.diagnostics.emitted.entry(p.kind).or_default() += 1;
         self.particles.push(p);
     }
+    /// A flat ring around an effect: how long it lives and how opaque it starts, its first and
+    /// last diameter and its width.
+    fn ring(
+        &mut self,
+        effect: &Effect,
+        (life, alpha): (f32, f32),
+        (diameter, width): ((f32, f32), f32),
+    ) {
+        if self.rings.len() >= 64 {
+            self.diagnostics.capacity_rejections += 1;
+            return;
+        }
+        self.rings.push(Ring {
+            center: effect.position,
+            born: effect.at,
+            life,
+            diameter,
+            width,
+            alpha,
+        });
+        self.diagnostics.rings_emitted += 1;
+    }
     pub fn sync(&mut self, effects: &[Effect], time: f64, physics: &Physics) {
         if !time.is_finite() {
             return;
@@ -274,20 +308,12 @@ impl Particles {
                 EffectKind::BallImpact => self.electric(effect, 2, &mut rng),
                 EffectKind::BallExplosion => {
                     self.electric(effect, 4, &mut rng);
-                    for (life, alpha) in [(0.2, 32. / 255.), (0.5, 64. / 255.)] {
-                        if self.rings.len() >= 64 {
-                            self.diagnostics.capacity_rejections += 1;
-                            continue;
-                        }
-                        self.rings.push(Ring {
-                            center: effect.position,
-                            born: effect.at,
-                            life,
-                            diameter: effect.radius,
-                            alpha,
-                        });
-                        self.diagnostics.rings_emitted += 1;
-                    }
+                    let sizes = ((effect.radius, 1024.), 64.);
+                    self.ring(effect, (0.2, 32. / 255.), sizes);
+                    self.ring(effect, (0.5, 64. / 255.), sizes);
+                }
+                EffectKind::BallFizzle => {
+                    self.ring(effect, (0.25, 64. / 255.), ((128., 384.), 48.));
                 }
                 EffectKind::SporeExplosion => self.spores(effect, &mut rng),
                 EffectKind::Flecks => self.debris_flecks(effect, false, &mut rng),
@@ -674,11 +700,10 @@ impl Particles {
         }
         for ring in &self.rings {
             let age = ((time - ring.born).max(0.) as f32 / ring.life).clamp(0., 1.);
-            let radius = (ring.diameter + (1024. - ring.diameter) * age) * 0.5;
+            let radius = ring.radius(age);
             let color = rgba(Vec3::new(1., 1., 225. / 255.), ring.alpha * (1. - age));
             let diameter = radius * 2.;
-            let segments =
-                (((diameter * 0.075 + 3.) * std::f32::consts::PI) as usize).clamp(6, 1024);
+            let segments = Ring::segments(diameter);
             let texture_length = (diameter * 0.01 * std::f32::consts::PI).max(0.5) / 8.;
             let point = |n: usize| {
                 let angle = std::f32::consts::TAU * n as f32 / segments as f32;
@@ -696,7 +721,8 @@ impl Particles {
                     let tangent = screen(p) - screen(previous);
                     // Adjacent beam segments share their edge, as in the native triangle strip.
                     // DrawRing width is a half-width; unlike Tracer_Draw it is not halved.
-                    let side = (up * tangent.x - right * tangent.y).normalize_or_zero() * 64.;
+                    let side =
+                        (up * tangent.x - right * tangent.y).normalize_or_zero() * ring.width;
                     [p - side, p + side]
                 })
                 .collect();

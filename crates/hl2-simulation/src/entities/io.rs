@@ -262,6 +262,10 @@ impl Scene {
     }
 
     pub(super) fn deliver(&mut self, world: &World, id: usize, p: &Pending, player_feet: Vec3) {
+        if crate::physics::is_projectile_entity(id) && self.ball_input(id, &p.input) {
+            self.count_input(p);
+            return;
+        }
         if id >= self.states.len() {
             inputs::deliver_player(self, world, id, p, player_feet);
             return;
@@ -407,7 +411,7 @@ impl Scene {
         let class = e.class();
         self.states[id].enabled = enabled;
         if matches!(class, "func_brush" | "func_monitor") {
-            self.states[id].visible = enabled && !Scene::hidden_by_render_mode(e);
+            self.states[id].visible = enabled && !inputs::hidden_by_render(self, id, e);
         }
         if enabled {
             self.states[id].timer_at = self.time

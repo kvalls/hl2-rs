@@ -48,3 +48,8 @@ pub(super) fn launcher(scene: &mut Scene, d: &Delivery) -> bool {
     scene.launcher_inputs.push((d.id, d.input.into(), enemy));
     true
 }
+
+/// A combine ball generator's or launcher's Enable, Disable and LaunchBall.
+pub(super) fn combine_balls(scene: &mut Scene, d: &Delivery) -> bool {
+    scene.ball_spawner_input(d.world, d.id, d.input)
+}

@@ -338,10 +338,51 @@ fn aftershock(mesh: VertexOutput) -> vec4<f32> {
     let tinted = rgb * mix(vec3(1.0), material_tint().rgb, mask);
     return vec4(tinted * (1.0 + rim * rim * rim * material.phong_tint.rgb), mask);
 }
+fn linear_to_srgb(color: vec3<f32>) -> vec3<f32> {
+    return select(1.055 * pow(color, vec3(1.0 / 2.4)) - 0.055, color * 12.92, color <= vec3(0.0031308));
+}
+// Core (Source SDK core_ps2x.fxc), the ball of the Citadel's core: a flow map laid over it from
+// three sides carries the bumps, which bend the frame behind the more the longer the line of
+// sight runs inside. That length also picks a color, laid over by its alpha. The place and the
+// width of the ball are the shader's own numbers. The second slot decodes sRGB, a flow map is not.
+@if(SOURCE_REFRACT)
+fn core_ball(mesh: VertexOutput) -> vec4<f32> {
+    const CENTER = vec3(2688.0, 5170.0, -12139.0);
+    const WIDTH = 430.0;
+    let out = mesh.world_position.xyz - CENTER;
+    let ray = normalize(mesh.world_position.xyz - view.world_position);
+    let from_center = view.world_position - CENTER;
+    let radius = 1.05 * length(out);
+    let b = dot(from_center, ray);
+    let half_chord = max(b * b - dot(from_center, from_center) + radius * radius, 0.0);
+    let through = 2.0 * sqrt(half_chord) / WIDTH;
+    // The map's axes.
+    let side = normalize(vec3(out.x, -out.z, out.y));
+    let at = 0.5 * (side + 1.0);
+    let flow = abs(side.z) * linear_to_srgb(textureSample(iris_texture, iris_sampler, at.xy).rgb).xy
+        + abs(side.y) * linear_to_srgb(textureSample(iris_texture, iris_sampler, at.xz).rgb).xy
+        + abs(side.x) * linear_to_srgb(textureSample(iris_texture, iris_sampler, at.yz).rgb).xy;
+    var flowing = mesh;
+    flowing.uv = flow + fract(material.self_illum.zw * scene_time());
+    let normal = textureSample(base_texture, base_sampler, flowing.uv);
+    let offset = (normal.xy * 2.0 - 1.0) * (normal.a * material.self_illum.x * through);
+    let screen = (mesh.position.xy - view.viewport.xy) / view.viewport.zw;
+    var rgb = refraction_frame(screen + offset) * material_tint().rgb;
+    let color = textureSample(aux_texture, aux_sampler, offset + vec2(through, material.phong_tint.x));
+    rgb = mix(rgb, color.rgb, color.a);
+    @if(SOURCE_ENVMAP) {
+        if material.envmap_tint.w > 0.5 {
+            // Unlike the other shaders this one takes an HDR cubemap as it is stored, a sixteenth.
+            rgb += envmap_specular(flowing, 1.0, -1.0) / 16.0;
+        }
+    }
+    return vec4(rgb, 1.0);
+}
 @if(SOURCE_REFRACT)
 fn refract(mesh: VertexOutput) -> vec4<f32> {
     let flags = u32(material.self_illum.y + 0.5);
     if (flags & 32u) != 0u { return aftershock(mesh); }
+    if (flags & 64u) != 0u { return core_ball(mesh); }
     // TextureScroll on $bumptransform moves the normal and tint textures together.
     let uv = mesh.uv + fract(material.self_illum.zw * scene_time());
     let normal = textureSample(base_texture, base_sampler, uv);

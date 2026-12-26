@@ -23,11 +23,11 @@ pub(crate) struct Seat {
     facing: (f32, f32),
 }
 
-/// What the player sees from a scene's seat. It becomes the simulation's view control, and he
-/// stays in control under it: he looks round and gets out.
-pub(super) fn scene_view(origin: Vec3, angles: Vec3) -> View {
+/// What he sees from a scene's seat. It does not hold him as a camera does: he looks round and
+/// gets out (`Simulation::held`); `Simulation::frozen` keeps his keys from moving him.
+pub(super) fn scene_view(eye: Vec3, angles: Vec3) -> View {
     View {
-        origin,
+        origin: eye,
         pitch: angles.x,
         yaw: angles.y,
         roll: angles.z,

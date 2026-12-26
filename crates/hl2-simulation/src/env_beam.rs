@@ -195,9 +195,9 @@ impl EnvBeams {
             if s.amplitude != 0. {
                 noise(&mut values, 1., random);
             }
-            let color = s
-                .rgb
-                .map(|c| (c * (f32::from(fx_alpha) / 255.)).round().clamp(0., 255.) as u8);
+            let rgb = render_fx.color(id).map_or(s.rgb, |c| c.rgb.map(f32::from));
+            let color =
+                rgb.map(|c| (c * (f32::from(fx_alpha) / 255.)).round().clamp(0., 255.) as u8);
             segments(s, color, (a, b), (eye, forward), time, &values, out);
         }
     }

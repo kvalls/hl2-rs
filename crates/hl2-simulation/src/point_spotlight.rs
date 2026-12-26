@@ -27,6 +27,14 @@ pub struct Spotlights {
     /// Lit by spawnflag 1, LightOn and LightOff.
     pub lit: BTreeSet<usize>,
     beams: BTreeMap<usize, OnceLock<Option<Beam>>>,
+    colors: BTreeMap<usize, Color>,
+}
+
+/// A `Color` input shows on the next beam made: the one that stands keeps the color it got.
+#[derive(Clone, Copy, Debug)]
+struct Color {
+    given: [u8; 3],
+    shown: Option<[u8; 3]>,
 }
 
 impl Spotlights {
@@ -58,14 +66,28 @@ impl Spotlights {
     pub(crate) fn remove(&mut self, id: usize) {
         self.lit.remove(&id);
         self.beams.remove(&id);
+        self.colors.remove(&id);
     }
-    /// InputLightOn and InputLightOff; false for any other input.
-    pub fn input(&mut self, id: usize, input: &str) -> bool {
+    /// InputLightOn, InputLightOff and Color; false for any other input.
+    pub fn input(&mut self, id: usize, input: &str, value: &str) -> bool {
         match input {
-            "lighton" => self.lit.insert(id),
-            "lightoff" => self.lit.remove(&id),
+            "lighton" => {
+                if self.lit.insert(id) {
+                    if let Some(color) = self.colors.get_mut(&id) {
+                        color.shown = Some(color.given);
+                    }
+                }
+            }
+            "lightoff" => {
+                self.lit.remove(&id);
+            }
+            "color" => {
+                let given = crate::render_fx::input_color(value);
+                let shown = self.colors.get(&id).and_then(|c| c.shown);
+                self.colors.insert(id, Color { given, shown });
+            }
             _ => return false,
-        };
+        }
         true
     }
     /// The lit spotlights' beams; a spotlight is traced at the first call that wants its beam.
@@ -73,11 +95,15 @@ impl Spotlights {
         &'a self,
         world: &'a World,
         physics: &'a Physics,
-    ) -> impl Iterator<Item = &'a Beam> + 'a {
+    ) -> impl Iterator<Item = Beam> + 'a {
         let lit = self.beams.iter().filter(|(id, _)| self.lit.contains(*id));
         lit.filter_map(move |(&id, own)| {
-            own.get_or_init(|| beam(id, &world.entities[id], &|a, b| physics.brush_ray(a, b)))
-                .as_ref()
+            let traced = || beam(id, &world.entities[id], &|a, b| physics.brush_ray(a, b));
+            let mut beam = (*own.get_or_init(traced))?;
+            if let Some(color) = self.colors.get(&id).and_then(|c| c.shown) {
+                beam.color = color;
+            }
+            Some(beam)
         })
     }
 }
@@ -192,10 +218,32 @@ mod tests {
         };
         let mut lights = Spotlights::new(&world);
         assert_eq!(lights.lit, BTreeSet::from([0]));
-        assert!(lights.input(1, "lighton"));
-        assert!(lights.input(0, "lightoff"));
+        assert!(lights.input(1, "lighton", ""));
+        assert!(lights.input(0, "lightoff", ""));
         assert_eq!(lights.lit, BTreeSet::from([1]));
-        assert!(!lights.input(1, "toggle"));
+        assert!(!lights.input(1, "toggle", ""));
+    }
+
+    #[test]
+    fn a_new_color_shows_when_the_lamp_is_next_switched_on() {
+        let world = World {
+            entities: vec![lamp()],
+            ..Default::default()
+        };
+        let physics = Physics::new(&world);
+        let mut lights = Spotlights::new(&world);
+        let color = |lights: &Spotlights| lights.beams(&world, &physics).next().map(|b| b.color);
+        assert_eq!(color(&lights), Some([254, 216, 146]));
+        assert!(lights.input(0, "color", "255 0 0"));
+        lights.input(0, "lighton", "");
+        assert_eq!(color(&lights), Some([254, 216, 146]), "it was on already");
+        lights.input(0, "lightoff", "");
+        assert_eq!(color(&lights), None);
+        lights.input(0, "lighton", "");
+        assert_eq!(color(&lights), Some([255, 0, 0]));
+        lights.input(0, "color", "0 0 255");
+        lights.retrace();
+        assert_eq!(color(&lights), Some([255, 0, 0]), "the beam that stands");
     }
 
     #[test]

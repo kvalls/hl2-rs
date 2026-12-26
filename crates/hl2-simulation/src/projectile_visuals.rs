@@ -722,6 +722,60 @@ impl ProjectileVisuals {
         }
     }
 
+    /// A combine ball: the flicker around it, the blur along its way once it is thrown, and the
+    /// ball, drawn as a billboard also in the gun, where the original shows a model.
+    fn ball_quads(
+        &mut self,
+        ball: &crate::projectiles::Projectile,
+        axes: (Vec3, Vec3),
+        time: f64,
+        paused: bool,
+    ) {
+        let opacity = ball.ball.as_ref().map_or(1., |b| b.opacity(time));
+        let position = Vec3::new(ball.position.x, ball.position.y, ball.position.z);
+        let (brightness, size) = if paused {
+            (0.2, 1.5)
+        } else {
+            (0.2 + self.random() * 0.1, 1.5 + self.random())
+        };
+        self.quad(
+            "effects/combinemuzzle1",
+            position,
+            axes,
+            ball.radius * size,
+            0.,
+            brightness * opacity,
+        );
+        let previous = self
+            .previous
+            .insert(ball.id, ball.position)
+            .unwrap_or(ball.previous_position);
+        let blurred = ball.ball.as_ref().is_none_or(|b| b.blurred());
+        let displacement = ball.position - previous;
+        let movement = displacement.normalize_or_zero();
+        for i in (0..8).filter(|_| blurred) {
+            let (distance, brightness) = blur(displacement.length(), i);
+            let center = ball.position - movement * distance;
+            self.quad(
+                "effects/ar2_altfire1b",
+                Vec3::new(center.x, center.y, center.z),
+                axes,
+                ball.radius,
+                0.,
+                brightness * opacity,
+            );
+        }
+        // DrawHaloOriented's roll is radians, and the free ball uses a
+        // pulsating billboard rather than the held-ball model.
+        self.quad(
+            "effects/ar2_altfire1",
+            position,
+            axes,
+            ball.radius + (time as f32 * 25.).sin(),
+            ball.spawned_at as f32,
+            opacity,
+        );
+    }
     pub fn frame(
         &mut self,
         projectiles: &Projectiles,
@@ -742,48 +796,7 @@ impl ProjectileVisuals {
             .iter()
             .filter(|p| p.kind == ProjectileKind::CombineBall)
         {
-            let position = Vec3::new(ball.position.x, ball.position.y, ball.position.z);
-            let (brightness, size) = if paused {
-                (0.2, 1.5)
-            } else {
-                (0.2 + self.random() * 0.1, 1.5 + self.random())
-            };
-            self.quad(
-                "effects/combinemuzzle1",
-                position,
-                axes,
-                ball.radius * size,
-                0.,
-                brightness,
-            );
-            let previous = self
-                .previous
-                .insert(ball.id, ball.position)
-                .unwrap_or(ball.previous_position);
-            let displacement = ball.position - previous;
-            let movement = displacement.normalize_or_zero();
-            for i in 0..8 {
-                let (distance, brightness) = blur(displacement.length(), i);
-                let center = ball.position - movement * distance;
-                self.quad(
-                    "effects/ar2_altfire1b",
-                    Vec3::new(center.x, center.y, center.z),
-                    axes,
-                    ball.radius,
-                    0.,
-                    brightness,
-                );
-            }
-            // DrawHaloOriented's roll is radians, and the free ball uses a
-            // pulsating billboard rather than the held-ball model.
-            self.quad(
-                "effects/ar2_altfire1",
-                position,
-                axes,
-                ball.radius + (time as f32 * 25.).sin(),
-                ball.spawned_at as f32,
-                1.,
-            );
+            self.ball_quads(ball, axes, time, paused);
             self.ball_frames += 1;
         }
         self.frag_trails(projectiles, axes, eye, time, paused);

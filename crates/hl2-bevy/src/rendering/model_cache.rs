@@ -32,7 +32,27 @@ pub struct ModelCache {
     /// The map's face models by asset key: runtime faces split by their flexes too.
     pub faces: BTreeMap<String, std::sync::Arc<source_assets::flexes::FaceModel>>,
 }
+/// The frames of an UnlitTwoTexture material's first and second texture.
+type TwoTextures = (Vec<Handle<Image>>, Vec<Handle<Image>>);
+
 impl ModelCache {
+    /// The frames of both textures of an UnlitTwoTexture material.
+    pub(crate) fn two_textures(&self, definition: &MaterialData) -> Option<TwoTextures> {
+        let textures = definition.two_texture.as_ref()?;
+        let frames = |path: &str| -> Vec<_> {
+            (0..)
+                .map_while(|i| {
+                    self.textures
+                        .get(&super::material::frame_key(path, i))
+                        .cloned()
+                })
+                .collect()
+        };
+        let base = frames(definition.base_path.as_deref()?);
+        let second = frames(&textures.second_path);
+        (!base.is_empty() && !second.is_empty()).then_some((base, second))
+    }
+
     /// Upload a late-loaded model's materials: textures not on the GPU yet, then the
     /// definitions without pixels.
     pub fn add_materials(
@@ -247,7 +267,10 @@ pub(super) fn strip_pixels(material: &mut MaterialData) {
     material.envmap = None;
     material.envmap_mask = None;
     material.aux = None;
-    material.two_texture = None;
+    if let Some(textures) = &mut material.two_texture {
+        textures.base_frames = Arc::default();
+        textures.second_frames = Arc::default();
+    }
     if let Some(flipbook) = &mut material.flipbook {
         flipbook.frames = None;
     }
@@ -299,5 +322,38 @@ mod tests {
         cache.define("models/Items/Tin".into(), MaterialData::default());
         let tin = &cache.definitions["models/Items/Tin"];
         assert_eq!(tin.envmap_tint, [3.; 3], "set once");
+    }
+
+    /// A shield fence whose skin changes in play is drawn again from the uploaded textures: its
+    /// glow keeps both of them, and its proxies.
+    #[test]
+    fn a_two_texture_material_drawn_in_play_shows_its_frames() {
+        let mut images = Assets::<Image>::default();
+        let mut cache = ModelCache::default();
+        let mut definition = MaterialData {
+            base_path: Some("glow.vtf".into()),
+            two_texture: Some(crate::assets::TwoTexture {
+                second_path: "glow2.vtf".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        strip_pixels(&mut definition);
+        assert!(cache.two_textures(&definition).is_none(), "not uploaded");
+        let [first, next, second] = std::array::from_fn(|_| images.add(Image::default()));
+        for (path, i, image) in [("glow.vtf", 0, &first), ("glow.vtf", 1, &next)]
+            .into_iter()
+            .chain([("glow2.vtf", 0, &second)])
+        {
+            let key = crate::rendering::material::frame_key(path, i);
+            cache.textures.insert(key, image.clone());
+        }
+        let (base, over) = cache.two_textures(&definition).unwrap();
+        assert_eq!((base.len(), over.len()), (2, 1));
+        let one = bevy::math::Vec4::ONE;
+        let drawn = crate::rendering::runtime::draw_material(&cache, &definition, false, one);
+        assert_eq!((drawn.base, drawn.iris), (first, second));
+        definition.two_texture = None;
+        assert!(cache.two_textures(&definition).is_none());
     }
 }

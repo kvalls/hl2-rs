@@ -426,6 +426,7 @@ fn place(
         let hidden = mode == Mode::Off
             || pvs.get(id).copied().unwrap_or(0) == 1
             || crate::rendering::draw_hidden(game, id, None)
+            || game.scene.render_fx.faded_out(id)
             || caster::under_caster(game, casters, id);
         let caster = &mut casters[index];
         caster.area = None;

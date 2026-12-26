@@ -600,6 +600,41 @@ fn a_pinned_prop_stops_a_door_and_a_loose_one_does_not() {
     }
 }
 
+/// The debris of `ep1_citadel_00` and the wreck below its edge.
+#[test]
+fn a_fast_mover_takes_the_prop_it_hits_along_and_a_slow_one_lets_it_fall_behind() {
+    let fall_after = |speed: &str| {
+        let mut world = World::default();
+        let keys = [
+            ("origin", "0 0 9000"),
+            ("movedir", "90 0 0"),
+            ("speed", speed),
+        ];
+        let mut mover = entity("func_movelinear", &keys);
+        for (key, value) in [("movedistance", "9000"), ("model", "*1")] {
+            mover.properties.push((key.into(), value.into()));
+        }
+        world.entities.push(mover);
+        let (low, high) = (Vec3::new(-128., -128., -64.), Vec3::new(128., 128., 64.));
+        world.brush_models.push(boxed(1, low, high));
+        // Its middle is outside of the edge: the shortest way out is sideways.
+        let at = Vec3::new(140., 0., 8900.);
+        let keys = [("origin", "140 0 8900"), ("spawnflags", "4")];
+        world.entities.push(entity("prop_physics", &keys));
+        let size = (Vec3::splat(-16.), Vec3::splat(16.));
+        model("wreck.mdl", "prop_physics", 1, at, size).place(&mut world);
+        let mut game = Game::new(world, Vec3::new(-3000., 0., 0.1));
+        game.send(0, "Open");
+        (0..20).for_each(|_| game.tick());
+        let wreck = game.physics.entity_pose(1).expect("the wreck").0;
+        (8900. - wreck.z, wreck.x)
+    };
+    let (fell, x) = fall_after("2850");
+    assert!(fell > 600. && x < 160., "fell {fell}, at x {x}");
+    let (fell, _) = fall_after("100");
+    assert!(fell < 60., "fell {fell}");
+}
+
 /// A rig with a door's two handle animations; the door starts at the event of the first.
 fn handle_rig() -> modkit_core::animation::Rig {
     use modkit_core::animation::{Clip, ClipEvent, Rig, Sequence};

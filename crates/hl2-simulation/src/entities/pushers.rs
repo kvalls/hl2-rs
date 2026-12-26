@@ -167,7 +167,10 @@ impl Scene {
             let parts = self.solid_parts(push.entity);
             match self.push_bodies(physics, (&parts, &push), &gone, &mut bodies) {
                 Some(by) => self.hold(world, push.entity, by),
-                None => gone.push((parts, push)),
+                None => {
+                    physics.strike_props(&parts, &push, dt);
+                    gone.push((parts, push));
+                }
             }
         }
     }

@@ -355,6 +355,7 @@ fn append_entity_models(world: &mut World, vfs: &Vfs) {
                     | "prop_door_rotating"
                     | "prop_ragdoll"
                     | "prop_scalable"
+                    | "prop_coreball"
                     | "prop_vehicle_airboat"
                     | "prop_vehicle_apc"
                     | "raggib"
@@ -421,7 +422,7 @@ fn append_entity_models(world: &mut World, vfs: &Vfs) {
                     && entity.class() != "env_headcrabcanister"
                     && entity.class() != "prop_ragdoll"
                     // CPropScalable::Spawn makes no solid.
-                    && entity.class() != "prop_scalable"
+                    && !matches!(entity.class(), "prop_scalable" | "prop_coreball")
                     // CRagGib::Spawn: FSOLID_NOT_SOLID, then a client ragdoll.
                     && entity.class() != "raggib"
                     && solid != Some("0")

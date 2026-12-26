@@ -6,6 +6,9 @@ use glam::Vec3;
 use std::collections::BTreeMap;
 
 pub const CLASS: &str = "prop_scalable";
+/// The ball in the Citadel's core (client/episodic/c_prop_coreball.cpp), which is the same prop
+/// with a model of its own.
+pub const CORE_BALL: &str = "prop_coreball";
 
 /// The props a `SetScale` input has reached; the others keep their size.
 #[derive(Clone, Debug, Default)]

@@ -19,6 +19,7 @@ mod logic;
 mod map_effects;
 mod objects;
 mod player;
+mod render;
 mod scenes;
 mod spawners;
 mod trains;
@@ -120,6 +121,8 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("env_entity_maker", spawners::entity_maker),
     ("env_headcrabcanister", spawners::canister),
     ("npc_launcher", spawners::launcher),
+    (crate::combine_balls::SPAWNER, spawners::combine_balls),
+    (crate::combine_balls::LAUNCHER, spawners::combine_balls),
     ("CAI_BaseNPC", scenes::npc),
     ("point_viewcontrol", env::viewcontrol),
     (super::vehicles::CLASS, super::vehicles::input),
@@ -187,12 +190,12 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("env_dustpuff", map_effects::burst),
     ("env_ar2explosion", map_effects::burst),
     ("env_flare", map_effects::flare),
+    ("env_citadel_energy_core", map_effects::energy_core),
     (crate::placed_systems::CLASS, |scene, d| {
         scene.placed_system_input(d.world, d.id, d.input)
     }),
-    (crate::scalable_props::CLASS, |scene, d| {
-        scene.scalable_prop_input(d.id, d.input, &d.pending.parameter)
-    }),
+    (crate::scalable_props::CLASS, map_effects::scale_prop),
+    (crate::scalable_props::CORE_BALL, map_effects::scale_prop),
     ("item_suitcharger", |scene, d| {
         scene.charger_input(d.world, d.id, d.input, d.value)
     }),
@@ -200,6 +203,8 @@ const HANDLERS: &[(&str, Handler)] = &[
         scene.resupply_input(d.id, d.input)
     }),
 ];
+
+pub(super) use render::hidden_by_render;
 
 pub(super) use lights::{follow_lights, spawn_lights, use_styles};
 
@@ -216,6 +221,7 @@ pub(super) fn dispatch(scene: &mut Scene, d: &Delivery) -> bool {
     handler(d.class).is_some_and(|handle| handle(scene, d))
         || (crate::npc_makers::is_npc_class(d.class)
             && handler("CAI_BaseNPC").is_some_and(|handle| handle(scene, d)))
+        || render::input(scene, d)
 }
 
 /// The local player uses a sentinel id rather than an entry in map entity storage.

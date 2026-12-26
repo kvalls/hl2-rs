@@ -56,6 +56,8 @@ struct Rules<'a> {
     npcs: bool,
     objects: bool,
     solids: bool,
+    /// Combine balls, for the triggers that tell of a touch and those that dissolve.
+    balls: bool,
     filter: Option<&'a str>,
 }
 
@@ -77,6 +79,8 @@ fn rules(e: &Entity) -> Rules<'_> {
             | "trigger_weapon_strip"
             | "trigger_waterydeath"
             | "trigger_look"
+            | "trigger_vphysics_motion"
+            | "trigger_physics_trap"
     );
     let flags = number(e, "spawnflags", 1.) as u32;
     Rules {
@@ -84,6 +88,11 @@ fn rules(e: &Entity) -> Rules<'_> {
         npcs: gated && flags & (2 | 0x40) != 0,
         objects: gated && flags & (8 | 0x40) != 0,
         solids: gated && flags & 0x40 != 0,
+        balls: flags & (8 | 0x40) != 0
+            && matches!(
+                e.class(),
+                "trigger_once" | "trigger_multiple" | "trigger_physics_trap"
+            ),
         filter: gated
             .then(|| e.get("filtername").map(str::trim).filter(|f| !f.is_empty()))
             .flatten(),
@@ -147,6 +156,8 @@ impl Scene {
                 "trigger_teleport" => self.trigger_teleport(world, id),
                 "trigger_gravity" => self.trigger_gravity(world, id),
                 "trigger_remove" => self.trigger_remove(id),
+                "trigger_vphysics_motion" => self.trigger_motion(world, id, &delta.entered),
+                "trigger_physics_trap" => self.trigger_physics_trap(world, &delta.entered),
                 _ => {}
             },
             _ => {}
@@ -210,9 +221,10 @@ impl Scene {
 
     /// Whether an entity is in the map to be touched: also one that only its render mode or
     /// alpha hides, like the falling debris of ep1_citadel_00 that breaks the ledge.
-    fn stands(&self, world: &World, n: usize) -> bool {
+    pub(super) fn stands(&self, world: &World, n: usize) -> bool {
         let state = &self.states[n];
-        state.visible || state.enabled && Self::hidden_by_render_mode(self.ent(world, n))
+        state.visible
+            || state.enabled && super::inputs::hidden_by_render(self, n, self.ent(world, n))
     }
 
     /// Whether `other` still overlaps trigger `id`: the player's hull at the feet, an NPC's
@@ -222,7 +234,7 @@ impl Scene {
             return self.player_inside(world, id, self.player_feet);
         }
         let Some(state) = self.states.get(other) else {
-            return false;
+            return self.ball_touches(world, id, other);
         };
         if state.killed || !self.stands(world, other) {
             return false;
@@ -338,6 +350,13 @@ impl Scene {
             for &n in &candidates.objects {
                 if alive(n) && starts(n, &|| self.object_touches(world, id, n)) {
                     entering.push(n);
+                }
+            }
+        }
+        if rules.balls {
+            for ball in &self.combine_balls.seen {
+                if starts(ball.entity, &|| self.ball_touches(world, id, ball.entity)) {
+                    entering.push(ball.entity);
                 }
             }
         }
