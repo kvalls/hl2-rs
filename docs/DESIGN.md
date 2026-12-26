@@ -2579,9 +2579,8 @@ in ours he shot through his mate's back.
 - `AiRuntime::spared` collects bodies and squadmates once per think of an armed NPC; `SceneMotor` asks the
   same rule for places.
 
-Next step, not begun: transition animations. In retail a cop who draws up to shoot plays `standtoshootpistol` before
-`pistolangryidle2` and `shoottostandpistol` afterwards; ours jumps from pose to pose. What the SDK and the installed
-models say:
+Transition animations (built, see 14z-z28). In retail a cop who draws up to shoot plays `standtoshootpistol` before
+`pistolangryidle2`; ours jumped from pose to pose. What the SDK and the installed models say:
 
 - A sequence names the node it begins on and the one it ends on (mstudioseqdesc_t +112, +116, flags +120); the model has a
   node table with names (studiohdr 248, 252, 256). Included models' nodes are merged by name, and then the graph's answer
@@ -2598,6 +2597,36 @@ models say:
   wait for it; `Controller::set_playback` holds the walker as it does for a fast headcrab's pause.
 - Retail's times to compare with (d1_canals_01, both cops appear at 117.49 s): cop 1 standtoshootpistol 117.77, ready at
   118.29, shots 118.92, 120.28, 121.44; cop 2 standtoshootpistol 117.63, beside his mate at 119.62, shot 119.73.
+
+14z-z28. Transitions as built, places to shoot from, the first think (2026-12-26)
+
+Transitions: `Rig::node` and `Rig::transition` (modkit-core) hold the graph, `source-assets` reads it and loads the
+linking sequences with those they link, `entities/transitions.rs` plays them, `npc/holding.rs` keeps the walker where
+he is meanwhile.
+
+- A task's activity (SetIdealActivity) goes through a transition. A walk or a run (CAI_Navigator::MoveNormal's
+  SetActivity) goes straight and waits for a transition that plays, so a cop never lowers his pistol before he runs;
+  retail shows the same: `run_hold_pistol`, `standtoshootpistol` (0.42 or 0.52 s), then the shot or the angry idle.
+- After a walk the pose follows the walk's sequence, not the one before it.
+
+The third cop of the barrel scene on d1_canals_01 flickered between two poses ten times a second and never came down his
+stairs. Four causes, all of them general:
+
+- Rays: the world's colliders carry the number the player has (who has no collider of his own), so a ray that left the
+  player out also left every wall out. All searches for a line of fire, the weapon's own line of sight, zombies' and
+  scanners' looks at the player went through walls. `physics/rays.rs::meets`: the world is never left out.
+- Hint groups: an NPC names his with `hintgroup`, a hint with `Group` (`ai_initutils.cpp`; 1538 hints in the installed
+  maps, none with another key). Ours looked for `hintgroup` on both, so no NPC had hints of his own, and the 69 with
+  `hintlimiting` had no node to walk over at all.
+- Valid places (CAI_BaseNPC::IsValidShootPosition, IsValidCover): who is in a hint group shoots and hides only at that
+  group's hints and does not step aside. His own place will do only if he sees the enemy or as the schedule begins
+  (FindLateralLos). A node found to shoot from is locked for a second, as one to hide at is.
+- First think: a new NPC has no state (NPC_STATE_NONE), so his first think gathers no conditions and only begins his
+  idling; he finds his enemy at the second, a tenth of a second later (retail: `pistolidle1` 218.72, reaction 218.82).
+
+Not built: GatherConditions a second time in the think in which a schedule ends that takes no new enemy
+(m_bSkippedChooseEnemy); an NPC whose idle schedule fails over and over looks for nobody. The places of the follow and
+assault behaviors (near the leader, near the cue) are not limited either.
 
 ## Paused: private decompilation coverage (passes01-14 record)
 

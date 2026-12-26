@@ -1,30 +1,9 @@
 //! The generic path tasks: to the enemy, to a line of sight and to cover.
 use super::{AiNpc, Context, Motor, MoveStatus, TaskStatus};
+use crate::ai::conditions::{COND_HAVE_ENEMY_LOS, COND_SEE_ENEMY};
 use crate::npc::Tolerance;
 use glam::Vec3;
 use TaskStatus::{Complete, Failed};
-
-/// TASK_GET_PATH_TO_ENEMY_LOS and _LKP_LOS: both to where the enemy really is (the SDK's test for
-/// the last known position names another task), or somebody who lost sight of him would find
-/// his own place good enough again and again.
-pub(super) fn enemy_los(ctx: &Context, motor: &mut dyn Motor) -> TaskStatus {
-    // FindLos from the enemy's origin and eye, within
-    // the weapon's range (2000 without one) capped by m_flDistTooFar.
-    let Some((_, origin)) = ctx.enemy else {
-        return Failed;
-    };
-    let (min, max) = ctx.weapon_range.or(ctx.innate_range).unwrap_or((0., 2000.));
-    let max = max.min(if ctx.dist_too_far > 0. {
-        ctx.dist_too_far
-    } else {
-        1024.
-    });
-    let eye = ctx.enemy_eye.unwrap_or(origin + Vec3::Z * 64.);
-    match motor.find_los(origin, eye, min, max) {
-        Some(goal) if motor.path_to(goal, true) => Complete,
-        _ => Failed,
-    }
-}
 
 pub(super) fn cover(task: &str, ctx: &Context, motor: &mut dyn Motor) -> TaskStatus {
     // FindCoverFromEnemy -> FindCoverPos(enemy origin, enemy eye, 0,
@@ -93,6 +72,32 @@ pub(super) fn cover_from_sound(ctx: &Context, motor: &mut dyn Motor) -> TaskStat
 }
 
 impl AiNpc {
+    /// TASK_GET_PATH_TO_ENEMY_LOS and _LKP_LOS: both to where the enemy really is (the SDK's test
+    /// for the last known position names another task). FindLos from his origin and eye, within the
+    /// weapon's range (2000 without one) capped by m_flDistTooFar. The NPC's own place will do
+    /// only if it sees him, or just as the schedule begins.
+    pub(super) fn path_to_line_of_fire(
+        &mut self,
+        ctx: &Context,
+        motor: &mut dyn Motor,
+    ) -> TaskStatus {
+        let Some((_, origin)) = ctx.enemy else {
+            return Failed;
+        };
+        let (min, max) = ctx.weapon_range.or(ctx.innate_range).unwrap_or((0., 2000.));
+        let max = max.min(if ctx.dist_too_far > 0. {
+            ctx.dist_too_far
+        } else {
+            1024.
+        });
+        let eye = ctx.enemy_eye.unwrap_or(origin + Vec3::Z * 64.);
+        let sees = [COND_SEE_ENEMY, COND_HAVE_ENEMY_LOS];
+        let here = self.schedule_begins || sees.iter().any(|&c| self.conditions.has(c));
+        match motor.find_los((origin, eye), (min, max), here) {
+            Some(goal) if motor.path_to(goal, true) => Complete,
+            _ => Failed,
+        }
+    }
     /// An aiscripted_schedule's walk: ScheduledMoveToGoalEntity with the script's activity.
     pub(super) fn path_to_script_goal(&mut self, motor: &mut dyn Motor) -> TaskStatus {
         let Some((goal, run)) = self.script_goal.take() else {
@@ -103,7 +108,7 @@ impl AiNpc {
         }
         let activity = if run { "ACT_RUN" } else { "ACT_WALK" };
         self.activity = activity.into();
-        motor.set_activity(activity);
+        motor.set_movement_activity(activity);
         TaskStatus::Complete
     }
     /// TASK_GET_PATH_TO_ENEMY: unreachable fails at once; a failed path request

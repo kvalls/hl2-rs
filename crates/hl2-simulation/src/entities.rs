@@ -38,6 +38,7 @@ pub use startup::weapon_idle_activity;
 mod touch;
 pub(crate) use touch::own_box;
 mod tracktrain;
+mod transitions;
 pub(crate) mod triggers;
 mod turning;
 mod types;
@@ -557,6 +558,8 @@ pub struct Scene {
     pub npc_knows_player: std::collections::BTreeSet<usize>,
     /// When the sequence the AI started last ends, per actor.
     ai_sequence_end: BTreeMap<usize, f64>,
+    /// Who changes his pose, and what follows.
+    transitions: transitions::Transitions,
 }
 /// AllowedToIgnite: the NPC classes CBaseAnimating::Ignite sets on fire when no level
 /// designer asked (CNPC_BaseZombie, CNPC_CombineS, CBaseHeadcrab, CNPC_MetroPolice).

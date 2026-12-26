@@ -121,7 +121,7 @@ impl AiRuntime {
             let limit = if limiting { "1" } else { "0" };
             (scene.keyvalue_overrides).insert((id, "hintgroup".into()), new_group.clone());
             (scene.keyvalue_overrides).insert((id, "hintlimiting".into()), limit.into());
-            controller.limit_to_hint_group(id, world, &new_group, limiting);
+            controller.set_hint_group(id, world, &new_group, limiting);
         }
     }
 }

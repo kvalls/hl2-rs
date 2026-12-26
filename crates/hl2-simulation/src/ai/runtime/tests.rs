@@ -638,12 +638,20 @@ fn a_scanner_killed_low_goes_at_once_in_a_blast_and_its_death_cry() {
     assert!(r.scene.sounds.iter().any(|sound| sound.name == cry));
 }
 
+/// Past its first think, which looks for nobody: with no node to fly to a scanner's patrol fails for
+/// good, and a failed schedule takes no new enemy.
+fn begun(r: &mut Rig) {
+    let scanner = r.ai.actors.get_mut(&0).unwrap();
+    scanner.npc.set_state(NpcState::Idle);
+}
+
 #[test]
 fn a_diving_scanner_keeps_falling_then_strikes_the_player() {
     let mut r = scanner_rig("0");
     r.ai.enabled = true;
     r.scene.states[0].origin = Vec3::new(300., 0., 400.);
     let feet = player_at(0.);
+    begun(&mut r);
     run(&mut r, 8, feet);
     // A dive holds its line and its noise can carry it past: this one flies the line itself.
     if let Some(AiClass::Scanner(s)) = r.ai.actors.get_mut(&0).map(|a| &mut a.class) {
@@ -669,6 +677,7 @@ fn a_scanner_leaves_a_precriminal_player_alone_and_hunts_him_afterwards() {
     assert_eq!(spared.ai.actors[&0].npc.enemy, None);
     let mut hunted = scanner_rig("0");
     hunted.ai.enabled = true;
+    begun(&mut hunted);
     run(&mut hunted, 40, player_at(0.));
     assert_eq!(hunted.ai.actors[&0].npc.enemy, Some(PLAYER));
 }
@@ -990,6 +999,10 @@ fn an_npc_spawned_after_the_first_think_is_seen() {
     let id = r.scene.spawn_entity(&mut r.world, foe.clone());
     assert!(r.ai.add_actor(id, &foe));
     r.ai.set_player_disposition(id, Some(Disposition::HT));
+    // His first think only begins his idling; from the second on he looks about.
+    run(&mut r, 1, player_at(-3000.));
+    let new = &r.ai.actors[&id].npc;
+    assert_eq!((new.enemy, new.state), (None, NpcState::Idle));
     run(&mut r, 20, player_at(-3000.));
     assert_eq!(r.ai.actors[&0].npc.enemy, Some(id));
     assert_eq!(r.ai.actors[&id].npc.enemy, Some(0));

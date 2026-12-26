@@ -33,7 +33,7 @@ impl Attention {
 
 impl AiRuntime {
     /// Whether an NPC looks and listens at this think: with the player in its PVS, in combat,
-    /// or if it always thinks. One that waits to be seen begins when the player faces it with
+    /// or if it always thinks, but not at its first one (no state yet). One that waits to be seen begins when the player faces it with
     /// nothing in between (CAI_Senses::WaitingUntilSeen).
     pub(super) fn attends(
         &mut self,
@@ -45,9 +45,10 @@ impl AiRuntime {
         let Some(actor) = self.actors.get_mut(&id) else {
             return false;
         };
-        let near = actor.attention.always
-            || actor.npc.state == NpcState::Combat
-            || scene.look_targets.in_pvs(id);
+        let near = actor.npc.state != NpcState::None
+            && (actor.attention.always
+                || actor.npc.state == NpcState::Combat
+                || scene.look_targets.in_pvs(id));
         if !near || !actor.attention.unseen {
             return near;
         }

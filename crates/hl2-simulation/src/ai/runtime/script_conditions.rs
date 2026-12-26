@@ -294,7 +294,7 @@ impl AiRuntime {
         };
         let see_player = || npc.is_some_and(|n| n.npc.conditions.has(COND_SEE_PLAYER));
         let state = || match npc.map_or(NpcState::Idle, |n| n.npc.state) {
-            NpcState::Idle => Some(0),
+            NpcState::None | NpcState::Idle => Some(0),
             NpcState::Alert => Some(1),
             NpcState::Combat => Some(2),
             _ => None,

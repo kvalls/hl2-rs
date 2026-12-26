@@ -57,14 +57,12 @@
   "51a0b37e8e88",
   "53136e999d91",
   "5448fbb60c51",
-  "553c81e1e3e2",
   "593a6ec66e27",
   "59e52a02cfd6",
   "5b7bdf65c7f9",
   "61028a64dc9e",
   "619d03236b20",
   "621363747d82",
-  "621e7ff9a9c8",
   "63ca89ded47c",
   "64cab4782b90",
   "6c5f43a90bb6",
@@ -88,7 +86,6 @@
   "8c809c98128a",
   "8d00c63721c0",
   "91da6daa7a2a",
-  "93546c5975fe",
   "962d31220e18",
   "993d94d596d0",
   "9b232cd1417f",
@@ -139,9 +136,8 @@
   "crates/hl2-bevy/src/rendering.rs": 1331,
   "crates/hl2-bevy/src/video.rs": 1022,
   "crates/hl2-simulation/src/ai/default_schedules.rs": 1247,
-  "crates/hl2-simulation/src/ai/runtime.rs": 2191,
+  "crates/hl2-simulation/src/ai/runtime.rs": 2187,
   "crates/hl2-simulation/src/gameplay.rs": 2679,
-  "crates/hl2-simulation/src/npc.rs": 1006,
   "crates/hl2-simulation/src/physics.rs": 2235,
   "crates/hl2-simulation/src/projectiles.rs": 1079,
   "crates/hl2-ui/src/gameui/options.rs": 2519,
@@ -204,7 +200,7 @@
    111
   ],
   "crates/hl2-simulation/src/ai/runtime.rs::think": [
-   1076
+   1072
   ],
   "crates/hl2-simulation/src/ai/runtime.rs::tick": [
    236
@@ -327,7 +323,7 @@
    130
   ],
   "crates/source-assets/src/animation.rs::load_sequences": [
-   203
+   194
   ],
   "crates/source-assets/src/bsp.rs::model_world": [
    450

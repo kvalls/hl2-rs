@@ -97,6 +97,7 @@ fn door_world() -> World {
                 activities: Default::default(),
                 hitboxes: Vec::new(),
                 bone_surfaces: Vec::new(),
+                nodes: Vec::new(),
                 bones: vec![Bone {
                     name: "door".into(),
                     parent: None,

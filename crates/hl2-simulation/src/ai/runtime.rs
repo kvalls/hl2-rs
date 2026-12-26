@@ -1295,7 +1295,7 @@ impl AiRuntime {
         };
         // A cop keeps the player as its enemy for the rest of a chase.
         let chasing = actor.class.cop().is_some_and(|cop| cop.chase_until > now);
-        if actor.npc.state == NpcState::Script || actor.npc.state == NpcState::None {
+        if actor.npc.state == NpcState::Script {
             actor.npc.set_state(NpcState::Idle);
         }
         if player_visible {
@@ -2077,11 +2077,7 @@ impl AiRuntime {
             step_aside: &mut self.pushes.spots,
             blocked_moves: &mut self.diagnostics.blocked_moves,
         };
-        let burning = ["ACT_WALK", "ACT_RUN", "ACT_IDLE"];
-        if ignited && burning.contains(&actor.npc.activity.as_str()) {
-            let activity = actor.npc.activity.clone();
-            schedule::Motor::set_activity(&mut motor, &activity);
-        }
+        motor.maintain_activity(ignited.then_some(actor.npc.activity.as_str()));
         actor.npc.maintain(
             &self.schedules,
             actor.class.behavior_mut(),

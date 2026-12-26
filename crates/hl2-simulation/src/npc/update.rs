@@ -78,15 +78,15 @@ pub(super) fn of(
         GoalState::Moving => lookahead,
         _ => None,
     };
+    // Held in a transition it shows no walk: the scene plays what leads there.
+    let walk = || goal.request.style.sequence().to_owned();
+    let sequence = name.or_else(|| (!goal.paused).then(walk));
     MoveUpdate {
         door,
         key,
         feet: goal.feet,
         yaw_degrees: goal.yaw,
-        sequence: goal
-            .state
-            .is_moving()
-            .then(|| name.unwrap_or_else(|| goal.request.style.sequence().to_owned())),
+        sequence: sequence.filter(|_| goal.state.is_moving()),
         animation_time: goal.animation_time,
         state: goal.state.clone(),
         contact_normal: goal.contact_normal,

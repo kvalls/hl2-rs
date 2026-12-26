@@ -69,12 +69,16 @@ impl Scene {
     /// (true). The same pick, an unknown activity or a missing rig keep the sequence.
     pub fn ai_reselect_activity(&mut self, world: &World, id: usize, activity: &str) -> bool {
         let current = self.states[id].animation.clone();
-        match self.select_weighted_sequence(world, id, activity) {
-            Some(picked) if !picked.eq_ignore_ascii_case(&current) => {
-                self.ai_set_activity(world, id, &picked)
-            }
-            _ => false,
+        let Some(picked) = self.select_weighted_sequence(world, id, activity) else {
+            return false;
+        };
+        let same = picked.eq_ignore_ascii_case(&current);
+        if same && self.transition_to(world, id, &picked).is_none() {
+            // The pose stays: the run before it is over.
+            self.transitions.forget(id);
+            return false;
         }
+        self.ai_set_ideal_activity(world, id, &picked)
     }
     /// SelectWeightedSequence(activity, current sequence) on the actor's loaded rig, with
     /// the scene's random stream; None for an unknown activity or a missing rig.
@@ -84,14 +88,24 @@ impl Scene {
         id: usize,
         activity: &str,
     ) -> Option<String> {
+        let current = self.states.get(id)?.animation.clone();
+        self.pick_sequence(world, id, activity, Some(&current))
+    }
+    /// The same with the sequence that may stay (`Rig::lookup_sequence`).
+    pub(super) fn pick_sequence(
+        &mut self,
+        world: &World,
+        id: usize,
+        activity: &str,
+        current: Option<&str>,
+    ) -> Option<String> {
         let rig = world
             .model_instances
             .iter()
             .find(|i| i.entity == Some(id))
             .and_then(|i| world.rigs.get(&i.asset_key()))?;
-        let current = self.states.get(id)?.animation.clone();
         let random = &mut self.random;
-        rig.lookup_sequence(activity, Some(&current), |upper| {
+        rig.lookup_sequence(activity, current, |upper| {
             *random = random.wrapping_mul(6364136223846793005).wrapping_add(1);
             (*random >> 32) as u32 % upper
         })
@@ -263,6 +277,7 @@ impl Scene {
         self.states[id].animation_done =
             finish.then_some(self.time + clip.duration().max(0.015) as f64);
         self.ai_auto_motion_time.remove(&id);
+        self.transitions.forget(id);
         true
     }
 

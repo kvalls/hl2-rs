@@ -151,6 +151,26 @@ impl SceneMotor<'_> {
             activity
         }
     }
+    /// MaintainActivity as the think begins: a transition that has played makes way for what it
+    /// leads to; whoever has just caught fire goes on with his burning walk, run or idle.
+    pub fn maintain_activity(&mut self, ignited: Option<&str>) {
+        if let Some(activity) = self.scene.ai_maintain_activity(self.world, self.entity) {
+            self.begins(activity);
+        }
+        if let Some(activity) = ignited.filter(|a| ["ACT_WALK", "ACT_RUN", "ACT_IDLE"].contains(a))
+        {
+            self.set_activity(activity);
+        }
+    }
+    /// `activity` plays, or a transition to it does, in which the NPC does not move
+    /// (CAI_Navigator::Move: ACT_TRANSITION has no speed).
+    fn begins(&mut self, activity: String) {
+        let left = self.scene.transition_left(self.entity);
+        self.controller.hold(self.entity, left);
+        if left.is_none() {
+            self.weapon_follows(activity);
+        }
+    }
     /// Weapon_SetActivity(weapon activity, SequenceDuration) after a sequence change.
     fn weapon_follows(&mut self, activity: String) {
         if self.weapon.is_some() {
@@ -161,23 +181,26 @@ impl SceneMotor<'_> {
 }
 impl Motor for SceneMotor<'_> {
     fn set_activity(&mut self, activity: &str) {
-        let activity = self.translate_activity(activity);
-        if self
-            .scene
-            .ai_set_activity(self.world, self.entity, &activity)
-        {
-            self.weapon_follows(activity);
-        }
+        self.try_set_activity(activity);
     }
     fn try_set_activity(&mut self, activity: &str) -> bool {
         let activity = self.translate_activity(activity);
-        let ok = self
-            .scene
-            .ai_set_activity(self.world, self.entity, &activity);
+        let ok = (self.scene).ai_set_ideal_activity(self.world, self.entity, &activity);
         if ok {
-            self.weapon_follows(activity);
+            self.begins(activity);
         }
         ok
+    }
+    /// CAI_Navigator::MoveNormal's SetActivity(GetMovementActivity()): a walk needs no transition,
+    /// waits for one that plays, and shows only where there is a way to go.
+    fn set_movement_activity(&mut self, activity: &str) {
+        if !matches!(self.movement(), MoveStatus::Moving) {
+            return;
+        }
+        let activity = self.translate_activity(activity);
+        if (self.scene).ai_set_movement_activity(self.world, self.entity, &activity) {
+            self.weapon_follows(activity);
+        }
     }
     fn auto_movement(&mut self, finish: bool) -> bool {
         self.scene.ai_auto_movement(self.world, self.entity, finish)
@@ -194,7 +217,7 @@ impl Motor for SceneMotor<'_> {
             .scene
             .ai_reselect_activity(self.world, self.entity, &activity)
         {
-            self.weapon_follows(activity);
+            self.begins(activity);
         }
     }
     fn activity_finished(&self) -> bool {
@@ -296,13 +319,18 @@ impl Motor for SceneMotor<'_> {
         let me = self.entity;
         let origin = self.scene.states[me].origin;
         self.controller
-            .find_cover_node(origin, threat, min, max, |feet| {
+            .find_cover_node((me, origin), threat, min, max, |feet| {
                 !sight.visible(threat_eye, feet + Vec3::Z * EYE_HEIGHT, &[me])
             })
     }
     /// FindLateralLos, else FindLosNode, with TestShootPosition (WeaponLOSCondition from
     /// there to the threat's eye).
-    fn find_los(&mut self, threat: Vec3, threat_eye: Vec3, min: f32, max: f32) -> Option<Vec3> {
+    fn find_los(
+        &mut self,
+        (threat, threat_eye): (Vec3, Vec3),
+        (min, max): (f32, f32),
+        here: bool,
+    ) -> Option<Vec3> {
         let sight = PhysicsSight {
             physics: self.physics,
             world: self.world,
@@ -323,12 +351,12 @@ impl Motor for SceneMotor<'_> {
             ..Default::default()
         };
         let fits = |feet: Vec3| sees(feet) && shoots(feet);
-        let beside =
-            (self.controller).find_lateral_los(self.physics, me, (origin, forward), query, fits);
+        let place = (origin, forward);
+        let beside = (self.controller).find_lateral_los(self.physics, me, place, here, query, fits);
         let in_range = |place: &Vec3| (min..max).contains(&place.distance(threat_eye));
         beside
             .filter(in_range)
-            .or_else(|| (self.controller).find_los_node(origin, threat, min, max, shoots))
+            .or_else(|| (self.controller).find_los_node((me, origin), threat, min, max, shoots))
     }
     /// FindBackAwayPos from the NPC's feet, its own body excluded.
     fn find_backaway(&mut self, threat: Vec3) -> Option<Vec3> {
