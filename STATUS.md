@@ -2464,7 +2464,7 @@ Branch wip/session85-20261226 off main (session 84, d021b5ee). **Not merged:** f
 
 **Checked:** All unit tests of the simulation (1275), the core, source-ui and hl2-ui; 200 of the host crate (two known failures that only an optimized build shows); strict Clippy over the whole workspace with all targets, formatting, the architecture check. Over the installed files: about 700 tests of what changed (vehicles, APC, choppers, zombies, scanners, crabs, barnacles, breaking, projectiles, mounted guns, triggers, microphones, filters, standoffs, hint groups, assaults, every entity test, water, models), and all 209 of the asset crate (a8c1fc7d: Barney's levels of detail, whose test had been stale since faces keep a finer root). Not run: the rest of the tests over installed files, release build, packaged replays, regression pictures.
 
-**Open:** everything above since 06:18 UTC is **not tested** in the packaged game. The route of d1_canals_01a is drafted, not walked: how a player gets past the barricade at y 5504 to 5632 is not known yet. Retail comparison of the APC's ride height, ways and rockets. Session 84's open differences stand.
+**Open:** everything above since 06:18 UTC is **not tested** in the packaged game. The route of d1_canals_01a is drafted, not walked: how a player gets past the barricade at y 5504 to 5632 is not known yet. Retail comparison of the APC's ride height, ways and rockets. A rolled grenade follows retail's samples within 7 units until it lands at 0.84 s, then leans over and curves left (151 units off at 2.25 s) where retail's rolls straight on; this test failed in session 84 already. Session 84's open differences stand.
 
 ## Current session 84 (2026-12-26)
 
