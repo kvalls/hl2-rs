@@ -372,12 +372,18 @@ impl Scene {
     /// MoveToPosition: the actor goes to the mark and idles there (m_iszIdle) until
     /// BeginSequence plays the action.
     pub(super) fn move_to_position(&mut self, world: &World, id: usize) {
+        if self.script_over(world, id) {
+            return;
+        }
         self.states[id].script_wait = true;
         self.start_script(world, id);
     }
 
     /// BeginSequence: a waiting script's actor plays the action on its mark (or on arrival).
     pub(super) fn begin_sequence(&mut self, world: &World, id: usize) {
+        if self.script_over(world, id) {
+            return;
+        }
         if std::mem::take(&mut self.states[id].script_wait) {
             if self.states[id].script_move.is_some() {
                 return;

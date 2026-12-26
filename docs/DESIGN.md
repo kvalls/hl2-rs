@@ -2779,6 +2779,10 @@ Source SDK 2013 (env_effectsscript.cpp, SpriteTrail.cpp) and the installed scrip
 
 Source SDK 2013 (citadel_effects.cpp, env_alyxemp.cpp, c_citadel_effects.cpp, c_env_alyxtemp.cpp, particles_attractor.cpp, particles_simple.cpp) and the installed maps, materials and sound scripts. Eleven cores at once (d3_citadel_03): 1011 sprites, 0.05 ms a tick and 0.6 ms a frame in an unoptimized build. **Not seen in the game yet**; a core out of sight behind walls is still drawn.
 
+14z-z42. One-time scripts remove themselves (2026-12-26)
+
+A `scripted_sequence` without SF_SCRIPT_REPEATABLE is gone once its post idle has played, or its action without one, unless that idle loops; from then on BeginSequence and MoveToPosition do nothing (Source SDK scripted.cpp PostIdleDone, `m_bInitiatedSelfDelete`). Before, any trigger that fired twice played such a script again: 72 of the 96 scripts of d1_trainstation_01, 02, 03, 05 and d1_canals_01 are of this kind. Retail removes it 0.1 s later; ours at once. Unit test; the replays have not run on it.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.
