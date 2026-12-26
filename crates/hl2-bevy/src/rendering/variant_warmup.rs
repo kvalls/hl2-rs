@@ -175,6 +175,58 @@ pub fn warm_hidden_variants(
     }
 }
 
+/// Pipelines the render world still has waiting to compile, as of its last frame, and whether
+/// warm-up frames are still to draw; shared with the main world so a held loading screen can
+/// wait for both (`campaign::loading::advance_reveal`).
+#[derive(Resource, Clone, Default)]
+pub struct PipelineBacklog(
+    std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    std::sync::Arc<std::sync::atomic::AtomicBool>,
+);
+impl PipelineBacklog {
+    pub(crate) fn waiting(&self) -> usize {
+        self.0.load(std::sync::atomic::Ordering::Relaxed)
+    }
+    pub(crate) fn warming(&self) -> bool {
+        self.1.load(std::sync::atomic::Ordering::Relaxed)
+    }
+    pub(crate) fn set_warming(&self, warming: bool) {
+        self.1.store(warming, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// Publishes the render world's pipeline queue length every frame.
+pub(crate) struct PipelineBacklogPlugin;
+impl bevy::app::Plugin for PipelineBacklogPlugin {
+    fn build(&self, app: &mut bevy::app::App) {
+        let backlog = PipelineBacklog::default();
+        app.insert_resource(backlog.clone());
+        if let Some(render_app) = app.get_sub_app_mut(bevy::render::RenderApp) {
+            use bevy::ecs::schedule::IntoScheduleConfigs;
+            render_app.insert_resource(backlog).add_systems(
+                bevy::render::Render,
+                publish_backlog.in_set(bevy::render::RenderSystems::Cleanup),
+            );
+        }
+    }
+}
+
+fn publish_backlog(
+    cache: Option<Res<bevy::render::render_resource::PipelineCache>>,
+    backlog: Res<PipelineBacklog>,
+) {
+    let waiting = cache.map_or(0, |c| c.waiting_pipelines().count());
+    backlog
+        .0
+        .store(waiting, std::sync::atomic::Ordering::Relaxed);
+}
+#[cfg(test)]
+impl PipelineBacklog {
+    pub(crate) fn set_waiting(&self, waiting: usize) {
+        self.0.store(waiting, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{VariantWarmup, Warming, warm_hidden_variants};
@@ -319,57 +371,5 @@ mod tests {
         assert_eq!(world.get::<Visibility>(hidden), Some(&Visibility::Hidden));
         assert!(world.get::<WarmingWeapon>(hidden).is_none());
         assert!(world.get::<NoFrustumCulling>(hidden).is_none());
-    }
-}
-
-/// Pipelines the render world still has waiting to compile, as of its last frame, and whether
-/// warm-up frames are still to draw; shared with the main world so a held loading screen can
-/// wait for both (`campaign::loading::advance_reveal`).
-#[derive(Resource, Clone, Default)]
-pub struct PipelineBacklog(
-    std::sync::Arc<std::sync::atomic::AtomicUsize>,
-    std::sync::Arc<std::sync::atomic::AtomicBool>,
-);
-impl PipelineBacklog {
-    pub(crate) fn waiting(&self) -> usize {
-        self.0.load(std::sync::atomic::Ordering::Relaxed)
-    }
-    pub(crate) fn warming(&self) -> bool {
-        self.1.load(std::sync::atomic::Ordering::Relaxed)
-    }
-    pub(crate) fn set_warming(&self, warming: bool) {
-        self.1.store(warming, std::sync::atomic::Ordering::Relaxed);
-    }
-}
-
-/// Publishes the render world's pipeline queue length every frame.
-pub(crate) struct PipelineBacklogPlugin;
-impl bevy::app::Plugin for PipelineBacklogPlugin {
-    fn build(&self, app: &mut bevy::app::App) {
-        let backlog = PipelineBacklog::default();
-        app.insert_resource(backlog.clone());
-        if let Some(render_app) = app.get_sub_app_mut(bevy::render::RenderApp) {
-            use bevy::ecs::schedule::IntoScheduleConfigs;
-            render_app.insert_resource(backlog).add_systems(
-                bevy::render::Render,
-                publish_backlog.in_set(bevy::render::RenderSystems::Cleanup),
-            );
-        }
-    }
-}
-
-fn publish_backlog(
-    cache: Option<Res<bevy::render::render_resource::PipelineCache>>,
-    backlog: Res<PipelineBacklog>,
-) {
-    let waiting = cache.map_or(0, |c| c.waiting_pipelines().count());
-    backlog
-        .0
-        .store(waiting, std::sync::atomic::Ordering::Relaxed);
-}
-#[cfg(test)]
-impl PipelineBacklog {
-    pub(crate) fn set_waiting(&self, waiting: usize) {
-        self.0.store(waiting, std::sync::atomic::Ordering::Relaxed);
     }
 }

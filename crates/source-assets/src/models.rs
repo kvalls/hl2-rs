@@ -139,27 +139,6 @@ fn eye_position(data: &[u8]) -> Result<Vec3> {
     vec3(data, 80)
 }
 
-#[cfg(test)]
-mod eye_position_tests {
-    use super::*;
-
-    #[test]
-    fn studio_eye_rejects_truncated_mismatched_and_nonfinite_metadata() {
-        let mut data = vec![0u8; 92];
-        data[..4].copy_from_slice(b"IDST");
-        data[4..8].copy_from_slice(&44i32.to_le_bytes());
-        data[76..80].copy_from_slice(&92i32.to_le_bytes());
-        data[88..92].copy_from_slice(&70f32.to_le_bytes());
-        assert_eq!(eye_position(&data).unwrap(), Vec3::new(0., 0., 70.));
-        assert!(eye_position(&data[..91]).is_err());
-        data[88..92].copy_from_slice(&f32::NAN.to_le_bytes());
-        assert!(eye_position(&data).is_err());
-        data[88..92].copy_from_slice(&70f32.to_le_bytes());
-        data[4..8].copy_from_slice(&43i32.to_le_bytes());
-        assert!(eye_position(&data).is_err());
-    }
-}
-
 pub fn static_props(bsp: &[u8], lump: &[u8]) -> Result<Vec<ModelInstance>> {
     Ok(read_static_props(bsp, lump)?.instances)
 }
@@ -1850,5 +1829,26 @@ mod body_tests {
         append_entity_models(&mut world, &Vfs::default());
         let looks: Vec<_> = world.model_instances.iter().map(|i| &i.look).collect();
         assert_eq!(looks, ["?tint=1,2,3&glow=1", ""]);
+    }
+}
+
+#[cfg(test)]
+mod eye_position_tests {
+    use super::*;
+
+    #[test]
+    fn studio_eye_rejects_truncated_mismatched_and_nonfinite_metadata() {
+        let mut data = vec![0u8; 92];
+        data[..4].copy_from_slice(b"IDST");
+        data[4..8].copy_from_slice(&44i32.to_le_bytes());
+        data[76..80].copy_from_slice(&92i32.to_le_bytes());
+        data[88..92].copy_from_slice(&70f32.to_le_bytes());
+        assert_eq!(eye_position(&data).unwrap(), Vec3::new(0., 0., 70.));
+        assert!(eye_position(&data[..91]).is_err());
+        data[88..92].copy_from_slice(&f32::NAN.to_le_bytes());
+        assert!(eye_position(&data).is_err());
+        data[88..92].copy_from_slice(&70f32.to_le_bytes());
+        data[4..8].copy_from_slice(&43i32.to_le_bytes());
+        assert!(eye_position(&data).is_err());
     }
 }

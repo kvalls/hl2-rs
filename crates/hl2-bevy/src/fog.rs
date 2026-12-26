@@ -246,6 +246,39 @@ pub(crate) fn present(
     }
 }
 
+#[test]
+#[ignore = "requires installed Canals 03"]
+fn owned_underwater_fog() {
+    let root = source_assets::install::discover().unwrap();
+    let map = crate::assets::load(&root, "hl2", "d1_canals_03").unwrap();
+    let view = crate::sky::Sky::new(map.bsp, None, None, map.volume_fog);
+    let eye = glam::Vec3::new(-946., -800., -1176.);
+    let (volume, surface) = view.submerged(eye).unwrap();
+    assert!((-1176. ..=-1048.).contains(&surface), "{surface}");
+    assert!(volume.overlay.is_none());
+    assert!(volume.fog_range[1] > volume.fog_range[0]);
+    assert!(view.submerged(eye.with_z(-1048.)).is_none());
+}
+
+#[test]
+#[ignore = "requires installed Coast 03"]
+fn owned_underwater_overlay() {
+    let root = source_assets::install::discover().unwrap();
+    let map = crate::assets::load(&root, "hl2", "d2_coast_03").unwrap();
+    let view = crate::sky::Sky::new(map.bsp, None, None, map.volume_fog);
+    let eye = glam::Vec3::new(0., -5888., -36.);
+    let (volume, surface) = view.submerged(eye).expect("under the coast surface");
+    assert!((-36. ..=48.).contains(&surface), "{surface}");
+    // The view fills with the look of the surface's underside: darker, and from 256 behind the eye.
+    assert_eq!(volume.fog_range, [-256., 512.]);
+    assert!(volume.fog[2] < 0.01, "{:?}", volume.fog);
+    let warp = &map.water.overlays[volume.overlay.expect("bottom material overlay")];
+    assert!(warp.effect.blur);
+    assert_eq!(warp.effect.amount, 0.04);
+    assert!((warp.effect.scroll[0] - 0.07071).abs() < 0.0001);
+    assert!(view.submerged(eye.with_z(48.)).is_none());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -346,37 +379,4 @@ mod tests {
                 .is_none()
         );
     }
-}
-
-#[test]
-#[ignore = "requires installed Canals 03"]
-fn owned_underwater_fog() {
-    let root = source_assets::install::discover().unwrap();
-    let map = crate::assets::load(&root, "hl2", "d1_canals_03").unwrap();
-    let view = crate::sky::Sky::new(map.bsp, None, None, map.volume_fog);
-    let eye = glam::Vec3::new(-946., -800., -1176.);
-    let (volume, surface) = view.submerged(eye).unwrap();
-    assert!((-1176. ..=-1048.).contains(&surface), "{surface}");
-    assert!(volume.overlay.is_none());
-    assert!(volume.fog_range[1] > volume.fog_range[0]);
-    assert!(view.submerged(eye.with_z(-1048.)).is_none());
-}
-
-#[test]
-#[ignore = "requires installed Coast 03"]
-fn owned_underwater_overlay() {
-    let root = source_assets::install::discover().unwrap();
-    let map = crate::assets::load(&root, "hl2", "d2_coast_03").unwrap();
-    let view = crate::sky::Sky::new(map.bsp, None, None, map.volume_fog);
-    let eye = glam::Vec3::new(0., -5888., -36.);
-    let (volume, surface) = view.submerged(eye).expect("under the coast surface");
-    assert!((-36. ..=48.).contains(&surface), "{surface}");
-    // The view fills with the look of the surface's underside: darker, and from 256 behind the eye.
-    assert_eq!(volume.fog_range, [-256., 512.]);
-    assert!(volume.fog[2] < 0.01, "{:?}", volume.fog);
-    let warp = &map.water.overlays[volume.overlay.expect("bottom material overlay")];
-    assert!(warp.effect.blur);
-    assert_eq!(warp.effect.amount, 0.04);
-    assert!((warp.effect.scroll[0] - 0.07071).abs() < 0.0001);
-    assert!(view.submerged(eye.with_z(48.)).is_none());
 }

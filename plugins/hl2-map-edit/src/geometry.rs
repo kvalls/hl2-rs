@@ -246,70 +246,6 @@ pub fn polygon_brush(
     Some(Brush { planes, contents })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{Facing, polygon_brush};
-    use glam::{Vec2, Vec3};
-
-    fn holds(brush: &modkit_core::Brush, p: Vec3) -> bool {
-        brush
-            .planes
-            .iter()
-            .all(|plane| plane.normal.dot(p) <= plane.distance + 1e-3)
-    }
-
-    /// Right, up and out are three axes that no surface mirrors.
-    #[test]
-    fn right_is_the_viewers_on_walls_floors_and_ceilings() {
-        for side in crate::brush::SIDES {
-            let (a, b) = side.tangents();
-            let right = Vec3::AXES[a] * side.right();
-            assert_eq!(right.cross(Vec3::AXES[b]), side.normal(), "{side:?}");
-        }
-    }
-
-    #[test]
-    fn a_small_prism_keeps_its_winding_far_from_the_origin() {
-        let base = Vec2::new(12000., 4000.);
-        let mut corners = [Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y].map(|p| base + p * 0.5);
-        let facing = Facing { axis: 0, sign: 1. };
-        let prism = |points: &[Vec2]| polygon_brush(points, (-1., 1.), facing, Vec3::ZERO, 1);
-        let brush = prism(&corners).unwrap();
-        let middle = Vec3::new(0., base.x + 0.25, base.y + 0.25);
-        assert!(holds(&brush, middle));
-        assert!(!holds(&brush, middle + Vec3::Y));
-        corners.reverse();
-        assert!(prism(&corners).is_none());
-    }
-
-    #[test]
-    fn a_polygon_makes_a_prism_across_its_facing() {
-        let facing = Facing { axis: 0, sign: 1. };
-        let origin = Vec3::new(10., 20., 30.);
-        let square = [
-            Vec2::new(-4., -4.),
-            Vec2::new(4., -4.),
-            Vec2::new(4., 4.),
-            Vec2::new(-4., 4.),
-        ];
-        let brush = polygon_brush(&square, (-2., 6.), facing, origin, 1).unwrap();
-        assert_eq!(brush.planes.len(), 6);
-        assert!(holds(&brush, origin + Vec3::new(5., 0., 0.)));
-        assert!(holds(&brush, origin + Vec3::new(-1.9, 3.9, -3.9)));
-        for p in [
-            Vec3::new(7., 0., 0.),
-            Vec3::new(-3., 0., 0.),
-            Vec3::new(0., 5., 0.),
-            Vec3::new(0., 0., -5.),
-        ] {
-            assert!(!holds(&brush, origin + p), "{p:?}");
-        }
-        // A clockwise outline has no outward planes.
-        let turned = [square[3], square[2], square[1], square[0]];
-        assert!(polygon_brush(&turned, (-2., 6.), facing, origin, 1).is_none());
-    }
-}
-
 /// A 2D rectangle in a facing's tangent coordinates.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rect {
@@ -559,4 +495,68 @@ pub fn box_face(material: &str, facing: Facing, at: f32, b: Aabb, repeat: f32) -
         max: Vec2::new(b.max[x], b.max[y]),
     };
     quad(material, facing, at, rect, repeat)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Facing, polygon_brush};
+    use glam::{Vec2, Vec3};
+
+    fn holds(brush: &modkit_core::Brush, p: Vec3) -> bool {
+        brush
+            .planes
+            .iter()
+            .all(|plane| plane.normal.dot(p) <= plane.distance + 1e-3)
+    }
+
+    /// Right, up and out are three axes that no surface mirrors.
+    #[test]
+    fn right_is_the_viewers_on_walls_floors_and_ceilings() {
+        for side in crate::brush::SIDES {
+            let (a, b) = side.tangents();
+            let right = Vec3::AXES[a] * side.right();
+            assert_eq!(right.cross(Vec3::AXES[b]), side.normal(), "{side:?}");
+        }
+    }
+
+    #[test]
+    fn a_small_prism_keeps_its_winding_far_from_the_origin() {
+        let base = Vec2::new(12000., 4000.);
+        let mut corners = [Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y].map(|p| base + p * 0.5);
+        let facing = Facing { axis: 0, sign: 1. };
+        let prism = |points: &[Vec2]| polygon_brush(points, (-1., 1.), facing, Vec3::ZERO, 1);
+        let brush = prism(&corners).unwrap();
+        let middle = Vec3::new(0., base.x + 0.25, base.y + 0.25);
+        assert!(holds(&brush, middle));
+        assert!(!holds(&brush, middle + Vec3::Y));
+        corners.reverse();
+        assert!(prism(&corners).is_none());
+    }
+
+    #[test]
+    fn a_polygon_makes_a_prism_across_its_facing() {
+        let facing = Facing { axis: 0, sign: 1. };
+        let origin = Vec3::new(10., 20., 30.);
+        let square = [
+            Vec2::new(-4., -4.),
+            Vec2::new(4., -4.),
+            Vec2::new(4., 4.),
+            Vec2::new(-4., 4.),
+        ];
+        let brush = polygon_brush(&square, (-2., 6.), facing, origin, 1).unwrap();
+        assert_eq!(brush.planes.len(), 6);
+        assert!(holds(&brush, origin + Vec3::new(5., 0., 0.)));
+        assert!(holds(&brush, origin + Vec3::new(-1.9, 3.9, -3.9)));
+        for p in [
+            Vec3::new(7., 0., 0.),
+            Vec3::new(-3., 0., 0.),
+            Vec3::new(0., 5., 0.),
+            Vec3::new(0., 0., -5.),
+        ] {
+            assert!(!holds(&brush, origin + p), "{p:?}");
+        }
+        // A clockwise outline has no outward planes.
+        let turned = [square[3], square[2], square[1], square[0]];
+        assert!(polygon_brush(&turned, (-2., 6.), facing, origin, 1).is_none());
+    }
 }

@@ -233,6 +233,17 @@ pub(super) fn envmap_mask(def: &Definition) -> Option<(&str, EnvmapMask)> {
         })
 }
 
+#[test]
+#[ignore = "requires installed Episode One"]
+fn owned_masked_refract() {
+    let root = source_assets::install::discover().unwrap();
+    let vfs = source_assets::vpk::Vfs::mount_game(&root, "episodic").unwrap();
+    let def = super::definition(&vfs, "models/effects/intro_tearshape", 0, true).unwrap();
+    let effect = parse(&def, &mut MaterialData::default()).unwrap();
+    assert!(effect.masked);
+    assert_eq!(effect.amount, 0.1);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -359,15 +370,4 @@ mod tests {
                 .color_modulate
         );
     }
-}
-
-#[test]
-#[ignore = "requires installed Episode One"]
-fn owned_masked_refract() {
-    let root = source_assets::install::discover().unwrap();
-    let vfs = source_assets::vpk::Vfs::mount_game(&root, "episodic").unwrap();
-    let def = super::definition(&vfs, "models/effects/intro_tearshape", 0, true).unwrap();
-    let effect = parse(&def, &mut MaterialData::default()).unwrap();
-    assert!(effect.masked);
-    assert_eq!(effect.amount, 0.1);
 }

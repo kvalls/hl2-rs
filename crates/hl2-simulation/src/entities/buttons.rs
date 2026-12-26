@@ -221,7 +221,7 @@ impl Buttons {
             Button {
                 flags,
                 health: number(e, "health", 0.) as i32,
-                rate: (way > 0.).then(|| speed / way),
+                rate: (way > 0.).then_some(speed / way),
                 wait: (wait != -1.).then_some(f64::from(wait)),
                 sound: numbered_sound(e, "sounds").filter(|_| sounds),
                 // Only CBaseButton::Spawn looks these two up.

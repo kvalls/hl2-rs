@@ -136,18 +136,6 @@ fn shrunk(rgb: Vec<u8>, [width, height]: [u32; 2], factor: u32) -> ([u32; 2], Ve
     (size, out)
 }
 
-#[cfg(test)]
-mod shrunk_tests {
-    use super::shrunk;
-
-    #[test]
-    fn squares_become_their_average() {
-        let rgb = [[0, 0, 0], [8, 8, 8], [4, 4, 4], [4, 4, 4]].concat();
-        assert_eq!(shrunk(rgb.clone(), [2, 2], 2), ([1, 1], vec![4; 3]));
-        assert_eq!(shrunk(rgb.clone(), [2, 2], 1).1, rgb);
-    }
-}
-
 type HudGraph<'w, 's> = Query<'w, 's, (Entity, &'static mut CameraRenderGraph), With<HudCamera>>;
 
 /// What asking for pictures needs.
@@ -365,5 +353,17 @@ mod tests {
         );
         assert!(rgb(&data, [4, 2]).is_none());
         assert!(rgb(&data, [2, 0]).is_none());
+    }
+}
+
+#[cfg(test)]
+mod shrunk_tests {
+    use super::shrunk;
+
+    #[test]
+    fn squares_become_their_average() {
+        let rgb = [[0, 0, 0], [8, 8, 8], [4, 4, 4], [4, 4, 4]].concat();
+        assert_eq!(shrunk(rgb.clone(), [2, 2], 2), ([1, 1], vec![4; 3]));
+        assert_eq!(shrunk(rgb.clone(), [2, 2], 1).1, rgb);
     }
 }
