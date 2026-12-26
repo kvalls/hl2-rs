@@ -143,6 +143,8 @@ pub struct Seen<'a> {
     /// somebody who stands at a place.
     pub foes: &'a [Foe],
     pub hidden: &'a dyn Fn(Vec3) -> bool,
+    /// Whether there is a floor under a place, about as high.
+    pub floor: &'a dyn Fn(Vec3) -> bool,
     pub arms: Arms,
 }
 
@@ -330,7 +332,7 @@ impl Walker {
             return None;
         }
         let here = (seen.time, seen.feet);
-        let act = (self.fight).tick(here, seen.foes, seen.hidden, &seen.arms)?;
+        let act = (self.fight).tick(here, seen.foes, (seen.hidden, seen.floor), &seen.arms)?;
         let waits = |at: f64| at + f64::from(TICK);
         self.since = self.since.map(waits);
         self.arrived = self.arrived.map(waits);
@@ -594,6 +596,7 @@ mod tests {
                 place_of: &statue,
                 foes: &[],
                 hidden: &|_| false,
+                floor: &|_| true,
                 arms: Arms::default(),
             }) else {
                 break;
@@ -730,6 +733,7 @@ mod tests {
                 place_of: &place,
                 foes: &[],
                 hidden: &|_| false,
+                floor: &|_| true,
                 arms: Arms::default(),
             };
             let hands = walker.tick(&seen).unwrap();
@@ -772,6 +776,7 @@ mod tests {
             place_of: &nowhere,
             foes: &[],
             hidden: &|_| false,
+            floor: &|_| true,
             arms: Arms::default(),
         };
         assert!(walker.tick(&seen(0.)).is_some());
