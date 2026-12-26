@@ -1,5 +1,34 @@
 # Local validation — 2026-10-05
 
+## Register comparisons at different points in the call path (2026-12-26)
+
+The two getter records show agreement of the legacy and extended
+copies of the residual through the first four stages. Each run then
+has eleven post-store residuals matching the copied scalar. Nine
+payloads changed in each run. Repeated inputs explain why observing
+a change is insufficient for counting these transfers.
+
+The earlier initializer-return sample set covers four runs of 32.
+In all 128 contexts, XMM0's low word equals the sampled cycle.
+No other lane equals that cycle. None of the 4,096 lane comparisons
+matches the sampled time. All 1,024 x87 tags are empty. No decoded
+finite residual matches either scalar. Three unsupported encodings
+remain uninterpreted.
+
+The static setup graph has 35 two-way branch points. Removing each
+eligible vertex individually confirmed which calls must occur on
+paths to the dispatch. The optional helper has 71 instructions and
+one ordinary return. A check of all paths to that return confirms
+the order of matrix call, fourth-argument reload and scalar store.
+Ninety-six predicate combinations cover eight trails for context
+reuse, creation and bypass. The combinations are structural tests.
+They do not estimate how often a path runs.
+
+The header study checked 128 complete root prefixes and 39 cached
+first-include prefixes. Their chain counts agree but table offsets
+differ. The alleged setup state and the pointed-to context were
+outside the recorded samples.
+
 ## Address and worker accounting (2026-12-26)
 
 Before the six phases, 45 data transfers covered 172 byte addresses.

@@ -1,5 +1,25 @@
 # MODLOG
 
+## 2026-12-26 â€” Check the possible origin of a time-shaped register value
+
+- Agent/model â€” Codex Desktop, GPT-6 family, exact identifier unavailable.
+  Endpoints checked the argument and register changes, Guard_review
+  checked service bindings and headers, and Chronology checked the
+  matrix call and historical return contexts.
+- Changed â€” Documented the conditional time reload and the distinct
+  scalar present at the later return in four earlier recordings.
+- Why â€” Two matching register representations might suggest that time
+  survived unchanged from the first load.
+- Tested how â€” Reviewed the 336 instructions that lead to the setup
+  call, checked mandatory calls and an optional six-argument helper,
+  then compared two getter histories and 128 earlier return samples.
+- Result â€” A mandatory matrix operation replaces the register.
+  The optional path can load the fourth argument after its own matrix
+  calculation. The required setup inputs were not sampled together.
+- Still broken or not tested â€” No live path identification, continuous
+  observation, clean handoff, implementation test or gameplay claim.
+- Next â€” Check what the other scalar lanes can distinguish.
+
 ## 2026-12-26 â€” Repeated bytes and events from other workers
 
 - Agent/model â€” Codex Desktop, GPT-6 family, exact identifier unavailable.

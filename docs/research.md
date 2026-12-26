@@ -1,5 +1,36 @@
 # Sources and native research
 
+## The earlier time load cannot be the whole explanation (2026-12-26)
+
+In each getter recording the low scalar in XMM0 represents a number
+above seven. Its exact extended-precision expansion is present in
+slot seven of the empty x87 stack. The first copied parameter replaces
+that residual. An empty tag gives no active operand or provenance.
+
+One candidate setup path loads the time argument into XMM0 for a cache
+update. Nine later calls are required on that path before the final
+virtual dispatch. The matrix calculation necessarily writes XMM0.
+With ordinary finite inputs its final scalar is a product of two
+cosines, bounded in magnitude by one. A later comparison can preserve
+or replace that product. Neither operation explains a surviving
+unchanged time value from the cache update.
+
+There is a second possibility. When the optional context is used,
+the caller stages the time through x87 as the fourth stack argument.
+Every ordinary return from the helper follows a scalar reload from
+that slot, after its own matrix calculation. The following service has
+a file binding that simply returns. An alternate binding permits calls
+that can change the register. No sampled dispatch identifies either
+binding. Two later load and pop pairs on the short path could also
+account for the x87 residual.
+
+Four earlier recordings put the model's inverse kinematics chain
+count at four and show a nonzero candidate context pointer in all
+128 return samples. An existing pointer can bypass the count test.
+A positive count alone does not ensure a successful new allocation.
+Neither earlier setup state nor a common object across recordings
+has been established.
+
 ## What survives between the last two samples (2026-12-26)
 
 The repeated reads at constructor return and just before the initializer

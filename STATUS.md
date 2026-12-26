@@ -1,5 +1,17 @@
 # STATUS
 
+## A register match suggests time without identifying its source (2026-12-26 QWâ€“RD)
+
+In the two getter recordings, XMM0 at dispatch exactly matches a
+residual value in an empty x87 slot. Each match lasts through the
+first pre-load stop. The time argument itself was never sampled there.
+
+An earlier setup load cannot pass unchanged through the matrix helper.
+A later optional helper can reload the time. The file also provides
+an ordinary path that bypasses it. None of these earlier calls has
+been observed in the two recordings. The most recent attempt remains
+rejected.
+
 ## The recorded handoff revisits the same stack addresses (2026-12-26 QTâ€“QV)
 
 The last six stops returned 744 data bytes from 152 distinct byte
