@@ -2792,9 +2792,10 @@ Every member of a squad shot at once; only manhacks took turns. Source gives a s
 - Soldiers (`humanoid/combine.rs`): without a slot they throw a grenade (one at a time) or take cover, wait there until a slot is free (COND_COMBINE_ATTACK_SLOT_AVAILABLE), or run at an enemy they see when no cover is found. An enemy hidden farther than 3000 units away is approached by all. A new enemy: the first who can opens fire at once, the leader shoots too or keeps watch, the others throw, press on or take cover.
 - Cops whose assault or standoff has no order of its own for them: two shoot, the others keep facing the enemy where they stand (`metropolice/behaviors.rs`, CAI_BaseNPC::SelectCombatSchedule with UseAttackSquadSlots, which only cops have).
 - Citizens and other companions stand off without a slot; whoever shoots while walking needs one too, except the companions with a name.
+- Who opens fire on the player as the first of his squad waves it on before that, once in his life and only from 256 units on (SCHED_COMBINE_SIGNAL_SUPPRESS, ACT_SIGNAL_GROUP; the sequence is in the installed soldier's animations).
 - Fast headcrabs: two leap, four chase, the others patrol.
 
-Not here: the soldiers' hand signs, the citizens' two rocket launcher slots and the slot for arrests. Checked by unit tests (three cops take turns, three soldiers share) and the tests on the installed files; the replays have not run on it, and fights will turn out differently: each changed outcome has to be compared with retail.
+Not here: the citizens' two rocket launcher slots and the slot for arrests. Checked by unit tests (three cops take turns, three soldiers share) and the tests on the installed files; the replays have not run on it, and fights will turn out differently: each changed outcome has to be compared with retail.
 
 14z-z44. Cops throw their manhacks (2026-12-26)
 
