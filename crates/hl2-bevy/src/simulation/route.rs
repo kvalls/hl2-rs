@@ -10,6 +10,7 @@ use serde::Deserialize;
 use std::path::Path;
 
 mod fight;
+mod past;
 pub use fight::{Arms, FAR, Foe};
 
 /// How far ahead on the way the walker aims.
@@ -30,10 +31,6 @@ const REACH: f32 = 34.;
 const ON_TARGET: f32 = 3.;
 /// Other movement keys have to fit the way this much better (degrees) before they are pressed.
 const KEY_HOLD: f32 = 9.;
-/// Pressing keys for this long (s) without getting on means something is in the way.
-const STUCK_AFTER: f64 = 0.6;
-/// How long one try to get round it lasts (s).
-const SIDESTEP: f64 = 0.5;
 /// With nobody to fight for this long (s) he fills up the magazine he shot from.
 const LULL: f64 = 0.3;
 /// Where shots and blows go: from a character's face down to its chest.
@@ -161,6 +158,8 @@ pub struct Hands {
     pub hold_use: bool,
     pub attack: bool,
     pub reload: bool,
+    pub jump: bool,
+    pub crouch: bool,
     /// The weapon he takes in hand.
     pub takes: Option<String>,
     /// The step that starts with this tick.
@@ -184,9 +183,7 @@ pub struct Walker {
     busy: f64,
     turning: Vec2,
     keys: (i8, i8),
-    pressed_since: f64,
-    sidestep: Option<(f64, i8)>,
-    last_side: i8,
+    past: past::Past,
     fight: fight::Fight,
     /// The weapon his route wants, whether a fight changed what he holds, and when he last
     /// reached for another weapon.
@@ -240,9 +237,7 @@ impl Walker {
             busy: 0.,
             turning: Vec2::ZERO,
             keys: (0, 0),
-            pressed_since: 0.,
-            sidestep: None,
-            last_side: -1,
+            past: Default::default(),
             fight: Default::default(),
             wanted: None,
             fought: false,
@@ -311,7 +306,7 @@ impl Walker {
         hands.attack = step.attack && act.is_none();
         self.turn(seen, (&step, act), way, &mut hands);
         if act.is_some() {
-            self.sidestep = None; // He stands because he wants to.
+            self.past.rests(seen.time);
         }
         self.press_keys(seen, way, &mut hands);
         if let Some([forward, side]) = step.keys {
@@ -530,8 +525,7 @@ impl Walker {
     fn press_keys(&mut self, seen: &Seen, way: Option<Vec2>, hands: &mut Hands) {
         let Some(way) = way else {
             self.keys = (0, 0);
-            self.pressed_since = seen.time;
-            self.sidestep = None;
+            self.past.rests(seen.time);
             return;
         };
         let angle = wrap(way.y.atan2(way.x).to_degrees() - hands.yaw);
@@ -556,28 +550,21 @@ impl Walker {
         if self.keys == (0, 0) || off(best) + KEY_HOLD < off(self.keys) {
             self.keys = best;
         }
-        if seen.velocity.truncate().length() > 25. {
-            self.pressed_since = seen.time;
-        }
-        if self.sidestep.is_none() && seen.time - self.pressed_since > STUCK_AFTER {
-            self.last_side = -self.last_side;
-            self.sidestep = Some((seen.time, self.last_side));
+        let speed = seen.velocity.truncate().length();
+        let (tries, held_up) = self.past.tick(seen.time, seen.feet.truncate(), speed);
+        if held_up {
             self.troubles.push(format!(
                 "held up at {:.0} {:.0}, step {}",
                 seen.feet.x, seen.feet.y, self.at
             ));
         }
-        if let Some((since, side)) = self.sidestep {
-            if seen.time - since < SIDESTEP {
-                hands.forward = 0.;
-                hands.side = f32::from(side);
-                return;
-            }
-            self.sidestep = None;
-            self.pressed_since = seen.time;
-        }
         hands.forward = f32::from(self.keys.0);
         hands.side = f32::from(self.keys.1);
+        match tries {
+            Some(past::Try::Side(side)) => (hands.forward, hands.side) = (0., f32::from(side)),
+            Some(past::Try::Over { jump, crouch }) => (hands.jump, hands.crouch) = (jump, crouch),
+            None => {}
+        }
     }
 }
 

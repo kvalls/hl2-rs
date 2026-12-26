@@ -190,8 +190,9 @@ impl super::Simulation {
                 side: hands.side,
                 jump: step.jump && starts
                     || step.rise
+                    || hands.jump
                     || step.hop && (game.scene.time * 3.).fract() < 0.5,
-                crouch: step.crouch,
+                crouch: step.crouch || hands.crouch,
                 sprint: step.sprint,
                 slow: step.slow,
             }
