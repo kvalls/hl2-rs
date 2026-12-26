@@ -9,6 +9,7 @@ use modkit_core::World;
 use super::super::actbusy::{
     find_exit_hint, find_hint, named_hint, ActBusy, BusyAnim, HintCandidate,
 };
+use super::super::conditions::{COND_HEAR_DANGER, COND_NO_HEAR_DANGER};
 use super::super::senses::{self, SightWorld, Sound, SoundEnt};
 use super::{AiActor, AiClass, NpcState, PlayerState};
 use crate::entities::Scene;
@@ -40,14 +41,18 @@ impl AiClass {
 /// sound), then forgets what its busy animation does not let it notice. Returns the best sound.
 pub(super) fn hear(
     actor: &mut AiActor,
-    (ear, id): (Vec3, usize),
+    (ear, id, now): (Vec3, usize, f64),
     interests: u32,
     sounds: &SoundEnt,
     sight: &dyn SightWorld,
 ) -> Option<Sound> {
     let busy = actor.class.current_actbusy();
     let hears = |s: &Sound| busy.is_none_or(|b| b.hears(|| sight.visible(ear, s.origin, &[id])));
-    let (heard, best) = senses::listen(ear, id, interests, sounds, hears);
+    let (mut heard, best) = senses::listen(ear, id, interests, sounds, hears);
+    if now <= actor.npc.ignores_danger_until {
+        heard.clear(COND_HEAR_DANGER);
+        heard.set(COND_NO_HEAR_DANGER);
+    }
     actor.npc.conditions = actor.npc.conditions.union(heard);
     if let Some(busy) = busy {
         busy.ignore(&mut actor.npc.conditions);

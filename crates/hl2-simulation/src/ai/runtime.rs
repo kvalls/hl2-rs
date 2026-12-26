@@ -1879,7 +1879,7 @@ impl AiRuntime {
                 .extend(lines.into_iter().map(CopRequest::Sentence));
         }
         // Listen.
-        let best = actbusy_host::hear(actor, (eye, id), sound_interests, &self.sounds, &sight);
+        let best = actbusy_host::hear(actor, (eye, id, now), sound_interests, &self.sounds, &sight);
         actbusy_host::check_furniture(actor, (id, origin), controller.actor_hull(id), physics);
         ctx.best_sound = best.map(|s| s.origin);
         ctx.best_sound_volume = best.map_or(0., |s| s.volume);

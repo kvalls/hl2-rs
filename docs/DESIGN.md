@@ -2812,6 +2812,8 @@ Found by reading for d1_canals_01a, where the gallery could not work. Rules from
 - **Bullseyes** (`bullseyes.rs`): spawnflag 65536 sets off no trigger, 131072 takes no damage. The massacre's bullseye has both, and died in the first tick.
 - **Clocks across maps:** air, the next drowning hit and the recovery move to the next map's clock (`PlayerDamage::rebase_clock`), as the suit's and the weapons' already did.
 - **Ammunition in a vehicle** (`hud/vehicle.rs`, CHudAmmo::UpdateVehicleAmmo): the weapon he put away shows nothing; a gun on the vehicle shows its rounds without a clip or an icon. Out again, the weapon comes back as a new one.
+- **A weapon he picks up** comes into his hand only if it has ammunition and weighs more than the one he holds, or his hand is empty (FShouldSwitchWeapon, `gameplay/pickups.rs`): at d1_canals_01a's start the crowbar beside the pistol no longer takes its place.
+- **IgnoreDangerSounds** (`ai/runtime/goal_inputs/danger.rs`): for the given seconds, 10 without a number, sounds of danger do not scare the NPC (one cop in d1_canals_01a, five soldiers in d2_prison_05).
 - **Mounted guns ask for the combine cannon's sound** only on a map that has one: Half-Life 2 has no such script, and every packaged check failed on it.
 
 Unit tests for each rule in the crate that owns it.

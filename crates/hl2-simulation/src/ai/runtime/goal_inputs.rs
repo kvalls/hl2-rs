@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 mod actbusy_queue;
 mod ally_managers;
 mod assaults;
+mod danger;
 mod enemy_memory;
 pub(super) mod hint_groups;
 mod members;
@@ -109,6 +110,9 @@ impl AiRuntime {
         for (target, input, parameter, activator) in std::mem::take(&mut scene.ai_inputs) {
             let class = world.entities.get(target).map_or("", |e| e.class());
             if self.memory_input(world, scene, target, (&input, &parameter, player_feet)) {
+                continue;
+            }
+            if self.danger_input(target, (&input, &parameter), scene.time) {
                 continue;
             }
             if input == "setrelationship" {

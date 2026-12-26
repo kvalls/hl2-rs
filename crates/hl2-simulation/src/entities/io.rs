@@ -541,7 +541,12 @@ fn busy_goal_takes(input: &str) -> bool {
 
 /// Whether an input belongs to the AI runtime (`Scene::ai_inputs`).
 fn is_ai_input(class: &str, input: &str) -> bool {
-    let everybodys = ["forgetentity", "updateenemymemory", "setrelationship"];
+    let everybodys = [
+        "forgetentity",
+        "ignoredangersounds",
+        "updateenemymemory",
+        "setrelationship",
+    ];
     if class.starts_with("npc_") && everybodys.contains(&input) {
         return true;
     }

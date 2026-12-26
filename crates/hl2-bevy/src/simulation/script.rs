@@ -134,7 +134,7 @@ impl super::Simulation {
             return None;
         }
         let mut route = self.route.take()?;
-        let near = self.foes(game);
+        let near = self.foes(game, route.range());
         let sight = PhysicsSight {
             physics: &self.physics,
             world: &game.world,
@@ -231,10 +231,9 @@ impl super::Simulation {
         line
     }
 
-    /// Everybody near who would shoot the player or strike him, nearest first: his chest and
-    /// his head.
-    fn foes(&self, game: &crate::gameplay::Gameplay) -> Vec<[Foe; 2]> {
-        let range = self.route.as_ref().map_or(0., |route| route.range());
+    /// Everybody within `range` who would shoot the player or strike him, nearest first: his
+    /// chest and his head.
+    fn foes(&self, game: &crate::gameplay::Gameplay, range: f32) -> Vec<[Foe; 2]> {
         let left_alone = |class: &str| LEFT_ALONE.iter().any(|part| class.contains(part));
         let entities = game.world.entities.iter().zip(&game.scene.states);
         let mut foes: Vec<[Foe; 2]> = entities

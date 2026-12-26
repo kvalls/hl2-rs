@@ -676,25 +676,7 @@ impl Inventory {
     }
     pub fn give(&mut self, class: &str, weapons: &BTreeMap<String, Weapon>, time: f64) {
         if let Some(w) = weapons.get(class) {
-            if w.magazine < 0 && !self.owned.contains_key(class) && w.ammo_max > 0 {
-                // CBaseCombatWeapon::GiveDefaultAmmo: a clipless weapon's default clip
-                // is reserve ammunition.
-                self.owned.insert(class.into(), -1);
-                let ammo = w.ammo_type.clone();
-                self.give_ammo(&ammo, w.default_clip.max(0), weapons);
-            }
-            if !self.owned.contains_key(class) {
-                // CBaseCombatCharacter::Weapon_Equip: a default clip larger than the clip
-                // fills the clip and gives the rest as reserve (crossbow 5 = 1 + 4).
-                let clip = if w.magazine > 0 && w.default_clip > w.magazine {
-                    let ammo = w.ammo_type.clone();
-                    self.give_ammo(&ammo, w.default_clip - w.magazine, weapons);
-                    w.magazine
-                } else {
-                    w.default_clip
-                };
-                self.owned.insert(class.into(), clip);
-            }
+            self.own(class, w, weapons);
             if self.active == class {
                 return;
             }

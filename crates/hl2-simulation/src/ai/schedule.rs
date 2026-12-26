@@ -293,6 +293,9 @@ pub struct AiNpc {
     pub enemy: Option<usize>,
     #[serde(skip)]
     pub enemies: super::memory::Enemies,
+    /// m_flIgnoreDangerSoundsUntil.
+    #[serde(skip)]
+    pub ignores_danger_until: f64,
     pub schedule: Option<String>,
     pub task: usize,
     task_started: bool,

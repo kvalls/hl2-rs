@@ -1,0 +1,935 @@
+[
+ {
+  "label": "start",
+  "wait": 1.0
+ },
+ {
+  "go": [
+   736,
+   2976
+  ],
+  "timeout": 12,
+  "label": "a chopper over the trains",
+  "weapon": "weapon_pistol"
+ },
+ {
+  "go": [
+   740,
+   3330
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   736,
+   3640
+  ],
+  "timeout": 12,
+  "label": "under the train"
+ },
+ {
+  "go": [
+   836,
+   3890
+  ],
+  "timeout": 12,
+  "calm": true,
+  "label": "the crow"
+ },
+ {
+  "look": [
+   864,
+   4208,
+   100
+  ],
+  "wait": 4.0,
+  "calm": true,
+  "label": "the barnacle eats"
+ },
+ {
+  "go": [
+   928,
+   4070
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   930,
+   4285
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   810,
+   4300
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   776,
+   4344
+  ],
+  "timeout": 12,
+  "label": "around the barricade"
+ },
+ {
+  "go": [
+   800,
+   4430
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   880,
+   4560
+  ],
+  "timeout": 12,
+  "label": "up the slope"
+ },
+ {
+  "go": [
+   816,
+   4880
+  ],
+  "timeout": 14,
+  "label": "the massacre"
+ },
+ {
+  "look": [
+   640,
+   6420,
+   60
+  ],
+  "wait": 2.5
+ },
+ {
+  "go": [
+   832,
+   5264
+  ],
+  "timeout": 14
+ },
+ {
+  "go": [
+   832,
+   5408
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   832,
+   5456
+  ],
+  "timeout": 12,
+  "label": "over the rubble"
+ },
+ {
+  "go": [
+   768,
+   5520
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   768,
+   5696
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   800,
+   5744
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   900,
+   5880
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   1000,
+   5985
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   1130,
+   5990
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   1248,
+   5992
+  ],
+  "timeout": 12,
+  "label": "to the pipe's side opening"
+ },
+ {
+  "go": [
+   1248,
+   5880
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   1275,
+   5765
+  ],
+  "timeout": 12,
+  "label": "into the pipe"
+ },
+ {
+  "go": [
+   1500,
+   5760
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   2090,
+   5776
+  ],
+  "timeout": 20,
+  "label": "along the pipe"
+ },
+ {
+  "go": [
+   2310,
+   5980
+  ],
+  "timeout": 14,
+  "label": "below the gun"
+ },
+ {
+  "go": [
+   2420,
+   5890
+  ],
+  "timeout": 12,
+  "label": "health"
+ },
+ {
+  "go": [
+   2352,
+   6100
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   2360,
+   6300
+  ],
+  "timeout": 12,
+  "label": "batteries"
+ },
+ {
+  "go": [
+   2348,
+   6385
+  ],
+  "timeout": 12,
+  "look": [
+   2484,
+   6423,
+   -96
+  ],
+  "wait": 1.5,
+  "label": "the radio"
+ },
+ {
+  "go": [
+   2348,
+   6402
+  ],
+  "timeout": 12,
+  "slow": true,
+  "look": [
+   2348,
+   6440,
+   -90
+  ],
+  "use": true,
+  "wait": 0.5,
+  "label": "ladder"
+ },
+ {
+  "label": "climbs it",
+  "look": [
+   90,
+   50
+  ],
+  "keys": [
+   1,
+   0
+  ],
+  "wait": 2.4
+ },
+ {
+  "go": [
+   2350,
+   6330
+  ],
+  "timeout": 12,
+  "label": "room of the gun"
+ },
+ {
+  "go": [
+   2240,
+   6120
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   2200,
+   6070
+  ],
+  "timeout": 12,
+  "wait": 0.2,
+  "label": "health"
+ },
+ {
+  "go": [
+   2196,
+   6204
+  ],
+  "timeout": 12,
+  "look": [
+   2134,
+   6208,
+   84
+  ],
+  "use": true,
+  "wait": 0.4,
+  "label": "the gun"
+ },
+ {
+  "look": [
+   1400,
+   6204,
+   260
+  ],
+  "mounted": true,
+  "until": "gallery_end_relay.trigger(",
+  "timeout": 150,
+  "label": "the gallery"
+ },
+ {
+  "go": [
+   2290,
+   6330
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   2300,
+   6440
+  ],
+  "timeout": 12,
+  "label": "down"
+ },
+ {
+  "go": [
+   2310,
+   5990
+  ],
+  "timeout": 14
+ },
+ {
+  "go": [
+   2420,
+   5890
+  ],
+  "timeout": 12,
+  "wait": 0.1
+ },
+ {
+  "go": [
+   2310,
+   5960
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   2090,
+   5776
+  ],
+  "timeout": 14,
+  "label": "back along the pipe"
+ },
+ {
+  "go": [
+   1500,
+   5760
+  ],
+  "timeout": 20
+ },
+ {
+  "go": [
+   1275,
+   5765
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   1248,
+   5880
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   1248,
+   5992
+  ],
+  "timeout": 12,
+  "label": "out by the side"
+ },
+ {
+  "go": [
+   1130,
+   5990
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   1000,
+   5985
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   880,
+   6030
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   352,
+   6064
+  ],
+  "timeout": 14,
+  "label": "across"
+ },
+ {
+  "go": [
+   48,
+   6048
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -144,
+   6176
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -176,
+   6128
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -704,
+   6064
+  ],
+  "timeout": 16,
+  "label": "tunnel to the station"
+ },
+ {
+  "go": [
+   -944,
+   6224
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -1280,
+   6288
+  ],
+  "timeout": 14
+ },
+ {
+  "go": [
+   -1548,
+   6078
+  ],
+  "timeout": 14,
+  "label": "Mary"
+ },
+ {
+  "look": "mary",
+  "until": "lcs_mary_02.start",
+  "wait": 3.0,
+  "timeout": 40
+ },
+ {
+  "look": "mary",
+  "wait": 8.0
+ },
+ {
+  "go": [
+   -1600,
+   5930
+  ],
+  "timeout": 12,
+  "label": "on through the station"
+ },
+ {
+  "go": [
+   -1600,
+   4712
+  ],
+  "timeout": 20
+ },
+ {
+  "go": [
+   -1600,
+   4610
+  ],
+  "timeout": 12,
+  "label": "below the two cops"
+ },
+ {
+  "look": [
+   -1560,
+   4500,
+   380
+  ],
+  "wait": 6.0,
+  "calm": true
+ },
+ {
+  "go": [
+   -1712,
+   4352
+  ],
+  "timeout": 14
+ },
+ {
+  "go": [
+   -1730,
+   4376
+  ],
+  "timeout": 12,
+  "hop": true,
+  "crouch": false,
+  "label": "up into the pipe"
+ },
+ {
+  "go": [
+   -1808,
+   4480
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -2195,
+   4480
+  ],
+  "timeout": 16,
+  "label": "the shaft"
+ },
+ {
+  "go": [
+   -2330,
+   4480
+  ],
+  "timeout": 12,
+  "rise": true,
+  "label": "into the water"
+ },
+ {
+  "go": [
+   -2464,
+   4440
+  ],
+  "timeout": 12,
+  "rise": true
+ },
+ {
+  "look": [
+   -2464,
+   4300,
+   360
+  ],
+  "until": "sewerbarrels_gate_intact.kill(",
+  "rise": true,
+  "timeout": 25,
+  "label": "the barrels break the gate"
+ },
+ {
+  "look": [
+   -2432,
+   4704,
+   10
+  ],
+  "rise": true,
+  "wait": 1.0
+ },
+ {
+  "go": [
+   -2432,
+   4620
+  ],
+  "timeout": 12,
+  "rise": true
+ },
+ {
+  "go": [
+   -2432,
+   4780
+  ],
+  "timeout": 14,
+  "rise": true,
+  "label": "out of the sewer"
+ },
+ {
+  "go": [
+   -2464,
+   5264
+  ],
+  "timeout": 16
+ },
+ {
+  "go": [
+   -2784,
+   5296
+  ],
+  "timeout": 12,
+  "label": "room 8"
+ },
+ {
+  "go": [
+   -2960,
+   5312
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -3120,
+   5408
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -3152,
+   5824
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -3248,
+   6032
+  ],
+  "timeout": 12,
+  "wait": 0.1,
+  "label": "ammunition"
+ },
+ {
+  "go": [
+   -3130,
+   6592
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -2944,
+   6768
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -2944,
+   7104
+  ],
+  "timeout": 12,
+  "label": "up the bank"
+ },
+ {
+  "go": [
+   -2920,
+   7248
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -2872,
+   7296
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -2806,
+   7322
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -2820,
+   7346
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -2832,
+   7360
+  ],
+  "timeout": 12,
+  "crouch": true
+ },
+ {
+  "go": [
+   -2848,
+   7392
+  ],
+  "timeout": 12,
+  "crouch": true,
+  "label": "through the hole"
+ },
+ {
+  "go": [
+   -2848,
+   7420
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -2880,
+   7888
+  ],
+  "timeout": 14,
+  "label": "barnacles"
+ },
+ {
+  "go": [
+   -2992,
+   7984
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -3056,
+   8256
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -2848,
+   8560
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -2848,
+   8780
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -2848,
+   8850
+  ],
+  "timeout": 12,
+  "crouch": true,
+  "label": "under the beam"
+ },
+ {
+  "go": [
+   -2790,
+   8930
+  ],
+  "timeout": 12,
+  "rise": true,
+  "label": "into the canal"
+ },
+ {
+  "go": [
+   -2832,
+   9104
+  ],
+  "timeout": 12,
+  "rise": true
+ },
+ {
+  "go": [
+   -3440,
+   9248
+  ],
+  "timeout": 20,
+  "rise": true
+ },
+ {
+  "go": [
+   -3528,
+   9290
+  ],
+  "timeout": 12,
+  "rise": true,
+  "label": "ladder by the canal"
+ },
+ {
+  "look": [
+   90,
+   50
+  ],
+  "keys": [
+   1,
+   0
+  ],
+  "wait": 2.6,
+  "label": "climbs out"
+ },
+ {
+  "go": [
+   -3590,
+   9262
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -3700,
+   9220
+  ],
+  "timeout": 12,
+  "rise": true
+ },
+ {
+  "go": [
+   -4224,
+   8950
+  ],
+  "timeout": 20,
+  "rise": true
+ },
+ {
+  "go": [
+   -4262,
+   8890
+  ],
+  "timeout": 12,
+  "hop": true,
+  "rise": true,
+  "label": "onto the ledge"
+ },
+ {
+  "go": [
+   -4464,
+   8864
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -4560,
+   8912
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -4646,
+   8968
+  ],
+  "timeout": 12,
+  "wait": 0.1,
+  "label": "health and rounds"
+ },
+ {
+  "go": [
+   -4700,
+   9040
+  ],
+  "timeout": 12,
+  "rise": true
+ },
+ {
+  "go": [
+   -5160,
+   9216
+  ],
+  "timeout": 20,
+  "rise": true
+ },
+ {
+  "go": [
+   -5300,
+   9216
+  ],
+  "timeout": 12,
+  "hop": true
+ },
+ {
+  "go": [
+   -5568,
+   9216
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -5600,
+   9216
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -5750,
+   9168
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -5900,
+   9168
+  ],
+  "timeout": 14,
+  "label": "exit"
+ }
+]
