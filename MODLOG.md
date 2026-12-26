@@ -1,459 +1,474 @@
 # MODLOG
 
-## 2026-12-26 â€” Check the rest of the register bank
+## 2026-12-26 — Restore punctuation in the research notes
 
-- Agent/model â€” Codex Desktop, GPT-6 family, exact identifier unavailable.
+- Agent/model — Codex Desktop, GPT-6 family, exact identifier unavailable.
+- Changed — Repaired the encoding of punctuation, arithmetic signs and
+  superscripts in this series of research notes.
+- Why — An implicit Windows code page changed UTF-8 text during
+  publication. The first verification used the same decoding.
+- Tested how — Rebuilt the added sections from the original UTF-8
+  text and compared the Git bytes, preserving the earlier document
+  bodies and the order of the sections.
+- Result — The current additions reproduce the original characters.
+- Still broken or not tested — Earlier commits retain their original
+  bytes. No runtime or game tests for this documentation change.
+- Next — Check both the text and the encoded bytes after publication.
+
+## 2026-12-26 — Check the rest of the register bank
+
+- Agent/model — Codex Desktop, GPT-6 family, exact identifier unavailable.
   Chronology traced the other seven registers, Endpoints compared the
   SDK and Guard_review checked the conditional pointer history.
-- Changed â€” Documented the ambiguity in inferring scalar inputs from
+- Changed — Documented the ambiguity in inferring scalar inputs from
   register residues and the conditions needed for the time reload.
-- Why â€” An exact bit pattern recurs in six recordings. A particular
+- Why — An exact bit pattern recurs in six recordings. A particular
   grid can make that pattern look more distinctive than it is.
-- Tested how â€” Rechecked 209 contexts and 12,100 read intervals.
+- Tested how — Rechecked 209 contexts and 12,100 read intervals.
   An isolated 32-bit Windows calculator tested 100,904 inputs.
   Independent interval arithmetic verified both outputs for each.
-- Result â€” A signed grid has one match under the sign constraint.
+- Result — A signed grid has one match under the sign constraint.
   Local searches also found other compatible input words.
-- Still broken or not tested â€” No original angle, execution history,
+- Still broken or not tested — No original angle, execution history,
   transmitted value, platform comparison or Rust test.
-- Next â€” Check the failure evidence behind the handoff decision.
+- Next — Check the failure evidence behind the handoff decision.
 
-## 2026-12-26 â€” Check the possible origin of a time-shaped register value
+## 2026-12-26 — Check the possible origin of a time-shaped register value
 
-- Agent/model â€” Codex Desktop, GPT-6 family, exact identifier unavailable.
+- Agent/model — Codex Desktop, GPT-6 family, exact identifier unavailable.
   Endpoints checked the argument and register changes, Guard_review
   checked service bindings and headers, and Chronology checked the
   matrix call and historical return contexts.
-- Changed â€” Documented the conditional time reload and the distinct
+- Changed — Documented the conditional time reload and the distinct
   scalar present at the later return in four earlier recordings.
-- Why â€” Two matching register representations might suggest that time
+- Why — Two matching register representations might suggest that time
   survived unchanged from the first load.
-- Tested how â€” Reviewed the 336 instructions that lead to the setup
+- Tested how — Reviewed the 336 instructions that lead to the setup
   call, checked mandatory calls and an optional six-argument helper,
   then compared two getter histories and 128 earlier return samples.
-- Result â€” A mandatory matrix operation replaces the register.
+- Result — A mandatory matrix operation replaces the register.
   The optional path can load the fourth argument after its own matrix
   calculation. The required setup inputs were not sampled together.
-- Still broken or not tested â€” No live path identification, continuous
+- Still broken or not tested — No live path identification, continuous
   observation, clean handoff, implementation test or gameplay claim.
-- Next â€” Check what the other scalar lanes can distinguish.
+- Next — Check what the other scalar lanes can distinguish.
 
-## 2026-12-26 â€” Repeated bytes and events from other workers
+## 2026-12-26 — Repeated bytes and events from other workers
 
-- Agent/model â€” Codex Desktop, GPT-6 family, exact identifier unavailable.
+- Agent/model — Codex Desktop, GPT-6 family, exact identifier unavailable.
   Guard_review checked the address overlap and Chronology checked all
   worker lifetimes after the terminal notification.
-- Changed â€” Separated transfer volume from distinct sampled addresses
+- Changed — Separated transfer volume from distinct sampled addresses
   and tested whether later records refer to the selected worker.
-- Why â€” The stack can change uses. A later worker can occupy addresses
+- Why — The stack can change uses. A later worker can occupy addresses
   that appeared in an earlier run.
-- Tested how â€” Rechecked all 501 selected reads, the 72 subsequent
+- Tested how — Rechecked all 501 selected reads, the 72 subsequent
   fixture events and 128 earlier cycle samples. Compared the fixed
   prediction and original criterion without fitting again.
-- Result â€” Five bytes changed in reused argument storage. One byte
+- Result — Five bytes changed in reused argument storage. One byte
   returned to its earlier value. A cycle word and mask together still
   matched three earlier stops under two stored ordinals.
-- Still broken or not tested â€” No continuous record of memory, clean
+- Still broken or not tested — No continuous record of memory, clean
   handoff run, later word use, rendered pose or Rust test.
-- Next â€” Check the floating-point records against the argument path.
+- Next — Check the floating-point records against the argument path.
 
-## 2026-12-26 â€” How the scalar result can clear a pending flag
+## 2026-12-26 — How the scalar result can clear a pending flag
 
-- Agent/model â€” Codex Desktop, GPT-6 family, exact identifier unavailable.
+- Agent/model — Codex Desktop, GPT-6 family, exact identifier unavailable.
   Guard_review checked maintenance, Chronology compared time words
   and Endpoints checked the caller.
-- Changed â€” Documented the difference between the query result,
+- Changed — Documented the difference between the query result,
   the completion word and the pending work of the loop.
-- Why â€” Reading the displayed zero literally would make one branch
+- Why — Reading the displayed zero literally would make one branch
   appear impossible.
-- Tested how â€” Compared two decompiler views with the file, checked
+- Tested how — Compared two decompiler views with the file, checked
   ten finite paths and followed five additional caller entries.
   Recomputed time intersections across four historical series.
-- Result â€” A nonzero completion is possible. The caller tests it.
+- Result — A nonzero completion is possible. The caller tests it.
   No pair of recordings shares an identical setup-time word.
-- Still broken or not tested â€” No observed history, watcher registration,
+- Still broken or not tested — No observed history, watcher registration,
   pending state, interpolation result, rendering or implementation test.
-- Next â€” Separate the recorded time argument from register remnants
+- Next — Separate the recorded time argument from register remnants
   that merely have a plausible numerical value.
 
-## 2026-12-26 â€” A failed prediction and unobserved timing inputs
+## 2026-12-26 — A failed prediction and unobserved timing inputs
 
-- Agent/model â€” Codex Desktop, GPT-6 family, exact identifier unavailable.
+- Agent/model — Codex Desktop, GPT-6 family, exact identifier unavailable.
   Chronology tested constant rates and independently checked the fourth
   series. Endpoints traced registration. Guard_review compared the SDK
   and arithmetic assumptions.
-- Changed â€” Documented the watcher path and a failed prediction of
+- Changed — Documented the watcher path and a failed prediction of
   stored cycle words from the sequence field and setup time.
-- Why â€” The first series appeared to support a shared time rule.
+- Why — The first series appeared to support a shared time rule.
   A separate recording lets that explanation fail.
-- Tested how â€” Rechecked three sets of 32 paired observations. Froze
+- Tested how — Rechecked three sets of 32 paired observations. Froze
   a piecewise forecast and error rule before testing the additional
   set. Reviewed six registration entries and eight dispatch entries.
-- Result â€” All 63 plateau and rising samples matched in the fitting
+- Result — All 63 plateau and rising samples matched in the fitting
   series. No sample met the rule in the fourth. Independent arithmetic
   reproduced each prediction.
-- Still broken or not tested â€” No live delay, history, interpolation
+- Still broken or not tested — No live delay, history, interpolation
   mode, update, animation choice or Rust comparison. No new game run.
-- Next â€” Check a discrepancy between the rendered return value and
+- Next — Check a discrepancy between the rendered return value and
   the instructions that pass a local output pointer.
 
-## 2026-12-26 â€” Single-cell timing and rounding
+## 2026-12-26 — Single-cell timing and rounding
 
-- Agent/model â€” Codex Desktop, GPT-6 family, exact identifier unavailable.
+- Agent/model — Codex Desktop, GPT-6 family, exact identifier unavailable.
   Chronology checked stored descriptors. Guard_review compared the SDK.
   Endpoints checked observed timing and missing fields.
-- Changed â€” Documented the conditional descriptor lookup, caller's
+- Changed — Documented the conditional descriptor lookup, caller's
   cycle, nominal duration and integer boundaries.
-- Why â€” Different local animation numbers need not have different
+- Why — Different local animation numbers need not have different
   rates. A nominal rate cannot establish how a cycle was supplied.
-- Tested how â€” Rechecked three file records, six client windows, three
+- Tested how — Rechecked three file records, six client windows, three
   sets of older observations and 723 independent numeric examples.
-- Result â€” All three candidate records have 150 intervals. Rounding
+- Result — All three candidate records have 150 intervals. Rounding
   changed the integer in 79 targeted boundary cases. None of the 96
   historical inputs had this difference for that interval count.
-- Still broken or not tested â€” No live mapping, actual frame request,
+- Still broken or not tested — No live mapping, actual frame request,
   advancement, playback or rendered pose. No tracks decoded, runtime
   changes or Rust tests.
-- Next â€” Test competing explanations of the historical scalar series
+- Next — Test competing explanations of the historical scalar series
   while preserving the original process boundaries.
 
-## 2026-12-26 â€” Reuse of addresses between initializer returns
+## 2026-12-26 — Reuse of addresses between initializer returns
 
-- Agent/model â€” Codex Desktop, GPT-6 family, exact identifier unavailable.
+- Agent/model — Codex Desktop, GPT-6 family, exact identifier unavailable.
   Chronology reviewed the frame and pose spans. Endpoints compared
   repeated output addresses. Guard_review challenged the interpretation.
-- Changed â€” Documented real intermediate differences at addresses
+- Changed — Documented real intermediate differences at addresses
   with equal outside samples.
-- Why â€” An address can carry different data at separate stops.
+- Why — An address can carry different data at separate stops.
   Comparing only the outside pair would miss that distinction.
-- Tested how â€” Rejoined three ordered triplets, compared counterpart
+- Tested how — Rejoined three ordered triplets, compared counterpart
   samples independently at byte granularity and rejected 105 altered
   identities, roles, positions and classifications.
-- Result â€” All 256 shared words differed across both adjacent pairs.
+- Result — All 256 shared words differed across both adjacent pairs.
   At byte granularity, 732 of 1,024 positions had equal outside
   samples and a distinct middle sample.
-- Still broken or not tested â€” No allocation history, atomic snapshot,
+- Still broken or not tested — No allocation history, atomic snapshot,
   writer, actual handoff continuity or Rust behavior was established.
-- Next â€” Check what the stored animation references can tell us about
+- Next — Check what the stored animation references can tell us about
   the candidate sequence timing. No new game process.
 
-## 2026-12-26 â€” Separating notification from closure
+## 2026-12-26 — Separating notification from closure
 
-- Agent/model â€” Codex Desktop, GPT-6 family, exact identifier unavailable.
+- Agent/model — Codex Desktop, GPT-6 family, exact identifier unavailable.
   Guard_review compared guard records. Endpoints reviewed concurrent
   errors. Chronology independently decoded the fabricated receipts.
-- Changed â€” Documented why a terminal notification and even a full
+- Changed — Documented why a terminal notification and even a full
   set of consistent notices cannot establish clean completion.
-- Why â€” The retail notification came before evidence of continuation.
+- Why — The retail notification came before evidence of continuation.
   The failed ownership decision did not retain its inputs.
-- Tested how â€” Reviewed the two supervisors as files. Used 33 standalone
+- Tested how — Reviewed the two supervisors as files. Used 33 standalone
   toy children with invented facts, synchronized notifications, final
   inventories and actual child exit status.
-- Result â€” Three histories passed the sampled checks, including one
+- Result — Three histories passed the sampled checks, including one
   deliberate change and restoration between samples. Thirty failed.
   A reused process ID and tied timestamps required separate run keys.
-- Still broken or not tested â€” No live integration, approved retry,
+- Still broken or not tested — No live integration, approved retry,
   recovered refusal reason or accepted retail handoff. No Rust changes.
-- Next â€” Check actual reuse of output and frame addresses in the older
+- Next — Check actual reuse of output and frame addresses in the older
   recordings. Keep every comparison tied to its two observation keys.
 
-## 2026-12-26 â€” Separating blend arguments from cache decisions
+## 2026-12-26 — Separating blend arguments from cache decisions
 
-- Agent/model â€” Codex Desktop, GPT-6 family, exact identifier unavailable.
+- Agent/model — Codex Desktop, GPT-6 family, exact identifier unavailable.
   Endpoints checked the mask path. Guard_review reviewed the SDK.
   Chronology enumerated compatible histories.
-- Changed â€” Documented the time test, mask union and ambiguity of
+- Changed — Documented the time test, mask union and ambiguity of
   repeated blend arguments.
-- Why â€” A forwarded mask can include requests from earlier calls.
+- Why — A forwarded mask can include requests from earlier calls.
   Equal supplied times do not show whether a counter changed.
-- Tested how â€” Rechecked 96 paired frame records and selected client
+- Tested how — Rechecked 96 paired frame records and selected client
   paths. Compared 2,640 masked x87 calculations against integer
   classification and counted histories in an explicit finite model.
-- Result â€” All classifications and arithmetic flags agreed. Either
+- Result — All classifications and arithmetic flags agreed. Either
   an unchanged or a changed counter fits the second call in that model.
-- Still broken or not tested â€” No live counter, clear, effective request,
+- Still broken or not tested — No live counter, clear, effective request,
   stored time or uninterrupted sequence of setup calls. No new retail
   run or implementation tests.
-- Next â€” Check terminal notification ordering and the evidence required
+- Next — Check terminal notification ordering and the evidence required
   to distinguish a refusal from an incomplete record without a live target.
 
-## 2026-12-26 â€” Earlier parent calls and buffer geometry
+## 2026-12-26 — Earlier parent calls and buffer geometry
 
-- Agent/model â€” Codex Desktop, GPT-6 family, exact identifier unavailable.
+- Agent/model — Codex Desktop, GPT-6 family, exact identifier unavailable.
   Chronology reviewed the index, handle and parent samples. Endpoints
   checked destination coverage. Guard_review studied the SDK.
-- Changed â€” Documented the saved return, candidate buffer source and
+- Changed — Documented the saved return, candidate buffer source and
   limits of the address match.
-- Why â€” The initializer pre-call records two pointers. Their spacing
+- Why — The initializer pre-call records two pointers. Their spacing
   alone is insufficient to identify their caller or capacity.
-- Tested how â€” Rejoined 96 paired records across three older processes.
+- Tested how — Rejoined 96 paired records across three older processes.
   Compared the SDK, selected client code and argument order. Propagated
   stack heights through the paths reaching the candidate dispatch.
-- Result â€” All saved returns fit the direct call. Three predicted
+- Result — All saved returns fit the direct call. Three predicted
   address patterns occur. Ignoring stop identity admits 93 false
   matches for an additional frame read.
-- Still broken or not tested â€” No original upper call, frame history,
+- Still broken or not tested — No original upper call, frame history,
   buffer capacity or accepted handoff was established. No new retail
   launch or Rust build.
-- Next â€” Check how counter changes, prior requests and readable bits
+- Next — Check how counter changes, prior requests and readable bits
   can produce the same observed mask.
 
-## 2026-12-26 â€” Optional sequence diagnostic and stop histories
+## 2026-12-26 — Optional sequence diagnostic and stop histories
 
-- Agent/model â€” Codex Desktop, GPT-6 family, exact identifier unavailable.
+- Agent/model — Codex Desktop, GPT-6 family, exact identifier unavailable.
   Chronology reconstructed the events and setting. Endpoints checked
   read coverage. Guard_review reviewed the SDK.
-- Changed â€” Documented the two candidate comparison inputs and which
+- Changed — Documented the two candidate comparison inputs and which
   ones the separate recordings could establish.
-- Why â€” An unobserved virtual call separates the scalar store from
+- Why — An unobserved virtual call separates the scalar store from
   construction. Similar saved values could suggest an incorrect identity.
-- Tested how â€” Reconciled 81 stops, checked the SDK, traced selected
+- Tested how — Reconciled 81 stops, checked the SDK, traced selected
   client entries and relocations and tested the original read addresses.
-- Result â€” A candidate virtual getter would read the full index. The
+- Result — A candidate virtual getter would read the full index. The
   flags cannot distinguish that earlier index from a separate handle
   even if the setting is assumed to be zero.
-- Still broken or not tested â€” The active table, comparison inputs,
+- Still broken or not tested — The active table, comparison inputs,
   executed branch and diagnostic output were not observed together.
   The rejected recording remains rejected. No gameplay or Rust tests.
-- Next â€” Check the saved parent frame and argument geometry independently
+- Next — Check the saved parent frame and argument geometry independently
   in each earlier recording.
 
-## 2026-12-26 Â· Failure coverage and endpoint agreement
+## 2026-12-26 · Failure coverage and endpoint agreement
 
-- Agent/model â€” Codex Desktop, GPT-6 family. Exact identifier unavailable.
+- Agent/model — Codex Desktop, GPT-6 family. Exact identifier unavailable.
   Guard_review checked header decisions. Chronology checked changing
   peer ownership.
-- Changed â€” Documented the boundary cases and why terminal success is
+- Changed — Documented the boundary cases and why terminal success is
   insufficient to admit the handoff.
-- Why â€” Previous controlled runs did not exercise an ordinary failure
+- Why — Previous controlled runs did not exercise an ordinary failure
   on either leg of every pair, a late final success, or changed ownership
   before retirement.
-- Tested how â€” Compared an isolated decision block with an independent
+- Tested how — Compared an isolated decision block with an independent
   calculation, interpreted the header checks, varied fictional histories
   and tested all 512 subsets of endpoint differences in memory.
-- Result â€” All 381 isolated histories agreed. At and after the deadline
+- Result — All 381 isolated histories agreed. At and after the deadline
   even an underlying success was late. Each chosen set of endpoint
   differences appeared exactly in the diagnostic output.
-- Still broken or not tested â€” No live conflict, malformed load, ordinary
+- Still broken or not tested — No live conflict, malformed load, ordinary
   failure or late terminal was induced. No accepted retail handoff,
   subsequent use, gameplay or Rust comparison.
-- Next â€” Preserve separate evidence for the original stops and the
+- Next — Preserve separate evidence for the original stops and the
   controlled cases. Do not retry the rejected recording automatically.
 
-## 2026-12-26 Â· Sequence repair and preserved arithmetic flags
+## 2026-12-26 · Sequence repair and preserved arithmetic flags
 
-- Agent/model â€” Codex Desktop, GPT-6 family. Exact identifier unavailable.
+- Agent/model — Codex Desktop, GPT-6 family. Exact identifier unavailable.
   Chronology checked SDK fields and candidate positions. Guard_review
   checked the SDK guard and service assignment. Endpoints reviewed direct
   state, both final returns and the conditional chain independently.
-- Changed â€” Documented the possible earlier sequence, header field roles
+- Changed — Documented the possible earlier sequence, header field roles
   and the assumptions needed to discriminate between two caller paths.
-- Why â€” An intervening setter could change memory without changing the
+- Why — An intervening setter could change memory without changing the
   saved register. A common numeric index cannot identify an activation.
-- Tested how â€” Rechecked three stopped contexts and their corresponding
+- Tested how — Rechecked three stopped contexts and their corresponding
   request and readback records, exact image slots and return paths,
   the full depth-word domain and all subsets of six arithmetic bits.
-- Result â€” Carry and sign together exclude the reviewed ordinary repair
+- Result — Carry and sign together exclude the reviewed ordinary repair
   returns. Earlier activity can have arbitrary flags at ten call sites.
   Relaxing any of three critical target assignments defeats the exclusion.
-- Still broken or not tested â€” Live targets, the earlier sequence field
+- Still broken or not tested — Live targets, the earlier sequence field
   and count, the selected branch and subsequent use remain unobserved.
   No retail retry, gameplay test or Rust comparison.
-- Next â€” Test unexercised guard and terminal outcomes in isolation.
+- Next — Test unexercised guard and terminal outcomes in isolation.
 
-## 2026-12-26 Â· Model differences and observation boundaries
+## 2026-12-26 · Model differences and observation boundaries
 
-- Agent/model â€” Codex Desktop, GPT-6 family. Exact identifier unavailable.
+- Agent/model — Codex Desktop, GPT-6 family. Exact identifier unavailable.
   Chronology located the full reads. Guard_review checked SDK conversion
   and available tables. Endpoints compared the four recording scopes.
-- Changed â€” Documented full prefix differences, the limited effect of the
+- Changed — Documented full prefix differences, the limited effect of the
   version adjustment and the identities missing from the getter traces.
-- Why â€” The file and sampled root have different versions. Equal pose
+- Why — The file and sampled root have different versions. Equal pose
   counts in different runs cannot establish the same receiver or model.
-- Tested how â€” Rechecked four file regions, 64 paired root samples, 39
+- Tested how — Rechecked four file regions, 64 paired root samples, 39
   available child pairs, five exact indexed routines and three bounded
   instruction ranges. Compared the two getter traces with all 64 stops.
-- Result â€” Six root bytes and three child bytes differ from the respective
+- Result — Six root bytes and three child bytes differ from the respective
   candidates. The isolated version adjustment could account for only
   the first differing root byte. No complete eleven-word match across runs.
-- Still broken or not tested â€” No recorded conversion, writer history,
+- Still broken or not tested — No recorded conversion, writer history,
   live sequence list or same-actor bridge. No gameplay or Rust test.
-- Next â€” Check whether an intervening call could have changed the field
+- Next — Check whether an intervening call could have changed the field
   before the first observed getter stop.
 
-## 2026-12-26 Â· Entry lists, terminal progress and stronger sample checks
+## 2026-12-26 · Entry lists, terminal progress and stronger sample checks
 
-- Agent/model â€” Codex Desktop, GPT-6 family. Exact identifier unavailable.
+- Agent/model — Codex Desktop, GPT-6 family. Exact identifier unavailable.
   Chronology identified the virtual-model condition. Guard_review checked
   terminal evidence. Endpoints tested a stricter fictional reader.
-- Changed â€” Documented the separate list builder and what would establish
+- Changed — Documented the separate list builder and what would establish
   continued execution and consistent input samples.
-- Why â€” An absent virtual model still permits a cache lookup. The file's
+- Why — An absent virtual model still permits a cache lookup. The file's
   local indices and the merged indices can designate different records.
-- Tested how â€” Cross-checked original indexed records, direct references,
+- Tested how — Cross-checked original indexed records, direct references,
   instructions, the jump table and four authenticated file regions.
   Replayed retained terminal evidence and challenged fictional joins.
-- Result â€” Three includes bypass this entry builder for the candidate
+- Result — Three includes bypass this entry builder for the candidate
   root. The stricter reader rejected all 448 inconsistent selector swaps.
   Consistently replacing the supporting facts restored all 448 outcomes.
-- Still broken or not tested â€” No live provider call, list contents,
+- Still broken or not tested — No live provider call, list contents,
   continuation of the last retail stop, ordinary play or Rust parity.
-- Next â€” Check version-dependent changes and whether earlier observations
+- Next — Check version-dependent changes and whether earlier observations
   contain the fields needed to identify the header and caller.
 
-## 2026-12-26 Â· Stopped events, parent frames and ambiguous samples
+## 2026-12-26 · Stopped events, parent frames and ambiguous samples
 
-- Agent/model â€” Codex Desktop, GPT-6 family. Exact identifier unavailable.
+- Agent/model — Codex Desktop, GPT-6 family. Exact identifier unavailable.
   Chronology reviewed coverage. Guard_review checked transitions.
   Endpoints checked frame ancestry and challenged both synthetic studies.
-- Changed â€” Separated terminal readback from continuation, reviewed
+- Changed — Separated terminal readback from continuation, reviewed
   repeated calls and documented limits of register and identity matches.
-- Why â€” The same return address, stack slot, register image or sample
+- Why — The same return address, stack slot, register image or sample
   identity can appear in more than one plausible history.
-- Tested how â€” Cross-checked eleven guard obligations, bounded client
+- Tested how — Cross-checked eleven guard obligations, bounded client
   paths, a standalone 32-bit instruction test, fictional episodes and
   two file-only journal trials on Windows.
-- Result â€” 48 of 288 scalar memory loads left the whole register unchanged.
+- Result — 48 of 288 scalar memory loads left the whole register unchanged.
   An isolated reader accepted 448 changed-selector combinations out of
   82,368 substitutions. The complete comparison would reject them.
   Four measured deadline cases each refused at the intended stage.
-- Still broken or not tested â€” The historical refusal is unexplained.
+- Still broken or not tested — The historical refusal is unexplained.
   No live journal integration, later scalar capture, game change, Rust
   comparison or campaign test.
-- Next â€” Test stricter joins on fictional data, check terminal evidence
+- Next — Test stricter joins on fictional data, check terminal evidence
   independently and trace the alternative list source.
 
-## 2026-12-26 Â· Three-key sensitivity and floating-point state
+## 2026-12-26 · Three-key sensitivity and floating-point state
 
-- Agent/model â€” Codex Desktop, GPT-6 family. Exact identifier unavailable.
+- Agent/model — Codex Desktop, GPT-6 family. Exact identifier unavailable.
   Chronology reviewed the branch. Endpoints checked saved contexts.
   Guard_review checked SDK declarations and independently calculated
   the effects of substituted keys.
-- Changed â€” Documented the strict comparison, key orientation, paired
+- Changed — Documented the strict comparison, key orientation, paired
   sample coverage and the effect of replacing an interior key.
-- Why â€” An interior value close to zero can put a normalized input on
+- Why — An interior value close to zero can put a normalized input on
   a different side of the branch. Four of the six tables descend.
-- Tested how â€” Checked the bounded instruction path, two sets of stopped
+- Tested how — Checked the bounded instruction path, two sets of stopped
   contexts, exact rational calculations and a standalone x86 calculator.
-- Result â€” 724 primitive results and status words agreed. Both reviewers
+- Result — 724 primitive results and status words agreed. Both reviewers
   obtained 78 strict advances with the stored keys, 122 with physical
   zero and 46 with the physical midpoint.
-- Still broken or not tested â€” No actual key-table selection, later
+- Still broken or not tested — No actual key-table selection, later
   floating-point mode, retail result, Rust comparison or campaign test.
-- Next â€” Check what evidence would identify a particular call and what
+- Next — Check what evidence would identify a particular call and what
   the missing control decision should have recorded.
 
-## 2026-12-26 Â· Autoplay route and evidence coverage
+## 2026-12-26 · Autoplay route and evidence coverage
 
-- Agent/model â€” Codex Desktop, GPT-6 family. Exact identifier unavailable.
+- Agent/model — Codex Desktop, GPT-6 family. Exact identifier unavailable.
   Chronology independently checked the candidate ranking. Endpoints
   reviewed per-stop availability. Guard_review traced the client path.
-- Changed â€” Documented list construction, two possible list sources,
+- Changed — Documented list construction, two possible list sources,
   the later grid call and six conditional pose slots.
-- Why â€” An ordinary base sequence can leave both dimensions unused.
+- Why — An ordinary base sequence can leave both dimensions unused.
   The same setup can be passed to a separate later calculation.
-- Tested how â€” Matched static client, engine and cache evidence, ranked
+- Tested how — Matched static client, engine and cache evidence, ranked
   four model members independently and checked 64 stopped records.
-- Result â€” Both ranks agree. There are 234 word and descriptor pairs
+- Result — Both ranks agree. There are 234 word and descriptor pairs
   in their own samples. The other 150 words have no paired descriptor.
-- Still broken or not tested â€” No live provider identity, list, selected
+- Still broken or not tested — No live provider identity, list, selected
   dimension, scalar use, rendered comparison or Rust test.
-- Next â€” Check key ordering and arithmetic sensitivity without inferring
+- Next — Check key ordering and arithmetic sensitivity without inferring
   an actual client selection.
 
-## 2026-12-26 Â· Sequence ownership and selector census
+## 2026-12-26 · Sequence ownership and selector census
 
-- Agent/model â€” Codex Desktop, GPT-6 family. Exact identifier unavailable.
+- Agent/model — Codex Desktop, GPT-6 family. Exact identifier unavailable.
   Chronology reviewed the count and fallback, endpoints reviewed label
   ownership and guard_review audited auto-layers.
-- Changed â€” Documented the four-member selector census and the different
+- Changed — Documented the four-member selector census and the different
   roles of local indices, virtual slots and owning descriptors.
-- Why â€” An available parameter map does not show which sequence requested
+- Why — An available parameter map does not show which sequence requested
   it. Repeated labels can also change the relationship between indices.
-- Tested how â€” Checked the private sequence lookup and merge instructions,
+- Tested how — Checked the private sequence lookup and merge instructions,
   then read the four pinned archive regions in place on Windows.
-- Result â€” 72 active dimension fields across 62 of 459 records. Four label
+- Result — 72 active dimension fields across 62 of 459 records. Four label
   classes recur across files. The reviewed nonlocal pose flag is absent
   from all 244 auto-layers.
-- Still broken or not tested â€” No live sequence selection, merge history,
+- Still broken or not tested — No live sequence selection, merge history,
   scalar read, rendering, campaign or Rust comparison.
-- Next â€” Test the possible contribution of automatically played sequences.
+- Next — Test the possible contribution of automatically played sequences.
 
-## 2026-12-26 Â· Dimension and sequence evidence
+## 2026-12-26 · Dimension and sequence evidence
 
-- Agent/model â€” Codex Desktop, GPT-6 family. Exact identifier unavailable.
+- Agent/model — Codex Desktop, GPT-6 family. Exact identifier unavailable.
   Chronology reviewed saved tables, endpoints traced descriptor resolution
   and guard_review checked the rate path and synthetic control decisions.
-- Changed â€” Documented the conditional dimension load, alternatives for
+- Changed — Documented the conditional dimension load, alternatives for
   cycle timing and missing evidence for sequence selection.
-- Why â€” An argument can be forwarded without being dereferenced. A complete
+- Why — An argument can be forwarded without being dereferenced. A complete
   pose remap also leaves the sequence's group unresolved.
-- Tested how â€” Matched bounded client instructions to the private image,
+- Tested how — Matched bounded client instructions to the private image,
   compared three SDK pins, reviewed two earlier sets of 32 records and
   checked synthetic control decisions on Windows.
-- Result â€” A nonmissing dimension can use the array earlier than the cycle
+- Result — A nonmissing dimension can use the array earlier than the cycle
   branch. The two metadata sets have complete pose maps and no observed
   sequence table entries. An offline decision test distinguishes causes
   that the rejected attempt recorded identically.
-- Still broken or not tested â€” No live read, guard integration, new retail
+- Still broken or not tested — No live read, guard integration, new retail
   run, campaign comparison or Rust test.
-- Next â€” Check candidate file selectors, group lookup and duplicate labels.
+- Next — Check candidate file selectors, group lookup and duplicate labels.
 
-## 2026-12-26 Â· Diagnostic flags and pose arguments
+## 2026-12-26 · Diagnostic flags and pose arguments
 
-- Agent/model â€” Codex Desktop, GPT-6 family. The exact identifier was
+- Agent/model — Codex Desktop, GPT-6 family. The exact identifier was
   unavailable. Chronology independently reviewed flags. Endpoints reviewed
   the argument path.
-- Changed â€” Documented one conditional branch inference and distinguished
+- Changed — Documented one conditional branch inference and distinguished
   an initializer's outputs from the later parameter argument.
-- Why â€” The retained observations leave a gap between the cycle store and
+- Why — The retained observations leave a gap between the cycle store and
   constructor call. Agreement at those boundaries cannot establish later use.
-- Tested how â€” Ran a standalone x86 arithmetic test on Windows and replayed
+- Tested how — Ran a standalone x86 arithmetic test on Windows and replayed
   the saved register records and eight bounded instruction listings.
-- Result â€” 4,055 operand pairs agreed. The optional cleanup's expected flags
+- Result — 4,055 operand pairs agreed. The optional cleanup's expected flags
   disagree with the recorded sample. Fourteen argument layouts checked.
-- Still broken or not tested â€” The retail attempt remains rejected. No new
+- Still broken or not tested — The retail attempt remains rejected. No new
   retail run, rendered comparison, Rust test or campaign result.
-- Next â€” Check the dimension, rate and cycle paths for conditional reads.
+- Next — Check the dimension, rate and cycle paths for conditional reads.
 
-## 2026-12-26 â€¢ Preserve a rejected retail trace
+## 2026-12-26 • Preserve a rejected retail trace
 
-- **Agent and model** â€” Codex Desktop, GPT-6 family. Exact identifier unavailable.
+- **Agent and model** — Codex Desktop, GPT-6 family. Exact identifier unavailable.
   The chronology subagent reviewed the event prefix. The endpoints subagent
   reviewed the fixed observer. The guard review subagent checked startup,
   supervisor admission and forced closure.
-- **Changed** â€” Documented the safeguards, failed control check and diagnostic
+- **Changed** — Documented the safeguards, failed control check and diagnostic
   interval from one Windows retail attempt. No runtime source changed.
-- **Why** â€” The previous accepted trace stopped at getter return.
-- **Tested how** â€” Checked startup on an empty test program, exercised job
+- **Why** — The previous accepted trace stopped at getter return.
+- **Tested how** — Checked startup on an empty test program, exercised job
   shutdown and timeout in controlled processes, then reviewed one retail run.
   Independently replayed the recorded interval and the cleanup records.
-- **Result** â€” All six endpoint rows are present. The command guard refused
+- **Result** — All six endpoint rows are present. The command guard refused
   before the first helper ran. Forced closure invalidates clean acceptance.
   The selected settings and desktop cursor bounds matched at the endpoints.
-- **Still open** â€” No failed guard snapshot, final observer summary, normal
+- **Still open** — No failed guard snapshot, final observer summary, normal
   shutdown, screenshot, later pose read or rendered result. Rust builds,
   gameplay parity and other platforms were **not tested**.
-- **Next** â€” Check what the saved register flags can distinguish about the
+- **Next** — Check what the saved register flags can distinguish about the
   optional diagnostic branch. Keep any result conditional on the recorded
   instruction windows and separate from the rejected run's disposition.
 
-## 2026-12-26 â€¢ Compare observed and unobserved handoff tests
+## 2026-12-26 • Compare observed and unobserved handoff tests
 
-- **Agent and model** â€” Codex Desktop, GPT-6 family. Exact identifier unavailable.
+- **Agent and model** — Codex Desktop, GPT-6 family. Exact identifier unavailable.
   The engines, references and tool inventory subagents contributed the carrier,
   SDK comparison, source review and event review. The endpoints subagent
   independently checked the selected calls and floating-point records.
-- **Changed** â€” Recorded the controlled cycle and context handoff and its limits.
-- **Why** â€” The earlier retail getter trace ended before the cycle load.
-- **Tested how** â€” Compared eight Windows test runs to five unobserved controls.
+- **Changed** — Recorded the controlled cycle and context handoff and its limits.
+- **Why** — The earlier retail getter trace ended before the cycle load.
+- **Tested how** — Compared eight Windows test runs to five unobserved controls.
   Replayed recorded events, module loads, paired reads and thread contexts.
-- **Result** â€” Four complete handoffs, one null return and three partial records.
+- **Result** — Four complete handoffs, one null return and three partial records.
   The changed-data case distinguishes a stable address from stable contents.
-- **Still open** â€” No new retail observation at this checkpoint. Later parameter
+- **Still open** — No new retail observation at this checkpoint. Later parameter
   use, actor identity, rendered pose, the campaign and Rust parity remain open.
   Rust builds and gameplay were **not tested** for these documentation changes.
-- **Next** â€” Review the safety checks for a separate, single-call retail observation.
+- **Next** — Review the safety checks for a separate, single-call retail observation.
 
 ## 2026-11-06: review offline handoff contract and close frozen inventory
 

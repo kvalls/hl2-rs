@@ -411,14 +411,14 @@ Stability of the entry, header and flags is an assumption throughout.
 | Candidate file in order | Includes | Local sequences | Local indices with the flag |
 |---|---:|---:|---|
 | Root | 3 | 7 | None |
-| First include | 0 | 361 | 355â€“360 |
+| First include | 0 | 361 | 355–360 |
 | Second include | 0 | 28 | None |
 | Third include | 0 | 63 | None |
 
 The second row describes a file considered on its own. If the root
 lookup returns no virtual model, there is no evidence that the first
 included file's list becomes the root entry's list. The merged slots
-360â€“365 still depend on the separate construction and ordering assumptions.
+360–365 still depend on the separate construction and ordering assumptions.
 
 ## Identifying an activation across shared calls (2026-12-26)
 
@@ -533,8 +533,8 @@ Matching counts need not mean matching membership.
 Assume a fresh empty model, all four groups in the observed file order,
 successful resolution, stable fields and no later owner changes. The
 cumulative distinct label counts are 7, 366, 391 and 454. Only the first
-include contains autoplay records. Its local indices 355â€“360 have unique
-labels and become candidate virtual indices 360â€“365. Each has one active
+include contains autoplay records. Its local indices 355–360 have unique
+labels and become candidate virtual indices 360–365. Each has one active
 axis, three keys, no auto-layer and a different potential pose slot from
 3 through 8. Four key tables descend and two rise. None has an exactly
 zero middle key. The observed records do not supply a live sequence
@@ -587,7 +587,7 @@ There is no independent lower-bound check at that site.
 
 For each dimension the helper takes a local selector from the sequence
 descriptor. With a virtual model the mapper uses the sequence's group
-and that group's local-to-global pose table. An input of âˆ’1 bypasses the
+and that group's local-to-global pose table. An input of −1 bypasses the
 table. Without a virtual model the selected mapper returns its input.
 The current SDK adds local bounds checks. All three source revisions
 also check group and remap membership in the virtual path. These explicit
@@ -596,10 +596,10 @@ remains a separate question.
 
 | Condition | Operations in the selected code |
 |---|---|
-| Mapped dimension is âˆ’1 | Write two zeros and return before loading the pose pointer |
+| Mapped dimension is −1 | Write two zeros and return before loading the pose pointer |
 | Other mapped dimension | Resolve a descriptor, read its loop field, then load one indexed scalar from the pose array |
 | Real-time flag set | Rate calculation takes priority and can request both dimensions again |
-| Real-time flag clear and cycle driven by a pose | Map a separate selector and take zero for âˆ’1 or the indexed word otherwise |
+| Real-time flag clear and cycle driven by a pose | Map a separate selector and take zero for −1 or the indexed word otherwise |
 | Neither flag set | Bypass that direct cycle load |
 
 A zero loop value can skip later adjustment. It does not guard the preceding
@@ -630,7 +630,7 @@ was directly observed.
 The comparison's left operand on that path is zero. The sign and overflow
 flags restrict the right operand to positive signed words. An auxiliary
 borrow excludes a zero low nibble. Even parity of the negated low byte
-leaves 120 possible low bytes. Each occurs 2Â²Â³ times. That leaves
+leaves 120 possible low bytes. Each occurs 2²³ times. That leaves
 1,006,632,960 bit patterns before any application-specific constraints.
 This cannot identify the virtual return.
 

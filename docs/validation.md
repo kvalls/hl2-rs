@@ -3,7 +3,7 @@
 ## Comparing scalar calculations with a register residue (2026-12-26)
 
 The signed 16-bit turn grid produced two matching sine words. Only
-step âˆ’16,019 also met the cosine sign constraint. Neither corresponding
+step −16,019 also met the cosine sign constraint. Neither corresponding
 unsigned step matched. Each rounded result was one binary32 step away.
 The integer-degree sweep had no matches. Four smaller neighborhoods
 gave 14 distinct inputs satisfying both conditions across the study.
@@ -500,7 +500,7 @@ The rank review rejected 79 changes. The selected key checks rejected
 84, the list update checks 258 and the provider review 114.
 
 In one earlier run all 32 initializer-return stops had the six paired
-parameter records. In the other, only stops 2 and 27â€“32 did. The first
+parameter records. In the other, only stops 2 and 27–32 did. The first
 two stops of the latter run had identical eleven-word domains and the
 same recorded cache generation value. Only the second had the first
 child's records. Equality cannot recover a missing sample.
@@ -606,7 +606,7 @@ identify a specific competing program or prove clean application shutdown.
 | Event prefix | 478 events, 46 thread lifetimes and 125 context triples |
 | Debug ownership | 59 acquisitions, 23 idle restorations, one selected restoration, one armed exit and 34 outstanding at cutoff |
 | Read results | 523 complete transfers totaling 29,880 bytes, including 450 code reads |
-| Selected interval | Events 436â€“478, with 13 pairs totaling 744 bytes at the six handoff stops |
+| Selected interval | Events 436–478, with 13 pairs totaling 744 bytes at the six handoff stops |
 | Missing conclusion | No final continuation witness, process-exit event, end summary or visual check |
 
 Replay only the original records. Stop at the last event and require the

@@ -1,6 +1,6 @@
 # STATUS
 
-## Repeated register values have several explanations (2026-12-26 REâ€“RH)
+## Repeated register values have several explanations (2026-12-26 RE–RH)
 
 The seven remaining scalar registers agree across 209 stopped contexts.
 At least 14 input words fit one reading of the second sine and cosine
@@ -11,7 +11,7 @@ The later nonzero context pointer can constrain an earlier call under
 a stable-history assumption. The recordings do not establish that
 assumption or a common activation with either getter trace.
 
-## A register match suggests time without identifying its source (2026-12-26 QWâ€“RD)
+## A register match suggests time without identifying its source (2026-12-26 QW–RD)
 
 In the two getter recordings, XMM0 at dispatch exactly matches a
 residual value in an empty x87 slot. Each match lasts through the
@@ -23,7 +23,7 @@ an ordinary path that bypasses it. None of these earlier calls has
 been observed in the two recordings. The most recent attempt remains
 rejected.
 
-## The recorded handoff revisits the same stack addresses (2026-12-26 QTâ€“QV)
+## The recorded handoff revisits the same stack addresses (2026-12-26 QT–QV)
 
 The last six stops returned 744 data bytes from 152 distinct byte
 addresses. Only 44 of those addresses were new in the selected interval.
@@ -35,7 +35,7 @@ this caller. In all eight controlled cases the only later event from
 the selected lifetime is its exit. The rejected game record has no
 later event. The initializer's execution remains unverified.
 
-## The interpolation loop tests a writable result (2026-12-26 QPâ€“QS)
+## The interpolation loop tests a writable result (2026-12-26 QP–QS)
 
 Two decompiler views show a fixed zero. The instructions preserve a
 separate output from the history query. A valid one-entry example
@@ -46,7 +46,7 @@ This is conditional file evidence. The earlier failed timing forecast
 remains rejected. No observed call connects these steps to a particular
 sample. No additional game ran.
 
-## The fixed cycle forecast failed on a fourth recording (2026-12-26 QIâ€“QO)
+## The fixed cycle forecast failed on a fourth recording (2026-12-26 QI–QO)
 
 The forecast missed **all 32 stops** in the separate historical test.
 Every input was in range. No parameters or tolerances were changed.
@@ -58,7 +58,7 @@ mode checks. Neither the sequence field nor the supplied setup time
 determines those inputs. No recorded run establishes a particular
 interpolation call. The failed forecast stays rejected.
 
-## What the candidate timing can explain (2026-12-26 QDâ€“QH)
+## What the candidate timing can explain (2026-12-26 QD–QH)
 
 The first three single-cell alternatives refer to different local
 animation records. Each stores 151 frames and 30 frames per second.
@@ -72,7 +72,7 @@ but lacks the setup time and current sequence sample. Keep the
 recordings separate. Check whether a constant rate can even explain
 the paired times and object values in each earlier process.
 
-## Equal endpoint words can hide observed differences (2026-12-26 QAâ€“QC)
+## Equal endpoint words can hide observed differences (2026-12-26 QA–QC)
 
 In three older recordings, 176 of 256 shared word addresses returned
 the same bytes at stops one and three and different bytes at stop two.
@@ -85,7 +85,7 @@ They supply no missing samples in the rejected handoff and identify
 no writer. Next, check the timing metadata behind the three earlier
 sequence alternatives without assuming a live animation choice.
 
-## Why the command refusal remains unexplained (2026-12-26 PWâ€“PZ)
+## Why the command refusal remains unexplained (2026-12-26 PW–PZ)
 
 The earlier accepted getter run did not record enough facts to replay
 the later command guard. In the rejected run the guard failed before
@@ -97,7 +97,7 @@ before a later check failed. A deliberate change and restoration
 between samples escaped the endpoint test. Neither result repairs
 the rejected run. No new game process or control request was made.
 
-## The forwarded mask does not recover the request history (2026-12-26 PSâ€“PV)
+## The forwarded mask does not recover the request history (2026-12-26 PS–PV)
 
 All three earlier series have one 0x400 mask followed by 31 instances
 of 0x600. In each series the first two incoming times agree. The
@@ -111,7 +111,7 @@ any finite stored time. The stored time, counter and actual getter
 were not observed at that decision. The next offline check concerns
 the evidence missing between the terminal sample and shutdown.
 
-## One more saved return in the earlier runs (2026-12-26 PNâ€“PR)
+## One more saved return in the earlier runs (2026-12-26 PN–PR)
 
 All 96 earlier initializer returns have the same relative parent
 return. The corresponding client call forwards five arguments to the
@@ -125,7 +125,7 @@ initializer strides. No allocation, count or completed write follows.
 A next check is how setup chooses the forwarded mask. Preserve the
 rejection and the distinction between the requested and observed mask.
 
-## What the optional comparison can identify (2026-12-26 PHâ€“PM)
+## What the optional comparison can identify (2026-12-26 PH–PM)
 
 The client file links the setting to `r_sequence_debug` and the
 candidate return to a full entity index. An earlier recording contains
@@ -141,7 +141,7 @@ No recording was changed or extended. The next question is what the
 earlier return addresses and output arguments say about their own
 callers. No further retail run is authorized.
 
-## What passed and what remains open (2026-12-26 PCâ€“PG)
+## What passed and what remains open (2026-12-26 PC–PG)
 
 The six retained retail stops agree on all nine endpoint comparisons.
 The failed command guard, missing continuation evidence and forced
@@ -158,7 +158,7 @@ later routes separate. A future observation would need its own approval,
 specific guard evidence and independently checked closure. No runtime
 or implementation changes.
 
-## A conditional sequence clue before the getter (2026-12-26 OTâ€“PB)
+## A conditional sequence clue before the getter (2026-12-26 OT–PB)
 
 Both getter dispatches preserve the register value two. The backing
 image supports an earlier load from the sequence field. In the proposed
@@ -175,7 +175,7 @@ The one retail run remains rejected. Next address the residual failure
 coverage with fabricated inputs to the isolated decision logic. Keep
 the guard, deadline, terminal and cleanup claims separate.
 
-## What the recordings actually identify (2026-12-26 OOâ€“OS)
+## What the recordings actually identify (2026-12-26 OO–OS)
 
 All 64 earlier initializer-return stops retain a root include count of
 three and a low handle of 249. The evidence comes from paired 408-byte
@@ -193,13 +193,13 @@ recordings read one directly from the sequence field. Check what happens
 between the possible earlier register load and the observed dispatch.
 The rejected retail run remains closed. No gameplay or Rust change.
 
-## Two possible list sources (2026-12-26 OKâ€“ON)
+## Two possible list sources (2026-12-26 OK–ON)
 
 The separate cache entry has a population path for a header without
 includes. With the four selected file headers unchanged, the root would
 skip that path. The first included file considered on its own has six
-qualifying local indices, 355â€“360. The composed model's conditional
-virtual indices are 360â€“365. Neither list has been seen in use.
+qualifying local indices, 355–360. The composed model's conditional
+virtual indices are 360–365. Neither list has been seen in use.
 
 All eight controlled trials support later worker progress even though
 they lack explicit continuation receipts. The rejected retail trace
@@ -209,7 +209,7 @@ Next check which header and activation identities were actually retained,
 and whether the root file's older version could affect the comparison.
 No further retail attempt or implementation change.
 
-## Which observations identify a call? (2026-12-26 OBâ€“OJ)
+## Which observations identify a call? (2026-12-26 OB–OJ)
 
 The rejected run ends with local readback and a capture signal. That
 signal precedes the request to continue the last stopped event. No record
@@ -227,7 +227,7 @@ The next offline checks concern the separate list source used without
 a virtual model and the precise evidence needed for terminal claims.
 There are no runtime changes.
 
-## Interior keys affect conditional decisions (2026-12-26 NVâ€“NZ)
+## Interior keys affect conditional decisions (2026-12-26 NV–NZ)
 
 In 234 conditional comparisons, substituting zero for the file's middle
 key changes 102 strict decisions. Substituting the average of the outer
@@ -241,11 +241,11 @@ guard refusal intact. Check how a future recording could distinguish
 which condition failed and which activation supplied a later scalar.
 No new retail run or runtime change.
 
-## A later opportunity for pose reads (2026-12-26 NPâ€“NU)
+## A later opportunity for pose reads (2026-12-26 NP–NU)
 
 Two independent file calculations predict six autoplay candidates in
-virtual slots 360â€“365 under a successful fresh append. They can select
-pose slots 3â€“8. The later autoplay path can request dimensions before
+virtual slots 360–365 under a successful fresh append. They can select
+pose slots 3–8. The later autoplay path can request dimensions before
 entering the accumulator again. This explains how a later read could
 occur even if the earlier root sequence had no active axis.
 
@@ -255,7 +255,7 @@ initializer-return samples, 39 contain all six words and their canonical
 pose records. The remaining 25 contain the words only. No later read
 is established. The rejected retail attempt remains closed.
 
-## Candidate sequence selectors (2026-12-26 NLâ€“NO)
+## Candidate sequence selectors (2026-12-26 NL–NO)
 
 The root and three included files have 459 local sequence records.
 Only 62 have an active dimension. None selects direct pose-based cycle
@@ -269,7 +269,7 @@ candidate value of one. They do not prove later selection or even a
 fresh append. Check automatically played sequences as a separate route.
 No new retail observation or Rust change.
 
-## Where a borrowed pose word could be read (2026-12-26 NFâ€“NK)
+## Where a borrowed pose word could be read (2026-12-26 NF–NK)
 
 The direct pose calculation calls a dimension helper twice before choosing
 how to time the sequence. A missing parameter yields two zero outputs. A
@@ -283,7 +283,7 @@ the command checks whose combined failure lost the reason. No live guard
 was replaced. Next, bound the possibilities in the four previously
 identified model files and check how sequence identities could be shared.
 
-## Diagnostic path and later pose arguments (2026-12-26 NCâ€“NE)
+## Diagnostic path and later pose arguments (2026-12-26 NC–NE)
 
 The rejected trace contains a useful arithmetic clue. Under ordinary control
 flow, the saved flags favor the path that skips an optional diagnostic. The
@@ -296,7 +296,7 @@ The separate nonlocal layer route contains a conditional indexed read.
 None of those later reads was witnessed in this attempt. Next, check when
 the core's own dimension and timing paths could use an array element.
 
-## Retail handoff attempt rejected after capture (2026-12-26 MUâ€“NB)
+## Retail handoff attempt rejected after capture (2026-12-26 MU–NB)
 
 The observer reached the initializer call site. The supervisor then refused
 the first control command because it could not confirm ownership. It stopped
@@ -320,7 +320,7 @@ job members exposed two additional console hosts in the revised tests. A
 separate review also rejected the initial supervisor's deadline handling
 before launch. See docs/validation.md for the corrected tests.
 
-## Cycle and context handoff in controlled tests (2026-12-26 MPâ€“MT, MW)
+## Cycle and context handoff in controlled tests (2026-12-26 MP–MT, MW)
 
 Four of eight recorded 32-bit test calls reached the initializer call site.
 One returned a null context and three ended earlier by design. Each selected
