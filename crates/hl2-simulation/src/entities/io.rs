@@ -314,8 +314,9 @@ impl Scene {
                     self.states[id].visible = self.states[id].enabled;
                 }
             }
-            "turnon" => self.states[id].visible = true,
-            "turnoff" => self.states[id].visible = false,
+            "turnon" | "turnoff" => self.states[id].visible = input == "turnon",
+            // CBaseAnimating writes m_nBody itself, not one group of it.
+            "setbodygroup" => _ = self.bodies.insert(id, value as i32),
             "setparent" => {
                 let mut lookup = p.clone();
                 lookup.target = p.parameter.clone();
@@ -335,8 +336,7 @@ impl Scene {
                 }
             }
             "clearparent" => self.states[id].parent = None,
-            "lock" => self.states[id].locked = true,
-            "unlock" => self.states[id].locked = false,
+            "lock" | "unlock" => self.states[id].locked = input == "lock",
             "firetimer" => self.fire(id, "OnTimer", p.activator),
             // InputSetHealth lowers health through TakeDamage(DMG_GENERIC): to zero or
             // below, the NPC dies like any other damage (Event_Killed, ragdoll).

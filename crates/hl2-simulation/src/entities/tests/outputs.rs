@@ -241,3 +241,23 @@ fn user_outputs_a_removed_family_and_the_math_entities() {
     assert_eq!(send("value", "Add", "50").0, 200., "clamped");
     assert_eq!(send("train", "KillHierarchy", "").1, [true; 3]);
 }
+
+/// CBaseAnimating's SetBodyGroup writes m_nBody itself; the host draws the prop with that body.
+#[test]
+fn a_prop_takes_the_body_it_is_sent() {
+    let sent = [("OnTrigger", "bars,SetBodyGroup,1,0,-1")];
+    let world = World {
+        entities: vec![
+            entity("prop_dynamic", "bars", &[]),
+            entity("logic_relay", "broken", &sent),
+        ],
+        ..Default::default()
+    };
+    let mut scene = Scene::new(&world);
+    assert_eq!(scene.bodies.get(&0), None);
+    scene.send_named("broken", "Trigger", "", 0.);
+    for _ in 0..3 {
+        scene.tick(&world, Vec3::ZERO, 0.015);
+    }
+    assert_eq!(scene.bodies.get(&0), Some(&1));
+}

@@ -190,60 +190,6 @@ pub fn body_value((models, base): (usize, i32), body: i32) -> i32 {
         (body / base).rem_euclid(models as i32)
     }
 }
-/// Load the body variants of instances whose class changes bodygroups at runtime
-/// (RUNTIME_BODYGROUPS) into `model_assets` with their body part table, at map load so the
-/// frame systems never read models.
-fn append_runtime_body_variants(world: &mut World, vfs: &Vfs, report: &mut ModelReport) {
-    let mut wanted = Vec::new();
-    for instance in &world.model_instances {
-        let Some(class) = instance
-            .entity
-            .and_then(|id| world.entities.get(id))
-            .map(|e| e.class())
-        else {
-            continue;
-        };
-        let Some((_, groups)) = RUNTIME_BODYGROUPS.iter().find(|(c, _)| *c == class) else {
-            continue;
-        };
-        wanted.push((instance.clone(), *groups));
-    }
-    for (instance, groups) in wanted {
-        let path = instance.model.to_lowercase();
-        if !world.model_body_parts.contains_key(&path) {
-            let parts = match vfs.read(&path).ok().flatten().map(|d| body_parts(&d)) {
-                Some(Ok(parts)) => parts,
-                _ => {
-                    report
-                        .errors
-                        .push(format!("{path}: no body parts for runtime bodygroups"));
-                    continue;
-                }
-            };
-            world.model_body_parts.insert(
-                path.clone(),
-                parts.iter().map(|p| (p.models, p.base)).collect(),
-            );
-        }
-        let parts = world.model_body_parts[&path].clone();
-        for body in body_variants(&parts, instance.body, groups) {
-            let variant = ModelInstance {
-                body,
-                ..instance.clone()
-            };
-            let key = variant.asset_key();
-            if world.model_assets.contains_key(&key) {
-                continue;
-            }
-            match read_model_body(vfs, &path, instance.skin, body) {
-                Ok(surfaces) => {
-                    world.model_assets.insert(key, surfaces);
-                }
-                Err(e) => report.errors.push(format!("{key}: {e:#}")),
-            }
-        }
-    }
-}
 /// The submodel a body value selects in each body part (::GetBodygroup).
 pub fn body_selection(parts: &[BodyPart], body: i32) -> Vec<usize> {
     parts
@@ -364,7 +310,7 @@ fn parse_static(data: &[u8], version: u16) -> Result<Vec<ModelInstance>> {
 mod bodygroups;
 mod chunks;
 mod collision;
-pub use bodygroups::{body_variants, RUNTIME_BODYGROUPS};
+pub use bodygroups::{body_variants, GivenBodies, RUNTIME_BODYGROUPS};
 pub use chunks::used_chunk_models;
 pub mod ai_activities;
 mod geometry;
@@ -769,7 +715,7 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
         }
     }
     world.surfaces = batches.into_values().collect();
-    append_runtime_body_variants(world, vfs, &mut report);
+    bodygroups::append_variants(world, vfs, &mut report);
     report.physics_solids_loaded = physics_report.0;
     report.surface_materials_loaded = world.surface_materials.len();
     report.collision_warnings.extend(physics_report.1);

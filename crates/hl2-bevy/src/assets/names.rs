@@ -10,6 +10,7 @@ pub(crate) fn visible_entity(world: &World, id: usize) -> bool {
 }
 
 pub(super) fn rendered_material_names(world: &World) -> BTreeSet<String> {
+    let given = source_assets::models::GivenBodies::of(world);
     let mut names = BTreeSet::new();
     let mut append = |surfaces: &[modkit_core::Surface]| {
         names.extend(
@@ -40,7 +41,9 @@ pub(super) fn rendered_material_names(world: &World) -> BTreeSet<String> {
         if !instance.entity.is_some_and(|id| visible_entity(world, id)) {
             continue;
         }
-        for body in drawable_bodies(world, instance) {
+        // Every body it can switch to is loaded with the map, so are their materials (a manhack's
+        // blur is only in the bodies SpinBlades switches to).
+        for body in given.drawable(world, instance) {
             let key = modkit_core::ModelInstance {
                 body,
                 ..instance.clone()
@@ -52,28 +55,6 @@ pub(super) fn rendered_material_names(world: &World) -> BTreeSet<String> {
         }
     }
     names
-}
-
-/// The instance's body and, for a class that sets bodygroups at runtime, every body it can
-/// switch to: the model loader preloads those meshes, so their materials load with the map
-/// (a manhack's blur is only in the bodies SpinBlades switches to).
-fn drawable_bodies(world: &World, instance: &modkit_core::ModelInstance) -> Vec<i32> {
-    use source_assets::models::{RUNTIME_BODYGROUPS, body_variants};
-    let class = instance
-        .entity
-        .and_then(|id| world.entities.get(id))
-        .map(|e| e.class());
-    let groups = RUNTIME_BODYGROUPS
-        .iter()
-        .find(|(c, _)| Some(*c) == class)
-        .map(|(_, groups)| *groups);
-    match (
-        groups,
-        world.model_body_parts.get(&instance.model.to_lowercase()),
-    ) {
-        (Some(groups), Some(parts)) => body_variants(parts, instance.body, groups),
-        _ => vec![instance.body],
-    }
 }
 
 pub(super) fn map_material_names(
