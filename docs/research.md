@@ -1,5 +1,32 @@
 # Sources and native research
 
+## Completion, comparison and admission (2026-12-26)
+
+A complete set of rows means the endpoint reader reached the initializer
+pre-call. The nine comparisons answer separate questions. They cover
+two cycle relations, constructor arguments, two sets of published fields,
+two pose-region comparisons, pointer stability and output arguments.
+
+An offline experiment changed both legs of a pair together and followed
+the new pointer where required. It exercised the original plus 511
+altered histories. All remained structurally complete. Each reported
+exactly the chosen set of differing relations. A separate controlled
+recording already demonstrates two unequal pose comparisons in a
+complete record. No alteration was made to any saved observation.
+
+The same word changed consistently at resume, publication and pre-call
+can leave all nine relations true. The earlier getter comparison then
+finds a changed prefix or tail word. Only eleven positions correspond
+to copied parameters. The thirteen others are raw storage. Matching
+output arguments at two stops also cannot establish their external
+identity.
+
+The two output arguments at the initializer pre-call reuse the last
+eight bytes of the earlier constructor argument area. Both words changed
+roles and values at the two stops. Later stack contents cannot recover
+the earlier argument values. No completed record in this study certifies
+use of the pointed-to words.
+
 ## A setter can intervene before the getter (2026-12-26)
 
 The signed guard compares a saved sequence against the sequence count.

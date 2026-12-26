@@ -1,5 +1,27 @@
 # MODLOG
 
+## 2026-12-26 Â· Failure coverage and endpoint agreement
+
+- Agent/model â€” Codex Desktop, GPT-6 family. Exact identifier unavailable.
+  Guard_review checked header decisions. Chronology checked changing
+  peer ownership.
+- Changed â€” Documented the boundary cases and why terminal success is
+  insufficient to admit the handoff.
+- Why â€” Previous controlled runs did not exercise an ordinary failure
+  on either leg of every pair, a late final success, or changed ownership
+  before retirement.
+- Tested how â€” Compared an isolated decision block with an independent
+  calculation, interpreted the header checks, varied fictional histories
+  and tested all 512 subsets of endpoint differences in memory.
+- Result â€” All 381 isolated histories agreed. At and after the deadline
+  even an underlying success was late. Each chosen set of endpoint
+  differences appeared exactly in the diagnostic output.
+- Still broken or not tested â€” No live conflict, malformed load, ordinary
+  failure or late terminal was induced. No accepted retail handoff,
+  subsequent use, gameplay or Rust comparison.
+- Next â€” Preserve separate evidence for the original stops and the
+  controlled cases. Do not retry the rejected recording automatically.
+
 ## 2026-12-26 Â· Sequence repair and preserved arithmetic flags
 
 - Agent/model â€” Codex Desktop, GPT-6 family. Exact identifier unavailable.

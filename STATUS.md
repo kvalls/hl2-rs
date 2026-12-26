@@ -1,5 +1,22 @@
 # STATUS
 
+## What passed and what remains open (2026-12-26 PCâ€“PG)
+
+The six retained retail stops agree on all nine endpoint comparisons.
+The failed command guard, missing continuation evidence and forced
+shutdown still rule out clean acceptance. The approved retail attempt
+has been used. No new observation was made.
+
+Fabricated headers, peer histories and transfer results now exercise
+the previously untested decision cases offline. An independent comparison
+verified 381 timing and transfer histories. All nine endpoint comparisons
+can vary independently while a record still has six completed phases.
+
+Keep the accepted getter, rejected prefix, controlled cases and conditional
+later routes separate. A future observation would need its own approval,
+specific guard evidence and independently checked closure. No runtime
+or implementation changes.
+
 ## A conditional sequence clue before the getter (2026-12-26 OTâ€“PB)
 
 Both getter dispatches preserve the register value two. The backing

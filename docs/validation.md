@@ -1,5 +1,42 @@
 # Local validation — 2026-10-05
 
+## Deliberate failure cases with no live target (2026-12-26)
+
+The header review interpreted the archived predicates on 9,482 invented
+inputs. An independent calculation agreed on both the decision and the
+ordered byte accesses. An offset of 428 fits the last required field
+exactly in a 512-byte input. Offset 429 refuses before the signature
+read. Another 126 range checks passed.
+
+In 20 of 38 fictional peer histories the newer ownership check stops
+before retiring a conflicting peer. The earlier rules would have reached
+the end in 19 and stopped later in one. Earlier peers could already be
+retired. Four hidden changes were indistinguishable from unchanged
+ownership at the sample points. This test cannot detect activity between
+observations.
+
+A standalone 32-bit test exercised the isolated handoff decisions with
+fixed values and a synthetic clock. Its preparation initially expected
+twelve textual macro occurrences. There were eleven including the
+definition. Three sites serve two phases, giving thirteen logical pairs.
+The independent comparison checked 5,218 sample rows and 1,587 phase
+records across 381 cases.
+
+| Completion time | Histories | Outcomes |
+|---|---:|---|
+| One tick before the limit | 127 | Six completions, one null, 120 pair failures |
+| Exactly at the limit | 127 | All late |
+| One tick beyond the limit | 127 | All late |
+
+The 120 on-time pair failures comprised three invalid ranges, 52 first
+leg failures, 52 second leg failures and thirteen mismatches. Underlying
+outcomes remained visible when late. This tests the decision in isolation.
+It does not measure a real clock, operating-system transfer or shutdown.
+
+The record comparison rejected 26 changes affecting only one leg.
+Archive checks preserved both failed and successful evidence. All of
+these tests were run on Windows. Other platforms were not tested.
+
 ## Conditions behind the return-path comparison (2026-12-26)
 
 In both getter dispatch records, the stopped image and the image before
