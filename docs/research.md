@@ -1,5 +1,35 @@
 # Sources and native research
 
+## Gallery names and delayed membership (SD, SF, SG)
+
+The selected template-maker path and destination helper in the reviewed
+server image agree with Source SDK game/server/monstermaker.cpp and
+game/server/baseentity.h on a conditional name assignment. A nonzero
+destination token reaches the child name field before the destination
+output helper. The zero case bypasses that write. The availability update
+follows the call. Output delivery time is a separate question.
+
+The retained d1_canals_01a data contain eleven destinations with eight
+distinct requested names. The eight names match active assault goals.
+Two names also appear as magnet targets and two as scripted actor targets.
+Two names recur across destinations. Always correlate the actual child
+identity. Rust's npc_makers.rs at 40f8c4b2 reports nonempty RenameNPC as
+unsupported on this path and continues to the output and reuse steps.
+
+The selected server goal families share a creation listener. It can
+reschedule a membership refresh for current time plus 0.1 seconds,
+converted to a tick. Additional creation can move the deadline. The
+membership update distinguishes new, retained and lost members. See
+Source SDK game/server/ai_goalentity.cpp. No actual callback time or
+selected gallery actor was observed.
+
+Rust can find appended actors when queried. The reviewed standoff
+path polls for changes to live IDs, which need not detect a name change
+on an existing ID. Assault handles explicit updates differently from a
+retained membership set. Separate activation, late creation, reuse of a
+held template and a newly allocated copy. Track memberships even after
+the previous behavior ends. This also matters to busy goals and queues.
+
 ## What the Rust scalar test changes (RT–RW)
 
 In the reviewed Rust source, the model reader retains group size and

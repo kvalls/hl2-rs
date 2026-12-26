@@ -1,5 +1,21 @@
 # Design
 
+## Campaign validation across systems (RY–SI)
+
+Keep a run's input identity, package identity and observed results
+together. Compare a release package only after the executable and
+asset manifest have both been checked. Run the existing picture and
+replay groups before interpreting a new walk. Isolate the first changed
+label before changing any expectation.
+
+The next exercise spans movement, spawning, goals, squad coordination,
+mounted weapons, vehicle damage, water, sound and map transfer. Align
+events inside each map and carry the transition as an explicit boundary.
+Pair actors by lifetime and entity identity before using names. Distinguish
+request, dispatch, visible effect and later state. A scheduled output or
+an advanced route index alone cannot establish the player received the
+intended result. Treat absent samples and truncated records explicitly.
+
 ## Comparing sampled times with sampled cycles (2026-12-26)
 
 Compare the paired frame time and object field within each earlier

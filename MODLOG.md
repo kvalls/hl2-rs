@@ -1,5 +1,28 @@
 # MODLOG
 
+## 2026-12-26 · RY–SI · Campaign evidence for the implementation
+
+- Agent/model — Codex Desktop, GPT-6 family only. The chronology reviewer
+  checked movement and goal membership, the endpoint reviewer checked
+  water and combat, and the guard reviewer checked transfers and audio.
+- Changed — Added an ordered validation plan, checked prior walks and
+  mapped the named-spawn and goal-refresh findings to Rust 40f8c4b2.
+- Why — An isolated vehicle test, an exhausted route and a replay
+  summary can each pass without exercising the intended campaign event.
+- Tested how — Rechecked 1,159 labeled baseline samples, earlier
+  movement and sound traces, selected SDK references and private
+  server procedures. Exercised read-only log checks against positive,
+  negative and incomplete recordings. Windows only.
+- Result — Identified a missing destination-name operation, separate
+  goal-membership risks, old-step persistence after transfer and an
+  audio timestamp comparison that can cross a map clock reset.
+- Still broken or not tested — No live timing for the gallery, no
+  verified fresh release package or full walk of d1_canals_01a, no
+  audibility or rendered water result. No runtime or test baseline
+  changes.
+- Next — Establish build identity and actual check results, then
+  compare the same route through the gallery, shaft and next map.
+
 ## 2026-12-26 · RQ–RW · Comparing measured inputs with the Rust sampler
 
 - Agent/model — Codex Desktop, GPT-6 family. Exact identifier unavailable.

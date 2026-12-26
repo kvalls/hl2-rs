@@ -1,5 +1,49 @@
 # Local validation — 2026-10-05
 
+## Checks for the next canals comparison (RY–SI)
+
+1. **Build and regression coverage.** Record the release process result,
+   source revision, package and shader hashes. With the reviewed registry,
+   the shared groups comprise 75 gameplay checks including two inventory
+   and scheduling checks, and 35 UI checks. Require the exact names,
+   completed summaries and actual return codes. Keep owned-file tests
+   separate. A filtered repeat can select zero checks.
+2. **Weapons and effects.** Four stored outcomes have positive projectile
+   damage counts. Start with effect-explosion, entities-weapons,
+   particles-fire and particles-smoke. Compare the first changed label
+   before attributing a change to an effect. The RPG fixture has a
+   detonation and missile without a recorded grenade spawn. Counters
+   alone do not identify a thrown weapon.
+3. **Movement.** Check actual crossing near the rubble, the tunnel,
+   ladder dismount, hop height and crouch clearance. One planned hop
+   lies 30 units from the previous goal, within the 40-unit passing
+   radius. A same-tick advance may bypass the input. The older partial
+   walk had 100 health and finished all 18 indices, yet its maximum
+   sampled y was 5498.84 before the near edge at 5504.
+4. **Gallery.** Log the chosen destination, child ID and name, active
+   goal, squad and enemy. Confirm actual player control of the gun,
+   firing and release. Separate the gallery count and natural driver
+   start from the direct vehicle fixture. Check the target's death,
+   barrier, controls and subsequent player targeting individually.
+5. **Water and visibility.** At the shaft, compare the same camera
+   with cropped and full reflection targets. A synthetic numerical
+   counterexample shows that the maximum product at individual texels
+   need not bound a product after filtering. Check the visible edge,
+   mirror activity and cost together. No on-screen error is confirmed.
+6. **Sound.** Match requests and sink observations within one clock
+   segment, using the queued frame and event order. In two older
+   isolated traces, using the next request time displaced 16 starts by
+   735–765 ms. In an earlier walk, that rule assigned two starts to
+   the next map. Zero recorded output volume alongside positive spatial
+   gain cannot demonstrate audible playback. Preserve ambiguous matches.
+7. **Transfer.** Confirm the forward edge from d1_canals_01a to
+   d1_canals_02 and the canals_trans_01a02 landmark. Exclude direct loads
+   and spawn fallback. Compare player state, weapons and reserves.
+   The two earlier walks into 01a retained step 173 with zero movement
+   keys and fixed rounded feet for 8,484 and 5,484 complete destination
+   rows. Both recordings end mid-record. Test old timeouts and combat
+   state across the reset without assuming a cause or clean termination.
+
 ## Comparing three-cell scalar choices (RT–RW)
 
 The isolated Windows x64 test used the unchanged scalar methods and

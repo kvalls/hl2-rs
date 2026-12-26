@@ -1,5 +1,29 @@
 # STATUS
 
+## Implementation priorities for the next campaign walk (2026-12-26)
+
+**Start with a verified release package.** The sampled package still
+matched session 84, including all 16 declared assets. The replay
+inventory reviewed at 40f8c4b2 contains 73 gameplay fixtures on four
+maps. None runs on d1_canals_01a.
+
+**The gallery has an identity gap.** Eleven retained spawn destinations
+request eight distinct child names matching eight active assault goals.
+The Rust destination path flags the rename as unsupported. Static retail
+evidence puts the name write before the destination output. A second
+question concerns when a goal discovers a new actor. The APC-only
+test starts the encounter manually and cannot settle either issue.
+
+**Verify the actual crossing and transfer.** A partial route reached
+all 18 indices with positive health and a finished flag while sampled
+feet stayed short of the barricade. Two earlier walks of d1_canals_01
+changed maps while still on the last route step. Check the forward
+trigger, the next map, landmark and inventory together.
+
+See docs/validation.md for movement, combat, effects, sound and replay
+checks. There was no new playthrough, implementation edit or measured
+frame-time change from this analysis.
+
 ## Getter handoff review (2026-12-26 RM–RP)
 
 **Eight controlled traces verified. The one new retail run was rejected.**
