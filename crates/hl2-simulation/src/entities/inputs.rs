@@ -93,6 +93,8 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("logic_compare", logic::compare),
     ("math_counter", logic::counter),
     ("math_remap", logic::remap),
+    ("math_colorblend", logic::color_blend),
+    ("logic_achievement", logic::achievement),
     ("trigger_changelevel", triggers::changelevel),
     ("logic_choreographed_scene", scenes::choreographed_scene),
     ("scripted_sequence", scenes::scripted_sequence),

@@ -823,12 +823,12 @@ impl Gameplay {
                 .selection
                 .confirm(&self.inventory, &self.weapons, self.scene.time);
             if result.weapon.is_some() {
-                self.primary_consumed = true;
-                self.secondary_consumed = true;
+                (self.primary_consumed, self.secondary_consumed) = (true, true);
             }
             self.select(result);
         }
         self.scene.follow_objects(physics);
+        self.scene.parts.looks.view = (eye, direction);
         self.scene.tick(&self.world, player.feet, TICK);
         self.inventory
             .carry_out_orders(&self.weapons, &self.world, &mut self.scene, physics);
