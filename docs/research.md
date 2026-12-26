@@ -1,5 +1,30 @@
 # Sources and native research
 
+## A two-result history query (2026-12-26)
+
+The scalar helper passes a pointer to a zeroed word in its own frame.
+It also passes a separate buffer for the selected indices and fraction.
+Two paths in the query can write one through that pointer. Its own
+success byte controls whether processing continues. At the end the
+helper reloads the full word. A short wrapper preserves that result.
+
+For example, consider one scalar sample at time 1, a supplied time of
+1.25 and a delay of 0.125. With valid separate storage and the debug
+option clear, the target lies after the sample. Both selected indices
+identify the same entry. The query writes one and succeeds. There is
+no second entry for extrapolation. The copy uses the same endpoint,
+and maintenance cannot shorten a one-entry history. The caller can
+return one. Moving the sample to 1.25 allows successful lookup with
+zero completion.
+
+A candidate loop calls the watcher and tests all 32 result bits.
+Nonzero clears the entry's two-byte pending flag. Zero leaves it in
+place and forces the accumulated result to zero. A later successful
+entry cannot undo that zero within the loop. Separate decisions cover
+time reversal, list removal, a change in cycle and the outer method's
+return. The analysis assumes ordinary calls and stable tables. It
+does not identify a live watcher or its state.
+
 ## Why a sequence number and time are insufficient here (2026-12-26)
 
 A candidate construction path pairs the cycle field with a scalar

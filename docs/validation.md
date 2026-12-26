@@ -1,5 +1,33 @@
 # Local validation — 2026-10-05
 
+## Verifying the disputed return and the time comparisons (2026-12-26)
+
+A fresh import exceeded its 330-second startup limit. The second import
+completed with a temporary 900-second allowance. The saved results include
+the timeout, provider health, 15 decoded instructions and three procedure
+views. Original settings were restored after export and closure.
+
+Both renderings omit the stack arguments at one call and display zero
+at return. The instruction check follows the fourth argument back to
+the caller and distinguishes the two frame pointers. Five cases under
+each of two extrapolation settings cover no history, the zero sentinel,
+an older sample, equality and a newer sample. The static check rejected
+92 altered bytes and 40 altered or omitted records. Separate inspection
+of maintenance found no nested calls and no possible history truncation
+in the one-entry case. No target code was run for these checks.
+
+Of 128 historical observations, 124 pairs of absolute setup time and
+stored ordinal are distinct. Only stops 1 and 2 repeat within each
+series, with equal cycle words. No two series share an exact absolute
+time word. The closest same-ordinal comparisons are 333 and 2,154
+binary32 steps apart. One series declines on six consecutive intervals
+while time increases. The other three rise across their own observed
+samples in that interval.
+
+The failed forecast rejects one proposed rule. These inputs provide
+no identical absolute-time pair with conflicting measurements across
+runs. They cannot rule out every possible rule.
+
 ## A timing hypothesis that failed outside its fitting set (2026-12-26)
 
 A constant unwrapped slope fails in each of the three exploratory

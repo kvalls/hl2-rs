@@ -1,5 +1,24 @@
 # MODLOG
 
+## 2026-12-26 â€” How the scalar result can clear a pending flag
+
+- Agent/model â€” Codex Desktop, GPT-6 family, exact identifier unavailable.
+  Guard_review checked maintenance, Chronology compared time words
+  and Endpoints checked the caller.
+- Changed â€” Documented the difference between the query result,
+  the completion word and the pending work of the loop.
+- Why â€” Reading the displayed zero literally would make one branch
+  appear impossible.
+- Tested how â€” Compared two decompiler views with the file, checked
+  ten finite paths and followed five additional caller entries.
+  Recomputed time intersections across four historical series.
+- Result â€” A nonzero completion is possible. The caller tests it.
+  No pair of recordings shares an identical setup-time word.
+- Still broken or not tested â€” No observed history, watcher registration,
+  pending state, interpolation result, rendering or implementation test.
+- Next â€” Separate the recorded time argument from register remnants
+  that merely have a plausible numerical value.
+
 ## 2026-12-26 â€” A failed prediction and unobserved timing inputs
 
 - Agent/model â€” Codex Desktop, GPT-6 family, exact identifier unavailable.

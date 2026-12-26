@@ -1,5 +1,16 @@
 # STATUS
 
+## The interpolation loop tests a writable result (2026-12-26 QPâ€“QS)
+
+Two decompiler views show a fixed zero. The instructions preserve a
+separate output from the history query. A valid one-entry example
+lets the outer method return one. The candidate caller tests the full
+word before clearing a pending flag.
+
+This is conditional file evidence. The earlier failed timing forecast
+remains rejected. No observed call connects these steps to a particular
+sample. No additional game ran.
+
 ## The fixed cycle forecast failed on a fourth recording (2026-12-26 QIâ€“QO)
 
 The forecast missed **all 32 stops** in the separate historical test.
