@@ -11,6 +11,11 @@ game held it on 2026-12-01 and lost it by 2026-12-16; O56 brought most of it bac
 at a time (a second build or game spoils the timings). A stage starts from the numbers of the one
 before it.
 
+**Paused (owner, 2026-12-26):** stages 3 to 6 wait until the [missing retail features](retail-differences.md#selecting-work)
+are in, because each of them changes the costs again. The pass then starts from a new baseline. Known by then: the merge
+of main e50e9920 moved the crowd from a mean of 9.36 to 9.58 ms and its p99 from 14.83 to 15.56, with `PostUpdate`
+0.31 ms dearer (0.11 of it animation; cause not looked into). The static spawn stayed at 6.0 ms.
+
 Target (owner, 2026-12-25): `frame_total` p99 under 8.33 ms in every measured scene including the
 crowd, a mean of about 7 ms or less, and no repeatable hitch in a live run.
 

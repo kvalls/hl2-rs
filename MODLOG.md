@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-26 - Missing features before performance: the new work order
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.
+- Changed: `docs/retail-differences.md`: new work order, a row for `info_particle_system`, slight visual differences marked postponed, Combine effects corrected (`env_ar2explosion` came with main). `docs/optimization-backlog.md`: stages 3 to 6 paused. No code.
+- Why: owner's decision; every new feature changes the frame costs again, and slight differences need captures of the Windows game.
+- Tested how: rows checked against the merged code by search; architecture and isolation checks. Nothing was built or run.
+- Result: particles come first, then the end of `ep1_citadel_00`, Combine balls, foot IK, NPC classes, vehicles.
+- Still broken or not tested: the particle systems the maps need are not surveyed.
+- Next: `info_particle_system`.
+
 ## 2026-12-26 - Merge main (sessions 82b and 83) into the retail-fidelity branch
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.
