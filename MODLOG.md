@@ -1,5 +1,23 @@
 # MODLOG
 
+## 2026-12-26 - The first map of Episode One can be played to its end (`ep1_citadel_00`)
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.
+- Changed, in the order the map needs it:
+  - A `scripted_sequence` takes its actor from a scene's walk (`npc/ownership.rs`) and from a scene's own animation (`entities/sequences.rs`); the walk goes on afterwards. An actor within a unit of the mark is there, whatever it touches. A script ends at its NPC's next think, up to 0.1 s later than before.
+  - An NPC whose animation left it a little inside the floor steps out of it (`npc/embedded.rs`). `npc_dog` walks.
+  - The gravity gun takes what always can be taken (spawnflag 0x100000), and by the parts that hang on it. A hinged body it lets go of keeps the speed it had, not the one the hold asked for. What hangs on two ball sockets turns freely inside the brackets around them (`physics/hooks.rs`).
+  - `TurnBoneFollowersOff`/`On` of Dog and `DisablePlayerCollision`/`EnablePlayerCollision` of `npc_furniture`. The player gets out of the bones of someone who walks into them.
+  - A mover that only its alpha hides still sets off triggers: the debris that breaks the path.
+  - `SetDamageFilter` works on the player: the van's crash no longer costs 25 health. The gravity gun's glow is put away with the gun, instead of hanging before the camera in a vehicle.
+  - Playtest routes can hold the second attack, and go on in a seat that a scene drives.
+- Why: next in the work order. The map could not be finished before.
+- Tested how (macOS, Apple M1 Pro): unit tests, of which four (a script over a scene's sequence, an actor at its mark, the let-go gate, the ball sockets) were also seen to fail with their rule switched off; passing through an NPC's bones and the put-away glow have no unit test and were seen in the played map only; the packaged game played the whole map from its opening through a route file (`test-inputs/routes/ep1_citadel_00.json`), looked at in pictures; full validation; replays.
+- Result: the opening, climb, gate, wreck, ledge, jump, car, Dog's throw, van ride, crash and corridor play, and `ep1_citadel_01` begins at 707 s.
+- Frame time (d1_trainstation_02, 3456x2168 maxed, uncapped, mean of two runs, before and after; before is the build of 338a4c5f, two commits back): quiet spawn 6.01 and 6.02 ms (99th percentile 7.11 and 7.13), its simulation 1.02 and 1.01; plaza crowd 5.82 and 5.80 (8.38 and 8.37), its simulation 1.50 and 1.45. `ep1_citadel_00` itself was not timed.
+- Still broken or not tested: brushes that start at alpha 0 never show, since no entity takes `Alpha` or `Color`; the other inputs listed in the row of docs/retail-differences.md; the rule for ball sockets was not compared with the native game, nor was anything else here; Windows at run time.
+- Next: the `Alpha` and `Color` inputs, then Combine balls.
+
 ## 2026-12-26 - The portal vortex over the Citadel (`prop_scalable`, `VolumeClouds`)
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.

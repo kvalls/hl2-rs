@@ -664,13 +664,20 @@ impl Controller {
         };
         let prepared = (|| {
             self.admit(key, &pose, &goal.request)?;
-            self.supersede(key);
+            self.supersede(key, goal.request.arrival_yaw.is_some());
             let actor = self
                 .actors
                 .get(&key.actor)
                 .ok_or(GoalBlockReason::MissingActor)?;
             actor.locomotion.track(goal.request.style)?;
             goal.tolerance = tolerance::of(actor, &goal.request);
+            // StartScriptMoveToTargetTask: a script's actor that is within a unit of its mark is
+            // there, whatever it touches.
+            let script = goal.request.arrival_yaw.is_some();
+            if script && pose.feet.distance(goal.request.target_feet) < 1. {
+                goal.state = GoalState::Arrived;
+                return Ok(());
+            }
             let excluded = exclusions::excluded_for(&self.headcrabs, Some(actor), key.actor);
             let query = Query {
                 excluded_entities: &excluded,
@@ -678,17 +685,19 @@ impl Controller {
                 ..Default::default()
             };
             let is_npc = |id| self.actors.contains_key(&id);
-            let ignored = embedded::ignored(world, pose.feet, actor.ground.hull, query, is_npc)?;
+            let feet = embedded::lifted(world, pose.feet, actor.ground, query).unwrap_or(pose.feet);
+            goal.feet = feet;
+            let ignored = embedded::ignored(world, feet, actor.ground.hull, query, is_npc)?;
             let query = Query {
                 excluded_entities: &ignored,
                 ..query
             };
-            embedded::stand(world, key, pose.feet, actor, query, &mut self.drops)?;
-            if tolerance::stands_at_goal(&goal, pose.feet) {
+            embedded::stand(world, key, feet, actor, query, &mut self.drops)?;
+            if tolerance::stands_at_goal(&goal, feet) {
                 goal.state = GoalState::Arrived;
             } else {
                 goal.route =
-                    planner!(self).route(world, actor, key.actor, pose.feet, goal.destination())?;
+                    planner!(self).route(world, actor, key.actor, feet, goal.destination())?;
                 probe_doors(world, actor, key.actor, &mut goal, &self.doors);
             }
             Ok(())
@@ -727,10 +736,7 @@ impl Controller {
             if busy || matches!(goal.state, GoalState::Arrived | GoalState::Canceled) {
                 continue;
             }
-            if matches!(
-                goal.state,
-                GoalState::Blocked(GoalBlockReason::InvalidInput)
-            ) {
+            if goal.state == GoalState::Blocked(GoalBlockReason::InvalidInput) {
                 let name = self
                     .actors
                     .get(&key.actor)
@@ -765,6 +771,8 @@ impl Controller {
                         return Ok(());
                     }
                     goal.retry_time = 0.;
+                    let waited = (key.actor, goal.feet);
+                    goal.feet = embedded::clear_start(world, waited, actor.ground, transients);
                     goal.route = planner!(self).route(
                         world,
                         actor,

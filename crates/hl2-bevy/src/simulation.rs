@@ -1211,6 +1211,17 @@ mod tests {
         assert!(game.inventory.owned.is_empty());
     }
     #[test]
+    fn a_scenes_seat_takes_the_keys_but_leaves_the_player_in_control() {
+        let mut sim = Simulation::new(&World::default(), glam::Vec3::Z, 0., 0., false, vec![]);
+        assert!(!sim.frozen() && !sim.held());
+        let mut seat = vehicle::Seat::default();
+        seat.view = Some(Default::default());
+        sim.vehicle = Some(seat);
+        assert!(sim.frozen() && !sim.held());
+        sim.background_level = true;
+        assert!(sim.held(), "a menu level holds him wherever he sits");
+    }
+    #[test]
     fn movement_schedule_uses_fifteen_milliseconds() {
         let mut app = App::new();
         app.add_plugins(MovementPlugin);

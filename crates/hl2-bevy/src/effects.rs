@@ -554,7 +554,7 @@ fn viewmodel_quads(
     aspect: f32,
 ) -> Vec<hl2_simulation::projectile_visuals::Quad> {
     use hl2_simulation::viewmodel_effects as vm;
-    let mut described = game.inventory.viewmodel_effects(game.scene.time);
+    let mut described = game.viewmodel_effects();
     let new_load = (game.inventory.active == "weapon_crossbow")
         .then(|| {
             game.inventory

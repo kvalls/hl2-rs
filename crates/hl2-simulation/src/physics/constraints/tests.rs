@@ -493,3 +493,63 @@ fn an_overloaded_constraint_holds_what_sleeps() {
     map.run(5);
     assert!(map.told());
 }
+
+/// The gate over the pit of ep1_citadel_00: a box on two ball sockets, whose edge turns inside a
+/// bracket of the world.
+fn gate(bracket: &str) -> Map {
+    let socket: &[(&str, &str)] = &[
+        ("classname", "phys_ballsocket"),
+        ("targetname", "far"),
+        ("attach1", "load"),
+        ("origin", "-6 6 106"),
+    ];
+    let world: &[(&str, &str)] = &[
+        ("classname", "func_brush"),
+        ("model", "*3"),
+        ("origin", bracket),
+    ];
+    let near = [
+        ("classname", "phys_ballsocket"),
+        ("attach1", "load"),
+        ("origin", "-6 -6 106"),
+    ];
+    Map::with(&near, &[socket, world])
+}
+
+#[test]
+fn a_box_on_two_ball_sockets_turns_inside_what_holds_it() {
+    let mut map = gate("-9 0 109");
+    let body = map.physics.dynamic[&0];
+    let (at, along) = map.physics.world_sides.hung[&body];
+    assert!(along.y.abs() > 0.999, "{along}");
+    let off = at / SCALE - Vec3::new(-6., 0., 106.);
+    assert!(off.reject_from(Vec3::Y).length() < 0.01, "{off}");
+    let lowest = (0..60).fold(100f32, |low, _| {
+        map.run(1);
+        low.min(map.at(0).z)
+    });
+    // Down on its arm of 8.49 units, and not torn off the sockets by the bracket.
+    assert!((lowest - 97.51).abs() < 0.3, "it fell to {lowest}");
+    map.scene.send(4, "Break", "");
+    map.run(3);
+    assert!(map.physics.world_sides.hung.is_empty());
+}
+
+/// The same gate, pulled up against its sockets: let go, it moves on as it moved, not as the hold
+/// told it to.
+#[test]
+fn a_hinged_body_is_let_go_at_the_speed_it_had() {
+    let mut map = gate("0 0 -500");
+    let mut hold = crate::grab::GrabController::attach(&mut map.physics, 0, Vec3::X, true, None)
+        .expect("a load");
+    let (eye, feet) = (Vec3::new(-60., 0., 300.), Vec3::new(-60., 0., 236.));
+    for _ in 0..60 {
+        hold.update(&mut map.physics, eye, Vec3::X, feet, false, 1e6);
+        map.run(1);
+    }
+    hold.update(&mut map.physics, eye, Vec3::X, feet, false, 1e6);
+    let told = map.body(0).linvel().length() / SCALE;
+    hold.detach(&mut map.physics, false);
+    let left = map.body(0).linvel().length() / SCALE;
+    assert!(told > 200. && left < 20., "told {told}, let go at {left}");
+}

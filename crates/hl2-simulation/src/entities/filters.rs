@@ -75,6 +75,12 @@ impl Scene {
         )
     }
 
+    /// The player's own damage filter, which maps give him with `SetDamageFilter` (the van ride of
+    /// ep1_citadel_00). Who hurts him is not known here.
+    pub fn player_takes(&self, world: &World, damage_kind: u32) -> bool {
+        self.passes_damage_filter(world, usize::MAX, Attacker::None, damage_kind)
+    }
+
     fn resolve_filter<'a>(&'a self, world: &'a World, filter: &str) -> Option<&'a Entity> {
         world.entities.iter().enumerate().find_map(|(i, x)| {
             (!self.states[i].killed

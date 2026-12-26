@@ -33,7 +33,8 @@ impl Controller {
         };
         let waiting: Vec<GoalKey> = self.goals.iter().filter_map(waits).collect();
         for key in waiting {
-            if self.taken(key) {
+            let script = self.goals[&key].request.arrival_yaw.is_some();
+            if self.taken(key, script) {
                 continue;
             }
             let pose = poses.iter().find(|pose| pose.entity == key.actor);

@@ -122,9 +122,12 @@ pub fn punt_impulse(forward: Vec3, mass: f32) -> (Vec3, Vec3) {
 }
 
 /// CBasePlayer::CanPickupObject with physcannon_maxmass for our Rapier props: a dynamic
-/// body (VPhysics object) of at most 250 kg. Hinges, NO_PLAYER_PICKUP and the
-/// prop spawnflag overrides are not modeled.
+/// body (VPhysics object) of at most 250 kg, or one that says it always can be (the gate over
+/// the pit of ep1_citadel_00).
 pub fn can_pickup(physics: &Physics, id: usize) -> bool {
+    if physics.always_pickup.contains(&id) {
+        return body_mass(physics, id).is_some();
+    }
     if physics.no_pickup.contains(&id) {
         return false;
     }
@@ -377,7 +380,10 @@ impl Inventory {
         // Every pickup attempt ends in DoEffect(EFFECT_HOLDING), found or not.
         self.physcannon.holding_effect = true;
         let pickable = |id: &usize| can_pickup(physics, *id) || npc::holdable(scene, *id);
-        let trace = Self::find_trace(physics, eye, forward);
+        // FindObject takes the root of what it hits (GetRootMoveParent): a gate's parts are brushes
+        // that hang on it.
+        let trace = Self::find_trace(physics, eye, forward)
+            .map(|(id, fraction, at)| (scene.root_of(id), fraction, at));
         let (mut entity, mut attach, mut pull) = (None, false, false);
         if let Some((id, fraction, _)) =
             trace.filter(|(id, _, _)| *id != usize::MAX && pickable(id))
@@ -1122,6 +1128,44 @@ mod tests {
         physics.dynamic.insert(1, blocker);
         physics.disable_motion(1, Hold::default());
         physics.refresh_entity_queries();
+
+        let mut inv = Inventory::default();
+        inv.suit = true;
+        inv.give("weapon_physcannon", &cannon(), 0.);
+        for t in 0..42 {
+            scene.time = f64::from(t) * 0.015;
+            frame(&mut inv, &mut scene, &mut physics, false, t >= 40);
+            physics.tick(0.015);
+        }
+        assert_eq!(inv.physcannon.held, Some(0));
+    }
+
+    #[test]
+    fn a_heavy_gate_that_can_always_be_taken_is_taken_by_its_parts() {
+        // ep1_citadel_00's gate over the pit: a func_physbox behind the func_brush parts on it.
+        let entity = |keys: &[(&str, &str)]| {
+            let own = |(k, v): &(&str, &str)| ((*k).to_owned(), (*v).to_owned());
+            modkit_core::Entity {
+                properties: keys.iter().map(own).collect(),
+            }
+        };
+        let gate = entity(&[("classname", "func_physbox"), ("targetname", "gate")]);
+        let part = entity(&[("classname", "func_brush"), ("parentname", "gate")]);
+        let world = World {
+            entities: vec![gate, part],
+            ..Default::default()
+        };
+        let mut scene = Scene::new(&world);
+        assert_eq!(scene.root_of(1), 0);
+        let mut physics = prop(Vec3::new(100., 0., 64.), 1000.);
+        let part = RigidBodyBuilder::fixed().translation(Vec3::new(80., 0., 64.) * SCALE);
+        let part = physics.bodies.insert(part);
+        let shape = ColliderBuilder::cuboid(2. * SCALE, 20. * SCALE, 20. * SCALE).user_data(2);
+        let bodies = &mut physics.bodies;
+        physics.colliders.insert_with_parent(shape, part, bodies);
+        physics.refresh_entity_queries();
+        assert!(!can_pickup(&physics, 0));
+        physics.always_pickup.insert(0);
 
         let mut inv = Inventory::default();
         inv.suit = true;

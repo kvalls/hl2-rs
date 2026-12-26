@@ -140,6 +140,8 @@ impl Physics {
         self.add_object(id, body, hold);
         if flags & NEVER_PICK_UP != 0 {
             self.no_pickup.insert(id);
+        } else if flags & super::ALWAYS_PICK_UP != 0 {
+            self.always_pickup.insert(id);
         }
         true
     }

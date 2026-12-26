@@ -375,7 +375,7 @@ impl Scene {
             })
     }
 
-    fn restore_scene_animation(&mut self, actor: usize) {
+    pub(super) fn restore_scene_animation(&mut self, actor: usize) {
         let state = &mut self.states[actor];
         if let Some(animation) = state.scene_animation.take() {
             // A walk that the scene still waits for shows over its sequence.

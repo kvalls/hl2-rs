@@ -17,6 +17,11 @@ impl Physics {
             .groups(QUERY_GROUPS)
             .exclude_sensors()
     }
+    /// Whether a constraint holds the body.
+    pub(crate) fn jointed(&self, body: RigidBodyHandle) -> bool {
+        self.impulses.attached_joints(body).next().is_some()
+    }
+
     /// The body touches a fixed body (world, static prop) or one heavier than the push
     /// mass limit on its far side along `direction` (its contact normal points within
     /// ~45 degrees of it). The player shadow's own contacts do not count. A body held by
@@ -27,7 +32,7 @@ impl Physics {
         let Some(b) = self.bodies.get(body) else {
             return false;
         };
-        if self.impulses.attached_joints(body).next().is_some() {
+        if self.jointed(body) {
             return false;
         }
         b.colliders().iter().any(|collider| {

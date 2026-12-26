@@ -196,7 +196,9 @@ impl Physics {
     }
 
     fn insert_constraint(&mut self, id: usize, constraint: Constraint, apart: bool) {
+        let object = constraint.bodies[1];
         self.joints.made.insert(id, constraint);
+        self.find_hung(object);
         self.set_apart(id, apart);
         self.refresh_constraint(id);
         self.constraints += 1;
@@ -633,8 +635,32 @@ impl Physics {
             if let Hold::Joint(joint) = constraint.hold {
                 self.impulses.remove(joint, true);
             }
+            self.find_hung(constraint.bodies[1]);
             self.wake(constraint.bodies);
         }
+    }
+
+    /// Notes the line an object turns about when two ball sockets hang it on the world.
+    fn find_hung(&mut self, object: RigidBodyHandle) {
+        let world = self.joints.world;
+        let sockets = self.joints.made.values().filter_map(|c| {
+            let Hold::Joint(joint) = c.hold else {
+                return None;
+            };
+            let joint = &self.impulses.get(joint)?.data;
+            let socket = joint.locked_axes == JointAxesMask::LOCKED_SPHERICAL_AXES;
+            let own = c.bodies[1] == object && Some(c.bodies[0]) == world;
+            (own && socket).then_some(joint.local_frame1.translation)
+        });
+        let points: Vec<Vec3> = sockets.collect();
+        let line = match points[..] {
+            [a, b] => (b - a).try_normalize().map(|along| (a, along)),
+            _ => None,
+        };
+        match line {
+            Some(line) => self.world_sides.hung.insert(object, line),
+            None => self.world_sides.hung.remove(&object),
+        };
     }
 
     pub(super) fn constraint_ids(&self) -> impl Iterator<Item = usize> + '_ {

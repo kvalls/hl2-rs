@@ -57,7 +57,7 @@ pub const GROUND_HUMANS: [&str; 2] = ["npc_barney", "npc_kleiner"];
 /// Human-hull NPC classes registered for AI goals (step 14); scenes and scripted_sequences
 /// move them too while they own the actor. SetHullType(HULL_HUMAN) in CNPC_MetroPolice,
 /// CNPC_Combine and CNPC_PlayerCompanion (npc_citizen, npc_alyx) Spawn.
-pub const AI_GROUND_HUMANS: [&str; 22] = [
+pub const AI_GROUND_HUMANS: [&str; 23] = [
     "npc_metropolice",
     "npc_combine_s",
     "npc_citizen",
@@ -84,6 +84,8 @@ pub const AI_GROUND_HUMANS: [&str; 22] = [
     "npc_breen",
     "npc_gman",
     "npc_monk",
+    // HULL_WIDE_HUMAN, else the same (CNPC_Dog::Spawn): scripts and scenes move him, no AI layer.
+    "npc_dog",
 ];
 /// AI movers' walk/run per weapon class ("" unarmed): Weapon_TranslateActivity of
 /// ACT_WALK/ACT_RUN when the model has the result (else the base activity), played as

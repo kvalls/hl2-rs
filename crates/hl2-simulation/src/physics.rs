@@ -74,6 +74,8 @@ pub const SCALE: f32 = 1. / 39.37;
 /// k_flMaxVelocity / k_flMaxAngularVelocity (SDK public/vphysics/performance.h).
 pub(crate) const MAX_VELOCITY: f32 = 2000.;
 const MAX_ANGULAR_VELOCITY: f32 = 360. * 10.;
+/// SF_PHYSPROP_ALWAYS_PICK_UP and SF_PHYSBOX_ALWAYS_PICK_UP.
+const ALWAYS_PICK_UP: u32 = 0x10_0000;
 // Retail CGameMovement::PlayerSolidMask(true): NPC-only clip volumes do not
 // block players. Keep their colliders available for other query categories.
 const PLAYER_BRUSH_MASK: u32 = 0x1400b;
@@ -463,6 +465,9 @@ pub struct WorldSideMaterials {
     pub world_disabled_bodies: std::collections::HashSet<RigidBodyHandle>,
     /// Objects that a phys_motor holds on a hinge of its own.
     pub turned_in_place: std::collections::HashSet<RigidBodyHandle>,
+    /// Objects that hang on the world by two ball sockets: the line they turn about, a point
+    /// and a direction (metres).
+    pub hung: HashMap<RigidBodyHandle, (Vec3, Vec3)>,
     /// Ragdoll bodies `(serial, debris)` and colliding same-ragdoll pairs (`CRagdollCollisionRules`).
     pub ragdoll_bodies: HashMap<RigidBodyHandle, (u64, bool)>,
     pub ragdoll_pairs: std::collections::HashSet<(RigidBodyHandle, RigidBodyHandle)>,
@@ -577,6 +582,9 @@ pub struct Physics {
     pub thrown_by_player: std::collections::HashSet<usize>,
     /// Props with SF_PHYSPROP_PREVENT_PICKUP (0x200).
     pub no_pickup: std::collections::HashSet<usize>,
+    /// What the gravity gun always picks up, whatever its mass and constraints
+    /// (SF_PHYSPROP_ALWAYS_PICK_UP, SF_PHYSBOX_ALWAYS_PICK_UP).
+    pub always_pickup: std::collections::HashSet<usize>,
     pub(super) fluids: fluid::FluidState,
     hidden: brush_entities::pushers::Hidden,
 }
@@ -1925,19 +1933,6 @@ impl Physics {
             bone: self.hitbox_bone(handle),
         })
     }
-}
-/// A body's angular speed (degrees per second, in its principal frame) for an angular
-/// velocity `w`, and the summed |I_k w_k| over its principal axes.
-fn angular_motion(body: &RigidBody, w: &Vec3) -> (f32, f32) {
-    let props = body.mass_properties().local_mprops;
-    let frame = body.rotation() * props.principal_inertia_local_frame;
-    let local = (frame.inverse() * *w) * (180. / std::f32::consts::PI);
-    let s = props.inv_principal_inertia.powf(0.5);
-    let inertia = |k: f32| if k > 0. { 1. / (k * k) } else { 0. };
-    let momentum = (inertia(s.x) * local.x).abs()
-        + (inertia(s.y) * local.y).abs()
-        + (inertia(s.z) * local.z).abs();
-    (local.length(), momentum)
 }
 
 #[cfg(test)]

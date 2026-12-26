@@ -10,6 +10,12 @@ pub(super) fn npc(scene: &mut Scene, d: &Delivery) -> bool {
     match d.input {
         "startscripting" => state.in_script = true,
         "stopscripting" => state.in_script = false,
+        "turnbonefollowersoff" | "turnbonefollowerson" if d.class == "npc_dog" => {
+            state.bones_off = d.input == "turnbonefollowersoff";
+        }
+        "disableplayercollision" | "enableplayercollision" if d.class == "npc_furniture" => {
+            state.player_goes_through = d.input == "disableplayercollision";
+        }
         "enablespeakwhilescripting" | "disablespeakwhilescripting"
             if matches!(Kind::for_class(d.class), Some(Kind::Companion { .. })) =>
         {

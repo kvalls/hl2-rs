@@ -5381,3 +5381,25 @@ the second sequence of `$dualsequence` materials, `$depthblend`, and `Refract` m
 - **`Aftershock`.** The shell of a shock wave is a kind of Refract material: it bends, blurs and tints
   the frame behind it and fades at its silhouette and where the ground cuts it.
 - **Missing.** The `Core` shader of `prop_coreball`.
+
+## Scripts, scenes and a gate: what `ep1_citadel_00` needs (2026-12-26)
+
+- **Who owns an actor.** A `scripted_sequence` outranks a scene: when it begins, it takes the actor out
+  of the walk a scene has it on (`npc/ownership.rs`) and off the animation a scene shows on it
+  (`restore_scene_animation`), which is only a layer in the original. The scene's walk waits and goes on
+  when the script lets go.
+- **When a script ends.** At the first think of its NPC that sees the animation's time gone by: thinks
+  come every 0.1 s, which is 7 ticks here. The sequence moves the actor until then, so ending on the
+  exact time leaves it short of where the original has it.
+- **Starting a walk.** A script's actor within a unit of its mark has arrived, whatever it touches. One
+  that starts inside the floor looks for room a step height up and stands on what is below
+  (`npc/embedded.rs`, the way out of the SDK's CheckStep).
+- **What hangs on two ball sockets** (`physics/hooks.rs`). It turns about the line between them, and the
+  map's brackets close round that line. Contacts of such a body with the world within 4 units of the
+  line do not count. *Inferred:* the gate over the pit jams here without it and the map cannot be
+  finished; the original's own reason is not known and the two were not compared.
+- **What the player passes through.** The bones of an NPC that walks into the player, until they are
+  apart (`giving_way.rs`), and furniture while `DisablePlayerCollision` holds.
+- **Control in a seat.** `held()` is no control at all (menu level, paused spawn hold, a camera that takes
+  it); `frozen()` adds a scene's seat, where the player's own move stops but looking round and getting
+  out do not. Routes and scripts stop for the first only.

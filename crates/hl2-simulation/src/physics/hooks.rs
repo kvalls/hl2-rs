@@ -8,6 +8,10 @@ use rapier3d::prelude::{
     PhysicsHooks, RigidBodyHandle, SolverFlags,
 };
 
+/// How near the line that it turns about an object on two ball sockets passes through the world
+/// (metres; four units).
+const SOCKET: f32 = 4. * super::SCALE;
+
 /// A sleeping dynamic body makes no contact with a fixed body or world collider. IVP
 /// (and Rapier 0.26, whose narrow phase left sleeping bodies' pairs out of the solver
 /// and woke them only through moving neighbours) never tests a frozen object against
@@ -141,6 +145,18 @@ impl PhysicsHooks for WorldSideMaterials {
         let ModifiableContacts::Rigid(manifold) = &mut context.contacts else {
             return;
         };
+        // The gate over the pit of ep1_citadel_00 turns with its rail inside world brackets that
+        // its corners do not clear. The native game lets it fall; Rapier would jam it.
+        for (body, other) in [
+            (context.rigid_body1, context.rigid_body2),
+            (context.rigid_body2, context.rigid_body1),
+        ] {
+            let line = body.and_then(|b| self.hung.get(&b));
+            if let Some((point, along)) = line.filter(|_| fixed(other)) {
+                let off = |at: glam::Vec3| (at - *point).reject_from_normalized(*along).length();
+                (manifold.solver_contacts).retain(|c| off(c.anchor1) > SOCKET);
+            }
+        }
         if shared + margin > 0. {
             for contact in manifold.solver_contacts.iter_mut() {
                 contact.dist += shared + margin;

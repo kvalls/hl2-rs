@@ -194,6 +194,13 @@ impl Scene {
                 .is_some_and(|s| self.touch_origins.get(other) == Some(&s.origin))
     }
 
+    /// Whether an entity is in the map to be touched: also one that only its render mode or
+    /// alpha hides, like the falling debris of ep1_citadel_00 that breaks the ledge.
+    fn stands(&self, world: &World, n: usize) -> bool {
+        let state = &self.states[n];
+        state.visible || state.enabled && Self::hidden_by_render_mode(self.ent(world, n))
+    }
+
     /// Whether `other` still overlaps trigger `id`: the player's hull at the feet, an NPC's
     /// hull at its origin, the box around a VPhysics object or another solid.
     fn still_touching(&self, world: &World, id: usize, other: usize) -> bool {
@@ -203,7 +210,7 @@ impl Scene {
         let Some(state) = self.states.get(other) else {
             return false;
         };
-        if state.killed || !state.visible {
+        if state.killed || !self.stands(world, other) {
             return false;
         }
         let class = self.ent(world, other).class();
@@ -302,7 +309,7 @@ impl Scene {
             entering.push(PLAYER);
         }
         let alive = |n: usize| {
-            !self.states[n].killed && self.states[n].visible && !(armed && self.resting(n))
+            !self.states[n].killed && self.stands(world, n) && !(armed && self.resting(n))
         };
         let origin = |n: usize| self.states[n].origin;
         let candidates = &self.touch_candidates;

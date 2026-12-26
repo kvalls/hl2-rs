@@ -87,7 +87,7 @@ fn run(world: &World, scene: &mut Scene, seconds: f32) {
 }
 
 /// d1_trainstation_01's Luggage_Drop: the citizen turns and steps with the sequence, which ends
-/// when it starts to fade out.
+/// at the first think (every 7 ticks) after it starts to fade out.
 #[test]
 fn an_action_carries_its_actor_and_ends_at_its_fade_out() {
     let w = world(&[("m_iszPlay", "action"), ("m_fMoveTo", "4")]);
@@ -98,9 +98,9 @@ fn an_action_carries_its_actor_and_ends_at_its_fade_out() {
     assert!((yaw(&s) - 85.).abs() < 3., "{}", yaw(&s));
     assert!(s.states[1].origin.length() > 12., "{}", s.states[1].origin);
     assert_eq!(s.states[2].value, 0.);
-    run(&w, &mut s, 0.33);
+    run(&w, &mut s, 0.36);
     assert_eq!(s.states[2].value, 1.);
-    assert!((yaw(&s) - 112.).abs() < 3., "{}", yaw(&s));
+    assert!((yaw(&s) - 115.6).abs() < 3., "{}", yaw(&s));
 }
 
 #[test]
@@ -241,4 +241,55 @@ fn a_script_finds_its_actor_whatever_the_case_and_class() {
     scene.send(0, "BeginSequence", "");
     run(&world, &mut scene, 0.1);
     assert_eq!(scene.states[1].animation, "action");
+}
+
+/// Alyx's roll away from the van in ep1_citadel_00: the scene that orders it shows its own copy of
+/// the animation on her meanwhile.
+#[test]
+fn a_script_does_not_wait_for_a_scenes_sequence() {
+    let mut world = world(&[("m_iszPlay", "action"), ("m_fMoveTo", "1")]);
+    let keys = [("target1", "actor")];
+    let scene = entity("logic_choreographed_scene", "scene", &keys);
+    world.entities.push(scene);
+    let mut scene = Scene::new(&world);
+    let mut data = Arc::unwrap_or_clone(scenes::choreography(&[(EventType::Sequence, 0., "post")]));
+    data.actors.push(source_assets::scenes::Actor {
+        name: "!target1".into(),
+        channels: Vec::new(),
+    });
+    (data.events[0].actor, data.events[0].end) = (Some(0), Some(5.));
+    scene.install_choreography(4, Arc::new(data));
+    scene.send(4, "Start", "");
+    run(&world, &mut scene, 0.1);
+    assert_eq!(scene.body_sequence_owner(1), Some(4));
+    scene.send(0, "BeginSequence", "");
+    run(&world, &mut scene, 0.05);
+    // Free to walk to the mark: the walk is refused to an actor whom a sequence holds.
+    assert_eq!(scene.body_sequence_owner(1), None);
+}
+
+/// Dog's bones and the player's way through furniture, by input; other classes do not know them.
+#[test]
+fn followers_and_player_collision_follow_their_inputs() {
+    let classes = ["npc_dog", "npc_furniture", "npc_citizen"];
+    let entities = classes.map(|class| entity(class, class, &[])).to_vec();
+    let world = World {
+        entities,
+        ..Default::default()
+    };
+    let mut scene = Scene::new(&world);
+    let mut after = |inputs: [&str; 2]| {
+        for id in 0..classes.len() {
+            for input in inputs {
+                scene.send(id, input, "");
+            }
+        }
+        run(&world, &mut scene, 0.05);
+        let flags = |s: &State| (s.bones_off, s.player_goes_through);
+        [0, 1, 2].map(|id| flags(&scene.states[id]))
+    };
+    let off = after(["TurnBoneFollowersOff", "DisablePlayerCollision"]);
+    assert_eq!(off, [(true, false), (false, true), (false, false)]);
+    let on = after(["TurnBoneFollowersOn", "EnablePlayerCollision"]);
+    assert_eq!(on, [(false, false); 3]);
 }

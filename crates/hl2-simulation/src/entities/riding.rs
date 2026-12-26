@@ -13,6 +13,17 @@ use modkit_core::World;
 const REACH: (f32, f32) = (4., 6.);
 
 impl Scene {
+    /// What an entity hangs on in the end; itself without a parent (GetRootMoveParent).
+    pub fn root_of(&self, mut entity: usize) -> usize {
+        for _ in 0..16 {
+            match self.states.get(entity).and_then(|s| s.parent.as_ref()) {
+                Some(parent) => entity = parent.entity,
+                None => break,
+            }
+        }
+        entity
+    }
+
     /// Whether an entity is `root` or hangs on it, by however many parents.
     pub fn hangs_on(&self, mut entity: usize, root: usize) -> bool {
         // Sixteen: an end for parents in a ring.

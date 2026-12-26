@@ -247,7 +247,7 @@ impl super::Simulation {
         if let Some(route) = self.route.as_mut().filter(|_| self.player.dead) {
             route.end("he died");
         }
-        if self.frozen() || self.paused() || self.player.dead {
+        if self.held() || self.paused() || self.player.dead {
             return None;
         }
         let mut route = self.route.take()?;
@@ -293,7 +293,7 @@ impl super::Simulation {
                 actions,
                 ui: vec![],
                 primary: hands.attack,
-                secondary: false,
+                secondary: hands.attack2,
                 use_held: hands.hold_use,
                 label: step.label.clone().filter(|_| starts),
                 eye: step.set.filter(|_| starts).map(|[x, y, z]| [x, y, z + 64.]),
@@ -446,7 +446,7 @@ impl super::Simulation {
             up: f32::from(c.up) - f32::from(c.down),
             ..Input::default()
         };
-        if self.background_level || self.frozen() {
+        if self.held() {
             // Retail ignores player input on a menu background level and under a
             // point_viewcontrol that takes control (SDK `EnableControl(FALSE)`).
             self.input = Input {

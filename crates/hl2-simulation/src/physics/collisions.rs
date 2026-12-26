@@ -2,7 +2,7 @@
 //! objects. VPhysics solves one impact at a time, so an event's velocities differ by that
 //! impact's impulse alone; Rapier solves all contacts of a step together, so a body's whole
 //! change also holds what the floor and its other neighbors did.
-use super::{angular_motion, Physics, PreStep, SCALE};
+use super::{Physics, PreStep, SCALE};
 use glam::Vec3;
 use rapier3d::prelude::{Collider, ColliderHandle, RigidBody, RigidBodyHandle};
 use std::collections::{HashMap, HashSet};
@@ -306,6 +306,20 @@ impl Physics {
         }
         pushes
     }
+}
+
+/// A body's angular speed (degrees per second, in its principal frame) for an angular
+/// velocity `w`, and the summed |I_k w_k| over its principal axes.
+fn angular_motion(body: &RigidBody, w: &Vec3) -> (f32, f32) {
+    let props = body.mass_properties().local_mprops;
+    let frame = body.rotation() * props.principal_inertia_local_frame;
+    let local = (frame.inverse() * *w) * (180. / std::f32::consts::PI);
+    let s = props.inv_principal_inertia.powf(0.5);
+    let inertia = |k: f32| if k > 0. { 1. / (k * k) } else { 0. };
+    let momentum = (inertia(s.x) * local.x).abs()
+        + (inertia(s.y) * local.y).abs()
+        + (inertia(s.z) * local.z).abs();
+    (local.length(), momentum)
 }
 
 #[cfg(test)]

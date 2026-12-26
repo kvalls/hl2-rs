@@ -13,6 +13,7 @@ use hl2_simulation::{
 
 pub(super) use drive::keys;
 
+#[derive(Default)]
 pub(crate) struct Seat {
     /// A scene's seat has a view of its own, which may lean.
     pub(super) view: Option<View>,

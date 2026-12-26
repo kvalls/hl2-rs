@@ -13,10 +13,13 @@ struct Map {
     controller: Controller,
 }
 impl Map {
-    fn after(name: &str, (target, input): (&str, &str), seconds: f32) -> Self {
+    fn after(name: &str, input: (&str, &str), seconds: f32) -> Self {
+        Self::of("hl2", name, input, seconds)
+    }
+    fn of(folder: &str, name: &str, (target, input): (&str, &str), seconds: f32) -> Self {
         let game = source_assets::install::discover().unwrap();
-        let vfs = source_assets::vpk::Vfs::mount(&game).unwrap();
-        let data = std::fs::read(game.join(format!("hl2/maps/{name}.bsp"))).unwrap();
+        let vfs = source_assets::vpk::Vfs::mount_game(&game, folder).unwrap();
+        let data = std::fs::read(game.join(format!("{folder}/maps/{name}.bsp"))).unwrap();
         let mut world = (source_assets::bsp::Bsp::parse(&data).unwrap())
             .world(name)
             .unwrap();

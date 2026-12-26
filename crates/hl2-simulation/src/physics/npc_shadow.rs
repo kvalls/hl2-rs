@@ -81,12 +81,16 @@ impl Physics {
         collider
     }
 
-    /// The NPCs whose boxes the player's moves go through until this is called again
+    /// The NPCs whose boxes and bones the player's moves go through until this is called again
     /// (COLLISION_GROUP_NPC_ACTOR).
     pub fn player_passes(&mut self, npcs: impl Iterator<Item = usize>) {
         self.player_passes.clear();
-        let hulls = npcs.filter_map(|id| self.npc_hulls.get(&id));
-        self.player_passes.extend(hulls.map(|hull| hull.collider));
+        for id in npcs {
+            self.player_passes
+                .extend(self.npc_hulls.get(&id).map(|hull| hull.collider));
+            let bones: Vec<_> = self.follower_colliders(id).collect();
+            self.player_passes.extend(bones);
+        }
     }
 
     /// Queries see the hull at `origin` at once; what physics moves meets it on its way there

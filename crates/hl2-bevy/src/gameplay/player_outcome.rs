@@ -27,6 +27,7 @@ impl Gameplay {
                     self.inventory.health = (self.inventory.health - info.amount).min(100.);
                 }
             } else if !invulnerable
+                && self.scene.player_takes(&self.world, info.kind)
                 && self.player_damage.take(&mut self.inventory, info) > 0.
                 && info.kind & DMG_FALL != 0
                 && fall.is_some()
@@ -37,7 +38,8 @@ impl Gameplay {
         // CBlackHeadcrab::TouchDamage: the bite (DMG_SLASH) leaves at least one health, then
         // DMG_POISON takes all but one; CheckTimeBasedDamage restores the poison later.
         for (crab, bite) in std::mem::take(&mut self.ai.poison_bites) {
-            if !invulnerable {
+            let kind = hl2_simulation::player_damage::DMG_SLASH;
+            if !invulnerable && self.scene.player_takes(&self.world, kind) {
                 let inflictor = self.scene.states[crab].origin;
                 self.player_damage
                     .poison_bite(&mut self.inventory, bite, inflictor);

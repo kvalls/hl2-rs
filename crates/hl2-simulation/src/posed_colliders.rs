@@ -18,7 +18,7 @@ pub fn pose(world: &World, scene: &Scene, physics: &mut Physics) {
 /// An entity's frame and skinning matrices, and whether it is solid (without matrices if not).
 fn posed(world: &World, scene: &Scene, id: usize, key: &str) -> Option<(Mat4, Vec<Mat4>, bool)> {
     let state = scene.states.get(id)?;
-    let solid = state.collides();
+    let solid = state.collides() && !state.bones_off;
     let rig = world.rigs.get(key).filter(|_| solid);
     let skin = rig.map_or_else(Vec::new, |rig| scene.actor_matrices(rig, id));
     let frame = Mat4::from_rotation_translation(state.rotation, state.origin);
@@ -49,6 +49,8 @@ mod tests {
         scene.states[0].killed = true;
         let (_, skin, solid) = posed(&world, &scene, 0, "door.mdl#0").unwrap();
         assert!(!solid && skin.is_empty());
+        (scene.states[0].killed, scene.states[0].bones_off) = (false, true);
+        assert!(!posed(&world, &scene, 0, "door.mdl#0").unwrap().2);
         assert!(posed(&world, &scene, 1, "door.mdl#0").is_none());
     }
 }

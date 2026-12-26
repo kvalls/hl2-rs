@@ -6,6 +6,11 @@ pub(super) fn input(scene: &mut Scene, delivery: &Delivery) -> bool {
     match delivery.input {
         "enableflashlight" => scene.flashlight.request_enabled(true),
         "disableflashlight" => scene.flashlight.request_enabled(false),
+        "setdamagefilter" => {
+            let filter = delivery.pending.parameter.trim().to_owned();
+            let key = (usize::MAX, "damagefilter".to_owned());
+            scene.keyvalue_overrides.insert(key, filter);
+        }
         "setfogcontroller" => return scene.fog.select_by_name(delivery.pending.parameter.trim()),
         _ => return false,
     }
@@ -83,6 +88,29 @@ mod tests {
         scene.tick(&world, Vec3::ZERO, 0.015);
         assert!(scene.flashlight.step(1, true, None, context).on);
         assert_eq!(scene.diagnostics.inputs_delivered, 2);
+    }
+
+    #[test]
+    fn a_filter_that_nothing_passes_keeps_the_player_unhurt() {
+        let filter = [
+            ("classname", "filter_activator_class"),
+            ("targetname", "nobody"),
+            ("filterclass", "!invulnerable"),
+            ("Negated", "Allow entities that match criteria"),
+        ];
+        let world = World {
+            entities: vec![Entity {
+                properties: filter.map(|(k, v)| (k.into(), v.into())).to_vec(),
+            }],
+            ..Default::default()
+        };
+        let mut scene = Scene::new(&world);
+        assert!(scene.player_takes(&world, 1));
+        for (name, takes) in [("nobody", false), ("", true)] {
+            assert!(scene.send_named("!player", "SetDamageFilter", name, 0.));
+            scene.tick(&world, Vec3::ZERO, 0.015);
+            assert_eq!(scene.player_takes(&world, 1), takes);
+        }
     }
 
     #[test]

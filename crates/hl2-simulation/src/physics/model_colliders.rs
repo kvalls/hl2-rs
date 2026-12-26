@@ -94,6 +94,9 @@ pub(super) fn insert_prop_body(
         if !motion.pickup && prevent_prop_pickup(world, id) {
             physics.no_pickup.insert(id);
         }
+        if !motion.pickup && motion.flags & super::ALWAYS_PICK_UP != 0 {
+            physics.always_pickup.insert(id);
+        }
     }
     if let Some(fractions) = solid.and_then(|s| s.drag_fractions) {
         physics.drag_fractions.insert(body, fractions);

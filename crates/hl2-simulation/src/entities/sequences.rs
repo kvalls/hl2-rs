@@ -413,6 +413,9 @@ impl Scene {
             return;
         }
         self.stop_leftover_walks(actor);
+        // A scene's SEQUENCE is only a layer over the body (CBaseFlex::RequestStartSequenceSceneEvent): the
+        // script does not wait for its end (Alyx's roll away from the van in ep1_citadel_00).
+        self.restore_scene_animation(actor);
         let movement = number(script, "m_fMoveTo", 0.) as i32;
         match movement {
             // CINE_MOVETO_TELEPORT.
@@ -579,7 +582,7 @@ impl Scene {
         }
         let finish = self
             .playing_clip(world, actor)
-            .map_or(0.015, sequence_finish);
+            .map_or(0.015, |clip| next_think(sequence_finish(clip)));
         self.states[actor].scripted_by = Some(id);
         self.states[id].script_actor = Some(actor);
         self.states[id].script_finish = Some(self.time + finish);
@@ -768,6 +771,14 @@ impl Scene {
         }
         true
     }
+}
+
+/// The first of an NPC's thinks (every 0.1 s, so 7 ticks) that sees `seconds` gone by: its script
+/// ends there, moved by the sequence up to then (Alyx's crawl through the rubble of
+/// ep1_citadel_00 would otherwise stop with her shoulder in a clip brush, and she with it).
+fn next_think(seconds: f64) -> f64 {
+    const THINK: f64 = 0.105;
+    (seconds / THINK - 1e-6).ceil().max(1.) * THINK
 }
 
 /// A custom scripted move that walks: no m_iszCustomMove, or ACT_WALK itself.

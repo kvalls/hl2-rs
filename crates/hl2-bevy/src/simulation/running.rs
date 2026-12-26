@@ -19,9 +19,12 @@ impl Simulation {
     /// The player takes no input: a menu background level, a paused spawn hold, a scene's
     /// seat (what he drives takes his keys), or a point_viewcontrol with `SF_CAMERA_PLAYER_TAKECONTROL`.
     pub(super) fn frozen(&self) -> bool {
+        self.held() || (self.vehicle.as_ref()).is_some_and(|seat| seat.view.is_some())
+    }
+    /// The player has no control at all; in a scene's seat he still looks round and gets out.
+    pub(super) fn held(&self) -> bool {
         self.background_level
             || (self.paused && self.spawn_hold)
-            || (self.vehicle.as_ref()).is_some_and(|seat| seat.view.is_some())
             || self.view_control.is_some_and(|v| v.freeze_player)
     }
     pub fn loading(&self) -> bool {

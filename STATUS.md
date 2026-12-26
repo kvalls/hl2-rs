@@ -1,5 +1,11 @@
 # STATUS
 
+The first map of Episode One can be played to its end (2026-12-26). `ep1_citadel_00` runs from its opening
+to the level change without help: Alyx's climb, the gate, Dog and the gunship, the van ride and the way
+out. Run `bin/hl2-bevy --mute --map ep1_citadel_00 --route test-inputs/routes/ep1_citadel_00.json --speed 8`.
+The debris that starts invisible still never shows (`Alpha` input). The native game side by side and
+Windows are **not tested**. See MODLOG "The first map of Episode One can be played to its end".
+
 Main is merged again (2026-12-26). Sessions 82b and 83 of main and this branch are one tree: the
 airboat drives, the hunter-chopper flies and fights, constraints break, and playtests fight and heal,
 next to this branch's window panes, buttons, crates, buoyancy and held Use. The walker does every step of
@@ -52,8 +58,7 @@ such as `ONLY=movement`. Native timing and Windows are **not tested**.
 
 Characters go when told (2026-12-24). The trash can Metrocop leaves as soon as the map orders it, the
 ration queue of `d1_trainstation_02` keeps moving, and Alyx reaches the mark of her climb in
-`ep1_citadel_00`; that map stops next at the end of the climb, which leaves her at the bottom of the
-pit. Run `cargo test --locked -p hl2-simulation --lib`. The native game side by side and Windows are
+`ep1_citadel_00`. Run `cargo test --locked -p hl2-simulation --lib`. The native game side by side and Windows are
 **not tested**.
 
 Doors push or stop (2026-12-24). A door moves the player and NPCs out of its way, or waits, turns
@@ -330,9 +335,7 @@ prefixes, draft preservation and binding commands. Physical keys and Windows
 
 **Fixed (2026-12-25):** a held weapon turned walls and props black on maps with fogged water below the eye (`d1_canals_01`, `d2_coast_01`). The viewmodel camera's copy into the game frame was alpha-blended; it now replaces the frame (`video/outputs.rs`, unit test). Captures with the crowbar, flashlight on and off, are right on both maps and `d1_trainstation_02`. Canals outdoors with a weapon takes 9.21 ms (10.35 with the flashlight), over budget. A live window and Windows are **not tested**.
 
-Chosen next (2026-12-25): build the current tree and replay Alyx's climb in `ep1_citadel_00`.
-Accepted when the map reaches its level change without help; the climb is the first check, Alyx's
-next walk and Dog's are the known later stops. If it cannot, the row becomes P0. Then the fresh captures for the
+Chosen next (2026-12-26): the `Alpha` and `Color` inputs, then Combine balls. Then the fresh captures for the
 [owner comparisons](docs/retail-differences.md#human-playtest-queue) and the first airboat. The
 full orders are in [retail differences](docs/retail-differences.md#selecting-work) and the
 [optimization backlog](docs/optimization-backlog.md#work-order-by-dependency), whose first stage (O56) is done; stage 2 is the new baseline.

@@ -170,6 +170,11 @@ pub struct GrabController {
     error_time: f32,
     pub target: Vec3,
     target_rotation: Quat,
+    /// Where the body was at the last update, and how fast it moved up to then (metres, radians).
+    #[serde(skip)]
+    was: Option<(Vec3, Quat)>,
+    #[serde(skip)]
+    moved: (Vec3, Vec3),
     /// The prop's preferred carry angles, which replace the kept player-space rotation.
     pub carry_angles: Option<CarryAngles>,
 }
@@ -235,6 +240,8 @@ impl GrabController {
             error_time: -1.,
             target,
             target_rotation: current,
+            was: None,
+            moved: Default::default(),
             carry_angles: None,
         };
         body.set_gravity_scale(0., true);
@@ -250,6 +257,7 @@ impl GrabController {
             return;
         };
         physics.drag_disabled.remove(&handle);
+        let jointed = physics.jointed(handle);
         let colliders = &physics.colliders;
         let Some(body) = physics.bodies.get_mut(handle) else {
             return;
@@ -267,6 +275,12 @@ impl GrabController {
             body.set_linvel(Vec3::new(0., 0., 0.), true);
             body.set_angvel(Vec3::new(0., 0., 0.), true);
             return;
+        }
+        // A hinged body that the hold strains against stands still, but keeps the speed it was
+        // told: ep1_citadel_00's gate swung back up when it was let go.
+        if jointed {
+            body.set_linvel(self.moved.0, true);
+            body.set_angvel(self.moved.1, true);
         }
         let v = body.linvel() / SCALE;
         let limit = NORM_SPEED * 1.5;
@@ -315,6 +329,11 @@ impl GrabController {
         }
         let w = (axis * angle / dt).clamp_length_max(HOLD_MAX_ANGULAR.to_radians());
         if let Some(body) = physics.bodies.get_mut(physics.dynamic[&id]) {
+            let now = (body.center_of_mass(), current);
+            if let Some((at, turned)) = self.was.replace(now) {
+                let turn = (current * turned.inverse()).to_scaled_axis();
+                self.moved = ((now.0 - at) / dt, turn / dt);
+            }
             let v = v * SCALE;
             body.set_linvel(Vec3::new(v.x, v.y, v.z), true);
             body.set_angvel(Vec3::new(w.x, w.y, w.z), true);
@@ -342,6 +361,8 @@ impl GrabController {
             error_time: -1.,
             target: position,
             target_rotation: rotation,
+            was: None,
+            moved: Default::default(),
             carry_angles: None,
         }
     }

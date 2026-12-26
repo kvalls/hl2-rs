@@ -1129,8 +1129,9 @@ fn implicit_idle_and_scripted_activity_use_real_clip_and_deadlines() {
     scene.tick(&world, Vec3::ZERO, 0.015);
     assert_eq!(scene.states[1].animation, "model_idle");
     let finish = scene.states[0].script_finish.unwrap();
-    assert!((finish - scene.time - 2.).abs() < 0.0001);
-    scene.tick(&world, Vec3::ZERO, 2.1);
+    // The clip's 2 s, seen by the NPC's next think (every 7 ticks).
+    assert!((finish - scene.time - 2.1).abs() < 0.0001);
+    scene.tick(&world, Vec3::ZERO, 2.11);
     assert_eq!(scene.states[1].animation, "model_idle");
     assert!(scene.states[1].scripted_by.is_none());
     let post = scene.states[0].post_idle_done.unwrap().0;

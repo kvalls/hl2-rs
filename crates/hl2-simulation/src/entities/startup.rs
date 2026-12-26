@@ -145,6 +145,14 @@ fn entity_outputs(e: &Entity, diagnostics: &mut Diagnostics) -> Vec<super::Outpu
     outputs
 }
 
+/// When a timer fires first; a logic_relay has no such time.
+fn first_refire(e: &Entity) -> f64 {
+    match e.class() {
+        "logic_relay" => 0.,
+        _ => number(e, "RefireTime", 1.).max(0.015) as f64,
+    }
+}
+
 impl Scene {
     /// The weapon users' first idle.
     pub(super) fn start_weapon_idles(&mut self, world: &World) {
@@ -357,6 +365,8 @@ impl Scene {
             script_actor: None,
             scripted_by: None,
             in_script: false,
+            bones_off: false,
+            player_goes_through: false,
             speak_while_scripting: false,
             script_post_idle: None,
             script_finish: None,
@@ -399,11 +409,7 @@ impl Scene {
             touch_armed: false,
             last_trigger: -1e6,
             value: start_value(e),
-            timer_at: if e.class() == "logic_relay" {
-                0.
-            } else {
-                number(e, "RefireTime", 1.).max(0.015) as f64
-            },
+            timer_at: first_refire(e),
             outputs,
             parent: None,
             corpse: false,

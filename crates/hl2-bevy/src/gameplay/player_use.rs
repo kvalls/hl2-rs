@@ -29,6 +29,14 @@ impl Gameplay {
         self.inventory.carrying() || self.scene.in_vehicle()
     }
 
+    /// What glows and sparks on the weapon in hand; one that is put away takes it along.
+    pub(crate) fn viewmodel_effects(&self) -> hl2_simulation::viewmodel_effects::ViewmodelEffects {
+        match self.weapon_away() {
+            true => Default::default(),
+            false => self.inventory.viewmodel_effects(self.scene.time),
+        }
+    }
+
     /// The attack key is down, and no menu or selection has used the press.
     pub(crate) fn attack_held(&self) -> bool {
         self.primary && !self.primary_consumed

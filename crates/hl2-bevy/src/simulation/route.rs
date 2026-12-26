@@ -91,6 +91,8 @@ pub struct Step {
     pub hop: bool,
     /// Strikes or shoots as long as the step lasts.
     pub attack: bool,
+    /// Holds the second attack as long as the step lasts: the gravity gun's pull.
+    pub attack2: bool,
     /// Fights this character, by its name or class, until it is dead: aims at it and strikes
     /// or shoots. With the same name in `go` he goes after it.
     pub fight: Option<String>,
@@ -160,6 +162,7 @@ pub struct Hands {
     /// Use stays down.
     pub hold_use: bool,
     pub attack: bool,
+    pub attack2: bool,
     pub reload: bool,
     /// The weapon he takes in hand.
     pub takes: Option<String>,
@@ -306,6 +309,7 @@ impl Walker {
             (None, None) => self.way(seen.feet.truncate()),
         };
         hands.attack = step.attack && act.is_none();
+        hands.attack2 = step.attack2 && act.is_none();
         self.turn(seen, (&step, act), way, &mut hands);
         if act.is_some() {
             self.sidestep = None; // He stands because he wants to.
