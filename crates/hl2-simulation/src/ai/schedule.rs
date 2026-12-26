@@ -185,6 +185,18 @@ pub trait Motor {
     ) -> Option<Vec3> {
         None
     }
+    /// The same from `near` instead of the NPC's own place; `threat` with its eye.
+    fn find_cover_near(
+        &mut self,
+        _near: Vec3,
+        _threat: (Vec3, Vec3),
+        _min: f32,
+        _max: f32,
+    ) -> Option<Vec3> {
+        None
+    }
+    /// What the searches from now on respect, and the posture the activities take.
+    fn set_tactics(&mut self, _tactics: &super::standoff::Tactics) {}
     /// CAI_TacticalServices::FindLos(threat, threat eye, min, max): a graph node in range
     /// of the threat from which the weapon sees the threat's eye, or a place beside the NPC, or
     /// (`here`) its own.
@@ -227,6 +239,10 @@ pub trait Behavior {
     }
     /// BuildScheduleTestBits: class interrupts added to the current schedule's.
     fn custom_interrupts(&self, _npc: &AiNpc) -> Conditions {
+        Conditions::default()
+    }
+    /// BuildScheduleTestBits: what does not interrupt the current schedule after all.
+    fn ignored_interrupts(&self, _npc: &AiNpc) -> Conditions {
         Conditions::default()
     }
     fn select_fail_schedule(&mut self, npc: &AiNpc, _failed: &str) -> String {
@@ -494,12 +510,13 @@ impl AiNpc {
             let current = self.schedule.as_ref().and_then(|n| schedules.0.get(n));
             let failed = self.conditions.has(COND_TASK_FAILED);
             let custom = behavior.custom_interrupts(self);
+            let ignored = behavior.ignored_interrupts(self);
             let resting = self
                 .shot_regulator
                 .as_ref()
                 .is_some_and(|r| r.is_in_rest_interval(ctx.now));
             let valid = current.is_some_and(|s| {
-                let mut interrupts = s.interrupts.union(custom);
+                let mut interrupts = s.interrupts.union(custom).without(ignored);
                 // CAI_BaseHumanoid::BuildScheduleTestBits: COND_CAN_RANGE_ATTACK1 does not
                 // interrupt while the shot regulator rests.
                 if resting {

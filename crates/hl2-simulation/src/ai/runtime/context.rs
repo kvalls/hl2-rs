@@ -52,6 +52,7 @@ impl AiRuntime {
         let innate_range = matches!(actor.class, AiClass::Headcrab(_))
             .then_some((headcrab::MIN_JUMP_DIST, headcrab::MAX_JUMP_DIST));
         let fly_hints = matches!(actor.class, AiClass::Bird(_)).then(|| self.bird_hints.clone());
+        let dist_too_far = actor.class.dist_too_far();
         let random = self.roll_for(id);
         Context {
             now,
@@ -73,8 +74,7 @@ impl AiRuntime {
             weapon_burst,
             best_sound_volume: 0.,
             best_sound_alarms: false,
-            // m_flDistTooFar (SF_NPC_LONG_RANGE is not read yet).
-            dist_too_far: 1024.,
+            dist_too_far,
             enemy_sees_me: self.enemy_sees(id, scene, player),
             airborne,
             innate_range,

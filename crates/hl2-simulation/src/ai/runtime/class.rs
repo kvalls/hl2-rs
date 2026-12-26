@@ -5,6 +5,7 @@ use super::super::gunner::Gunner;
 use super::super::host::ActivityRules;
 use super::super::manhack::{self, Manhack};
 use super::super::scanner::{self, Scanner};
+use super::super::standoff::{Standoff, Tactics};
 use super::{
     assault, headcrab, humanoid, zombie, Behavior, CopRequest, Headcrab, Humanoid, Metropolice,
     Zombie, METROPOLICE_FOV, METROPOLICE_SOUNDS,
@@ -86,6 +87,35 @@ impl AiClass {
             Self::Bird(b) => &mut b.assault,
             Self::Scanner(s) => &mut s.assault,
             Self::Manhack(m) => &mut m.assault,
+        }
+    }
+    /// The hosted CAI_StandoffBehavior (CreateBehaviors of the cop, the soldier and the
+    /// player's companions).
+    pub fn standoff(&self) -> Option<&Standoff> {
+        match self {
+            Self::Metropolice(cop) => cop.standoff.as_ref(),
+            Self::Humanoid(h) => h.standoff.as_ref(),
+            _ => None,
+        }
+    }
+    pub fn standoff_mut(&mut self) -> Option<&mut Option<Standoff>> {
+        match self {
+            Self::Metropolice(cop) => Some(&mut cop.standoff),
+            Self::Humanoid(h) => Some(&mut h.standoff),
+            _ => None,
+        }
+    }
+    /// What a running standoff's activities and searches respect.
+    pub(super) fn tactics(&self) -> Tactics {
+        let running = self.standoff().filter(|s| s.running);
+        running.map(Standoff::tactics).unwrap_or_default()
+    }
+    /// m_flDistTooFar: a standoff knows no enemy too far away. (SF_NPC_LONG_RANGE is not read.)
+    pub(super) fn dist_too_far(&self) -> f32 {
+        if self.standoff().is_some_and(|s| s.running) {
+            f32::MAX
+        } else {
+            1024.
         }
     }
     pub(super) fn requests_mut(&mut self) -> &mut Vec<CopRequest> {

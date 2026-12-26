@@ -4,15 +4,30 @@ use crate::ai::conditions::{Conditions, COND_HEAR_DANGER};
 use crate::ai::schedule::{
     base_select_schedule, AiNpc, Behavior, Context, Motor, TaskArg, TaskStatus,
 };
+use crate::ai::standoff;
 
 impl Humanoid {
     /// CNPC_PlayerCompanion: he is on the player's side.
     pub fn ally(&self) -> bool {
         matches!(self.kind, Kind::Companion { .. })
     }
-    /// BehaviorSelectSchedule in CreateBehaviors' order: the actbusy behavior, the assault
-    /// behavior, then the mounted guns (their base selection is CAI_BaseNPC's).
+    /// BehaviorSelectSchedule in CreateBehaviors' order: the actbusy behavior, the assault, the
+    /// standoff, then the mounted guns (their base selection is CAI_BaseNPC's).
     pub(super) fn behavior_select(&mut self, npc: &mut AiNpc, ctx: &Context) -> Option<String> {
+        if let Some(schedule) = self.busy_or_assault(npc, ctx) {
+            standoff::make_way(&mut self.standoff, npc);
+            return Some(schedule);
+        }
+        let schedule = match standoff::turn(&mut self.standoff, npc, ctx.now) {
+            Some(schedule) => {
+                self.gunner.stop(ctx.now);
+                schedule
+            }
+            None => self.gunner.turn(npc, ctx)?,
+        };
+        Some(schedule.map_or_else(|| base_select_schedule(npc, ctx, self.armed), String::from))
+    }
+    fn busy_or_assault(&mut self, npc: &mut AiNpc, ctx: &Context) -> Option<String> {
         let base = (self.actbusy.can_select(npc, ctx.now))
             .then(|| base_select_schedule(npc, ctx, self.armed));
         if let Some(schedule) = self.actbusy.turn(npc, ctx, base.as_deref()) {
@@ -21,10 +36,7 @@ impl Humanoid {
         let assault = self.assault.as_mut();
         let assault = assault.and_then(|a| a.can_select(npc, ctx).then_some(a));
         self.running_assault = assault.is_some();
-        let schedule = match assault {
-            Some(assault) => assault.select(npc, ctx),
-            None => self.gunner.turn(npc, ctx)?,
-        };
+        let schedule = assault?.select(npc, ctx);
         let base = || base_select_schedule(npc, ctx, self.armed);
         Some(schedule.map_or_else(base, String::from))
     }
@@ -68,6 +80,13 @@ impl Humanoid {
                 self.actbusy.run_task(npc, task, arg, ctx, motor)
             } else {
                 self.actbusy.start_task(npc, task, arg, ctx, motor)
+            };
+        }
+        if let Some(standoff) = standoff::running(&mut self.standoff) {
+            return if run {
+                None
+            } else {
+                standoff.start_task(npc, task, ctx, motor)
             };
         }
         let running = self.running_assault;

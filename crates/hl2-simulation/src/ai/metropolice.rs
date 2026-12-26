@@ -8,6 +8,7 @@
 //! (weapon_stunstick.cpp), with CAI_PolicingBehavior hosted when SetPoliceGoal enables it.
 //! Guns are in `gun`. Out of scope: stitching, manhacks, arrests, airboats, squads.
 //! SDK behavior, retail not compared.
+mod behaviors;
 mod gun;
 
 use super::assault::Assault;
@@ -223,6 +224,8 @@ pub struct Metropolice {
     pub running_assault: bool,
     /// CAI_FuncTankBehavior, when a mounted gun calls him.
     pub gunner: super::gunner::Gunner,
+    /// CAI_StandoffBehavior (ai_goal_standoff).
+    pub standoff: Option<super::standoff::Standoff>,
     /// CAI_ActBusyBehavior (ai_goal_actbusy Activate / ForceNPCToActBusy).
     pub actbusy: super::actbusy::ActBusy,
     /// HandleInteraction's COND_METROPOLICE_PHYSOBJECT_ASSAULT, raised between thinks
@@ -574,7 +577,7 @@ impl Metropolice {
         }
         let schedule = self.select_inner(npc, ctx);
         if self.running_behavior || self.actbusy.running || self.running_assault {
-            self.gunner.stop(ctx.now);
+            self.end_later_behaviors(npc, ctx);
         }
         if was_assault && !self.running_assault {
             if let Some(assault) = &mut self.assault {
@@ -591,19 +594,6 @@ impl Metropolice {
             _ => return None,
         };
         (self.has_baton && current != schedule).then_some(schedule)
-    }
-    /// The assault behavior, then the last one: the mounted guns. A behavior's base selection
-    /// is CAI_BaseNPC's.
-    fn assault_or_gun(&mut self, npc: &mut AiNpc, ctx: &Context) -> Option<String> {
-        let assault = self.assault.as_mut();
-        let assault = assault.and_then(|a| a.can_select(npc, ctx).then_some(a));
-        self.running_assault = assault.is_some();
-        let schedule = match assault {
-            Some(assault) => assault.select(npc, ctx),
-            None => self.gunner.turn(npc, ctx)?,
-        };
-        let base = || default_select_schedule(npc, ctx);
-        Some(schedule.map_or_else(base, String::from))
     }
     fn select_inner(&mut self, npc: &mut AiNpc, ctx: &Context) -> String {
         self.running_behavior = false;
@@ -682,7 +672,7 @@ impl Metropolice {
         if let Some(schedule) = self.actbusy.turn(npc, ctx, base.as_deref()) {
             return schedule;
         }
-        if let Some(schedule) = self.assault_or_gun(npc, ctx) {
+        if let Some(schedule) = self.assault_or_later(npc, ctx) {
             return schedule;
         }
         if self.keep_facing_player && !self.player_is_criminal() {
@@ -775,7 +765,8 @@ impl Behavior for Metropolice {
         if let Some(name) = self.gun.translate(name, npc, ctx) {
             return name.into();
         }
-        let running = self.running_behavior || self.running_assault;
+        let stands_off = self.standoff.as_ref().is_some_and(|s| s.running);
+        let running = self.running_behavior || self.running_assault || stands_off;
         let name = match name {
             "SCHED_ESTABLISH_LINE_OF_FIRE" => gun::LINE_OF_FIRE,
             "SCHED_CHASE_ENEMY" if !running => "SCHED_METROPOLICE_CHASE_ENEMY",
@@ -788,7 +779,10 @@ impl Behavior for Metropolice {
                 return t.into();
             }
         }
-        name.into()
+        super::standoff::translate(&self.standoff, name.into())
+    }
+    fn ignored_interrupts(&self, npc: &AiNpc) -> Conditions {
+        super::standoff::ignored_interrupts(&self.standoff, npc)
     }
     /// BuildScheduleTestBits.
     fn custom_interrupts(&self, npc: &AiNpc) -> Conditions {
@@ -865,6 +859,10 @@ impl Behavior for Metropolice {
             if let Some(status) = self.actbusy.start_task(npc, task, arg, ctx, motor) {
                 return Some(status);
             }
+        }
+        let standoff = super::standoff::running(&mut self.standoff);
+        if let Some(status) = standoff.and_then(|s| s.start_task(npc, task, ctx, motor)) {
+            return Some(status);
         }
         Some(match task {
             "TASK_METROPOLICE_ACTIVATE_BATON" => {

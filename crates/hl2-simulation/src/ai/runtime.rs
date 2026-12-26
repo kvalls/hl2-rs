@@ -65,6 +65,7 @@ mod script_conditions;
 mod setup;
 mod speech;
 mod squads;
+mod standoffs;
 mod toss;
 mod zombies;
 use context::{center_z, eye_z};
@@ -497,6 +498,8 @@ pub struct AiRuntime {
     goals_started: bool,
     #[serde(skip)]
     scripted: goal_inputs::scripted::ScriptedSchedules,
+    #[serde(skip)]
+    standoffs: standoffs::Standoffs,
     /// F4 per-spawn allegiance toward the player of any NPC (AI or not): its side in
     /// NPC-vs-NPC fights (DESIGN 14n step 1).
     pub allegiances: BTreeMap<usize, Disposition>,
@@ -750,6 +753,7 @@ impl AiRuntime {
             assault_used: BTreeMap::new(),
             goals_started: false,
             scripted: Default::default(),
+            standoffs: Default::default(),
             allegiances: BTreeMap::new(),
             npc_ids: None,
             relationship_overrides: BTreeMap::new(),
@@ -2073,6 +2077,7 @@ impl AiRuntime {
             enemy: actor.npc.enemy,
             weapon_activity: None,
             tolerance: Default::default(),
+            tactics: actor.class.tactics(),
             step_aside: &mut self.pushes.spots,
             blocked_moves: &mut self.diagnostics.blocked_moves,
         };
@@ -2119,16 +2124,11 @@ impl AiRuntime {
         }
         actor.goal = move_goal;
         self.diagnostics.thinks += 1;
-        // Assault point outputs (OnArrival, OnAssaultClear; activator = this NPC).
-        let mut unlock = false;
         if let Some(assault) = actor.class.assault_mut().as_mut() {
-            for (entity, output) in std::mem::take(&mut assault.outputs) {
-                goal_inputs::hint_groups::fire_assault_output(world, scene, (entity, output), id);
+            goal_inputs::hint_groups::fire_outputs((world, scene, controller), assault, id);
+            if std::mem::take(&mut assault.unlock) {
+                self.rally_locks.retain(|_, holder| *holder != id);
             }
-            unlock = std::mem::take(&mut assault.unlock);
-        }
-        if unlock {
-            self.rally_locks.retain(|_, holder| *holder != id);
         }
         // Policing outputs on the goal entity.
         if let Some(policing) = actor.class.cop_mut().and_then(|c| c.policing.as_mut()) {

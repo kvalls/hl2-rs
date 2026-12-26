@@ -261,6 +261,8 @@ pub struct Humanoid {
     pub running_assault: bool,
     /// CAI_FuncTankBehavior, when a mounted gun calls him.
     pub gunner: super::gunner::Gunner,
+    /// CAI_StandoffBehavior (ai_goal_standoff).
+    pub standoff: Option<super::standoff::Standoff>,
     /// CAI_ActBusyBehavior (CNPC_PlayerCompanion::CreateBehaviors).
     pub actbusy: super::actbusy::ActBusy,
     /// The time of this think (custom interrupts read it).
@@ -351,6 +353,7 @@ impl Humanoid {
             requests: Vec::new(),
             assault: None,
             gunner: Default::default(),
+            standoff: None,
             actbusy: Default::default(),
             running_assault: false,
             now: 0.,
@@ -799,7 +802,10 @@ impl Behavior for Humanoid {
                 return t.into();
             }
         }
-        name
+        super::standoff::translate(&self.standoff, name)
+    }
+    fn ignored_interrupts(&self, npc: &AiNpc) -> Conditions {
+        super::standoff::ignored_interrupts(&self.standoff, npc)
     }
     fn custom_interrupts(&self, npc: &AiNpc) -> Conditions {
         let mut c = Conditions::default();

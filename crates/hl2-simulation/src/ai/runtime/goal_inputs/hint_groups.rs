@@ -2,7 +2,7 @@
 //! CAI_BaseNPC::SetHintGroup sets the group and its navigation limiting, and the base
 //! OnChangeHintGroup does nothing). The group lives in the scene's keyvalue overrides, where
 //! AddOutput's keyvalue form writes, so every reader of an NPC's `hintgroup` sees the change.
-use super::{AiRuntime, Scene};
+use super::{assault::Assault, AiRuntime, Scene};
 use crate::entities::{glob, number};
 use crate::npc::Controller;
 use glam::Vec3;
@@ -64,30 +64,32 @@ impl Search {
     }
 }
 
-/// Fires an assault output with `npc` as its activator. CAI_AssaultBehavior::OnHitAssaultPoint
-/// gives the NPC the point's `assaultgroup` and ClearAssaultPoint takes it away again (both
+/// Fires what `assault` has to tell (OnArrival, OnAssaultClear) with `npc` as the activator.
+/// CAI_AssaultBehavior::OnHitAssaultPoint gives the NPC the point's `assaultgroup` and ClearAssaultPoint takes it away again (both
 /// SetHintGroup without limiting; the SDK notes the clear also drops a group set before).
-pub(in crate::ai::runtime) fn fire_assault_output(
-    world: &World,
-    scene: &mut Scene,
-    (point, output): (usize, &'static str),
+pub(in crate::ai::runtime) fn fire_outputs(
+    (world, scene, controller): (&World, &mut Scene, &mut Controller),
+    assault: &mut Assault,
     npc: usize,
 ) {
-    scene.fire(point, output, npc);
-    let Some(e) = world.entities.get(point) else {
-        return;
-    };
-    let group = e.get("assaultgroup").map_or("", str::trim);
-    if e.class() != "assault_assaultpoint" || group.is_empty() {
-        return;
+    for (point, output) in std::mem::take(&mut assault.outputs) {
+        scene.fire(point, output, npc);
+        let Some(e) = world.entities.get(point) else {
+            continue;
+        };
+        let group = e.get("assaultgroup").map_or("", str::trim);
+        if e.class() != "assault_assaultpoint" || group.is_empty() {
+            continue;
+        }
+        let new_group = match output {
+            "OnArrival" => group,
+            "OnAssaultClear" => "",
+            _ => continue,
+        };
+        (scene.keyvalue_overrides).insert((npc, "hintgroup".into()), new_group.into());
+        (scene.keyvalue_overrides).insert((npc, "hintlimiting".into()), "0".into());
+        controller.set_hint_group(npc, world, new_group, false);
     }
-    let new_group = match output {
-        "OnArrival" => group,
-        "OnAssaultClear" => "",
-        _ => return,
-    };
-    (scene.keyvalue_overrides).insert((npc, "hintgroup".into()), new_group.into());
-    (scene.keyvalue_overrides).insert((npc, "hintlimiting".into()), "0".into());
 }
 
 impl AiRuntime {
@@ -101,7 +103,7 @@ impl AiRuntime {
     /// CAI_ChangeHintGroup::InputActivate: every qualified NPC takes NewHintGroup (empty
     /// clears it) and the changer's `hintlimiting` (SetHintGroup).
     pub(super) fn change_hint_group(
-        &self,
+        &mut self,
         (world, scene, controller): (&World, &mut Scene, &mut Controller),
         changer: usize,
         activator: usize,
@@ -122,6 +124,7 @@ impl AiRuntime {
             (scene.keyvalue_overrides).insert((id, "hintgroup".into()), new_group.clone());
             (scene.keyvalue_overrides).insert((id, "hintlimiting".into()), limit.into());
             controller.set_hint_group(id, world, &new_group, limiting);
+            self.standoff_constraints_changed(id, scene.time);
         }
     }
 }
@@ -194,7 +197,7 @@ mod tests {
             ..Default::default()
         };
         let mut scene = Scene::new(&world);
-        let ai = AiRuntime::new(&world, None);
+        let mut ai = AiRuntime::new(&world, None);
         assert!(ai.actors.contains_key(&0));
         let mut controller = Controller::new(None, Default::default());
         assert_eq!(group(&world, &scene, 0), "start");
@@ -218,12 +221,21 @@ mod tests {
             ..Default::default()
         };
         let mut scene = Scene::new(&world);
-        fire_assault_output(&world, &mut scene, (2, "OnArrival"), 0);
+        let mut controller = Controller::new(None, Default::default());
+        let (rally, point) = Default::default();
+        let cue = crate::ai::assault::Cue::NoAssault;
+        let mut assault = Assault::new(3, cue, rally, point, vec![], 0);
+        let mut fire = |scene: &mut Scene, point, output| {
+            assault.outputs.push((point, output));
+            fire_outputs((&world, scene, &mut controller), &mut assault, 0);
+            assert!(assault.outputs.is_empty());
+        };
+        fire(&mut scene, 2, "OnArrival");
         assert_eq!(group(&world, &scene, 0), "own");
-        fire_assault_output(&world, &mut scene, (1, "OnArrival"), 0);
+        fire(&mut scene, 1, "OnArrival");
         assert_eq!(group(&world, &scene, 0), "ap_hints");
         assert_eq!(override_of(&scene, 0, "hintlimiting"), Some("0"));
-        fire_assault_output(&world, &mut scene, (1, "OnAssaultClear"), 0);
+        fire(&mut scene, 1, "OnAssaultClear");
         assert_eq!(group(&world, &scene, 0), "");
     }
 
@@ -237,7 +249,7 @@ mod tests {
             .world("d1_trainstation_06")
             .unwrap();
         let mut scene = Scene::new(&world);
-        let ai = AiRuntime::new(&world, None);
+        let mut ai = AiRuntime::new(&world, None);
         let mut controller = Controller::new(None, Default::default());
         let named = |name: &str| {
             (world.entities.iter().enumerate())

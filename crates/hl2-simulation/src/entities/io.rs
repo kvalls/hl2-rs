@@ -556,6 +556,11 @@ fn is_ai_input(class: &str, input: &str) -> bool {
             input,
             "activate" | "deactivate" | "beginassault" | "updateactors"
         ),
+        "ai_goal_standoff" => matches!(
+            input,
+            "activate" | "deactivate" | "setaggressiveness" | "updateactors"
+        ),
+        "ai_battle_line" => matches!(input, "activate" | "deactivate"),
         "aiscripted_schedule" => matches!(input, "startschedule" | "stopschedule"),
         "ai_goal_actbusy" => matches!(
             input,

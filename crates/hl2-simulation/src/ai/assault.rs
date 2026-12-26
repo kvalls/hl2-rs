@@ -48,7 +48,7 @@ pub const CUE_POINT_TOLERANCE: f32 = 36.;
 const DIVERSION_TIME: f64 = 4.;
 
 /// An assault_rallypoint's keyvalues.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Default, Serialize)]
 pub struct RallyPoint {
     pub entity: usize,
     pub origin: Vec3,
@@ -58,7 +58,7 @@ pub struct RallyPoint {
     pub priority: i32,
 }
 /// An assault_assaultpoint's keyvalues.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Default, Serialize)]
 pub struct AssaultPoint {
     pub entity: usize,
     pub name: String,

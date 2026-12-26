@@ -39,7 +39,10 @@ impl AiRuntime {
             }
             if matches!(
                 e.class(),
-                "ai_goal_assault" | "ai_goal_actbusy" | "ai_goal_actbusy_queue"
+                "ai_goal_assault"
+                    | "ai_goal_actbusy"
+                    | "ai_goal_actbusy_queue"
+                    | "ai_goal_standoff"
             ) {
                 scene
                     .ai_inputs
@@ -89,6 +92,10 @@ impl AiRuntime {
             }
             if class == "ai_goal_assault" {
                 self.assault_goal_input(world, scene, target, &input);
+                continue;
+            }
+            if matches!(class, "ai_goal_standoff" | "ai_battle_line") {
+                self.standoff_input(world, scene, target, (&input, &parameter));
                 continue;
             }
             if self.creature_input(world, scene, target, (&input, &parameter, activator)) {
@@ -155,6 +162,7 @@ impl AiRuntime {
             }
         }
         self.think_actbusy_queues(world, scene);
+        self.think_standoffs(world, scene, player_feet);
         self.think_path_walks(world, scene, controller);
     }
 
@@ -336,7 +344,7 @@ impl AiRuntime {
 
     /// CAI_GoalEntity actors: the NPCs whose targetname (SearchType 0) or classname
     /// (SearchType 1) matches the goal's "actor" keyvalue.
-    fn goal_actors(&self, world: &World, goal: usize) -> Vec<usize> {
+    pub(super) fn goal_actors(&self, world: &World, goal: usize) -> Vec<usize> {
         let Some(e) = world.entities.get(goal) else {
             return Vec::new();
         };
