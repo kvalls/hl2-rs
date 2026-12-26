@@ -1,17 +1,190 @@
 [
-  {"tick": 20, "ui": [{"action": "input", "input": {"keys": ["down"]}}]},
-  {"tick": 21, "ui": [{"action": "input", "input": {"keys": ["down"]}}]},
-  {"tick": 22, "ui": [{"action": "input", "input": {"keys": ["enter"]}}], "label": "enter-episode-one"},
-  {"tick": 600, "ui": [{"action": "escape"}], "label": "back"},
-  {"tick": 610, "ui": [{"action": "input", "input": {"keys": ["down"]}}]},
-  {"tick": 611, "ui": [{"action": "input", "input": {"keys": ["enter"]}}], "label": "enter-hl2"},
-  {"tick": 1200, "ui": [{"action": "escape"}], "label": "back-to-main"},
-  {"tick": 1210, "ui": [{"action": "input", "input": {"keys": ["down"]}}]},
-  {"tick": 1211, "ui": [{"action": "input", "input": {"keys": ["down"]}}]},
-  {"tick": 1212, "ui": [{"action": "input", "input": {"keys": ["down"]}}]},
-  {"tick": 1213, "ui": [{"action": "input", "input": {"keys": ["down"]}}]},
-  {"tick": 1214, "ui": [{"action": "input", "input": {"keys": ["enter"]}}], "label": "enter-extras"},
-  {"tick": 1220, "ui": [{"action": "input", "input": {"keys": ["down"]}}]},
-  {"tick": 1221, "ui": [{"action": "input", "input": {"keys": ["enter"]}}], "label": "enter-lost-coast"},
-  {"tick": 1900, "ui": [{"action": "command", "command": "echo"}], "label": "settle"}
+  {
+    "tick": 20,
+    "ui": [
+      {
+        "action": "input",
+        "input": {
+          "keys": [
+            "down"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "tick": 21,
+    "ui": [
+      {
+        "action": "input",
+        "input": {
+          "keys": [
+            "down"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "tick": 22,
+    "ui": [
+      {
+        "action": "input",
+        "input": {
+          "keys": [
+            "enter"
+          ]
+        }
+      }
+    ],
+    "label": "enter-episode-one"
+  },
+  {
+    "tick": 82,
+    "ui": [
+      {
+        "action": "escape"
+      }
+    ],
+    "label": "back"
+  },
+  {
+    "tick": 92,
+    "ui": [
+      {
+        "action": "input",
+        "input": {
+          "keys": [
+            "down"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "tick": 93,
+    "ui": [
+      {
+        "action": "input",
+        "input": {
+          "keys": [
+            "enter"
+          ]
+        }
+      }
+    ],
+    "label": "enter-hl2"
+  },
+  {
+    "tick": 153,
+    "ui": [
+      {
+        "action": "escape"
+      }
+    ],
+    "label": "back-to-main"
+  },
+  {
+    "tick": 163,
+    "ui": [
+      {
+        "action": "input",
+        "input": {
+          "keys": [
+            "down"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "tick": 164,
+    "ui": [
+      {
+        "action": "input",
+        "input": {
+          "keys": [
+            "down"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "tick": 165,
+    "ui": [
+      {
+        "action": "input",
+        "input": {
+          "keys": [
+            "down"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "tick": 166,
+    "ui": [
+      {
+        "action": "input",
+        "input": {
+          "keys": [
+            "down"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "tick": 167,
+    "ui": [
+      {
+        "action": "input",
+        "input": {
+          "keys": [
+            "enter"
+          ]
+        }
+      }
+    ],
+    "label": "enter-extras"
+  },
+  {
+    "tick": 173,
+    "ui": [
+      {
+        "action": "input",
+        "input": {
+          "keys": [
+            "down"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "tick": 174,
+    "ui": [
+      {
+        "action": "input",
+        "input": {
+          "keys": [
+            "enter"
+          ]
+        }
+      }
+    ],
+    "label": "enter-lost-coast"
+  },
+  {
+    "tick": 234,
+    "ui": [
+      {
+        "action": "command",
+        "command": "echo"
+      }
+    ],
+    "label": "settle"
+  }
 ]

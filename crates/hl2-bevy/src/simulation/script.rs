@@ -37,6 +37,11 @@ pub struct Command {
     #[serde(default)]
     pub(crate) use_held: bool,
     pub(crate) label: Option<String>,
+    /// A picture of this tick (see [`shots`](super::shots)).
+    pub(crate) shot: Option<super::shots::Shot>,
+    /// Changes to the loaded shaders from this tick on.
+    #[serde(default)]
+    pub(crate) shader: Vec<super::shots::ShaderEdit>,
     pub(crate) profile_window: Option<ProfileWindow>,
     pub(crate) eye: Option<[f32; 3]>,
     pub(crate) yaw: Option<f32>,
@@ -98,6 +103,7 @@ pub fn read_script(path: &Path) -> Result<Vec<Command>> {
             || c.pitch.is_some_and(|n| !(-89. ..=89.).contains(&n))
             || c.fov.is_some_and(|n| !(1. ..=170.).contains(&n))
             || c.label.as_ref().is_some_and(|s| s.len() > 128)
+            || c.shot.as_ref().is_some_and(|s| !s.valid())
         {
             bail!("invalid movement command at tick {}", c.tick);
         }
@@ -301,6 +307,8 @@ impl super::Simulation {
                 secondary: hands.attack2,
                 use_held: hands.hold_use,
                 label: step.label.clone().filter(|_| starts),
+                shot: None,
+                shader: vec![],
                 eye: step.set.filter(|_| starts).map(|[x, y, z]| [x, y, z + 64.]),
                 yaw: Some(hands.yaw),
                 pitch: Some(hands.pitch),
@@ -418,6 +426,7 @@ impl super::Simulation {
         mut game: Option<&mut crate::gameplay::Gameplay>,
         ui: Option<&mut crate::ui_host::Console>,
     ) -> Option<String> {
+        self.shots.ask(&c.shader, c.shot.as_ref());
         if let Some(eye) = c.eye {
             self.eye = glam::Vec3::from_array(eye);
             self.player = modkit_core::movement::Player::new(self.eye);

@@ -2,14 +2,15 @@
 use super::{
     Options, Status, assets, audio, camera, campaign, canvas_renderer, console_host, effects, eyes,
     flashlight, material_proxies, material_slots, monitor, monitors, rendering, runtime_npcs,
-    runtime_props, runtime_weapons, save_capture, setup, sky, studio_decals, tonemap, video,
-    visibility,
+    runtime_props, runtime_weapons, save_capture, setup,
+    simulation::{Simulation, shots},
+    sky, studio_decals, tonemap, video, visibility,
 };
 use anyhow::{Result, bail};
 use bevy::app::PluginGroupBuilder;
 use bevy::prelude::{
     App, AppExit, AssetPlugin, DefaultPlugins, IVec2, IntoScheduleConfigs, Last, PluginGroup,
-    PostUpdate, PreUpdate, RunFixedMainLoop, Startup, TransformSystems, Update, Window,
+    PostUpdate, PreUpdate, Res, RunFixedMainLoop, Startup, TransformSystems, Update, Window,
     WindowPlugin, default, resource_exists,
 };
 use bevy::window::WindowResolution;
@@ -264,6 +265,10 @@ fn add_closing_systems(app: &mut App) {
             video::skip_covered_outputs,
         ),
     );
+    if app.world().resource::<Simulation>().scripted() {
+        let asked = |simulation: Res<Simulation>| simulation.shots.busy();
+        app.add_systems(Last, shots::advance.run_if(asked).before(monitor::monitor));
+    }
 }
 
 /// Swaps of the map's content and live edits to it, then the draws that follow them.

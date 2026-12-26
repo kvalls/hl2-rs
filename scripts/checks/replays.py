@@ -86,11 +86,6 @@ def config_file() -> Path:
     return getattr(SETTINGS, "path", None) or CONFIG
 
 
-def game_dir() -> Path:
-    """The staged game the running check launches: its own copy for checks that edit its files."""
-    return getattr(SETTINGS, "game", None) or GAME
-
-
 def reset_settings(profile: str = "test") -> None:
     """Starts the running check's settings from a profile (a copy; the profile never changes)."""
     shutil.copyfile(PROFILES / f"{profile}.json", config_file())
@@ -114,6 +109,17 @@ class Run:
         if found is None:
             raise Failure(f"{self.name}: no sample labelled {label!r}")
         return found
+
+    def shot(self, name: str) -> Path:
+        """The picture the movement script's `shot` of this name saved."""
+        path = self.capture.with_name(f"{self.capture.stem}-{name}.png")
+        if not path.exists():
+            raise Failure(f"{self.name}: no picture {name!r}")
+        return path
+
+    def shown(self, name: str) -> dict:
+        """The presentation report of the frame of that picture."""
+        return self.report["render"]["shots"][name]
 
     def console(self) -> dict:
         return self.report["render"]["presentation"]["console"]
@@ -142,11 +148,11 @@ def game(name: str, *args: str, timeout: int = 240, background: bool = True, cap
     """One bounded launch; the report and capture are written to artifacts/replays/<name>.*"""
     report = OUT / f"{name}.json"
     png = OUT / f"{name}.png" if capture else None
-    for stale in (report, png):
-        if stale and stale.exists():
+    for stale in (report, *([png, *OUT.glob(f"{name}-*.png")] if png else [])):
+        if stale.exists():
             stale.unlink()
     # --mute silences the run without touching the saved Audio settings.
-    command = [str(game_dir() / EXE_NAME), "--no-setup", "--mute", *args, "--report", str(report)]
+    command = [str(EXE), "--no-setup", "--mute", *args, "--report", str(report)]
     command.insert(2, "--background" if background else "--no-focus")
     # UI launches run unpaced frames UI_TIMESCALE times faster, each still covering about the game
     # time of a 60 fps frame, so frame-counted launches finish sooner. Real-time checks opt out.
@@ -177,6 +183,11 @@ def game(name: str, *args: str, timeout: int = 240, background: bool = True, cap
         raise Failure(f"{name}: exit {status} (see {name}.game.log)")
     if not report.exists():
         raise Failure(f"{name}: no report")
+    # A shader that does not compile draws nothing, which a comparison of pictures could take for
+    # the effect it looks for.
+    broken = re.search(r".*(failed to process shader|failed to create shader module|Caught rendering error).*", log)
+    if broken:
+        raise Failure(f"{name}: {broken.group(0).strip()}")
     run = Run(name, status, json.loads(report.read_text(encoding="utf-8")), log, png)
     if png and not (png.exists() and png.stat().st_size > 0):
         raise Failure(f"{name}: no capture")
@@ -188,6 +199,83 @@ def game(name: str, *args: str, timeout: int = 240, background: bool = True, cap
         raise Failure(f"{name}: audio was not silent (muted {audio.get('muted')}, "
                       f"peak output {audio.get('peak_output')})")
     return run
+
+
+def shader_edit(shader: str, *replace: tuple[str, str]) -> dict:
+    """A movement script's edit of a loaded shader; no replacements restore the shipped one."""
+    return {"path": f"shaders/{shader}.wesl", "replace": [list(r) for r in replace]}
+
+
+def fixture(name: str, frames: list[dict]) -> str:
+    """A movement script of this run's own, written beside its report."""
+    path = OUT / f"{name}.input.json"
+    path.write_text(json.dumps(frames), encoding="utf-8")
+    return str(path)
+
+
+def frames_of(name: str) -> list[dict]:
+    return json.loads((REPO / f"test-inputs/{name}.json").read_text(encoding="utf-8"))
+
+
+def command(line: str) -> dict:
+    return {"action": "command", "command": line}
+
+
+def moved(frames: list[dict], by: int) -> list[dict]:
+    return [{**frame, "tick": frame["tick"] + by} for frame in frames]
+
+
+def key(name: str) -> dict:
+    return {"action": "input", "input": {"keys": [name]}}
+
+
+def pointer(x: int, y: int, **buttons: bool) -> dict:
+    return {"action": "input", "input": {"pointer": [x, y], **buttons}}
+
+
+def leave_options(inside: bool = False) -> list[dict]:
+    """Closes the dialog inside Options, picks the first tab (Options reopens on the last one) and
+    closes Options, where MENU_MAP's window puts it."""
+    first_tab = (310, 215)
+    return [*[{"action": "escape"}] * inside, pointer(*first_tab, click=True, held=True),
+            pointer(*first_tab, released=True), {"action": "escape"}]
+
+
+@dataclass
+class Part:
+    """One case of a family of menu checks that share a launch."""
+    name: str
+    frames: list[dict]
+    leave: list[dict]  # what closes everything it opened, one frame each
+    look: Callable[[Run, str], None]  # its checks, given its sample labels' prefix
+
+
+def play_parts(name: str, parts: list[Part], *args: str) -> None:
+    """The parts one after another in one launch, each from the main menu with the pointer away.
+    `PART=<name>` plays only that one, which must pass too."""
+    chosen = [part for part in parts if os.environ.get("PART", part.name) == part.name]
+    frames, tick, opened = [], 0, False
+    for part in chosen:
+        # The menu stays on the item last opened (the console clears that), so a part right after
+        # another one in Options opens it again without walking down to it.
+        walk = [f for f in part.frames if f["tick"] < 25 and f.get("ui") == [key("down")]]
+        if walk and opened:
+            part.frames = part.frames[len(walk):]
+        opened = bool(walk)
+        frames += [{**f, **({"label": f"{part.name}/{f['label']}"} if f.get("label") else {})}
+                   for f in moved(part.frames, tick)]
+        tick = frames[-1]["tick"] + 2
+        for action in part.leave:
+            frames.append({"tick": tick, "ui": [action]})
+            tick += 2
+        frames.append({"tick": tick + 4, "label": f"{part.name}/left",
+                       "ui": [pointer(1, 1)]})
+        tick += 5
+    run = game(name, *args, "--movement-script", fixture(name, frames))
+    for part in chosen:
+        part.look(run, f"{part.name}/")
+        left = run.sample(f"{part.name}/left")["console"]
+        expect(f"{part.name}: back at the main menu", (left["mode"], left.get("options")), ("MainMenu", None))
 
 
 def settings(**sections: dict) -> None:
@@ -214,7 +302,8 @@ def holds(what: str, condition: bool, detail="") -> None:
         raise Failure(what)
 
 
-MENU = ("--map", "background01", "--main-menu", "--width", "1024", "--height", "768", "--frames", "400")
+MENU_MAP = ("--map", "background01", "--main-menu", "--width", "1024", "--height", "768")
+MENU = (*MENU_MAP, "--frames", "400")
 
 
 # ---- shared checks (background) ------------------------------------------------------------
@@ -380,16 +469,12 @@ def check_video_portrait():
 def check_video_keep():
     """Options > Video: a new aspect ratio (Normal 4:3 by keyboard on a faked 1920 x 1080
     monitor, so 1440 x 1080) applies at once and asks to keep it. The timeout and Escape put
-    back 1280 x 720; OK keeps the change past the timeout."""
-    def run(name, real_time=True):
+    back 1280 x 720; OK keeps the change past the timeout. The box counts 15 seconds of the script's
+    own clock (1,000 ticks)."""
+    def run(name):
         reset_settings()
-        previous = SETTINGS.real_time
-        SETTINGS.real_time = real_time
-        try:
-            result = game(f"video_keep_{name}", *MENU[:-2], "--frames", "2000", "--fake-monitor", "1920x1080",
-                          "--movement-script", f"test-inputs/bevy-menu-video-keep-{name}.json", capture=False)
-        finally:
-            SETTINGS.real_time = previous
+        result = game(f"video_keep_{name}", *MENU_MAP, "--fake-monitor", "1920x1080",
+                      "--movement-script", f"test-inputs/bevy-menu-video-keep-{name}.json", capture=False)
         asked = result.sample("asked")
         expect(f"{name}: Normal picked", (result.sample("picked-normal")["console"].get("options") or {}).get("changed"), True)
         expect(f"{name}: the keep box asks", (asked["console"].get("confirm") or {}).get("kind"), "keep_video")
@@ -399,6 +484,8 @@ def check_video_keep():
         video = saved().get("video", {})
         return [video.get("width"), video.get("height")]
     timeout = run("timeout")
+    still = timeout.sample("still-asking")
+    expect("timeout: still asks after 14.7 s", (still["console"].get("confirm") or {}).get("kind"), "keep_video")
     expect("timeout: the box closed", timeout.sample("reverted")["console"].get("confirm"), None)
     expect("timeout: reverted", timeout.sample("reverted").get("frame"), [1280, 720])
     expect("timeout: saved reverted", saved_size(), [1280, 720])
@@ -406,7 +493,7 @@ def check_video_keep():
     expect("ok: the box closed", ok.sample("kept")["console"].get("confirm"), None)
     expect("ok: kept past the timeout", ok.sample("still-kept").get("frame"), [1440, 1080])
     expect("ok: saved", saved_size(), [1440, 1080])
-    escape = run("escape", real_time=False)
+    escape = run("escape")
     expect("escape: the box closed", escape.sample("escaped")["console"].get("confirm"), None)
     expect("escape: reverted", escape.sample("reverted").get("frame"), [1280, 720])
     expect("escape: saved reverted", saved_size(), [1280, 720])
@@ -575,35 +662,47 @@ OPTIONS_STATES = {
 
 def check_options():
     """Every Options capture replay: the labelled state (dialog, sub-dialog, keyboard focus)."""
-    for script in sorted((REPO / "test-inputs").glob("bevy-options-capture*.json")):
-        suffix = script.stem[len("bevy-options-capture"):].lstrip("-")
-        if suffix not in KEYBOARD_FOCUS and suffix not in OPTIONS_STATES and suffix != "keyboard-credits":
-            raise Failure(f"{script.name}: no expectation in replays.py")
-        reset_settings()
-        run = game(f"options-{suffix or 'keyboard-advanced'}", *MENU,
-                   "--movement-script", str(script.relative_to(REPO)), capture=False)
-        if suffix == "keyboard-credits":
-            check_credits_keys(run)
-        elif suffix in KEYBOARD_FOCUS:
+    def look(suffix: str) -> Callable[[Run, str], None]:
+        def focus(run: Run, prefix: str) -> None:
             label, tab, focus = KEYBOARD_FOCUS[suffix]
-            options = run.sample(label)["console"].get("options") or {}
+            options = run.sample(prefix + label)["console"].get("options") or {}
             expect(f"{suffix} tab", options.get("tab"), tab)
             expect(f"{suffix} focus", options.get("focus"), focus)
             holds(f"{suffix} focus drawn", options.get("focus_visible") is True)
             if suffix == "keyboard-entry":
                 holds("the focused entry edits", options.get("editing") is True)
-        else:
+
+        def state(run: Run, prefix: str) -> None:
             label, wanted = OPTIONS_STATES[suffix]
-            console = run.sample(label)["console"]
-            expect(f"{suffix or 'keyboard-advanced'} mode", console["mode"], wanted["mode"])
+            console, name = run.sample(prefix + label)["console"], suffix or "keyboard-advanced"
+            expect(f"{name} mode", console["mode"], wanted["mode"])
             if "sub" in wanted:
-                expect(f"{suffix or 'keyboard-advanced'} sub-dialog", (console.get("options") or {}).get("sub"),
-                       wanted["sub"])
+                expect(f"{name} sub-dialog", (console.get("options") or {}).get("sub"), wanted["sub"])
+
+        if suffix == "keyboard-credits":
+            return check_credits_keys
+        return focus if suffix in KEYBOARD_FOCUS else state
+
+    parts = []
+    for script in sorted((REPO / "test-inputs").glob("bevy-options-capture*.json")):
+        suffix = script.stem[len("bevy-options-capture"):].lstrip("-")
+        if suffix not in KEYBOARD_FOCUS and suffix not in OPTIONS_STATES and suffix != "keyboard-credits":
+            raise Failure(f"{script.name}: no expectation in replays.py")
+        # The last step only waits for a capture.
+        frames = frames_of(script.stem)[:-1]
+        inside = suffix == "keyboard-fov" or OPTIONS_STATES.get(suffix, ("", {}))[1].get("sub")
+        leave = ([{"action": "toggle_console"}] if suffix.startswith("console") else
+                 [{"action": "escape"}] if suffix == "drag" else leave_options(bool(inside)))
+        frames.append({"tick": frames[-1]["tick"] + 10, "label": "end"})
+        parts.append(Part(suffix or "keyboard-advanced", frames, leave, look(suffix)))
+    # A dragged dialog reopens where it was left, so it comes after every other pointer script.
+    parts.sort(key=lambda part: part.name == "drag")
+    play_parts("options", parts, *MENU_MAP)
 
 
-def check_credits_keys(run: Run) -> None:
+def check_credits_keys(run: Run, prefix: str) -> None:
     """Audio > 3rd party credits by keyboard: Close holds the focus, Enter closes on release."""
-    options = lambda label: run.sample(label)["console"].get("options") or {}
+    options = lambda label: run.sample(prefix + label)["console"].get("options") or {}
     expect("credits opened by Space", options("credits-open").get("sub"), "AudioCredits")
     expect("Close focused", options("focus-close").get("focus"), "cancel")
     holds("and drawn after Tab", options("focus-close").get("focus_visible") is True)
@@ -611,7 +710,7 @@ def check_credits_keys(run: Run) -> None:
     expect("held too", options("enter-held").get("sub"), "AudioCredits")
     expect("its release closes them", options("enter-released").get("sub"), None)
     expect("focus back on the credits button", options("enter-released").get("focus"), "ThirdPartySoundCredits")
-    expect("Options stays open", run.console()["mode"], "Options")
+    expect("Options stays open", run.sample(prefix + "end")["console"]["mode"], "Options")
 
 
 def check_placement():
@@ -719,16 +818,21 @@ def check_background_reveal():
 
 def check_background_fov_independence():
     """Background projection ignores saved gameplay FOV and vertical-FOV overrides."""
-    for width, height in [(1024, 768), (1280, 720)]:
-        results = []
-        for fov, vertical in [(75.0, 0.0), (110.0, 90.0)]:
-            reset_settings()
-            settings(video={"fov": fov, "vertical_fov": vertical, "hdr": "none",
-                            "hdr_migrated": True, "advanced": {"motion_blur": False}})
-            name = f"background_fov_{width}_{int(fov)}"
-            results.append(game(name, "--map", "background01", "--main-menu",
-                                "--width", str(width), "--height", str(height), "--frames", "30"))
-        changes = pixel_changes(results[0].capture, results[1].capture, threshold=35)
+    sizes = ((1024, 768), (1280, 720))
+    frames = [{"tick": 30, "shot": {"name": "1024"}},
+              {"tick": 31, "ui": [command("mat_setvideomode 1280 720 1")]},
+              {"tick": 40, "shot": {"name": "1280"}}]
+    runs = []
+    for fov, vertical in [(75.0, 0.0), (110.0, 90.0)]:
+        reset_settings()
+        settings(video={"fov": fov, "vertical_fov": vertical, "hdr": "none",
+                        "hdr_migrated": True, "advanced": {"motion_blur": False}})
+        name = f"background_fov_{int(fov)}"
+        runs.append(game(name, *MENU_MAP, "--movement-script", fixture(name, frames)))
+    for width, height in sizes:
+        shots = [run.shot(str(width)) for run in runs]
+        expect("picture size", [png_size(shot) for shot in shots], [[width, height]] * 2)
+        changes = pixel_changes(*shots, threshold=35)
         holds("gameplay settings do not reframe the background",
               changes["changed"] < width * height * 0.02, changes)
 
@@ -1104,64 +1208,62 @@ def check_hud():
 
 def check_power_hud():
     """The flashlight's own battery, apart from suit power, in Half-Life 2 and Episode Two."""
-    def run(name: str, map_name: str, fixture: str) -> dict:
-        result = game(name, "--map", map_name, "--width", "1920", "--height", "1080",
-                      "--movement-script", f"test-inputs/{fixture}.json")
-        holds("capture exists", result.capture is not None and result.capture.exists())
-        holds("script completed", result.report["render"]["simulation"]["script_finished"])
-        return result.report["render"]["presentation"]
+    def run(name: str, map_name: str, frames: list[dict]) -> Run:
+        return game(name, "--map", map_name, "--width", "1920", "--height", "1080",
+                    "--movement-script", fixture(name, frames))
     def battery(drawn: dict):
         power, state = drawn["hud"]["power"], drawn["flashlight"]["state"]
         holds("the light drains its battery alone", power["battery_initialized"]
               and not power["device"] and power["suit_power"] == 100 and power["color"][3] == 0
               and 90 < state["battery"] < 100 and state["on"], power)
-    on = run("power_hud_on", "d1_trainstation_02", "bevy-flashlight-hud-on")
-    battery(on)
-    off = run("power_hud_recharged", "d1_trainstation_02", "bevy-flashlight-hud-recharged")
+    frames = frames_of("bevy-flashlight-hud-recharged")
+    frames.insert(1, {"tick": frames[1]["tick"] - 1, "shot": {"name": "on"}})
+    hl2 = run("power_hud_hl2", "d1_trainstation_02", frames)
+    battery(hl2.shown("on"))
+    off = hl2.report["render"]["presentation"]
     power = off["hud"]["power"]
     holds("recharged and faded", not power["device"] and power["suit_power"] == 100
           and power["color"][3] == 0, power)
     holds("battery recharged", off["flashlight"]["state"]["battery"] == 100, off["flashlight"])
-    battery(run("power_hud_ep2", "ep2_background01", "bevy-flashlight-hud-on"))
+    battery(run("power_hud_ep2", "ep2_background01", frames_of("bevy-flashlight-hud-on")).report["render"]["presentation"])
 
 
 def check_flashlight_shadows():
-    """High has posed and cutout depth shadows; Low/Medium/off have no depth pass."""
-    def run(view: str, detail: str, suffix: str = "") -> Run:
-        settings(video={"width": 1920, "height": 1080, "hdr": "none", "hdr_migrated": True,
-                        "advanced": {"shadow_detail": detail}})
-        fixture = ("bevy-flashlight-hud-recharged" if view == "off"
-                   else f"bevy-flashlight-depth-{view}")
-        result = game(f"flashlight_depth_{view}_{detail}{suffix}", "--map", "d1_trainstation_02",
-                      "--width", "1920", "--height", "1080",
-                      "--movement-script", f"test-inputs/{fixture}.json")
-        holds("script completed", result.report["render"]["simulation"]["script_finished"])
-        holds("capture exists", result.capture is not None and result.capture.exists())
-        expect("fixed capture dimensions", png_size(result.capture), [1920, 1080])
-        presentation = result.report["render"]["presentation"]
-        expect("depth map only for High/on", presentation["flashlight"]["depth_shadows"],
-               detail == "high" and view != "off")
-        expect("current posed bounds", presentation["pose_or_visibility_mismatches"], 0)
-        expect("depth resolution", presentation["flashlight"]["depth_resolution"], 1024)
-        return result
+    """High has posed and cutout depth shadows; Low/Medium/off have no depth pass. One launch: each
+    pair of pictures is one paused frame, so only the setting or the shader differs."""
+    settings(video={"width": 1920, "height": 1080, "hdr": "none", "hdr_migrated": True,
+                    "advanced": {"shadow_detail": "medium"}})
+    frames = frames_of("bevy-flashlight-depth-actor")
+    high, low = "r_flashlightdepthtexture 1", "r_shadowrendertotexture 0"
+    medium = "r_shadowrendertotexture 1; r_flashlightdepthtexture 0"
+    # Negative control: only the depth shader treats cutouts as solid; the colour shader stays.
+    solid = shader_edit("source_depth", ("if alpha * material.tint.a < material.parameters.x { discard; }", ""))
+    frames[-1]["shot"] = {"name": "actor_medium"}
+    fence = {k: v for k, v in frames_of("bevy-flashlight-depth-fence")[0].items() if k not in ("tick", "ui")}
+    frames += [
+        {"tick": 121, "ui": [command(high)], "shot": {"name": "actor_high"}},
+        {"tick": 122, "ui": [command(low)], "shot": {"name": "actor_low"}},
+        {**fence, "tick": 123, "paused": False, "ui": [command(medium)]},
+        {"tick": 240, "paused": True, "shot": {"name": "fence_medium"}},
+        {"tick": 241, "ui": [command(high)], "shot": {"name": "fence_high"}},
+        {"tick": 242, "shader": [solid], "shot": {"name": "fence_solid"}},
+        {"tick": 243, "paused": False, "shader": [shader_edit("source_depth")], "ui": [command("impulse 100")]},
+        {"tick": 260, "paused": True, "shot": {"name": "off_high"}},
+    ]
+    run = game("flashlight_depth", "--map", "d1_trainstation_02", "--width", "1920", "--height", "1080",
+               "--movement-script", fixture("flashlight_depth", frames))
+    for shot in ("actor_medium", "actor_high", "actor_low", "fence_medium", "fence_high", "fence_solid", "off_high"):
+        expect(f"{shot}: fixed capture dimensions", png_size(run.shot(shot)), [1920, 1080])
+        shown = run.shown(shot)
+        expect(f"{shot}: depth map only for High/on", shown["flashlight"]["depth_shadows"],
+               shot in ("actor_high", "fence_high", "fence_solid"))
+        expect(f"{shot}: current posed bounds", shown["pose_or_visibility_mismatches"], 0)
+        expect(f"{shot}: depth resolution", shown["flashlight"]["depth_resolution"], 1024)
     for view in ("actor", "fence"):
-        medium, high = run(view, "medium"), run(view, "high")
-        changes = pixel_changes(medium.capture, high.capture, threshold=8)
+        changes = pixel_changes(run.shot(f"{view}_medium"), run.shot(f"{view}_high"), threshold=8)
         holds(f"{view}: actual depth occlusion", changes["darker"] > 1000, changes)
-    run("actor", "low")
-    off = run("off", "high")
-    expect("off light removed", off.report["render"]["presentation"]["flashlight"]["light"], None)
-    # Negative control: only the private packaged copy's depth shader treats cutouts as solid.
-    # The colour shader and installation stay untouched; always restore before another check.
-    depth = game_dir() / "bevy-assets/shaders/source_depth.wesl"
-    original = depth.read_text(encoding="utf-8")
-    try:
-        depth.write_text("import bevy_pbr::prepass::io::VertexOutput;\n@fragment\nfn fragment(mesh: VertexOutput) {}\n", encoding="utf-8")
-        solid = run("fence", "high", "_solid_control")
-    finally:
-        depth.write_text(original, encoding="utf-8")
-    normal = OUT / "flashlight_depth_fence_high.png"
-    changes = pixel_changes(solid.capture, normal, threshold=8)
+    expect("off light removed", run.shown("off_high")["flashlight"]["light"], None)
+    changes = pixel_changes(run.shot("fence_solid"), run.shot("fence_high"), threshold=8)
     holds("alpha cutout holes transmit the flashlight", changes["brighter"] > 1000, changes)
 
 
@@ -1183,73 +1285,91 @@ def check_motion_blur_options():
     expect("legacy world blur stays disabled", a.get("motion_blur_world", False), False)
 
 
+MAGENTA = "return vec4(1.0, 0.0, 1.0, 1.0);"
+BLUR_HOOK = "if alpha == 0.0 { return mix(base,select(world,base,own.z < 0.5),data.flags.y); }"
+BLUR_RESULT = "return mix(base, reconstructed, smoothstep(1.0,3.0,pixel_motion)*data.flags.y);"
+# What the weapon blur shader paints magenta: the pixels it changes, every pixel past its
+# one-pixel motion threshold (skinned motion reaches the GPU, whatever the poses look like), and
+# the blur outside the weapon's current outline.
+BLUR_EDITS = {
+    "changed": (BLUR_RESULT, BLUR_RESULT.replace("return", "let blurred =")
+                + f" if any(abs(blurred.rgb - base.rgb) > vec3(0.01)) {{ {MAGENTA} }} return blurred;"),
+    "vectors": (BLUR_HOOK, f"{BLUR_HOOK} if true {{ {MAGENTA} }}"),
+    "outside": (BLUR_HOOK, f"{BLUR_HOOK} if own.z < 0.01 && alpha > 0.01 {{ {MAGENTA} }} if true {{ return base; }}"),
+}
+
+
+def blur_script(steps: list[tuple[str, str, dict]]) -> list[dict]:
+    """Crowbar swings in front of a still view, one per step (name, edit, frame): the edit and the
+    frame's command go in before the swing, the rest of the frame is the picture's tick."""
+    frames = [f for f in frames_of("bevy-viewmodel-motion-blur") if f["tick"] < 100]
+    tick = 100
+    for name, edit, frame in steps:
+        frame = dict(frame)
+        frames.append({"tick": tick, "paused": False, "ui": frame.pop("ui", []),
+                       "shader": [shader_edit("weapon_blur", BLUR_EDITS[edit])]})
+        frames += [{"tick": tick + 1, "primary": True}, {"tick": tick + 2, "primary": False},
+                   {"tick": tick + frame.pop("after", 8), "label": name, "shot": {"name": name, "burst": 4}, **frame}]
+        tick = frames[-1]["tick"] + 30
+        if frame.get("paused"):
+            frames.append({"tick": tick - 29, "paused": False})
+    return frames
+
+
 def check_viewmodel_motion_blur():
     """A still world view has animated weapon vectors, with MSAA and the option lifecycle."""
-    script = json.loads((REPO / "test-inputs/bevy-viewmodel-motion-blur.json").read_text())
-    shader = game_dir() / "bevy-assets/shaders/weapon_blur.wesl"
-    original = shader.read_text(encoding="utf-8")
-    hook = "if alpha == 0.0 { return mix(base,select(world,base,own.z < 0.5),data.flags.y); }"
-    holds("animation reconstruction hook", hook in original)
-
-    def run(name, aa="none", enabled=True, state="swing", advanced=True):
+    def run(name: str, steps: list[tuple[str, str, dict]]) -> Run:
         settings(video={"hdr": "none", "hdr_migrated": True, "advanced": {
-            "motion_blur": enabled, "motion_blur_viewmodel": advanced, "antialiasing": aa, "vsync": False}})
-        frames = json.loads(json.dumps(script))
-        if state == "still":
-            frames[-1]["tick"] = 170
-        elif state == "paused":
-            frames[-1]["paused"] = True
-        elif state == "switch":
-            frames[-1]["actions"] = [{"action": "slot", "slot": 1}, {"action": "confirm"}]
-        fixture = OUT / f"{name}.input.json"
-        fixture.write_text(json.dumps(frames))
+            "motion_blur": True, "motion_blur_viewmodel": True, "antialiasing": "none", "vsync": False}})
         result = game(name, "--map", "d1_trainstation_02", "--width", "1024", "--height", "768",
-                      "--movement-script", str(fixture), "--capture-burst", "4")
-        sample = result.sample("swing")
+                      "--movement-script", fixture(name, blur_script(steps)), "--uncapped", "--max-fps", "240")
         expect("fixed player view", result.report["render"]["simulation"]["eye"], [-4324.0, -224.0, 64.0])
-        expect("posed geometry", result.report["render"]["presentation"]["pose_or_visibility_mismatches"], 0)
-        holds("no rendering errors", "Caught rendering error" not in result.log)
-        if state == "swing":
-            holds("crowbar attack animation", sample["gameplay"]["viewmodel"]["animation"].startswith("miss"),
-                  sample["gameplay"]["viewmodel"])
+        swings = [result.sample(step)["gameplay"]["viewmodel"]["at"] for step, *_ in steps]
+        holds("every step has its own swing", len(set(swings)) == len(swings), swings)
+        for step, _, frame in steps:
+            expect(f"{step}: posed geometry", result.shown(step)["pose_or_visibility_mismatches"], 0)
+            viewmodel = result.sample(step)["gameplay"]["viewmodel"]
+            if not {"after", "actions"} & frame.keys():
+                holds(f"{step}: crowbar attack animation", viewmodel["animation"].startswith("miss"), viewmodel)
         return result
 
-    def moving_pixels(result, burst=True):
-        images = [result.capture] + ([OUT / f"{result.name}-{i}.png" for i in range(1, 5)] if burst else [])
+    def painted(result: Run, step: str, burst: int = 4) -> int:
+        """The most magenta in one frame of the burst; never above the weapon, on the still world."""
         counts = []
-        for path in images:
-            width, height, rgb = png_rgb(path)
+        for shot in [step, *(f"{step}-{i}" for i in range(1, burst + 1))]:
+            width, height, rgb = png_rgb(result.shot(shot))
             magenta = pixel_mask(rgb, range(241, 256), range(0, 15), range(241, 256))
-            # Diagnostic magenta belongs to the lower weapon region (below 40% of the height),
-            # never the still world/HUD.
             top = magenta[:(int(height * 0.4) + 1) * width].count(1)
-            holds("vectors restricted to weapon", top == 0, top)
+            holds(f"{shot}: only the weapon", top == 0, top)
             counts.append(magenta.count(1))
+        print(f"{step}: painted {counts}")
         return max(counts)
 
-    normal = run("viewmodel_blur_swing")
-    try:
-        shader.write_text(original.replace("if pixel_motion < 1.0 || data.params.x == 0.0", "if true"), encoding="utf-8")
-        control = run("viewmodel_blur_sharp")
-        changes = pixel_changes(control.capture, normal.capture, threshold=2, region=(180, 430, 1000, 768))
-        holds("reconstruction changes the moving weapon", changes["changed"] > 100, changes)
-        world = pixel_changes(control.capture, normal.capture, threshold=2, region=(0, 0, 1024, 300))
-        expect("still world unchanged", world["changed"], 0)
-        # Debug reconstruction only after the shader's one-pixel motion threshold. This
-        # proves skinned motion reaches the GPU, independently of similar-looking poses.
-        shader.write_text(original.replace(hook, hook + "\n    return vec4(1.0, 0.0, 1.0, 1.0);"), encoding="utf-8")
-        for aa in ("none", "x4"):
-            result = run("viewmodel_vectors_" + aa, aa=aa)
-            holds("animated pixels", moving_pixels(result) > 100)
-        shader.write_text(original.replace(hook, hook + "\n    if own.z < 0.01 && alpha > 0.01 { return vec4(1.0,0.0,1.0,1.0); }\n    return base;"), encoding="utf-8")
-        holds("blur extends outside the current silhouette", moving_pixels(run("viewmodel_silhouette_trail")) > 100)
-        shader.write_text(original.replace(hook, hook + "\n    return vec4(1.0,0.0,1.0,1.0);"), encoding="utf-8")
-        for state in ("still", "paused", "switch"):
-            expect(state + " has no stale motion", moving_pixels(run("viewmodel_vectors_" + state, state=state), burst=state != "switch"), 0)
-        expect("disabled has no motion pass", moving_pixels(run("viewmodel_vectors_off", enabled=False)), 0)
-        expect("retail Enabled keeps the weapon sharp", moving_pixels(run("viewmodel_vectors_retail", advanced=False)), 0)
-    finally:
-        shader.write_text(original, encoding="utf-8")
+    # What must stay unpainted comes after a swing that was painted with the same settings.
+    result = run("viewmodel_blur", [
+        ("changed", "changed", {}),
+        ("vectors_x4", "vectors", {"ui": [command("mat_antialias 4")]}),
+        ("outside", "outside", {"ui": [command("mat_antialias 0")]}),
+        ("vectors", "vectors", {}), ("still", "vectors", {"after": 71}), ("paused", "vectors", {"paused": True}),
+        ("disabled", "vectors", {"ui": [command("mat_motion_blur_enabled 0")]}),
+        # Retail's Enabled: the console cannot select Advanced again.
+        ("retail", "vectors", {"ui": [command("mat_motion_blur_enabled 1")]}),
+    ])
+    holds("reconstruction changes the moving weapon", painted(result, "changed") > 100)
+    holds("animated pixels", painted(result, "vectors") > 100)
+    holds("animated pixels with 4x MSAA", painted(result, "vectors_x4") > 100)
+    holds("blur extends outside the current silhouette", painted(result, "outside") > 100)
+    for step in ("still", "paused"):
+        expect(f"{step} has no stale motion", painted(result, step), 0)
+    expect("disabled has no motion pass", painted(result, "disabled"), 0)
+    expect("retail Enabled keeps the weapon sharp", painted(result, "retail"), 0)
+    switch = run("viewmodel_blur_switch", [
+        ("vectors", "vectors", {}),
+        ("switch", "vectors", {"actions": [{"action": "slot", "slot": 1}, {"action": "confirm"}]}),
+    ])
+    holds("animated pixels before the switch", painted(switch, "vectors") > 100)
+    # The new weapon then moves in, so only the first frame.
+    expect("switch has no stale motion", painted(switch, "switch", burst=0), 0)
 
 
 # Pixels brighter by 8+ levels that still mean "no light": a tenth of the 500 the lit weapon
@@ -1258,54 +1378,59 @@ NO_LIGHT_PIXELS = 50
 
 
 def check_flashlight_viewmodel():
-    """The same beam lights the weapon, including rotated views and portrait framing."""
-    def run(weapon: str, name: str, on: bool = True, portrait: bool = False):
-        width, height = (1080, 1920) if portrait else (1920, 1080)
+    """The same beam lights the weapon, including rotated views and portrait framing. Each control
+    is the same paused frame without the weapon's share of the beam: world, HUD and baked
+    lighting stay live."""
+    unlit = shader_edit("source", ("if material.viewmodel_flashlight.limits.z < 0.5", "if true"))
+
+    def view(name: str, start: int, unlit_first: bool = False) -> list[dict]:
+        """The weapon's own script moved to `start`, its paused frame shot with and without. The
+        loaded shader carries over, so a view may begin with the edit the last one ended with."""
+        weapon = "smg" if name == "smg" else "pistol"
+        frames = [{**f, "tick": f["tick"] + start} for f in frames_of(f"bevy-flashlight-viewmodel-{weapon}")]
+        if start:
+            del frames[0]["ui"]
+            frames[0]["paused"] = False
+            # Only the first view waits for the pickup icons to fade.
+            frames[-1]["tick"] = start + 160
+        shots = [{"shot": {"name": name}, "shader": [shader_edit("source")] if unlit_first else []},
+                 {"shot": {"name": f"{name}_unlit"}, "shader": [] if unlit_first else [unlit]}]
+        first, second = reversed(shots) if unlit_first else shots
+        frames[-1].update(label=name, **first)
+        return [*frames, {"tick": frames[-1]["tick"] + 1, **second}]
+
+    def run(name: str, width: int, height: int, frames: list[dict]) -> Run:
         settings(video={"width": width, "height": height, "hdr": "none", "hdr_migrated": True,
                         "advanced": {"shadow_detail": "medium"}})
-        script = json.loads((REPO / f"test-inputs/bevy-flashlight-viewmodel-{weapon}.json").read_text())
-        if not on:
-            script[0]["ui"][1]["command"] = "sv_cheats 1; impulse 101"
-        fixture = OUT / f"{name}.input.json"
-        fixture.write_text(json.dumps(script))
         result = game(name, "--map", "d1_trainstation_02", "--width", str(width), "--height", str(height),
-                      "--movement-script", str(fixture))
-        expect("fixed dimensions", png_size(result.capture), [width, height])
-        holds("completed", result.report["render"]["simulation"]["script_finished"])
-        inventory = result.sample(f"flashlight-viewmodel-{weapon}")["gameplay"]["inventory"]
-        expect("selected weapon", inventory["active"], "weapon_pistol" if weapon == "pistol" else "weapon_smg1")
-        expect("no stale posed bounds", result.report["render"]["presentation"]["pose_or_visibility_mismatches"], 0)
+                      "--movement-script", fixture(name, frames))
+        for label, sample in result.samples().items():
+            expect(f"{label}: fixed dimensions", png_size(result.shot(label)), [width, height])
+            expect(f"{label}: selected weapon", sample["gameplay"]["inventory"]["active"],
+                   "weapon_smg1" if label == "smg" else "weapon_pistol")
+            expect(f"{label}: no stale posed bounds", result.shown(label)["pose_or_visibility_mismatches"], 0)
         return result
-    shader = game_dir() / "bevy-assets/shaders/source.wesl"
-    original = shader.read_text(encoding="utf-8")
-    marker = "if material.viewmodel_flashlight.limits.z < 0.5"
-    holds("control hook exists", marker in original)
-    for weapon, portrait in (("pistol", False), ("smg", False), ("pistol", True)):
-        label = f"flashlight_vm_{weapon}_{'portrait' if portrait else 'landscape'}"
-        normal = run(weapon, label, portrait=portrait)
-        try:
-            # Suppress only the weapon's beam contribution: world/HUD/baked lighting stay live.
-            shader.write_text(original.replace(marker, "if true"), encoding="utf-8")
-            control = run(weapon, label + "_control", portrait=portrait)
-        finally:
-            shader.write_text(original, encoding="utf-8")
-        width, height = png_size(normal.capture)
+
+    def lit(result: Run, weapon: str) -> None:
+        normal, control = result.shot(weapon), result.shot(f"{weapon}_unlit")
+        width, height = png_size(normal)
         region = (int(width * 0.35), int(height * 0.4), int(width * 0.85), int(height * 0.87))
-        changes = pixel_changes(control.capture, normal.capture, threshold=8, region=region)
-        holds("beam illuminates weapon pixels above the HUD", changes["brighter"] > 500
+        changes = pixel_changes(control, normal, threshold=8, region=region)
+        holds(f"{weapon}: beam illuminates weapon pixels above the HUD", changes["brighter"] > 500
               and changes["darker"] < 50, changes)
-        # Shadows vary by a few pixels between runs: judge lighting, not single pixels.
-        world = pixel_changes(control.capture, normal.capture, threshold=8,
-                              region=(0, 0, width, int(height * 0.4)))
-        holds("weapon control preserves the world", world["changed"] < NO_LIGHT_PIXELS, world)
-    off = run("pistol", "flashlight_vm_off", on=False)
-    try:
-        shader.write_text(original.replace(marker, "if true"), encoding="utf-8")
-        control = run("pistol", "flashlight_vm_off_control", on=False)
-    finally:
-        shader.write_text(original, encoding="utf-8")
-    changes = pixel_changes(control.capture, off.capture, threshold=8, region=(672, 432, 1632, 939))
+        world = pixel_changes(control, normal, threshold=8, region=(0, 0, width, int(height * 0.4)))
+        holds(f"{weapon}: control preserves the world", world["changed"] < NO_LIGHT_PIXELS, world)
+
+    frames = view("pistol", 0) + view("smg", 361, unlit_first=True) + view("off", 522)
+    frames[-4]["ui"] = [command("impulse 100")]
+    landscape = run("flashlight_vm_landscape", 1920, 1080, frames)
+    lit(landscape, "pistol")
+    lit(landscape, "smg")
+    expect("the light is off", landscape.sample("off")["gameplay"]["flashlight"]["on"], False)
+    changes = pixel_changes(landscape.shot("off_unlit"), landscape.shot("off"), threshold=8,
+                            region=(672, 432, 1632, 939))
     holds("off has no weapon light", changes["brighter"] < NO_LIGHT_PIXELS, changes)
+    lit(run("flashlight_vm_portrait", 1080, 1920, view("pistol", 0)), "pistol")
 
 
 def check_flashlight_availability():
@@ -1337,19 +1462,16 @@ def check_flashlight_availability():
 
 def check_options_status():
     """Platform-only visibility, cyan development status and unchanged orange retail hints."""
-    for case, tab in (("mouse", "Mouse"), ("audio", "Audio"), ("advanced", "Video")):
-        reset_settings()
-        run = game("options_status_" + case, *MENU,
-                   "--movement-script", f"test-inputs/bevy-options-status-{case}.json")
-        options = run.sample("status-final")["console"]["options"]
+    def look(case: str, tab: str, run: Run, prefix: str) -> None:
+        options = run.sample(prefix + "status-final")["console"]["options"]
         expect(case + " tab", options["tab"], tab)
         holds(case + " development hint", bool(options["tooltip"]["development"]), options["tooltip"])
         if case == "mouse":
             holds("retail and development hints coexist", bool(options["tooltip"]["retail"]))
-            retail = run.sample("retail-only")["console"]["options"]["tooltip"]
+            retail = run.sample(prefix + "retail-only")["console"]["options"]["tooltip"]
             holds("finished control keeps only retail hint", bool(retail["retail"]) and retail["development"] is None, retail)
             for label in ("pressed-dismissed", "popup-occluded"):
-                expect(label, run.sample(label)["console"]["options"]["tooltip"], None)
+                expect(label, run.sample(prefix + label)["console"]["options"]["tooltip"], None)
             holds("completed mouse controls unmarked", not {"ReverseMouse", "MouseFilter", "Slider"}
                   .intersection(options["development_controls"]))
             if SYSTEM == "Darwin":
@@ -1364,37 +1486,38 @@ def check_options_status():
             holds("completed rendering controls unmarked", not {"ModelDetail", "TextureDetail", "ShadowDetail",
                   "ColorCorrection", "WaterDetail", "MotionBlur", "AntialiasingMode", "FilteringMode", "VSync"}
                   .intersection(options["development_controls"]))
-            expect("finished model has no tooltip", run.sample("completed-model")["console"]["options"]["tooltip"], None)
+            expect("finished model has no tooltip", run.sample(prefix + "completed-model")["console"]["options"]["tooltip"], None)
             if SYSTEM != "Windows":
                 holds("Aero control and label hidden", not {"D3D9Ex", "D3D9ExLabel"}.intersection(options["controls"]))
         # The status fill is deliberately light blue, visibly different from the orange retail fill.
-        _, _, rgb = png_rgb(run.capture)
+        _, _, rgb = png_rgb(run.shot(case))
         pixels = sum(1 for r, g, b in zip(rgb[::3], rgb[1::3], rgb[2::3]) if b > 180 and g > 170 and r < 150)
         holds(case + " cyan hint pixels", pixels > 1000, pixels)
+
+    parts = []
+    for case, tab in (("mouse", "Mouse"), ("audio", "Audio"), ("advanced", "Video")):
+        frames = frames_of(f"bevy-options-status-{case}")
+        frames[-1]["shot"] = {"name": case}
+        parts.append(Part(case, frames, leave_options(case == "advanced"),
+                          lambda run, prefix, case=case, tab=tab: look(case, tab, run, prefix)))
+    play_parts("options_status", parts, *MENU_MAP)
 
 
 def check_lamp_emission():
     """The installed tube mask emits independently of its baked static-prop lighting."""
     settings(video={"width": 1920, "height": 1080, "hdr": "none", "hdr_migrated": True})
-    args = ("--map", "d1_canals_01", "--width", "1920", "--height", "1080",
-            "--movement-script", "test-inputs/bevy-canals-lamp.json")
-    normal = game("canals_lamp", *args)
-    holds("completed", normal.report["render"]["simulation"]["script_finished"])
-    shader = game_dir() / "bevy-assets/shaders/source.wesl"
-    original = shader.read_text(encoding="utf-8")
-    marker = "illum_albedo * linear_tint, base_alpha"
-    holds("emissive albedo control exists", marker in original)
-    try:
-        shader.write_text(original.replace(marker, "base.rgb, base_alpha"),
-                          encoding="utf-8")
-        control = game("canals_lamp_baked_control", *args)
-    finally:
-        shader.write_text(original, encoding="utf-8")
-    expect("fixed dimensions", png_size(normal.capture), [1920, 1080])
-    changes = pixel_changes(control.capture, normal.capture, threshold=8, region=(630, 500, 1290, 580))
+    frames = frames_of("bevy-canals-lamp")
+    baked = shader_edit("source", ("illum_albedo * linear_tint, base_alpha", "base.rgb, base_alpha"))
+    frames[-1]["shot"] = {"name": "normal"}
+    frames.append({"tick": frames[-1]["tick"] + 1, "shader": [baked], "shot": {"name": "baked"}})
+    run = game("canals_lamp", "--map", "d1_canals_01", "--width", "1920", "--height", "1080",
+               "--movement-script", fixture("canals_lamp", frames))
+    normal, control = run.shot("normal"), run.shot("baked")
+    expect("fixed dimensions", png_size(normal), [1920, 1080])
+    changes = pixel_changes(control, normal, threshold=8, region=(630, 500, 1290, 580))
     holds("tubes emit without baked-light dimming", changes["brighter"] > 10000
           and changes["darker"] < 10, changes)
-    wall = pixel_changes(control.capture, normal.capture, threshold=2, region=(0, 0, 1920, 490))
+    wall = pixel_changes(control, normal, threshold=2, region=(0, 0, 1920, 490))
     holds("unmasked wall remains unchanged", wall["changed"] < 10, wall)
 
 
@@ -1402,20 +1525,29 @@ def check_hud_aspect():
     """Options > Video > HUD Aspect Ratio: the HUD panels sit inside a centered frame of the chosen
     aspect (report `hud.frame` = [x, width] and `hud.panels` = health, suit, ammo, secondary ammo
     rectangles in screen pixels), Fit Display spans the screen, and 16:9 is unchanged."""
-    def hud(name: str, aspect: str, width: int, height: int) -> dict:
+    def hud(aspect: str) -> tuple[dict, dict]:
+        """The HUD at 3440 x 1440, then at 1920 x 1080."""
         reset_settings()
         settings(video={"hud_aspect": aspect})
-        run = game(f"hud_aspect_{name}", "--map", "d1_trainstation_02", "--width", str(width),
-                   "--height", str(height), "--movement-script", "test-inputs/bevy-hud.json",
-                   capture=False)
-        return run.report["render"]["presentation"]["hud"]
+        frames = frames_of("bevy-hud")
+        frames[-1]["shot"] = {"name": "ultrawide"}
+        frames += [{"tick": 346, "ui": [command("mat_setvideomode 1920 1080 1")]},
+                   {"tick": 350, "shot": {"name": "wide"}}]
+        name = f"hud_aspect_{aspect}"
+        run = game(name, "--map", "d1_trainstation_02", "--width", "3440", "--height", str(h),
+                   "--movement-script", fixture(name, frames))
+        expect(f"{aspect}: picture sizes", [png_size(run.shot(n)) for n in ("ultrawide", "wide")],
+               [[3440, h], [1920, 1080]])
+        return run.shown("ultrawide")["hud"], run.shown("wide")["hud"]
     h = 1440
-    fit = hud("fit_ultrawide", "fit", 3440, h)
+    fit, plain = hud("fit")
     expect("fit frame", fit["frame"], [0, 3440])
     holds("fit: health at the left edge, ammo at the right",
           fit["panels"][0][0] < 100 and fit["panels"][2][0] + fit["panels"][2][2] > 3440 - 100, fit["panels"])
     for aspect, ratio in (("normal", 4 / 3), ("wide16x9", 16 / 9), ("wide16x10", 16 / 10)):
-        report = hud(f"{aspect}_ultrawide", aspect, 3440, h)
+        report, wide = hud(aspect)
+        if aspect == "wide16x9":
+            centered = wide
         x, width = report["frame"]
         holds(f"{aspect}: centered {ratio:.3f} frame", abs(width - h * ratio) < 1 and abs(x * 2 + width - 3440) < 1,
               report["frame"])
@@ -1428,8 +1560,6 @@ def check_hud_aspect():
         holds(f"{aspect}: ammo keeps its distance from the frame edge",
               abs((x + width) - (ammo[0] + ammo[2]) - (3440 - (fit["panels"][2][0] + fit["panels"][2][2]))) < 1, ammo)
     # A screen no wider than the chosen aspect is unchanged, bit for bit.
-    plain = hud("fit_16x9", "fit", 1920, 1080)
-    centered = hud("wide16x9_16x9", "wide16x9", 1920, 1080)
     expect("16:9 frame", centered["frame"], plain["frame"])
     expect("16:9 panels", centered["panels"], plain["panels"])
     expect("16:9 quads", centered["quads"], plain["quads"])
@@ -2444,7 +2574,6 @@ class Check:
     run: Callable[[], None]
     category: str  # shared | windowed | macos | windows
     group: str = "ui"  # ui | gameplay (GROUP=gameplay runs one group)
-    own_game: bool = False  # edits files of the staged game (shaders): runs its own copy
     real_time: bool = False  # measures real-time behavior (countdowns, frame timing): never fast-forwarded
 
 
@@ -2458,7 +2587,7 @@ CHECKS = [
     Check("options", check_options, "shared"),
     Check("video_8k", check_video_8k, "shared"),
     Check("video_portrait", check_video_portrait, "shared"),
-    Check("video_keep", check_video_keep, "shared", real_time=True),
+    Check("video_keep", check_video_keep, "shared"),
     Check("narrow_layout", check_narrow_layout, "shared"),
     Check("fov_settings", check_fov_settings, "shared"),
     Check("resolution_stress", check_resolution_stress, "shared"),
@@ -2483,13 +2612,13 @@ CHECKS = [
     Check("hud", check_hud, "shared"),
     Check("hud_aspect", check_hud_aspect, "shared"),
     Check("power_hud", check_power_hud, "shared"),
-    Check("flashlight_shadows", check_flashlight_shadows, "shared", own_game=True),
+    Check("flashlight_shadows", check_flashlight_shadows, "shared"),
     Check("flashlight_availability", check_flashlight_availability, "shared", real_time=True),
     Check("options_status", check_options_status, "shared"),
-    Check("lamp_emission", check_lamp_emission, "shared", own_game=True),
+    Check("lamp_emission", check_lamp_emission, "shared"),
     Check("motion_blur_options", check_motion_blur_options, "shared"),
-    Check("viewmodel_motion_blur", check_viewmodel_motion_blur, "shared", own_game=True, real_time=True),
-    Check("flashlight_viewmodel", check_flashlight_viewmodel, "shared", own_game=True, real_time=True),
+    Check("viewmodel_motion_blur", check_viewmodel_motion_blur, "shared", real_time=True),
+    Check("flashlight_viewmodel", check_flashlight_viewmodel, "shared"),
     Check("commentary", check_commentary, "shared"),
     Check("video", check_video, "shared"),
     Check("window", check_window, "windowed"),
@@ -2545,12 +2674,6 @@ def run_check(check: Check, output: ThreadOutput) -> tuple[bool, str, float]:
     SETTINGS.path.parent.mkdir(parents=True, exist_ok=True)
     reset_settings()
     SETTINGS.check, SETTINGS.real_time = check.name, check.real_time
-    SETTINGS.game = None
-    if check.own_game:
-        SETTINGS.game = OUT / "games" / check.name
-        if SETTINGS.game.exists():
-            shutil.rmtree(SETTINGS.game)
-        shutil.copytree(GAME, SETTINGS.game)
     with (OUT / f"{check.name}.log").open("w", encoding="utf-8") as handle:
         output.local.handle = handle
         try:

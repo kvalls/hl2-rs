@@ -197,6 +197,9 @@ struct RunStatus {
     simulation: serde_json::Value,
     presentation: serde_json::Value,
     map_metadata: serde_json::Value,
+    /// The presentation as each picture of the movement script was taken, by its name.
+    #[serde(skip_serializing_if = "serde_json::Map::is_empty")]
+    shots: serde_json::Map<String, serde_json::Value>,
 }
 #[derive(Clone, Resource, Default)]
 pub struct Status(Arc<Mutex<RunStatus>>);

@@ -8,6 +8,7 @@ pub(crate) mod route;
 mod running;
 pub(crate) mod script;
 mod scripts;
+pub(crate) mod shots;
 #[cfg(test)]
 mod swimming;
 mod vehicle;
@@ -90,6 +91,8 @@ pub struct Simulation {
     /// `--route`: plays the map like a person.
     pub route: Option<route::Walker>,
     next: usize,
+    /// Pictures the script asked for; its clock waits for them.
+    pub(crate) shots: shots::Shots,
     host_tick: u64,
     samples: Vec<Sample>,
     pub finished: bool,
@@ -168,6 +171,7 @@ impl Simulation {
             commands,
             route: None,
             next: 0,
+            shots: Default::default(),
             host_tick: 0,
             samples: vec![],
             finished: false,
@@ -479,7 +483,7 @@ impl Simulation {
         isolation: crate::isolation::Isolation,
         performance: Option<&crate::performance::Performance>,
     ) {
-        if (self.finished && !self.run_after_script) || self.loading {
+        if (self.finished && !self.run_after_script) || self.loading || self.shots.busy() {
             return;
         }
         if self.scripted() {
@@ -564,7 +568,7 @@ impl Simulation {
                 performance.restart_stages();
             }
         }
-        self.finished = self.script_done();
+        self.finished = self.script_done() && !self.shots.busy();
     }
 
     fn step_player(&mut self, mut game: Option<&mut crate::gameplay::Gameplay>) {

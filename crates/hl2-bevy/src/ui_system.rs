@@ -90,7 +90,7 @@ type UiInputDevices<'w, 's> = (
     Res<'w, ButtonInput<MouseButton>>,
     MessageReader<'w, 's, bevy::window::WindowEvent>,
     MessageReader<'w, 's, bevy::input::mouse::MouseWheel>,
-    Option<Res<'w, Time<Real>>>,
+    (Option<Res<'w, Time<Real>>>, Option<Res<'w, Time<Virtual>>>),
     Option<ResMut<'w, bevy::clipboard::Clipboard>>,
 );
 
@@ -99,7 +99,7 @@ type UiWindow<'w, 's> =
 
 #[allow(clippy::too_many_arguments)]
 pub fn update_ui(
-    (keys, buttons, mut characters, mut wheels, real_time, mut clipboard): UiInputDevices,
+    (keys, buttons, mut characters, mut wheels, (real_time, game_time), mut clipboard): UiInputDevices,
     mut windows: UiWindow,
     video_viewport: Option<Res<VideoViewport>>,
     mut sim: ResMut<crate::simulation::Simulation>,
@@ -118,7 +118,7 @@ pub fn update_ui(
     if let (Some(ui), Some(game), Some(now)) = (
         ui.as_deref_mut(),
         game.as_deref_mut(),
-        real_time.as_deref().map(Time::elapsed_secs_f64),
+        ui_clock(sim.scripted(), real_time.as_deref(), game_time.as_deref()),
     ) {
         tick_console(&mut sim, ui, game, now);
         sync_master_volume(global_volume.as_mut(), &ui.source.config);
@@ -322,6 +322,19 @@ struct UiInputContext<'a> {
     bg_debug: bool,
 }
 
+/// The UI clock in seconds: real time for a person, whatever the game's speed; a script's own
+/// time while one plays, so a timeout comes at the same tick however fast the replay runs.
+fn ui_clock(
+    scripted: bool,
+    real: Option<&Time<Real>>,
+    game: Option<&Time<Virtual>>,
+) -> Option<f64> {
+    match (scripted, game) {
+        (true, Some(game)) => Some(game.elapsed_secs_f64()),
+        _ => real.map(Time::elapsed_secs_f64),
+    }
+}
+
 /// One console tick: the UI clock and the command buffer's due commands, plus a finished
 /// `exec` read (its file's commands run before the commands it held).
 fn tick_console(
@@ -505,6 +518,17 @@ mod tests {
         resize_canvas(&canvas, Some(&viewport), &window);
         assert_eq!(canvas.width(), 1024.0);
         assert_eq!(canvas.height(), 768.0);
+    }
+
+    #[test]
+    fn the_ui_clock_follows_the_script_only_while_one_plays() {
+        let mut real = Time::<Real>::default();
+        let mut game = Time::<Virtual>::default();
+        real.advance_by(std::time::Duration::from_secs(2));
+        game.advance_by(std::time::Duration::from_secs(32));
+        assert_eq!(ui_clock(false, Some(&real), Some(&game)), Some(2.));
+        assert_eq!(ui_clock(true, Some(&real), Some(&game)), Some(32.));
+        assert_eq!(ui_clock(false, None, Some(&game)), None);
     }
 
     #[test]

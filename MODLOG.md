@@ -1,5 +1,21 @@
 # MODLOG
 
+## 2026-12-27 - Several pictures in one launch, and one launch for each family of menu checks
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.
+- Changed: steps 4, 5 and 6 of docs/DESIGN.md "Faster checks and replays without less coverage"; step 12 is measured and not built.
+  - A movement script can save pictures on the way and edit a loaded shader in memory (`simulation/shots.rs`). `flashlight_viewmodel`, `viewmodel_motion_blur`, `flashlight_shadows` and `lamp_emission` compare one paused frame with and without an effect, no longer two launches with an edited copy of the package.
+  - `viewmodel_motion_blur` paints what the blur changes in the frame itself. Before, it compared two runs, whose weapon poses differ anyway. Each step that must stay unpainted now follows a painted one with the same settings: `mat_motion_blur_enabled 1` selects retail's Enabled, not Advanced, so a step after it proved nothing.
+  - The Options, HUD and background checks play their parts in one launch each; `PART=` picks one. Three menu scripts lose waits of up to 1,300 ticks.
+  - The UI clock follows the script while one plays, so the keep-video box counts 15 seconds of the script; in play it stays wall time.
+  - Every launch fails when a shader does not compile.
+- Why: owner requests: the whole validation in about two minutes; these four steps.
+- Tested how (macOS, Apple M1 Pro): full suite twice at the end; the four shader checks with their edits taken out; every grouped part alone, and the Options parts in reverse order; unit tests; `scripts/checks/validate.sh`; two profiles and four timed launches for step 12.
+- Result: 189 and 190 s, 121 of 121 both times (before: 294 and 272 s); 139 launches instead of 180. Without their edits all four shader checks fail, as they must. Putting shaders together costs 0.55 s of a 2.1 s launch; about 0.4 s of that could be saved, and the plan asked for 0.5.
+- Still broken or not tested: the goal of two minutes is not reached. Frame time was not measured: a run without a script has no new system, and the shaders are unchanged. Windows.
+- Plugin rules read: yes; exceptions: none.
+- Next: steps 9 and 10 (remember passes, checks for the changed files); step 12b needs the owner's yes.
+
 ## 2026-12-26 - Faster replays, and checks that fail only for defects
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.

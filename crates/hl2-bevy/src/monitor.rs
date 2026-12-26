@@ -119,6 +119,7 @@ pub(super) fn monitor(
     let snapshot = control.frames == 1
         || control.requested
         || simulation.finished
+        || simulation.shots.reporting.is_some()
         || options.frames.is_some_and(|limit| control.frames >= limit)
         || console.quit_requested;
     if snapshot || report.map_metadata.get("map") != campaign.metadata.get("map") {
@@ -156,6 +157,10 @@ pub(super) fn monitor(
             report.camera_source = bevy_to_source(camera.translation).to_array();
             report.simulation["camera_forward"] =
                 serde_json::json!(bevy_to_source(*camera.forward()).to_array());
+        }
+        if let Some(name) = &simulation.shots.reporting {
+            let shot = report.presentation.clone();
+            report.shots.insert(name.clone(), shot);
         }
     }
     advance_capture(

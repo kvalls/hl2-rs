@@ -1,15 +1,158 @@
 [
-  {"tick": 100, "ui": [{"action": "command", "command": "map d2_coast_01"}], "label": "map-coast"},
-  {"tick": 1400, "ui": [{"action": "escape"}], "label": "pause"},
-  {"tick": 1402, "ui": [{"action": "input", "input": {"keys": ["up"]}}]},
-  {"tick": 1403, "ui": [{"action": "input", "input": {"keys": ["up"]}}]},
-  {"tick": 1404, "ui": [{"action": "input", "input": {"keys": ["enter"]}}], "label": "return-to-main-menu"},
-  {"tick": 1410, "ui": [{"action": "input", "input": {"keys": ["enter"]}}], "label": "confirm"},
-  {"tick": 2100, "ui": [{"action": "command", "command": "map d3_c17_10a"}], "label": "map-c17"},
-  {"tick": 3400, "ui": [{"action": "escape"}], "label": "pause"},
-  {"tick": 3402, "ui": [{"action": "input", "input": {"keys": ["up"]}}]},
-  {"tick": 3403, "ui": [{"action": "input", "input": {"keys": ["up"]}}]},
-  {"tick": 3404, "ui": [{"action": "input", "input": {"keys": ["enter"]}}], "label": "return-to-main-menu"},
-  {"tick": 3410, "ui": [{"action": "input", "input": {"keys": ["enter"]}}], "label": "confirm"},
-  {"tick": 4100, "ui": [{"action": "command", "command": "echo"}], "label": "settle"}
+  {
+    "tick": 60,
+    "ui": [
+      {
+        "action": "command",
+        "command": "map d2_coast_01"
+      }
+    ],
+    "label": "map-coast"
+  },
+  {
+    "tick": 120,
+    "ui": [
+      {
+        "action": "escape"
+      }
+    ],
+    "label": "pause"
+  },
+  {
+    "tick": 122,
+    "ui": [
+      {
+        "action": "input",
+        "input": {
+          "keys": [
+            "up"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "tick": 123,
+    "ui": [
+      {
+        "action": "input",
+        "input": {
+          "keys": [
+            "up"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "tick": 124,
+    "ui": [
+      {
+        "action": "input",
+        "input": {
+          "keys": [
+            "enter"
+          ]
+        }
+      }
+    ],
+    "label": "return-to-main-menu"
+  },
+  {
+    "tick": 130,
+    "ui": [
+      {
+        "action": "input",
+        "input": {
+          "keys": [
+            "enter"
+          ]
+        }
+      }
+    ],
+    "label": "confirm"
+  },
+  {
+    "tick": 190,
+    "ui": [
+      {
+        "action": "command",
+        "command": "map d3_c17_10a"
+      }
+    ],
+    "label": "map-c17"
+  },
+  {
+    "tick": 250,
+    "ui": [
+      {
+        "action": "escape"
+      }
+    ],
+    "label": "pause"
+  },
+  {
+    "tick": 252,
+    "ui": [
+      {
+        "action": "input",
+        "input": {
+          "keys": [
+            "up"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "tick": 253,
+    "ui": [
+      {
+        "action": "input",
+        "input": {
+          "keys": [
+            "up"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "tick": 254,
+    "ui": [
+      {
+        "action": "input",
+        "input": {
+          "keys": [
+            "enter"
+          ]
+        }
+      }
+    ],
+    "label": "return-to-main-menu"
+  },
+  {
+    "tick": 260,
+    "ui": [
+      {
+        "action": "input",
+        "input": {
+          "keys": [
+            "enter"
+          ]
+        }
+      }
+    ],
+    "label": "confirm"
+  },
+  {
+    "tick": 320,
+    "ui": [
+      {
+        "action": "command",
+        "command": "echo"
+      }
+    ],
+    "label": "settle"
+  }
 ]

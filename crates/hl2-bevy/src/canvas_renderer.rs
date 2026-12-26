@@ -565,7 +565,7 @@ pub fn present(
         };
         extension.present_under_ui(&mut context, &mut hud);
     });
-    ui.source.draw(clock.elapsed_secs_f64());
+    ui.source.draw(ui.source.clock());
     sim.with_extensions(|extension, simulation| {
         extension.present(
             &mut crate::extensions::Context {
