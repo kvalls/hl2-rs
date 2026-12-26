@@ -1,5 +1,27 @@
 # MODLOG
 
+## 2026-12-26 Â· Stopped events, parent frames and ambiguous samples
+
+- Agent/model â€” Codex Desktop, GPT-6 family. Exact identifier unavailable.
+  Chronology reviewed coverage. Guard_review checked transitions.
+  Endpoints checked frame ancestry and challenged both synthetic studies.
+- Changed â€” Separated terminal readback from continuation, reviewed
+  repeated calls and documented limits of register and identity matches.
+- Why â€” The same return address, stack slot, register image or sample
+  identity can appear in more than one plausible history.
+- Tested how â€” Cross-checked eleven guard obligations, bounded client
+  paths, a standalone 32-bit instruction test, fictional episodes and
+  two file-only journal trials on Windows.
+- Result â€” 48 of 288 scalar memory loads left the whole register unchanged.
+  An isolated reader accepted 448 changed-selector combinations out of
+  82,368 substitutions. The complete comparison would reject them.
+  Four measured deadline cases each refused at the intended stage.
+- Still broken or not tested â€” The historical refusal is unexplained.
+  No live journal integration, later scalar capture, game change, Rust
+  comparison or campaign test.
+- Next â€” Test stricter joins on fictional data, check terminal evidence
+  independently and trace the alternative list source.
+
 ## 2026-12-26 Â· Three-key sensitivity and floating-point state
 
 - Agent/model â€” Codex Desktop, GPT-6 family. Exact identifier unavailable.

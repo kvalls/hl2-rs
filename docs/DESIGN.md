@@ -1,5 +1,20 @@
 # Design
 
+## Checking alternative lists and incomplete histories (2026-12-26)
+
+Follow only the previously identified list provider and direct references
+to its two scan helpers. Check whether a separate entry is written, the
+conditions for the write and what can be inferred when the virtual model
+is absent. Compare exact stored records with bounded instruction evidence.
+Separate the caller's eligibility from the contents of a live cache.
+
+Use the existing records to distinguish terminal readback, continuation,
+later progress, retirement and clean shutdown. In a separate fictional
+study, test actual selector and mapping witnesses, distinct addresses,
+simultaneous values and coverage of repeated visits. Include a coherent
+alternative to show where consistency still falls short of identity.
+No fresh retail launch or game change is part of these checks.
+
 ## Distinguishing an observed call from a plausible route (2026-12-26)
 
 Audit which ownership, read, timing and cleanup checks were exercised

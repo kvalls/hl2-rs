@@ -1,5 +1,35 @@
 # Local validation — 2026-10-05
 
+## Separating guard evidence from shutdown (2026-12-26)
+
+A review of eleven obligations rejected 106 altered checks. It compared
+source safeguards with authored trials and the retained retail prefix.
+Malformed loaded headers, ordinary read failures, late completion and
+changed ownership at unload lack live coverage. The capture signal
+follows terminal readback but comes before continuation of the last
+event. Neither the signal nor eventual process removal certifies that
+continuation. No later experiment recovers the missing refusal reason.
+
+The first file-only journal trial refused 33 of 34 synthetic decisions.
+The remaining result still required further checks. An independent
+review found that a late case also moved time backwards and that an
+initial file collision obscured the checks for later positions.
+
+A second trial used a monotonic clock with 15.625 ms nominal resolution.
+It tested an existing file at each of four positions and expiry after
+each of four writes. All eight refused, including expiry after a terminal
+record already existed. Two concurrent writers competed for one record.
+One completed it. These tests establish neither durable recovery from
+power loss nor a bound on live supervision delay. No control request
+was issued.
+
+The standalone scalar test covered 16 input bit patterns, two initial
+low words, three upper patterns and three control words. It rejected
+4,896 altered fields. An initial fictional test expected 31 address
+pairs. The corrected count of 32 includes both setup words. The later
+independent substitution test exposed why this count is insufficient
+without checking each distinct address and its time.
+
 ## Numerical controls for the candidate interval (2026-12-26)
 
 All 64 earlier initializer-return stops have MXCSR 0x1fbf. The rounding

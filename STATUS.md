@@ -1,5 +1,23 @@
 # STATUS
 
+## Which observations identify a call? (2026-12-26 OBâ€“OJ)
+
+The rejected run ends with local readback and a capture signal. That
+signal precedes the request to continue the last stopped event. No record
+establishes that the event was continued. The failed control decision
+and forced shutdown remain disqualifying. No further retail attempt.
+
+A conditional call path can be narrowed by following parent frames.
+The first return alone cannot distinguish the direct autoplay grid
+from a grid reached through a rate calculation. A separate fictional
+test found that even several matching identity fields can join samples
+from different alternatives. Check the actual mapping input, address
+overlap and omitted visits before interpreting a later scalar.
+
+The next offline checks concern the separate list source used without
+a virtual model and the precise evidence needed for terminal claims.
+There are no runtime changes.
+
 ## Interior keys affect conditional decisions (2026-12-26 NVâ€“NZ)
 
 In 234 conditional comparisons, substituting zero for the file's middle

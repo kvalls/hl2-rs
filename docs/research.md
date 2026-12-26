@@ -1,5 +1,49 @@
 # Sources and native research
 
+## Identifying an activation across shared calls (2026-12-26)
+
+Two grid routes share the same two immediate return sites, one per
+dimension. Their parent returns differ. The direct grid comes back to
+the autoplay loop. The other returns to a rate calculation inside an
+accumulation. Direct calls from the pose calculation to a dimension
+helper also have their own returns.
+
+Primary and transition accumulations can share the setup address and
+the inner return. The next wrapper return distinguishes these two
+routes. A qualifying transition may repeat before autoplay. Its row
+and queue position matter. Later frames and output storage reuse some
+of the same stack addresses. A word found there after reuse cannot
+reconstruct the earlier caller. These are static alternatives. The
+actual transition count, caller chain and actor were not observed.
+
+### A register can stay unchanged
+
+In a standalone test, a scalar memory load copied the low word and
+cleared the upper three. A register transfer preserved the destination's
+upper words. In 96 of 288 cases both forms gave the same result. In 144
+memory loads the low word stayed the same, including 48 in which the
+whole register stayed the same. Equality is compatible with a load,
+a transfer or no operation. Proving a particular read requires evidence
+of the instruction, source and activation.
+
+### Why a plausible join is insufficient
+
+Two fictional dimension paths used the same 288 numeric cases. The
+second active dimension is a control. The six file candidates lack that
+second selector. Among the 576 examples, four different identity tuples
+each recur 144 times. An independent reviewer interchanged earlier rows
+within each group while holding the numeric case and later samples fixed.
+The isolated reader accepted 448 changes to the selector. In 40 cases
+this lost compatibility with a direct mapping and in 40 it gained it.
+The full test also compares against the generated alternatives and
+would reject these edits. No change was found in the sealed examples.
+
+The reader also admitted different values for a single address and a
+missing distinct address masked by an extra word. A count alone cannot
+verify the address set. Earlier passes through the same sites were
+omitted in 504 alternatives. The sample order thus describes selected
+visits and cannot establish a complete event history.
+
 ## Reading the middle key in the stored direction (2026-12-26)
 
 A selected three-key axis has two signed intervals. Four candidate tables
