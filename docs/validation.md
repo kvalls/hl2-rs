@@ -1,5 +1,35 @@
 # Local validation — 2026-10-05
 
+## A timing hypothesis that failed outside its fitting set (2026-12-26)
+
+A constant unwrapped slope fails in each of the three exploratory
+series even when both sampled coordinates have independent binary32
+rounding uncertainty. Allowing whole turns still excludes slopes up
+to 279 in magnitude per supplied time unit. With unrestricted slopes
+and rounding uncertainty in time, a mathematical alias exists. The
+bounded test cannot rule out every wrapped model.
+
+After inspecting the series, the review selected a level, a short
+rise and a cubic ending. In a local search of 432 combinations per
+series, the weighted rise matched all rising words. The fitted curve
+had errors up to 53 representable steps. The test rule and predictions
+were fixed before reading timing data from a fourth historical
+recording. The level and rise required exact words. The curve allowed
+absolute error up to 0.000002. All 32 test points were supported.
+
+| Segment | Exact in fitting series | Met rule in separate series | Largest test error |
+|---|---:|---:|---:|
+| Level | 23 of 23 | 0 of 8 | 0.02100001 |
+| Rise | 40 of 40 | 0 of 4 | 0.01894820 |
+| Curve | 8 of 33 | 0 of 20 | 0.00861922 |
+
+Errors in the final column are rounded upward. Even the closest
+curve prediction missed by over 45 times the tolerance. A separate
+rational calculation reproduced all 32 predictions. There was no
+refit or replacement test. Selection of the earlier series, parameter
+choices and tolerance were exploratory. A separate process does not
+guarantee independent experimental conditions. No retail run was added.
+
 ## Frame arithmetic and timing coverage (2026-12-26)
 
 All 96 earlier records contain the root count of 14 and the offset

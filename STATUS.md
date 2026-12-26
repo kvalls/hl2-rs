@@ -1,5 +1,17 @@
 # STATUS
 
+## The fixed cycle forecast failed on a fourth recording (2026-12-26 QIâ€“QO)
+
+The forecast missed **all 32 stops** in the separate historical test.
+Every input was in range. No parameters or tolerances were changed.
+The apparent agreement in three exploratory series does not transfer.
+
+The client file supports registration of the cycle with a scalar
+interpolator. Its time query uses a stored delay, a history and several
+mode checks. Neither the sequence field nor the supplied setup time
+determines those inputs. No recorded run establishes a particular
+interpolation call. The failed forecast stays rejected.
+
 ## What the candidate timing can explain (2026-12-26 QDâ€“QH)
 
 The first three single-cell alternatives refer to different local

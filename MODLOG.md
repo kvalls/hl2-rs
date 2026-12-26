@@ -1,5 +1,26 @@
 # MODLOG
 
+## 2026-12-26 â€” A failed prediction and unobserved timing inputs
+
+- Agent/model â€” Codex Desktop, GPT-6 family, exact identifier unavailable.
+  Chronology tested constant rates and independently checked the fourth
+  series. Endpoints traced registration. Guard_review compared the SDK
+  and arithmetic assumptions.
+- Changed â€” Documented the watcher path and a failed prediction of
+  stored cycle words from the sequence field and setup time.
+- Why â€” The first series appeared to support a shared time rule.
+  A separate recording lets that explanation fail.
+- Tested how â€” Rechecked three sets of 32 paired observations. Froze
+  a piecewise forecast and error rule before testing the additional
+  set. Reviewed six registration entries and eight dispatch entries.
+- Result â€” All 63 plateau and rising samples matched in the fitting
+  series. No sample met the rule in the fourth. Independent arithmetic
+  reproduced each prediction.
+- Still broken or not tested â€” No live delay, history, interpolation
+  mode, update, animation choice or Rust comparison. No new game run.
+- Next â€” Check a discrepancy between the rendered return value and
+  the instructions that pass a local output pointer.
+
 ## 2026-12-26 â€” Single-cell timing and rounding
 
 - Agent/model â€” Codex Desktop, GPT-6 family, exact identifier unavailable.

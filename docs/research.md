@@ -1,5 +1,32 @@
 # Sources and native research
 
+## Why a sequence number and time are insufficient here (2026-12-26)
+
+A candidate construction path pairs the cycle field with a scalar
+watcher. It selects flags 1 or 9 from an earlier byte before a later
+clear. A clear after registration cannot establish which flags were
+used. The SDK's client-side animation mode can exclude the watcher
+from automatic interpolation. Later relevance and registration
+changes matter too.
+
+The file's candidate time entry takes a separate delay from the
+watcher. The query subtracts that delay before selecting history
+entries. With two suitable times it can calculate a fraction capped
+at two. Another older entry, sufficient spacing and a mode check
+can select a curved calculation. A separate path can copy a value
+or use linear interpolation.
+
+For close endpoints, one linear arm uses two complementary weighted
+products. Another multiplies the difference before adding the base.
+Those operations can round differently. The SDK's curved mode can
+produce a declining segment from increasing inputs. Its possible
+overshoot does not show that the observed decline used that mode.
+
+The three fitting series do not supply a history buffer. The fourth
+shows why assigning one from the ordinal and time alone would be
+unreliable. Its first eight values differ from the forecast even
+though the ordinal was supported and the time was in range.
+
 ## One cell can have a rate without advancing its cycle (2026-12-26)
 
 The first three stored root sequences each have one cell. Their
