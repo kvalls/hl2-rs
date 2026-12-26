@@ -2793,7 +2793,11 @@ Every member of a squad shot at once; only manhacks took turns. Source gives a s
 - Citizens and other companions stand off without a slot; whoever shoots while walking needs one too, except the companions with a name.
 - Fast headcrabs: two leap, four chase, the others patrol.
 
-Not here: the soldiers' hand signs, the citizens' two rocket launcher slots, and the slots for deploying manhacks and arrests. Checked by unit tests (three cops take turns, three soldiers share) and the tests on the installed files; the replays have not run on it, and fights will turn out differently: each changed outcome has to be compared with retail.
+Not here: the soldiers' hand signs, the citizens' two rocket launcher slots and the slot for arrests. Checked by unit tests (three cops take turns, three soldiers share) and the tests on the installed files; the replays have not run on it, and fights will turn out differently: each changed outcome has to be compared with retail.
+
+14z-z44. Cops throw their manhacks (2026-12-26)
+
+Cops with the key `manhacks` (two each in d1_canals_03, 08 and 13) carry one on the belt and throw it at a new enemy, when they get no slot to shoot from, or when they have nothing better to do; one of a squad at a time, and not while the spawnflag 0x800000 is set, which EnableManhackToss clears (Source SDK npc_metropolice.cpp; events and body group checked in the installed models). `metropolice/manhacks.rs` decides. AE_METROPOLICE_START_DEPLOY takes it off the belt: the host makes an npc_manhack from its template, packed and in the left hand (`hand_manhack`). AE_METROPOLICE_DEPLOY_MANHACK lets go (`runtime/manhacks/carried.rs`): 250 units/s up, falling until its engine starts, with the cop's enemy and in his squad. If he dies first it drops from his hand. Unit tests for the choice, the events and the flight; not seen in the game.
 
 ## Paused: private decompilation coverage (passes01-14 record)
 

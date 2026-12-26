@@ -132,7 +132,7 @@
   "fed629d3999b"
  ],
  "files": {
-  "crates/hl2-bevy/src/gameplay.rs": 1483,
+  "crates/hl2-bevy/src/gameplay.rs": 1427,
   "crates/hl2-bevy/src/rendering.rs": 1316,
   "crates/hl2-bevy/src/video.rs": 1022,
   "crates/hl2-simulation/src/ai/default_schedules.rs": 1247,
@@ -200,7 +200,7 @@
    167
   ],
   "crates/hl2-simulation/src/ai/runtime/requests.rs::apply_requests": [
-   268
+   263
   ],
   "crates/hl2-simulation/src/ai/schedule.rs::start_generic_task": [
    239

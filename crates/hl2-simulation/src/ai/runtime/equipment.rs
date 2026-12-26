@@ -133,7 +133,7 @@ impl AiRuntime {
                 h.train = humanoid::train::TrainRide::at_spawn(e);
                 AiClass::Humanoid(Box::new(h))
             }
-            None => AiClass::Metropolice(Box::new(Metropolice::new(flags, baton))),
+            None => AiClass::Metropolice(Box::new(Metropolice::of(e, flags, baton))),
         };
         Some(AiActor {
             npc,

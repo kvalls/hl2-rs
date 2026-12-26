@@ -208,7 +208,7 @@ impl Scene {
 
     /// SetParent/SetParentAttachment: keep the current world pose as a local offset, or
     /// snap onto the parent frame.
-    pub(super) fn set_parent(
+    pub(crate) fn set_parent(
         &mut self,
         world: &World,
         id: usize,

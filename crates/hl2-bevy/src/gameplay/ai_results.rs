@@ -115,6 +115,28 @@ impl Gameplay {
             self.impacts
                 .add_decal(hit, material, &self.world, physics, &self.scene);
         }
+        for cop in marks.taken {
+            self.hand_manhack(cop, physics);
+        }
+    }
+    /// A cop takes a manhack off his belt: a new entity from its pool template, in his hand.
+    fn hand_manhack(&mut self, cop: usize, physics: &mut Physics) {
+        let template = hl2_simulation::ai::spawn::templates(&self.world, "npc_manhack");
+        let origin = self.scene.states[cop].origin;
+        let flags = hl2_simulation::ai::manhack::carried_flags(&self.world.entities[cop]);
+        let made = (template.first().ok_or("no template".to_owned())).and_then(|&template| {
+            let flags = [("spawnflags", flags.to_string())];
+            self.create_from_template(template, origin, 0., &flags, physics)
+        });
+        match made {
+            Ok(manhack) => {
+                let world = self.world.clone();
+                (self.ai).hand_manhack(&world, &mut self.scene, cop, manhack);
+            }
+            Err(e) => self
+                .zombie_split_failures
+                .push(format!("{cop} manhack: {e}")),
+        }
     }
     pub(super) fn apply_ai_results(&mut self, physics: &mut Physics) {
         self.move_tongue_props(physics);

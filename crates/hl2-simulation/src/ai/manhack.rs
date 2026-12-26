@@ -2,7 +2,7 @@
 //! and its flight arithmetic; `runtime::manhacks` gives it the world and carries the body. It flies
 //! at its enemy's eyes, bursts from close by, cuts what it touches and bounces off. Packed manhacks
 //! (step 2), swarming (step 3), panels and sprites (step 5) and the gravity gun (`physgun`, step 4)
-//! followed. Not yet: carried manhacks, a crash in place of gibs, water.
+//! followed. Not yet: a crash in place of gibs, water.
 use super::assault::Assault;
 use super::conditions::{COND_HEAVY_DAMAGE, COND_LIGHT_DAMAGE};
 use super::hover::{Hover, Thrust};
@@ -136,6 +136,15 @@ pub const SF_PACKED_UP: u32 = 1 << 16;
 /// SF_MANHACK_CARRIED: a metrocop carries it; SF_MANHACK_NO_DAMAGE_EFFECTS: no smoke.
 pub const SF_CARRIED: u32 = 1 << 19;
 pub const SF_NO_DAMAGE_EFFECTS: u32 = 1 << 17;
+
+/// The spawnflags of the manhack that this cop takes off his belt: packed, carried and waiting
+/// (SF_NPC_WAIT_FOR_SCRIPT), and its body fades when his does (SF_NPC_FADE_CORPSE).
+pub fn carried_flags(cop: &modkit_core::Entity) -> u32 {
+    const WAITS: u32 = 128;
+    const FADES: u32 = 512;
+    let own = cop.get("spawnflags").and_then(|v| v.trim().parse().ok());
+    SF_PACKED_UP | SF_CARRIED | WAITS | own.unwrap_or(0) & FADES
+}
 /// sk_manhack_health where skill.cfg leaves it out.
 pub const MAX_HEALTH: f32 = 25.;
 /// The deploy sequence's events: the engine starts, the blade opens, and it is done.
@@ -240,6 +249,9 @@ pub struct Manhack {
     pub held_yaw: Option<f32>,
     /// SF_MANHACK_CARRIED: a metrocop carries it, and it has no physics object yet.
     pub carried: bool,
+    /// Let go while it was packed: it falls until its engine starts.
+    #[serde(skip)]
+    pub falls: bool,
     /// A club's knock still to be aimed: the swing's direction and the damage before its 1.5.
     pub batted: Option<(Vec3, f32)>,
     /// A club's blow killed it, swung along this.

@@ -265,6 +265,8 @@ impl AiRuntime {
         };
         for request in requests {
             match request {
+                CopRequest::TakeManhack => self.manhack_marks.taken.push(id),
+                CopRequest::ThrowManhack => self.throw_manhack(scene, id),
                 CopRequest::Sentence(group) => {
                     self.say(id, group, world, scene);
                 }
@@ -426,14 +428,7 @@ impl AiRuntime {
                     let eye = origin + Vec3::Z * eye_z(world, id);
                     self.crab_throws.push((id, eye, yaw_of(scene, id), target));
                 }
-                CopRequest::Leap(velocity) => {
-                    // CBaseHeadcrab::Leap: off the ground (MoveOrigin(0, 0, 1) with headroom)
-                    // with the velocity; step_falls carries it and its LeapTouch.
-                    scene.states[id].origin.z += 1.;
-                    if let Some(actor) = self.actors.get_mut(&id) {
-                        actor.fall = Some((velocity, scene.time));
-                    }
-                }
+                CopRequest::Leap(velocity) => self.leap(scene, id, velocity),
                 CopRequest::Kick { start, forward } => {
                     let end = start + forward * 70.;
                     let (mins, maxs) = (-Vec3::new(16., 16., 18.), Vec3::new(16., 16., 18.));

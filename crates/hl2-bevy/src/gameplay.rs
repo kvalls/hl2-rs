@@ -456,62 +456,6 @@ impl Gameplay {
         self.ai.add_actor(id, &entity);
         Ok(id)
     }
-    /// CNPC_PoisonZombie AE_ZOMBIE_POISON_THROW_CRAB (DESIGN 14o session 38): a
-    /// npc_headcrab_poison from its pool template at the zombie's EyePosition with its
-    /// angles, SF_NPC_FALL_TO_GROUND (and SF_NPC_FADE_CORPSE when the zombie has it), set
-    /// on fire for 100 s when the zombie burns, then thrown at the enemy's eyes.
-    /// GetHeadcrabClassname's npc_headcrab_poison pool template (the same CBlackHeadcrab
-    /// as npc_headcrab_black, whose template stands in when the map has none).
-    fn black_crab_template(&self) -> Option<usize> {
-        ["npc_headcrab_poison", "npc_headcrab_black"]
-            .iter()
-            .find_map(|class| {
-                hl2_simulation::ai::spawn::templates(&self.world, class)
-                    .first()
-                    .copied()
-            })
-    }
-    fn throw_crabs(&mut self, physics: &mut Physics) {
-        for (zombie, eye, yaw, target) in std::mem::take(&mut self.ai.crab_throws) {
-            // GetHeadcrabClassname: npc_headcrab_poison (the same CBlackHeadcrab as
-            // npc_headcrab_black, whose pool template stands in when the map has none).
-            let Some(template) = self.black_crab_template() else {
-                self.zombie_split_failures
-                    .push(format!("{zombie}: no black headcrab template"));
-                continue;
-            };
-            let zombie_flags = self.world.entities[zombie]
-                .get("spawnflags")
-                .and_then(|v| v.trim().parse::<u32>().ok())
-                .unwrap_or(0);
-            let flags = hl2_simulation::npc_makers::SF_NPC_FALL_TO_GROUND | (zombie_flags & 512);
-            let crab = match self.create_from_template(
-                template,
-                eye,
-                yaw,
-                &[("spawnflags", flags.to_string())],
-                physics,
-            ) {
-                Ok(crab) => crab,
-                Err(e) => {
-                    self.zombie_split_failures
-                        .push(format!("{zombie} thrown crab: {e}"));
-                    continue;
-                }
-            };
-            if self.scene.fires.burning(zombie) {
-                let flammable = hl2_simulation::fire::Interactions {
-                    flammable: true,
-                    ..Default::default()
-                };
-                let now = self.scene.time;
-                self.scene.fires.ignite(crab, flammable, 100., 8., eye, now);
-            }
-            self.ai
-                .thrown_headcrab(zombie, crab, target, &mut self.scene);
-            self.thrown_crabs.push(crab);
-        }
-    }
     /// A raggib of `model` at `origin` with Source `angles` (degrees), ragdolled with `force`
     /// unless `posed_from` gives the NPC whose death pose it takes. None without a template.
     fn spawn_raggib(

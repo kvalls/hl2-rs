@@ -1,12 +1,13 @@
 //! A cop with a gun in combat (SDK npc_metropolice.cpp SelectCombatSchedule and the schedules it
 //! names): shoots, comes nearer while the gun rests, charges with a pistol, goes where he can see
 //! his enemy. Two of a squad shoot at one enemy at a time, and none for longer than some
-//! seconds. Not here: manhacks, cover after a fifth of his health in three seconds, bursts and airboats.
+//! seconds; who has a manhack throws it at a new enemy, or when he gets no slot. Not here: cover after a fifth of his health in three seconds, bursts and airboats.
 
+use super::manhacks::{Manhacks, DEPLOY};
 use super::{Context, Motor, Schedule, Schedules, TaskArg, TaskStatus};
 use crate::ai::conditions::{
-    COND_CAN_RANGE_ATTACK1, COND_ENEMY_OCCLUDED, COND_LOW_PRIMARY_AMMO, COND_NO_PRIMARY_AMMO,
-    COND_TOO_CLOSE_TO_ATTACK,
+    COND_CAN_RANGE_ATTACK1, COND_ENEMY_OCCLUDED, COND_LOW_PRIMARY_AMMO, COND_NEW_ENEMY,
+    COND_NO_PRIMARY_AMMO, COND_TOO_CLOSE_TO_ATTACK,
 };
 use crate::ai::schedule::{AiNpc, MoveStatus};
 use crate::ai::squad::{ATTACK_SLOTS, LAST_SHARED_SQUADSLOT};
@@ -73,7 +74,16 @@ fn between((low, high): (f64, f64), ctx: &Context) -> f64 {
 
 impl Gun {
     /// SelectCombatSchedule from COND_CAN_RANGE_ATTACK1 on.
-    pub(super) fn select(&mut self, npc: &mut AiNpc, ctx: &Context) -> &'static str {
+    pub(super) fn select(
+        &mut self,
+        npc: &mut AiNpc,
+        ctx: &Context,
+        manhacks: &Manhacks,
+    ) -> &'static str {
+        // SelectScheduleNewEnemy.
+        if npc.conditions.has(COND_NEW_ENEMY) && manhacks.deploys(npc) {
+            return DEPLOY;
+        }
         let has = |condition| npc.conditions.has(condition);
         let regulator = npc.shot_regulator.as_ref();
         let rests = regulator.is_some_and(|r| r.is_in_rest_interval(ctx.now));
@@ -81,7 +91,7 @@ impl Gun {
             return if rests {
                 ADVANCE
             } else {
-                self.attack(npc, ctx)
+                self.attack(npc, ctx, manhacks)
             };
         }
         if has(COND_TOO_CLOSE_TO_ATTACK) {
@@ -93,11 +103,15 @@ impl Gun {
         if has(COND_ENEMY_OCCLUDED) {
             return LINE_OF_FIRE;
         }
+        // SelectScheduleNoDirectEnemy.
+        if manhacks.deploys(npc) {
+            return DEPLOY;
+        }
         "SCHED_METROPOLICE_CHASE_ENEMY"
     }
 
     /// SelectRangeAttackSchedule: whoever gets no slot to shoot from advances.
-    fn attack(&mut self, npc: &mut AiNpc, ctx: &Context) -> &'static str {
+    fn attack(&mut self, npc: &mut AiNpc, ctx: &Context, manhacks: &Manhacks) -> &'static str {
         if ATTACK_SLOTS
             .into_iter()
             .any(|slot| self.enter(slot, npc, ctx))
@@ -105,6 +119,9 @@ impl Gun {
             return "SCHED_RANGE_ATTACK1";
         }
         self.shot_from = None;
+        if manhacks.deploys(npc) {
+            return DEPLOY;
+        }
         ADVANCE
     }
 
@@ -171,6 +188,7 @@ pub(super) fn run_task(
 mod tests {
     use super::*;
     use crate::ai::conditions::{Cond, COND_SEE_ENEMY};
+    use crate::ai::metropolice::CopRequest;
     use crate::ai::squad::Squad;
     use crate::npc_weapons::{builtin, RegulatorRule, ShotRegulator};
     use glam::Vec3;
@@ -196,8 +214,9 @@ mod tests {
 
     #[test]
     fn he_shoots_whom_he_can_and_looks_for_whom_he_cannot_see() {
-        let chosen =
-            |conditions: &[Cond]| Gun::default().select(&mut cop(conditions), &at(10., 500.));
+        let chosen = |conditions: &[Cond]| {
+            Gun::default().select(&mut cop(conditions), &at(10., 500.), &Manhacks::default())
+        };
         assert_eq!(
             chosen(&[COND_CAN_RANGE_ATTACK1, COND_SEE_ENEMY]),
             "SCHED_RANGE_ATTACK1"
@@ -224,7 +243,7 @@ mod tests {
             for (member, (gun, npc)) in cops.iter_mut().enumerate() {
                 npc.slots.look(Some(&squad), (member, Some(1)));
                 npc.slots.vacate();
-                chosen.push(gun.attack(npc, &ctx));
+                chosen.push(gun.attack(npc, &ctx, &Manhacks::default()));
                 npc.slots.report(Some(&mut squad), (member, Some(1)));
             }
             let advances = chosen.iter().filter(|s| **s == ADVANCE).count();
@@ -236,7 +255,38 @@ mod tests {
         assert!(shooters.iter().all(|count| *count > 20), "{shooters:?}");
         // Alone he never waits for a slot.
         let (mut gun, mut npc) = (Gun::default(), cop(&[]));
-        assert!((0..50).all(|s| gun.attack(&mut npc, &at(f64::from(s), 200.)) != ADVANCE));
+        assert!((0..50).all(|s| gun.attack(
+            &mut npc,
+            &at(f64::from(s), 200.),
+            &Manhacks::default()
+        ) != ADVANCE));
+    }
+
+    /// d1_canals_03's cage cops: they keep their manhack until EnableManhackToss.
+    #[test]
+    fn he_throws_his_manhack_at_a_new_enemy_once_he_may() {
+        let properties = vec![("manhacks".into(), "1".into())];
+        let entity = modkit_core::Entity { properties };
+        let mut manhacks = Manhacks::of(&entity, 8_521_732);
+        let chosen = |manhacks: &Manhacks| {
+            let mut npc = cop(&[COND_NEW_ENEMY, COND_CAN_RANGE_ATTACK1]);
+            Gun::default().select(&mut npc, &at(10., 500.), manhacks)
+        };
+        assert_eq!(chosen(&manhacks), "SCHED_RANGE_ATTACK1");
+        manhacks.enable();
+        assert_eq!(chosen(&manhacks), DEPLOY);
+        let mut asked = Vec::new();
+        manhacks.anim_event("AE_METROPOLICE_START_DEPLOY", &mut asked);
+        manhacks.anim_event("AE_METROPOLICE_DEPLOY_MANHACK", &mut asked);
+        assert!(matches!(
+            asked[..],
+            [
+                CopRequest::TakeManhack,
+                CopRequest::SetBodygroup { group: 1, value: 0 },
+                CopRequest::ThrowManhack
+            ]
+        ));
+        assert_eq!(chosen(&manhacks), "SCHED_RANGE_ATTACK1");
     }
 
     #[test]
