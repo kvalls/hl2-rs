@@ -2444,6 +2444,27 @@ Main validation: five setup/control tests pass; workspace checks pass with **459
 
 Checkpoint: 2026-10-16 session 21 (native canals pistol comparison: metrocop pistol regulator, assault behavior, aiscripted_schedule, player hitboxes; on wip/npc-ai-20261014, not on main); 2026-10-16 session 20 (F4 overlay redesign, AI on by default + ai_disable, citizen heads, DX-level VMT blocks, RPG launch flash, grate fences/gates, combine ball rules; on wip/npc-ai-20261014, not on main); 2026-10-15 session 19 (template makers, StartNPC, NPC health/hitboxes/sneak attacks, NPC weapons in hands, muzzle flashes/tracers, stunstick glow; on wip/npc-ai-20261014, not on main); 2026-10-15 session 18 (terminal-cop policing like native; DESIGN 14w NPC weapons: equip, weapon-model events, pistol fire/reload; on wip/npc-ai-20261014, not on main); 2026-10-14 session 17 (explosions break props, explosive barrels, arsenal + physics merged to main with deferred leftovers, step 14 next); 2026-10-14 session 16 (prop data, chunk gibs, displacement and clip collision, world hinges); 2026-10-13 session 15 (stacked-prop margin, prop CCD frame drop, gibs, NPC studio decals, hinges, debris props; branch head after b0dc562 + debris); session 14 (frag pickup, stuck-on-props fix, NPC hull boxes, prop drag fractions, VPhysics contact margin, prop impact damage/break sound; branch head 5e170d0+docs); session 13 (frag rigid body default); 2026-10-12 session 12 (Claude Code desktop, claude-opus-5-5): cloud arsenal + physics branches validated and fixed locally on `wip/cloud-physics-20261010` (not merged); 2026-10-10 session 11 (arsenal WIP); main unchanged since session 10 (dedeb19 README).
 
+## Current session 85 (2026-12-26)
+
+Branch wip/session85-20261226 off main (session 84, d021b5ee). **Not merged:** from 06:18 UTC the PC was shared with another project (owner), so no game runs, release builds, replays or pictures since; bin/ is session 84's build.
+
+**d1_canals_01 once more, whole:** 174 steps in 320.6 s, 95 health at the exit, next map loaded. A drum in a doorway no longer stops the walker: he steps aside, then jumps over it.
+
+**For d1_canals_01a** (DESIGN "14z-z32"):
+
+- Mounted guns: the cop goes to the emplacement gun, fires at the citizens and at the player; the player takes it with Use.
+- Cars that NPCs drive: scripts, wheels, engine sounds, drivers on path_corners and path_tracks.
+- The APC: gun, rockets that home in, damage by blasts only, smoke, chunks, wreck. On the installed map (in a test) the first one drives over its ramp, stops above the gun room and brings the gun down with five rockets; the second one drives its tracks. The APCs of d1_canals_06 drive theirs to the end, those of _07, _10, _11 and _12 stand where the maps put them (tests over the installed maps).
+- Vehicles set off triggers for physics objects: one of them sends an APC's driver of d1_canals_06 away.
+- Damage filters are asked for every blow. Until now a blast spared whatever had one, a bullet hit it all the same.
+- SetRelationship, ai_sound, crows that walk to where they peck; triggers that wait for the player's look, color blends.
+
+**Looks:** citizens of group02 are no longer magenta (a doubled path separator); bullet holes in sand; every camera draws what its own eye sees; the water's mirror draws only the part of its picture that the surface covers.
+
+**Checked:** 1254 tests of the simulation, 200 of the host crate (two known failures that only a release build shows), strict Clippy for the simulation, the asset, core and host crates with all targets, formatting, the architecture check. Over the installed files: 400 tests of what changed (vehicles, APC, choppers, zombies, scanners, crabs, barnacles, breaking, projectiles, mounted guns, triggers, microphones, filters, water, models), all pass. Not run: the rest of the tests over installed files, release build, packaged replays, regression pictures.
+
+**Open:** everything above since 06:18 UTC is **not tested** in the packaged game. The route of d1_canals_01a is drafted, not walked: how a player gets past the barricade at y 5504 to 5632 is not known yet. Retail comparison of the APC's ride height, ways and rockets. Session 84's open differences stand.
+
 ## Current session 84 (2026-12-26)
 
 Branch wip/session84-20261225 off main (session 83, e50e9920). JOBS=3. @OrbitalMan's PR #5 had the fog, the grass, the light on displacements, portal windows and water; it had no transitions between poses.
@@ -3334,6 +3355,11 @@ Claude Code desktop, `claude-opus-5-5`. No subagents. New branch `wip/session35-
 - Tests: hl2-simulation 371 (new: settle timing and impact reset; a landed ragdoll rests and an impact wakes it, a forced sleep holds), strict Clippy and fmt clean; hl2-bevy: only the two known release-only should_panic image tests fail (PR #2's, since session 32). Owned suite (HL2_ROOT, --ignored): 63 pass, 0 fail (artifacts/s35/owned-suite.log). Regression artifacts/s35-regression: movement 26/26, weapons 17/17, attention 26/26; finals vs s34-regression: Breen slate 9 px (max 5), the rest identical.
 
 ### Open bugs and issues for future branches (consolidated 2026-10-28, owner request)
+
+Session 85 (details in "Current session 85"):
+- Not tested in the packaged game: mounted guns after the merge, the APC, damage filters, the mirror's window, each camera's own set of draws. No frame times.
+- APC: a rocket under water has no splash, chunks and pieces do not burn; ride height, ways and rockets were not compared with retail. SetRelationship has no priorities.
+- Cars for the player (jeep) are not built; `vehicles/wheels.rs` is meant for them.
 
 Session 84 (details in "Current session 84"; the open lists of sessions 79 to 83 stand in their own sections):
 - Frame time: the mirror of far water costs up to 9 ms on open maps (d2_coast_03 22.0 to 30.8 ms, 1280x720): it is drawn whole for a few pixels, and what only the mirrored eye sees is drawn for the main view too.

@@ -2668,6 +2668,32 @@ Crates and pallets sank in every canal. `hl2-simulation/src/physics/buoyancy.rs`
 
 Validation: unit tests (a box of 500 and 800 kg per cubic metre and one of iron, rising water), the canal of d1_canals_01 beside retail.
 
+14z-z32. Mounted guns, cars that NPCs drive, the APC, damage filters (2026-12-26)
+
+d1_canals_01a needs them: a cop at an emplacement gun, then an APC that shoots the gun room to pieces. Rules from the Source SDK (`server/vehicle_base.cpp`, `server/npc_vehicledriver.cpp`, `server/hl2/vehicle_apc.cpp`, `npc_apcdriver.cpp`, `weapon_rpg.cpp`, `func_tank.cpp`, `server/filters.cpp`); the car controller's from the installed physics library (private analysis, own code).
+
+**Mounted guns** (`func_tank`, `func_tank/{fire,hands}.rs`, `ai/runtime/gunners.rs`): the map's rates, ranges and spread; an NPC goes to the gun, mans it and leaves it; the player takes it with Use from its control volume, his weapon away and his view on the barrel. Rocket and mortar tanks are missing.
+
+**A car** is four layers, each of them testable alone:
+
+- `source_assets::vehicle_script`: the vehicle's script (body, axles, engine, steering, sounds), from the owned files.
+- `vehicles/wheels.rs`: the controller. Steering by speed, engine, gears, boost, brakes. IVP's solver of real wheels is closed, so the suspension and the tires are ours: every wheel is a ball on a spring along the body's axis, and the friction of all tires is solved together, once per tick before the bodies move. `physics/vehicles/wheel_casts.rs` asks the world what a wheel stands on; a wheel meets `func_vehicleclip` like the body does.
+- `vehicles/driver.rs`: who drives. A marker runs ahead of the car on a curve through the `path_corner`s or `path_track`s; from it come the wanted speed and direction, and from them throttle, brake and steering, ten times a second.
+- `vehicles/driven.rs`: map, script and model together: templates, the driver's and the car's inputs, wheels in the model's pose, `engine_sounds.rs`. A parked car sleeps; only gas wakes it. Vehicles are physics objects for the maps' triggers.
+
+**The APC** (`apc.rs`, `apc/missile.rs`, `apc/yard.rs`, the shooting in `ai/runtime/apcs.rs`): only with a driver does it shoot. The gun fires bursts of the AR2's rounds within 1250 units and its cone; beyond, up to 5500 units, salvos of five rockets, one every 1.5 s, that home in on the driver's enemy or on an `info_apc_missile_hint` that has him in its box. Only blasts and the airboat's gun hurt it; every quarter of its health throws a chunk and smokes for five seconds; the last blow ends in five fireballs, four last rockets and the pieces of its wreck.
+
+- The driver looks for enemies as every NPC does, through `helicopters/seeker.rs`, which the hunter-chopper uses too.
+- Rockets are projectiles (`projectiles/missiles.rs`): they fly by their own guidance, meet the player as well as the world, and can be shot down by the airboat's gun.
+
+**Filters** (`entities/filters.rs`, after @OrbitalMan's PR #5): one judge for triggers, microphones and damage: by name, by class, by kind of damage, several together. `refuse_damage` asks it for every blow, so a blast no longer spares whatever has a filter. `SetDamageFilter` changes it while the map runs; `SetRelationship` (`goal_inputs/set_relationship.rs`) makes one NPC hate or like others.
+
+**Triggers.** `entities/look_triggers.rs`: trigger_look counts how long the player inside it looks at its target (the host tells the scene his view each tick) and fires, or times out.
+
+Not built: the splash of a rocket under water, burning chunks and pieces, priorities of relationships, a driver who leaves, cars the player drives (jeep: `wheels.rs` is meant for it).
+
+Validation: unit tests of each layer; the wheel code alone in a crate of its own; owned-file tests on d1_canals_01a: both APCs from their templates along their ways, the first one stops above the gun room, kills the bullseye with its fifth rocket, and the gun and its shield go; the APCs of d1_canals_06 drive their tracks, the parked ones of the later canals stand still. Not tested: any of it in the packaged game, the ride beside retail's.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.
