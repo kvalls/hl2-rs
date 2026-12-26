@@ -14,9 +14,13 @@ use super::schedule::{
     base_select_schedule, AiNpc, Behavior, Context, Motor, Schedule, Schedules, TaskArg,
     TaskStatus, MEMORY_FLINCHED, MEMORY_INCOVER,
 };
+use super::squad::{ATTACK_SLOTS, LAST_SHARED_SQUADSLOT};
 use glam::Vec3;
 use serde::Serialize;
 
+/// SQUAD_SLOT_ENGAGE1..4 of the fast crabs.
+const ENGAGE_SLOTS: std::ops::RangeInclusive<i32> =
+    LAST_SHARED_SQUADSLOT..=LAST_SHARED_SQUADSLOT + 3;
 /// HEADCRAB_MIN_JUMP_DIST / HEADCRAB_MAX_JUMP_DIST.
 pub const MIN_JUMP_DIST: f32 = 48.;
 pub const MAX_JUMP_DIST: f32 = 256.;
@@ -416,10 +420,13 @@ impl Behavior for Headcrab {
     /// flinches (a hop) at most every U(1, 3) s; a panicking crab takes cover and, once in
     /// cover, stops panicking and lurks (SCHED_HEADCRAB_AMBUSH).
     fn select_schedule(&mut self, npc: &mut AiNpc, ctx: &Context) -> String {
-        // CFastHeadcrab::SelectSchedule: leap whenever it can (SQUAD_SLOT_ATTACK1..2 are
-        // taken as free: no strategy slots yet; no ceiling crabs).
+        // CFastHeadcrab::SelectSchedule: leap whenever it can, two of a squad at a time (no
+        // ceiling crabs).
         if self.fast && npc.conditions.has(COND_CAN_RANGE_ATTACK1) {
-            return "SCHED_RANGE_ATTACK1".into();
+            if npc.slots.occupy(ATTACK_SLOTS) {
+                return "SCHED_RANGE_ATTACK1".into();
+            }
+            npc.conditions.clear(COND_CAN_RANGE_ATTACK1);
         }
         if self.black {
             let damaged =
@@ -452,7 +459,7 @@ impl Behavior for Headcrab {
         }
         interrupts
     }
-    fn translate_schedule(&mut self, name: &str, _npc: &AiNpc, ctx: &Context) -> String {
+    fn translate_schedule(&mut self, name: &str, npc: &mut AiNpc, ctx: &Context) -> String {
         // CBlackHeadcrab::TranslateSchedule: a failed cover run past the panic time
         // gives up hiding and chases.
         if name == "SCHED_FAIL_TAKE_COVER" && self.black && self.panic && ctx.now > self.panic_stop
@@ -460,11 +467,14 @@ impl Behavior for Headcrab {
             self.panic = false;
             return "SCHED_CHASE_ENEMY".into();
         }
-        // CFastHeadcrab::TranslateSchedule: it patrols instead of standing idle (the chase
-        // needs a free SQUAD_SLOT_ENGAGE1..4: taken as free).
+        // CFastHeadcrab::TranslateSchedule: it patrols instead of standing idle, and when four of
+        // its squad chase already.
         if self.fast {
             match name {
                 "SCHED_IDLE_STAND" => return "SCHED_PATROL_WALK".into(),
+                "SCHED_CHASE_ENEMY" if !npc.slots.occupy(ENGAGE_SLOTS) => {
+                    return "SCHED_PATROL_WALK".into();
+                }
                 "SCHED_RANGE_ATTACK1" => return "SCHED_FAST_HEADCRAB_RANGE_ATTACK1".into(),
                 _ => {}
             }
@@ -594,11 +604,11 @@ mod tests {
         npc.conditions.set(COND_CAN_RANGE_ATTACK1);
         assert_eq!(crab.select_schedule(&mut npc, &ctx), "SCHED_RANGE_ATTACK1");
         assert_eq!(
-            crab.translate_schedule("SCHED_RANGE_ATTACK1", &npc, &ctx),
+            crab.translate_schedule("SCHED_RANGE_ATTACK1", &mut npc, &ctx),
             "SCHED_FAST_HEADCRAB_RANGE_ATTACK1"
         );
         assert_eq!(
-            crab.translate_schedule("SCHED_IDLE_STAND", &npc, &ctx),
+            crab.translate_schedule("SCHED_IDLE_STAND", &mut npc, &ctx),
             "SCHED_PATROL_WALK"
         );
         assert!(fast_sees_height(false, 0., 149.));
@@ -614,7 +624,7 @@ mod tests {
         // The classic crab still translates to its own schedule and stands idle.
         let mut classic = Headcrab::for_class("npc_headcrab");
         assert_eq!(
-            classic.translate_schedule("SCHED_IDLE_STAND", &npc, &ctx),
+            classic.translate_schedule("SCHED_IDLE_STAND", &mut npc, &ctx),
             "SCHED_IDLE_STAND"
         );
     }
@@ -648,12 +658,12 @@ mod tests {
         // A failed cover run after the panic time chases instead.
         crab.start_panic(ctx.now, 3.);
         assert_eq!(
-            crab.translate_schedule("SCHED_FAIL_TAKE_COVER", &npc, &ctx),
+            crab.translate_schedule("SCHED_FAIL_TAKE_COVER", &mut npc, &ctx),
             "SCHED_ALERT_FACE"
         );
         ctx.now = 13.5;
         assert_eq!(
-            crab.translate_schedule("SCHED_FAIL_TAKE_COVER", &npc, &ctx),
+            crab.translate_schedule("SCHED_FAIL_TAKE_COVER", &mut npc, &ctx),
             "SCHED_CHASE_ENEMY"
         );
         // Damage interrupts all but the leap and a flinched cover run.
@@ -785,7 +795,7 @@ mod tests {
             "SCHED_FAIL"
         );
         assert_eq!(
-            crab.translate_schedule("SCHED_RANGE_ATTACK1", &npc, &Context::default()),
+            crab.translate_schedule("SCHED_RANGE_ATTACK1", &mut npc, &Context::default()),
             "SCHED_HEADCRAB_RANGE_ATTACK1"
         );
     }

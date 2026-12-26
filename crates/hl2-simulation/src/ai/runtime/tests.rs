@@ -3,6 +3,7 @@ use crate::ai::conditions::COND_PROVOKED;
 use modkit_core::Entity;
 
 mod escort;
+mod manhack_throw;
 mod noticing;
 mod scripting;
 mod squad_recall;
@@ -2195,37 +2196,4 @@ fn authored_player_squad_member_gains_follow_at_once() {
         panic!("humanoid");
     };
     assert!(h.follow.as_ref().is_some_and(|f| f.joined_at > 0.));
-}
-
-#[test]
-fn an_npc_placed_to_wait_for_a_script_waits_until_it_is_hurt() {
-    let soldier = |flags: &str| {
-        let soldier = entity(&[
-            ("classname", "npc_combine_s"),
-            ("origin", "450 0 0"),
-            ("spawnflags", flags),
-        ]);
-        let world = World {
-            entities: vec![soldier],
-            ..Default::default()
-        };
-        let mut r = Rig {
-            scene: Scene::new(&world),
-            physics: Physics::new(&world),
-            controller: Controller::new(None, Default::default()),
-            ai: AiRuntime::new(&world, None),
-            world,
-        };
-        r.ai.enabled = true;
-        run(&mut r, 60, player_at(900.));
-        let waiting = r.ai.actors[&0].npc.schedule.clone().unwrap_or_default();
-        r.ai.actors.get_mut(&0).unwrap().damage_taken = 5.;
-        run(&mut r, 20, player_at(900.));
-        let after = r.ai.actors[&0].npc.schedule.clone().unwrap_or_default();
-        [waiting, after]
-    };
-    let [waiting, hurt] = soldier("128");
-    assert_eq!(waiting, "SCHED_WAIT_FOR_SCRIPT");
-    assert_ne!(hurt, "SCHED_WAIT_FOR_SCRIPT");
-    assert_ne!(soldier("0")[0], "SCHED_WAIT_FOR_SCRIPT");
 }

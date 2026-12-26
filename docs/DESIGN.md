@@ -3877,6 +3877,105 @@ Not built: the splash of a rocket under water, burning chunks and pieces, priori
 
 Validation: unit tests of each layer; the wheel code alone in a crate of its own; owned-file tests on d1_canals_01a: both APCs from their templates along their ways, the first one stops above the gun room, kills the bullseye with its fifth rocket, and the gun and its shield go; the APCs of d1_canals_06 drive their tracks, the parked ones of the later canals stand still. Not tested: any of it in the packaged game, the ride beside retail's.
 
+14z-z33. The Combine dropship (2026-12-26)
+
+d1_canals_06 and _12, the coast and City 17 bring soldiers and cars with it. Rules from the Source SDK (`server/hl2/npc_combinedropship.cpp`, `cbasehelicopter.cpp`, `physics_main.cpp`); it shares `base_helicopter` (`Body`, `Craft`: switches, thinking, wash) and `track_pather` with the hunter-chopper.
+
+- `ai/dropship.rs`: the mind. Ten thinks a second: along its `path_track`s, to a land target (level out, sink, touch down, unload, lift off), a hover, or down to something it picks up. It answers with commands and knows no world; `dropship/flight.rs` is its flight model, `dropship/gun.rs` the gun under its container, `dropship/sounds.rs` what is heard of it.
+- On the ground friction stops it, and what does not move does not turn (PhysicsStepRunTimestep): so it stands level however long it waits.
+- `ai/dropship/container.rs`: the container is an entity of its own (`prop_dropship_container`). Only blasts and the airboat's gun hurt it, a blast always by a quarter; what hits the ship hits the container; when it breaks, the ship flies on empty and tells how many soldiers were still inside. Its pieces come from its model's collision file.
+- `ai/dropship/parts.rs`: what a ship creates when it spawns (container or jeep, one `scripted_sequence` per soldier) is added to the map's entities at load, before models are read, hidden, with its ship's index in a key. So the loaders, the physics and the scripts we have do the rest.
+- `ai/dropship/squadron.rs` keeps ships and containers and what the map told them; `ai/runtime/dropships.rs` is the stage: it looks up targets, carries the bodies and places the loads. An APC or a prop on its hook is a physics body: `Scene::haul_loads` holds it from the physics step, a tick ahead of where the physics carries it, and the two do not collide (`Physics::keep_apart`).
+- `ai/runtime/dropships/troops.rs`: the soldiers come out of the held templates one after another (`npc_makers/brought.rs`; a template that is used up is copied), run out by their script (`Dropship_Deploy`) and walk to the ship's dust-off points without minding what they hear (SCHED_DROPSHIP_DUSTOFF). Whoever stands where the run ends holds the next one back for a second.
+
+Not built: rollermines (they have no AI yet) and striders as loads, a second ship from the same template (it flies without its container), the blocker that keeps others off the end of the run for 2.5 s, flames and smoke on the thrown pieces.
+
+Validation: unit tests of the mind, the flight, the gun, the container and the stage. On the installed maps (tests, not the packaged game): d1_canals_06, it lands at its target, stands level until StopWaitingForDropoff, lets three cops out who end on their points, and is gone at the end of its path; d1_canals_12, it brings its APC and drops it when that is destroyed. Packaged runs beside retail when games may run again.
+
+14z-z34. Thrown grenades (2026-12-26)
+
+Since rapier 0.36 the sweep of fast bodies leaves out a cylinder inside a compound, which was the grenade's shape: hard throws passed walls 16 units thick. It is a prism of 32 sides now (thrown grenades only: props made at runtime collide as their files say, which matches retail's pushed barrel within 10 units over four seconds, where a round one creeps), whose contacts with large brushes are exact as well (a cylinder's normals leaned by up to 9 degrees). Friction works against the way each contact slides: the solver bounds it by the push that every direction would need, which brakes a long thin body across its way when it lands on one end. A landing brakes half as much, fitted to five throws recorded in retail; the replay of these five is a test of the simulation (`projectiles/frag_replay.rs`). The solver's bound holds for every other body too; whether it shows on props is not known.
+
+14z-z35. Answers to the player (2026-12-26)
+
+Nobody answered the player's Use: citizens fired no OnPlayerUse, and the lines of the first maps ("Don't drink the water") did not exist here. They are answers of the talker rules, chosen by contexts.
+
+- Contexts (`entities/contexts.rs`): the key ResponseContext and the inputs AddContext, RemoveContext and ClearContext of every entity; "name:value:seconds", several with commas. The rules ask for a character's own contexts, the global states, and the world's with "world" before their names. A rule may leave a context on its speaker or on the world (applycontext).
+- Use (`ai/runtime/answers.rs`): OnPlayerUse, then CNPC_Citizen::SimpleUse: the rules' answer to TLK_USE, else a greeting the first time and small talk later; OnDenyCommanderUse when he has nothing of the last two to say and does not follow the player anyway. Barney and Alyx only answer TLK_USE, no sooner than their last answer allows. Who is used answers while another ally talks, but not while he speaks himself, under a script, or in a scene with a line still to come. What a prop thrown by the player hits says so (TLK_PLYR_PHYSATK).
+- Scenes of one's own (`entities/choreography/spoken.rs`, the SDK's CInstancedSceneEntity): an answer that is a scene plays with its face, gestures, looks and captions under its speaker's id, which no map scene has; it is gone when it ends, when he dies or when he answers anew. The allies' calls in a fight play their whole scenes the same way now, not only their first sound. The only actor of such a scene is its speaker, whatever name the file has for him.
+- Loading: the answers to the player are loaded for what the map has people, names, contexts and a global state for (`ai/talker/on_map.rs`): five waves more on d1_trainstation_01. The rules and scenes take under 0.1 s off the main thread, as before.
+- The SDK's odds are the percentage of answers that stay unsaid; ours had it the other way round.
+- Remarks in a scene (InterjectResponse, 21 outputs in Kleiner's lab): one of its actors, in random order, for whom the rules have an answer to what fell over, and whose part leaves time for the whole of it (PERMIT_RESPONSES events). A search uses up what a `norepeat` answer has, spoken or not. In a test on the installed map Kleiner and Alyx make theirs in lab02_lcs, Kleiner in lab03a_lcs; Barney has none of his there.
+
+Checked against the Source SDK 2013 and the installed rules, scenes and maps; the retail binary was not read for it. On the installed d1_trainstation_01 to _03 and d1_canals_01 (a test) everybody was used once: who has an answer in the rule files gives it, whose rule is empty stays silent. Not built: the squad that follows the player (TLK_QUESTION and its answer when a free citizen is used in d3_c17), vortigaunts, who heal on Use, the general small talk between citizens. **Not seen or heard in the game yet.**
+
+14z-z36. What damage pushes (2026-12-26)
+
+- Explosions pushed objects 7.6 times too weakly: CalculateExplosiveDamageForce gives 75 kg four units a second for each point of damage (400 at most, 15 % more or less), towards the middle of the object. `Physics::damage_push` takes every push of bullets, bolts and blasts.
+- A blast sets moving what a strong enough push frees (`forcetoenablemotion`); until now only bullets did.
+- The key `nodamageforces` and the inputs EnableDamageForces and DisableDamageForces: damage that does not push (the two wooden piers of d1_canals_07, whose parts must not fly before a leg breaks, and four props of later maps). The push that sets a held one moving still counts.
+
+Source SDK 2013 and the installed maps; the server's strings name the key. Not compared with retail in the game: how far barrels and crates fly is **not tested** there, and replays with explosions may change.
+
+14z-z37. What the map lays over the view and changes on its models (2026-12-26)
+
+- `env_screenoverlay` (`entities/screen_overlay.rs`): StartOverlays, StopOverlays, SwitchOverlay; each material for its time, the last until it is stopped; a second overlay waits for the first to be stopped, as in the client. The picture (`hud/overlays/materials.rs`) lies over the 3D view after the fade and before the HUD, added to it, in the frames and the `$color` of its material and scaled by the exposure. The three of the teleporter (61 frames each) are read with the map. Differences: drawn after bloom, where Source draws it before; `Modulate` materials (the binoculars of d2_coast_03) are not drawn.
+- `material_modify_control` (`entities/material_control.rs`): SetMaterialVar on `$frame`, the only variable the campaign sets; all frames of a MaterialModify picture are loaded, and the parent's draws show the one that is set (the eye scanner and the small teleporter in Kleiner's lab, also in d3_c17_01).
+
+Source SDK 2013 and the installed maps and materials. **Not seen in the game yet.** Cost: nothing without the entities; else one lookup per such draw and frame, and one more quad while an overlay shows.
+
+14z-z38. Smoke that fills a brush, and how strong a material's smoke is (2026-12-26)
+
+- `func_smokevolume` stands in 33 campaign maps (three of the station, the canals, Ravenholm, the coast, City 17, the citadel) and was not drawn. `map_effects/smoke_volume.rs`: a lattice of puffs `ParticleSpacingDistance` apart, none in the solid, each with the light of its place and thinned by the cube of its distance to solid things within 100 units; neighbours change places on a cosine within `spacing / (MovementSpeed + 0.1)` seconds; colour between the two colours times the light, or plus it (emissive); nothing within 10 units of the eye, all of it from 30. SetDensity (over `DensityRampSpeed`), SetRotationSpeed, SetMovementSpeed.
+- Placing costs six traces a puff: sixteen a frame, so a map's first second holds them all (0.7 ms a frame while it lasts; nothing at loading). Then 0.12 ms a frame in the lab's map with 415 puffs, the most but for the citadel's 604. Their quads (`effects/smoke.rs`) go through the shared quad buffer (`effects/quads.rs`), made anew each frame because all puffs move and face the view; none for a volume without density or behind the eye.
+- `load_sprite` honours `$alpha` and `$color2` with the conditions of their keys (`srgb?$alpha`, `vmt_vars`, now in source-assets). `particle/particle_smokegrenade` has `.27`: the dust of bullets, env_dustpuff and env_ar2explosion was drawn 3.7 times too dense.
+
+Source SDK 2013 (func_smokevolume.cpp, c_func_smokevolume.cpp, particle_util.h) and the installed maps and materials. **Not seen in the game yet, not compared with retail.** Differences: no `$depthblend` (particle_noisesphere's soft edges at walls), a volume does not move with a parent, the light is the ambient cube's mean.
+
+14z-z39. Sprites on the paths of a model nobody sees (2026-12-26)
+
+- `env_particlescript` (d1_trainstation_06, d1_canals_01, d1_eli_02): the flocks of scanners round the citadel and over the scrapyard. `map_effects/path_effects.rs`: SetSequence starts a sequence; its events 6002 and 6003 put a sprite on an attachment and clear it, so what shows follows from the sequence and the time alone and nothing has to be kept. In the miniature sky the paths are the sky's scale larger, and the quads go to its camera's layer; `$spritesize` is half their width, `$nofog` keeps the fog off, and all pictures of an animated material are loaded (sixty of `sprites/scanner_dots1`). The models are read with the sequences that the map's outputs name.
+- A sprite's material is read in `projectile_visuals/sprite.rs` ([`Look`]); the quads of the host are in `effects/quads.rs`.
+
+Source SDK 2013 (env_particlescript.cpp, c_env_particlescript.cpp) and the installed maps, models and materials: 54 sprites in d1_canals_01, 65 in d1_eli_02. **Not seen in the game yet.** Cost: a pose and nine to thirty quads for each script that plays.
+
+14z-z40. The effects on the teleporter's passenger; tiling sprites (2026-12-26)
+
+- `env_effectscript` (d1_trainstation_05, d2_prison_08): `map_effects/scripted_effects.rs` reads the effects of its script file; its sequence's events start and stop sprites and trails on its attachments. A trail keeps a point for each two units moved, at most 64, each for `fadetime` seconds; from its stop on an effect fades over the same time, in place with `stopfollowonkill`. The trails are drawn with the smoke volumes (`effects/smoke.rs`); a piece of a trail has the mean alpha of its two ends.
+- Sprites were sampled clamped at their edges whatever their texture said. `vtf::repeats` reads the texture's own flags: an `env_beam`, whose texture tiles every 100 units, showed only its first tile and then a smear.
+
+Source SDK 2013 (env_effectsscript.cpp, SpriteTrail.cpp) and the installed script, model and maps: up to 56 effects at once, 655 pieces, at most 0.8 ms in an unoptimized frame, all gone after 15 s. **Not seen in the game yet.**
+
+14z-z41. The Citadel's energy cores and the tool that opens locks (2026-12-26)
+
+- `env_citadel_energy_core` (51 in eight maps, from d2_prison_08 on) and `env_alyxemp` (d2_prison_06 to 08, d3_c17_07, d3_breen_01) are one effect with two tempers: `map_effects/energy_cores.rs`. StartCharge, StartDischarge and Stop change its state; a core throws its sprites every tick (retail: every frame), the tool 32 times a second. Specks fly into a core as CParticleAttractor pulls them. Sizes are bytes as in SimpleParticle and wrap round at 256, which leaves the final blast's core (scale 128) nothing but its specks.
+- While the tool discharges, a beam (`env_beam::Strike`, now with a width at each end) runs from the target to its tip, and `EffectKind::GaussSparks` flies where it strikes.
+- `effects/smoke.rs` draws the sprites of a core with the smoke and the trails, through the same quad buffer.
+
+Source SDK 2013 (citadel_effects.cpp, env_alyxemp.cpp, c_citadel_effects.cpp, c_env_alyxtemp.cpp, particles_attractor.cpp, particles_simple.cpp) and the installed maps, materials and sound scripts. Eleven cores at once (d3_citadel_03): 1011 sprites, 0.05 ms a tick and 0.6 ms a frame in an unoptimized build. **Not seen in the game yet**; a core out of sight behind walls is still drawn.
+
+14z-z42. One-time scripts remove themselves (2026-12-26)
+
+A `scripted_sequence` without SF_SCRIPT_REPEATABLE is gone once its post idle has played, or its action without one, unless that idle loops; from then on BeginSequence and MoveToPosition do nothing (Source SDK scripted.cpp PostIdleDone, `m_bInitiatedSelfDelete`). Before, any trigger that fired twice played such a script again: 72 of the 96 scripts of d1_trainstation_01, 02, 03, 05 and d1_canals_01 are of this kind. Retail removes it 0.1 s later; ours at once. Unit test; the replays have not run on it.
+
+14z-z43. Two of a squad shoot at one enemy (2026-12-26)
+
+Every member of a squad shot at once; only manhacks took turns. Source gives a squad two attack slots per enemy (SQUAD_SLOT_ATTACK1 and 2), and what somebody without one does depends on the class (Source SDK ai_squad.cpp, ai_basenpc_squad.cpp, npc_metropolice.cpp, npc_combine.cpp, npc_playercompanion.cpp, npc_citizen17.cpp, npc_headcrab.cpp; retail not compared):
+
+- `ai::squad::Slots`, one per NPC: what it holds and what it sees of its mates' slots. The runtime lets it look before it chooses and writes back after; it is given up at every change of schedule, with the enemy, on death and on leaving the squad. Alone every slot is free.
+- Gun cops shoot from one slot for 2 to 6 s, then need the other or advance (TryToEnterPistolSlot); one of a squad charges at a time.
+- Soldiers (`humanoid/combine.rs`): without a slot they throw a grenade (one at a time) or take cover, wait there until a slot is free (COND_COMBINE_ATTACK_SLOT_AVAILABLE), or run at an enemy they see when no cover is found. An enemy hidden farther than 3000 units away is approached by all. A new enemy: the first who can opens fire at once, the leader shoots too or keeps watch, the others throw, press on or take cover.
+- Cops whose assault or standoff has no order of its own for them: two shoot, the others keep facing the enemy where they stand (`metropolice/behaviors.rs`, CAI_BaseNPC::SelectCombatSchedule with UseAttackSquadSlots, which only cops have).
+- Citizens and other companions stand off without a slot; whoever shoots while walking needs one too, except the companions with a name.
+- Who opens fire on the player as the first of his squad waves it on before that, once in his life and only from 256 units on (SCHED_COMBINE_SIGNAL_SUPPRESS, ACT_SIGNAL_GROUP; the sequence is in the installed soldier's animations).
+- Fast headcrabs: two leap, four chase, the others patrol.
+
+Not here: the citizens' two rocket launcher slots and the slot for arrests. Checked by unit tests (three cops take turns, three soldiers share) and the tests on the installed files; the replays have not run on it, and fights will turn out differently: each changed outcome has to be compared with retail.
+
+14z-z44. Cops throw their manhacks (2026-12-26)
+
+Cops with the key `manhacks` (two each in d1_canals_03, 08 and 13) carry one on the belt and throw it at a new enemy, when they get no slot to shoot from, or when they have nothing better to do; one of a squad at a time, and not while the spawnflag 0x800000 is set, which EnableManhackToss clears (Source SDK npc_metropolice.cpp; events and body group checked in the installed models). `metropolice/manhacks.rs` decides. AE_METROPOLICE_START_DEPLOY takes it off the belt: the host makes an npc_manhack from its template, packed and in the left hand (`hand_manhack`). AE_METROPOLICE_DEPLOY_MANHACK lets go (`runtime/manhacks/carried.rs`): 250 units/s up, falling until its engine starts, with the cop's enemy and in his squad. If he dies first it drops from his hand. Unit tests for the choice, the events and the flight; not seen in the game.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.
@@ -5541,8 +5640,7 @@ the second sequence of `$dualsequence` materials, `$depthblend`, and `Refract` m
   player is not dissolved but killed at once (`CEntityDissolve::Create`); one who flies touches no trigger.
 - **Motion triggers** leave an order for each object inside (`object_orders.rs`); the physics step asks what
   it adds. An object at rest stays asleep unless it has just come in. No installed map sends them inputs.
-- **Energy cores** (`map_effects/energy_core.rs`) keep no particles: each is worked out from the time it was
-  born, at 60 a second. The original adds some every frame; the rate is ours. Sizes are bytes, as there.
+- **Energy cores** are main's since its session 86 ("14z-z41"); they still show only with a free line of sight.
 - **`Core`** is a kind of Refract with a flow map and a color row that `$flowmaptexcoordoffset` picks. Its
   center and width are numbers in the original shader, true for `ep1_citadel_03` only. It takes an HDR
   cubemap as stored, a sixteenth of what other shaders see.

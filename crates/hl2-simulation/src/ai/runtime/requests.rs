@@ -2,8 +2,9 @@
 //! objects, +USE, missiles, lasers, combat sounds and dispositions.
 
 use super::{
-    center_z, classify, eye_z, senses, speech, yaw_of, zombie, AiClass, AiRuntime, Class, Context,
-    CopRequest, Disposition, MeleeHit, PhysicsSight, PlayerHit, PlayerState, SightWorld, PLAYER,
+    center_z, classify, eye_z, push, senses, speech, yaw_of, zombie, AiClass, AiRuntime, Class,
+    Context, CopRequest, Disposition, MeleeHit, PhysicsSight, PlayerHit, PlayerState, SightWorld,
+    PLAYER,
 };
 use crate::ai::host::EYE_HEIGHT;
 use crate::entities::Scene;
@@ -35,6 +36,20 @@ struct Claw {
     damage: Option<f32>,
 }
 
+/// The player looks at NPC `id`, and nothing is between them.
+pub(super) fn seen_by(
+    player: PlayerState,
+    id: usize,
+    world: &World,
+    scene: &Scene,
+    physics: &Physics,
+) -> bool {
+    let feet = scene.states[id].origin;
+    let sight = PhysicsSight { physics, world };
+    speech::looks_at(player, feet)
+        && sight.visible(player.eye(), feet + Vec3::Z * EYE_HEIGHT, &[id])
+}
+
 impl AiRuntime {
     /// An ally's line for `concept`, with what the response rules ask about the player.
     fn ally_concept(
@@ -46,10 +61,7 @@ impl AiRuntime {
         physics: &Physics,
         player: PlayerState,
     ) {
-        let feet = scene.states[id].origin;
-        let sight = PhysicsSight { physics, world };
-        let seen = speech::looks_at(player, feet)
-            && sight.visible(player.eye(), feet + Vec3::Z * EYE_HEIGHT, &[id]);
+        let seen = seen_by(player, id, world, scene, physics);
         self.ally_say(id, concept, world, scene, (player, seen));
     }
     /// Would a stunstick hit knock the player out (the cop's policing goal)?
@@ -253,6 +265,8 @@ impl AiRuntime {
         };
         for request in requests {
             match request {
+                CopRequest::TakeManhack => self.manhack_marks.taken.push(id),
+                CopRequest::ThrowManhack => self.throw_manhack(scene, id),
                 CopRequest::Sentence(group) => {
                     self.say(id, group, world, scene);
                 }
@@ -414,14 +428,7 @@ impl AiRuntime {
                     let eye = origin + Vec3::Z * eye_z(world, id);
                     self.crab_throws.push((id, eye, yaw_of(scene, id), target));
                 }
-                CopRequest::Leap(velocity) => {
-                    // CBaseHeadcrab::Leap: off the ground (MoveOrigin(0, 0, 1) with headroom)
-                    // with the velocity; step_falls carries it and its LeapTouch.
-                    scene.states[id].origin.z += 1.;
-                    if let Some(actor) = self.actors.get_mut(&id) {
-                        actor.fall = Some((velocity, scene.time));
-                    }
-                }
+                CopRequest::Leap(velocity) => self.leap(scene, id, velocity),
                 CopRequest::Kick { start, forward } => {
                     let end = start + forward * 70.;
                     let (mins, maxs) = (-Vec3::new(16., 16., 18.), Vec3::new(16., 16., 18.));
@@ -616,16 +623,21 @@ impl AiRuntime {
             random,
             ..Default::default()
         };
-        // npc_metropolice's interaction; the other classes do not handle it.
-        if let AiClass::Metropolice(cop) = &mut actor.class {
-            cop.hit_by_player_thrown_object(&mut actor.npc, &ctx);
+        // CNPC_PlayerCompanion and CNPC_MetroPolice handle it, the other classes do not.
+        match &mut actor.class {
+            AiClass::Metropolice(cop) => cop.hit_by_player_thrown_object(&mut actor.npc, &ctx),
+            class if push::companion(class) && !scene.ai_scripted(id) => {
+                let concept = crate::ai::ally_speech::HIT_BY_PLAYER;
+                class.requests_mut().push(CopRequest::Concept(concept));
+            }
+            _ => {}
         }
         self.diagnostics.thrown_object_hits += 1;
     }
 
-    /// +USE on an AI NPC (npc_metropolice's SetUse(PrecriminalUse)). False when the AI
-    /// is off or `id` is not an AI cop, so the host falls back to the ordinary use (a citizen
-    /// may join the squad first; CommanderUse's speech is not reconstructed).
+    /// +USE on an AI NPC (npc_metropolice's SetUse(PrecriminalUse), the companions' answers and a
+    /// citizen who may join the squad). False when the AI is off or `id` is neither, so the host
+    /// falls back to the ordinary use.
     pub fn player_used(
         &mut self,
         id: usize,
@@ -634,11 +646,15 @@ impl AiRuntime {
         physics: &Physics,
         player: PlayerState,
     ) -> bool {
-        if !self.enabled {
+        let Some(actor) = self.actors.get(&id).filter(|_| self.enabled) else {
             return false;
-        }
-        if self.actors.get(&id).is_none_or(|a| a.class.cop().is_none()) {
+        };
+        if push::companion(&actor.class) {
+            self.companion_used(id, world, scene, physics, player);
             self.commander_use(id, world, scene);
+            return true;
+        }
+        if actor.class.cop().is_none() {
             return false;
         }
         if !scene.ai_scripted(id) {

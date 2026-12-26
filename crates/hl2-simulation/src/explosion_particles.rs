@@ -332,7 +332,7 @@ impl Particles {
                     self.map_burst(effect, physics, &mut rng)
                 }
                 // Sprite-only (projectile_visuals) or not drawn yet.
-                EffectKind::BoltGlow | EffectKind::Sparks => {}
+                EffectKind::BoltGlow | EffectKind::Sparks | EffectKind::GaussSparks => {}
             }
         }
         for particle in &mut self.particles {

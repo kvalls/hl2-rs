@@ -338,30 +338,36 @@ pub fn append_models(world: &mut World, vfs: &Vfs) -> ModelReport {
 
 /// The model instances of the map's point entities: their own model, a weapon script's, an
 /// item's or the class's default.
+/// Whether an entity of this class has its `model` drawn or held for later.
+fn has_entity_model(entity: &modkit_core::Entity) -> bool {
+    let class = entity.class();
+    entity.is_actor()
+        || class.starts_with("weapon_")
+        || class.starts_with("item_")
+        || matches!(
+            class,
+            "env_headcrabcanister"
+                | "prop_physics"
+                | "prop_physics_multiplayer"
+                | "prop_physics_override"
+                | "prop_dynamic"
+                | "prop_dynamic_override"
+                | "prop_door_rotating"
+                | "prop_ragdoll"
+                | "prop_scalable"
+                | "prop_coreball"
+                | "prop_vehicle_airboat"
+                | "prop_vehicle_apc"
+                | "prop_dropship_container"
+                | "raggib"
+                | "prop_vehicle_choreo_generic"
+        )
+}
+
 fn append_entity_models(world: &mut World, vfs: &Vfs) {
     let mut has_dynamic_phy = BTreeMap::new();
     for (entity_id, entity) in world.entities.iter().enumerate() {
-        if !entity.is_actor()
-            && !entity.class().starts_with("weapon_")
-            && !entity.class().starts_with("item_")
-            && !matches!(
-                entity.class(),
-                "env_headcrabcanister"
-                    | "prop_physics"
-                    | "prop_physics_multiplayer"
-                    | "prop_physics_override"
-                    | "prop_dynamic"
-                    | "prop_dynamic_override"
-                    | "prop_door_rotating"
-                    | "prop_ragdoll"
-                    | "prop_scalable"
-                    | "prop_coreball"
-                    | "prop_vehicle_airboat"
-                    | "prop_vehicle_apc"
-                    | "raggib"
-                    | "prop_vehicle_choreo_generic"
-            )
-        {
+        if !has_entity_model(entity) {
             continue;
         }
         let default_model = crate::npc_models::map_default_model(entity.class());
@@ -412,7 +418,7 @@ fn append_entity_models(world: &mut World, vfs: &Vfs) {
                     .and_then(|s| s.parse::<f32>().ok())
                     .filter(|s| s.is_finite() && *s > 0.)
                     .unwrap_or(1.),
-                kind: entity.class().into(),
+                kind: pickups::model_kind(entity.class()).into(),
                 // A prop_ragdoll collides through its ragdoll solids, not a model collider.
                 solid: (!(entity.class().starts_with("item_") || entity.class().starts_with("weapon_"))
                     || physical_pickup(entity.class())
@@ -708,7 +714,7 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
 /// are left out without a load warning: they are only needed when a prop breaks, where
 /// the spawn falls back to the render hull. Returns the models left out.
 pub fn append_break_physics(world: &mut World, vfs: &Vfs) -> Vec<String> {
-    crate::npc_models::add_class_gibs(world);
+    crate::npc_models::add_class_gibs(world, vfs);
     let mut skipped = Vec::new();
     let models: std::collections::BTreeSet<String> = world
         .model_breaks

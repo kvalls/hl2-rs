@@ -116,9 +116,9 @@
  ],
  "files": {
   "crates/hl2-simulation/src/ai/default_schedules.rs": 1247,
-  "crates/hl2-simulation/src/ai/runtime.rs": 2090,
+  "crates/hl2-simulation/src/ai/runtime.rs": 2081,
   "crates/hl2-simulation/src/gameplay.rs": 2222,
-  "crates/hl2-simulation/src/physics.rs": 1937,
+  "crates/hl2-simulation/src/physics.rs": 1930,
   "crates/hl2-simulation/src/sounds.rs": 1003,
   "crates/hl2-ui/src/gameui/options.rs": 2519,
   "crates/source-ui/src/widgets.rs": 2176
@@ -152,7 +152,7 @@
    108
   ],
   "crates/hl2-simulation/src/ai/runtime.rs::think": [
-   1041
+   1033
   ],
   "crates/hl2-simulation/src/ai/runtime.rs::tick": [
    226
@@ -161,13 +161,13 @@
    167
   ],
   "crates/hl2-simulation/src/ai/runtime/requests.rs::apply_requests": [
-   268
+   263
   ],
   "crates/hl2-simulation/src/ai/schedule.rs::start_generic_task": [
    239
   ],
   "crates/hl2-simulation/src/entities/choreography.rs::tick_choreography": [
-   336
+   316
   ],
   "crates/hl2-simulation/src/explosion_particles.rs::draw": [
    114
@@ -203,7 +203,7 @@
    142
   ],
   "crates/hl2-simulation/src/projectile_visuals.rs::frame": [
-   123
+   121
   ],
   "crates/hl2-simulation/src/projectiles.rs::tick": [
    167
@@ -274,18 +274,18 @@
  },
  "min_tests": {
   "hl2-advanced-options": 62,
-  "hl2-bevy": 528,
+  "hl2-bevy": 530,
   "hl2-debug": 205,
   "hl2-map-edit": 41,
   "hl2-map-extensions": 290,
-  "hl2-simulation": 1734,
-  "hl2-ui": 397,
+  "hl2-simulation": 1777,
+  "hl2-ui": 398,
   "modkit-core": 130,
-  "source-assets": 198,
+  "source-assets": 200,
   "source-ui": 172
  },
  "test_files": {
-  "crates/hl2-simulation/src/ai/runtime/tests.rs": 2231,
+  "crates/hl2-simulation/src/ai/runtime/tests.rs": 2199,
   "crates/hl2-ui/src/console/tests.rs": 4458,
   "crates/hl2-ui/src/gameui/options/tests.rs": 2839
  },

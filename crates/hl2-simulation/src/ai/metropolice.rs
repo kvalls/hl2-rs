@@ -10,6 +10,8 @@
 //! SDK behavior, retail not compared.
 mod behaviors;
 mod gun;
+mod manhacks;
+mod strikes;
 
 use super::assault::Assault;
 use super::conditions::{
@@ -95,6 +97,7 @@ pub fn add_schedules(schedules: &mut Schedules) {
         schedules.0.insert((*name).into(), schedule);
     }
     gun::add_schedules(schedules);
+    manhacks::add_schedules(schedules);
     // CreateBehaviors: the assault behavior's schedules (rappel, follow, actbusy,
     // standoff and functank are not reconstructed).
     super::assault::add_schedules(schedules);
@@ -116,6 +119,9 @@ pub struct PlayerView {
 /// Something the runtime must do for the cop.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub enum CopRequest {
+    /// OnAnimEventStartDeployManhack and OnAnimEventDeployManhack.
+    TakeManhack,
+    ThrowManhack,
     /// m_Sentences.Speak(group).
     Sentence(&'static str),
     /// A CSoundEnvelopeController operation on this NPC's looping patch of `cue`.
@@ -126,7 +132,10 @@ pub enum CopRequest {
     /// CAI_PlayerAlly::SpeakIfAllowed(concept) (`ally_speech`).
     Concept(&'static str),
     /// AddLookTarget(player, importance, duration).
-    LookAtPlayer { importance: f32, duration: f32 },
+    LookAtPlayer {
+        importance: f32,
+        duration: f32,
+    },
     /// An output of the cop (OnStunnedPlayer).
     Output(&'static str),
     /// A sound cue at the cop (NPC_Metropolice.Shove, stunstick hit/miss).
@@ -157,7 +166,10 @@ pub enum CopRequest {
     DieInstantly(u32),
     /// CNPC_Combine COMBINE_AE_KICK: CheckTraceHullAttack(70, -(16,16,18), (16,16,18))
     /// from the body center along the facing; the runtime applies sk_combine_s_kick.
-    Kick { start: Vec3, forward: Vec3 },
+    Kick {
+        start: Vec3,
+        forward: Vec3,
+    },
     /// CBaseHeadcrab::Leap: off the ground with this velocity, LeapTouch armed.
     Leap(Vec3),
     /// CNPC_BaseZombie::ClawAttack (AE_ZOMBIE_ATTACK_*): CheckTraceHullAttack(55, the
@@ -188,10 +200,15 @@ pub enum CopRequest {
         angular: Vec3,
     },
     /// CBaseAnimating::SetBodygroup (the poison zombie's nest and hand crabs).
-    SetBodygroup { group: usize, value: i32 },
+    SetBodygroup {
+        group: usize,
+        value: i32,
+    },
     /// CNPC_PoisonZombie AE_ZOMBIE_POISON_THROW_CRAB: a npc_headcrab_poison thrown at the
     /// enemy's eyes (None: it only falls).
-    ThrowCrab { target: Option<Vec3> },
+    ThrowCrab {
+        target: Option<Vec3>,
+    },
 }
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Metropolice {
@@ -236,6 +253,7 @@ pub struct Metropolice {
     /// last applied to the idle activity.
     pub idle_angry: bool,
     gun: gun::Gun,
+    pub(in crate::ai) manhacks: manhacks::Manhacks,
     /// The cop's own pre-translated activity for TASK_METROPOLICE_ACTIVATE_BATON.
     baton_task: Option<bool>,
     #[serde(skip)]
@@ -264,6 +282,14 @@ impl Metropolice {
             precriminal: true,
             ..Default::default()
         }
+    }
+    /// With what the map gives him.
+    pub fn of(cop: &modkit_core::Entity, spawnflags: u32, has_baton: bool) -> Self {
+        let mut new = Self::new(spawnflags, has_baton);
+        new.manhacks = manhacks::Manhacks::of(cop, spawnflags);
+        new.requests
+            .extend(new.manhacks.any().then(|| new.manhacks.belt()));
+        new
     }
     /// PlayerIsCriminal.
     pub fn player_is_criminal(&self) -> bool {
@@ -433,139 +459,8 @@ impl Metropolice {
             // The melee hit reaches a handler only through the active weapon
             // (Weapon Operator_HandleAnimEvent); an unarmed cop swings at the air.
             (_, EVENT_WEAPON_MELEE_HIT) if self.has_baton => self.stunstick_hit(ctx, knock_out),
-            _ => {}
+            _ => self.manhacks.anim_event(name, &mut self.requests),
         }
-    }
-    /// The swept melee box hits the player's hull (CheckTraceHullAttack without the
-    /// world trace; the runtime checks the line of sight).
-    fn hull_hits_player(&self, start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3) -> bool {
-        let Some(player) = self.player else {
-            return false;
-        };
-        let box_min = player.feet + Vec3::new(-16., -16., 0.) - maxs;
-        let box_max = player.feet + Vec3::new(16., 16., 72.) - mins;
-        segment_hits_box(start, end, box_min, box_max)
-    }
-    /// OnAnimEventShove: 16 units ahead from the body center, 15 DMG_CLUB, view punch
-    /// (8, 14, 0) and a 250 u/s push; damage only once the player is a criminal.
-    fn shove(&mut self, ctx: &Context) {
-        let forward = forward(ctx.yaw);
-        let start = ctx.origin + Vec3::Z * 36.;
-        if !self.hull_hits_player(
-            start,
-            start + forward * 16.,
-            Vec3::splat(-16.),
-            Vec3::splat(16.),
-        ) {
-            return;
-        }
-        let player = self.player.expect("hit implies a player");
-        let mut push = (player.feet - ctx.origin).normalize_or_zero();
-        if !player.on_ground {
-            push.z = 0.;
-        }
-        self.requests.push(CopRequest::PlayerHit {
-            damage: self.player_damage(15., player.suit),
-            punch: Vec3::new(8., 14., 0.),
-            impulse: push * 250.,
-            fade: None,
-            knock_out: false,
-        });
-        self.requests
-            .push(CopRequest::Sound("NPC_Metropolice.Shove"));
-    }
-    /// The CTraceFilterMetroPolice rule: a precriminal player takes no damage; with the
-    /// suit, a quarter.
-    fn player_damage(&self, damage: f32, suit: bool) -> f32 {
-        if self.precriminal {
-            0.
-        } else if suit {
-            damage * 0.25
-        } else {
-            damage
-        }
-    }
-    /// CWeaponStunStick EVENT_WEAPON_MELEE_HIT: a 32-unit swing from the shoot position
-    /// (toward the enemy when within 0.8 of facing), box (-16,-16,-40)..(16,16,16).
-    fn stunstick_hit(&mut self, ctx: &Context, knock_out: bool) {
-        let mut direction = forward(ctx.yaw);
-        let start = ctx.origin + Vec3::Z * 60.;
-        // Toward GetEnemy()->WorldSpaceCenter() (an NPC enemy: feet + 36), else the player.
-        let enemy_center = match ctx.enemy {
-            Some((id, feet)) if id != PLAYER => Some(feet + Vec3::Z * 36.),
-            _ => self.player.map(|p| p.center),
-        };
-        if let Some(center) = enemy_center {
-            let delta = (center - start).normalize_or_zero();
-            if delta
-                .truncate()
-                .normalize_or_zero()
-                .dot(direction.truncate())
-                > 0.8
-            {
-                direction = delta;
-            }
-        }
-        if !self.hull_hits_player(
-            start,
-            start + direction * 32.,
-            Vec3::new(-16., -16., -40.),
-            Vec3::splat(16.),
-        ) {
-            self.requests.push(CopRequest::Swing {
-                start,
-                end: start + direction * 32.,
-                mins: Vec3::new(-16., -16., -40.),
-                maxs: Vec3::splat(16.),
-                damage: self.stunstick_damage(),
-            });
-            return;
-        }
-        let player = self.player.expect("hit implies a player");
-        self.requests.push(CopRequest::Sound("melee_hit"));
-        let yaw_kick = -48. + 24. * ctx.random;
-        if knock_out {
-            self.requests.push(CopRequest::PlayerHit {
-                damage: self.player_damage(self.stunstick_damage(), player.suit),
-                punch: Vec3::new(-16., yaw_kick, 2.),
-                impulse: Vec3::ZERO,
-                fade: Some((
-                    [255, 255, 255, 255],
-                    0.2,
-                    1.,
-                    crate::player_damage::FFADE_OUT
-                        | crate::player_damage::FFADE_PURGE
-                        | crate::player_damage::FFADE_STAYOUT,
-                )),
-                knock_out: true,
-            });
-            return;
-        }
-        // StunnedTarget.
-        self.last_attack = ctx.now;
-        self.player_hits += 1;
-        self.requests.push(CopRequest::Output("OnStunnedPlayer"));
-        let mut push = if player.on_me {
-            Vec3::new(direction.x, direction.y, 0.)
-        } else {
-            player.feet - ctx.origin
-        }
-        .normalize_or_zero()
-            * 500.;
-        if !player.on_ground {
-            push.z = 0.;
-        }
-        self.requests.push(CopRequest::PlayerHit {
-            damage: self.player_damage(self.stunstick_damage(), player.suit),
-            punch: Vec3::new(-16., yaw_kick, 2.),
-            impulse: push,
-            fade: Some(([128, 0, 0, 128], 0.5, 0.1, crate::player_damage::FFADE_IN)),
-            knock_out: false,
-        });
-    }
-    /// sk_npc_dmg_stunstick, set by the runtime from skill.cfg.
-    fn stunstick_damage(&self) -> f32 {
-        STUNSTICK_DAMAGE.with(|d| d.get())
     }
     /// SelectSchedule (precriminal subset).
     fn select(&mut self, npc: &mut AiNpc, ctx: &Context) -> String {
@@ -685,7 +580,7 @@ impl Metropolice {
             return "SCHED_TARGET_FACE".into();
         }
         if npc.state == NpcState::Combat && !self.has_baton && npc.shot_regulator.is_some() {
-            return self.gun.select(npc, ctx).into();
+            return self.gun.select(npc, ctx, &self.manhacks).into();
         }
         if npc.state == NpcState::Combat {
             // SelectCombatSchedule (stunstick cops): the baton first, then melee when
@@ -767,7 +662,7 @@ impl Behavior for Metropolice {
             .unwrap_or_else(|| "SCHED_FAIL".into())
     }
     /// TranslateSchedule.
-    fn translate_schedule(&mut self, name: &str, npc: &AiNpc, ctx: &Context) -> String {
+    fn translate_schedule(&mut self, name: &str, npc: &mut AiNpc, ctx: &Context) -> String {
         if let Some(name) = self.gun.translate(name, npc, ctx) {
             return name.into();
         }
@@ -928,7 +823,10 @@ impl Behavior for Metropolice {
                 motor.set_activity("ACT_MELEE_ATTACK1");
                 TaskStatus::Running
             }
-            _ => return gun::start_task(npc, task, motor),
+            _ => {
+                self.requests.extend(manhacks::speaks(task, arg));
+                return gun::start_task(npc, task, motor);
+            }
         })
     }
     fn run_task(

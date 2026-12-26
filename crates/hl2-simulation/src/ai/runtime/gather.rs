@@ -7,9 +7,11 @@ use super::super::conditions::{
 };
 use super::super::host::{PhysicsSight, SceneMotor};
 use super::super::humanoid::{self, Humanoid};
+use super::super::moveshoot::Trigger;
 use super::super::relationships::{classify, Class};
 use super::super::schedule::{Context, Schedules};
 use super::super::senses::{self, SightWorld, Viewer};
+use super::super::squad::Squad;
 use super::super::state::NpcState;
 use super::{
     vec_check_throw, vec_check_toss, zombie, zombies::swat_candidates, AiActor, AiClass,
@@ -344,6 +346,34 @@ fn alt_fire_probe(
     }
 }
 
+/// The conditions a cop or a soldier raises itself, once its enemy is known, and what it sees of
+/// its squad's slots on that enemy.
+pub(super) fn class_conditions(
+    actor: &mut AiActor,
+    squads: &BTreeMap<String, Squad>,
+    ctx: &Context,
+    burning: bool,
+) {
+    let squad = actor.squad.as_ref().and_then(|name| squads.get(name));
+    let (member, enemy) = (actor.npc.entity, actor.npc.enemy);
+    actor.npc.slots.look(squad, (member, enemy));
+    match &mut actor.class {
+        AiClass::Metropolice(cop) => cop.gather_conditions(&mut actor.npc, ctx),
+        AiClass::Humanoid(h) if h.kind == humanoid::Kind::Combine => {
+            humanoid::combine_conditions(&mut actor.npc, burning);
+        }
+        _ => {}
+    }
+}
+
+/// Whom OnBeginMoveAndShoot asks for an attack slot: all but the companions with a name.
+fn needs_slot(class: &AiClass) -> bool {
+    match class {
+        AiClass::Humanoid(h) => h.kind != humanoid::Kind::Companion { citizen: false },
+        class => matches!(class, AiClass::Metropolice(_)),
+    }
+}
+
 // StartTaskOverlay / RunTaskOverlay: move and shoot (bits_CAP_MOVE_SHOOT: the
 // soldier, the companions and non-efficient cops).
 pub(super) fn move_and_shoot(
@@ -388,10 +418,13 @@ pub(super) fn move_and_shoot(
     if combine {
         stop_aim_to_reload(actor, schedule.as_deref(), ctx);
     }
-    let regulator = if combine {
-        actor.move_regulator.as_mut()
-    } else {
-        actor.npc.shot_regulator.as_mut()
+    let trigger = Trigger {
+        regulator: if combine {
+            actor.move_regulator.as_mut()
+        } else {
+            actor.npc.shot_regulator.as_mut()
+        },
+        slots: needs_slot(&actor.class).then_some(&mut actor.npc.slots),
     };
     let moving = motor.goal.is_some() && motor.scene.states[id].is_moving();
     let has_aim = motor.controller.has_move_aim(id);
@@ -409,7 +442,7 @@ pub(super) fn move_and_shoot(
         moving,
         actor.npc.conditions,
         actor.npc.enemy.is_some(),
-        regulator,
+        trigger,
         now,
     );
     if let Some(aim) = out.aim {
@@ -474,9 +507,11 @@ fn stop_aim_to_reload(actor: &mut AiActor, schedule: Option<&str>, ctx: &Context
         actor.stop_move_shoot = Some(now + 0.4 + 0.2 * f64::from(ctx.random));
     }
     if actor.stop_move_shoot.is_some_and(|t| now >= t) {
-        actor
-            .move_shoot
-            .suspend(5., actor.move_regulator.as_mut(), now);
+        let trigger = Trigger {
+            regulator: actor.move_regulator.as_mut(),
+            slots: Some(&mut actor.npc.slots),
+        };
+        actor.move_shoot.suspend(5., trigger, now);
         actor.stop_move_shoot = Some(f64::INFINITY);
     }
 }

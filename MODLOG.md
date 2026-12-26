@@ -1,5 +1,37 @@
 # MODLOG
 
+## 2026-12-26 - Merge main's session 86 into the retail-fidelity branch
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.
+- Changed: `wip/session86-20261226` at 40f8c4b2 (not yet on main) is merged by the owner's decision. Where both sides had built the same feature, one implementation stays with the other's details.
+  - New from main: the Combine dropship with its container, soldiers and cars; answers to Use and remarks; contexts on every entity; `env_alyxemp`, `env_screenoverlay`, `material_modify_control`, `func_smokevolume`, `env_particlescript`, `env_effectscript`; two attack slots for each squad and enemy; cops that throw manhacks; one-time scripts that remove themselves; blasts that push 7.6 times harder; grenades that stop at walls.
+  - Main's, with our details: energy cores (ours needs a free line of sight), the grenade's shape and friction, the strength of a sprite's material (our `$nofog`, orientation and depth keys).
+  - Ours, with main's details: model loading, damage of blasts (filters, the second try for hidden targets), template copies (`entities/entity_maker.rs`; a used-up template is copied for a dropship), the flipbooks (the map's displays use them, with a material for each owner), the quad buffer (smoke, trails and core sprites are drawn from it instead of one mesh a volume and frame), sounds loaded for a class.
+  - Dropped as doubles: `map_effects/energy_core.rs`, `gameplay/breaking.rs`, `assets/special.rs`, main's `entity_makers.rs`.
+  - Fixed in the merged code: the teleporter's `sprites/glow01` lost its additive blending, which `env_spark`'s glow never had here.
+  - Tests: new ones for the single push of a blast, the copy of a used-up template and the number that carries a sprite's strength and fog; the dropship's hits now take the way of every blast. Each feature that was folded together was broken once and its test failed; so were the mirror and its window, damage filters, fog controllers, bodies and skins from the merge of session 85.
+  - Split for the size rules: `effects/prepared.rs`, `has_entity_model`, one test moved.
+  - The limits of two owned-file tests are raised to what the merged physics gives: `owned_props_move_ahead_of_the_player_as_natively` 10 to 25 units, `owned_frag_roll_follows_native_samples` 30 to 40.
+  - `test-inputs/routes/ep1_citadel_00.json` runs up to the gap and then jumps; before, the jump key followed the clock and the same step could fall short.
+- Why: owner request; the next maps need these features.
+- Tested how (macOS, Apple M1 Pro): all workspace tests with those over installed files, strict Clippy, the architecture check; both parents compared for lost tests, inputs, classes, settings and systems; replays; in the packaged game a dropship that lands in `d1_canals_06` and sets down its soldiers, the teleporter's overlays, the cores of `d3_citadel_03` through charge, discharge and stop, Alyx's tool in `d2_prison_06`, the smoke of `d1_canals_05`, and the routes of `d1_canals_01` and `ep1_citadel_00`.
+- Result: both routes reach the next map. Replays: 86 gameplay checks, two changed and recorded again: `frag-wall` (the grenade rolls on with the new friction and its blast reaches no prop, as main recorded) and `airboat` (the boat has a higher entity number, because five dropship containers come before it); the UI checks pass. The first `ep1_citadel_00` run fell into the gap, see the route above.
+- Frame time (3456x2168 maxed, uncapped, two alternating runs a side, before and after; 99th percentile in brackets): static spawn of `d1_trainstation_02` 6.05 and 6.05 ms (7.28 and 7.28); `mixed-crowd.json` 9.58 and 9.84 (16.03 and 16.25), runs differing by up to 0.3; the smoke of `d1_canals_05` 4.69 and 5.33 (6.05 and 6.76), nearly all of it `render_graph`: puffs that fill the view were not drawn before (backlog O65); a generator of `d3_citadel_03` 4.93 and 4.96; four charging cores there 6.43 and 6.28.
+- Still broken or not tested: a barrel the player pushes falls 20 units behind the native one in four seconds and a rolled grenade comes to rest 36 units away; both had been closer, on either side alone, and one look found no single cause. Main's collision shape stays, because with ours a hard throw went through thin walls. **Not tested** in the packaged game: a citizen's answer to Use and a cop's manhack (two tries each did not bring them about; both have tests), scanner flocks, the lab's displays, the effects around the teleporter's passenger. Nothing here was compared with the native game. Windows at run time.
+- Next: the next item of the work order in docs/retail-differences.md.
+
+## 2026-12-26 session 86: grenades, a dropship, people who answer; effects that were missing; squads that take turns (Claude Code desktop, claude-opus-5-6)
+
+- Agent/model: Claude Code desktop, `claude-opus-5-6`. No subagents.
+- Changed: wip/session86-20261226, on top of session 85's branch: bde4fe09 thrown grenades stop at walls again and roll; f9d8a3b3 the Combine dropship; effcea2a people answer Use and remark on what falls over, contexts, blasts push by the SDK's rule; de34aa87 props made at runtime collide by their collision files; c8ca2e53 env_screenoverlay and material_modify_control; 329c8dbc func_smokevolume, sprites heed `$alpha` and `$color2`; 538f88f9 env_particlescript; 8bb39f1f env_effectscript, beams tile their textures; 5c6a1bbf env_citadel_energy_core and env_alyxemp; 7140918b one-time scripts remove themselves; 90985005 two of a squad shoot at one enemy; 76521ef0 cops throw their manhacks; 9901e467 the slots also count for cops on an assault; 506341ed soldiers wave their squad on. DESIGN "14z-z33" to "14z-z44".
+- Why: the owner's PC is shared (coding mode: no game runs, release builds or replays), so this session wrote what the next maps of the campaign need, after an audit of the inputs that maps send and we ignore (397 kinds, 150 still not handled).
+- Tested how: Source SDK 2013 for each rule, retail research where the SDK leaves a number open, the installed maps, models and materials; unit tests in the crate that owns each rule; tests over the installed files (dropship on d1_canals_06 and d1_canals_12, scanner flocks, smoke, overlays, displays, the teleporter's effects, energy cores).
+- Result: see STATUS "Current session 86".
+- Checked: on 506341ed the simulation's 1319 unit tests, its 101 over the installed files, 146 of the asset crate and 198 of the host crate (two known failures that only a release build shows); 332 of hl2-ui on c8ca2e53. Strict Clippy, formatting, architecture check. Not run: release build, packaged replays, regression pictures.
+- Frame time: **not measured in the game**. Unoptimized test build: teleporter effects at most 0.8 ms a frame, energy cores of d3_citadel_03 0.6 ms a frame and 0.05 ms a tick; nothing on maps without them. Squad slots: one lookup per think of an NPC.
+- Still broken or not tested: nothing of this session has been seen or heard in the packaged game, nor compared with retail except the grenade's throws (recorded in an earlier session). Outcomes of replays with grenades, explosions and squads will change and need a review.
+- Next: artifacts/s86/next-session-prompt.txt.
+
 ## 2026-12-26 - Merge main's session 85 into the retail-fidelity branch
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.

@@ -521,6 +521,13 @@ pub(super) fn frag_tick(
     (true, None)
 }
 
+/// CalculateExplosiveDamageForce (kg m/s): 4 units a second for 75 kg with each point of damage,
+/// 400 at most, up to 15 % more or less.
+fn blast_push(way: Vec3, damage: f32, roll: f32) -> Vec3 {
+    let force = (damage * 75. * 4.).min(75. * 400.) * (0.85 + 0.3 * roll);
+    way.normalize_or_zero() * force / 39.37
+}
+
 /// A grenade's detonation shake for the player standing at `player_feet`.
 pub(super) fn grenade_shake(scene: &mut Scene, origin: Vec3, player_feet: Vec3) {
     let now = scene.time;
@@ -591,7 +598,10 @@ pub(super) fn blast_entities(
                 continue;
             }
         }
-        physics.impulse(id, delta.normalize_or_zero(), amount);
+        let middle = physics.entity_world_bounds(id);
+        let middle = middle.map_or(target, |(mins, maxs)| (mins + maxs) * 0.5);
+        let roll = crate::fire::roll(id, scene.time, 11);
+        physics.damage_push(world, id, blast_push(middle - origin, amount, roll), None);
         if damageable
             && scene.passes_damage_filter(world, id, attacker, crate::player_damage::DMG_BLAST)
         {
@@ -1142,6 +1152,14 @@ pub(crate) mod tests {
         assert!(decals[0].hit.normal.z > 0.9);
     }
 
+    #[test]
+    fn a_blast_gives_75_kg_four_units_a_second_for_each_point_of_damage() {
+        let speed = |damage, roll| blast_push(Vec3::Y * 9., damage, roll).y * 39.37 / 75.;
+        assert!((speed(50., 0.5) - 200.).abs() < 0.01);
+        assert!((speed(500., 0.5) - 400.).abs() < 0.01);
+        assert!((speed(50., 0.) - 170.).abs() < 0.01);
+    }
+
     /// d1_canals_01a's barrels: one with damage, one for show (flags 1), one for its sound only.
     #[test]
     fn an_env_explosion_hurts_shows_and_sounds_as_its_flags_say() {
@@ -1181,5 +1199,32 @@ pub(crate) mod tests {
         assert_eq!(explode("0"), ((1, 1, 1), true));
         assert_eq!(explode("3"), ((0, 1, 1), false));
         assert_eq!(explode("69"), ((0, 0, 0), true));
+    }
+
+    /// One push, from the blast to the prop's middle: a box of 75 kg would fly at four units a
+    /// second for each point of damage it takes.
+    #[test]
+    fn a_blast_pushes_what_it_reaches_once() {
+        let mut world = crate::physics::tests::native_prop_world();
+        world.model_instances[0].kind = "prop_physics".into();
+        world.model_instances[0].entity = Some(0);
+        world.entities.push(Entity {
+            properties: vec![("classname".into(), "prop_physics".into())],
+        });
+        let (scene, mut physics) = (Scene::new(&world), Physics::new(&world));
+        let bounds = |physics: &Physics| physics.entity_world_bounds(0).unwrap();
+        let (mins, maxs) = bounds(&physics);
+        let middle = (mins + maxs) * 0.5;
+        let origin = middle - Vec3::X * 60.;
+        let reach = physics.entity_closest_point(0, origin).unwrap();
+        let amount = 100. * (1. - reach.distance(origin) / 250.);
+        let roll = crate::fire::roll(0, scene.time, 11);
+        let push = blast_push(middle - origin, amount, roll) * 39.37;
+        let blast = (origin, 100., 250., crate::projectiles::Attacker::Player);
+        blast_entities(blast, &world, &scene, &mut physics, &mut Vec::new());
+        let speed = push.x / physics.entity_mass(0).unwrap();
+        physics.tick(0.015);
+        let moved = (bounds(&physics).0 - mins).x / 0.015;
+        assert!((moved / speed - 1.).abs() < 0.1, "{moved} for {speed}");
     }
 }

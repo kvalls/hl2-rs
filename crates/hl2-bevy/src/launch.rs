@@ -206,6 +206,7 @@ pub(super) fn add_presentation_systems(app: &mut App) {
             (
                 material_proxies::present,
                 material_proxies::tag_flipbooks,
+                material_proxies::present_modified.after(material_proxies::tag_flipbooks),
                 material_proxies::present_flipbooks.after(material_proxies::tag_flipbooks),
             ),
             canvas_renderer::present

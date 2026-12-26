@@ -5,7 +5,7 @@
 
 use super::{Physics, DEBRIS_GROUPS, INTERACTIVE_DEBRIS_GROUPS, SCALE};
 use glam::{Quat, Vec3};
-use modkit_core::Entity;
+use modkit_core::{Entity, World};
 use rapier3d::prelude::{MassProperties, Pose, RigidBodyBuilder, RigidBodyHandle, RigidBodyType};
 use std::collections::{BTreeMap, HashMap};
 
@@ -71,6 +71,9 @@ pub struct Motion {
     pub stuck: HashMap<usize, Vec3>,
     /// Those that were set moving since the last `take_started`: OnMotionEnabled is due.
     started: Vec<usize>,
+    /// Whether damage pushes an object, where an input said so; else its key `nodamageforces`
+    /// does (EFL_NO_DAMAGE_FORCES).
+    pub damage_forces: HashMap<usize, bool>,
 }
 
 /// The body of an object: a fixed one while it is held.
@@ -294,11 +297,24 @@ impl Physics {
 
     /// CPhysicsProp::OnTakeDamage: damage whose push (kg m/s) is as strong as
     /// `forcetoenablemotion` sets it moving.
-    pub(super) fn start_by_push(&mut self, id: usize, push: Vec3) {
+    pub(super) fn start_by_push(&mut self, id: usize, push: Vec3) -> bool {
         let held = self.motion.still.get(&id);
         let strong = |hold: &Hold| hold.by_force > 0. && push.length() / SCALE >= hold.by_force;
-        if held.is_some_and(|(_, hold)| strong(hold)) {
-            self.enable_motion(id);
+        held.is_some_and(|(_, hold)| strong(hold)) && self.enable_motion(id)
+    }
+
+    /// CBaseEntity::OnTakeDamage: the damage's push (kg m/s) at a point, or on the middle of the
+    /// object. One that no damage pushes takes only the push that sets it moving.
+    pub fn damage_push(&mut self, world: &World, id: usize, push: Vec3, at: Option<Vec3>) {
+        let started = self.start_by_push(id, push);
+        let spared = || world.entities.get(id)?.get("nodamageforces")?.parse().ok();
+        let told = self.motion.damage_forces.get(&id).copied();
+        if !started && !told.unwrap_or_else(|| spared().unwrap_or(0) == 0) {
+            return;
+        }
+        match at {
+            Some(at) => self.impulse_at(id, push, at),
+            None => self.impulse(id, push, 1.),
         }
     }
 

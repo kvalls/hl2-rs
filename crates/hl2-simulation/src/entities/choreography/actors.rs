@@ -2,10 +2,10 @@
 //! (d1_trainstation_05's Alyx comes from a template maker as lcs_alyxgreet04 starts), so every
 //! event looks its actor up again while there is none, or once the one found has died (SDK
 //! sceneentity.cpp CSceneEntity::FindNamedActor).
-use super::super::{glob, resolve_target_slot, scene_actor_class, Scene};
+use super::super::{glob, resolve_target_slot, scene_actor_class, Choreography, Scene};
 use crate::npc::MoveStyle;
 use modkit_core::World;
-use source_assets::scenes::{ChoreoScene, Event, EventType};
+use source_assets::scenes::{Event, EventType};
 use std::collections::BTreeSet;
 
 impl Scene {
@@ -15,7 +15,7 @@ impl Scene {
         &self,
         world: &World,
         scene: usize,
-        data: &ChoreoScene,
+        playing: &Choreography,
         event: &Event,
         actors: &mut [Option<usize>],
     ) {
@@ -23,7 +23,9 @@ impl Scene {
         if actors[actor].is_none_or(|kept| self.states[kept].dead()) {
             // `!activator` stays whoever started the scene.
             let started_by = actors[actor].unwrap_or(usize::MAX);
-            actors[actor] = self.scene_actor(world, scene, &data.actors[actor].name, started_by);
+            let name = &playing.data.actors[actor].name;
+            actors[actor] = Self::spoken_actor(scene, playing, name)
+                .or_else(|| self.scene_actor(world, scene, name, started_by));
         }
     }
 

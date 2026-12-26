@@ -486,6 +486,13 @@ pub(super) fn by_an_npc(world: &World, shot: &crate::npc_weapons::NpcShot, struc
     shot.attacker != usize::MAX && struck.is_some_and(|e| e.class().starts_with("npc_"))
 }
 
+/// Whether a hit on it is an NPC's. A dropship takes them like a thing: all it does with them is
+/// to pass them on to its load.
+pub(super) fn is_flesh(entity: &Entity) -> bool {
+    let class = entity.class();
+    class.starts_with("npc_") && class != crate::ai::dropship::CLASS
+}
+
 /// A bullet or club's damage kind.
 pub(super) fn bullet_kind(ammo_type: &str, melee: bool) -> u32 {
     use crate::player_damage::{DMG_AIRBOAT, DMG_BUCKSHOT, DMG_BULLET, DMG_CLUB};

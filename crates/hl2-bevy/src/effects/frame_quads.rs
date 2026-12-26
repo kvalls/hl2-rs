@@ -256,25 +256,44 @@ pub(super) fn canister_visuals(
 pub(super) fn map_effects(
     game: &Gameplay,
     effects: &mut Effects,
-    physics: &hl2_simulation::physics::Physics,
+    sim: &crate::simulation::Simulation,
     view: ([f32; 3], glam::Vec3),
 ) {
-    let (eye, forward) = effect_view(game, view);
-    let right = forward.cross(glam::Vec3::Z).normalize_or(glam::Vec3::Y);
-    let up = right.cross(forward).normalize_or(glam::Vec3::Z);
-    let view = hl2_simulation::map_effects::View {
-        eye,
-        right,
-        up,
-        time: game.scene.time,
-    };
+    let view = facing(game, view);
     let visible = |p: glam::Vec3| {
-        physics
-            .brush_ray(eye, p)
+        sim.physics
+            .brush_ray(view.eye, p)
             .is_none_or(|hit| hit.distance(p) < 8.)
     };
-    let quads = &mut effects.source.quads;
-    game.scene.map_effects.quads(view, visible, quads);
+    let Effects { source, smoke, .. } = effects;
+    let (scene, quads) = (&game.scene, &mut source.quads);
+    scene.map_effects.quads(scene, view, visible, quads);
+    let paths = &scene.map_effects.paths;
+    paths.quads((scene, &game.world), view, false, &source.sprites, quads);
+    smoke.scripted.update(scene, &game.world);
+    smoke.scripted.sprites(view, &source.sprites, quads);
+    smoke.gather((game, sim), source, view, visible);
+}
+
+/// The sprites of the miniature sky this frame, beside its particle systems'.
+pub(super) fn of_the_sky(game: &Gameplay, effects: &mut Effects, view: ([f32; 3], glam::Vec3)) {
+    let view = facing(game, view);
+    let (scene, source) = (&game.scene, &mut effects.source);
+    let paths = &scene.map_effects.paths;
+    let quads = &mut source.sky_quads;
+    paths.quads((scene, &game.world), view, true, &source.sprites, quads);
+}
+
+/// [`effect_view`] with its axes and the time.
+fn facing(game: &Gameplay, view: ([f32; 3], glam::Vec3)) -> hl2_simulation::map_effects::View {
+    let (eye, forward) = effect_view(game, view);
+    let right = forward.cross(glam::Vec3::Z).normalize_or(glam::Vec3::Y);
+    hl2_simulation::map_effects::View {
+        eye,
+        right,
+        up: right.cross(forward).normalize_or(glam::Vec3::Z),
+        time: game.scene.time,
+    }
 }
 
 /// env_beam segments and rappel lines this frame, facing [`effect_view`].

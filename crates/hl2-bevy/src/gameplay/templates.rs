@@ -389,7 +389,7 @@ impl Gameplay {
 mod tests {
     use super::{Entity, Gameplay, Physics, Vec3, spawn};
     use hl2_simulation::entities::entity_maker;
-    use modkit_core::World;
+    use modkit_core::{World, movement::Player};
 
     fn entity(properties: &[(&str, &str)]) -> Entity {
         Entity {
@@ -398,6 +398,40 @@ mod tests {
                 .map(|&(k, v)| (k.into(), v.into()))
                 .collect(),
         }
+    }
+
+    #[test]
+    fn a_used_up_template_is_copied_for_who_brings_it() {
+        let mut game = Gameplay::synthetic(World {
+            entities: vec![
+                entity(&[
+                    ("classname", "npc_template_maker"),
+                    ("TemplateName", "soldier"),
+                    ("StartDisabled", "1"),
+                ]),
+                entity(&[
+                    ("classname", "npc_combine_s"),
+                    ("targetname", "soldier"),
+                    ("spawnflags", "2048"),
+                ]),
+            ],
+            ..Default::default()
+        });
+        let mut physics = Physics::new(&game.world);
+        let turned = hl2_simulation::physics::angles(Vec3::Y * 90.);
+        let bring =
+            |game: &mut Gameplay, x| game.scene.bring_template("soldier", (Vec3::X * x, turned));
+        use hl2_simulation::npc_makers::brought::Brought;
+        assert_eq!(bring(&mut game, 1.), Brought::Here(1));
+        assert_eq!(bring(&mut game, 2.), Brought::Copied);
+        let player = Player::new(Vec3::splat(9000.));
+        game.tick_npc_makers(&mut physics, &player, player.feet, Vec3::X);
+        assert_eq!(game.runtime_entities, [2]);
+        let copy = &game.scene.states[2];
+        assert_eq!(copy.origin, Vec3::X * 2.);
+        assert!(copy.rotation.abs_diff_eq(turned, 1e-4), "{}", copy.rotation);
+        game.tick_npc_makers(&mut physics, &player, player.feet, Vec3::X);
+        assert_eq!(game.runtime_entities, [2], "made once");
     }
 
     #[test]

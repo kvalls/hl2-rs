@@ -12,6 +12,7 @@ pub mod bird;
 pub mod combine_camera;
 pub mod conditions;
 pub mod default_schedules;
+pub mod dropship;
 pub mod efficiency;
 pub mod enemy_choice;
 pub mod follow_schedules;

@@ -7,14 +7,15 @@ use crate::{
     physics::Physics,
     projectiles::{EffectKind, ProjectileKind, Projectiles},
 };
-use anyhow::{Context, Result};
 use glam::Vec3;
 use source_assets::{vpk::Vfs, vtf};
 use std::collections::{BTreeMap, HashMap};
 mod canister_trails;
 mod electric_spark;
 pub(crate) mod eyes;
+mod sprite;
 mod systems;
+pub use sprite::{load_sprite, load_sprite_sized, material_kind, Look, Sprite, KIND_ALPHA_ADD};
 pub const SPRITES: &[&str] = &[
     "effects/ar2_altfire1",
     "effects/ar2_altfire1b",
@@ -50,15 +51,6 @@ pub const SPRITES: &[&str] = &[
     "sprites/orangecore1",
     "sprites/orangecore2",
 ];
-pub struct Sprite {
-    pub orientation: crate::env_sprite::Orientation,
-    pub image: std::sync::Arc<vtf::Image>,
-    pub kind: usize,
-    /// What a particle system's material says: $nofog, $ignorez, and a texture that repeats.
-    pub no_fog: bool,
-    pub ignore_z: bool,
-    pub repeat: bool,
-}
 /// Material-name suffix of kRenderGlow draws: "No Z buffer checks" (const.h); the host
 /// draws them without depth testing.
 pub const GLOW_SUFFIX: &str = "#glow";
@@ -158,103 +150,6 @@ pub fn tracer(position: Vec3, delta: Vec3, eye: Vec3, width: f32) -> Option<[Vec
     Some([a - side, b - side, b + side, a + side])
 }
 
-pub fn load_sprite(vfs: &Vfs, material: &str) -> Result<Sprite> {
-    load_sprite_sized(vfs, material, 512)
-}
-/// `load_sprite` decoded at up to `max_dimension` (sheet textures pack many frames).
-pub fn load_sprite_sized(vfs: &Vfs, material: &str, max_dimension: usize) -> Result<Sprite> {
-    let base = vfs
-        .base_texture(material)?
-        .context("projectile sprite base texture missing")?;
-    let data = vfs
-        .read(&format!("materials/{}.vtf", base.trim_end_matches(".vtf")))?
-        .context("projectile sprite texture missing")?;
-    let image = vtf::decode(&data, max_dimension)?;
-    Ok(Sprite {
-        orientation: crate::env_sprite::Orientation::Parallel,
-        image: std::sync::Arc::new(image),
-        // Entity render modes, not the VMTs, make these additive: the frag's
-        // redglow1 is kRenderGlow and its bluelaser1 trail kRenderTransAdd.
-        kind: if matches!(
-            material,
-            "sprites/lgtning"
-                | "sprites/glow_test02"
-                | "sprites/light_glow03"
-                | "sprites/glow1"
-                | "sprites/redglow1"
-                | "sprites/bluelaser1"
-                | "sprites/light_glow02_noz"
-                | "sprites/blueflare1"
-                // CBeam/CSprite kRenderTransAdd on the RPG and gravity gun.
-                | "effects/laser1_noz"
-                | "sprites/orangelight1"
-                | "sprites/glow04_noz"
-                | "sprites/orangeflare1"
-                | "sprites/orangecore1"
-                | "sprites/orangecore2"
-                // env_beam (kRenderTransAdd).
-                | "sprites/plasma"
-                | "sprites/laserbeam"
-        ) {
-            3
-        } else {
-            sprite_kind(vfs, material)
-        },
-        no_fog: false,
-        ignore_z: false,
-        repeat: false,
-    })
-}
-/// Kind 5: src + dest * (1 - a), the sum of sprite_dx9.cpp's two kRenderTransAlphaAdd
-/// passes (src*a + dest*(1-a), then src*(1-a) + dest).
-pub const KIND_ALPHA_ADD: usize = 5;
-/// "Sprite" shader materials blend by $spriterendermode (sprite_dx9.cpp): kRenderGlow,
-/// kRenderTransAdd and kRenderWorldGlow add src*a; kRenderTransAlphaAdd (8:
-/// effects/gunshiptracer) is premultiplied. Before this, the AR2 tracer drew opaque and
-/// showed its texture's black background.
-fn sprite_kind(vfs: &Vfs, name: &str) -> usize {
-    let mode = vfs
-        .material_value(name, "$spriterendermode")
-        .ok()
-        .flatten()
-        .and_then(|value| value.trim().parse::<i32>().ok());
-    match mode {
-        Some(3 | 5 | 9) => 3,
-        Some(8) => KIND_ALPHA_ADD,
-        _ => material_kind(vfs, name),
-    }
-}
-/// Preserves the retained host's exact legacy flag precedence.
-pub fn material_kind(vfs: &Vfs, name: &str) -> usize {
-    if vfs
-        .material_value(name, "$additive")
-        .ok()
-        .flatten()
-        .as_deref()
-        == Some("1")
-    {
-        3
-    } else if vfs
-        .material_value(name, "$translucent")
-        .ok()
-        .flatten()
-        .as_deref()
-        == Some("1")
-    {
-        2
-    } else if vfs
-        .material_value(name, "$alphatest")
-        .ok()
-        .flatten()
-        .as_deref()
-        == Some("1")
-    {
-        1
-    } else {
-        0
-    }
-}
-
 pub(crate) fn basis(direction: Vec3) -> (Vec3, Vec3) {
     let direction = direction.normalize_or_zero();
     let mut right = direction.cross(Vec3::Z).normalize_or_zero();
@@ -343,6 +238,18 @@ impl ProjectileVisuals {
         }
         self.spawn_sparks(position, time);
     }
+    /// An effect's sparks, once.
+    fn sparks_of(&mut self, effect: &crate::projectiles::Effect, time: f64) {
+        if !self.sparks_seen.insert(effect.id) {
+            return;
+        }
+        match effect.kind {
+            EffectKind::GaussSparks => {
+                self.spawn_gauss_sparks(effect.position, effect.normal, time);
+            }
+            _ => self.spawn_sparks(effect.position, time),
+        }
+    }
     pub fn spawn_sparks(&mut self, position: Vec3, time: f64) {
         self.electric_spark(position, (1, 1), None, time);
     }
@@ -400,6 +307,53 @@ impl ProjectileVisuals {
     pub fn particle_materials(&self) -> std::collections::BTreeSet<String> {
         self.pcf_library.materials().into_iter().collect()
     }
+    /// Loads a material that is not loaded yet, or notes what is wrong with it.
+    pub fn add_sprite(&mut self, vfs: &Vfs, name: &str) {
+        if self.sprites.contains_key(name) {
+            return;
+        }
+        match load_sprite(vfs, name) {
+            Ok(sprite) => {
+                self.sprites.insert(name.into(), sprite);
+            }
+            Err(error) => {
+                self.errors.insert(name.into(), format!("{error:#}"));
+            }
+        }
+    }
+    /// [`Self::add_sprite`] with all pictures of the texture ([`Look::frame`]).
+    pub fn add_animated_sprite(&mut self, vfs: &Vfs, name: &str) {
+        const MOST_BYTES: usize = 16 << 20;
+        self.add_sprite(vfs, name);
+        let texture = |name: &str| {
+            let base = vfs.base_texture(name).ok()??;
+            let path = format!("materials/{}.vtf", base.trim_end_matches(".vtf"));
+            vfs.read(&path).ok()?
+        };
+        let Some((sprite, data)) = self.sprites.get(name).cloned().zip(texture(name)) else {
+            return;
+        };
+        let frames = vtf::decode_frames(&data, 512, MOST_BYTES).unwrap_or_default();
+        let look = Look {
+            frames: frames.len().max(1),
+            ..sprite.look
+        };
+        for (index, image) in frames.into_iter().enumerate() {
+            let name = match index {
+                0 => name.to_owned(),
+                _ => sprite::frame_name(name, index),
+            };
+            let image = std::sync::Arc::new(image);
+            self.sprites.insert(
+                name,
+                Sprite {
+                    image,
+                    look,
+                    ..sprite
+                },
+            );
+        }
+    }
     pub fn new(vfs: &Vfs) -> Self {
         Self::for_map(vfs, &Default::default())
     }
@@ -414,6 +368,7 @@ impl ProjectileVisuals {
             .chain(crate::env_beam::MATERIALS)
             .chain(&[crate::npc_makers::rappel::line::MATERIAL])
             .chain(crate::map_effects::MATERIALS)
+            .chain(crate::map_effects::energy_cores::MATERIALS)
             .collect::<std::collections::BTreeSet<_>>()
         {
             match load_sprite(vfs, name) {
@@ -874,9 +829,7 @@ impl ProjectileVisuals {
                         128. / 255. * fade,
                     );
                 }
-                EffectKind::Sparks if self.sparks_seen.insert(effect.id) => {
-                    self.spawn_sparks(position, time);
-                }
+                EffectKind::Sparks | EffectKind::GaussSparks => self.sparks_of(effect, time),
                 // Particles only (explosion_particles.rs).
                 _ => (),
             }

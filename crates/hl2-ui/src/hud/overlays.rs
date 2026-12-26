@@ -1,11 +1,12 @@
 //! What the client draws over the 3D view before the HUD's own panels: the screen fade
-//! (ViewDrawFade) and the credits logo (SDK client/hl2/hud_credits.cpp CHudCredits::DrawLogo).
+//! (ViewDrawFade), the map's overlays and the credits logo (SDK client/hl2/hud_credits.cpp CHudCredits::DrawLogo).
 use super::{font::HudFont, WeaponHud};
 use source_assets::keyvalues::Entry;
 use source_assets::{keyvalues, vpk::Vfs};
 use source_ui::canvas::{Color, MutexCell};
 use source_ui::font::FontFace;
 
+mod materials;
 mod messages;
 
 /// The overlays' state: the queued screen fades and the credits parameters.
@@ -19,6 +20,8 @@ pub(super) struct Overlays {
     /// (its DrawLogo asks for CreditsIcons, or ClientTitleFont under Episodic; the SDK's for
     /// WeaponIcons).
     credits_logo: HudFont,
+    /// What the map lays over the whole view.
+    pictures: materials::Pictures,
     /// env_message's titles.txt messages (CHudMessage).
     messages: messages::HudMessages,
     /// HEV suit zoom vignette and reticle (`CHudZoom`).
@@ -46,6 +49,7 @@ impl Overlays {
             credits: CreditsParams::load(vfs),
             credits_text: HudFont::read(fonts, "CreditsText", face.clone(), 20.),
             credits_logo: HudFont::read(fonts, "CreditsIcons", icons, 34.),
+            pictures: Default::default(),
             messages: messages::HudMessages::load(vfs, fonts, face, loc),
             zoom: super::zoom::HudZoom::load(vfs, layout_root, colors),
         }

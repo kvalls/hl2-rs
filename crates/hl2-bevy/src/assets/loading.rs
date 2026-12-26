@@ -374,6 +374,8 @@ fn prepare_world(
     hl2_simulation::ai::spawn::append_required_pool(&mut world, extras);
     // What the map's supply crates and resupplies can drop.
     hl2_simulation::crates::append_pool(&mut world);
+    // What its dropships carry, and how their soldiers come out.
+    hl2_simulation::ai::dropship::parts::append_loads(&mut world);
     // CNPC_Citizen::SelectModel (citizen types, random heads), before models load.
     hl2_simulation::citizens::select_models(&mut world, hl2_simulation::ai::spawn::POOL_KEY);
     let arrivals = mode
@@ -470,6 +472,15 @@ fn append_lying_weapon_physics(world: &mut World, vfs: &Vfs) {
     }
 }
 
+/// The rigs of models that no draw asks for: those that carry an effect script's sprites, and the
+/// player's, whose hitboxes take NPC bullets (CHL2_Player::Spawn).
+fn append_unseen_rigs(world: &mut World, vfs: &Vfs) {
+    let player = [hl2_simulation::gameplay::PLAYER_MODEL.to_owned()];
+    let mut failures = hl2_simulation::map_effects::path_effects::append_rigs(world, vfs);
+    failures.extend(source_assets::models::append_rigs(world, vfs, &player));
+    world.warnings.append(&mut failures);
+}
+
 fn prepare_models(
     world: &mut World,
     vfs: &Vfs,
@@ -545,14 +556,7 @@ fn prepare_models(
         root_lod,
         &BTreeSet::new(),
     );
-    // The player model's hitboxes take NPC bullets (CHL2_Player::Spawn).
-    for failure in source_assets::models::append_rigs(
-        world,
-        vfs,
-        &[hl2_simulation::gameplay::PLAYER_MODEL.to_owned()],
-    ) {
-        world.warnings.push(failure);
-    }
+    append_unseen_rigs(world, vfs);
     timing.mark("model_rigs");
     append_lying_weapon_physics(world, vfs);
     // The thrown frag is a VPhysics object (CGrenadeFrag::CreateVPhysics): a Rapier body

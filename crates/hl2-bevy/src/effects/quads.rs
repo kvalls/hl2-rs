@@ -112,6 +112,7 @@ pub(super) fn present_layers(
         additive,
         quads,
         sky_quads,
+        smoke,
         viewmodel_quads,
         quad_gpu,
         dust_quads,
@@ -124,6 +125,19 @@ pub(super) fn present_layers(
         meshes,
         (quad_gpu, quad_draws),
         &source.quads,
+        (materials, additive),
+        None,
+    );
+    let super::smoke::Smoke {
+        quads: smoke,
+        layer,
+        ..
+    } = smoke;
+    layer.draw(
+        commands,
+        meshes,
+        (quad_gpu, quad_draws),
+        smoke.shown(),
         (materials, additive),
         None,
     );

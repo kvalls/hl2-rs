@@ -376,12 +376,18 @@ impl Scene {
     /// MoveToPosition: the actor goes to the mark and idles there (m_iszIdle) until
     /// BeginSequence plays the action.
     pub(super) fn move_to_position(&mut self, world: &World, id: usize) {
+        if self.script_over(world, id) {
+            return;
+        }
         self.states[id].script_wait = true;
         self.start_script(world, id);
     }
 
     /// BeginSequence: a waiting script's actor plays the action on its mark (or on arrival).
     pub(super) fn begin_sequence(&mut self, world: &World, id: usize) {
+        if self.script_over(world, id) {
+            return;
+        }
         if std::mem::take(&mut self.states[id].script_wait) {
             if self.states[id].script_move.is_some() {
                 return;
@@ -396,6 +402,8 @@ impl Scene {
     fn start_script(&mut self, world: &World, id: usize) {
         let script = self.ent(world, id);
         let name = script.get("m_iszEntity").unwrap_or("");
+        // Where the script is now: a dropship brings its own along.
+        let mark = self.states[id].origin;
         let actor = world
             .entities
             .iter()
@@ -408,8 +416,8 @@ impl Scene {
             .min_by(|(a, _), (b, _)| {
                 self.states[*a]
                     .origin
-                    .distance_squared(script.origin())
-                    .total_cmp(&self.states[*b].origin.distance_squared(script.origin()))
+                    .distance_squared(mark)
+                    .total_cmp(&self.states[*b].origin.distance_squared(mark))
             })
             .map(|(i, _)| i);
         let Some(actor) = actor else {
@@ -435,7 +443,7 @@ impl Scene {
         match movement {
             // CINE_MOVETO_TELEPORT.
             4 => {
-                self.states[actor].origin = script.origin();
+                self.states[actor].origin = mark;
                 self.states[actor].rotation = self.states[id].rotation;
             }
             // CINE_MOVETO_WAIT_FACING: face the script's angles, then play (the turn is

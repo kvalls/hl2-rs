@@ -86,6 +86,9 @@ impl Humanoid {
         if let Some(status) = self.train_task(run, task, motor) {
             return Some(status);
         }
+        if let Some(status) = super::combine::signal_task(run, npc, (task, arg), ctx, motor) {
+            return Some(status);
+        }
         if self.running_follow
             && npc
                 .schedule

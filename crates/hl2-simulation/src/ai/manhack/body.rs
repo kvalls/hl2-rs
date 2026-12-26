@@ -56,13 +56,15 @@ pub struct Bumped {
     pub sparks: Option<Vec3>,
 }
 
-/// What the manhacks' bumps leave for the host this tick: Bump's lights, its cut decals (the
+/// What the manhacks leave for the host this tick: Bump's lights, its cut decals (the
 /// surface found and the material), and pushes on props (the prop, an impulse in kg in/s, where).
 #[derive(Clone, Debug, Default)]
 pub struct BumpMarks {
     pub lights: Vec<FlashLight>,
     pub decals: Vec<(crate::physics::RayHit, &'static str)>,
     pub pushes: Vec<(usize, Vec3, Vec3)>,
+    /// Cops who take a manhack off their belt: the host makes it and calls `hand_manhack`.
+    pub taken: Vec<usize>,
 }
 
 /// Simulate's motor: the pull that brings the body to `wish` within the tick, each axis held to

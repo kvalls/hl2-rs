@@ -193,14 +193,38 @@ pub struct Apc {
     /// The hints its `missilehint` names.
     #[serde(skip)]
     pub hints: Arc<[Hint]>,
-    trails: Vec<Trail>,
+    pub trails: Trails,
 }
 
-/// One of its SmokeTrails, out of the damage attachment of its number.
+/// SmokeTrails (AddSmokeTrail) of a hurt machine, each out of the damage attachment of its number.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Trails(Vec<Trail>);
+
 #[derive(Clone, Copy, Debug, Serialize)]
 struct Trail {
     next: f64,
     until: f64,
+}
+
+impl Trails {
+    pub fn start(&mut self, now: f64) {
+        self.0.push(Trail {
+            next: now,
+            until: now + SMOKES_FOR,
+        });
+    }
+
+    /// The damage attachments that a puff of smoke leaves now.
+    pub fn puffs(&mut self, now: f64) -> Vec<usize> {
+        let mut puffs = Vec::new();
+        for (at, trail) in self.0.iter_mut().enumerate() {
+            if now + 1e-6 >= trail.next && trail.next < trail.until {
+                trail.next += PUFF_EVERY;
+                puffs.push(at);
+            }
+        }
+        puffs
+    }
 }
 
 /// What the driver knows at one of its thinks.
@@ -243,7 +267,7 @@ impl Apc {
             side: 0,
             next_target: None,
             hints,
-            trails: Vec::new(),
+            trails: Trails::default(),
         }
     }
 
@@ -271,23 +295,8 @@ impl Apc {
         self.health = left;
         if lost {
             out.push(Order::Chunk(hit.at));
-            self.trails.push(Trail {
-                next: now,
-                until: now + SMOKES_FOR,
-            });
+            self.trails.start(now);
         }
-    }
-
-    /// The damage attachments that a puff of smoke leaves now.
-    pub fn puffs(&mut self, now: f64) -> Vec<usize> {
-        let mut puffs = Vec::new();
-        for (at, trail) in self.trails.iter_mut().enumerate() {
-            if now + 1e-6 >= trail.next && trail.next < trail.until {
-                trail.next += PUFF_EVERY;
-                puffs.push(at);
-            }
-        }
-        puffs
     }
 
     /// InputDestroy: a blast of all the health it has left.

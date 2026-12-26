@@ -434,6 +434,7 @@ type HudResources<'w> = (
     Res<'w, crate::Status>,
     Option<Res<'w, crate::performance::Performance>>,
     Option<Res<'w, crate::performance::status::Profiling>>,
+    Res<'w, crate::tonemap::Tonemap>,
 );
 
 /// Whether runtime extensions may submit dialogue to the shared caption panel this frame:
@@ -457,7 +458,7 @@ fn draw_weapon_overlays(
     ui: &crate::ui_host::Console,
     sim: &mut crate::simulation::Simulation,
     hud_hidden: bool,
-    real_time: f64,
+    (real_time, exposure): (f64, f32),
 ) {
     weapon.aspect = ui.source.config.video.hud_aspect;
     // Client order: queued ScreenFade/Damage messages, the fade over the 3D view, HUD.
@@ -480,6 +481,8 @@ fn draw_weapon_overlays(
         );
     }
     weapon.draw_fade(time, game.scene.intro.script.frame(time).map(|f| f.fade));
+    let overlay = (game.scene.parts.overlays).material(&game.world.entities, time);
+    weapon.draw_screen_overlay(overlay, time, exposure);
     weapon.draw_credits(time, &game.scene.intro);
     weapon.draw_messages(time, &game.scene.intro.messages);
     // Closed captions (Options > Audio) also show behind the main menu, under GameUI.
@@ -510,7 +513,7 @@ pub fn present(
     mut commands: Commands,
     mut hud: ResMut<Hud>,
     mut game: ResMut<crate::gameplay::Gameplay>,
-    (mut ui, clock, mut sim, status, performance, profiling): HudResources,
+    (mut ui, clock, mut sim, status, performance, profiling, tonemap): HudResources,
     (windows, world_camera): HudViews,
     video_viewport: Option<Res<crate::video::VideoViewport>>,
     (mut images, mut materials, mut meshes): HudAssets,
@@ -534,7 +537,8 @@ pub fn present(
         || game.scene.logic_autos_pending();
     let real_time = clock.elapsed_secs_f64();
     if let Some(weapon) = &mut hud.source.weapon {
-        draw_weapon_overlays(weapon, &mut game, &ui, &mut sim, hud_hidden, real_time);
+        let clocks = (real_time, tonemap.scale());
+        draw_weapon_overlays(weapon, &mut game, &ui, &mut sim, hud_hidden, clocks);
     } else {
         game.player_damage.fades.clear();
         game.scene.screen_fades.clear();

@@ -10,6 +10,8 @@ pub(super) fn object(scene: &mut Scene, d: &Delivery) -> bool {
         "disablemotion" => Order::Stop(Hold::after_stop(d.entity)),
         "wake" => Order::Wake,
         "sleep" => Order::Sleep,
+        "enabledamageforces" => Order::DamageForces(true),
+        "disabledamageforces" => Order::DamageForces(false),
         "forcedrop" if d.class == "func_physbox" => Order::Drop,
         _ => return breakable(scene, d),
     };

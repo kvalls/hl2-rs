@@ -6,8 +6,6 @@
 //! scripted_sequence or a choreographed scene are NPC_STATE_SCRIPT and the AI leaves
 //! them alone. Simplified from the SDK: every NPC thinks every 0.1 s (no PVS/efficiency
 //! throttling, no think staggering). Each class's own layer is in `class`.
-use super::assault;
-use super::bird;
 use super::conditions::{
     clear_range_complaints, COND_CAN_MELEE_ATTACK1, COND_CAN_RANGE_ATTACK1, COND_ENEMY_DEAD,
     COND_ENEMY_OCCLUDED, COND_ENEMY_UNREACHABLE, COND_ENEMY_WENT_NULL, COND_HEAVY_DAMAGE,
@@ -26,6 +24,7 @@ use super::schedule::{self, AiNpc, Behavior, Context, Schedules};
 use super::senses::{self, SightWorld, SoundEnt, Viewer};
 use super::state::NpcState;
 use super::zombie::{self, Zombie};
+use super::{assault, bird};
 use crate::{
     entities::Scene,
     npc::{Controller, GoalKey},
@@ -40,6 +39,7 @@ use source_assets::vpk::Vfs;
 use std::collections::BTreeMap;
 mod actbusy_host;
 mod aim;
+mod answers;
 mod apcs;
 mod awake;
 use actbusy_host::HintSearch;
@@ -51,6 +51,7 @@ mod context;
 mod crabs;
 mod decisions;
 mod diagnostics;
+mod dropships;
 mod equipment;
 mod events;
 mod gather;
@@ -720,9 +721,7 @@ impl AiRuntime {
             held_weapons,
             was_enabled: false,
             sound_wait: BTreeMap::new(),
-            ally: vfs
-                .map(super::ally_speech::AllySpeech::load)
-                .unwrap_or_default(),
+            ally: super::ally_speech::AllySpeech::load(vfs, world),
             combine_question: 0,
             rally_locks: BTreeMap::new(),
             assault_used: BTreeMap::new(),
@@ -828,7 +827,7 @@ impl AiRuntime {
         player: PlayerState,
     ) {
         let _span = crate::profile_span!("npc_ai", actors = self.actors.len());
-        self.take_damage_reports(world, scene, player);
+        self.take_reports(world, scene, physics, player);
         if let Some(value) = self.stunstick_damage {
             super::metropolice::STUNSTICK_DAMAGE.with(|d| d.set(value));
         }
@@ -1851,17 +1850,7 @@ impl AiRuntime {
             let fov = enemy_fovs.iter().find(|(id, _)| *id == e).map(|f| f.1);
             enemy_sees_me(id, e, fov, scene, player)
         });
-        if let AiClass::Metropolice(cop) = &mut actor.class {
-            cop.gather_conditions(&mut actor.npc, &ctx);
-        }
-        // CNPC_Combine::PrescheduleThink: COND_COMBINE_ON_FIRE while IsOnFire.
-        if matches!(&actor.class, AiClass::Humanoid(h) if h.kind == humanoid::Kind::Combine) {
-            if scene.fires.burning(id) {
-                actor.npc.conditions.set(humanoid::COND_COMBINE_ON_FIRE);
-            } else {
-                actor.npc.conditions.clear(humanoid::COND_COMBINE_ON_FIRE);
-            }
-        }
+        gather::class_conditions(actor, &self.squads, &ctx, scene.fires.burning(id));
         let dt = (now - actor.last_think).clamp(0., 0.2) as f32;
         actor.last_think = now;
         if dt > 0. {
@@ -2044,6 +2033,8 @@ impl AiRuntime {
         }
         let (defs, schedules) = (&self.weapon_defs, &self.schedules);
         gather::move_and_shoot(actor, &mut motor, schedules, defs, &ctx, id);
+        let squad = (actor.squad.as_ref()).and_then(|name| self.squads.get_mut(name));
+        actor.npc.slots.report(squad, (id, actor.npc.enemy));
         // The idle activity is translated again when the angry-idle inputs change
         // (MaintainActivity re-translates the ideal ACT_IDLE).
         if idle_angry != actor.idle_angry {

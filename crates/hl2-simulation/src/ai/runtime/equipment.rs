@@ -161,7 +161,7 @@ impl AiRuntime {
                 weapon.is_some(),
                 id,
             ))),
-            None => AiClass::Metropolice(Box::new(Metropolice::new(flags, baton))),
+            None => AiClass::Metropolice(Box::new(Metropolice::of(e, flags, baton))),
         };
         Some(AiActor {
             npc,

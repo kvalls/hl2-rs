@@ -30,10 +30,9 @@ impl ProjectileVisuals {
                     // smoke alpha-blends.
                     let adds = on("$additive") || value("$addself").is_some();
                     sprite.kind = if adds { 3 } else { 2 };
-                    sprite.no_fog = on("$nofog");
                     sprite.ignore_z = on("$ignorez");
-                    sprite.repeat = ropes.contains(&name);
-                    if sprite.repeat {
+                    if ropes.contains(&name) {
+                        sprite.look.repeats = [true; 2];
                         let height = f32::from(sprite.image.height);
                         library.heights.insert(name.clone(), height);
                     }

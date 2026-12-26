@@ -6,6 +6,7 @@ use super::{
     COP_CHATTER_ASK_QUESTION, COP_CHATTER_RESPONSE, COP_CHATTER_WAIT_FOR_RESPONSE, PLAYER,
     SF_NPC_GAG,
 };
+use crate::ai::ally_speech::{Line, Speaker, Spoken, HIT_BY_PLAYER};
 use crate::ai::conditions::COND_SEE_PLAYER;
 use crate::entities::Scene;
 use glam::Vec3;
@@ -135,6 +136,20 @@ fn companion_die(world: &World, scene: &mut Scene, id: usize) {
         ..die.into()
     });
 }
+fn model_of(world: &World, id: usize) -> &str {
+    let mut models = world.model_instances.iter();
+    (models.find(|i| i.entity == Some(id))).map_or("", |i| i.model.as_str())
+}
+
+/// $gender in the scene paths of a speaker with this model.
+pub(super) fn gender(model: &str) -> &'static str {
+    if model.to_ascii_lowercase().contains("female") {
+        "female"
+    } else {
+        "male"
+    }
+}
+
 fn gagged(entity: &modkit_core::Entity) -> bool {
     let flags = entity.get("spawnflags").map(|v| v.trim().parse::<u32>());
     flags.is_some_and(|f| f.is_ok_and(|f| f & SF_NPC_GAG != 0))
@@ -203,37 +218,60 @@ impl AiRuntime {
     }
 
     /// CAI_PlayerAlly::SpeakIfAllowed(concept): the talker rules pick a response for this
-    /// NPC's criteria; its sound plays at the speaker (lip sync through the actor).
+    /// NPC's criteria.
     pub(super) fn ally_say(
         &mut self,
         id: usize,
         concept: &'static str,
         world: &World,
         scene: &mut Scene,
-        (player, seen): (PlayerState, bool),
+        view: (PlayerState, bool),
     ) -> bool {
-        let Some(e) = world.entities.get(id) else {
+        let facts = scene.response_facts(world, id);
+        let Some(speaker) = self.speaker(id, world, scene, view, &facts) else {
             return false;
         };
-        let Some(actor) = self.actors.get(&id) else {
-            return false;
+        let mut random = self.rolls();
+        let answer = if concept == HIT_BY_PLAYER {
+            self.ally.answer(concept, &speaker, &mut random)
+        } else {
+            self.ally.speak(concept, &speaker, &mut random)
         };
+        self.utter(id, concept, answer, world, scene)
+    }
+
+    /// Eight draws, over and over.
+    pub(super) fn rolls(&mut self) -> impl FnMut() -> f32 {
+        let mut rolls = [0f32; 8];
+        for r in &mut rolls {
+            *r = self.random();
+        }
+        let mut next = rolls.into_iter().cycle();
+        move || next.next().unwrap_or(0.5)
+    }
+
+    /// What the NPC brings to the talker rules; `seen` tells whether the player sees him.
+    pub(super) fn speaker<'a>(
+        &self,
+        id: usize,
+        world: &'a World,
+        scene: &Scene,
+        (player, seen): (PlayerState, bool),
+        facts: &'a [(String, String)],
+    ) -> Option<Speaker<'a>> {
+        let e = world.entities.get(id)?;
+        // Some only ever play their scenes, without a mind of their own (Kleiner).
+        let actor = self.actors.get(&id);
+        let npc_state = actor.map_or(NpcState::Idle, |a| a.npc.state);
         let state = &scene.states[id];
-        let model = world
-            .model_instances
-            .iter()
-            .find(|i| i.entity == Some(id))
-            .map_or("", |i| i.model.as_str());
-        let enemy = actor.npc.enemy.map(|en| {
+        let enemy = actor.and_then(|a| a.npc.enemy).map(|en| {
             if en == PLAYER {
                 "player"
             } else {
                 world.entities.get(en).map_or("", |x| x.class())
             }
         });
-        let npc_state = format!("{:?}", actor.npc.state);
-        let weapon = actor.weapon.as_ref().map(|w| w.class.clone());
-        let speaker = crate::ai::ally_speech::Speaker {
+        Some(Speaker {
             id,
             classname: e.class(),
             name: e.get("targetname").unwrap_or(""),
@@ -246,59 +284,85 @@ impl AiRuntime {
                 crate::gameplay::npc_spawn_health(scene, e)
             },
             max_health: crate::gameplay::npc_spawn_health(scene, e),
-            npc_state: &npc_state,
+            npc_state: format!("{npc_state:?}"),
             enemy,
-            weapon: weapon.as_deref(),
+            weapon: actor
+                .and_then(|a| a.weapon.as_ref())
+                .map(|w| w.class.clone()),
             // sv_npc_talker_maxdist measures to the player whether or not he flies.
             distance_to_player: (state.origin + Vec3::Z * 36.).distance(player.center()),
-            sees_player: actor.npc.conditions.has(COND_SEE_PLAYER),
+            sees_player: actor.is_some_and(|a| a.npc.conditions.has(COND_SEE_PLAYER)),
             seen_by_player: seen,
             map: &world.name,
-            gender: if model.to_ascii_lowercase().contains("female") {
-                "female"
-            } else {
-                "male"
-            },
+            gender: gender(model_of(world, id)),
             gagged: gagged(e),
-            script_blocks_speech: !state.speak_while_scripting
-                && (state.in_script || actor.npc.state == NpcState::Script),
+            scripted: !state.speak_while_scripting
+                && (state.in_script || npc_state == NpcState::Script || scene.script_holds(id)),
+            in_scene: scene.in_running_scene(id),
+            words_due: scene.scene_words_due(id),
+            scene_speech: scene.speaks_in_scene(id),
+            player_alive: !player.dead,
+            facts,
             now: scene.time,
-        };
-        let rolls: [f32; 8] = std::array::from_fn(|_| self.random());
-        let mut next = rolls.into_iter().cycle();
-        let mut random = move || next.next().unwrap_or(0.5);
-        let sound = match self.ally.speak(concept, &speaker, &mut random) {
-            Ok(sound) => {
-                *self
-                    .diagnostics
-                    .ally_speech
-                    .entry(format!("{concept}:spoken"))
-                    .or_default() += 1;
-                sound
-            }
+        })
+    }
+
+    /// Plays an answer at its speaker and leaves its context (SpeakDispatchResponse). True when
+    /// he says anything.
+    pub(super) fn utter(
+        &mut self,
+        id: usize,
+        concept: &str,
+        answer: Result<Spoken, &'static str>,
+        world: &World,
+        scene: &mut Scene,
+    ) -> bool {
+        let heard = &mut self.diagnostics.ally_speech;
+        let spoken = match answer {
+            Ok(spoken) => spoken,
             Err(reason) => {
-                *self
-                    .diagnostics
-                    .ally_speech
-                    .entry(format!("{concept}:{reason}"))
-                    .or_default() += 1;
+                *heard.entry(format!("{concept}:{reason}")).or_default() += 1;
                 return false;
             }
         };
-        let origin = state.origin;
-        scene.sounds.push(crate::sounds::SoundRequest {
-            origin: Some(origin + Vec3::Z * 64.),
-            // GenderExpandString needs the speaker's model: without it a `$gender`
-            // wave picks from both genders (owner report: female citizens said male
-            // pain lines and the reverse).
-            actor: Some(crate::sounds::SoundActor {
-                name: e.get("targetname").unwrap_or("").into(),
-                model: model.to_owned(),
-                entity: Some(id),
-            }),
-            ..sound.into()
-        });
+        *(heard.entry(format!("{}:spoken", spoken.concept))).or_default() += 1;
+        match spoken.line {
+            Line::Scene { path, data } => scene.play_spoken(world, id, &path, data),
+            Line::Sound(sound) => {
+                let name = world.entities[id].get("targetname").unwrap_or("");
+                scene.sounds.push(crate::sounds::SoundRequest {
+                    origin: Some(scene.states[id].origin + Vec3::Z * 64.),
+                    // GenderExpandString needs the speaker's model: without it a `$gender`
+                    // wave picks from both genders (owner report: female citizens said male
+                    // pain lines and the reverse).
+                    actor: Some(crate::sounds::SoundActor {
+                        name: name.into(),
+                        model: model_of(world, id).to_owned(),
+                        entity: Some(id),
+                    }),
+                    ..sound.into()
+                });
+            }
+        }
+        match spoken.context {
+            Some((context, true)) => scene.add_world_context(world, &context),
+            Some((context, false)) => scene.add_context(world, id, &context),
+            None => {}
+        }
         true
+    }
+
+    /// What the scene has for the characters since the last tick: who was hurt, and the remarks it
+    /// asks for.
+    pub(super) fn take_reports(
+        &mut self,
+        world: &World,
+        scene: &mut Scene,
+        physics: &crate::physics::Physics,
+        player: PlayerState,
+    ) {
+        self.take_damage_reports(world, scene, player);
+        self.interject(world, scene, physics, player);
     }
 
     /// CAI_SentenceBase::Speak: MatchesCriteria (the group's SentenceCriteria_t), then a
@@ -383,12 +447,7 @@ impl AiRuntime {
         true
     }
     /// OnTakeDamage_Alive: hits since the last tick, per victim.
-    pub(super) fn take_damage_reports(
-        &mut self,
-        world: &World,
-        scene: &mut Scene,
-        player: PlayerState,
-    ) {
+    fn take_damage_reports(&mut self, world: &World, scene: &mut Scene, player: PlayerState) {
         for report in std::mem::take(&mut scene.npc_damage) {
             scene.hurt_in_script(world, report.victim);
             if let Some(actor) = self.actors.get_mut(&report.victim) {

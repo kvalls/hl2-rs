@@ -171,7 +171,7 @@ pub(crate) fn install_map(
         )
         .with_opened(opened),
     );
-    effects::adopt(loaded.effects.sprites, commands);
+    effects::adopt(loaded.effects.sprites, loaded.effects.scripted, commands);
     audio::deferred::stage(commands, loaded.pending_audio);
     let extension_vfs = loaded.vfs.clone();
     drop_elsewhere::<crate::gameplay::Gameplay>(commands);

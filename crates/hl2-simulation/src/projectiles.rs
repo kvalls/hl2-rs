@@ -14,6 +14,8 @@ mod effects;
 mod launcher;
 pub use effects::{DustMaterial, Effect, EffectKind};
 mod frag;
+#[cfg(test)]
+mod frag_replay;
 mod missiles;
 use frag::{frag_motion, frag_vphysics_update};
 use modkit_core::World;
@@ -1471,10 +1473,8 @@ mod tests {
         );
         assert_eq!(projectiles.active[0].next_whiz, 0.53);
     }
-    #[test]
-    fn frag_prism_lands_on_its_side_and_rolls_about_its_long_axis() {
-        // A 12-sided prism like w_grenade.phy (synthetic copy; radius 1.808, 8.9 long),
-        // thrown upright like Fraggrenade_Create's vec3_angle lob onto a floor at z 64.
+    /// A 12-sided prism like w_grenade.phy (synthetic copy; radius 1.808, 8.9 long).
+    fn world_with_a_prism() -> World {
         let mut world = World::default();
         let mut vertices = Vec::new();
         for k in 0..12 {
@@ -1507,6 +1507,55 @@ mod tests {
                 ..Default::default()
             },
         );
+        world
+    }
+    #[test]
+    fn a_hard_throw_stays_on_this_side_of_a_thin_wall() {
+        let world = world_with_a_prism();
+        for spin in [0., 300., 600., -900.] {
+            let mut scene = Scene::new(&world);
+            let mut physics = Physics::new(&world);
+            let wall = ColliderBuilder::cuboid(8. / 39.37, 500. / 39.37, 500. / 39.37);
+            physics
+                .colliders
+                .insert(wall.translation(Vec3::new(208. / 39.37, 0., 0.)));
+            physics.tick(0.015);
+            let mut projectiles = Projectiles::default();
+            let spawn = ProjectileSpawn {
+                angles: Some(Vec3::ZERO),
+                angular_velocity: Vec3::new(600., spin, 0.),
+                ..ProjectileSpawn::basic(
+                    ProjectileKind::FragGrenade,
+                    Vec3::ZERO,
+                    Vec3::new(1200., 0., 120.),
+                    0.,
+                    Ballistics {
+                        damage: 125.,
+                        radius: 250.,
+                        mass: 0.,
+                        lifetime: 3.,
+                    },
+                )
+            };
+            projectiles.spawn(spawn, &mut scene);
+            let mut farthest = 0f32;
+            for tick in 0..60 {
+                scene.time = f64::from(tick) * 0.015;
+                let player = Vec3::splat(9999.);
+                projectiles.tick(&world, &mut scene, &mut physics, player, false, 0.015);
+                physics.tick(0.015);
+                farthest = farthest.max(projectiles.active[0].position.x);
+            }
+            // The wall is 200 to 216; turning, it may dip into it for a step.
+            let rest = projectiles.active[0].position.x;
+            assert!((190.0..208.).contains(&farthest), "{farthest}");
+            assert!(rest < 190., "{rest}");
+        }
+    }
+    #[test]
+    fn frag_prism_lands_on_its_side_and_rolls_about_its_long_axis() {
+        // Thrown upright like Fraggrenade_Create's vec3_angle lob onto a floor at z 64.
+        let world = world_with_a_prism();
         let mut scene = Scene::new(&world);
         let mut physics = Physics::new(&world);
         physics.colliders.insert(

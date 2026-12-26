@@ -502,13 +502,23 @@ pub fn flight_trace(
     hull: Hull,
     id: usize,
 ) -> HullTrace {
+    flight_trace_past(physics, (from, to), hull, &[id])
+}
+
+/// The same past several entities.
+pub fn flight_trace_past(
+    physics: &Physics,
+    (from, to): (Vec3, Vec3),
+    hull: Hull,
+    past: &[usize],
+) -> HullTrace {
     physics.npc_trace_hull(
         from,
         to,
         hull,
         Query {
             contents_mask: NPC_SOLID_MASK & !CONTENTS_MONSTER,
-            excluded_entities: &[id],
+            excluded_entities: past,
             ..Default::default()
         },
     )

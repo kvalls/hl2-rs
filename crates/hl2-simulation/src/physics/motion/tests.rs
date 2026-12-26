@@ -102,3 +102,25 @@ fn a_held_prop_blocks_the_player_and_goes_where_its_entity_goes() {
     let center = physics.bodies[physics.object_body(0).unwrap()].center_of_mass() / SCALE;
     assert!(center.z > at.z + 300., "{center}");
 }
+
+#[test]
+fn damage_does_not_push_what_the_map_spares() {
+    let speed = |keys: &[(&str, &str)], told: Option<bool>, push: f32| {
+        let mut physics = prop(keys);
+        physics.motion.damage_forces.extend(told.map(|on| (0, on)));
+        let mut world = native_prop_world();
+        world.entities.push(entity(keys));
+        physics.damage_push(&world, 0, Vec3::X * push, None);
+        let body = physics.object_body(0).unwrap();
+        physics.bodies[body].linvel().x
+    };
+    let spared = ("nodamageforces", "1");
+    assert!(speed(&[("nodamageforces", "0")], None, 10.) > 0.);
+    assert_eq!(speed(&[spared], None, 10.), 0.);
+    assert!(speed(&[spared], Some(true), 10.) > 0.);
+    assert_eq!(speed(&[], Some(false), 10.), 0.);
+    // The push that sets it moving counts all the same (the legs of d1_canals_07's piers).
+    let held = [spared, ("forcetoenablemotion", "100")];
+    assert_eq!(speed(&held, None, 2.), 0.);
+    assert!(speed(&held, None, 10.) > 0.);
+}

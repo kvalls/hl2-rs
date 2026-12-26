@@ -484,8 +484,8 @@ pub(crate) fn bolt_tick(
         }
         // CalculateMeleeDamageForce(0.7): damage x ImpulseScale(75, 4) x 0.7 kg in/s, also
         // the death force of an NPC the bolt kills (on the struck solid).
-        physics.impulse(hit.entity, direction, bolt.damage * 300. * 0.7 / 39.37);
         let force = direction * bolt.damage * 300. * 0.7;
+        physics.damage_push(world, hit.entity, force / 39.37, None);
         note_npc_force(world, scene, hit.entity, (force, contact.position));
         sound(scene, "Weapon_Crossbow.BoltHitBody", bolt.position);
         // The bolt that went through pins the ragdoll to the wall behind (the host's

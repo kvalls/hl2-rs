@@ -26,6 +26,7 @@ use glam::Vec3;
 use modkit_core::World;
 use std::collections::BTreeMap;
 
+mod carried;
 mod contact;
 mod glows;
 
@@ -578,7 +579,7 @@ impl AiRuntime {
         };
         let rate = (per_second, hover::INTERVAL);
         let mut cuts = Vec::new();
-        let mut asks = Vec::new();
+        let (mut asks, mut dropped) = (Vec::new(), Vec::new());
         for (&id, actor) in self.actors.iter_mut() {
             let enemy = enemy_of(actor, world, scene, &player);
             let (enemy_id, state) = (actor.npc.enemy, actor.npc.state);
@@ -608,6 +609,7 @@ impl AiRuntime {
             }
             // OverrideMove: a packed manhack executes no move code.
             if m.packed {
+                dropped.extend(carried::hangs(m, &air, scene, marks));
                 continue;
             }
             if let Some(ask) = m.swarm.ask {
@@ -643,6 +645,9 @@ impl AiRuntime {
             }
             let dt = contact::carry(m, &air, scene, marks);
             turn_body(m, scene, id, dt);
+        }
+        for (cop, id) in dropped {
+            self.release_manhack(scene, (cop, id), Vec3::ZERO);
         }
         for (id, ask) in asks {
             self.answer_swarm(scene, id, ask);

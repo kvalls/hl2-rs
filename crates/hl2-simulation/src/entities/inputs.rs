@@ -138,6 +138,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("ambient_generic", env::ambient_generic),
     ("npc_combine_camera", env::combine_camera),
     ("npc_helicopter", aircraft::helicopter),
+    ("npc_combinedropship", aircraft::dropship),
     ("point_spotlight", env::point_spotlight),
     ("env_shake", env::shake),
     ("script_intro", env::script_intro),
@@ -146,6 +147,8 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("env_hudhint", env::hud_hint),
     ("game_text", env::game_text),
     ("env_starfield", env::starfield),
+    ("env_screenoverlay", super::screen_overlay::input),
+    ("material_modify_control", super::material_control::input),
     ("point_commentary_node", env::commentary_node),
     ("light", lights::light),
     ("light_spot", lights::light),
@@ -190,12 +193,16 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("env_dustpuff", map_effects::burst),
     ("env_ar2explosion", map_effects::burst),
     ("env_flare", map_effects::flare),
-    ("env_citadel_energy_core", map_effects::energy_core),
     (crate::placed_systems::CLASS, |scene, d| {
         scene.placed_system_input(d.world, d.id, d.input)
     }),
     (crate::scalable_props::CLASS, map_effects::scale_prop),
     (crate::scalable_props::CORE_BALL, map_effects::scale_prop),
+    ("func_smokevolume", map_effects::smoke_volume),
+    ("env_particlescript", map_effects::particle_script),
+    ("env_effectscript", map_effects::particle_script),
+    ("env_citadel_energy_core", map_effects::energy_core),
+    ("env_alyxemp", map_effects::energy_core),
     ("item_suitcharger", |scene, d| {
         scene.charger_input(d.world, d.id, d.input, d.value)
     }),
@@ -216,8 +223,13 @@ pub(super) fn handler(class: &str) -> Option<Handler> {
         .map(|&(_, handler)| handler)
 }
 
-/// Derived NPCs also inherit the base inputs, including classes with their own handler.
+/// The inputs of the entity's class, and the contexts that every entity can have. Derived NPCs
+/// also inherit the base inputs, including classes with their own handler.
 pub(super) fn dispatch(scene: &mut Scene, d: &Delivery) -> bool {
+    if matches!(d.input, "addcontext" | "removecontext" | "clearcontext") {
+        scene.context_input(d.world, d.id, d.input, &d.pending.parameter);
+        return true;
+    }
     handler(d.class).is_some_and(|handle| handle(scene, d))
         || (crate::npc_makers::is_npc_class(d.class)
             && handler("CAI_BaseNPC").is_some_and(|handle| handle(scene, d)))

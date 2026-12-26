@@ -44,21 +44,11 @@ pub(super) fn record_prop_breaks(
     }
     // CBreakableProp::Precache: whatever its health, a Break input can break it.
     if let Entry::Vacant(entry) = model_breaks.entry(asset_key) {
-        let gibs = read_breaks(vfs, &instance.model);
+        let gibs = crate::phy::read_breaks(vfs, &instance.model);
         if !gibs.is_empty() {
             entry.insert(gibs);
         }
     }
-}
-
-/// The `break` blocks of a model's .phy.
-fn read_breaks(vfs: &crate::vpk::Vfs, model: &str) -> Vec<modkit_core::BreakModel> {
-    vfs.read(&format!("{}.phy", strip_mdl_ext(model)))
-        .ok()
-        .flatten()
-        .and_then(|data| crate::phy::read_keyvalues(&data).ok())
-        .map(|entries| crate::phy::break_models(&entries))
-        .unwrap_or_default()
 }
 
 /// The ragdolls that `world`'s breakable props break into (a cardboard box's flattened
@@ -72,7 +62,7 @@ pub fn ragdoll_gibs(world: &World, vfs: &crate::vpk::Vfs) -> BTreeSet<(String, i
         })
         .collect();
     let pieces = models.iter().flat_map(|(model, skin)| {
-        let breaks = read_breaks(vfs, model).into_iter();
+        let breaks = crate::phy::read_breaks(vfs, model).into_iter();
         breaks
             .filter(|gib| gib.ragdoll)
             .map(|gib| (gib.model, *skin))

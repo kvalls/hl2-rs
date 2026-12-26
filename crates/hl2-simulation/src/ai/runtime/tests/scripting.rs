@@ -66,7 +66,7 @@ fn ally_speech_override_is_independent_of_both_script_states() {
         );
         // Without a talker database an allowed attempt reaches rule selection.
         let reason = if blocked {
-            "TLK_WOUND:scripting"
+            "TLK_WOUND:scripted"
         } else {
             "TLK_WOUND:no_rule"
         };

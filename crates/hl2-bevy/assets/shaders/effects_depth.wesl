@@ -127,11 +127,12 @@ fn vertex(vertex: Vertex) -> VertexOutput {
     return out;
 }
 
-// The effect's alpha test (parameters.x the cutoff, y > 0.5 ignores the texture's alpha).
+// The effect's alpha test (parameters.x the cutoff, |y| > 1.5 ignores the texture's alpha).
 fn alpha_test(mesh: VertexOutput) {
     if parameters.x > 0.0 {
         var alpha = 1.0;
-        if parameters.y <= 0.5 { alpha = textureSample(effect_texture,effect_sampler,mesh.uv).a; }
+        let opacity = abs(parameters.y);
+        if opacity <= 1.5 { alpha = opacity * textureSample(effect_texture,effect_sampler,mesh.uv).a; }
         @if(VERTEX_COLORS) {
             alpha *= mesh.color.a;
         }

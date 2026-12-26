@@ -375,7 +375,7 @@ cargo fmt --all --check
 .\launch-bevy.cmd --movement-script test-inputs/bevy-movement.json --capture artifacts/check-movement.png --report artifacts/check-movement.json
 ```
 
-A playtest walks a map the way a person does (docs/DESIGN.md 14z-z16). `--route` names the walk,
+A playtest walks a map the way a person does (rules and steps: docs/playtests.md). `--route` names the walk,
 `--play-log` records the player and every character per tick, `--io-trace` the map's events, and
 `--speed 4` runs the same ticks four times as fast:
 

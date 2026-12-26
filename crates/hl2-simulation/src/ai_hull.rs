@@ -104,8 +104,8 @@ pub fn class_hull(class: &str) -> Option<HullType> {
         "npc_crow" | "npc_pigeon" | "npc_seagull" => Some(HullType::Tiny),
         // CNPC_BaseScanner::Spawn and CNPC_Manhack::Spawn.
         "npc_cscanner" | "npc_manhack" => Some(HullType::TinyCentered),
-        // CNPC_AttackHelicopter::Spawn.
-        "npc_helicopter" => Some(HullType::LargeCentered),
+        // CNPC_AttackHelicopter::Spawn; a dropship's own box is in `body_box`.
+        "npc_helicopter" | "npc_combinedropship" => Some(HullType::LargeCentered),
         // CNPC_Vortigaunt::Spawn (SDK hl2/npc_vortigaunt_episodic.cpp, HL2's vortigaunt too).
         "npc_vortigaunt" => Some(HullType::WideHuman),
         // CNPC_Dog::Spawn.
@@ -136,6 +136,11 @@ pub fn body_box(class: &str) -> Option<(glam::Vec3, glam::Vec3)> {
             glam::Vec3::new(-16., -16., -40.),
             glam::Vec3::new(16., 16., 0.),
         ));
+    }
+    // DROPSHIP_BBOX_MIN and _MAX: its load has a body of its own.
+    if class == "npc_combinedropship" {
+        let low = glam::Vec3::new(-40., -40., 0.);
+        return Some((low, glam::Vec3::splat(40.)));
     }
     class_hull(class).map(|t| {
         let hull = t.bounds();
@@ -168,7 +173,7 @@ pub fn eye_height(class: &str) -> f32 {
         "npc_cscanner" => crate::ai::scanner::EYE_HEIGHT,
         "npc_manhack" => crate::ai::manhack::EYE_HEIGHT,
         // Neither has eyes in its model: a bullseye has none.
-        "npc_helicopter" | "npc_bullseye" => 0.,
+        "npc_helicopter" | "npc_combinedropship" | "npc_bullseye" => 0.,
         _ => 64.,
     }
 }

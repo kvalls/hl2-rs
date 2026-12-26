@@ -6,9 +6,11 @@ mod marks;
 mod material;
 mod model_reading;
 mod playing;
+mod prepared;
 mod quads;
 mod shells;
 mod shots;
+mod smoke;
 mod sprite_modes;
 pub(crate) mod sun_depth;
 mod sun_sprites;
@@ -21,118 +23,21 @@ use bevy::{
     render::render_resource::{AsBindGroup, PrimitiveTopology},
 };
 pub use gibs::{gib_models, present_gibs};
-use hl2_simulation::{projectile_visuals::ProjectileVisuals, projectiles::ProjectileKind};
+use hl2_simulation::{
+    map_effects::scripted_effects::ScriptedEffects, projectile_visuals::ProjectileVisuals,
+    projectiles::ProjectileKind,
+};
 pub(crate) use model_reading::read_effect_model_lod;
 use modkit_core::Surface;
+pub use prepared::PreparedEffects;
 pub(crate) use quads::QuadDraw;
 use quads::QuadLayer;
 pub use quads::install_quad_buffer;
 pub use shells::{PresentShellsSet, ShellDraw, present_shells};
-use source_assets::vpk::Vfs;
 use std::collections::BTreeMap;
 pub(crate) use sun_sprites::LoadedSprites;
 
 const TRILINEAR: hl2_ui::config::Filtering = hl2_ui::config::Filtering::Trilinear;
-
-pub struct PreparedEffects {
-    pub(crate) sun_depth: sun_depth::Depth,
-    pub sprites: ProjectileVisuals,
-    /// Rendered projectile and gib models (SMG grenade, frag grenade, the map's
-    /// breakable-prop gibs) by model path.
-    pub models: BTreeMap<String, Vec<Surface>>,
-    model_errors: Vec<String>,
-    map_sprites: sprite_modes::MapSprites,
-}
-
-impl PreparedEffects {
-    pub fn empty() -> Self {
-        let mut sprites = ProjectileVisuals::new(&Vfs::default());
-        sprites.errors.clear();
-        Self {
-            sprites,
-            models: BTreeMap::new(),
-            model_errors: Vec::new(),
-            sun_depth: Default::default(),
-            map_sprites: Default::default(),
-        }
-    }
-
-    #[allow(dead_code)]
-    pub fn load(vfs: &Vfs, world: &modkit_core::World) -> Self {
-        Self::load_with_lod(vfs, world, 0)
-    }
-
-    pub fn load_with_lod(vfs: &Vfs, world: &modkit_core::World, root_lod: usize) -> Self {
-        let all: std::collections::BTreeSet<String> = hl2_simulation::gameplay::IMPLEMENTED
-            .into_iter()
-            .map(str::to_owned)
-            .collect();
-        Self::load_with_lod_for_weapons(vfs, world, root_lod, &all)
-    }
-
-    /// Loads only the projectile models required by `precached_weapons` (plus Combine soldier
-    /// frag grenades when present), alongside the map's breakable-prop gibs.
-    pub fn load_with_lod_for_weapons(
-        vfs: &Vfs,
-        world: &modkit_core::World,
-        root_lod: usize,
-        precached_weapons: &std::collections::BTreeSet<String>,
-    ) -> Self {
-        let mut model_errors = Vec::new();
-        let mut loaded = BTreeMap::new();
-        let gibs = gib_models(world);
-        // npc_launcher missiles (their MissileModel keyvalues).
-        let launcher_models = hl2_simulation::launchers::missile_models(world);
-        let npc_shells = hl2_simulation::npc_weapons::required_npc_weapons(
-            world,
-            &std::collections::BTreeSet::new(),
-        );
-        let fixed = precached_weapons
-            .iter()
-            .flat_map(|c| {
-                hl2_simulation::gameplay::projectile_models(c)
-                    .iter()
-                    .copied()
-            })
-            .chain(
-                npc_shells
-                    .iter()
-                    .filter_map(|c| hl2_simulation::shells::npc_weapon_shell(c).map(|k| k.model())),
-            )
-            .chain(hl2_simulation::gameplay::thrown_models(world))
-            .chain(launcher_models.iter().map(String::as_str))
-            .map(|path| (path.to_string(), 0));
-        for (path, skin) in fixed.chain(gibs) {
-            let key = hl2_simulation::gibs::render_key(&path, skin);
-            if loaded.contains_key(&key) {
-                continue;
-            }
-            match read_effect_model_lod(vfs, &path, skin, root_lod) {
-                Ok(surfaces) => {
-                    loaded.insert(key, surfaces);
-                }
-                Err(e) => model_errors.push(format!("{key}: {e:#}")),
-            }
-        }
-        if world
-            .entities
-            .iter()
-            .any(|e| e.class() == "func_breakable_surf")
-        {
-            model_reading::load_panes(vfs, root_lod, &mut loaded, &mut model_errors);
-        }
-        let placed = hl2_simulation::placed_systems::names(world);
-        let mut sprites = ProjectileVisuals::for_map(vfs, &placed);
-        let map_sprites = sprite_modes::load_map_sprites(vfs, world, &mut sprites);
-        Self {
-            sprites,
-            models: loaded,
-            model_errors,
-            sun_depth: Default::default(),
-            map_sprites,
-        }
-    }
-}
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
 #[bind_group_data(EffectKey)]
@@ -140,6 +45,9 @@ pub struct EffectMaterial {
     #[texture(0)]
     #[sampler(1)]
     texture: Handle<Image>,
+    /// The alpha test's bound; the alpha's factor, or 2 where the texture's does not count,
+    /// negative without fog; the colour's factor; how it is shaded (`sprite_modes::shading`, 1
+    /// and 2 for marks).
     #[uniform(2)]
     parameters: Vec4,
     #[storage(3, read_only, visibility(vertex))]
@@ -267,6 +175,7 @@ pub struct Effects {
     additive: std::collections::BTreeSet<String>,
     quads: QuadLayer,
     sky_quads: QuadLayer,
+    smoke: smoke::Smoke,
     marks: BTreeMap<usize, (Entity, Handle<Mesh>)>,
     grenade_meshes: BTreeMap<String, Vec<ModelPart>>,
     /// Gib draws by gib id: entity, its own material (lighting and fade alpha) and the
@@ -332,7 +241,7 @@ impl Effects {
         self.materials.get(name).cloned()
     }
     pub fn report(&self) -> serde_json::Value {
-        serde_json::json!({"sun_quads":self.sun_quads,"sky_blocked_samples":self.sky_blocked_samples,"sun_visibility":self.sun_visibility.fractions,"lightglow_visibility":self.light_visibility.fractions,"sun_blocked_samples":self.sun_blocked_samples,"dust_quads":self.dust_quads.len(),"sprite_draws":self.draws,"pooled_quads":self.quads.counts().0,"batched_quads":self.quads.counts().1,
+        serde_json::json!({"sun_quads":self.sun_quads,"sky_blocked_samples":self.sky_blocked_samples,"sun_visibility":self.sun_visibility.fractions,"lightglow_visibility":self.light_visibility.fractions,"sun_blocked_samples":self.sun_blocked_samples,"dust_quads":self.dust_quads.len(),"smoke_quads":self.smoke.quads.shown().len(),"sprite_draws":self.draws,"pooled_quads":self.quads.counts().0,"batched_quads":self.quads.counts().1,
             "viewmodel_sprite_draws":self.viewmodel_draws,"stuck_bolt_draws":self.stuck.len(),
             "grenade_draws":self.grenade_draws,"gib_draws":self.gib_draws,"shells_ejected":self.shells_ejected,"shell_draws":self.shell_draws,"decal_draws":self.mark_draws,"pose_mismatches":self.pose_mismatches, "observed_decals":self.observed_decals,"observed_grenades":self.observed_grenades,
             "muzzle_flashes":self.source.muzzle.flashes,"tracers":self.source.muzzle.tracers_made,
@@ -365,7 +274,7 @@ pub fn install(
                 // the view exposure like the world (w = 1).
                 EffectMaterial {
                     texture,
-                    parameters: Vec4::new(0.001, 0., 1., 1.),
+                    parameters: Vec4::new(0.001, 1., 1., 1.),
                     quad_rows: quads::QUAD_ROWS,
                     kind: 2,
                     ignore_z: false,
@@ -374,7 +283,7 @@ pub fn install(
                 // DecalModulate (mod2x), alpha-tested above 0 like the retail shader.
                 EffectMaterial {
                     texture,
-                    parameters: Vec4::new(0.001, 0., 2., 2.),
+                    parameters: Vec4::new(0.001, 1., 2., 2.),
                     quad_rows: quads::QUAD_ROWS,
                     kind: 4,
                     ignore_z: false,
@@ -434,12 +343,13 @@ pub fn install(
     installed.sun_depth = loaded.effects.sun_depth.clone();
     commands.insert_resource(installed);
 }
-pub fn adopt(source: ProjectileVisuals, commands: &mut Commands) {
+pub fn adopt(source: ProjectileVisuals, scripted: ScriptedEffects, commands: &mut Commands) {
     commands.queue(move |world: &mut World| {
         let mut e = world.resource_mut::<Effects>();
         e.source = source;
         e.quads.clear();
         e.sky_quads.clear();
+        e.smoke = smoke::Smoke::new(scripted);
         e.viewmodel_quads.clear();
         e.marks.clear();
         e.grenades.clear();
@@ -805,8 +715,9 @@ pub fn present(
     );
     frame_quads::steam_jets(&game, &mut effects, view);
     frame_quads::water_splashes(&game, &mut effects, view);
-    frame_quads::map_effects(&game, &mut effects, &sim.physics, view);
+    frame_quads::map_effects(&game, &mut effects, &sim, view);
     playing::particle_systems(&game, &sim, &mut effects, direction, seen_sky);
+    frame_quads::of_the_sky(&game, &mut effects, view);
     let aspect = crate::video::frame_aspect(frame.as_deref());
     frame_quads::stunstick_glows(&game, &mut effects, direction);
     effects.draws = effects.source.quads.len();

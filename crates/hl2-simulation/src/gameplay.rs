@@ -1225,7 +1225,7 @@ impl Inventory {
         // func_breakable_surf windows take theirs first (breakable_surf).
         scene.breakable_surf_damage(&mut events);
         crate::breakables::finish(world, scene, physics);
-        for damage in events {
+        for damage in scene.parts.dropships.passed_on(events) {
             if !damage.amount.is_finite() || damage.amount < 0. {
                 continue;
             }
@@ -1698,14 +1698,14 @@ pub fn apply_hit(
 ) -> bool {
     let id = hit.entity;
     let entity = world.entities.get(id);
-    let flesh = entity.is_some_and(|e| e.class().starts_with("npc_"));
+    let flesh = entity.is_some_and(hits::is_flesh);
     let force = if melee {
         damage * 75. * 4.
     } else {
         bullet_impulse(ammo_type)
     };
     hits::wake_on_damage(world, scene, physics, id);
-    physics.impulse_at(id, direction * (force / 39.37), hit.position);
+    physics.damage_push(world, id, direction * (force / 39.37), Some(hit.position));
     let Some(e) = entity else {
         return false;
     };

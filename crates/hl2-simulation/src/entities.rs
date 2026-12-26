@@ -18,6 +18,7 @@ pub mod buttons;
 pub use burning::{allowed_to_ignite, scorch};
 pub mod charging;
 mod color_correction;
+pub(crate) mod contexts;
 mod door_sounds;
 mod facing_queue;
 mod giving_way;
@@ -30,6 +31,7 @@ mod io_trace;
 mod late;
 mod litter;
 mod look_triggers;
+pub mod material_control;
 pub use io_trace::IoTrace;
 mod microphones;
 pub use microphones::Speaker;
@@ -45,6 +47,7 @@ mod parts;
 mod riding;
 pub use parenting::Parent;
 pub mod pushers;
+pub mod screen_overlay;
 mod sequences;
 pub(crate) use sequences::custom_move_walks;
 mod startup;
@@ -148,6 +151,8 @@ struct Choreography {
     data: Arc<ChoreoScene>,
     order: Vec<usize>,
     playback: Option<Playback>,
+    /// The file of a scene that a character plays by himself.
+    spoken: Option<String>,
 }
 #[derive(Clone)]
 struct SceneAnimation {
@@ -187,7 +192,9 @@ fn resolve_target_slot<'a>(world: &'a World, scene: usize, name: &'a str) -> &'a
     name
 }
 fn scene_actor_class(class: &str) -> bool {
-    modkit_core::is_actor_class(class) || class.starts_with("prop_dynamic")
+    modkit_core::is_actor_class(class)
+        || class.starts_with("prop_dynamic")
+        || class == crate::ai::dropship::container::CLASS
 }
 #[derive(Clone)]
 pub(crate) struct Output {
@@ -472,6 +479,7 @@ pub struct Scene {
     watery_deaths: BTreeMap<usize, brush_triggers::WateryDeath>,
     unsupported: BTreeSet<String>,
     choreography: BTreeMap<usize, Choreography>,
+    contexts: contexts::Contexts,
     pub movement_commands: Vec<SceneMoveCommand>,
     movement_ready: BTreeMap<crate::npc::GoalKey, crate::npc::Progress>,
     scene_actors: choreography::scene_lock::SceneActors,

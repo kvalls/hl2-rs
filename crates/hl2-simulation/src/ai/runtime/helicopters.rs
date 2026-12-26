@@ -8,14 +8,15 @@ use super::super::attack_helicopter::{
     damage, Around, Command, Enemy, Helicopter, Message, Mounts, Vehicle, EXPLODE, FIRE_GUN,
     ROTOR_BLAST, SEARCH_DISTANCE,
 };
-use super::super::base_helicopter::{self, wash};
-use super::super::host::flight_trace;
-use super::super::track_pather::{Paths, View};
+use super::super::base_helicopter::{self, wash, Body, Craft};
+use super::super::host::flight_trace_past;
+use super::super::track_pather::{Paths, TrackPather, View};
 use super::birds::Air;
 use super::scanners::break_body;
 use super::{center_z, eye_z, AiRuntime, PlayerState, PLAYER};
 use crate::ai_hull::HullType;
 use crate::entities::Scene;
+use crate::npc_probe::Hull;
 use crate::npc_weapons::NpcShot;
 use crate::physics::{angles, Physics};
 use crate::projectiles::{Attacker, Damage, DamageTarget, Effect, EffectKind};
@@ -39,11 +40,11 @@ const GUN: Vec3 = Vec3::new(130.8, 4., -85.4);
 const GUN_LENGTH: f32 = 73.9;
 const BOMB: Vec3 = Vec3::new(-63.1, 0., -21.);
 
-/// What this stage needs on every helicopter.
-struct Stage<'a> {
-    world: &'a World,
-    physics: &'a Physics,
-    player: PlayerState,
+/// What this stage and the dropships' need on every machine.
+pub(super) struct Stage<'a> {
+    pub world: &'a World,
+    pub physics: &'a Physics,
+    pub player: PlayerState,
 }
 
 impl Stage<'_> {
@@ -52,7 +53,7 @@ impl Stage<'_> {
     }
 
     /// CTraceFilterChopper: it looks through bodies, props and what breaks.
-    fn sees(&self, from: Vec3, to: Vec3) -> bool {
+    pub fn sees(&self, from: Vec3, to: Vec3) -> bool {
         let keep = |entity: usize| {
             let class = self.class(entity);
             let through = class.starts_with("npc_") || class.starts_with("prop_physics");
@@ -90,7 +91,7 @@ impl Stage<'_> {
     }
 
     /// Where the wash of a rotor at `from` lands: on the first ground or water under it.
-    fn under(&self, from: Vec3) -> Vec3 {
+    pub fn under(&self, from: Vec3) -> Vec3 {
         const STEP: f32 = 16.;
         let brush = |entity: usize| {
             let model = (self.world.entities.get(entity)).map_or(Some("*"), |e| e.get("model"));
@@ -173,27 +174,31 @@ impl Stage<'_> {
 }
 
 /// Its first tick in the world: a maker may have put it elsewhere than the map did.
-fn place(h: &mut Helicopter, scene: &Scene, id: usize) {
-    if std::mem::replace(&mut h.placed, true) {
+pub(super) fn place(
+    (craft, body, pather): (&mut Craft, &mut Body, &mut TrackPather),
+    scene: &Scene,
+    id: usize,
+) {
+    if std::mem::replace(&mut craft.placed, true) {
         return;
     }
     let state = &scene.states[id];
     let forward = state.rotation * Vec3::X;
-    h.body.origin = state.origin;
-    h.body.angles = Vec3::new(
+    body.origin = state.origin;
+    body.angles = Vec3::new(
         -forward.z.clamp(-1., 1.).asin().to_degrees(),
         forward.y.atan2(forward.x).to_degrees(),
         0.,
     );
-    h.pather.desired = state.origin;
-    h.last_step = scene.time;
-    if !h.awaits_input() {
-        h.start(scene.time);
+    pather.desired = state.origin;
+    craft.last_step = scene.time;
+    if !craft.awaits_input() {
+        craft.start(scene.time);
     }
 }
 
-fn view<'a>(
-    h: &Helicopter,
+pub(super) fn view<'a>(
+    body: &Body,
     (paths, now): (&'a Paths, f64),
     enemy: Option<Vec3>,
     sees: &'a dyn Fn(Vec3, Vec3) -> bool,
@@ -201,43 +206,48 @@ fn view<'a>(
     View {
         now,
         paths,
-        origin: h.body.origin,
-        center: h.body.origin,
-        velocity: h.body.velocity,
+        origin: body.origin,
+        center: body.origin,
+        velocity: body.velocity,
         enemy,
         sees,
     }
 }
 
-/// One tick of its body: through the air, along what it runs into.
-fn carry(h: &mut Helicopter, physics: &Physics, scene: &mut Scene, id: usize) {
-    let mut dt = (scene.time - h.last_step).clamp(0., 0.1) as f32;
-    h.last_step = scene.time;
-    if !h.started {
+/// One tick of its body: through the air, along what it runs into, but for `past`.
+pub(super) fn carry(
+    (craft, body): (&mut Craft, &mut Body),
+    (hull, past): (Hull, &[usize]),
+    physics: &Physics,
+    scene: &mut Scene,
+    id: usize,
+) {
+    let mut dt = (scene.time - craft.last_step).clamp(0., 0.1) as f32;
+    craft.last_step = scene.time;
+    if !craft.started {
         return;
     }
-    h.body.turn(dt);
+    body.turn(dt);
     for _ in 0..SLIDES {
-        let (from, way) = (h.body.origin, h.body.velocity * dt);
+        let (from, way) = (body.origin, body.velocity * dt);
         if way.length_squared() < 1e-8 {
             break;
         }
-        let hull = HullType::LargeCentered.bounds();
-        let hit = flight_trace(physics, (from, from + way), hull, id).trace;
+        let hit = flight_trace_past(physics, (from, from + way), hull, past).trace;
         if hit.start_solid || hit.fraction >= 1. {
             // Stuck, it flies on: our hull may touch what the game's clears.
-            h.body.origin = from + way;
+            body.origin = from + way;
             break;
         }
-        h.body.origin = from + way * hit.fraction;
+        body.origin = from + way * hit.fraction;
         dt *= 1. - hit.fraction;
-        h.body.velocity -= hit.normal * h.body.velocity.dot(hit.normal).min(0.);
+        body.velocity -= hit.normal * body.velocity.dot(hit.normal).min(0.);
     }
-    scene.states[id].origin = h.body.origin;
-    scene.states[id].rotation = angles(h.body.angles);
+    scene.states[id].origin = body.origin;
+    scene.states[id].rotation = angles(body.angles);
 }
 
-fn say(scene: &mut Scene, id: usize, name: &str, op: PatchOp) {
+pub(super) fn say(scene: &mut Scene, id: usize, name: &str, op: PatchOp) {
     scene.sounds.push(SoundRequest {
         origin: Some(scene.states[id].origin),
         ..SoundRequest::patch(name, entity_emitter(id), op)
@@ -246,7 +256,7 @@ fn say(scene: &mut Scene, id: usize, name: &str, op: PatchOp) {
 
 /// InitializeRotorSound, UpdateRotorSoundPitch and UpdateRotorWashVolume after a think.
 fn rotor_sound(h: &mut Helicopter, scene: &mut Scene, id: usize, player: PlayerState) {
-    let volume = if h.silent { 0. } else { 1. };
+    let volume = if h.craft.silent { 0. } else { 1. };
     if h.rotor_volume.is_none() {
         for name in [h.rotor(), ROTOR_BLAST, FIRE_GUN] {
             let (volume, pitch) = (0., 100.);
@@ -399,13 +409,13 @@ impl AiRuntime {
             silence(&mut h, scene, id);
         } else if state.corpse {
             fall_apart(&mut h, stage, scene, id);
-        } else if h.gone_at.is_some_and(|at| scene.time >= at) {
+        } else if h.craft.gone_at.is_some_and(|at| scene.time >= at) {
             silence(&mut h, scene, id);
             let state = &mut scene.states[id];
             (state.killed, state.visible, state.enabled) = (true, false, false);
         } else {
-            place(&mut h, scene, id);
-            let thinks = h.started && scene.time >= h.next_think;
+            place((&mut h.craft, &mut h.body, &mut h.pather), scene, id);
+            let thinks = h.craft.thinks(scene.time);
             if thinks || !inputs.is_empty() {
                 self.run_helicopter(stage, scene, (&mut *fleet, &mut h), id, &inputs);
             }
@@ -413,33 +423,41 @@ impl AiRuntime {
                 rotor_sound(&mut h, scene, id, stage.player);
                 show_damage(&mut h, stage, scene, id);
             }
-            carry(&mut h, stage.physics, scene, id);
+            let through = (HullType::LargeCentered.bounds(), &[id][..]);
+            let moves = (&mut h.craft, &mut h.body);
+            carry(moves, through, stage.physics, scene, id);
             if thinks {
-                h.wash_at = h.washes().then(|| stage.under(h.body.origin));
+                let washes = h.craft.washes();
+                h.craft.wash_at = washes.then(|| stage.under(h.body.origin));
             }
             self.wash(&mut h, stage, scene, id);
         }
         fleet.machines.insert(id, h);
     }
 
-    /// RotorWashThink: what lies loose under it is blown away, with its own sound.
+    /// RotorWashThink with the sound of what it blows away.
     fn wash(&mut self, h: &mut Helicopter, stage: &Stage, scene: &mut Scene, id: usize) {
-        let Some(point) = h.wash_at else { return };
-        let pushed = h.wash.pushes();
+        let pushed = h.craft.wash.pushes();
+        self.blow_away(&mut h.craft, stage, scene);
+        if h.craft.wash.pushes() != pushed && h.rotor_volume.is_some() {
+            let volume = if pushed { 0. } else { 1. };
+            let seconds = 1.;
+            say(scene, id, ROTOR_BLAST, PatchOp::Volume { volume, seconds });
+        }
+    }
+
+    /// DoRotorPhysicsPush: what lies loose under it is blown away.
+    pub(super) fn blow_away(&mut self, craft: &mut Craft, stage: &Stage, scene: &Scene) {
+        let Some(point) = craft.wash_at else { return };
         let around = || {
             let entities = 0..stage.world.entities.len();
             entities.filter_map(|e| stage.loose(scene, e)).collect()
         };
         let find = |entity: usize| stage.loose(scene, entity);
-        let speeds = h.wash.blow(scene.time, point, find, around);
+        let speeds = craft.wash.blow(scene.time, point, find, around);
         let swats = speeds.into_iter();
         self.prop_swats
             .extend(swats.map(|(entity, speed)| (entity, speed, Vec3::ZERO)));
-        if h.wash.pushes() != pushed && h.rotor_volume.is_some() {
-            let volume = if pushed { 0. } else { 1. };
-            let seconds = 1.;
-            say(scene, id, ROTOR_BLAST, PatchOp::Volume { volume, seconds });
-        }
     }
 
     /// What the map told it, then its think when it is due.
@@ -455,7 +473,7 @@ impl AiRuntime {
         let everywhere = h.sees_from_everywhere;
         let sees = |from: Vec3, to: Vec3| everywhere || stage.sees(from, to);
         let at = (&fleet.paths, scene.time);
-        let looks = |h: &Helicopter| view(h, at, enemy.map(|e| e.center), &sees);
+        let looks = |h: &Helicopter| view(&h.body, at, enemy.map(|e| e.center), &sees);
         let inside =
             |(mins, maxs): &(Vec3, Vec3), p: Vec3| p.cmpge(*mins).all() && p.cmple(*maxs).all();
         let around = Around {
@@ -479,7 +497,7 @@ impl AiRuntime {
             h.input(&looks(h), &message, &around, &mut out);
         }
         let mut passed = Vec::new();
-        if h.started && scene.time >= h.next_think {
+        if h.craft.thinks(scene.time) {
             passed = h.think(&looks(h), &around, &mut out);
         }
         let bay = around.mounts.bomb;
@@ -582,4 +600,4 @@ impl AiRuntime {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

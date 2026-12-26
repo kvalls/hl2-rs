@@ -703,7 +703,7 @@ impl Behavior for Zombie {
         }
         default_select_schedule(npc, ctx)
     }
-    fn translate_schedule(&mut self, name: &str, npc: &AiNpc, ctx: &Context) -> String {
+    fn translate_schedule(&mut self, name: &str, npc: &mut AiNpc, ctx: &Context) -> String {
         if let Some(s) = (self.kind == Kind::Fast)
             .then(|| self.fast_translate(name, ctx))
             .flatten()
@@ -1004,14 +1004,14 @@ mod tests {
             assert!(schedules.0.contains_key(*name));
         }
         let mut z = Zombie::new(Kind::Classic, false, 7);
-        let npc = AiNpc::new(1);
+        let mut npc = AiNpc::new(1);
         let ctx = Context::default();
         assert_eq!(
-            z.translate_schedule("SCHED_CHASE_ENEMY", &npc, &ctx),
+            z.translate_schedule("SCHED_CHASE_ENEMY", &mut npc, &ctx),
             "SCHED_ZOMBIE_CHASE_ENEMY"
         );
         assert_eq!(
-            z.translate_schedule("SCHED_MELEE_ATTACK1", &npc, &ctx),
+            z.translate_schedule("SCHED_MELEE_ATTACK1", &mut npc, &ctx),
             "SCHED_ZOMBIE_MELEE_ATTACK1"
         );
         assert_eq!(
@@ -1519,13 +1519,13 @@ mod tests {
         // Without an object the translation keeps the schedule (its task then fails).
         z.physics_ent = Some((5, Vec3::new(100., 0., 20.)));
         assert_eq!(
-            z.translate_schedule("SCHED_ZOMBIE_SWATITEM", &npc, &ctx),
+            z.translate_schedule("SCHED_ZOMBIE_SWATITEM", &mut npc, &ctx),
             "SCHED_ZOMBIE_MOVE_SWATITEM"
         );
         z.physics_ent = Some((5, Vec3::new(50., 20., 20.)));
         assert_eq!(z.dist_to_physics_ent(Vec3::ZERO), 70.);
         assert_eq!(
-            z.translate_schedule("SCHED_ZOMBIE_SWATITEM", &npc, &ctx),
+            z.translate_schedule("SCHED_ZOMBIE_SWATITEM", &mut npc, &ctx),
             "SCHED_ZOMBIE_SWATITEM"
         );
         z.physics_ent = None;

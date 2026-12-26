@@ -86,6 +86,19 @@ impl AiRuntime {
         }
     }
 
+    fn cop_input(&mut self, target: usize, input: &str, parameter: &str) {
+        let Some(actor) = self.actors.get_mut(&target) else {
+            return;
+        };
+        if let AiClass::Metropolice(cop) = &mut actor.class {
+            if input == "enablemanhacktoss" {
+                cop.manhacks.enable();
+            } else {
+                let on = !matches!(parameter.trim(), "" | "0");
+                cop.set_baton_state(&mut actor.npc, on);
+            }
+        }
+    }
     /// SetPoliceGoal / ActivateBaton on cops and EnableKnockOut / DisableKnockOut on
     /// ai_goal_police (processed even while the AI is off, so map-spawn inputs stick).
     pub(super) fn inputs(
@@ -175,7 +188,7 @@ impl AiRuntime {
                 "giveweapon" => self.give_weapon(controller, target, class, &parameter),
                 "killweapon" => self.kill_weapon(controller, target, class),
                 "setpolicegoal" => self.set_police_goal(world, target, &parameter),
-                "activatebaton" => self.activate_baton(target, &parameter),
+                "activatebaton" | "enablemanhacktoss" => self.cop_input(target, &input, &parameter),
                 "enableknockout" | "disableknockout" => {
                     let on = input == "enableknockout";
                     (self.goals.entry(target)).and_modify(|goal| goal.override_knockout = on);
@@ -187,15 +200,6 @@ impl AiRuntime {
         self.think_standoffs(world, scene, player_feet);
         self.think_ally_managers(world, scene, player_feet);
         self.think_path_walks(world, scene, controller);
-    }
-
-    fn activate_baton(&mut self, target: usize, parameter: &str) {
-        if let Some(actor) = self.actors.get_mut(&target) {
-            if let AiClass::Metropolice(cop) = &mut actor.class {
-                let on = !matches!(parameter.trim(), "" | "0");
-                cop.set_baton_state(&mut actor.npc, on);
-            }
-        }
     }
 
     /// The inputs of the classes that take theirs whole; false: `target` is none of them.

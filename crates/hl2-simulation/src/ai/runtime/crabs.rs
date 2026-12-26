@@ -385,6 +385,14 @@ impl AiRuntime {
             }
         }
     }
+    /// CBaseHeadcrab::Leap: off the ground (MoveOrigin(0, 0, 1) with headroom) with the velocity;
+    /// step_falls carries it and its LeapTouch.
+    pub(super) fn leap(&mut self, scene: &mut Scene, id: usize, velocity: Vec3) {
+        scene.states[id].origin.z += 1.;
+        if let Some(actor) = self.actors.get_mut(&id) {
+            actor.fall = Some((velocity, scene.time));
+        }
+    }
     /// CNPC_BaseZombie::BecomeTorso's AI part on the torso entity that replaces the
     /// zombie (DESIGN 14o session 37; Source keeps one entity): the zombie's state, enemy,
     /// memories and squad carry over; ClearSchedule, SetSchedule(SCHED_FALL_TO_GROUND)

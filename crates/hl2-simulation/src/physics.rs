@@ -38,6 +38,7 @@ mod round_sweep;
 pub mod sensors;
 mod shadow_push;
 mod sight;
+mod sliding;
 mod solids;
 mod springs;
 pub mod vehicles;
@@ -45,7 +46,7 @@ mod waters;
 mod world_brushes;
 pub use collisions::{impact_order, PhysicsCollision};
 use drag_step::{apply_drag, drag_geometry};
-use solids::{authored_mass_properties, piece_shape, solid_masses, solid_shapes};
+use solids::{authored_mass_properties, piece_shape, runtime_piece, solid_masses};
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RayHit {
     pub entity: usize,
@@ -497,6 +498,8 @@ pub struct Physics {
     multibody: MultibodyJointSet,
     ccd: CCDSolver,
     entity_colliders: BTreeMap<usize, Vec<ColliderHandle>>,
+    /// Colliders braked against their slide (`sliding`), with their friction.
+    sliding: Vec<(ColliderHandle, f32)>,
     world_brush_contents: HashMap<ColliderHandle, u32>,
     pub world_sides: WorldSideMaterials,
     npc_collider_contents: HashMap<ColliderHandle, u32>,
@@ -1041,6 +1044,7 @@ impl Physics {
             &(),
         );
         self.time += f64::from(dt);
+        self.slide(dt);
         self.rest_devices();
         // physics_performanceparams_t::Defaults (SDK performance.h; CPhysicsHook keeps
         // them): world-space speed limits of 2000 u/s and 3600 deg/s per object.
@@ -1142,22 +1146,16 @@ impl Physics {
             .get(model_key)
             .cloned()
             .unwrap_or_default();
-        let shapes = solid_shapes(
-            world.model_collision.get(model_key).map(Vec::as_slice),
-            half_extents,
-        );
+        let shape = |piece| runtime_piece(piece, prop);
+        let pieces = world.model_collision.get(model_key);
+        let shapes: Option<Vec<_>> = pieces.and_then(|p| p.iter().map(shape).collect());
+        let shapes = shapes.filter(|shapes| !shapes.is_empty());
+        let shapes = shapes.unwrap_or_else(|| {
+            let [x, y, z] = (half_extents * SCALE).to_array();
+            vec![SharedShape::cuboid(x, y, z)]
+        });
         let mass = solid.mass.max(0.001);
-        let mass_shapes: Vec<SharedShape> = shapes
-            .iter()
-            .map(|(local, shape)| {
-                if *local == Pose::IDENTITY {
-                    shape.clone()
-                } else {
-                    SharedShape::compound(vec![(*local, shape.clone())])
-                }
-            })
-            .collect();
-        let masses = solid_masses(solid.compact_inertia, &mass_shapes, mass, solid.inertia);
+        let masses = solid_masses(solid.compact_inertia, &shapes, mass, solid.inertia);
         let angular = rotation * (local_angular_degrees * std::f32::consts::PI / 180.);
         let body = self.bodies.insert(
             RigidBodyBuilder::dynamic()
@@ -1171,16 +1169,8 @@ impl Physics {
         self.ccd_gated.insert(body, 0.);
         let material = surface_material(world, &solid.surfaceprop);
         self.record_body_density(body, material);
-        for (local, shape) in shapes {
-            let builder = if prop && local != Pose::IDENTITY {
-                ColliderBuilder::new(SharedShape::compound(vec![(local, shape)])).density(0.)
-            } else {
-                let mut b = ColliderBuilder::new(shape).density(0.);
-                if local != Pose::IDENTITY {
-                    b = b.position(local);
-                }
-                b
-            };
+        for shape in shapes {
+            let builder = ColliderBuilder::new(shape).density(0.);
             let builder = if prop {
                 builder
                     .contact_skin(VPHYSICS_CONTACT_MARGIN * SCALE)
@@ -1199,6 +1189,9 @@ impl Physics {
                 .insert_with_parent(builder, body, &mut self.bodies);
             self.collider_materials
                 .insert(collider, solid.surfaceprop.clone());
+            if !prop {
+                self.slide_by_direction(collider);
+            }
         }
         if let Some(b) = self.bodies.get_mut(body) {
             b.recompute_mass_properties_from_colliders(&self.colliders);

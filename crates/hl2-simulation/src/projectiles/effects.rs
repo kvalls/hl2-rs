@@ -13,6 +13,8 @@ pub enum EffectKind {
     BoltGlow,
     /// g_pEffects->Sparks: where a bolt hit the world, and a scanner breaking up.
     Sparks,
+    /// TE GaussExplosion: sparks along `normal`, where the tool that opens locks strikes.
+    GaussSparks,
     /// The bug bait's SporeExplosion (env_sporeexplosion): emits for 5 s
     /// (bugbait_distract_time) toward `normal`, its last particles live 2 s more.
     SporeExplosion,
@@ -64,7 +66,7 @@ impl Effect {
             EffectKind::BallExplosion => 8.,
             EffectKind::BallFizzle => 0.25,
             EffectKind::BoltGlow => crate::weapon_crossbow::STUCK_GLOW_TIME,
-            EffectKind::Sparks | EffectKind::MetalSpark => 0.5,
+            EffectKind::Sparks | EffectKind::GaussSparks | EffectKind::MetalSpark => 0.5,
             EffectKind::Flecks | EffectKind::WoodFlecks => 3.,
             EffectKind::Dust | EffectKind::DustPuff(_) => 1.,
             EffectKind::MapMuzzleFlash => 0.1,

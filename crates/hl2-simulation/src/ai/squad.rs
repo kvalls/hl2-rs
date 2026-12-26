@@ -6,6 +6,7 @@
 //! (npc_enemyfinder) are not AI actors here, so every member counts. SDK behavior,
 //! retail not compared.
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::RangeInclusive;
 
 /// SQUAD_SLOT_t shared slots; classes add theirs after LAST_SHARED_SQUADSLOT.
 pub const SLOT_ATTACK1: i32 = 0;
@@ -17,6 +18,8 @@ pub const SLOT_PICKUP_WEAPON1: i32 = 5;
 pub const SLOT_PICKUP_WEAPON2: i32 = 6;
 pub const SLOT_SPECIAL_ATTACK: i32 = 7;
 pub const LAST_SHARED_SQUADSLOT: i32 = 8;
+/// The two who may shoot at one enemy.
+pub const ATTACK_SLOTS: RangeInclusive<i32> = SLOT_ATTACK1..=SLOT_ATTACK2;
 /// MAX_SQUAD_MEMBERS.
 pub const MAX_SQUAD_MEMBERS: usize = 16;
 
@@ -27,6 +30,9 @@ pub struct Squad {
     /// Occupied slots per enemy (None for no enemy).
     #[serde(serialize_with = "slots_as_pairs")]
     slots: BTreeMap<Option<usize>, BTreeSet<i32>>,
+    /// Whom the leader fought at its last think.
+    #[serde(skip)]
+    leader_enemy: Option<usize>,
     /// m_flSquadSoundWaitTime / m_nSquadSoundPriority.
     pub sound_wait: f64,
     pub sound_priority: i32,
@@ -108,9 +114,88 @@ impl Squad {
             s.remove(&slot);
         }
     }
+    /// The slots held on `enemy`, one bit each.
+    fn occupied(&self, enemy: Option<usize>) -> u32 {
+        let held = self.slots.get(&enemy).into_iter().flatten();
+        held.fold(0, |all, slot| all | 1 << slot)
+    }
     /// The members other than the updater, who receive UpdateEnemyMemory.
     pub fn others(&self, updater: usize) -> impl Iterator<Item = usize> + '_ {
         self.members.iter().copied().filter(move |m| *m != updater)
+    }
+}
+/// One member's slot and what it sees of its mates' (m_iMySquadSlot, CAI_BaseNPC's
+/// OccupyStrategySlotRange and the rest). It decides on this copy while it thinks; `look` before
+/// and `report` after keep the squad's record.
+#[derive(Clone, Debug, Default)]
+pub struct Slots {
+    /// Alone, every slot is free.
+    squadded: bool,
+    /// Held by mates on the same enemy, one bit each.
+    taken: u32,
+    held: Option<i32>,
+    leads: bool,
+    recorded: Option<(Option<usize>, i32)>,
+}
+impl Slots {
+    /// SetEnemy gives the slot on the old enemy back.
+    pub fn look(&mut self, squad: Option<&Squad>, (member, enemy): (usize, Option<usize>)) {
+        if self.recorded.is_none_or(|(on, _)| on != enemy) {
+            self.held = None;
+        }
+        self.squadded = squad.is_some();
+        let own = self.held.map_or(0, |slot| 1 << slot);
+        self.taken = squad.map_or(0, |squad| squad.occupied(enemy)) & !own;
+        self.leads = squad.is_some_and(|squad| {
+            let leader = squad.leader();
+            leader.is_some_and(|leader| leader == member || squad.leader_enemy != enemy)
+        });
+    }
+    pub fn report(
+        &mut self,
+        mut squad: Option<&mut Squad>,
+        (member, enemy): (usize, Option<usize>),
+    ) {
+        if let Some(squad) = (squad.as_mut()).filter(|squad| squad.leader() == Some(member)) {
+            squad.leader_enemy = enemy;
+        }
+        let now = self.held.map(|slot| (enemy, slot));
+        if now == self.recorded {
+            return;
+        }
+        if let Some(squad) = squad {
+            if let Some((on, slot)) = self.recorded {
+                squad.vacate(on, slot);
+            }
+            if let Some((on, slot)) = now {
+                squad.slots.entry(on).or_default().insert(slot);
+            }
+        }
+        self.recorded = now;
+    }
+    /// OccupyStrategySlotRange: the slot it has when that is one of them, else the first free one.
+    pub fn occupy(&mut self, slots: RangeInclusive<i32>) -> bool {
+        if !self.squadded || self.held.is_some_and(|slot| slots.contains(&slot)) {
+            return true;
+        }
+        let free = slots.into_iter().find(|slot| self.taken & 1 << slot == 0);
+        self.held = free.or(self.held);
+        free.is_some()
+    }
+    /// IsStrategySlotRangeOccupied: all of them, its own among them.
+    pub fn occupied(&self, slots: RangeInclusive<i32>) -> bool {
+        let all = self.taken | self.held.map_or(0, |slot| 1 << slot);
+        slots.into_iter().all(|slot| all & 1 << slot != 0)
+    }
+    pub fn vacate(&mut self) {
+        self.held = None;
+    }
+    pub fn squadded(&self) -> bool {
+        self.squadded
+    }
+    /// It leads its squad, or the leader fights another enemy.
+    pub fn leads(&self) -> bool {
+        self.leads
     }
 }
 /// SquadNewEnemy's per-member test: take the enemy without one, or when the current
@@ -137,6 +222,36 @@ mod tests {
         assert!(squad.occupy_range(Some(7), SLOT_ATTACK1, SLOT_ATTACK2, &mut held));
         let report = serde_json::to_value(&squad).expect("a report needs string keys");
         assert_eq!(report["slots"], serde_json::json!([[7, [SLOT_ATTACK1]]]));
+    }
+    #[test]
+    fn a_member_sees_its_mates_slots_and_gives_its_own_back() {
+        let mut squad = Squad::new("cops");
+        let mut members = [Slots::default(), Slots::default(), Slots::default()];
+        let mut turn = |member: usize, enemy, wants: Option<RangeInclusive<i32>>| {
+            let slots = &mut members[member];
+            slots.look(Some(&squad), (member, enemy));
+            let got = match wants {
+                Some(range) => slots.occupy(range),
+                None => {
+                    slots.vacate();
+                    false
+                }
+            };
+            slots.report(Some(&mut squad), (member, enemy));
+            got
+        };
+        assert!(turn(0, Some(7), Some(ATTACK_SLOTS)));
+        assert!(turn(1, Some(7), Some(ATTACK_SLOTS)));
+        assert!(!turn(2, Some(7), Some(ATTACK_SLOTS)));
+        // It keeps its own, and another enemy has slots of its own.
+        assert!(turn(0, Some(7), Some(ATTACK_SLOTS)));
+        assert!(turn(2, Some(8), Some(ATTACK_SLOTS)));
+        // Given back, or left behind with the enemy.
+        turn(0, Some(7), None);
+        assert!(turn(2, Some(7), Some(SLOT_ATTACK1..=SLOT_ATTACK1)));
+        assert_eq!(squad.occupied(Some(8)), 0);
+        // Alone every slot is free.
+        assert!(Slots::default().occupy(ATTACK_SLOTS));
     }
     #[test]
     fn two_attack_slots_per_enemy() {

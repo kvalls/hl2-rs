@@ -187,7 +187,7 @@ impl AiRuntime {
         for order in orders {
             self.obey_apc(order, &place, yard, stage, scene);
         }
-        for puff in apc.puffs(scene.time) {
+        for puff in apc.trails.puffs(scene.time) {
             let from = scene.attachment_frames(stage.world, id, &SMOKES[puff..=puff]);
             let at = from[0].map_or(place.center, |frame| frame.w_axis.truncate());
             let drifts = place.velocity + Vec3::Z * apc::SMOKE_RISES;
@@ -270,7 +270,7 @@ impl AiRuntime {
             Order::Chunk(at) => {
                 let at = stage.physics.entity_closest_point(id, at).unwrap_or(at);
                 blast(scene, at, stage.player);
-                self.throw_chunk(at, (-40., 0.), place, scene);
+                self.throw_chunk((id, place.velocity), at, (-40., 0.), scene);
             }
             Order::BlowUp => self.blow_up_apc(place, yard, stage, scene),
             Order::Wreck => {
@@ -317,7 +317,7 @@ impl AiRuntime {
         }
         shake(scene, place.center, stage.player);
         for _ in 0..1 + (self.random() * 4.) as usize {
-            self.throw_chunk(place.center, (-20., 20.), place, scene);
+            self.throw_chunk((place.id, place.velocity), place.center, (-20., 20.), scene);
         }
         let flammable = Interactions {
             flammable: true,
@@ -328,8 +328,14 @@ impl AiRuntime {
         (scene.fires).ignite(place.id, flammable, BURNS, size, origin, now);
     }
 
-    /// One of the pieces it throws. They do not burn yet.
-    fn throw_chunk(&mut self, at: Vec3, pitch: (f32, f32), place: &Place, scene: &mut Scene) {
+    /// One of the pieces that a car or a container of this speed throws. They do not burn yet.
+    pub(super) fn throw_chunk(
+        &mut self,
+        (entity, velocity): (usize, Vec3),
+        at: Vec3,
+        pitch: (f32, f32),
+        scene: &mut Scene,
+    ) {
         let kinds = apc::CHUNKS.len();
         let kind = ((self.random() * kinds as f32) as usize).min(kinds - 1);
         let pitch = pitch.0 + (pitch.1 - pitch.0) * self.random();
@@ -337,11 +343,11 @@ impl AiRuntime {
         let speed = 300. + 600. * self.random();
         let spin = Vec3::new(self.uniform(), self.uniform(), self.uniform());
         scene.prop_breaks.push(PropBreak {
-            entity: place.id,
+            entity,
             model_key: apc::CHUNKS[kind].into(),
             origin: at,
             rotation: turn,
-            velocity: turn * Vec3::X * speed + place.velocity,
+            velocity: turn * Vec3::X * speed + velocity,
             angular_velocity: spin * std::f32::consts::PI,
             center_of_mass: at,
             skin: 0,

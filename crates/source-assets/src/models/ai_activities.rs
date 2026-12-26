@@ -72,9 +72,13 @@ pub const TRAIN_RIDE_SEQUENCES: &[&str] = &[
 /// The AI activities and sequences an NPC instance's rig loads beyond the shared lists.
 pub fn instance_ai_sequences(world: &World, instance: &ModelInstance) -> Vec<&'static str> {
     let mut out = class_ai_activities(&instance.kind).to_vec();
-    let parented = instance
-        .entity
-        .and_then(|id| world.entities[id].get("parentname"))
+    let entity = instance.entity.map(|id| &world.entities[id]);
+    // Its model may be treated as another class's (`pickups::model_kind`).
+    if let Some(entity) = entity.filter(|entity| entity.class() != instance.kind) {
+        out.extend(class_ai_activities(entity.class()));
+    }
+    let parented = entity
+        .and_then(|entity| entity.get("parentname"))
         .is_some_and(|p| !p.is_empty());
     if instance.kind == "npc_citizen" && parented {
         out.extend(TRAIN_RIDE_SEQUENCES);
@@ -106,6 +110,12 @@ pub fn class_ai_activities(class: &str) -> &'static [&'static str] {
         ],
         "npc_cscanner" => &["ACT_SCANNER_FLARE_START", "ACT_SCANNER_FLARE_END"],
         "npc_helicopter" => &["ACT_HELICOPTER_DROP_BOMB"],
+        "npc_combinedropship" => &[
+            "ACT_DROPSHIP_FLY_IDLE_EXAGG",
+            "ACT_DROPSHIP_FLY_IDLE_CARGO",
+            "ACT_DROPSHIP_LIFTOFF",
+        ],
+        "prop_dropship_container" => &["open_idle", "close_idle"],
         "npc_manhack" => &["ACT_FLY", "ACT_MANHACK_UNPACK"],
         "npc_vortigaunt" => &["ACT_VORTIGAUNT_HEAL"],
         "npc_barnacle" => &[
@@ -148,6 +158,7 @@ pub const HUMANOID_AI_ACTIVITIES: &[&str] = &[
     "ACT_RANGE_ATTACK2",
     "ACT_COMBINE_THROW_GRENADE",
     "ACT_COMBINE_AR2_ALTFIRE",
+    "ACT_SIGNAL_GROUP",
     "ACT_RELOAD",
     "ACT_SMALL_FLINCH",
     "ACT_BIG_FLINCH",

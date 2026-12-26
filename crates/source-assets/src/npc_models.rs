@@ -68,13 +68,17 @@ const SCANNER_GIB_SPEED: f32 = 375.;
 const HELICOPTER_GIB_SPEED: f32 = 675.;
 const SCANNER_GIB_LIFE: f32 = 25.;
 
-/// What `World::model_breaks` calls the pieces that an APC throws, and how long they lie there.
+/// What a dropship brings its soldiers in.
+pub const CONTAINER: &str = "prop_dropship_container";
+/// What `World::model_breaks` calls the pieces that an APC or a container throws, and how long
+/// they lie there.
 pub const APC_CHUNKS: [&str; 3] = ["apc_chunk_1", "apc_chunk_2", "apc_chunk_3"];
 const APC_CHUNK_LIFE: f32 = 7.;
 
 /// Gib lists of NPC classes that break apart in code, not from their model's .phy: the same
-/// table, so the gibs' physics and meshes are preloaded with the map.
-pub fn add_class_gibs(world: &mut modkit_core::World) {
+/// table, so the gibs' physics and meshes are preloaded with the map. A dropship's container has
+/// its list in its .phy like a prop, but no prop data.
+pub fn add_class_gibs(world: &mut modkit_core::World, vfs: &crate::vpk::Vfs) {
     let keys = |world: &modkit_core::World, class: &str| -> Vec<String> {
         let instances = world.model_instances.iter();
         let of_class = instances.filter(|instance| instance.kind == class);
@@ -92,7 +96,12 @@ pub fn add_class_gibs(world: &mut modkit_core::World) {
         world.model_breaks.entry(key).or_insert(helicopter_gibs());
     }
     let cars = keys(world, "prop_vehicle_apc");
-    if !cars.is_empty() {
+    let mut entities = world.entities.iter();
+    let container = entities.find(|e| e.class() == CONTAINER);
+    let container = container
+        .and_then(|e| e.get("model"))
+        .map(str::to_lowercase);
+    if container.is_some() || !cars.is_empty() {
         for (key, name) in APC_CHUNKS.into_iter().zip(["01", "02", "03"]) {
             let chunk = modkit_core::BreakModel {
                 fade_time: APC_CHUNK_LIFE,
@@ -104,6 +113,10 @@ pub fn add_class_gibs(world: &mut modkit_core::World) {
     }
     for key in cars {
         world.model_breaks.entry(key).or_insert(apc_gibs());
+    }
+    if let Some(model) = container {
+        let pieces = crate::phy::read_breaks(vfs, &model);
+        world.model_breaks.insert(format!("{model}#0"), pieces);
     }
 }
 
@@ -185,6 +198,7 @@ pub fn map_default_model(class: &str) -> Option<&'static str> {
             | "npc_barnacle"
             | "npc_cscanner"
             | "npc_helicopter"
+            | "npc_combinedropship"
             | "npc_manhack"
             | "npc_crow"
             | "npc_pigeon"

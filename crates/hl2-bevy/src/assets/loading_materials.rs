@@ -415,22 +415,22 @@ fn plan_two_texture(
     let setup = (|| -> Result<PlannedTwoTexture> {
         let frames =
             source_assets::proximity_material::Frames::parse(&def.proxies, &def.properties)?;
-        let suffix = if frames.active() { "frames" } else { "single" };
-        let mut queue = |key: &str| -> Result<(String, String)> {
+        let mut queue = |key: &str, every: bool| -> Result<(String, String)> {
             let path = asset_path(
                 def.properties
                     .get(key)
                     .context("two-texture material texture absent")?,
                 ".vtf",
             )?;
-            let cache_key = format!("{path}#{suffix}");
+            let cache_key = format!("{path}#{}", if every { "frames" } else { "single" });
             jobs.frames
                 .entry(cache_key.clone())
-                .or_insert_with(|| (path.clone(), frames.active()));
+                .or_insert_with(|| (path.clone(), every));
             Ok((path, cache_key))
         };
-        let (base_path, base_key) = queue("$basetexture")?;
-        let (second_path, second_key) = queue("$texture2")?;
+        let every = frames.active() || super::flipbook::is_modified(def);
+        let (base_path, base_key) = queue("$basetexture", every)?;
+        let (second_path, second_key) = queue("$texture2", frames.active())?;
         let scroll = source_assets::monitor_material::Animation::parse_with_properties(
             &def.proxies,
             &def.properties,

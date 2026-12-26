@@ -124,7 +124,8 @@ fn mod2x_factor(texel: vec3<f32>) -> vec3<f32> {
 @fragment
 fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     var color = textureSample(effect_texture, effect_sampler, mesh.uv);
-    color.a = select(color.a, 1.0, parameters.y > 0.5);
+    let opacity = abs(parameters.y);
+    color.a = select(color.a * opacity, 1.0, opacity > 1.5);
     // DecalModulate (w = 2): alpha test GREATER 0, mod2x of the frame (2 x texture, blended
     // DST_COLOR x SRC + SRC_COLOR x DST, so half the multiplier is returned: the 8-bit target
     // clamps the output to 1 before blending) with TONEMAP_SCALE_NONE. The lit frame is the
@@ -153,8 +154,8 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     if color.a < parameters.x { discard; }
     // Source sprite shaders end in FinalOutput TONEMAP_SCALE_LINEAR (camera exposure).
     var rgb = srgb_to_linear(color.rgb * parameters.z);
-    // $nofog (y = -1): a sprite that shines through the fog as it is.
-    if parameters.y > -0.5 {
+    // $nofog (y below 0): a sprite that shines through the fog as it is.
+    if parameters.y >= 0.0 {
         @if(EFFECT_ADDITIVE) {
             rgb = fog::apply_fog_additive(rgb, mesh.world_position.xyz);
         }

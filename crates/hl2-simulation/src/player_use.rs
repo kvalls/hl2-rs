@@ -37,7 +37,7 @@ const DOOR_IGNORES_USE: u32 = 32768;
 const BRUSH_IGNORES_USE: u32 = 2;
 
 /// The player's allies, who answer Use: CNPC_PlayerCompanion and CAI_PlayerAlly.
-const ALLIES: &[&str] = &[
+pub(crate) const ALLIES: &[&str] = &[
     "npc_citizen",
     "npc_alyx",
     "npc_barney",

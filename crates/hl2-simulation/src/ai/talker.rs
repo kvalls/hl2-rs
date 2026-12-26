@@ -3,6 +3,8 @@
 //! speaker builds a criteria set (concept, classname, health ...); the best-scoring rule
 //! picks one of its response groups and the group picks a response.
 use std::collections::{BTreeMap, BTreeSet};
+mod on_map;
+pub use on_map::OnMap;
 
 /// CONCEPT_WEIGHT (baseentity.h): the concept and modifiers' criteria weight.
 pub const CONCEPT_WEIGHT: f32 = 5.;
@@ -71,7 +73,7 @@ pub struct Params {
     /// RG_DELAYBEFORESPEAK.
     pub predelay: Option<(f32, f32)>,
     pub speak_once: bool,
-    /// RG_ODDS: percent chance to speak at all.
+    /// RG_ODDS: percent of the answers that stay unsaid (CAI_Expresser::SpeakFindResponse).
     pub odds: Option<i32>,
     /// RG_RESPEAKDELAY: the concept may not repeat before this.
     pub respeak_delay: Option<(f32, f32)>,
@@ -125,6 +127,8 @@ struct Rule {
     responses: Vec<usize>,
     match_once: bool,
     enabled: bool,
+    context: Option<String>,
+    context_to_world: bool,
 }
 /// What FindBestResponse chose.
 #[derive(Clone, Debug, PartialEq)]
@@ -133,6 +137,8 @@ pub struct Chosen {
     pub kind: ResponseKind,
     pub value: String,
     pub params: Params,
+    /// The rule's applycontext, and whether the whole world gets it.
+    pub context: Option<(String, bool)>,
 }
 
 /// The loaded rule database (CResponseSystem).
@@ -550,6 +556,8 @@ impl Talker {
             responses: Vec::new(),
             match_once: false,
             enabled: true,
+            context: None,
+            context_to_world: false,
         };
         let mut valid = true;
         let mut inline = 0;
@@ -559,10 +567,8 @@ impl Talker {
             }
             match token.to_ascii_lowercase().as_str() {
                 "matchonce" => rule.match_once = true,
-                "applycontexttoworld" => {}
-                "applycontext" => {
-                    tokens.next();
-                }
+                "applycontexttoworld" => rule.context_to_world = true,
+                "applycontext" => rule.context = tokens.next(),
                 "response" => {
                     while tokens.waiting() {
                         let Some(r) = tokens.next() else { break };
@@ -802,12 +808,21 @@ impl Talker {
             kind: r.kind,
             value: r.value.clone(),
             params: self.groups[group].params.clone(),
+            context: (self.rules[rule].context.clone())
+                .map(|context| (context, self.rules[rule].context_to_world)),
         })
     }
     /// Every (kind, value) a rule matching `concept` can produce (precache).
     pub fn responses_for_concepts(&self, concepts: &[&str]) -> Vec<(ResponseKind, String)> {
+        self.responses_where(concepts, &|_| true)
+    }
+    fn responses_where(
+        &self,
+        concepts: &[&str],
+        keep: &dyn Fn(&Rule) -> bool,
+    ) -> Vec<(ResponseKind, String)> {
         let mut out = Vec::new();
-        for rule in &self.rules {
+        for rule in self.rules.iter().filter(|rule| keep(rule)) {
             let concept = rule.criteria.iter().any(|&c| {
                 let c = &self.criteria[c];
                 c.key == "concept"
