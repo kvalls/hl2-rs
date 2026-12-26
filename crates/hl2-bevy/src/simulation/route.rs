@@ -92,7 +92,7 @@ pub struct Step {
     /// Strikes or shoots as long as the step lasts.
     pub attack: bool,
     /// Fights this character, by its name or class, until it is dead: aims at it and strikes
-    /// or shoots. With the same name in `go` he goes after it.
+    /// or shoots. With the same name in `go`, or without a round left, he goes after it.
     pub fight: Option<String>,
     /// Keeps to the route whoever is in sight.
     pub calm: bool,
@@ -297,12 +297,15 @@ impl Walker {
         let step = self.steps.get(self.at)?.clone();
         let act = self.reflex(seen, &step);
         hands.takes = self.reaches_for(seen, &step, act.is_some());
-        let way = match (act, step.chased()) {
+        // Without a round left he has to walk up to whomever the step names.
+        let dry = seen.arms.gun.is_none();
+        let chased = step.chased().or(step.fight.as_ref().filter(|_| dry));
+        let way = match (act, chased.and_then(|name| (seen.place_of)(name))) {
             (Some(act), _) => act.way,
-            (None, Some(name)) => (seen.place_of)(name).and_then(|place| {
+            (None, Some(place)) => {
                 let to = place.truncate() - seen.feet.truncate();
                 (to.length() > REACH + 6.).then(|| to.normalize())
-            }),
+            }
             (None, None) => self.way(seen.feet.truncate()),
         };
         hands.attack = step.attack && act.is_none();
@@ -674,6 +677,14 @@ mod tests {
         let left = feet.distance(Vec2::new(200., 300.));
         assert!((20. ..70.).contains(&left), "{left}");
         assert!(hands.press_use);
+    }
+
+    #[test]
+    fn without_a_round_he_goes_after_whom_the_step_names_wherever_it_leads() {
+        let steps = serde_json::json!([{"go": [0, 400], "fight": "statue", "timeout": 9}]);
+        let trail = walk(steps, 6., (99., ""));
+        let near = trail.last().unwrap().0.distance(Vec2::new(200., 300.));
+        assert!(near < REACH + 20., "{near} from him");
     }
 
     #[test]
