@@ -2790,6 +2790,7 @@ Every member of a squad shot at once; only manhacks took turns. Source gives a s
 - `ai::squad::Slots`, one per NPC: what it holds and what it sees of its mates' slots. The runtime lets it look before it chooses and writes back after; it is given up at every change of schedule, with the enemy, on death and on leaving the squad. Alone every slot is free.
 - Gun cops shoot from one slot for 2 to 6 s, then need the other or advance (TryToEnterPistolSlot); one of a squad charges at a time.
 - Soldiers (`humanoid/combine.rs`): without a slot they throw a grenade (one at a time) or take cover, wait there until a slot is free (COND_COMBINE_ATTACK_SLOT_AVAILABLE), or run at an enemy they see when no cover is found. An enemy hidden farther than 3000 units away is approached by all. A new enemy: the first who can opens fire at once, the leader shoots too or keeps watch, the others throw, press on or take cover.
+- Cops whose assault or standoff has no order of its own for them: two shoot, the others keep facing the enemy where they stand (`metropolice/behaviors.rs`, CAI_BaseNPC::SelectCombatSchedule with UseAttackSquadSlots, which only cops have).
 - Citizens and other companions stand off without a slot; whoever shoots while walking needs one too, except the companions with a name.
 - Fast headcrabs: two leap, four chase, the others patrol.
 
