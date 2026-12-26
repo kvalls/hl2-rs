@@ -5,27 +5,27 @@ mod initial;
 mod material;
 mod model_reading;
 mod playing;
+mod quads;
 mod shots;
 mod smoke;
 mod sprite_modes;
 use crate::{assets::LoadedMap, gameplay::Gameplay, rendering, simulation::Simulation};
-use bevy::{
-    asset::RenderAssetUsages,
-    camera::primitives::MeshAabb,
-    mesh::Indices,
-    prelude::*,
-    render::render_resource::{AsBindGroup, PrimitiveTopology},
-};
+use bevy::{prelude::*, render::render_resource::AsBindGroup};
 pub use gibs::{gib_models, present_gibs};
 use hl2_simulation::{
-    map_effects::smoke_volume, projectile_visuals::ProjectileVisuals, projectiles::ProjectileKind,
+    map_effects::{path_effects, smoke_volume},
+    projectile_visuals::{self, ProjectileVisuals},
+    projectiles::ProjectileKind,
 };
 pub(crate) use model_reading::read_effect_model_lod;
 use modkit_core::Surface;
+use quads::{QuadDraw, draw_pool, mesh};
 use source_assets::vpk::Vfs;
 use sprite_modes::{glows, shading};
 use std::collections::BTreeMap;
 
+/// What the miniature sky's camera draws.
+const SKY_LAYER: usize = 4;
 const TRILINEAR: hl2_ui::config::Filtering = hl2_ui::config::Filtering::Trilinear;
 
 pub struct PreparedEffects {
@@ -73,6 +73,9 @@ impl PreparedEffects {
         for name in smoke_volume::materials(world) {
             sprites.add_sprite(vfs, &name);
         }
+        for name in path_effects::materials(world) {
+            sprites.add_animated_sprite(vfs, &name);
+        }
         Self {
             sprites,
             models: loaded,
@@ -119,11 +122,6 @@ pub(crate) struct DecalDraw {
 #[derive(Component)]
 pub(crate) struct GrenadeDraw {
     id: u64,
-}
-struct QuadDraw {
-    entity: Entity,
-    mesh: Handle<Mesh>,
-    previous: Option<hl2_simulation::projectile_visuals::Quad>,
 }
 /// One projectile model surface: mesh and material.
 pub(crate) type ModelPart = (Handle<Mesh>, Handle<rendering::SourceMaterial>);
@@ -175,6 +173,8 @@ pub struct Effects {
     source: ProjectileVisuals,
     materials: BTreeMap<String, Handle<EffectMaterial>>,
     quads: Vec<QuadDraw>,
+    /// Quads of the miniature sky, on its camera's layer.
+    sky_quads: Vec<QuadDraw>,
     smoke: smoke::Smoke,
     marks: BTreeMap<usize, (Entity, Handle<Mesh>)>,
     grenade_meshes: BTreeMap<String, Vec<ModelPart>>,
@@ -244,6 +244,32 @@ fn decal_material(texture: Handle<Image>, translucent: bool) -> EffectMaterial {
         fogged: true,
     }
 }
+/// A sprite's material; a particle system's takes no fog.
+fn sprite_material(
+    name: &str,
+    sprite: &projectile_visuals::Sprite,
+    texture: Handle<Image>,
+    particle: bool,
+) -> EffectMaterial {
+    let look = sprite.look;
+    EffectMaterial {
+        texture,
+        parameters: Vec4::new(
+            // kRenderTransAlphaAdd still adds the colour of zero-alpha texels.
+            match sprite.kind {
+                1 => 0.5,
+                projectile_visuals::KIND_ALPHA_ADD => -1.,
+                _ => 0.001,
+            },
+            if sprite.kind == 0 { 2. } else { look.opacity },
+            look.brightness,
+            shading(name),
+        ),
+        kind: sprite.kind,
+        ignore_z: false,
+        fogged: look.fogged && !particle,
+    }
+}
 pub fn install(
     loaded: &LoadedMap,
     commands: &mut Commands,
@@ -263,23 +289,12 @@ pub fn install(
         ));
         handles.insert(
             name.clone(),
-            effects.add(EffectMaterial {
+            effects.add(sprite_material(
+                name,
+                sprite,
                 texture,
-                parameters: Vec4::new(
-                    // kRenderTransAlphaAdd still adds the colour of zero-alpha texels.
-                    match sprite.kind {
-                        1 => 0.5,
-                        hl2_simulation::projectile_visuals::KIND_ALPHA_ADD => -1.,
-                        _ => 0.001,
-                    },
-                    if sprite.kind == 0 { 2. } else { sprite.opacity },
-                    sprite.brightness,
-                    shading(name),
-                ),
-                kind: sprite.kind,
-                ignore_z: false,
-                fogged: !particles.contains(name),
-            }),
+                particles.contains(name),
+            )),
         );
         // These draw in kRenderGlow mode (no depth test).
         if glows(name) {
@@ -353,6 +368,7 @@ pub fn adopt(source: ProjectileVisuals, commands: &mut Commands) {
         let mut e = world.resource_mut::<Effects>();
         e.source = source;
         e.quads.clear();
+        e.sky_quads.clear();
         e.smoke = Default::default();
         e.viewmodel_quads.clear();
         e.marks.clear();
@@ -361,117 +377,6 @@ pub fn adopt(source: ProjectileVisuals, commands: &mut Commands) {
         e.gibs.clear();
         e.gib_state.clear();
     });
-}
-fn mesh(
-    positions: Vec<[f32; 3]>,
-    uvs: Vec<[f32; 2]>,
-    colors: Vec<[f32; 4]>,
-    indices: Vec<u32>,
-    dynamic: bool,
-) -> Mesh {
-    let count = positions.len();
-    let mut mesh = Mesh::new(
-        PrimitiveTopology::TriangleList,
-        if dynamic {
-            RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD
-        } else {
-            RenderAssetUsages::RENDER_WORLD
-        },
-    );
-    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
-    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uvs);
-    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, vec![[0.; 2]; count]);
-    mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0., 1., 0.]; count]);
-    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
-    mesh.insert_indices(Indices::U32(indices));
-    mesh
-}
-/// Smoke puffs as one mesh.
-fn sheets_mesh(sheets: &[smoke_volume::Sheet]) -> Mesh {
-    let bevy = |p: &glam::Vec3| crate::source_to_bevy(Vec3::from_array(p.to_array())).to_array();
-    let color = |s: &smoke_volume::Sheet| [s.color.map(|c| f32::from(c) / 255.); 4];
-    mesh(
-        sheets
-            .iter()
-            .flat_map(|s| s.positions.iter().map(bevy))
-            .collect(),
-        sheets
-            .iter()
-            .flat_map(|_| smoke_volume::Sheet::UV)
-            .collect(),
-        sheets.iter().flat_map(color).collect(),
-        (0..sheets.len() as u32)
-            .flat_map(|s| [0, 1, 2, 0, 2, 3].map(|corner| s * 4 + corner))
-            .collect(),
-        true,
-    )
-}
-fn quad_mesh(quad: &hl2_simulation::projectile_visuals::Quad) -> Mesh {
-    mesh(
-        quad.positions
-            .iter()
-            .map(|p| crate::source_to_bevy(Vec3::from_array(p.to_array())).to_array())
-            .collect(),
-        quad.uv.to_vec(),
-        vec![quad.color.map(|c| f32::from(c) / 255.); 4],
-        vec![0, 1, 2, 0, 2, 3],
-        true,
-    )
-}
-/// Fill a pool of quad draws with this frame's quads (materials must hold each
-/// quad's material); `layer` puts them on another camera's render layer.
-fn draw_pool(
-    commands: &mut Commands,
-    meshes: &mut Assets<Mesh>,
-    pool: &mut Vec<QuadDraw>,
-    quads: &[hl2_simulation::projectile_visuals::Quad],
-    materials: &BTreeMap<String, Handle<EffectMaterial>>,
-    layer: Option<usize>,
-) {
-    let mut used = 0;
-    for quad in quads {
-        let Some(material) = materials.get(&quad.material).cloned() else {
-            continue;
-        };
-        if used == pool.len() {
-            let mesh = meshes.add(quad_mesh(quad));
-            let mut entity = commands.spawn((
-                crate::campaign::MapOwned,
-                Mesh3d(mesh.clone()),
-                MeshMaterial3d(material.clone()),
-                Transform::IDENTITY,
-            ));
-            if let Some(layer) = layer {
-                entity.insert(bevy::camera::visibility::RenderLayers::layer(layer));
-            }
-            pool.push(QuadDraw {
-                entity: entity.id(),
-                mesh,
-                previous: None,
-            });
-        }
-        let slot = &mut pool[used];
-        used += 1;
-        if slot.previous.as_ref() != Some(quad) {
-            let mesh = quad_mesh(quad);
-            let bounds = mesh.get_aabb();
-            if let Some(mut old) = meshes.get_mut(&slot.mesh) {
-                *old = mesh;
-            }
-            if let (Some(bounds), Ok(mut cmd)) = (bounds, commands.get_entity(slot.entity)) {
-                cmd.insert(bounds);
-            }
-            slot.previous = Some(quad.clone());
-        }
-        if let Ok(mut cmd) = commands.get_entity(slot.entity) {
-            cmd.insert((MeshMaterial3d(material), Visibility::Visible));
-        }
-    }
-    for slot in pool.iter().skip(used) {
-        if let Ok(mut cmd) = commands.get_entity(slot.entity) {
-            cmd.insert(Visibility::Hidden);
-        }
-    }
 }
 /// This frame's sprites, beams and smoke in the world.
 fn draw_scene(
@@ -490,6 +395,9 @@ fn draw_scene(
     } = effects;
     draw_pool(commands, meshes, pool, &quads, materials, None);
     effects.source.quads = quads;
+    let quads = frame_quads::of_the_sky(game, sim, effects, direction);
+    let (materials, pool) = (&effects.materials, &mut effects.sky_quads);
+    draw_pool(commands, meshes, pool, &quads, materials, Some(SKY_LAYER));
     smoke::present(game, sim, effects, direction, (commands, meshes));
 }
 /// The active viewmodel's posed rig (same clip choice as rendering::animate) and the

@@ -1,6 +1,6 @@
 //! The puffs of `func_smokevolume`: one mesh for each volume that shows, made anew every frame as
 //! the puffs move and face the view.
-use super::{Effects, sheets_mesh};
+use super::{Effects, quads::sheets_mesh};
 use crate::{gameplay::Gameplay, simulation::Simulation};
 use bevy::camera::primitives::MeshAabb;
 use bevy::prelude::{

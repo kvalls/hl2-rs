@@ -20,3 +20,13 @@ pub(super) fn flare(scene: &mut Scene, d: &Delivery) -> bool {
 pub(super) fn smoke_volume(scene: &mut Scene, d: &Delivery) -> bool {
     scene.map_effects.smoke.input(d.id, d.input, d.value)
 }
+
+/// env_particlescript SetSequence.
+pub(super) fn particle_script(scene: &mut Scene, d: &Delivery) -> bool {
+    let set = d.input == "setsequence";
+    if set {
+        let paths = &mut scene.map_effects.paths;
+        paths.set_sequence(d.world, d.id, &d.pending.parameter, scene.time);
+    }
+    set
+}

@@ -360,6 +360,9 @@ fn prepare_models(
     for failure in models::append_rigs(world, vfs, &weapon_models) {
         world.warnings.push(failure);
     }
+    for failure in hl2_simulation::map_effects::path_effects::append_rigs(world, vfs) {
+        world.warnings.push(failure);
+    }
     // The player model's hitboxes take NPC bullets (CHL2_Player::Spawn).
     for failure in models::append_rigs(
         world,

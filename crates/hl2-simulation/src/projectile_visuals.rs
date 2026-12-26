@@ -7,11 +7,12 @@ use crate::{
     physics::Physics,
     projectiles::{EffectKind, ProjectileKind, Projectiles},
 };
-use anyhow::{Context, Result};
 use glam::Vec3;
-use source_assets::{keyvalues, vmt_vars, vpk::Vfs, vtf};
+use source_assets::{vpk::Vfs, vtf};
 use std::collections::{BTreeMap, HashMap};
 pub(crate) mod eyes;
+mod sprite;
+pub use sprite::{load_sprite, load_sprite_sized, material_kind, Look, Sprite, KIND_ALPHA_ADD};
 pub const SPRITES: &[&str] = &[
     "effects/ar2_altfire1",
     "effects/ar2_altfire1b",
@@ -44,28 +45,6 @@ pub const SPRITES: &[&str] = &[
     "sprites/orangecore1",
     "sprites/orangecore2",
 ];
-pub struct Sprite {
-    pub image: std::sync::Arc<vtf::Image>,
-    pub kind: usize,
-    /// The material's `$alpha`, and its `$color2` (all in use are grey).
-    pub opacity: f32,
-    pub brightness: f32,
-}
-/// `$alpha` and `$color2` of a sprite's material, with the conditions of its keys
-/// (`srgb?$alpha`).
-fn modulation(vfs: &Vfs, material: &str) -> Option<(f32, f32)> {
-    let text = vfs.read(&format!("materials/{material}.vmt")).ok()??;
-    let root = keyvalues::parse(&keyvalues::decode_text(&text).ok()?).ok()?;
-    let properties = vmt_vars::material_properties(root.first()?.children(), true);
-    let first = |key: &str| {
-        let value = properties.get(key)?.trim_start_matches(['[', '{', ' ']);
-        value.split_whitespace().next()?.parse::<f32>().ok()
-    };
-    Some((
-        first("$alpha").unwrap_or(1.),
-        first("$color2").unwrap_or(1.),
-    ))
-}
 /// Material-name suffix of kRenderGlow draws: "No Z buffer checks" (const.h); the host
 /// draws them without depth testing.
 pub const GLOW_SUFFIX: &str = "#glow";
@@ -141,106 +120,6 @@ struct Puff {
     roll_delta: f32,
     material: usize,
 }
-pub fn load_sprite(vfs: &Vfs, material: &str) -> Result<Sprite> {
-    load_sprite_sized(vfs, material, 512)
-}
-/// `load_sprite` decoded at up to `max_dimension` (sheet textures pack many frames).
-pub fn load_sprite_sized(vfs: &Vfs, material: &str, max_dimension: usize) -> Result<Sprite> {
-    let base = vfs
-        .base_texture(material)?
-        .context("projectile sprite base texture missing")?;
-    let data = vfs
-        .read(&format!("materials/{}.vtf", base.trim_end_matches(".vtf")))?
-        .context("projectile sprite texture missing")?;
-    let image = vtf::decode(&data, max_dimension)?;
-    let (opacity, brightness) = modulation(vfs, material).unwrap_or((1., 1.));
-    Ok(Sprite {
-        image: std::sync::Arc::new(image),
-        opacity,
-        brightness,
-        // Entity render modes, not the VMTs, make these additive: the frag's
-        // redglow1 is kRenderGlow and its bluelaser1 trail kRenderTransAdd.
-        kind: if matches!(
-            material,
-            "sprites/lgtning"
-                | "sprites/glow_test02"
-                | "sprites/light_glow03"
-                | "sprites/glow1"
-                | "sprites/redglow1"
-                | "sprites/bluelaser1"
-                | "sprites/light_glow02_noz"
-                | "sprites/blueflare1"
-                // CBeam/CSprite kRenderTransAdd on the RPG and gravity gun.
-                | "effects/laser1_noz"
-                | "sprites/orangelight1"
-                | "sprites/glow04_noz"
-                | "sprites/orangeflare1"
-                | "sprites/orangecore1"
-                | "sprites/orangecore2"
-                // env_beam (kRenderTransAdd).
-                | "sprites/plasma"
-                | "sprites/laserbeam"
-                // env_sprite glows (kRenderGlow, kRenderTransAdd, kRenderWorldGlow).
-                | "sprites/flare1"
-                | "sprites/glow01"
-                | "sprites/glow06"
-        ) {
-            3
-        } else {
-            sprite_kind(vfs, material)
-        },
-    })
-}
-/// Kind 5: src + dest * (1 - a), the sum of sprite_dx9.cpp's two kRenderTransAlphaAdd
-/// passes (src*a + dest*(1-a), then src*(1-a) + dest).
-pub const KIND_ALPHA_ADD: usize = 5;
-/// "Sprite" shader materials blend by $spriterendermode (sprite_dx9.cpp): kRenderGlow,
-/// kRenderTransAdd and kRenderWorldGlow add src*a; kRenderTransAlphaAdd (8:
-/// effects/gunshiptracer) is premultiplied. Before this, the AR2 tracer drew opaque and
-/// showed its texture's black background.
-fn sprite_kind(vfs: &Vfs, name: &str) -> usize {
-    let mode = vfs
-        .material_value(name, "$spriterendermode")
-        .ok()
-        .flatten()
-        .and_then(|value| value.trim().parse::<i32>().ok());
-    match mode {
-        Some(3 | 5 | 9) => 3,
-        Some(8) => KIND_ALPHA_ADD,
-        _ => material_kind(vfs, name),
-    }
-}
-/// Preserves the retained host's exact legacy flag precedence.
-pub fn material_kind(vfs: &Vfs, name: &str) -> usize {
-    if vfs
-        .material_value(name, "$additive")
-        .ok()
-        .flatten()
-        .as_deref()
-        == Some("1")
-    {
-        3
-    } else if vfs
-        .material_value(name, "$translucent")
-        .ok()
-        .flatten()
-        .as_deref()
-        == Some("1")
-    {
-        2
-    } else if vfs
-        .material_value(name, "$alphatest")
-        .ok()
-        .flatten()
-        .as_deref()
-        == Some("1")
-    {
-        1
-    } else {
-        0
-    }
-}
-
 pub(crate) fn basis(direction: Vec3) -> (Vec3, Vec3) {
     let direction = direction.normalize_or_zero();
     let mut right = direction.cross(Vec3::Z).normalize_or_zero();
@@ -479,6 +358,39 @@ impl ProjectileVisuals {
             Err(error) => {
                 self.errors.insert(name.into(), format!("{error:#}"));
             }
+        }
+    }
+    /// [`Self::add_sprite`] with all pictures of the texture ([`Look::frame`]).
+    pub fn add_animated_sprite(&mut self, vfs: &Vfs, name: &str) {
+        const MOST_BYTES: usize = 16 << 20;
+        self.add_sprite(vfs, name);
+        let texture = |name: &str| {
+            let base = vfs.base_texture(name).ok()??;
+            let path = format!("materials/{}.vtf", base.trim_end_matches(".vtf"));
+            vfs.read(&path).ok()?
+        };
+        let Some((sprite, data)) = self.sprites.get(name).cloned().zip(texture(name)) else {
+            return;
+        };
+        let frames = vtf::decode_frames(&data, 512, MOST_BYTES).unwrap_or_default();
+        let look = Look {
+            frames: frames.len().max(1),
+            ..sprite.look
+        };
+        for (index, image) in frames.into_iter().enumerate() {
+            let name = match index {
+                0 => name.to_owned(),
+                _ => sprite::frame_name(name, index),
+            };
+            let image = std::sync::Arc::new(image);
+            self.sprites.insert(
+                name,
+                Sprite {
+                    image,
+                    look,
+                    ..sprite
+                },
+            );
         }
     }
     pub fn new(vfs: &Vfs) -> Self {

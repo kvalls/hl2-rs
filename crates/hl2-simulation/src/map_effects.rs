@@ -9,6 +9,7 @@ use glam::Vec3;
 use modkit_core::{Entity, World};
 
 pub mod flare;
+pub mod path_effects;
 pub mod rotor_shooter;
 pub mod smoke_volume;
 
@@ -28,6 +29,7 @@ pub struct MapEffects {
     pub flares: flare::Flares,
     pub rotor_shooters: rotor_shooter::RotorShooters,
     pub smoke: smoke_volume::Controls,
+    pub paths: path_effects::PathEffects,
     seed: u64,
 }
 

@@ -18,6 +18,7 @@ impl Effects {
             grenade_meshes,
             grenades: BTreeMap::new(),
             stuck: BTreeMap::new(),
+            sky_quads: Vec::new(),
             smoke: Default::default(),
             viewmodel_quads: Vec::new(),
             viewmodel_draws: 0,

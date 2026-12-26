@@ -2757,6 +2757,13 @@ Source SDK 2013 and the installed maps and materials. **Not seen in the game yet
 
 Source SDK 2013 (func_smokevolume.cpp, c_func_smokevolume.cpp, particle_util.h) and the installed maps and materials. **Not seen in the game yet, not compared with retail.** Differences: no `$depthblend` (particle_noisesphere's soft edges at walls), a volume does not move with a parent, the light is the ambient cube's mean.
 
+14z-z39. Sprites on the paths of a model nobody sees (2026-12-26)
+
+- `env_particlescript` (d1_trainstation_06, d1_canals_01, d1_eli_02): the flocks of scanners round the citadel and over the scrapyard. `map_effects/path_effects.rs`: SetSequence starts a sequence; its events 6002 and 6003 put a sprite on an attachment and clear it, so what shows follows from the sequence and the time alone and nothing has to be kept. In the miniature sky the paths are the sky's scale larger, and the quads go to its camera's layer; `$spritesize` is half their width, `$nofog` keeps the fog off, and all pictures of an animated material are loaded (sixty of `sprites/scanner_dots1`). The models are read with the sequences that the map's outputs name.
+- A sprite's material is read in `projectile_visuals/sprite.rs` ([`Look`]); the quads of the host are in `effects/quads.rs`.
+
+Source SDK 2013 (env_particlescript.cpp, c_env_particlescript.cpp) and the installed maps, models and materials: 54 sprites in d1_canals_01, 65 in d1_eli_02. **Not seen in the game yet.** Cost: a pose and nine to thirty quads for each script that plays.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.

@@ -79,22 +79,44 @@ fn map_effects(
     physics: &hl2_simulation::physics::Physics,
     view: ([f32; 3], glam::Vec3),
 ) {
-    let (eye, forward) = effect_view(game, view);
-    let right = forward.cross(glam::Vec3::Z).normalize_or(glam::Vec3::Y);
-    let up = right.cross(forward).normalize_or(glam::Vec3::Z);
-    let view = hl2_simulation::map_effects::View {
-        eye,
-        right,
-        up,
-        time: game.scene.time,
-    };
+    let view = facing(game, view);
     let visible = |p: glam::Vec3| {
         physics
-            .brush_ray(eye, p)
+            .brush_ray(view.eye, p)
             .is_none_or(|hit| hit.distance(p) < 8.)
     };
-    let quads = &mut effects.source.quads;
-    game.scene.map_effects.quads(view, visible, quads);
+    let source = &mut effects.source;
+    let (scene, quads) = (&game.scene, &mut source.quads);
+    scene.map_effects.quads(view, visible, quads);
+    let paths = &scene.map_effects.paths;
+    paths.quads((scene, &game.world), view, false, &source.sprites, quads);
+}
+
+/// The sprites of the miniature sky this frame.
+pub(super) fn of_the_sky(
+    game: &Gameplay,
+    sim: &Simulation,
+    effects: &Effects,
+    direction: glam::Vec3,
+) -> Vec<hl2_simulation::projectile_visuals::Quad> {
+    let view = facing(game, (sim.view_origin().to_array(), direction));
+    let mut quads = Vec::new();
+    let paths = &game.scene.map_effects.paths;
+    let stage = (&game.scene, &*game.world);
+    paths.quads(stage, view, true, &effects.source.sprites, &mut quads);
+    quads
+}
+
+/// [`effect_view`] with its axes and the time.
+fn facing(game: &Gameplay, view: ([f32; 3], glam::Vec3)) -> hl2_simulation::map_effects::View {
+    let (eye, forward) = effect_view(game, view);
+    let right = forward.cross(glam::Vec3::Z).normalize_or(glam::Vec3::Y);
+    hl2_simulation::map_effects::View {
+        eye,
+        right,
+        up: right.cross(forward).normalize_or(glam::Vec3::Z),
+        time: game.scene.time,
+    }
 }
 
 /// env_beam segments and rappel lines this frame, facing [`effect_view`].
