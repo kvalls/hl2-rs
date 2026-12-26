@@ -1,5 +1,13 @@
 # MODLOG
 
+## 2026-12-26 - The retail backlog audited against the installed maps
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.
+- Changed: `docs/retail-differences.md`: rows for prisoner pods, the crane, triggers that wait for a look, mission failure, hopper mines, small effect entities and episode entities; snipers, hunters and antlion makers added to NPC classes; precipitation counted in the episodes; what main's unmerged branch `wip/session85-20261226` already has is named in its rows; work order 5 to 7; a rule to compare main's newest branches with the open rows after each fetch. No code.
+- Why: owner request, and to keep the backlog up to date.
+- Tested how: all classes and authored inputs of the installed maps against the code, by reading and with the `owned_campaign_inputs` test. Nothing was played, so "stops the campaign" is read from the map outputs.
+- Next: Combine balls, then the merge of main.
+
 ## 2026-12-26 - The first map of Episode One can be played to its end (`ep1_citadel_00`)
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.
