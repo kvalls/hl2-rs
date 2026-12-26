@@ -95,6 +95,24 @@ pub(crate) fn sampler_descriptor(
     }
 }
 
+/// A sprite's picture, which tiles across, along, both or neither.
+pub(crate) fn sprite_image(sprite: &hl2_simulation::projectile_visuals::Sprite) -> Image {
+    let picture = &sprite.image;
+    let mut image = image(picture.width, picture.height, picture.rgba.clone(), false);
+    let [across, along] = sprite.look.repeats;
+    if let ImageSampler::Descriptor(sampler) = &mut image.sampler {
+        for (mode, tiles) in [
+            (&mut sampler.address_mode_u, across),
+            (&mut sampler.address_mode_v, along),
+        ] {
+            if tiles {
+                *mode = ImageAddressMode::Repeat;
+            }
+        }
+    }
+    image
+}
+
 pub(super) fn image_filtered(
     width: u16,
     height: u16,

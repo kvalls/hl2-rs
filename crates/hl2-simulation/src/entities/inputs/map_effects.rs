@@ -21,7 +21,7 @@ pub(super) fn smoke_volume(scene: &mut Scene, d: &Delivery) -> bool {
     scene.map_effects.smoke.input(d.id, d.input, d.value)
 }
 
-/// env_particlescript SetSequence.
+/// env_particlescript and env_effectscript SetSequence.
 pub(super) fn particle_script(scene: &mut Scene, d: &Delivery) -> bool {
     let set = d.input == "setsequence";
     if set {

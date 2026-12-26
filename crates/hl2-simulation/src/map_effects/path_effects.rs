@@ -11,6 +11,8 @@ use source_assets::vpk::Vfs;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 const CLASS: &str = "env_particlescript";
+/// The other class that plays such sequences ([`super::scripted_effects`]).
+pub(super) const SCRIPTED: &str = "env_effectscript";
 /// CL_EVENT_SPRITEGROUP_CREATE ("attachment material") and CL_EVENT_SPRITEGROUP_DESTROY.
 const CREATE: i32 = 6002;
 const DESTROY: i32 = 6003;
@@ -21,7 +23,7 @@ pub struct PathEffects {
     playing: BTreeMap<usize, (String, f64)>,
 }
 
-fn rig(world: &World, id: usize) -> Option<&Rig> {
+pub(super) fn rig(world: &World, id: usize) -> Option<&Rig> {
     let model = world.entities.get(id)?.get("model")?;
     world.rigs.get(&rig_key(model))
 }
@@ -32,7 +34,7 @@ fn rig_key(model: &str) -> String {
 
 /// Loads the models of the map's scripts with the sequences that its logic asks for.
 pub fn append_rigs(world: &mut World, vfs: &Vfs) -> Vec<String> {
-    let scripts = world.entities.iter().filter(|e| e.class() == CLASS);
+    let scripts = (world.entities.iter()).filter(|e| [CLASS, SCRIPTED].contains(&e.class()));
     let models: BTreeSet<String> = scripts
         .filter_map(|e| Some(e.get("model")?.to_lowercase()))
         .collect();
@@ -108,6 +110,12 @@ impl PathEffects {
         if rig(world, id).is_some_and(|rig| rig.clips.contains_key(&name)) {
             self.playing.insert(id, (name, now));
         }
+    }
+
+    /// The sequence that a script plays, and since when.
+    pub(super) fn playing(&self, id: usize) -> Option<(&str, f64)> {
+        let (sequence, since) = self.playing.get(&id)?;
+        Some((sequence, *since))
     }
 
     /// This frame's sprites of the scripts in the world, or of those in its miniature sky, whose

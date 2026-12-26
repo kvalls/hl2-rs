@@ -13,7 +13,7 @@ use crate::{assets::LoadedMap, gameplay::Gameplay, rendering, simulation::Simula
 use bevy::{prelude::*, render::render_resource::AsBindGroup};
 pub use gibs::{gib_models, present_gibs};
 use hl2_simulation::{
-    map_effects::{path_effects, smoke_volume},
+    map_effects::{path_effects, scripted_effects::ScriptedEffects, smoke_volume},
     projectile_visuals::{self, ProjectileVisuals},
     projectiles::ProjectileKind,
 };
@@ -30,6 +30,7 @@ const TRILINEAR: hl2_ui::config::Filtering = hl2_ui::config::Filtering::Trilinea
 
 pub struct PreparedEffects {
     pub sprites: ProjectileVisuals,
+    pub scripted: ScriptedEffects,
     /// Rendered projectile and gib models (SMG grenade, frag grenade, the map's
     /// breakable-prop gibs) by model path.
     pub models: BTreeMap<String, Vec<Surface>>,
@@ -73,11 +74,14 @@ impl PreparedEffects {
         for name in smoke_volume::materials(world) {
             sprites.add_sprite(vfs, &name);
         }
-        for name in path_effects::materials(world) {
+        let scripted = ScriptedEffects::load(vfs, world, &mut model_errors);
+        let scripts = scripted.materials().into_iter().map(str::to_owned);
+        for name in path_effects::materials(world).into_iter().chain(scripts) {
             sprites.add_animated_sprite(vfs, &name);
         }
         Self {
             sprites,
+            scripted,
             models: loaded,
             model_errors,
         }
@@ -281,12 +285,7 @@ pub fn install(
     let mut handles = BTreeMap::new();
     let particles = loaded.effects.sprites.particle_materials();
     for (name, sprite) in &loaded.effects.sprites.sprites {
-        let texture = images.add(rendering::image(
-            sprite.image.width,
-            sprite.image.height,
-            sprite.image.rgba.clone(),
-            false,
-        ));
+        let texture = images.add(rendering::sprite_image(sprite));
         handles.insert(
             name.clone(),
             effects.add(sprite_material(
@@ -363,13 +362,13 @@ pub fn install(
         loaded.effects.model_errors.clone(),
     ));
 }
-pub fn adopt(source: ProjectileVisuals, commands: &mut Commands) {
+pub fn adopt(source: ProjectileVisuals, scripted: ScriptedEffects, commands: &mut Commands) {
     commands.queue(move |world: &mut World| {
         let mut e = world.resource_mut::<Effects>();
         e.source = source;
         e.quads.clear();
         e.sky_quads.clear();
-        e.smoke = Default::default();
+        e.smoke = smoke::Smoke::new(scripted);
         e.viewmodel_quads.clear();
         e.marks.clear();
         e.grenades.clear();

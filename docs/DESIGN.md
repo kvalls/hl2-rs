@@ -2764,6 +2764,13 @@ Source SDK 2013 (func_smokevolume.cpp, c_func_smokevolume.cpp, particle_util.h) 
 
 Source SDK 2013 (env_particlescript.cpp, c_env_particlescript.cpp) and the installed maps, models and materials: 54 sprites in d1_canals_01, 65 in d1_eli_02. **Not seen in the game yet.** Cost: a pose and nine to thirty quads for each script that plays.
 
+14z-z40. The effects on the teleporter's passenger; tiling sprites (2026-12-26)
+
+- `env_effectscript` (d1_trainstation_05, d2_prison_08): `map_effects/scripted_effects.rs` reads the effects of its script file; its sequence's events start and stop sprites and trails on its attachments. A trail keeps a point for each two units moved, at most 64, each for `fadetime` seconds; from its stop on an effect fades over the same time, in place with `stopfollowonkill`. The trails of a material are one mesh (`effects/smoke.rs`, with the smoke volumes).
+- Sprites were sampled clamped at their edges whatever their texture said. `vtf::repeats` reads the texture's own flags: an `env_beam`, whose texture tiles every 100 units, showed only its first tile and then a smear.
+
+Source SDK 2013 (env_effectsscript.cpp, SpriteTrail.cpp) and the installed script, model and maps: up to 56 effects at once, 655 pieces, at most 0.8 ms in an unoptimized frame, all gone after 15 s. **Not seen in the game yet.**
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.

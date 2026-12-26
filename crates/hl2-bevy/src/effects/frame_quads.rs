@@ -28,7 +28,7 @@ pub(super) fn xorshift(rng: &mut u64) -> f32 {
 
 /// The view map effects face: script_intro's camera view when it shows one (the HL1 room is
 /// only seen through it), else the player's view.
-pub(super) fn effect_view(
+fn effect_view(
     game: &Gameplay,
     (eye, direction): ([f32; 3], glam::Vec3),
 ) -> (glam::Vec3, glam::Vec3) {
@@ -90,6 +90,9 @@ fn map_effects(
     scene.map_effects.quads(view, visible, quads);
     let paths = &scene.map_effects.paths;
     paths.quads((scene, &game.world), view, false, &source.sprites, quads);
+    let scripted = &mut effects.smoke.scripted;
+    scripted.update(scene, &game.world);
+    scripted.sprites(view, &source.sprites, quads);
 }
 
 /// The sprites of the miniature sky this frame.
@@ -108,7 +111,10 @@ pub(super) fn of_the_sky(
 }
 
 /// [`effect_view`] with its axes and the time.
-fn facing(game: &Gameplay, view: ([f32; 3], glam::Vec3)) -> hl2_simulation::map_effects::View {
+pub(super) fn facing(
+    game: &Gameplay,
+    view: ([f32; 3], glam::Vec3),
+) -> hl2_simulation::map_effects::View {
     let (eye, forward) = effect_view(game, view);
     let right = forward.cross(glam::Vec3::Z).normalize_or(glam::Vec3::Y);
     hl2_simulation::map_effects::View {

@@ -115,7 +115,7 @@ pub(crate) fn install_map(
         loaded.world.background_camera.clone(),
         loaded.sky.as_ref(),
     ));
-    effects::adopt(loaded.effects.sprites, commands);
+    effects::adopt(loaded.effects.sprites, loaded.effects.scripted, commands);
     rendering::detail_props::install(loaded.details, filtering.0, commands);
     commands.insert_resource(rendering::portal_windows::PortalWindows::new(&loaded.world));
     audio::deferred::stage(commands, loaded.pending_audio);

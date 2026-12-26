@@ -11,6 +11,7 @@ use modkit_core::{Entity, World};
 pub mod flare;
 pub mod path_effects;
 pub mod rotor_shooter;
+pub mod scripted_effects;
 pub mod smoke_volume;
 
 /// Sprite materials these effects draw with, beside the explosions'.
@@ -44,6 +45,14 @@ pub(crate) fn unit(seed: &mut u64) -> f32 {
 /// A uniform number between two bounds.
 pub(crate) fn between(seed: &mut u64, low: f32, high: f32) -> f32 {
     low + (high - low) * unit(seed)
+}
+
+/// A corner of what is drawn as one mesh, four to a quad.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Corner {
+    pub position: Vec3,
+    pub uv: [f32; 2],
+    pub color: [u8; 4],
 }
 
 /// What the sprites are drawn for: the eye, the view's axes and the time.

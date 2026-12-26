@@ -40,10 +40,12 @@ pub(crate) mod water;
 pub(crate) use placement::draw_hidden;
 mod runtime;
 use map_draw::{MapDrawContext, insert_map_draw_components};
-pub(crate) use material::texture_image;
 use material::unfilter;
 use material::{alpha_mode, blends, cube_image_filtered, entity_modulation, mip_image_filtered};
-pub(crate) use material::{black_cube, fallback_images, image, make_material, sampler_descriptor};
+pub(crate) use material::{
+    black_cube, fallback_images, image, make_material, sampler_descriptor, sprite_image,
+    texture_image,
+};
 pub use model_cache::ModelCache;
 use model_cache::strip_pixels;
 pub use runtime::{despawn_killed_runtime_draws, spawn_runtime_draws, swap_runtime_bodies};

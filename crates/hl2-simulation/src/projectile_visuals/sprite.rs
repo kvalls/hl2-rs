@@ -21,6 +21,8 @@ pub struct Look {
     /// How many pictures are loaded, and AnimatedTexture's in a second.
     pub frames: usize,
     pub rate: f32,
+    /// The texture tiles, across and along (a beam or a trail).
+    pub repeats: [bool; 2],
 }
 impl Default for Look {
     fn default() -> Self {
@@ -31,6 +33,7 @@ impl Default for Look {
             size: 100.,
             frames: 1,
             rate: 0.,
+            repeats: [false; 2],
         }
     }
 }
@@ -82,7 +85,10 @@ pub fn load_sprite_sized(vfs: &Vfs, material: &str, max_dimension: usize) -> Res
     let image = vtf::decode(&data, max_dimension)?;
     Ok(Sprite {
         image: std::sync::Arc::new(image),
-        look: look(vfs, material).unwrap_or_default(),
+        look: Look {
+            repeats: vtf::repeats(&data),
+            ..look(vfs, material).unwrap_or_default()
+        },
         // Entity render modes, not the VMTs, make these additive: the frag's
         // redglow1 is kRenderGlow and its bluelaser1 trail kRenderTransAdd.
         kind: if matches!(

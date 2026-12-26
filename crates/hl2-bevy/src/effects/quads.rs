@@ -9,7 +9,7 @@ use bevy::{
     },
     render::render_resource::PrimitiveTopology,
 };
-use hl2_simulation::map_effects::smoke_volume;
+use hl2_simulation::map_effects::Corner;
 use std::collections::BTreeMap;
 
 pub(super) struct QuadDraw {
@@ -41,22 +41,19 @@ pub(super) fn mesh(
     mesh.insert_indices(Indices::U32(indices));
     mesh
 }
-/// Smoke puffs as one mesh.
-pub(super) fn sheets_mesh(sheets: &[smoke_volume::Sheet]) -> Mesh {
-    let bevy = |p: &glam::Vec3| crate::source_to_bevy(Vec3::from_array(p.to_array())).to_array();
-    let color = |s: &smoke_volume::Sheet| [s.color.map(|c| f32::from(c) / 255.); 4];
+/// Many quads as one mesh, four corners each.
+pub(super) fn corners_mesh(corners: &[Corner]) -> Mesh {
+    let bevy = |p: glam::Vec3| crate::source_to_bevy(Vec3::from_array(p.to_array())).to_array();
+    let quads = (corners.len() / 4) as u32;
     mesh(
-        sheets
+        corners.iter().map(|c| bevy(c.position)).collect(),
+        corners.iter().map(|c| c.uv).collect(),
+        (corners
             .iter()
-            .flat_map(|s| s.positions.iter().map(bevy))
-            .collect(),
-        sheets
-            .iter()
-            .flat_map(|_| smoke_volume::Sheet::UV)
-            .collect(),
-        sheets.iter().flat_map(color).collect(),
-        (0..sheets.len() as u32)
-            .flat_map(|s| [0, 1, 2, 0, 2, 3].map(|corner| s * 4 + corner))
+            .map(|c| c.color.map(|part| f32::from(part) / 255.)))
+        .collect(),
+        (0..quads)
+            .flat_map(|q| [0, 1, 2, 0, 2, 3].map(|corner| q * 4 + corner))
             .collect(),
         true,
     )
