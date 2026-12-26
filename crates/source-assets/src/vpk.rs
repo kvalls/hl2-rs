@@ -22,12 +22,22 @@ pub struct Vpk {
     pub entries: BTreeMap<String, Entry>,
     data_start: usize,
 }
+/// The one spelling a file is looked up by: lower case, forward slashes, and a doubled separator counts once
+/// (Source cleans it with `V_FixDoubleSlashes`; retail's `models/humans/group02/male_01.mdl` ends its
+/// textures' folder with two).
 pub fn normalize(path: &str) -> Result<String> {
-    let p = path.replace('\\', "/").to_lowercase();
+    let p = single_slashes(path.replace('\\', "/").to_lowercase());
     if p.starts_with('/') || p.contains(':') || p.split('/').any(|s| s == ".." || s == ".") {
         bail!("unsafe asset path: {path}");
     }
     Ok(p)
+}
+/// Forward slashes that follow each other become one.
+pub(crate) fn single_slashes(mut path: String) -> String {
+    while path.contains("//") {
+        path = path.replace("//", "/");
+    }
+    path
 }
 fn cstr(data: &[u8], pos: &mut usize) -> Result<String> {
     let tail = data.get(*pos..).context("string offset outside tree")?;
@@ -561,6 +571,10 @@ mod tests {
         assert!(normalize("../save/x").is_err());
         assert!(normalize("C:\\x").is_err());
         assert_eq!(normalize("Materials\\A.VTF").unwrap(), "materials/a.vtf");
+        assert_eq!(
+            normalize("materials/models\\Group02\\\\sheet.vmt").unwrap(),
+            "materials/models/group02/sheet.vmt"
+        );
     }
     #[test]
     fn rejects_truncated_vpk() {

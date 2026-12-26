@@ -784,18 +784,10 @@ impl AiNpc {
                 self.wait_until = ctx.now + f64::from(ctx.random * arg.number());
                 self.run_task(behavior, task, arg, ctx, motor)
             }
-            "TASK_GET_PATH_TO_TARGET" => match ctx.target {
-                Some(p) if motor.path_to(p, true) => Complete,
-                _ => Failed,
-            },
-            "TASK_GET_PATH_TO_LASTPOSITION" => match self.last_position {
-                Some(p) if motor.path_to(p, true) => Complete,
-                _ => Failed,
-            },
-            "TASK_GET_PATH_TO_BESTSOUND" => match ctx.best_sound {
-                Some(p) if motor.path_to(p, false) => Complete,
-                _ => Failed,
-            },
+            "TASK_GET_PATH_TO_TARGET" => paths::to(ctx.target, true, motor),
+            "TASK_GET_PATH_TO_LASTPOSITION" => paths::to(self.last_position, true, motor),
+            "TASK_GET_PATH_TO_SAVEPOSITION" => paths::to(self.save_position, false, motor),
+            "TASK_GET_PATH_TO_BESTSOUND" => paths::to(ctx.best_sound, false, motor),
             "TASK_RUN_PATH"
             | "TASK_WALK_PATH"
             | "TASK_RUN_PATH_FLEE"

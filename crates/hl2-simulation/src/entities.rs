@@ -27,6 +27,7 @@ mod microphones;
 pub use microphones::Speaker;
 mod movers;
 mod next_script;
+pub mod noises;
 mod parenting;
 mod parts;
 mod riding;
@@ -547,6 +548,8 @@ pub struct Scene {
     pub tongues: BTreeMap<usize, crate::ai::barnacle::TonguePose>,
     /// The vehicles the player can drive, and the one he is in.
     pub vehicles: crate::vehicles::Vehicles,
+    /// What `ai_sound` entities let the NPCs hear, until their stage takes it.
+    pub noises: Vec<noises::Noise>,
     /// The parts that machines among the NPCs turn themselves.
     pub parts: MovingParts,
     /// Last scene time consumed by `ai_auto_movement` for `(actor -> (sequence_name, time))`.

@@ -4,7 +4,10 @@
 //! point is the shadow LOD, never drawn for the view).
 
 use super::{body_parts, body_selection, studio_submodels};
-use crate::{bytes, i32le, u32le, vpk::Vfs};
+use crate::{
+    bytes, i32le, u32le,
+    vpk::{single_slashes, Vfs},
+};
 use anyhow::{bail, Context, Result};
 use glam::{Vec2, Vec3};
 use modkit_core::{ModelLod, Surface, Vertex};
@@ -210,7 +213,7 @@ impl Parsed {
             .mdl
             .texture_paths
             .iter()
-            .map(|p| format!("{}{}", p.replace('\\', "/"), texture.name))
+            .map(|p| single_slashes(format!("{}{}", p.replace('\\', "/"), texture.name)))
             .chain(std::iter::once(texture.name.clone()));
         let mut material_name = texture.name.clone();
         if let Some(resolved) = vfs.resolve_material_name(&texture.name) {

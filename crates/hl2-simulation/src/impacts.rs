@@ -253,7 +253,7 @@ impl Impacts {
         }
         let materials = ["metal", "wood", "glass", "sand", "concrete"]
             .into_iter()
-            .flat_map(|family| (1..=5).map(move |i| format!("decals/{family}/shot{i}")))
+            .flat_map(|family| (0..5).map(move |n| npc::bullet_hole(family, n)))
             .chain([crate::weapon_bugbait::SPLAT_DECAL.to_string()])
             .chain(crate::ai::manhack::body::CUT_DECALS.map(String::from))
             .chain(
@@ -671,7 +671,7 @@ impl Impacts {
             "N" => "sand",
             _ => "concrete",
         };
-        let material = format!("decals/{family}/shot{}", self.created % 5 + 1);
+        let material = npc::bullet_hole(family, self.created);
         // AddDecalToStaticProp: a static prop takes the decal on its drawn mesh along the shot.
         let hit = (direction.filter(|_| physics.static_surfaceprop(&hit).is_some()))
             .and_then(|d| crate::static_prop_decals::on_mesh(world, &hit, d))
@@ -1177,13 +1177,13 @@ mod tests {
             .world("d1_trainstation_02")
             .unwrap();
         let mut impacts = Impacts::new(&vfs, &world);
-        // 20 bullet decals (no sand set) and the translucent bug bait splash.
+        // 24 bullet decals (four of them in sand) and the translucent bug bait splash.
         // 21 world decals + Impact.Flesh's 5 subrects and their 5 $modelmaterials +
         // decals/beersplashmodel (studio decals) + the Blood/YellowBlood groups' 12
         // subrects and their 12 $modelmaterials (TraceBleed).
         // Counted on the owned install (session 52): the list above came to 96 by then, and the
         // ManhackCut group adds its 3 subrects and their 3 $modelmaterials.
-        assert_eq!(impacts.textures.len(), 102, "{:?}", impacts.errors);
+        assert_eq!(impacts.textures.len(), 106, "{:?}", impacts.errors);
         assert!(impacts.textures.contains_key("decals/manhackcut3_subrect"));
         assert!(impacts.textures.contains_key("decals/blood1_subrect"));
         assert!(impacts.textures.contains_key("decals/yblood6_subrect"));
@@ -1201,8 +1201,8 @@ mod tests {
         ] {
             assert!(!impacts.textures[blood].translucent, "{blood}");
         }
-        assert_eq!(impacts.errors.len(), 5);
-        assert!(impacts.errors.keys().all(|k| k.starts_with("decals/sand/")));
+        assert_eq!(impacts.errors.len(), 0);
+        assert!(impacts.textures.contains_key("decals/sand/shot4_subrect"));
         let sounds = impacts.required_sound_requests();
         for cue in ["Flesh.ImpactHard", "Flesh.ImpactSoft"] {
             assert!(sounds.iter().any(|s| s.name == cue), "{cue}");

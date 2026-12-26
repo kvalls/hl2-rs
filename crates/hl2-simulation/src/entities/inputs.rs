@@ -130,6 +130,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("env_beam", beams::beam),
     ("env_sprite", beams::sprite),
     ("env_microphone", super::microphones::input),
+    ("ai_sound", super::noises::ai_sound),
     (crate::vehicles::AIRBOAT, |scene, d| {
         scene.vehicle_input(d.world, d.id, d.input, d.value != 0.)
     }),

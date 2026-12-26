@@ -5,6 +5,14 @@ use crate::npc::Tolerance;
 use glam::Vec3;
 use TaskStatus::{Complete, Failed};
 
+/// To a place, if there is one and a way to it.
+pub(super) fn to(place: Option<Vec3>, run: bool, motor: &mut dyn Motor) -> TaskStatus {
+    match place {
+        Some(place) if motor.path_to(place, run) => Complete,
+        _ => Failed,
+    }
+}
+
 pub(super) fn cover(task: &str, ctx: &Context, motor: &mut dyn Motor) -> TaskStatus {
     // FindCoverFromEnemy -> FindCoverPos(enemy origin, enemy eye, 0,
     // CoverRadius 1024) (self when there is no enemy; FROM_ORIGIN: from the

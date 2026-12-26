@@ -848,7 +848,7 @@ impl AiRuntime {
         if let Some(value) = self.stunstick_damage {
             super::metropolice::STUNSTICK_DAMAGE.with(|d| d.set(value));
         }
-        self.play_delayed_sounds(scene);
+        self.exchange_sounds(scene);
         self.inputs(world, scene, controller, player.feet);
         self.think_script_conditions(world, scene, physics, player);
         // PhysicsStep's gravity runs whether or not the NPC thinks (ai_disable).
