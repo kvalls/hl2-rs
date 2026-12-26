@@ -1,5 +1,17 @@
 # STATUS
 
+## Focused checks before the next build (2026-12-26)
+
+**Driving HUD.** At 40f8c4b2 and PR #5 at 2367450c, vehicle state
+contributes to the crosshair decision. The checked weapon status call
+has no equivalent driving input. Test ammunition digits and icons on
+a presented driving frame with visible controls before and after the
+ride. The existing airboat and shared UI checks cannot settle this.
+
+**Train target.** The selected retail server file independently
+confirms the two bullseye flag branches. Test touch and accepted
+damage separately. Actual target survival remains unverified.
+
 ## Destination startup and gun-room evidence (2026-12-26)
 
 **Compare the first seconds after a real transfer.** In the recorded

@@ -1,5 +1,23 @@
 # MODLOG
 
+## 2026-12-26 · TA–TB · Train target flags and the driving HUD
+
+- Agent/model — Codex Desktop, GPT-6 family only. The endpoint reviewer
+  checked server flag handling and the guard reviewer checked weapon
+  status display and test coverage.
+- Changed — Added a static server cross-check and a driving HUD
+  comparison using existing gameplay checkpoints.
+- Why — An NPC target can be non-solid yet damageable. A passing
+  driving check can leave ammunition visibility unobserved.
+- Tested how — Reviewed four selected server routines and named data
+  fields. Compared two Rust revisions with prior UI and vehicle records.
+- Result — The two flags control distinct state. Driving and vehicle
+  attachment also require separate cases.
+- Still broken or not tested — No live contact, kill, HUD pixels,
+  current package or complete campaign was verified.
+- Next — Test individual flag combinations and inspect the submitted
+  ammo panels against a confirmed driving frame.
+
 ## 2026-12-26 · ST–SY · Destination events and campaign continuity
 
 - Agent/model — Codex Desktop, GPT-6 family only. The guard reviewer

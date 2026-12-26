@@ -1,5 +1,17 @@
 # Sources and native research
 
+## Independent server check of the two target flags (TA)
+
+The reviewed bullseye table and spawn candidate agree with the SDK
+on a centered 16-unit extent in each direction and separate flag tests.
+With bit 16 set the selected path adds the non-solid flag. With bit 17
+set it selects zero for the damage mode. The clear case of bit 17
+selects two. The base entity and collision descriptions bind those
+fields independently. Assuming ordinary execution, the train target
+takes the zero case and the APC target takes two. A later filter or
+state change can still affect an actual hit. These are file-level
+checks only.
+
 ## Destination startup and target eligibility (ST–SY)
 
 **Startup reason.** The selected retail dispatcher and Source SDK

@@ -1,5 +1,22 @@
 # Local validation — 2026-10-05
 
+## Weapon status while driving (TB)
+
+Use the airboat replay's on-foot samples at ticks 226 and 800 as
+controls. In the archived report the vehicle is attached at 245 and
+670 with driving false. Driving is true at 330, 540 and 660. The
+selected SMG keeps 45 in its magazine. Confirm these conditions again
+in the tested build. Check a secondary supply with a visible positive
+control of its own.
+
+Match each simulation state to a presented frame after HUD animation.
+Check primary digits, reserve, secondary digits and ammo icons
+individually. Verify that health and suit remain available, and
+inventory stays intact. Inspect QuickInfo and crosshair separately.
+Total HUD quads, panel rectangles and a hidden viewmodel cannot answer
+which weapon indicators were actually visible. The 35 shared UI cases
+do not include the airboat gameplay check.
+
 ## Five transfers and a gun-room control (ST–SY)
 
 For hl2, match the source and destination trigger pair and the named
