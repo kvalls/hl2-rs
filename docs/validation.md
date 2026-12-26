@@ -1,5 +1,33 @@
 # Local validation — 2026-10-05
 
+## Independent stop counts and missing comparison inputs (2026-12-26)
+
+| Selected interval | Stops | Read calls | Bytes | Code checks included |
+|---|---:|---:|---:|---:|
+| Accepted getter through caller resume | 38 | 275 | 8,640 | 228 |
+| Rejected interval through initializer pre-call | 43 | 501 | 27,624 | 430 |
+
+These are selected-event counts. They exclude earlier image checks.
+The 26 handoff data reads and 744 bytes are part of the second row.
+A separate view matched the independent table at all 81 stops.
+Ten browser checks covered navigation, switching histories and word
+comparison. Direct file navigation was refused in the test browser.
+The identical document was checked in a temporary local preview.
+
+The 90 occurrences of the setting-cell address in the rejected record
+were instruction operands. None was an addressed read of the cell.
+The adjusted receiver's table, slot and full index were also unobserved.
+An earlier process recorded the three compatible table values and
+index 0x301 at all 32 stops. It did not supply the dispatch slot.
+For an assumed left input of zero, both 0x301 and its separate handle
+0x1b3301 produce the observed arithmetic bits 0x95. The equality of
+flags cannot transfer the earlier object's identity.
+
+Seven selected exports, six file windows covering 427 bytes and
+22 relocation links supported the candidate return and gate. All
+56 directed changes to the links and selected instructions were
+rejected. Windows only. No new native observation.
+
 ## Deliberate failure cases with no live target (2026-12-26)
 
 The header review interpreted the archived predicates on 9,482 invented

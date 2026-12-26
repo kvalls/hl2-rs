@@ -1,5 +1,21 @@
 # Design
 
+## Parent frames and output addresses (2026-12-26)
+
+Start from the earlier recorded initializer returns. Follow each saved
+frame and return address as far as the sampled memory allows. Bind
+a proposed parent to the exact call, its argument order, alignment
+and frame delta. Compare that evidence with the SDK's output buffer
+allocation and the caller's own mask and time sources. Keep the
+original argument anchor distinct from any aligned frame pointer.
+
+Separately test which output ranges could overlap each other or the
+published inputs in the rejected pre-call. State count, stride, range
+and non-wrapping assumptions. Check whether any recorded samples
+actually cover the destinations. A matching address difference alone
+cannot identify a caller, model or completed write. No new retail
+observation, change to runtime code or assumption of continuous history.
+
 ## Residual handoff failures under fabricated inputs (2026-12-26)
 
 Check the decisions for invalid header geometry, changing peer ownership,

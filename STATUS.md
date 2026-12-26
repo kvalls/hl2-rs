@@ -1,5 +1,21 @@
 # STATUS
 
+## What the optional comparison can identify (2026-12-26 PHâ€“PM)
+
+The client file links the setting to `r_sequence_debug` and the
+candidate return to a full entity index. An earlier recording contains
+a compatible interface table and index. No read establishes that table,
+the return or the effective setting at the comparison in the rejected
+run. The saved flags still favor the skip under ordinary control flow.
+They cannot recover an entity identity.
+
+The two stop histories now have an independent event-by-event check.
+The initial comparison looked for two older inputs directly in the
+December inventory. Their verified links run through older manifests.
+No recording was changed or extended. The next question is what the
+earlier return addresses and output arguments say about their own
+callers. No further retail run is authorized.
+
 ## What passed and what remains open (2026-12-26 PCâ€“PG)
 
 The six retained retail stops agree on all nine endpoint comparisons.

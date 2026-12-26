@@ -1,5 +1,30 @@
 # Sources and native research
 
+## Sequence diagnostics between the scalar store and construction (2026-12-26)
+
+The setting reference belongs to `r_sequence_debug`. The client
+declaration supplies an empty default string and zero flags. It follows
+a parent pointer to the integer used for comparison. An empty default
+does not determine the live integer. The recorded register pointing to
+the declaration at two earlier stops does not supply the parent's value.
+
+The SDK comparison with `IClientNetworkable::entindex()` fits the
+candidate file layout. Two initialization blocks install the same
+three interface tables. Their type locators describe offsets 0, 4 and 8.
+A successful creation path passes two arguments to a routine that
+stores the first dword at object offset 0x50 before another call.
+There is no proof that the value survives every later operation.
+
+With the third table still installed, the call through offset 0x24
+on the adjusted receiver would read offset 0x48 from that receiver.
+This is the same full word at object offset 0x50. There is no masking
+or handle conversion in the four-byte candidate getter.
+
+On equality the caller prepares a sequence diagnostic. A separate
+floating-point comparison can suppress formatting. Even reaching
+that helper would not establish a visible message. Both paths lead
+to the constructor under ordinary returns.
+
 ## Completion, comparison and admission (2026-12-26)
 
 A complete set of rows means the endpoint reader reached the initializer

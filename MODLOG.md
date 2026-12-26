@@ -1,5 +1,25 @@
 # MODLOG
 
+## 2026-12-26 â€” Optional sequence diagnostic and stop histories
+
+- Agent/model â€” Codex Desktop, GPT-6 family, exact identifier unavailable.
+  Chronology reconstructed the events and setting. Endpoints checked
+  read coverage. Guard_review reviewed the SDK.
+- Changed â€” Documented the two candidate comparison inputs and which
+  ones the separate recordings could establish.
+- Why â€” An unobserved virtual call separates the scalar store from
+  construction. Similar saved values could suggest an incorrect identity.
+- Tested how â€” Reconciled 81 stops, checked the SDK, traced selected
+  client entries and relocations and tested the original read addresses.
+- Result â€” A candidate virtual getter would read the full index. The
+  flags cannot distinguish that earlier index from a separate handle
+  even if the setting is assumed to be zero.
+- Still broken or not tested â€” The active table, comparison inputs,
+  executed branch and diagnostic output were not observed together.
+  The rejected recording remains rejected. No gameplay or Rust tests.
+- Next â€” Check the saved parent frame and argument geometry independently
+  in each earlier recording.
+
 ## 2026-12-26 Â· Failure coverage and endpoint agreement
 
 - Agent/model â€” Codex Desktop, GPT-6 family. Exact identifier unavailable.
