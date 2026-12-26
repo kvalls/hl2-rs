@@ -9,11 +9,13 @@ mod capture;
 mod console_host;
 mod coords;
 use capture::{capture_complete, monitor_capture_complete, save_capture};
-use {flashlight::FlashlightPlugin, shadows::ShadowPlugin};
+use rendering::{LightmapWritesPlugin, detail_props, portal_windows, water::WaterPlugin};
+use {flashlight::FlashlightPlugin, intro_view::IntroViewPlugin, shadows::ShadowPlugin};
 mod effects;
 pub mod extensions;
 mod eyes;
 mod flashlight;
+mod fog;
 pub mod gameplay;
 mod gpu_skinning;
 pub mod input;
@@ -238,9 +240,9 @@ pub fn run(application: extensions::Application) -> Result<()> {
             video::PresentMaterial,
         >::default())
         .add_plugins(MaterialPlugin::<effects::EffectMaterial>::default())
+        .add_plugins((fog::plugin, detail_props::plugin, portal_windows::plugin))
         .add_plugins((bloom::SourceBloomPlugin, ShadowPlugin, FlashlightPlugin))
-        .add_plugins(intro_view::IntroViewPlugin)
-        .add_plugins(rendering::LightmapWritesPlugin)
+        .add_plugins((IntroViewPlugin, LightmapWritesPlugin, WaterPlugin))
         .add_plugins(bevy::sprite_render::Material2dPlugin::<
             canvas_renderer::HudMaterial,
         >::default())

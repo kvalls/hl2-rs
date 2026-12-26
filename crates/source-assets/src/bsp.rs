@@ -14,6 +14,7 @@ pub struct Bsp {
     lumps: Vec<Vec<u8>>,
     pub lump_versions: Vec<u32>,
     pub static_props: Vec<modkit_core::ModelInstance>,
+    pub(crate) details: Result<crate::details::DetailProps, String>,
     lightmaps: Vec<modkit_core::Lightmap>,
     face_lighting: Vec<Option<crate::lighting::FaceLight>>,
     lightmap_styles: Vec<modkit_core::StyledLightmap>,
@@ -34,7 +35,7 @@ impl SkyVisibility {
     }
 }
 /// A lump as stored: raw, or LZMA-compressed (`LZMA` header).
-fn decode_lump(raw: &[u8], i: usize) -> Result<Vec<u8>> {
+pub(crate) fn decode_lump(raw: &[u8], i: usize) -> Result<Vec<u8>> {
     if !raw.starts_with(b"LZMA") {
         return Ok(raw.to_vec());
     }
@@ -89,6 +90,7 @@ impl Bsp {
             face_lighting: Vec::new(),
             lightmap_styles: Vec::new(),
             static_props: Vec::new(),
+            details: Ok(Default::default()),
             version: 20,
             revision: 0,
             lumps: vec![Vec::new(); 64],
@@ -126,6 +128,7 @@ impl Bsp {
             face_lighting,
             lightmap_styles,
             static_props: crate::models::static_props(data, &lumps[35])?,
+            details: crate::details::read(data, &lumps[35]).map_err(|e| format!("{e:#}")),
             version,
             revision: u32le(data, 1032)?,
             lumps,
@@ -516,17 +519,16 @@ impl Bsp {
                         let dv =
                             dispverts[index(dvstart + (y * side + x) as i32, dispverts.len())?];
                         let pos = p + vec3(dv, 0)? * f32le(dv, 12)?;
+                        let mut tint = face_light.map_or_else(|| color(p), |_| Ok([255; 4]))?;
+                        // The share of a blended ground's second texture.
+                        tint[3] = f32le(dv, 16)?.clamp(0., 255.) as u8;
                         batch.vertices.push(Vertex {
                             normal: face_normal,
                             position: pos,
                             uv: uv(p),
-                            color: if face_light.is_some() {
-                                [255; 4]
-                            } else {
-                                color(p)?
-                            },
+                            color: tint,
                             skin: None,
-                            light_uv: light_uv(p)?,
+                            light_uv: face_light.map_or(Vec2::ZERO, |l| l.displacement_uv(fx, fy)),
                         });
                     }
                 }
@@ -838,6 +840,7 @@ mod tests {
             lumps,
             lump_versions,
             static_props: Vec::new(),
+            details: Ok(Default::default()),
             lightmaps: Vec::new(),
             face_lighting: Vec::new(),
             lightmap_styles: Vec::new(),

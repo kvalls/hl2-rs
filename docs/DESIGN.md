@@ -1027,7 +1027,7 @@ Steps, each committed on its own:
    entity (studio-model entities without `disableshadows`, bounds as `C_BaseAnimating::GetRenderBounds`: the
    model's view box or hull with the current sequence's box), rewritten in place when its caster moved by a
    quarter shadow texel; a `ShadowMaterial` (multiply blend, the 5-tap coverage blur, colour gamma-to-linear
-   from `shadow_control`, no fog term as the world has none yet) drawn with other translucent geometry; the
+   from `shadow_control`, the fog fades it out: 14z-z29) drawn with other translucent geometry; the
    blob picture from the installed `decals/simpleshadow`.
 3. Medium: the engine's per-frame flow. Shadows in view (frustum and PVS) are ranked by screen area; the 32
    largest get a fragment of the 1024-texel page (`CTextureAllocator`: blocks of 16 to 256 texels, an LRU
@@ -2627,6 +2627,33 @@ stairs. Four causes, all of them general:
 Not built: GatherConditions a second time in the think in which a schedule ends that takes no new enemy
 (m_bSkippedChooseEnemy); an NPC whose idle schedule fails over and over looks for nobody. The places of the follow and
 assault behaviors (near the leader, near the cue) are not limited either.
+
+14z-z29. Distance fog, blended ground, grass and portal windows (2026-12-26)
+
+Looks the outdoor maps lacked; @OrbitalMan's PR #5 had all of them. Fog, grass and the light on displacements are taken over from there and checked against the SDK and the installed game; the ground blend and the portal windows are written here.
+
+- **Fog, facts of the installed game** (build 19307283, private analysis; the SDK differs in the first two). The level's controller is the first `env_fog_controller`, replaced by each later one with spawnflag 1. Distance is measured from the eye only where the map says `fogradial 1`; otherwise along the view direction (the SDK turns radial fog on for all official maps, the installed server does not). With HDR on, `fogcolor_hdr` and `fogcolor2_hdr` take the place of the colours where they are not black (the coast maps set them). `fogblend` mixes the two colours by 0.5 (d . forward) + 0.5. The shader fogs with the colour in linear light times the tonemap scale: here the fog comes before the camera's exposure. No campaign map uses `foglerptime`.
+- **Fog, as drawn.** `hl2-simulation/src/fog.rs` holds the controllers, their inputs, `SetFogController` and a sky camera's own fog; `hl2-bevy/src/fog.rs` gives every camera its `DistanceFog` and far plane; `shaders/source_fog.wesl` has the one formula: factor = min(density, (distance - start) / (end - start)), squared. What adds light fades to black, mod2x decals to grey, `$nofog` and the 2D sky stay, a shadow fades by (1 - fog)^4. Sprite particles take none (Source's sprite cards have none either). Not built: cutting single pixels at `farz` (whole draws beyond it are left out), water fog.
+- **Blended ground.** A displacement vertex's alpha is the share of `$basetexture2` in a `WorldVertexTransition` (`assets/ground_blend.rs`); both textures lie at the first one's coordinates. 74 materials in 55 maps. The second texture uses the slot of the eyes' iris, so no other material got a binding. Its cubemap reflection is drawn now, too. Not built: `$blendmodulatetexture` (one material) and the normals of `$bumpmap2`.
+- **Grass.** `source-assets/src/details.rs` reads the map's detail props, `rendering/detail_props.rs` makes one mesh a leaf of the upright sprites, which the vertex shader turns to whoever looks; they fade between 800 and 1200 units and are culled with their leaf. 432193 sprites in the campaign, all upright; those that switchable lights reach are lit as if the lights were on. Not drawn: the 2432 cattail models of d1_canals_06 to 13 and d2_coast_04.
+
+- **Light on displacements.** Their lightmap runs over the grid from corner to corner (`FaceLight::displacement_uv`), it is not found by projecting the raised point on the flat face (Source SDK `utils/vbsp/disp_vbsp.cpp`, `CalcLuxelCoords`): steep coast slopes were black.
+- **Portal windows** (`func_areaportalwindow`; Source SDK `func_areaportalwindow.cpp`, `c_func_areaportalwindow.cpp`). The window draws its target's brush itself, whatever that brush's own render mode and amount, and lets it fade from `FadeStartDist` to `FadeDist` of the eye, scaled by the field of view; `TranslucencyLimit` is the least. 223 windows in 28 maps. Fully clear windows are not drawn at all. `rendering/portal_windows.rs`. Not built: closing the area behind a window that is opaque.
+
+Validation: unit tests of each part, owned-file tests (the banks of d1_canals_01a, d1_trainstation_02's sprites), still pictures at the same eye in both games, frame time with and without.
+
+14z-z30. Surfaces of water (2026-12-26)
+
+Every canal showed the missing-texture checker. The mirror and the idea of the depth in the picture's alpha come from @OrbitalMan's PR #5; the shader is written here from the SDK's rules (Source SDK `materialsystem/stdshaders/water.cpp`, `water_ps2x_helper.h`, `common_ps_fxc.h`, `game/client/viewrender.cpp`).
+
+- **What a surface shows.** What lies behind it, moved by the waves and mixed with `$fogcolor` by how much water is in the way; over it the mirrored scene, by the fifth power of one minus the cosine of the angle of view, faded in where the water is deeper than a twentieth of `$fogend`. Waves: `$normalmap` frame by frame, scrolled by its `TextureScroll`, with `$scroll1` and `$scroll2` twice more and coarser. Their strength is the picture's own alpha and the depth, so a shore has none.
+- **Depth.** The scene's shader writes into the alpha of all that is solid how much of it the water in front hides (`source_fog.wesl`, `water_depth`): the part of the way to the eye that is water, times that way, over `$fogend - $fogstart`. The water's height, that range and the waves' clock travel in the unused sun colour of the camera's `DistanceFog`; without water in sight the alpha stays 1. One plane a frame, the nearest in sight, as in Source. The water is drawn after everything solid and reads the picture so far.
+- **Mirror.** Two cameras (the 2D sky; the world, clipped two units under the surface) draw into a picture of 1024 by 1024 from the eye's mirror image, with the main view's lens. Only brushes of the world unless the material says `$reflectentities` or the option is "Reflect all"; "Simple reflections" leaves out what has no `$forceexpensive`. What is potentially visible from the water's surface counts for the mirror, not its eye, which is in the ground. Both cameras rest while no water is in sight.
+- **Under water** the view fills with the colour and range of the surface's underside (`$abovewater 0`), and that surface bends what is above it.
+- Water is on a render layer of its own (7), the mirrored brushes on another (6). The last camera of a frame replaces the picture now; it blended by alpha, which nobody noticed while every alpha was 1.
+- Not built: cheap water at a distance (`$cheapwaterstartdistance`), decals, smoke and glass seen through water, the overlay under water, flashlight in the mirror, water on moving brushes mirrored at more than one height.
+
+Validation: unit tests of the mirror's place and clip plane, an owned-file test of the canal's material, pictures at the same eyes in both games (mean difference of 255: d1_canals_06 3.0 and 0.1, d1_canals_01 2.1 and 4.0, d1_canals_01a 6.9 and 3.5, d1_canals_05 3.9), frame time with and without.
 
 ## Paused: private decompilation coverage (passes01-14 record)
 

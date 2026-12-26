@@ -85,17 +85,21 @@ pub struct EffectMaterial {
     kind: usize,
     /// kRenderGlow: no depth test or write.
     ignore_z: bool,
+    /// Whether distance fog takes it: particles (SpriteCard) have none.
+    fogged: bool,
 }
 #[derive(Clone, Copy, Hash, PartialEq, Eq)]
 pub struct EffectKey {
     kind: usize,
     ignore_z: bool,
+    fogged: bool,
 }
 impl From<&EffectMaterial> for EffectKey {
     fn from(m: &EffectMaterial) -> Self {
         Self {
             kind: m.kind,
             ignore_z: m.ignore_z,
+            fogged: m.fogged,
         }
     }
 }
@@ -217,6 +221,19 @@ impl Effects {
             "limitations":"owned smoke/fire/ember/debris/electric emitters and shock rings; native RNG, ambient cubes, soft depth blending, beam tessellation, particle-manager scheduling, animated receivers and exact shading remain unfinished"})
     }
 }
+/// A mark's material: alpha-blended, lit through its vertex colour (linear light) and the view
+/// exposure like the world (w = 1); or DecalModulate (mod2x), alpha-tested above 0 like the retail
+/// shader.
+fn decal_material(texture: Handle<Image>, translucent: bool) -> EffectMaterial {
+    let (kind, scale) = if translucent { (2, 1.) } else { (4, 2.) };
+    EffectMaterial {
+        texture,
+        parameters: Vec4::new(0.001, 0., scale, scale),
+        kind,
+        ignore_z: false,
+        fogged: true,
+    }
+}
 pub fn install(
     loaded: &LoadedMap,
     commands: &mut Commands,
@@ -226,6 +243,7 @@ pub fn install(
     images: &mut Assets<Image>,
 ) {
     let mut handles = BTreeMap::new();
+    let particles = loaded.effects.sprites.particle_materials();
     for (name, sprite) in &loaded.effects.sprites.sprites {
         let texture = images.add(rendering::image(
             sprite.image.width,
@@ -250,6 +268,7 @@ pub fn install(
                 ),
                 kind: sprite.kind,
                 ignore_z: false,
+                fogged: !particles.contains(name),
             }),
         );
         // These draw in kRenderGlow mode (no depth test).
@@ -276,24 +295,7 @@ pub fn install(
         ));
         handles.insert(
             name.clone(),
-            effects.add(if decal.translucent {
-                // Alpha-blended, lit through the mark's vertex colour (linear light) and
-                // the view exposure like the world (w = 1).
-                EffectMaterial {
-                    texture,
-                    parameters: Vec4::new(0.001, 0., 1., 1.),
-                    kind: 2,
-                    ignore_z: false,
-                }
-            } else {
-                // DecalModulate (mod2x), alpha-tested above 0 like the retail shader.
-                EffectMaterial {
-                    texture,
-                    parameters: Vec4::new(0.001, 0., 2., 2.),
-                    kind: 4,
-                    ignore_z: false,
-                }
-            }),
+            effects.add(decal_material(texture, decal.translucent)),
         );
     }
     let cookie = loaded.flashlight_cookie.as_deref();

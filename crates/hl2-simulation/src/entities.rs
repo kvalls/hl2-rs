@@ -439,6 +439,8 @@ pub struct Scene {
     pub tonemap: crate::tonemap::Control,
     /// color_correction and color_correction_volume entities.
     pub color_correction: crate::color_correction::ColorCorrection,
+    /// The map's fog (env_fog_controller) and that of its 3D skybox (sky_camera).
+    pub fog: crate::fog::FogState,
     /// The point_viewcontrol and env_zoom the local player's view follows.
     pub view_control: crate::view_control::ViewControl,
     /// func_tracktrain trains and the moves they and point_teleport give the player.
@@ -718,6 +720,7 @@ impl Scene {
             globals: crate::globals::Globals::spawn(world),
             monitors: crate::monitors::Cameras::new(world),
             color_correction: crate::color_correction::ColorCorrection::new(world),
+            fog: crate::fog::FogState::new(world),
             ..Default::default()
         }
     }
@@ -740,6 +743,7 @@ impl Scene {
         self.think_logic_autos(world);
         self.monitors.tick(&self.states, self.time);
         self.update_color_correction(world);
+        self.fog.step(self.time);
         self.look_targets.cleanup(self.time, |id| {
             self.states.get(id).is_some_and(|s| !s.killed)
         });

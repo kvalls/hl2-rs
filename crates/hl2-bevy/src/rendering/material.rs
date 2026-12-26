@@ -243,7 +243,7 @@ pub(crate) fn make_material(
             } else if definition.two_texture.is_some() {
                 -3.
             } else {
-                f32::from(iris.is_some())
+                f32::from(iris.is_some() && !definition.blended)
             },
         ),
         iris: iris.unwrap_or_else(|| white.clone()),
@@ -273,6 +273,35 @@ pub(crate) fn make_material(
         alpha,
         two_sided: definition.two_sided,
     }
+}
+
+/// A vertex's colour. Only a ground that fades between two textures keeps its alpha, the share of the
+/// second one; anywhere else that alpha would make the surface see-through.
+pub(super) fn vertex_color(color: [u8; 4], material: Option<&MaterialData>) -> [f32; 4] {
+    let [r, g, b, alpha] = color.map(|v| f32::from(v) / 255.);
+    let ground = material.is_some_and(|m| m.blended);
+    [r, g, b, if ground { alpha } else { 1. }]
+}
+
+/// Source render color/alpha of an entity (rendercolor, renderamt when rendermode != 0).
+pub(super) fn entity_modulation(world: &modkit_core::World, id: usize) -> Vec4 {
+    let Some(e) = world.entities.get(id) else {
+        return Vec4::ONE;
+    };
+    let color = e
+        .get("rendercolor")
+        .and_then(modkit_core::parse_vec3)
+        .map_or(Vec3::ONE, |c| {
+            Vec3::from_array(c.to_array()).clamp(Vec3::ZERO, Vec3::splat(255.)) / 255.
+        });
+    let alpha = if e.get("rendermode").is_some_and(|m| m.trim() != "0") {
+        e.get("renderamt")
+            .and_then(|a| a.trim().parse::<f32>().ok())
+            .map_or(1., |a| (a / 255.).clamp(0., 1.))
+    } else {
+        1.
+    };
+    color.extend(alpha)
 }
 
 /// Drawn in the blended pass, back to front.
@@ -360,6 +389,15 @@ impl bevy::pbr::Material for SourceMaterial {
             key.bind_group_data.two_sided,
             key.mesh_key,
         );
+        // What is solid tells the water in front of it how deep it lies (source_fog.wesl).
+        let blend = key
+            .mesh_key
+            .intersection(MeshPipelineKey::BLEND_RESERVED_BITS);
+        if blend == MeshPipelineKey::BLEND_OPAQUE
+            && let Some(fragment) = &mut descriptor.fragment
+        {
+            fragment.shader_defs.push("SOURCE_OPAQUE".into());
+        }
         if key.bind_group_data.modulate {
             let target = descriptor
                 .fragment

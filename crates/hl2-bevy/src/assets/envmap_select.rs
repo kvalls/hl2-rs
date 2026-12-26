@@ -13,7 +13,8 @@ pub(super) fn window_imposter(definition: &Definition) -> bool {
 /// The plain and the HDR path of a material's own `$envmap` cube; `None` for `env_cubemap` and
 /// shaders without a baked cube.
 pub(super) fn named_cube(definition: &Definition) -> Result<Option<(String, String)>> {
-    let shader = definition.shader.eq_ignore_ascii_case("lightmappedgeneric");
+    let shader = definition.shader.eq_ignore_ascii_case("lightmappedgeneric")
+        || super::ground_blend::is_ground(definition);
     let name = definition.properties.get("$envmap");
     let Some(name) = name.filter(|_| shader || window_imposter(definition)) else {
         return Ok(None);
@@ -26,9 +27,10 @@ pub(super) fn named_cube(definition: &Definition) -> Result<Option<(String, Stri
     Ok(Some((plain, hdr)))
 }
 
-/// The envmap flags `source.wesl` reads from `envmap_saturation.w`: 1 base alpha masks the
+/// The flags `source.wesl` reads from `envmap_saturation.w`: 1 base alpha masks the
 /// reflection, 2 an RGB `$envmapmask`, 4 its alpha, 8 a bump map in its place, 16 a
-/// `WindowImposter` (only the cubemap along the view ray is drawn).
+/// `WindowImposter` (only the cubemap along the view ray is drawn), 32 `$nofog`, 64 a ground whose
+/// second texture comes in by the vertex alpha.
 pub(crate) fn shader_flags(material: &super::MaterialData) -> f32 {
     let mask = match (material.envmap_mask_alpha, material.envmap_bump) {
         _ if material.envmap_mask.is_none() => 0.,
@@ -38,7 +40,9 @@ pub(crate) fn shader_flags(material: &super::MaterialData) -> f32 {
         (false, false) => 2.,
     };
     let imposter = if material.window_imposter { 16. } else { 0. };
-    f32::from(u8::from(material.base_alpha_envmap_mask)) + mask + imposter
+    let no_fog = if material.no_fog { 32. } else { 0. };
+    let blended = if material.blended { 64. } else { 0. };
+    f32::from(u8::from(material.base_alpha_envmap_mask)) + mask + imposter + no_fog + blended
 }
 
 /// Whether a material reflects the cubemap sample near its model.

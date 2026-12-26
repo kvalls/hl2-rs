@@ -113,6 +113,7 @@ pub(crate) fn load_stub(root: &std::path::Path, game: &str) -> Result<crate::ass
         pending_audio: None,
         sky: None,
         effects,
+        details: Default::default(),
         gaze: std::collections::BTreeMap::new(),
         flexes: std::collections::BTreeMap::new(),
         eyes: std::collections::BTreeMap::new(),

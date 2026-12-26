@@ -4,6 +4,7 @@ pub mod bone_followers;
 pub mod bsp;
 pub mod captions;
 pub mod converted_props;
+pub mod details;
 pub mod door_sounds;
 pub mod install;
 pub mod keyvalues;

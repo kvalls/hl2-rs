@@ -1,5 +1,6 @@
 import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_view_bindings::{view, view_transmission_texture};
+import package::shaders::source_fog::{apply_fog, fog_factor};
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var effect_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var effect_sampler: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var<uniform> parameters: vec4<f32>;
@@ -28,13 +29,15 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     // exposure applies.
     if parameters.w > 1.5 {
         if color.a < parameters.x { discard; }
-        return vec4(0.5 * mod2x_factor(color.rgb * parameters.z * 0.5), 1.0);
+        let factor = mod2x_factor(color.rgb * parameters.z * 0.5);
+        return vec4(0.5 * mix(factor, vec3(1.0), fog_factor(mesh.world_position.xyz)), 1.0);
     }
     // Lit decals (w = 1, DecalBaseTimesLightmapAlphaBlend): texture x the linear light
     // of the surface beneath (vertex colour) x exposure, as the world is lit.
     if parameters.w > 0.5 {
         if color.a < parameters.x { discard; }
-        return vec4(srgb_to_linear(color.rgb) * mesh.color.rgb * view.exposure, color.a);
+        let lit = apply_fog(srgb_to_linear(color.rgb) * mesh.color.rgb, mesh.world_position.xyz);
+        return vec4(lit * view.exposure, color.a);
     }
     // Spotlights (w = -1): Source's Sprite shader reads and writes without sRGB, so its sprites add
     // to the frame's gamma values (sprite_dx9 $nosrgb, TONEMAP_SCALE_GAMMA). Returned is what that
@@ -43,10 +46,20 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         let shade = select(1.0, 1.0 - mesh.uv.y, parameters.w < -1.5);
         let light = color.rgb * mesh.color.rgb * color.a * shade * pow(view.exposure, 1.0 / 2.2);
         let below = saturate(textureLoad(view_transmission_texture, vec2<i32>(mesh.position.xy), 0).rgb);
-        return vec4(srgb_to_linear(saturate(linear_to_srgb(below) + light)) - below, 1.0);
+        let added = srgb_to_linear(saturate(linear_to_srgb(below) + light)) - below;
+        return vec4(added * (1.0 - fog_factor(mesh.world_position.xyz)), 1.0);
     }
     color *= mesh.color;
     if color.a < parameters.x { discard; }
+    var light = srgb_to_linear(color.rgb * parameters.z);
+    // Sprites that add fade to black in the fog, the others to its colour; particles (SpriteCard)
+    // take none.
+    @if(FOG_TO_BLACK) {
+        light *= 1.0 - fog_factor(mesh.world_position.xyz);
+    }
+    @if(FOG_TO_COLOR) {
+        light = apply_fog(light, mesh.world_position.xyz);
+    }
     // Source sprite shaders end in FinalOutput TONEMAP_SCALE_LINEAR (camera exposure).
-    return vec4(srgb_to_linear(color.rgb * parameters.z) * view.exposure, color.a);
+    return vec4(light * view.exposure, color.a);
 }

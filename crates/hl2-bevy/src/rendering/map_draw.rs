@@ -102,6 +102,16 @@ pub(crate) fn insert_map_draw_components(
             DrawTriangles(cx.triangles),
         ));
     }
+    if matches!(cx.owner, Owner::World) {
+        let layers = [0, super::water::mirror::WORLD_LAYER];
+        draw.insert(bevy::camera::visibility::RenderLayers::from_layers(&layers));
+    }
+    if let Some(water) = &cx.definition.water {
+        draw.insert((
+            super::water::WaterDraw(water.clone()),
+            bevy::camera::visibility::RenderLayers::layer(super::water::LAYER),
+        ));
+    }
     if cx.definition.camera {
         draw.insert(crate::monitors::MonitorMaterial {
             name: cx.name.to_string(),

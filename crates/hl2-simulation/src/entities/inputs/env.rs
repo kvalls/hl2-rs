@@ -204,6 +204,13 @@ pub(super) fn fade(scene: &mut Scene, d: &Delivery) -> bool {
     true
 }
 
+/// CFogController: the map's fog, its colours, range and transitions (`fogcontroller.cpp`).
+pub(super) fn fog_controller(scene: &mut Scene, d: &Delivery) -> bool {
+    scene
+        .fog
+        .input(d.id, d.input, &d.pending.parameter, d.value, scene.time)
+}
+
 /// CEnvTonemapController: custom auto-exposure limits and the manual tonemap rate.
 pub(super) fn tonemap_controller(scene: &mut Scene, d: &Delivery) -> bool {
     let value = d.value;

@@ -442,6 +442,10 @@ impl ProjectileVisuals {
             );
         }
     }
+    /// The particle systems' materials: SpriteCard, which distance fog leaves alone.
+    pub fn particle_materials(&self) -> std::collections::BTreeSet<String> {
+        self.pcf_library.materials().into_iter().collect()
+    }
     pub fn new(vfs: &Vfs) -> Self {
         let mut result = Self::empty();
         let (library, errors) = crate::pcf_runtime::load(vfs);

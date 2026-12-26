@@ -14,6 +14,12 @@ use source_assets::{
 
 #[derive(Component)]
 pub struct SkyCamera(bool);
+impl SkyCamera {
+    /// The flat sky, not the miniature.
+    pub(crate) fn is_2d(&self) -> bool {
+        self.0
+    }
+}
 #[derive(Resource)]
 pub struct Sky {
     bsp: Bsp,
@@ -64,7 +70,7 @@ pub fn install(
         .map(|t| RenderTarget::Image(t.clone().into()))
         .unwrap_or_default();
     for (is_2d, layer, order) in [(true, 3, -2), (false, 4, -1)] {
-        commands.spawn((
+        let mut camera = commands.spawn((
             crate::campaign::MapOwned,
             Camera3d::default(),
             Camera {
@@ -88,6 +94,10 @@ pub fn install(
             }),
             Transform::IDENTITY,
         ));
+        // The sky itself takes no fog (`$nofog`), the miniature has its own.
+        if !is_2d {
+            camera.insert(crate::fog::disabled());
+        }
     }
 }
 

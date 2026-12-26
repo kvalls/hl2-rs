@@ -101,6 +101,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("point_viewcontrol", env::viewcontrol),
     ("env_zoom", env::zoom),
     ("env_fade", env::fade),
+    ("env_fog_controller", env::fog_controller),
     ("env_tonemap_controller", env::tonemap_controller),
     ("color_correction", env::color_correction),
     ("color_correction_volume", env::color_correction),

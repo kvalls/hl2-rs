@@ -1,5 +1,8 @@
 //! Spawns the frame, viewmodel and world cameras of the startup map.
-use super::{FlyCamera, Options, bloom, camera, source_direction, source_to_bevy, tonemap, video};
+use super::{
+    FlyCamera, Options, bloom, camera, rendering::water, source_direction, source_to_bevy, tonemap,
+    video,
+};
 use bevy::prelude::{
     Camera, Camera2d, Camera3d, ClearColorConfig, Commands, PerspectiveProjection, Projection,
     Transform, Vec3, default,
@@ -70,9 +73,9 @@ pub(super) fn spawn(
             source_to_bevy(source_direction(yaw, options.pitch)),
             Vec3::Y,
         ),
-        FlyCamera,
+        (FlyCamera, crate::fog::disabled()),
         bevy::camera::Exposure::default(),
         tonemap::ToneMapped,
-        bevy::camera::visibility::RenderLayers::layer(0).with(5),
+        bevy::camera::visibility::RenderLayers::from_layers(&[0, 5, water::LAYER]),
     ));
 }

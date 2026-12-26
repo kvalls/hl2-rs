@@ -116,6 +116,8 @@ pub(crate) fn install_map(
         loaded.sky.as_ref(),
     ));
     effects::adopt(loaded.effects.sprites, commands);
+    rendering::detail_props::install(loaded.details, filtering.0, commands);
+    commands.insert_resource(rendering::portal_windows::PortalWindows::new(&loaded.world));
     audio::deferred::stage(commands, loaded.pending_audio);
     let extension_vfs = loaded.vfs.clone();
     commands.insert_resource(loaded.gameplay);
