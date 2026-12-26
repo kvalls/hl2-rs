@@ -1,5 +1,18 @@
 # Design
 
+## Automatically played sequence candidates (2026-12-26)
+
+Check the bounded list update after included headers are processed.
+Separate the number of matching sequences, allocated list size, copied
+indices and the list a client might obtain later. Verify the element
+width and the conditions for the two scans to agree.
+
+Independently count candidates under the successful fresh-append
+assumption. Trace the later client call, intervening operations and
+repeated flag checks. Identify which data would be needed to distinguish
+a later possible read from the initial root sequence's missing selectors.
+Keep the entire study offline.
+
 ## Bounding local sequence candidates (2026-12-26)
 
 Limit the file review to the previously matched root and three direct

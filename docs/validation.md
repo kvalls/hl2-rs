@@ -1,5 +1,28 @@
 # Local validation — 2026-10-05
 
+## Checking bounded sequence candidates (2026-12-26)
+
+The client count and lookup review matched 345 instructions in 1,124 bytes
+and rejected 1,884 changes. A separate cache review matched 14 procedure
+records and 1,446 instructions in 4,267 bytes. It rejected 73 changes.
+Both use static images. Neither establishes that a cache was constructed.
+
+For each of four identified model members verify the directory identity,
+archive stamp, offset, length, checksum and digest. Require each signed
+back reference to resolve to its own header. Check both grid dimensions
+and the span of their product. In these files each axis larger than one
+has an in-range selector. The check rejected 1,421 malformed variants.
+All 459 separate timing-bit changes failed the region hash. Eight examples
+also show why structural plausibility alone cannot authenticate a member.
+
+Of the 459 records, 159 contain auto-layers. Across 244 layers, 27 are
+local. Among the others, 92 have equal endpoints and 125 use the alternate
+comparison path if the comparison completes. One pair is unordered.
+No layer sets the pose-selection flag. A zero numeric selector without
+that flag cannot establish a read of slot zero. Eighteen alterations
+and thirteen classification cases were checked. No loaded layer was
+identified by these file tests.
+
 ## Checking alternative consumers and missing table coverage (2026-12-26)
 
 | Windows check | Coverage | Rejected alterations |

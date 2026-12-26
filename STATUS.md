@@ -1,5 +1,19 @@
 # STATUS
 
+## Candidate sequence selectors (2026-12-26 NLâ€“NO)
+
+The root and three included files have 459 local sequence records.
+Only 62 have an active dimension. None selects direct pose-based cycle
+timing. None of their 244 auto-layers sets the pose flag required by the
+reviewed nonlocal layer operand.
+
+On a successful fresh append in the reviewed order, root local sequence
+one would keep its slot. That record has no active dimension, timing
+override or auto-layer. Earlier initializer-return samples contain a
+candidate value of one. They do not prove later selection or even a
+fresh append. Check automatically played sequences as a separate route.
+No new retail observation or Rust change.
+
 ## Where a borrowed pose word could be read (2026-12-26 NFâ€“NK)
 
 The direct pose calculation calls a dimension helper twice before choosing

@@ -1,5 +1,23 @@
 # MODLOG
 
+## 2026-12-26 Â· Sequence ownership and selector census
+
+- Agent/model â€” Codex Desktop, GPT-6 family. Exact identifier unavailable.
+  Chronology reviewed the count and fallback, endpoints reviewed label
+  ownership and guard_review audited auto-layers.
+- Changed â€” Documented the four-member selector census and the different
+  roles of local indices, virtual slots and owning descriptors.
+- Why â€” An available parameter map does not show which sequence requested
+  it. Repeated labels can also change the relationship between indices.
+- Tested how â€” Checked the private sequence lookup and merge instructions,
+  then read the four pinned archive regions in place on Windows.
+- Result â€” 72 active dimension fields across 62 of 459 records. Four label
+  classes recur across files. The reviewed nonlocal pose flag is absent
+  from all 244 auto-layers.
+- Still broken or not tested â€” No live sequence selection, merge history,
+  scalar read, rendering, campaign or Rust comparison.
+- Next â€” Test the possible contribution of automatically played sequences.
+
 ## 2026-12-26 Â· Dimension and sequence evidence
 
 - Agent/model â€” Codex Desktop, GPT-6 family. Exact identifier unavailable.

@@ -1,5 +1,43 @@
 # Sources and native research
 
+## Sequence ownership and candidate coverage (2026-12-26)
+
+A virtual model has its own sequence count, separate from the local header
+and from the number of pose parameters. A virtual lookup can resolve a
+group, then reload the sequence table to obtain its local index. On the
+core's upper-bound fallback the code assigns through the supplied descriptor
+pointer. The assignment covers 53 words, including 15 floating-point
+load and store pairs. The source and destination may coincide. No change
+to a live descriptor has been observed.
+
+On a successful fresh append the empty root starts in local sequence
+order. A later label match tests the override flag of the **current
+owner's descriptor**. If it is set, the incoming record can take ownership
+without changing the slot. Lookup registration follows the group loop.
+Duplicate new keys within one group need separate treatment. A cached
+virtual model can skip fresh construction entirely.
+
+| Stored group | Local records | No active axis | One axis | Two axes | Real time |
+|---|---:|---:|---:|---:|---:|
+| Root | 7 | 6 | 1 | 0 | 0 |
+| First include | 361 | 301 | 50 | 10 | 1 |
+| Second include | 28 | 27 | 1 | 0 | 1 |
+| Third include | 63 | 63 | 0 | 0 | 17 |
+| Total | 459 | 397 | 52 | 10 | 19 |
+
+All nineteen real-time records have both selectors missing. Every raw
+cycle field equals zero, yet none enables pose-driven cycle timing.
+Under the earlier group-map correspondence, the 72 active fields
+refer to slots zero through eight. This says nothing about other ways
+of reaching slots nine and ten.
+
+The files contain 454 distinct labels. Four classes cross groups and
+none repeats within a group. No stored record sets the override flag.
+Taking the first record per class leaves 71 active dimensions. Root local
+one has none. Root local five has one. The local counts, conditional
+ownership and a later live selection are three separate observations
+to verify.
+
 ## From a dimension selector to a possible array read (2026-12-26)
 
 The direct calculation passes the borrowed array as the second argument
