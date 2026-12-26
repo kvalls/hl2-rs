@@ -2453,11 +2453,12 @@ Branch wip/session86-20261226 on top of session 85's. **Neither is merged:** the
 - **People** answer the player's Use and remark on what falls over (contexts, InterjectResponse, scenes of the speaker's own). Blasts push objects by the SDK's rule, 7.6 times harder than before.
 - **Scripts:** a scripted_sequence that is not repeatable is gone once it is done; triggers that fired twice played it again.
 - **Squads:** two of a squad shoot at one enemy. Cops take turns every 2 to 6 s and one charges at a time; soldiers without a place to shoot from throw a grenade or wait in cover, and meet a new enemy as a squad; citizens stand off; fast headcrabs leap two at a time.
+- **Cops throw their manhacks** (d1_canals_03, 08 and 13), one of a squad at a time; it falls until its engine starts and hunts with the squad.
 - **Effects:** the teleporter's overlay and what circles its passenger, the lab's displays, smoke that fills a brush (33 maps), scanner flocks round the Citadel, the Citadel's energy cores, the tool that opens locks. Dust of bullets was 3.7 times too dense (the material's `$alpha`), and beams longer than 100 units smeared their texture.
 
 **Checked:** MODLOG "session 86".
 
-**Open:** everything above in the packaged game; frame times; the review of changed replays (grenades, explosions, squads). Soldiers' hand signs, the citizens' rocket launcher slots, the slots for deploying manhacks. Inputs that maps send and we ignore: 150 kinds, among them the prisoner pod (d3_breen_01, d3_citadel_01), the antlion template maker, Dog's game of catch (d1_eli_02), readiness of companions, autosaves.
+**Open:** everything above in the packaged game; frame times; the review of changed replays (grenades, explosions, squads). Soldiers' hand signs, the citizens' rocket launcher slots. Inputs that maps send and we ignore: 150 kinds, among them the prisoner pod (d3_breen_01, d3_citadel_01), the antlion template maker, Dog's game of catch (d1_eli_02), readiness of companions, autosaves.
 
 ## Current session 85 (2026-12-26)
 
@@ -2619,7 +2620,7 @@ Branch wip/session80-20261224 off main (session 79). JOBS=3. PR #5 (@OrbitalMan,
 **Open differences found by the playtests** (the list of session 79 stays, without its Combine cameras and used prop doors).
 
 - A camera's eye glow adds about seven times less light than retail's at the same size; two attempts, cause not found.
-- d1_trainstation_04: gunships (npc_combinegunship), APC drivers (npc_vehicledriver) and breakable windows (PR #5) are missing. Gun cops do not deploy manhacks.
+- d1_trainstation_04: gunships (npc_combinegunship), APC drivers (npc_vehicledriver) and breakable windows (PR #5) are missing. 
 - d1_trainstation_05: Barney does not open the suit's case (func_button Press), keypads and lamps keep their first skin, the charger gives nothing, steam jets do not change: all of it is in PR #5. Nobody has SetBodyGroup (Kleiner holds no clipboard); material_modify_control does nothing.
 - d1_trainstation_05: a player who stands in an NPC's way stops its walk (Alyx, 112 s); whether retail's Alyx walks round him is not tested.
 
