@@ -1,5 +1,19 @@
 # STATUS
 
+## One more saved return in the earlier runs (2026-12-26 PNâ€“PR)
+
+All 96 earlier initializer returns have the same relative parent
+return. The corresponding client call forwards five arguments to the
+base blend. The saved frame and both output offsets fit an aligned
+parent. Even a four-byte shift before alignment fits all 96, so the
+original argument anchor remains unresolved.
+
+The rejected recording lacks this parent return and any output bytes.
+Its two addresses are compatible with 128 disjoint entries at the
+initializer strides. No allocation, count or completed write follows.
+A next check is how setup chooses the forwarded mask. Preserve the
+rejection and the distinction between the requested and observed mask.
+
 ## What the optional comparison can identify (2026-12-26 PHâ€“PM)
 
 The client file links the setting to `r_sequence_debug` and the

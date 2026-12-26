@@ -1,5 +1,38 @@
 # Local validation — 2026-10-05
 
+## Aligned frame test and a false match across stops (2026-12-26)
+
+For each of three earlier processes, 32 initializer returns have the
+same relative parent return. The positions pointer is always 0x800
+above the quaternion pointer. The lower pointer's offset from the
+base blend frame varies.
+
+| Predicted offset | Recorded stops |
+|---|---:|
+| 0x11c | 31 |
+| 0x120 | 31 |
+| 0x124 | 34 |
+| 0x128 | 0 |
+
+Only 31 pairs are 16-byte aligned. The second stop in each process
+reads a quaternion range that overlaps the other 31 stops' frame
+addresses. Using addresses without the stop key would suggest 93
+additional matches. No same-stop sample contains that next link.
+
+The setup graph contains 471 reachable instructions. Of those, 336
+can reach the virtual call. Under the assumed cleanup at 33 earlier
+call sites, the paths yield one stack height. All 39 nonnegative
+single-word variations broke a join or the expected final height.
+This checks consistency. A four-byte shift before parent alignment
+still explains all 96 output pairs. The first operand parser missed
+a typed memory source by splitting its spaces. Retaining the operand
+as a unit resolved the failed destination check.
+
+Separately, 32 earlier list records pair one full index with its
+serial and handle. Even restricting a hypothetical return to 12 bits
+leaves 1,920 of 4,096 possibilities under the saved arithmetic flags.
+No live entry constraint follows. All checks ran on Windows.
+
 ## Independent stop counts and missing comparison inputs (2026-12-26)
 
 | Selected interval | Stops | Read calls | Bytes | Code checks included |

@@ -1,5 +1,16 @@
 # Design
 
+## When setup reuses or clears readable bones (2026-12-26)
+
+Trace the counter comparison, time source and mask decisions leading
+to the candidate call. Keep the requested, accumulated, previous,
+readable and forwarded bits distinct. Compare the selected client
+slot and SDK default. Test the floating-point decision separately with
+finite and exceptional values. Use explicit state assumptions to count
+possible histories and show how unobserved calls could change them.
+Repeated times or masks are insufficient to establish frame boundaries.
+Keep all checks offline.
+
 ## Parent frames and output addresses (2026-12-26)
 
 Start from the earlier recorded initializer returns. Follow each saved

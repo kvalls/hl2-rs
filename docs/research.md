@@ -1,5 +1,31 @@
 # Sources and native research
 
+## Following the saved parent of the base blend (2026-12-26)
+
+Let B be the frame pointer in the base blend. In three older recordings
+the saved parent is B + 0xec. The saved return in the next word is
+client offset 0xbea79. The immediately preceding call in the backing
+file directly targets the base blend. The parent preserves its original
+argument anchor in a separate register, aligns the stack and forwards
+model, positions, quaternions, time and mask. On return it tests a
+header field. This order fits the SDK flex override. The saved return
+does not show that the later test executed.
+
+One more level up is conditional. A candidate setup routine uses the
+adjusted interface, recovers the primary receiver and calls through
+a slot pointing to that override in the file. With ordinary cleanup,
+the setup frame supplies two local addresses 0x800 apart. The parent
+rounds down to a 16-byte boundary before building its frame. That
+rounding discards information about the original argument positions.
+A second saved frame link and return would help distinguish callers.
+
+The three earlier recordings and the failed handoff have different
+evidence. The latter supplies neither parent link nor destination
+bytes. At strides of 16 for quaternions and 12 for positions, 128
+entries fit before the two complete ranges intersect. Entry 129
+of the quaternion array would overlap the first position and the
+first word of the second. No write is implied by that geometric test.
+
 ## Sequence diagnostics between the scalar store and construction (2026-12-26)
 
 The setting reference belongs to `r_sequence_debug`. The client

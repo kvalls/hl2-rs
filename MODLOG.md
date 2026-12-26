@@ -1,5 +1,26 @@
 # MODLOG
 
+## 2026-12-26 â€” Earlier parent calls and buffer geometry
+
+- Agent/model â€” Codex Desktop, GPT-6 family, exact identifier unavailable.
+  Chronology reviewed the index, handle and parent samples. Endpoints
+  checked destination coverage. Guard_review studied the SDK.
+- Changed â€” Documented the saved return, candidate buffer source and
+  limits of the address match.
+- Why â€” The initializer pre-call records two pointers. Their spacing
+  alone is insufficient to identify their caller or capacity.
+- Tested how â€” Rejoined 96 paired records across three older processes.
+  Compared the SDK, selected client code and argument order. Propagated
+  stack heights through the paths reaching the candidate dispatch.
+- Result â€” All saved returns fit the direct call. Three predicted
+  address patterns occur. Ignoring stop identity admits 93 false
+  matches for an additional frame read.
+- Still broken or not tested â€” No original upper call, frame history,
+  buffer capacity or accepted handoff was established. No new retail
+  launch or Rust build.
+- Next â€” Check how counter changes, prior requests and readable bits
+  can produce the same observed mask.
+
 ## 2026-12-26 â€” Optional sequence diagnostic and stop histories
 
 - Agent/model â€” Codex Desktop, GPT-6 family, exact identifier unavailable.
