@@ -132,12 +132,12 @@
   "fed629d3999b"
  ],
  "files": {
-  "crates/hl2-bevy/src/gameplay.rs": 1492,
+  "crates/hl2-bevy/src/gameplay.rs": 1483,
   "crates/hl2-bevy/src/rendering.rs": 1317,
   "crates/hl2-bevy/src/video.rs": 1022,
   "crates/hl2-simulation/src/ai/default_schedules.rs": 1247,
   "crates/hl2-simulation/src/ai/runtime.rs": 2187,
-  "crates/hl2-simulation/src/gameplay.rs": 2679,
+  "crates/hl2-simulation/src/gameplay.rs": 2671,
   "crates/hl2-simulation/src/physics.rs": 2159,
   "crates/hl2-simulation/src/projectiles.rs": 1079,
   "crates/hl2-ui/src/gameui/options.rs": 2519,
@@ -167,7 +167,7 @@
    273
   ],
   "crates/hl2-bevy/src/gameplay.rs::tick": [
-   739
+   730
   ],
   "crates/hl2-bevy/src/performance.rs::install": [
    136
@@ -194,10 +194,10 @@
    103
   ],
   "crates/hl2-simulation/src/ai/metropolice.rs::select_inner": [
-   111
+   108
   ],
   "crates/hl2-simulation/src/ai/runtime.rs::think": [
-   1072
+   1071
   ],
   "crates/hl2-simulation/src/ai/runtime.rs::tick": [
    236
@@ -240,9 +240,6 @@
   ],
   "crates/hl2-simulation/src/gameplay.rs::frag_tick": [
    103
-  ],
-  "crates/hl2-simulation/src/gameplay.rs::npc_fire_bullets": [
-   105
   ],
   "crates/hl2-simulation/src/muzzle_effects.rs::particles": [
    215

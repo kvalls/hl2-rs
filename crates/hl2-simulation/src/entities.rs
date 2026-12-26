@@ -451,6 +451,7 @@ pub struct Scene {
     pub sprites: crate::env_sprite::EnvSprites,
     pub map_effects: crate::map_effects::MapEffects,
     pub func_trains: crate::func_train::FuncTrains,
+    pub tanks: crate::func_tank::Tanks,
     /// The new game's intro: script_intro and env_credits' logo.
     pub intro: crate::script_intro::Intro,
     /// Developer commentary state and `point_commentary_node` nodes.
@@ -720,6 +721,7 @@ impl Scene {
             globals: crate::globals::Globals::spawn(world),
             monitors: crate::monitors::Cameras::new(world),
             color_correction: crate::color_correction::ColorCorrection::new(world),
+            tanks: crate::func_tank::Tanks::new(world),
             fog: crate::fog::FogState::new(world),
             ..Default::default()
         }

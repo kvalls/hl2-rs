@@ -221,6 +221,8 @@ pub struct Metropolice {
     pub assault: Option<Assault>,
     /// The assault behavior selected the current schedule.
     pub running_assault: bool,
+    /// CAI_FuncTankBehavior, when a mounted gun calls him.
+    pub gunner: super::gunner::Gunner,
     /// CAI_ActBusyBehavior (ai_goal_actbusy Activate / ForceNPCToActBusy).
     pub actbusy: super::actbusy::ActBusy,
     /// HandleInteraction's COND_METROPOLICE_PHYSOBJECT_ASSAULT, raised between thinks
@@ -571,6 +573,9 @@ impl Metropolice {
             }
         }
         let schedule = self.select_inner(npc, ctx);
+        if self.running_behavior || self.actbusy.running || self.running_assault {
+            self.gunner.stop(ctx.now);
+        }
         if was_assault && !self.running_assault {
             if let Some(assault) = &mut self.assault {
                 assault.end_selection();
@@ -586,6 +591,19 @@ impl Metropolice {
             _ => return None,
         };
         (self.has_baton && current != schedule).then_some(schedule)
+    }
+    /// The assault behavior, then the last one: the mounted guns. A behavior's base selection
+    /// is CAI_BaseNPC's.
+    fn assault_or_gun(&mut self, npc: &mut AiNpc, ctx: &Context) -> Option<String> {
+        let assault = self.assault.as_mut();
+        let assault = assault.and_then(|a| a.can_select(npc, ctx).then_some(a));
+        self.running_assault = assault.is_some();
+        let schedule = match assault {
+            Some(assault) => assault.select(npc, ctx),
+            None => self.gunner.turn(npc, ctx)?,
+        };
+        let base = || default_select_schedule(npc, ctx);
+        Some(schedule.map_or_else(base, String::from))
     }
     fn select_inner(&mut self, npc: &mut AiNpc, ctx: &Context) -> String {
         self.running_behavior = false;
@@ -630,12 +648,16 @@ impl Metropolice {
                 return "SCHED_METROPOLICE_RETURN_TO_PRECHASE".into();
             }
         }
-        if npc.conditions.has(COND_HEAR_PHYSICS_DANGER) && self.last_physics_flinch + 4. <= ctx.now
+        // At a gun he only ever holds its pose, so no danger moves him.
+        let at_gun = self.gunner.mounted;
+        if npc.conditions.has(COND_HEAR_PHYSICS_DANGER)
+            && self.last_physics_flinch + 4. <= ctx.now
+            && !at_gun
         {
             self.last_physics_flinch = ctx.now;
             return "SCHED_FLINCH_PHYSICS".into();
         }
-        if npc.conditions.has(COND_HEAR_DANGER) {
+        if npc.conditions.has(COND_HEAR_DANGER) && !at_gun {
             return "SCHED_TAKE_COVER_FROM_BEST_SOUND".into();
         }
         if npc.state == NpcState::Combat && self.chase_until > ctx.now {
@@ -660,15 +682,8 @@ impl Metropolice {
         if let Some(schedule) = self.actbusy.turn(npc, ctx, base.as_deref()) {
             return schedule;
         }
-        if let Some(assault) = &mut self.assault {
-            if assault.can_select(npc, ctx) {
-                self.running_assault = true;
-                // A behavior's base selection is CAI_BaseNPC's.
-                return assault
-                    .select(npc, ctx)
-                    .map(String::from)
-                    .unwrap_or_else(|| default_select_schedule(npc, ctx));
-            }
+        if let Some(schedule) = self.assault_or_gun(npc, ctx) {
+            return schedule;
         }
         if self.keep_facing_player && !self.player_is_criminal() {
             return "SCHED_TARGET_FACE".into();
@@ -809,6 +824,7 @@ impl Behavior for Metropolice {
         }
         let (assault, interrupts) = (&self.assault, super::assault::running_interrupts);
         c = c.union(interrupts(self.running_assault, assault, npc, self.now));
+        c = c.union(self.gunner.custom_interrupts(npc));
         if self.actbusy.running {
             c = c.union(self.actbusy.custom_interrupts(npc));
         }
@@ -841,6 +857,9 @@ impl Behavior for Metropolice {
                     return Some(status);
                 }
             }
+        }
+        if let Some(status) = self.gunner.start_task(npc, (task, arg), ctx, motor) {
+            return Some(status);
         }
         if self.actbusy.running {
             if let Some(status) = self.actbusy.start_task(npc, task, arg, ctx, motor) {
@@ -929,6 +948,9 @@ impl Behavior for Metropolice {
                     return Some(status);
                 }
             }
+        }
+        if let Some(status) = self.gunner.run_task(npc, task, ctx, motor) {
+            return Some(status);
         }
         if self.actbusy.running {
             if let Some(status) = self.actbusy.run_task(npc, task, arg, ctx, motor) {

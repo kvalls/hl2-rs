@@ -14,6 +14,8 @@ pub(crate) struct Body {
     pub wet: hl2_simulation::swimming::Wet,
     /// How fast his keys and the suit let him go.
     pace: hl2_simulation::suit_power::Pace,
+    /// He holds a mounted gun and has put his weapon away.
+    pub at_gun: bool,
 }
 
 impl Gameplay {

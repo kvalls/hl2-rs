@@ -1,9 +1,42 @@
 //! What this tick's AI asked of the host: hits on the player, grenades, melee and combine balls.
 use super::Gameplay;
-use hl2_simulation::physics::Physics;
+use hl2_simulation::{func_tank, physics::Physics};
 use modkit_core::movement::Player;
 
 impl Gameplay {
+    /// The mounted guns turn and fire, the player's for as long as he holds the attack key; then
+    /// the NPCs think, those at the guns too.
+    pub(super) fn think_npcs(
+        &mut self,
+        physics: &Physics,
+        player: &Player,
+        (eye, direction): (glam::Vec3, glam::Vec3),
+        fly: bool,
+    ) {
+        let operator = func_tank::Operator {
+            feet: player.feet,
+            eye,
+            direction,
+            dead: player.dead,
+            attack: self.primary,
+        };
+        func_tank::tick(&self.world, &mut self.scene, physics, operator);
+        let at_gun = &mut self.body.at_gun;
+        (self.inventory).hands_on_gun(at_gun, &self.weapons, &self.scene);
+        let state = self.ai_player_state(player, fly, direction);
+        self.ai.tick(
+            &self.world,
+            &mut self.scene,
+            &mut self.npcs,
+            physics,
+            &[],
+            state,
+        );
+        self.scene.npc_knows_player = self.ai.npcs_knowing_player();
+        let guns = &mut self.scene.tanks.out;
+        self.ai.shots.append(&mut guns.shots);
+        self.ai.muzzle_flashes.append(&mut guns.flashes);
+    }
     pub(super) fn ai_player_state(
         &self,
         player: &Player,
@@ -44,6 +77,9 @@ impl Gameplay {
             if pressed {
                 self.scene.vehicles.use_from_seat();
             }
+        }
+        // HIDEHUD_WEAPONSELECTION: neither here nor at a mounted gun does he choose a weapon.
+        if seated || self.body.at_gun {
             actions.retain(|action| !action.of_weapons());
         }
         let taken = seated

@@ -159,6 +159,8 @@ impl Scene {
             }
         } else if super::buttons::is_button(entity.class()) {
             self.use_button(world, id, usize::MAX);
+        } else if crate::func_tank::CLASSES.contains(&entity.class()) {
+            self.use_tank(world, id);
         } else if !self.vehicles.board(id) {
             self.prop_player_used(world, id);
         }
@@ -517,6 +519,9 @@ impl Scene {
 
 /// Whether an input belongs to the AI runtime (`Scene::ai_inputs`).
 fn is_ai_input(class: &str, input: &str) -> bool {
+    if class.starts_with("npc_") && matches!(input, "forgetentity" | "updateenemymemory") {
+        return true;
+    }
     match class {
         "npc_metropolice" => matches!(
             input,

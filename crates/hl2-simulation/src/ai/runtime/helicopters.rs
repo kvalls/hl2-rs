@@ -514,6 +514,7 @@ impl AiRuntime {
                 ammo_type: "HelicopterGun".into(),
                 tracer: true,
                 missile: false,
+                gun: None,
             }),
             Command::Flash => self.muzzle_flashes.push((id, "COMBINE Muzzle".into())),
             // The bay's gesture is not played yet.

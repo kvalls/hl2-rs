@@ -2322,7 +2322,7 @@ pub fn npc_fire_bullets(
     out: &mut NpcBullets,
 ) {
     for &direction in &shot.directions {
-        let hit = physics.bullet_ray(shot.origin, direction, MAX_TRACE_LENGTH, &[shot.attacker]);
+        let hit = physics.bullet_ray(shot.origin, direction, MAX_TRACE_LENGTH, &shot.passes());
         let world_distance = hit
             .as_ref()
             .map_or(MAX_TRACE_LENGTH, |h| (h.position - shot.origin).length());
@@ -2358,7 +2358,7 @@ pub fn npc_fire_bullets(
             bleed_traces(
                 physics,
                 world,
-                &[shot.attacker],
+                &shot.passes(),
                 point,
                 direction,
                 shot.damage,
@@ -2371,7 +2371,7 @@ pub fn npc_fire_bullets(
                     shot.attacker,
                     shot.origin,
                     shot.origin + direction * t,
-                    shot.weapon == "weapon_ar2",
+                    shot.ar2_tracer(),
                 ));
             }
             continue;
@@ -2381,15 +2381,11 @@ pub fn npc_fire_bullets(
                 shot.attacker,
                 shot.origin,
                 shot.origin + direction * world_distance.min(8192.),
-                shot.weapon == "weapon_ar2",
+                shot.ar2_tracer(),
             ));
         }
         if let Some(hit) = hit {
-            if world
-                .entities
-                .get(hit.entity)
-                .is_some_and(|e| e.class().starts_with("npc_"))
-            {
+            if hits::by_an_npc(world, shot, hit.entity) {
                 out.npc_hits.push((hit.entity, shot.attacker));
             }
             if shot.weapon == "weapon_ar2" {
@@ -2406,11 +2402,7 @@ pub fn npc_fire_bullets(
                 &hit,
                 direction,
                 false,
-                HitSource {
-                    player: false,
-                    npc: Some(shot.attacker),
-                    origin: shot.origin,
-                },
+                HitSource::of(shot),
                 uniform,
                 &mut out.blood,
             );

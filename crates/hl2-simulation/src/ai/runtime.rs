@@ -51,6 +51,7 @@ mod equipment;
 mod events;
 mod gather;
 mod goal_inputs;
+mod gunners;
 mod helicopters;
 mod manhacks;
 mod navlinks;
@@ -1242,11 +1243,7 @@ impl AiRuntime {
         } else if low_clip {
             actor.npc.conditions.set(COND_LOW_PRIMARY_AMMO);
         }
-        if let Some(assault) = actor.class.assault_mut().as_mut() {
-            if std::mem::take(&mut assault.provoke) {
-                actor.npc.conditions.set(COND_PROVOKED);
-            }
-        }
+        let reach = gunners::begin_think(actor);
         // The class's view of the player and its relationship toward him.
         let class_hates_player = match &mut actor.class {
             AiClass::Metropolice(cop) => {
@@ -1389,7 +1386,9 @@ impl AiRuntime {
         // EHANDLE that went NULL.
         {
             let relation = |e: usize| -> super::enemy_choice::Relation {
-                if e == PLAYER {
+                if reach.as_ref().is_some_and(|reach| !reach.contains(&e)) {
+                    None
+                } else if e == PLAYER {
                     // FL_NOTARGET (noclip here) and IsAlive; the policing chase keeps him.
                     (!player.noclip && !player.dead).then_some((
                         if hates || chasing {
@@ -2141,6 +2140,7 @@ impl AiRuntime {
         if let Some(busy) = actor.class.actbusy_mut() {
             actbusy_host::settle(busy, id, &mut self.hint_locks, scene);
         }
+        self.gunner_orders(id, world, scene, physics, player);
         self.apply_requests(id, world, scene, physics, player);
     }
 }

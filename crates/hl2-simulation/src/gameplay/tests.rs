@@ -593,6 +593,7 @@ fn npc_bullets_hit_the_player_hull_before_the_wall_else_the_wall() {
         ammo_type: "Pistol".into(),
         tracer: true,
         missile: false,
+        gun: None,
     };
     let mut uniform = || 0.;
     let mut out = NpcBullets::default();
