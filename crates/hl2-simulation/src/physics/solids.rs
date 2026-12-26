@@ -1,6 +1,6 @@
 //! Shapes and masses of compiled VPhysics solids.
 
-use super::vector;
+use super::{vector, SCALE};
 use glam::Vec3;
 use modkit_core::ConvexPiece;
 use rapier3d::prelude::{MassProperties, SharedShape};
@@ -12,6 +12,46 @@ pub(super) fn piece_shape(piece: &ConvexPiece) -> Option<SharedShape> {
         return None;
     }
     SharedShape::convex_hull(&vertices.iter().map(|p| vector(*p)).collect::<Vec<_>>())
+}
+
+/// The sides of what stands for a round body.
+const ROUND_SIDES: usize = 32;
+/// One compiled piece of a body made at runtime.
+pub(super) fn runtime_piece(piece: &ConvexPiece) -> Option<SharedShape> {
+    round_prism(&piece.vertices).or_else(|| piece_shape(piece))
+}
+/// A hull that is a prism of at least 10 equal-radius sides about the model z axis (the
+/// frag's w_grenade.phy: 12 sides, radius 1.808) with more sides. Native IVP rolls such a hull
+/// along the floor with little loss (lob/roll samples: ~150 u/s held for most of a second); with
+/// its own 12 it loses energy on every edge impact. No Rapier cylinder: its contacts with large
+/// brushes lean by up to 9 degrees, and inside a compound the sweep of fast bodies leaves it out
+/// (hard throws flew through walls).
+fn round_prism(vertices: &[Vec3]) -> Option<SharedShape> {
+    let rim: Vec<_> = vertices
+        .iter()
+        .filter(|v| v.truncate().length() > 0.5)
+        .collect();
+    if rim.len() < 20 {
+        return None;
+    }
+    let radius = rim.iter().map(|v| v.truncate().length()).sum::<f32>() / rim.len() as f32;
+    if rim
+        .iter()
+        .any(|v| (v.truncate().length() - radius).abs() > 0.02 * radius)
+    {
+        return None;
+    }
+    let (low, high) = rim
+        .iter()
+        .fold((f32::MAX, f32::MIN), |(l, h), v| (l.min(v.z), h.max(v.z)));
+    if high - low < radius {
+        return None;
+    }
+    let rim = |k: usize| {
+        let turn = k as f32 * std::f32::consts::TAU / ROUND_SIDES as f32;
+        [low, high].map(|z| Vec3::new(radius * turn.cos(), radius * turn.sin(), z) * SCALE)
+    };
+    SharedShape::convex_hull(&(0..ROUND_SIDES).flat_map(rim).collect::<Vec<_>>())
 }
 
 /// A solid's mass properties. VPhysics takes the mass center and the inertia per kilogram

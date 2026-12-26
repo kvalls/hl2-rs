@@ -33,13 +33,14 @@ mod round_sweep;
 pub mod sensors;
 mod shadow_push;
 mod sight;
+mod sliding;
 mod solids;
 mod springs;
 pub mod vehicles;
 mod waters;
 use air::{apply_drag, drag_geometry};
 pub use collisions::{impact_order, PhysicsCollision};
-use solids::{authored_mass_properties, piece_shape, solid_masses};
+use solids::{authored_mass_properties, piece_shape, runtime_piece, solid_masses};
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RayHit {
     pub entity: usize,
@@ -408,41 +409,6 @@ fn world_material(world: &World) -> impl Fn(ColliderBuilder) -> ColliderBuilder 
 /// The body's mass properties from the authored total mass: uniform density over
 /// the convex pieces, then the whole inertia tensor times the solid's "inertia"
 /// multiplier (VPhysics scales the object's tensor, parallel-axis terms included).
-/// A hull that is a prism of at least 10 equal-radius sides about the model z axis (the
-/// frag's w_grenade.phy: 12 sides, radius 1.808) as a smooth Rapier cylinder. Native IVP
-/// rolls such a hull along the floor with little loss (lob/roll samples: ~150 u/s held for
-/// most of a second); Rapier's faceted hull loses energy on every edge impact and stops
-/// within ~1 s, so the round body stands in for IVP's rolling contact.
-fn prism_cylinder(vertices: &[Vec3]) -> Option<SharedShape> {
-    let rim: Vec<_> = vertices
-        .iter()
-        .filter(|v| v.truncate().length() > 0.5)
-        .collect();
-    if rim.len() < 20 {
-        return None;
-    }
-    let radius = rim.iter().map(|v| v.truncate().length()).sum::<f32>() / rim.len() as f32;
-    if rim
-        .iter()
-        .any(|v| (v.truncate().length() - radius).abs() > 0.02 * radius)
-    {
-        return None;
-    }
-    let (low, high) = rim
-        .iter()
-        .fold((f32::MAX, f32::MIN), |(l, h), v| (l.min(v.z), h.max(v.z)));
-    if high - low < radius {
-        return None;
-    }
-    // Rapier cylinders run along their local y; turn that onto the model z axis.
-    Some(SharedShape::compound(vec![(
-        Pose::new(
-            Vec3::new(0., 0., (low + high) * 0.5 * SCALE),
-            Vec3::new(std::f32::consts::FRAC_PI_2, 0., 0.),
-        ),
-        SharedShape::cylinder((high - low) * 0.5 * SCALE, radius * SCALE),
-    )]))
-}
 /// A prop's collider shapes and where they came from.
 struct PropShapes {
     shapes: Vec<SharedShape>,
@@ -527,6 +493,8 @@ pub struct Physics {
     multibody: MultibodyJointSet,
     ccd: CCDSolver,
     entity_colliders: BTreeMap<usize, Vec<ColliderHandle>>,
+    /// Colliders braked against their slide (`sliding`), with their friction.
+    sliding: Vec<(ColliderHandle, f32)>,
     world_brush_contents: HashMap<ColliderHandle, u32>,
     pub world_sides: WorldSideMaterials,
     npc_collider_contents: HashMap<ColliderHandle, u32>,
@@ -1246,6 +1214,7 @@ impl Physics {
             &(),
         );
         self.time += f64::from(dt);
+        self.slide(dt);
         self.rest_devices();
         // physics_performanceparams_t::Defaults (SDK performance.h; CPhysicsHook keeps
         // them): world-space speed limits of 2000 u/s and 3600 deg/s per object.
@@ -1346,23 +1315,14 @@ impl Physics {
             .get(model_key)
             .cloned()
             .unwrap_or_default();
-        let shapes: Vec<SharedShape> = world
-            .model_collision
-            .get(model_key)
-            .and_then(|pieces| {
-                pieces
-                    .iter()
-                    .map(|piece| prism_cylinder(&piece.vertices).or_else(|| piece_shape(piece)))
-                    .collect::<Option<Vec<_>>>()
-            })
-            .filter(|shapes| !shapes.is_empty())
-            .unwrap_or_else(|| {
-                vec![SharedShape::cuboid(
-                    half_extents.x * SCALE,
-                    half_extents.y * SCALE,
-                    half_extents.z * SCALE,
-                )]
-            });
+        let pieces = world.model_collision.get(model_key);
+        let shapes: Option<Vec<SharedShape>> =
+            pieces.and_then(|pieces| pieces.iter().map(runtime_piece).collect());
+        let shapes = shapes.filter(|shapes| !shapes.is_empty());
+        let shapes = shapes.unwrap_or_else(|| {
+            let [x, y, z] = (half_extents * SCALE).to_array();
+            vec![SharedShape::cuboid(x, y, z)]
+        });
         let mass = solid.mass.max(0.001);
         let masses = solid_masses(solid.compact_inertia, &shapes, mass, solid.inertia);
         let angular = rotation * (local_angular_degrees * std::f32::consts::PI / 180.);
@@ -1404,6 +1364,9 @@ impl Physics {
                 .insert_with_parent(builder, body, &mut self.bodies);
             self.collider_materials
                 .insert(collider, solid.surfaceprop.clone());
+            if !prop {
+                self.slide_by_direction(collider);
+            }
         }
         if let Some(b) = self.bodies.get_mut(body) {
             b.recompute_mass_properties_from_colliders(&self.colliders);
