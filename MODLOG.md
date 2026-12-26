@@ -1,5 +1,27 @@
 # MODLOG
 
+## 2026-12-26 · RQ–RW · Comparing measured inputs with the Rust sampler
+
+- Agent/model — Codex Desktop, GPT-6 family. Exact identifier unavailable.
+  The chronology reviewer checked the event suffix, scalar counts
+  and file scope. The endpoint reviewer checked cache keys and
+  control conditions.
+- Changed — Documented a scalar discrepancy and two cache test cases.
+  No runtime code changed.
+- Why — An interior key can change the selected interval. An identical
+  base key need not mean that a time-dependent layer is unchanged.
+- Tested how — Ran the existing Rust normalization, axis and cell
+  selection arithmetic in isolation on Windows x64. Checked 234 paired
+  inputs, 50 boundary and control rows and 72 file fields. Repeated
+  25 evidence readers and 22 inventory checks.
+- Result — 110 conditional interval differences, representing 36 of
+  85 distinct input tuples. Three of six candidate axes still mix two
+  cells at their interior key. The rejected retail run stays rejected.
+- Still broken or not tested — A live lookup, the pictured effect,
+  actual cache reuse, integration and packaged play remain unverified.
+- Next — Test an uneven axis in both directions. Check retained and
+  shared matrices when only the autoplay time advances.
+
 ## 2026-12-26 · RM–RP · Handoff evidence review
 
 - Agent/model — Codex Desktop, GPT-6 family. Exact identifier unavailable.

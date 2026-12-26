@@ -1,5 +1,51 @@
 # Local validation — 2026-10-05
 
+## Comparing three-cell scalar choices (RT–RW)
+
+The isolated Windows x64 test used the unchanged scalar methods and
+cell picker from Rust revision 40f8c4b2. The grid was supplied directly.
+The six candidate key tables came from file evidence. Each of 39
+complete prior stops supplied six normalized inputs and their canonical
+descriptors. The 150 missing pairs were excluded.
+
+| Result | Rust first interval | Rust second interval |
+| --- | ---: | ---: |
+| Stored-key comparison stays in first interval | 117 | 39 |
+| Stored-key comparison advances | 71 | 7 |
+
+The 110 differences include 96 in the first series and 14 in the
+second. Both methods advance 14 times in the second series, on
+different samples. Aggregates alone hide those differences. None
+of the 110 differing Rust rows collapsed to one cell. The 78 rows
+that picked the middle cell alone were separate agreeing cases.
+There were no midpoint ties. The comparison is conditional on the
+file mapping and later use of the recorded values. It cannot count
+visible errors, retail lookups or independent frames.
+
+A second numerical test used 50 rows over six candidate and four
+invented axes. Three of the six candidates mixed neighboring cells
+at physical zero and at the stored middle key. The first verifier
+incorrectly expected positive zero at every start. Preserving the
+directed quotient reproduced negative zero at all six descending
+starts, including two controls. No integrated build or frame-time
+comparison was run.
+
+## Continuation and guard evidence (RQ–RS)
+
+The earlier retail trace has 94 events after the getter caller-resume
+stop. The next two are debug-string notifications on the same thread
+lifetime. Under the checked observer loop the next event implies that
+continuation returned success. No subsequent selected instruction
+sample identifies what the caller did. In the rejected trace the last
+pre-call has no later event and even the attempt remains unknown.
+
+The failed ownership predicate ran before the window and final identity
+checks. A separate data-only test found eleven individual changes
+distinguishing the narrower final list and child comparison from a full
+repeat of the earlier checks. Those later checks did not run in the
+rejected observation. A future review should require a fresh full sample
+and retain both evaluated and skipped terms on refusal.
+
 ## Rechecking handoff identity and scope (RM–RP)
 
 An inventory through RL checked 128 evidence sets with 1,440 local

@@ -1,5 +1,31 @@
 # Sources and native research
 
+## What the Rust scalar test changes (RT–RW)
+
+In the reviewed Rust source, the model reader retains group size and
+range endpoints. The scalar sampler divides the range evenly. All
+72 active fields in the four bounded model members have explicit keys.
+Of these, 48 are uniform and 24 are uneven. The latter include all six
+candidate autoplay axes and both axes of nine additional records.
+The sequence endpoints agree with the outer keys in all 72 cases.
+Checking endpoints alone will miss every uneven interior in this set.
+
+For a three-cell axis, one possible test uses invented keys of minus
+one, one quarter and one. Linear interpolation at zero lies 0.8 of
+the way along the first interval. In reverse order it lies 0.2 of the
+way along the second. The existing uniform calculation picks the
+middle cell alone in both directions. Uniform controls with zero as
+their interior key should retain that middle selection.
+
+The base clip and autoplay also need separate tests. In the reviewed
+rendering path a one-frame or finished nonlooping base can have a
+constant key while a time-dependent autoplay layer changes. Test one
+retained draw twice, then two actors with the same model and distinct
+times in one update. Compare fresh matrices with cached matrices.
+Other invalidations can mask the effect. This is a source-level risk,
+not a demonstrated rendering fault. The three historical 151-frame
+looping alternatives do not exhibit that constant-key condition.
+
 ## Which evidence belongs to a run? (RM–RP)
 
 The eight controlled cases share five untraced reference runs. For each
