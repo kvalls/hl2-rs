@@ -55,7 +55,12 @@ fn is_vphysics_class(class: &str) -> bool {
         || class.starts_with("item_")
         || matches!(
             class,
-            "physics_prop" | "func_physbox" | "func_physbox_multiplayer" | "prop_ragdoll"
+            "physics_prop"
+                | "func_physbox"
+                | "func_physbox_multiplayer"
+                | "prop_ragdoll"
+                | crate::vehicles::AIRBOAT
+                | crate::apc::CLASS
         )
 }
 /// A base sequence an actor left that still blends over the new one (an entry of the

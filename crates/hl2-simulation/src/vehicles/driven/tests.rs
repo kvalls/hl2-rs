@@ -73,7 +73,6 @@ fn script() -> VehicleScript {
                 degrees_fast: 60.,
                 ..VehicleSteering::default()
             },
-            ..VehicleParams::default()
         },
         sounds: VehicleSounds {
             states: [("SS_IDLE".to_owned(), idles)].into(),
@@ -102,11 +101,11 @@ pub(crate) struct Street {
 
 impl Street {
     pub fn new() -> Self {
-        Self::across(None)
+        Self::across(&[], None)
     }
 
-    /// With something in the way that only vehicles meet.
-    fn across(clip: Option<BrushModel>) -> Self {
+    /// With a brush entity on the way.
+    fn across(keys: &[(&str, &str)], brush: Option<BrushModel>) -> Self {
         let mut world = native_prop_world();
         let instance = &mut world.model_instances[0];
         (instance.kind, instance.entity) = (apc::CLASS.into(), Some(CAR));
@@ -128,11 +127,11 @@ impl Street {
             ]),
         ];
         world.brushes = vec![ground()];
-        if clip.is_some() {
-            let clip = [("classname", "func_vehicleclip"), ("model", "*7")];
-            world.entities.push(entity(&clip));
+        if brush.is_some() {
+            let keys: Vec<_> = keys.iter().copied().chain([("model", "*7")]).collect();
+            world.entities.push(entity(&keys));
         }
-        world.brush_models.extend(clip);
+        world.brush_models.extend(brush);
         let mut scene = Scene::new(&world);
         let wheel = |x: f32, y: f32| Wheel::new(Vec3::new(x, y, -24.), 8.);
         let car = Driven {
@@ -163,6 +162,7 @@ impl Street {
 
     pub fn run(&mut self, seconds: f32) {
         for _ in 0..(seconds / TICK) as usize {
+            self.scene.follow_objects(&self.physics);
             self.scene.tick(&self.world, Vec3::ZERO, TICK);
             self.scene
                 .drive_vehicles(&self.world, &mut self.physics, TICK);
@@ -209,7 +209,8 @@ fn a_driver_takes_his_car_to_the_corner_and_stops_there() {
 /// d1_canals_01a: such a ridge takes the first APC over what is left of a wall.
 #[test]
 fn wheels_climb_what_only_vehicles_meet() {
-    let mut street = Street::across(Some(ridge()));
+    let clip = [("classname", "func_vehicleclip")];
+    let mut street = Street::across(&clip, Some(ridge()));
     street.scene.send_named("driver", "StartForward", "", 0.);
     let mut highest = 0f32;
     for _ in 0..120 {
@@ -218,6 +219,25 @@ fn wheels_climb_what_only_vehicles_meet() {
     }
     assert!((60. ..100.).contains(&highest), "{highest}");
     assert!(street.at().y > 1400., "{}", street.at());
+}
+
+/// The maps take the drivers away behind triggers for physics objects (d1_canals_06).
+#[test]
+fn it_sets_off_triggers_for_physics_objects() {
+    for (flags, stops) in [("8", true), ("3", false)] {
+        let trigger = [
+            ("classname", "trigger_once"),
+            ("spawnflags", flags),
+            ("OnTrigger", "driver,Kill,,0,-1"),
+        ];
+        let mut street = Street::across(&trigger, Some(ridge()));
+        street.scene.send_named("driver", "StartForward", "", 0.);
+        street.run(12.);
+        assert_eq!(
+            street.scene.states[DRIVER].killed, stops,
+            "spawnflags {flags}"
+        );
+    }
 }
 
 #[test]

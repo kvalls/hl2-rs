@@ -125,7 +125,8 @@ fn it_shoots_bursts_at_who_is_near() {
     let mut near = street(800.);
     fight(&mut near, 4.);
     let (street, battle) = &near;
-    assert!((15..=30).contains(&battle.rounds()), "{}", battle.rounds());
+    // Ten in a burst, two seconds of rest, and the second one has begun.
+    assert!((11..=20).contains(&battle.rounds()), "{}", battle.rounds());
     let shot = &battle.ai.shots[0];
     assert_eq!((shot.attacker, shot.ammo_type.as_str()), (CAR, "AR2"));
     assert!(shot.directions[0].dot(Vec3::Y) > 0.98, "{shot:?}");
