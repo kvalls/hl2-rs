@@ -6,8 +6,8 @@
 //! native-verified. Time windows are fractions of the particle's life unless a flag says
 //! otherwise; per-particle randoms come from the particle's random table
 //! (`particle_random`), so one particle keeps its rate, frequency and cull decision.
-use super::{lerp, particle_random, Particle, Runtime};
-use glam::Vec3;
+use super::{lerp, particle_random, strength, Frame, Particle, Runtime};
+use glam::{Quat, Vec3};
 use source_assets::pcf::{Operator, ParticleSystem};
 
 /// One of several independent per-particle randoms of one operator.
@@ -24,7 +24,7 @@ fn ages(p: &Particle, t: f32) -> (f32, f32) {
 /// The sum of this tick's "random force" forces (one draw per system and tick, as
 /// before); "twist around axis" is per particle and applied in `movement`, the pull towards
 /// a control point in [`super::held`]. Any other force is counted as unsupported.
-pub(super) fn random_forces(runtime: &mut Runtime, def: &ParticleSystem) -> Vec3 {
+pub(super) fn random_forces(runtime: &mut Runtime, def: &ParticleSystem, t: f32) -> Vec3 {
     let mut sum = Vec3::ZERO;
     for f in &def.forces {
         match f.function.as_str() {
@@ -33,11 +33,7 @@ pub(super) fn random_forces(runtime: &mut Runtime, def: &ParticleSystem) -> Vec3
                     f.vector("min force").unwrap_or_default(),
                     f.vector("max force").unwrap_or_default(),
                 );
-                sum += Vec3::new(
-                    lerp(min.x, max.x, runtime.random()),
-                    lerp(min.y, max.y, runtime.random()),
-                    lerp(min.z, max.z, runtime.random()),
-                );
+                sum += runtime.random_between(min, max) * strength(f, t);
             }
             "twist around axis" | "Pull towards control point" => {}
             other => runtime.unsupported(other),
@@ -47,20 +43,15 @@ pub(super) fn random_forces(runtime: &mut Runtime, def: &ParticleSystem) -> Vec3
 }
 
 /// "twist around axis": a force of "amount of force" along axis x (position - CP0),
-/// normalized, so particles swirl around the axis through the control point. Object
-/// local axes ("object local space axis 0/1") are not supported (the world axis is used:
-/// every env_fire system sets 0).
-fn twists(forces: &[Operator]) -> Option<(Vec3, f32)> {
-    let mut twist = forces
-        .iter()
-        .filter(|f| f.function == "twist around axis")
-        .map(|f| {
-            let axis = f.vector("twist axis").unwrap_or(Vec3::Z);
-            (axis, f.float("amount of force").unwrap_or(0.))
-        });
-    let first = twist.next()?;
+/// normalized, so particles swirl around the axis through the control point. With "object
+/// local space axis 0/1" the axis turns with the control point.
+fn twists(forces: &[Operator], rotation: Quat) -> Option<(Vec3, f32)> {
     // Every installed system has at most one; more would need a list.
-    Some(first)
+    let f = forces.iter().find(|f| f.function == "twist around axis")?;
+    let axis = f.vector("twist axis").unwrap_or(Vec3::Z);
+    let local = f.int("object local space axis 0/1").unwrap_or(0) != 0;
+    let axis = if local { rotation * axis } else { axis };
+    Some((axis, f.float("amount of force").unwrap_or(0.)))
 }
 
 /// The twist force at `position` around the axis through `origin`.
@@ -74,18 +65,18 @@ pub(super) fn movement(
     op: &Operator,
     forces: &[Operator],
     random: Vec3,
-    origin: Vec3,
-    (dt, ratio): (f32, f32),
+    frame: &Frame,
 ) {
+    let (dt, ratio, hub) = (frame.dt, frame.ratio, frame.point(0));
     let gravity = op.vector("gravity").unwrap_or_default() + random;
     // Retail C_OP_BasicMovement: drag normalized to 30 steps a second,
     // exp(log(1 - drag) x 30 x dt), times dt / previous dt (`ratio`, 1 on the first step):
     // the Verlet step keeps the speed when the frame time changes.
     let drag = op.float("drag").unwrap_or(0.).clamp(0., 1.);
     let keep = (1. - drag).powf(30. * dt) * ratio;
-    let twist_force = twists(forces);
+    let twist_force = twists(forces, hub.rotation);
     for p in particles {
-        let swirl = twist_force.map_or(Vec3::ZERO, |t| twist(t, p.position, origin));
+        let swirl = twist_force.map_or(Vec3::ZERO, |t| twist(t, p.position, hub.origin));
         let acceleration = gravity + swirl;
         let velocity = (p.position - p.previous) * keep;
         p.previous = p.position;
@@ -94,30 +85,13 @@ pub(super) fn movement(
 }
 
 impl Runtime {
-    /// The live-particle operators of this module; anything else is unsupported.
-    pub(super) fn operate(
-        &mut self,
-        op: &Operator,
-        op_index: usize,
-        particles: &mut Vec<Particle>,
-        t: f32,
-        dt: f32,
-    ) {
-        match op.function.as_str() {
-            "Oscillate Scalar" => self.oscillate(op, op_index, particles, t, dt),
-            "Alpha Fade and Decay" => fade_and_decay(op, particles, t),
-            "Rotation Spin Roll" => spin(op, particles, t, dt),
-            "Cull Random" => cull(op, op_index, particles, t),
-            other => self.unsupported(other),
-        }
-    }
     /// Oscillate Scalar: field += rate x sin((frequency x time x multiplier + phase) x pi)
     /// x dt while the particle is inside [start, end). Rate and frequency are drawn per
     /// particle from [min, max]; time is the life fraction when "proportional 0/1",
     /// seconds otherwise; the window is in life fractions when "start/end proportional",
     /// seconds otherwise. Fields: 3 radius, 4 roll (stored in radians by the particle
     /// library, so the rate is converted to this runtime's degrees), 7 alpha.
-    fn oscillate(
+    pub(super) fn oscillate(
         &mut self,
         op: &Operator,
         op_index: usize,
@@ -165,43 +139,13 @@ impl Runtime {
             }
         }
     }
-    /// The initializers of this module; anything else is unsupported.
-    pub(super) fn initialize_more(&mut self, op: &Operator, r: f32, p: &mut Particle) {
-        match op.function.as_str() {
-            // Lifetime Pre-Age Noise: the particle starts already aged by a fraction of
-            // its life in ["start age minimum", "start age maximum"] (a uniform draw
-            // stands in for the noise field, like the other noise operators; with
-            // "absolute value" the draw is |2r - 1|, inverted by "invert absolute
-            // value"). Runs after the lifetime initializers in every env_fire system.
-            "Lifetime Pre-Age Noise" => {
-                let mut n = r;
-                if op.int("absolute value").unwrap_or(0) != 0 {
-                    n = (2. * r - 1.).abs();
-                    if op.int("invert absolute value").unwrap_or(0) != 0 {
-                        n = 1. - n;
-                    }
-                }
-                let (min, max) = (
-                    op.float("start age minimum").unwrap_or(0.),
-                    op.float("start age maximum").unwrap_or(1.),
-                );
-                p.created -= p.life * lerp(min, max, n);
-            }
-            // Sequence Two Random sets the second sequence (SpriteCard's dual sequence,
-            // blended with "second sequence animation rate"). Approximation: a quad has
-            // one UV rect here, so only the first sequence (Sequence Random) is drawn and
-            // this initializer changes nothing.
-            "Sequence Two Random" => {}
-            _ => self.initialize_splash(op, r, p),
-        }
-    }
 }
 
 /// Alpha Fade and Decay: alpha = initial alpha x a ramp from "start_alpha" to 1 over
 /// [start_fade_in_time, end_fade_in_time], then from 1 to "end_alpha" over
 /// [start_fade_out_time, end_fade_out_time] (life fractions); the particle dies at the
 /// end of its life (these systems have no Lifespan Decay).
-fn fade_and_decay(op: &Operator, particles: &mut Vec<Particle>, t: f32) {
+pub(super) fn fade_and_decay(op: &Operator, particles: &mut Vec<Particle>, t: f32) {
     let get = |name: &str, default: f32| op.float(name).unwrap_or(default);
     let (start_alpha, end_alpha) = (get("start_alpha", 1.), get("end_alpha", 0.));
     let fade_in = (get("start_fade_in_time", 0.), get("end_fade_in_time", 0.5));
@@ -228,19 +172,24 @@ fn fade_and_decay(op: &Operator, particles: &mut Vec<Particle>, t: f32) {
     });
 }
 
-/// Rotation Spin Roll: roll += "spin_rate_degrees" per second; with a "spin_stop_time"
-/// (seconds) the rate eases linearly to "spin_rate_min" by then.
-fn spin(op: &Operator, particles: &mut [Particle], t: f32, dt: f32) {
-    let rate = op.float("spin_rate_degrees").unwrap_or(0.);
-    let min = op.float("spin_rate_min").unwrap_or(0.);
-    let stop = op.float("spin_stop_time").unwrap_or(0.);
+/// Rotation Spin Roll ("spin") and Rotation Spin Yaw ("yaw"): the angle grows by
+/// "..._rate_degrees" per second; with a "..._stop_time" (seconds) the rate eases linearly to
+/// "..._rate_min" by then.
+pub(super) fn spin(op: &Operator, what: &str, particles: &mut [Particle], t: f32, dt: f32) {
+    let yaw = what == "yaw";
+    let keys = if yaw {
+        ["yaw_rate_degrees", "yaw_rate_min", "yaw_stop_time"]
+    } else {
+        ["spin_rate_degrees", "spin_rate_min", "spin_stop_time"]
+    };
+    let [rate, min, stop] = keys.map(|name| op.float(name).unwrap_or(0.));
     for p in particles {
         let rate = if stop > 0. {
             lerp(rate, min, (ages(p, t).0 / stop).clamp(0., 1.))
         } else {
             rate
         };
-        p.rotation += rate * dt;
+        *(if yaw { &mut p.yaw } else { &mut p.rotation }) += rate * dt;
     }
 }
 
@@ -248,7 +197,7 @@ fn spin(op: &Operator, particles: &mut [Particle], t: f32, dt: f32) {
 /// time in ["Cull Start Time", "Cull End Time"] (life fractions, spread by r^"Cull Time
 /// Exponent"). The decision is drawn once per particle, so the culled fraction does not
 /// depend on the tick rate.
-fn cull(op: &Operator, op_index: usize, particles: &mut Vec<Particle>, t: f32) {
+pub(super) fn cull(op: &Operator, op_index: usize, particles: &mut Vec<Particle>, t: f32) {
     let start = op.float("Cull Start Time").unwrap_or(0.);
     let end = op.float("Cull End Time").unwrap_or(1.);
     let exponent = op.float("Cull Time Exponent").unwrap_or(1.);

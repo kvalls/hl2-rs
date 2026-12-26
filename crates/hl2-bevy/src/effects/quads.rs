@@ -98,7 +98,7 @@ impl QuadLayer {
     }
 }
 
-/// Presents both the world quad layer and the viewmodel quad layer, flushing dirty GPU rows once.
+/// Presents the quad layers of the world, the miniature sky and the viewmodel, flushing dirty GPU rows once.
 pub(super) fn present_layers(
     commands: &mut Commands,
     (meshes, buffers): (&mut Assets<Mesh>, &mut Assets<ShaderBuffer>),
@@ -111,6 +111,7 @@ pub(super) fn present_layers(
         materials,
         additive,
         quads,
+        sky_quads,
         viewmodel_quads,
         quad_gpu,
         dust_quads,
@@ -125,6 +126,15 @@ pub(super) fn present_layers(
         &source.quads,
         (materials, additive),
         None,
+    );
+    // The miniature sky's, which its own camera draws.
+    sky_quads.draw(
+        commands,
+        meshes,
+        (quad_gpu, quad_draws),
+        &source.sky_quads,
+        (materials, additive),
+        Some(4),
     );
     // The draw batches now own the geometry. Reuse the dust material strings
     // instead of allocating hundreds each frame before the source quads clear.

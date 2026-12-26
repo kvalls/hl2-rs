@@ -191,10 +191,10 @@ fn spawn_quad_warmups(
     quad: &Handle<Mesh>,
     decal: Option<&Handle<Mesh>>,
     skin: Option<&SkinnedMesh>,
-    handles: &[(&Handle<EffectMaterial>, bool)],
+    (handles, layers): (&[(&Handle<EffectMaterial>, bool)], &[usize]),
 ) {
     for (handle, ignore_z) in handles {
-        for layer in [0, 1] {
+        for &layer in layers {
             commands.spawn((
                 crate::campaign::MapOwned,
                 WarmingEffect,
@@ -254,7 +254,14 @@ fn spawn_effect_quad_and_gib_warmups(
         .then(|| skinned.iter().next().cloned())
         .flatten();
     let decal = skin.as_ref().map(|_| meshes.add(skinned_triangle_mesh()));
-    spawn_quad_warmups(commands, &quad, decal.as_ref(), skin.as_ref(), &handles);
+    // The sky camera draws the systems that a map places in its miniature sky.
+    let layers: &[usize] = if effects.source.pcf_library.placed {
+        &[0, 1, 4]
+    } else {
+        &[0, 1]
+    };
+    let quads = (&handles[..], layers);
+    spawn_quad_warmups(commands, &quad, decal.as_ref(), skin.as_ref(), quads);
     for handle in gib_handles {
         commands.spawn((
             crate::campaign::MapOwned,

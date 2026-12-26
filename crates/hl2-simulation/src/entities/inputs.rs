@@ -169,6 +169,9 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("env_dustpuff", map_effects::burst),
     ("env_ar2explosion", map_effects::burst),
     ("env_flare", map_effects::flare),
+    (crate::placed_systems::CLASS, |scene, d| {
+        scene.placed_system_input(d.world, d.id, d.input)
+    }),
     ("item_suitcharger", |scene, d| {
         scene.charger_input(d.world, d.id, d.input, d.value)
     }),

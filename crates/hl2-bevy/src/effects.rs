@@ -121,7 +121,8 @@ impl PreparedEffects {
         {
             model_reading::load_panes(vfs, root_lod, &mut loaded, &mut model_errors);
         }
-        let mut sprites = ProjectileVisuals::new(vfs);
+        let placed = hl2_simulation::placed_systems::names(world);
+        let mut sprites = ProjectileVisuals::for_map(vfs, &placed);
         let map_sprites = sprite_modes::load_map_sprites(vfs, world, &mut sprites);
         Self {
             sprites,
@@ -265,6 +266,7 @@ pub struct Effects {
     /// Names of the materials that blend by pure addition: their quads share a mesh.
     additive: std::collections::BTreeSet<String>,
     quads: QuadLayer,
+    sky_quads: QuadLayer,
     marks: BTreeMap<usize, (Entity, Handle<Mesh>)>,
     grenade_meshes: BTreeMap<String, Vec<ModelPart>>,
     /// Gib draws by gib id: entity, its own material (lighting and fade alpha) and the
@@ -335,7 +337,7 @@ impl Effects {
             "grenade_draws":self.grenade_draws,"gib_draws":self.gib_draws,"shells_ejected":self.shells_ejected,"shell_draws":self.shell_draws,"decal_draws":self.mark_draws,"pose_mismatches":self.pose_mismatches, "observed_decals":self.observed_decals,"observed_grenades":self.observed_grenades,
             "muzzle_flashes":self.source.muzzle.flashes,"tracers":self.source.muzzle.tracers_made,
             "ball_frames":self.source.ball_frames,"effect_frames":self.source.effect_frames,
-            "particle_emitters":self.source.particles.diagnostics,"missing_particle_draws":self.source.missing_particle_draws,
+            "particle_emitters":self.source.particles.diagnostics,"missing_particle_draws":self.source.missing_particle_draws,"particle_systems":self.source.pcf.diagnostics,"sky_quads":self.source.sky_quads.len(),
             "sprite_errors":self.source.errors,"model_errors":self.model_errors,
             "limitations":"owned smoke/fire/ember/debris/electric emitters and shock rings; native RNG, ambient cubes, soft depth blending, beam tessellation, particle-manager scheduling, animated receivers and exact shading remain unfinished"})
     }
@@ -437,6 +439,7 @@ pub fn adopt(source: ProjectileVisuals, commands: &mut Commands) {
         let mut e = world.resource_mut::<Effects>();
         e.source = source;
         e.quads.clear();
+        e.sky_quads.clear();
         e.viewmodel_quads.clear();
         e.marks.clear();
         e.grenades.clear();
@@ -790,19 +793,20 @@ pub fn present(
             .1
             .refresh(&game, &sim, blend.as_deref(), poses.as_deref());
     }
+    let seen_sky =
+        (sky.as_deref()).filter(|_| frame.as_ref().is_none_or(|f| f.budget.flat_sky.is_none()));
     frame_quads::env_sprites(
         &game,
         &mut effects,
         &sim.physics,
         view,
         (elapsed, frametime > 0.),
-        sky.as_deref()
-            .filter(|_| frame.as_ref().is_none_or(|f| f.budget.flat_sky.is_none())),
+        seen_sky,
     );
     frame_quads::steam_jets(&game, &mut effects, view);
     frame_quads::water_splashes(&game, &mut effects, view);
     frame_quads::map_effects(&game, &mut effects, &sim.physics, view);
-    playing::particle_systems(&game, &sim, &mut effects, direction);
+    playing::particle_systems(&game, &sim, &mut effects, direction, seen_sky);
     let aspect = crate::video::frame_aspect(frame.as_deref());
     frame_quads::stunstick_glows(&game, &mut effects, direction);
     effects.draws = effects.source.quads.len();

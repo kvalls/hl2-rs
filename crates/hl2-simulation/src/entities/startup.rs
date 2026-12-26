@@ -205,6 +205,7 @@ impl Scene {
             }
             "npc_launcher" => self.launchers.spawn_one(world, id),
             "logic_relay" => self.spawn_relay(id),
+            crate::placed_systems::CLASS => self.spawn_placed_system(world, id),
             _ => {}
         }
     }

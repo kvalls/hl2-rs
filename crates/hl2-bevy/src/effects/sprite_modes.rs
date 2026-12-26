@@ -142,7 +142,7 @@ pub(super) fn materials(
             sprite.image.width,
             sprite.image.height,
             sprite.image.rgba.clone(),
-            false,
+            sprite.repeat,
         ));
         let mut add = |key: String, parameters, kind, ignore_z| {
             if kind == ADDITIVE {
@@ -166,13 +166,14 @@ pub(super) fn materials(
                 KIND_ALPHA_ADD => -1.,
                 _ => 0.001,
             },
-            f32::from(sprite.kind == 0),
+            // 1: opaque; -1: no fog.
+            f32::from(i8::from(sprite.kind == 0) - i8::from(sprite.no_fog)),
             1.,
             shading(name),
         );
         let map_sprite = prepared.map_sprites.get(name);
         if map_sprite.is_none_or(|sprite| sprite.needs_base_material) {
-            add(name.clone(), parameters, sprite.kind, false);
+            add(name.clone(), parameters, sprite.kind, sprite.ignore_z);
             if glows(name) {
                 add(
                     format!("{name}{GLOW_SUFFIX}"),

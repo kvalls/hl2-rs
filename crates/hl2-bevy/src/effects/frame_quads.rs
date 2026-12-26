@@ -199,7 +199,7 @@ pub(super) fn steam_jets(game: &Gameplay, effects: &mut Effects, view: ([f32; 3]
 
 /// WorldGetLightForPoint: the map's ambient light at `point` plus its lights reaching it
 /// (white without baked lighting).
-fn point_light(game: &Gameplay, point: glam::Vec3) -> glam::Vec3 {
+pub(super) fn point_light(game: &Gameplay, point: glam::Vec3) -> glam::Vec3 {
     game.world
         .lighting
         .as_deref()

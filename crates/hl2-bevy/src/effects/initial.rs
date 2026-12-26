@@ -18,6 +18,7 @@ impl Effects {
             materials,
             additive,
             quads: Default::default(),
+            sky_quads: Default::default(),
             marks: BTreeMap::new(),
             grenade_meshes,
             grenades: BTreeMap::new(),

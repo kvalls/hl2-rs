@@ -28,6 +28,7 @@ fn particle(seed: u32) -> Particle {
         flip: false,
         seed,
         yaw: 0.,
+        trail: 0.1,
     }
 }
 
@@ -59,7 +60,7 @@ fn spin_roll_turns_by_its_rate() {
         &[("spin_rate_degrees", Value::Int(90))],
     );
     let mut ps = vec![particle(1)];
-    spin(&spin_op, &mut ps, 0.5, 0.5);
+    spin(&spin_op, "spin", &mut ps, 0.5, 0.5);
     assert_eq!(ps[0].rotation, 45.);
 }
 
@@ -88,7 +89,7 @@ fn twist_pushes_around_the_axis_through_the_control_point() {
         ],
     );
     let force = twist(
-        twists(&[twist_op]).unwrap(),
+        twists(&[twist_op], Quat::IDENTITY).unwrap(),
         Vec3::new(10., 0., 5.),
         Vec3::ZERO,
     );

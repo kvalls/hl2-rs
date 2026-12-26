@@ -153,11 +153,14 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     if color.a < parameters.x { discard; }
     // Source sprite shaders end in FinalOutput TONEMAP_SCALE_LINEAR (camera exposure).
     var rgb = srgb_to_linear(color.rgb * parameters.z);
-    @if(EFFECT_ADDITIVE) {
-        rgb = fog::apply_fog_additive(rgb, mesh.world_position.xyz);
-    }
-    @if(!EFFECT_ADDITIVE) {
-        rgb = fog::apply_fog(rgb, mesh.world_position.xyz);
+    // $nofog (y = -1): a sprite that shines through the fog as it is.
+    if parameters.y > -0.5 {
+        @if(EFFECT_ADDITIVE) {
+            rgb = fog::apply_fog_additive(rgb, mesh.world_position.xyz);
+        }
+        @if(!EFFECT_ADDITIVE) {
+            rgb = fog::apply_fog(rgb, mesh.world_position.xyz);
+        }
     }
     return vec4(rgb * view.exposure, color.a);
 }

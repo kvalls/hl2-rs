@@ -14,6 +14,7 @@ use std::collections::{BTreeMap, HashMap};
 mod canister_trails;
 mod electric_spark;
 pub(crate) mod eyes;
+mod systems;
 pub const SPRITES: &[&str] = &[
     "effects/ar2_altfire1",
     "effects/ar2_altfire1b",
@@ -53,6 +54,10 @@ pub struct Sprite {
     pub orientation: crate::env_sprite::Orientation,
     pub image: std::sync::Arc<vtf::Image>,
     pub kind: usize,
+    /// What a particle system's material says: $nofog, $ignorez, and a texture that repeats.
+    pub no_fog: bool,
+    pub ignore_z: bool,
+    pub repeat: bool,
 }
 /// Material-name suffix of kRenderGlow draws: "No Z buffer checks" (const.h); the host
 /// draws them without depth testing.
@@ -71,6 +76,8 @@ pub struct ProjectileVisuals {
     pub beams: Vec<Beam>,
     pub sprites: HashMap<String, Sprite>,
     pub quads: Vec<Quad>,
+    /// The quads of the miniature sky, at its own small places.
+    pub sky_quads: Vec<Quad>,
     starfield: crate::starfield::Starfield,
     previous: HashMap<u64, glam::Vec3>,
     rng: u64,
@@ -193,6 +200,9 @@ pub fn load_sprite_sized(vfs: &Vfs, material: &str, max_dimension: usize) -> Res
         } else {
             sprite_kind(vfs, material)
         },
+        no_fog: false,
+        ignore_z: false,
+        repeat: false,
     })
 }
 /// Kind 5: src + dest * (1 - a), the sum of sprite_dx9.cpp's two kRenderTransAlphaAdd
@@ -265,6 +275,7 @@ impl ProjectileVisuals {
         Self {
             sprites: HashMap::new(),
             quads: Vec::new(),
+            sky_quads: Vec::new(),
             starfield: Default::default(),
             eye_flares: Vec::new(),
             manhack_glows: Vec::new(),
@@ -296,46 +307,6 @@ impl ProjectileVisuals {
             pcf_time: 0.,
             halos: Default::default(),
         }
-    }
-    /// DispatchParticleEffect: a one-shot particle system at `origin`; `burning` runs it.
-    pub fn dispatch(&mut self, system: &str, origin: Vec3) {
-        self.pcf.dispatch(system, origin, &self.pcf_library);
-    }
-    /// The particle systems of this frame, one per key: a new one starts, one that is gone or
-    /// stopped emits no more (live particles finish);
-    /// then every effect advances by the scene time since the last frame (0 while
-    /// paused) and its sprites join this frame's quads. Call after `frame`.
-    pub fn play(
-        &mut self,
-        playing: &[crate::pcf_runtime::Playing],
-        view: &crate::pcf_runtime::View,
-        time: f64,
-        paused: bool,
-    ) {
-        for owner in self.pcf.owners() {
-            if !playing.iter().any(|p| p.key == owner && !p.stopped) {
-                self.pcf.stop(owner);
-            }
-        }
-        for p in playing {
-            if p.stopped {
-                self.pcf.follow(p.key, p.points);
-            } else {
-                self.pcf.start(p.key, p.system, p.points, &self.pcf_library);
-            }
-        }
-        let dt = if paused {
-            0.
-        } else {
-            (time - self.pcf_time).clamp(0., 0.1) as f32
-        };
-        self.pcf_time = time;
-        if dt > 0. {
-            self.pcf.simulate(dt, &self.pcf_library, Some(view));
-        }
-        let mut quads = self.pcf.draw(view, &self.pcf_library);
-        quads.retain(|q| self.sprites.contains_key(&q.material));
-        self.quads.extend(quads);
     }
     fn range(&mut self, low: f32, high: f32) -> f32 {
         low + (high - low) * self.random()
@@ -426,32 +397,12 @@ impl ProjectileVisuals {
         self.draw_env_spark_glows(axes, time);
     }
     pub fn new(vfs: &Vfs) -> Self {
+        Self::for_map(vfs, &Default::default())
+    }
+    /// With the particle systems that a map places.
+    pub fn for_map(vfs: &Vfs, placed: &std::collections::BTreeSet<String>) -> Self {
         let mut result = Self::empty();
-        let (library, errors) = crate::pcf_runtime::load(vfs);
-        for e in errors {
-            result.errors.insert("pcf".into(), e);
-        }
-        for name in library.materials() {
-            match load_sprite_sized(vfs, &name, 1024) {
-                Ok(mut sprite) => {
-                    // SpriteCard: $addself flames add (ONE, ONE_MINUS_SRC_ALPHA in
-                    // spritecard_dx9; approximated as additive), $additive ones do,
-                    // smoke alpha-blends.
-                    let value = |key: &str| vfs.material_value(&name, key).ok().flatten();
-                    let adds = value("$additive").is_some_and(|v| v.trim() == "1");
-                    sprite.kind = if adds || value("$addself").is_some() {
-                        3
-                    } else {
-                        2
-                    };
-                    result.sprites.insert(name, sprite);
-                }
-                Err(error) => {
-                    result.errors.insert(name, format!("{error:#}"));
-                }
-            }
-        }
-        result.pcf_library = library;
+        result.load_systems(vfs, placed);
         for name in SPRITES
             .iter()
             .chain(crate::explosion_particles::MATERIALS)

@@ -1,5 +1,16 @@
 # MODLOG
 
+## 2026-12-26 - Particle systems that maps place (`info_particle_system`)
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.
+- Changed: `placed_systems.rs` (the entity: `start_active`, `Start`, `Stop`, control points, miniature sky); `pcf_runtime` split into one file per kind of work and extended with ropes, sprite trails, children driven by particles, coherent noise, paths, constraints, forces and operator fade times; the manifest's particle files are read for maps that place a system; `Color Random` takes on the light around a system; `$nofog`, `$ignorez` and full-fill-rate near fades of the materials; a third quad layer for the miniature sky; its pipelines are warmed behind the loading cover. DESIGN "Particle systems that maps place".
+- Why: owner request; 364 such entities are in 23 maps and none was drawn. The menu background of Episode Two shows it most.
+- Tested how (macOS, Apple M1 Pro): unit tests; an owned-install test plays every system the installed maps name for ten seconds (each makes particles, positions stay finite, exactly two operators are unsupported); in the packaged game the `ep2_outland_01` train foam and the `ep2_outland_03` splashes were started, stopped and started again by input; five views beside a native reference run, size, settings, eye and angles read back equal; full validation; replays.
+- Result: lightning, cloud glows, smoke, steam, foam and drips play in the world and in the sky, at the native places and in the native shapes. env_fire's flames change with it: the smooth noise carries them about half again as high, which is the native height (six frames of each game and of the old build); they were too low before.
+- Frame time (3456x2168 maxed, uncapped, fixed views, median of two runs, before and after): ep2_background01 10.79 and 10.97 ms (99th percentile 12.00 and 12.24); smoke plume of ep2_outland_07 7.08 and 7.70 ms (8.28 and 9.03), nearly all of it drawing; a fire of d1_town_01a 4.96 and 4.93; d1_trainstation_02 4.39 and 4.39. The train foam started or not: 11.76 and 11.75. A burst of 12,128 sprites: O62. The first four were taken before the light tint, which is looked up once per system.
+- Still broken or not tested: `Collision via traces`, `Color Light From Control Point`, second sequences, `$depthblend` and refracting particles; our steam is somewhat brighter than the reference; `burning_character` and the slime splashes take the light tint now and were not looked at again; the portal rift of ep2_outland_12a ran but was not seen; Windows at run time.
+- Next: the bright vortex over the Citadel (`prop_scalable`, `VolumeClouds`), which the same reference view showed to be missing.
+
 ## 2026-12-26 - Missing features before performance: the new work order
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.

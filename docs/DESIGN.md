@@ -5344,3 +5344,25 @@ until the eye has moved by 3 % of its distance, and projected each frame.
 Rejected: an entity as the body (saves, triggers, NPC senses and the entity budget would all need
 exceptions); a drone that circles the player (no cheaper than following, crosses the crosshair
 and makes every answer new); a renderer of its own for the low picture (measured: not needed).
+
+## Particle systems that maps place (2026-12-26)
+
+`info_particle_system` names a system of the game's particle files and starts and stops it; its
+control points are other entities. Three parts, and no system is known by name in any of them.
+
+- **Entity (`placed_systems.rs`).** Name, active or not, how often it was started, its control
+  points and whether it stands in the miniature sky. Each frame it lists what plays, at the places
+  the entities have then, so parenting and moving need nothing more. The runtime's key holds the
+  number of the start: a system that starts again is a new one while the last particles of the old
+  finish.
+- **Runtime (`pcf_runtime/`).** One file per kind of work: points, first values (`initialize`),
+  operators, waves and noise (`vectors`, `noise`), paths, forces and constraints, and three
+  renderers (`draw` for cards, `strips` for ropes and trails). Definitions are shared (`Arc`), so a
+  running system asks the library for nothing. What it does not know it reports by name.
+- **Host.** The map's names are read before its materials, on the loading thread; the files of the
+  manifest are only opened for a map that places a system. Sky systems are simulated, sorted and
+  turned to the sky camera's eye and drawn on its layer; nothing of them is drawn while no sky is
+  in sight. A system out of sight sleeps after the time its definition gives.
+
+Left out, and named in the run report: `Collision via traces`, `Color Light From Control Point`,
+the second sequence of `$dualsequence` materials, `$depthblend`, and `Refract` materials as particles.

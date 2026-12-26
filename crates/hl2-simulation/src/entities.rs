@@ -502,6 +502,7 @@ pub struct Scene {
     pub env_shooters: crate::env_shooter::EnvShooters,
     pub sprites: crate::env_sprite::EnvSprites,
     pub map_effects: crate::map_effects::MapEffects,
+    pub placed_systems: crate::placed_systems::PlacedSystems,
     pub func_trains: crate::func_train::FuncTrains,
     /// The new game's intro: script_intro and env_credits' logo.
     pub intro: crate::script_intro::Intro,

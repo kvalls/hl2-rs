@@ -1,41 +1,49 @@
 //! What holds particles to the thing that carries them: the operators, forces and constraints of
 //! systems that fly or sit on a hand (`particles/vortigaunt_fx.pcf`). They follow what their
 //! parameters say; the particle library itself is not in the SDK.
-use super::{lerp, particle_random, ControlPoints, Particle};
+use super::{lerp, particle_random, paths, point_number, strength};
+use super::{ControlPoints, Frame, Particle, Runtime};
 use glam::Vec3;
 use source_assets::pcf::{Operator, ParticleSystem};
 
 /// One system the scene wants on the screen this frame.
 #[derive(Clone, Copy, Debug)]
-pub struct Playing {
+pub struct Playing<'a> {
     /// Tells it from the others, from frame to frame.
     pub key: usize,
-    pub system: &'static str,
+    pub system: &'a str,
     pub points: ControlPoints,
     /// StopEmission: nothing new comes, what is out lives on and still follows.
     pub stopped: bool,
+    /// The map's own (`info_particle_system`), and whether it stands in the miniature sky.
+    pub placed: bool,
+    pub sky: bool,
 }
 
-impl Playing {
-    /// A system that sits on one point.
-    pub fn at(key: usize, system: &'static str, at: Vec3, stopped: bool) -> Self {
-        let points = ControlPoints {
-            origin: at,
-            model_min: at,
-            model_max: at,
-        };
+impl<'a> Playing<'a> {
+    pub fn new(key: usize, system: &'a str, points: ControlPoints) -> Self {
         Self {
             key,
             system,
             points,
+            stopped: false,
+            placed: false,
+            sky: false,
+        }
+    }
+    /// A system that sits on one point.
+    pub fn at(key: usize, system: &'a str, at: Vec3, stopped: bool) -> Self {
+        Self {
             stopped,
+            ..Self::new(key, system, ControlPoints::at(at))
         }
     }
 }
 
 /// Movement Lock to Bone: young particles ride with the model; the lock fades out between the
 /// lifetime fractions "lifetime fade start" and "... end".
-pub(super) fn lock_to_bone(op: &Operator, particles: &mut [Particle], moved: Vec3, t: f32) {
+pub(super) fn lock_to_bone(op: &Operator, particles: &mut [Particle], frame: &Frame) {
+    let (moved, t) = (frame.moved(point_number(op)), frame.t);
     let (start, end) = (
         op.float("lifetime fade start").unwrap_or(0.),
         op.float("lifetime fade end").unwrap_or(0.),
@@ -58,9 +66,9 @@ pub(super) fn lock_to_point(
     op: &Operator,
     index: usize,
     particles: &mut [Particle],
-    moved: Vec3,
-    t: f32,
+    frame: &Frame,
 ) {
+    let (moved, t) = (frame.moved(point_number(op)), frame.t);
     if moved == Vec3::ZERO {
         return;
     }
@@ -85,29 +93,90 @@ pub(super) fn lock_to_point(
     }
 }
 
-/// Pull towards control point, a force that falls off with a power of the distance, then Constrain
-/// distance to control point.
-pub(super) fn draw_in(def: &ParticleSystem, particles: &mut [Particle], center: Vec3, dt: f32) {
+/// Movement Dampen Relative to Control Point: within "falloff range" of the point a particle
+/// slows down, the more the nearer it is, by the "dampen scale" power of its share of the range.
+pub(super) fn dampen(op: &Operator, particles: &mut [Particle], frame: &Frame) {
+    let range = op.float("falloff range").unwrap_or(100.).max(1e-3);
+    let power = op.float("dampen scale").unwrap_or(1.);
+    let center = frame.point_of(op).origin;
+    for p in particles {
+        let part = p.position.distance(center) / range;
+        if part < 1. {
+            p.position = p.previous + (p.position - p.previous) * part.powf(power);
+        }
+    }
+}
+
+/// Pull towards control point, a force that falls off with a power of the distance.
+pub(super) fn pull(def: &ParticleSystem, particles: &mut [Particle], frame: &Frame) {
     let pulls = def.forces.iter();
     for f in pulls.filter(|f| f.function == "Pull towards control point") {
-        let amount = f.float("amount of force").unwrap_or(0.);
+        let amount = f.float("amount of force").unwrap_or(0.) * strength(f, frame.t);
         let falloff = f.float("falloff power").unwrap_or(2.);
+        let center = frame.point_of(f).origin;
         for p in particles.iter_mut() {
             let way = center - p.position;
             let far = way.length();
             if far > 1e-3 {
-                p.position += way / far * amount * far.powf(-falloff) * dt * dt;
+                p.position += way / far * amount * far.powf(-falloff) * frame.dt * frame.dt;
             }
         }
     }
-    let limits = def.constraints.iter();
-    for c in limits.filter(|c| c.function == "Constrain distance to control point") {
-        let least = c.float("minimum distance").unwrap_or(0.);
-        let most = c.float("maximum distance").unwrap_or(100.).max(least);
-        for p in particles.iter_mut() {
-            let way = p.position - center;
-            p.position = center + way.normalize_or_zero() * way.length().clamp(least, most);
+}
+
+impl Runtime {
+    /// The constraints of a system: where its particles may be at all.
+    pub(super) fn constrain(
+        &mut self,
+        def: &ParticleSystem,
+        particles: &mut [Particle],
+        frame: &Frame,
+    ) {
+        for op in &def.constraints {
+            match op.function.as_str() {
+                "Constrain distance to control point" => {
+                    keep_distance(op, particles, frame.point_of(op).origin);
+                }
+                "Constrain distance to path between two control points" => {
+                    paths::constrain(op, particles, frame);
+                }
+                "Prevent passing through a plane" => keep_side(op, particles, frame),
+                other => self.unsupported(other),
+            }
         }
+    }
+}
+
+fn keep_distance(op: &Operator, particles: &mut [Particle], center: Vec3) {
+    let least = op.float("minimum distance").unwrap_or(0.);
+    let most = op.float("maximum distance").unwrap_or(100.).max(least);
+    for p in particles {
+        let way = p.position - center;
+        p.position = center + way.normalize_or_zero() * way.length().clamp(least, most);
+    }
+}
+
+/// Prevent passing through a plane: what is behind it is put back on it. Its point and normal
+/// are the control point's unless they are "global".
+fn keep_side(op: &Operator, particles: &mut [Particle], frame: &Frame) {
+    let point = frame.point_of(op);
+    let on = |name: &str| op.int(name).unwrap_or(0) != 0;
+    let normal = op.vector("plane normal").unwrap_or(Vec3::Z);
+    let normal = if on("global normal") {
+        normal
+    } else {
+        point.rotation * normal
+    };
+    let normal = normal.normalize_or(Vec3::Z);
+    let at = op.vector("plane point").unwrap_or_default();
+    let at = if on("global origin") {
+        at
+    } else {
+        point.origin + at
+    };
+    for p in particles {
+        let behind = (p.position - at).dot(normal).min(0.);
+        p.position -= normal * behind;
     }
 }
 
@@ -121,7 +190,7 @@ mod tests {
     fn a_vortigaunts_charge_flies_as_one_and_goes_out_where_it_arrived() {
         let game = source_assets::install::discover().unwrap();
         let vfs = source_assets::vpk::Vfs::mount(&game).unwrap();
-        let (library, errors) = load(&vfs);
+        let (library, errors) = load(&vfs, &Default::default());
         assert!(errors.is_empty(), "{errors:?}");
         for system in [CHARGE_TOKEN, HAND_GLOW] {
             let mut runtime = Runtime::default();

@@ -66,7 +66,7 @@ fn droplets() -> Library {
         children: Vec::new(),
     };
     let mut library = Library::default();
-    library.systems.insert("drops".into(), system);
+    library.systems.insert("drops".into(), system.into());
     library
 }
 
@@ -142,7 +142,7 @@ fn orientations_face_the_camera_stand_up_or_lie_flat() {
 fn installed_slime_splashes_run_with_supported_operators_and_end() {
     let root = source_assets::install::discover().expect("installation");
     let vfs = source_assets::vpk::Vfs::mount(&root).expect("mount");
-    let (library, errors) = super::super::load(&vfs);
+    let (library, errors) = super::super::load(&vfs, &Default::default());
     assert!(errors.is_empty(), "{errors:?}");
     assert!(library.sheets.contains_key("particle/splash01/splash01"));
     let mut runtime = Runtime::default();
@@ -181,6 +181,7 @@ fn droplets_keep_their_speed_when_the_frame_time_changes() {
     // depend on how the time was cut into steps.
     let mut library = droplets();
     let system = library.systems.get_mut("drops").unwrap();
+    let system = std::sync::Arc::make_mut(system);
     system
         .operators
         .retain(|o| o.function != "Cull when crossing plane");

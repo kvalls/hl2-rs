@@ -1,22 +1,10 @@
 {
  "counts": {
-  "hl2-advanced-options": {
-   "glob imports": 0
-  },
   "hl2-bevy": {
    "dead_code allowances": 11,
    "glob imports": 27,
    "mutable statics": 4,
    "too_many_arguments allowances": 5
-  },
-  "hl2-debug": {
-   "glob imports": 0
-  },
-  "hl2-map-edit": {
-   "glob imports": 0
-  },
-  "hl2-map-extensions": {
-   "glob imports": 0
   },
   "hl2-simulation": {
    "glob imports": 11,
@@ -26,12 +14,6 @@
   "hl2-ui": {
    "glob imports": 4,
    "too_many_arguments allowances": 2
-  },
-  "hl2rs": {
-   "glob imports": 0
-  },
-  "modkit-core": {
-   "glob imports": 0
   },
   "source-assets": {
    "glob imports": 1
@@ -226,12 +208,6 @@
   "crates/hl2-simulation/src/npc_weapons.rs::fire_spec": [
    106
   ],
-  "crates/hl2-simulation/src/pcf_runtime.rs::initialize": [
-   216
-  ],
-  "crates/hl2-simulation/src/pcf_runtime.rs::simulate_instance": [
-   191
-  ],
   "crates/hl2-simulation/src/physics.rs::add_model_instance": [
    142
   ],
@@ -311,7 +287,7 @@
   "hl2-debug": 205,
   "hl2-map-edit": 41,
   "hl2-map-extensions": 290,
-  "hl2-simulation": 1588,
+  "hl2-simulation": 1594,
   "hl2-ui": 397,
   "modkit-core": 128,
   "source-assets": 192,
