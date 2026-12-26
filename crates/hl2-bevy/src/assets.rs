@@ -1153,21 +1153,8 @@ mod tests {
     }
 }
 #[cfg(test)]
-/// Replays native frag throws (private oracle ent_text samples on d1_trainstation_02,
-/// sessions 11 and 13) through the shipped frag body. The native spin is random, so each
-/// case runs seven spins and the best fit must stay within the bound.
-mod owned_frag_replay {
-    use glam::Vec3;
-    use hl2_simulation::{
-        entities::Scene,
-        gameplay::{FragThrow, frag_launch},
-        physics::Physics,
-        projectiles::{ProjectileKind, ProjectileSpawn, Projectiles},
-    };
-    fn forward(pitch: f32, yaw: f32) -> Vec3 {
-        let (p, y) = (pitch.to_radians(), yaw.to_radians());
-        Vec3::new(p.cos() * y.cos(), p.cos() * y.sin(), -p.sin())
-    }
+/// The detail and sampling settings against the owned installation.
+mod owned_settings {
     #[test]
     #[ignore = "requires an owned installed Half-Life 2 copy"]
     fn detail_settings_affect_loaded_map_geometry_and_texture_budgets() {
