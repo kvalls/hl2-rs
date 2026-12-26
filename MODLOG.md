@@ -1,5 +1,16 @@
 # MODLOG
 
+## 2026-12-26 - The portal vortex over the Citadel (`prop_scalable`, `VolumeClouds`)
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.
+- Changed: `scalable_props.rs` (the entity and its `SetScale` inputs); `assets/clouds.rs` and the `SOURCE_CLOUDS` variant of `source.wesl` (three turning textures in ten layers); `Aftershock` as a kind of Refract (`assets/refract.rs`); no shadow from `prop_scalable`; docs/DESIGN.md "Scaled props, portal clouds and shock waves"; backlog O63.
+- Why: next in the work order; the bright vortex is in the menu background of Episode Two and in the sky of nine of its maps.
+- Tested how (macOS, Apple M1 Pro): unit tests; an owned-install test loads the vortex and shell materials; ep2_background01 beside a native reference picture from the same view; in the packaged game the shock-wave relay of ep2_outland_01 was triggered and its shell scaled by input; full validation; replays.
+- Result: the vortex has the native place, size, colors and shape. The shock wave runs over the player as a bluish dome that bends the view and ends at the ground.
+- Frame time (3456x2168 maxed, uncapped, fixed views, before and after): ep2_background01 11.13 and 11.29 ms (99th percentile 12.44 and 12.59, median of two runs); ep2_outland_01 with the vortex across the sky and the shell in view 7.04 and 8.40 (14.31 and 13.32), of which the shell's copy of the frame is about 0.4 (O63); the same place looking up past both 6.92 and 6.88.
+- Still broken or not tested: the shock wave was not compared with the native game; the `Core` shader of `prop_coreball`; Windows at run time.
+- Next: the end of `ep1_citadel_00`, played by a script.
+
 ## 2026-12-26 - Particle systems that maps place (`info_particle_system`)
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.

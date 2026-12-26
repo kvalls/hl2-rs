@@ -254,6 +254,9 @@ pub(crate) type Fallbacks<'a> = (&'a Handle<Image>, &'a Handle<Image>, &'a Handl
 /// `parameters.w` of a WorldVertexTransition material: lerp the base toward the second texture
 /// slot (`iris`) by vertex alpha.
 pub(crate) const BLEND_SECOND_BASE: f32 = 2.;
+/// `parameters.w` of a VolumeClouds material: the second slot and the extra texture turn with the
+/// base (`assets::clouds`).
+const CLOUDS: f32 = -4.;
 /// `parameters.z` of a DecalModulate material: output twice the texture for the multiply blend.
 pub(crate) const MODULATE_OUTPUT: f32 = 2.;
 /// `parameters.z` of a `Modulate` (`$mod2x 0`) material: 1x multiply toward white by alpha.
@@ -290,6 +293,8 @@ fn source_parameters(definition: &MaterialData, alpha: AlphaMode, has_iris: bool
             }
         } else if definition.two_texture.is_some() {
             -3.
+        } else if definition.clouds {
+            CLOUDS
         } else if definition.base2.is_some() {
             BLEND_SECOND_BASE
         } else {
@@ -430,6 +435,8 @@ pub(crate) fn bind_aux(
         if material.parameters.w == BLEND_SECOND_BASE {
             material.aux = aux.clone();
             material.aux_params.x = 1.;
+        } else if definition.clouds {
+            material.aux = aux.clone();
         } else if mode == Some(SelfIllumMode::Mask) {
             material.aux = aux.clone();
             material.self_illum.w = f32::from(SelfIllumMode::Mask as u8);
@@ -599,6 +606,7 @@ pub struct MaterialKey {
     bump_lightmap: bool,
     phong: bool,
     studio_normal: bool,
+    clouds: bool,
 }
 impl From<&SourceMaterial> for MaterialKey {
     fn from(material: &SourceMaterial) -> Self {
@@ -630,6 +638,7 @@ impl From<&SourceMaterial> for MaterialKey {
             bump_lightmap: material.lighting.params.y > 0.5,
             phong: material.phong,
             studio_normal: material.envmap_saturation.w as u32 & STUDIO_NORMAL_BIT != 0,
+            clouds: material.parameters.w == CLOUDS,
         }
     }
 }
@@ -697,6 +706,9 @@ impl bevy::pbr::Material for SourceMaterial {
             }
             if key.bind_group_data.studio_normal {
                 fragment.shader_defs.push("SOURCE_STUDIO_NORMAL".into());
+            }
+            if key.bind_group_data.clouds {
+                fragment.shader_defs.push("SOURCE_CLOUDS".into());
             }
             if key.bind_group_data.refract {
                 fragment.shader_defs.push("SOURCE_REFRACT".into());
@@ -1219,6 +1231,7 @@ mod tests {
 
         let mut refract_faded = make(&MaterialData {
             refract: Some(crate::assets::refract::Refract {
+                aftershock: None,
                 amount: 2.,
                 blur: false,
                 tinted: false,
@@ -1360,6 +1373,7 @@ mod tests {
             &mut material,
             &MaterialData {
                 refract: Some(crate::assets::refract::Refract {
+                    aftershock: None,
                     amount: 2.,
                     blur: true,
                     tinted: true,

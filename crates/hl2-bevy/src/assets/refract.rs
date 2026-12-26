@@ -23,6 +23,7 @@ fn model_coverage(material: &mut MaterialData, path: &str, image: &GpuImage) {
         && material.alpha_cutoff.is_none()
         && material.opacity == 1.
         && material.refract.is_none()
+        && !material.clouds
         && image.translucent
         && path.starts_with("materials/models/")
     {
@@ -51,6 +52,46 @@ fn model_coverage(material: &mut MaterialData, path: &str, image: &GpuImage) {
     }
 }
 
+/// What `Aftershock` (Source SDK `aftershock_helper.cpp`, `aftershock_ps2x.fxc`), the shell of a
+/// shock wave, has beside Refract's values: it fades at its silhouette and at the ground.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Aftershock {
+    /// `$silhouettecolor`, then `$silhouettethickness`.
+    pub silhouette: [f32; 4],
+    /// `$groundmin` and `$groundmax`, heights of the shell's normal, then `$bluramount`.
+    pub fade: [f32; 3],
+}
+
+fn parse_aftershock(def: &Definition, material: &mut MaterialData) -> Option<Refract> {
+    let p = &def.properties;
+    if !p.contains_key("$normalmap") {
+        return None;
+    }
+    let number = |key, default| scalar(p, key, default).unwrap_or(default);
+    let color = |key| p.get(key).and_then(|v| vector3(v).ok());
+    material.tint = color("$colortint").unwrap_or([1.; 3]);
+    material.translucent = true;
+    material.no_fog = true;
+    let [r, g, b] = color("$silhouettecolor").unwrap_or([0.3, 0.3, 0.5]);
+    Some(Refract {
+        masked: false,
+        amount: number("$refractamount", 0.1),
+        blur: false,
+        tinted: false,
+        write_depth: false,
+        scroll: [0.; 2],
+        color_modulate: false,
+        aftershock: Some(Aftershock {
+            silhouette: [r, g, b, number("$silhouettethickness", 0.2)],
+            fade: [
+                number("$groundmin", -0.3),
+                number("$groundmax", -0.1),
+                number("$bluramount", 0.01),
+            ],
+        }),
+    })
+}
+
 /// The per-material values the shader reads (`self_illum` of a Refract `SourceMaterial`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Refract {
@@ -68,12 +109,16 @@ pub struct Refract {
     /// `$vertexcolormodulate`: the vertex color tints the refraction and its alpha
     /// scales both warp and blended opacity.
     pub color_modulate: bool,
+    pub aftershock: Option<Aftershock>,
 }
 
 /// The Refract parameters of a material, setting its tint, translucency and envmap fresnel the
 /// way the shader expects. `None` without a `$normalmap` (drawn by its tint texture, flat).
 pub(super) fn parse(def: &Definition, material: &mut MaterialData) -> Option<Refract> {
     let p = &def.properties;
+    if def.shader.eq_ignore_ascii_case("aftershock") {
+        return parse_aftershock(def, material);
+    }
     if !def.shader.eq_ignore_ascii_case("refract") || !p.contains_key("$normalmap") {
         return None;
     }
@@ -95,16 +140,19 @@ pub(super) fn parse(def: &Definition, material: &mut MaterialData) -> Option<Ref
         write_depth: scalar(p, "$nowritez", 0.).unwrap_or(0.) == 0.,
         scroll: super::water::bump_scroll(def).to_array(),
         color_modulate: scalar(p, "$vertexcolormodulate", 0.).unwrap_or(0.) != 0.,
+        aftershock: None,
     })
 }
 
 /// The VMT key of a material's second texture: an Eyes `$iris`, or a Refract material's
-/// `$refracttinttexture`.
+/// `$refracttinttexture`, or VolumeClouds' middle texture.
 pub(super) fn second_key(def: &Definition, material: &MaterialData) -> Option<&'static str> {
     if def.shader.eq_ignore_ascii_case("eyes") || material.eye_fallback {
         Some("$iris")
     } else if material.refract.is_some_and(|r| r.tinted) {
         Some("$refracttinttexture")
+    } else if material.clouds {
+        Some(super::clouds::MIDDLE)
     } else {
         None
     }

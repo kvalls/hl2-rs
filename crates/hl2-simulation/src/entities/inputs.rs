@@ -172,6 +172,9 @@ const HANDLERS: &[(&str, Handler)] = &[
     (crate::placed_systems::CLASS, |scene, d| {
         scene.placed_system_input(d.world, d.id, d.input)
     }),
+    (crate::scalable_props::CLASS, |scene, d| {
+        scene.scalable_prop_input(d.id, d.input, &d.pending.parameter)
+    }),
     ("item_suitcharger", |scene, d| {
         scene.charger_input(d.world, d.id, d.input, d.value)
     }),

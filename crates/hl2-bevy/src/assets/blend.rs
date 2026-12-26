@@ -28,6 +28,11 @@ pub(super) fn named_texture(
     Ok(Some((path, image)))
 }
 
+/// The key of the texture a material lerps to by vertex alpha.
+pub(super) fn second_base_key(definition: &Definition) -> Option<&'static str> {
+    (!super::clouds::is(definition)).then_some("$basetexture2")
+}
+
 /// Loads `$basetexture2` into `material` when the definition names one.
 pub(super) fn load_second_base(
     vfs: &Vfs,
@@ -36,15 +41,20 @@ pub(super) fn load_second_base(
     textures: Textures,
     quality: (i32, bool),
 ) -> Result<()> {
-    material.base2 = named_texture(vfs, definition, "$basetexture2", textures, quality)?;
+    if let Some(key) = second_base_key(definition) {
+        material.base2 = named_texture(vfs, definition, key, textures, quality)?;
+    }
     Ok(())
 }
 
 /// The key of the material's extra texture: WorldVertexTransition's `$blendmodulatetexture`,
-/// which reshapes the vertex-alpha blend (`lightmappedgeneric_ps2_3_x.h` FANCY_BLENDING), or a
-/// VertexLitGeneric `$selfillummask`.
+/// which reshapes the vertex-alpha blend (`lightmappedgeneric_ps2_3_x.h` FANCY_BLENDING), a
+/// VertexLitGeneric `$selfillummask`, or VolumeClouds' outer texture.
 pub(super) fn aux_key(definition: &Definition) -> Option<&'static str> {
     let p = &definition.properties;
+    if super::clouds::is(definition) {
+        return Some(super::clouds::OUTER);
+    }
     if p.contains_key("$basetexture2") {
         return p
             .contains_key("$blendmodulatetexture")
@@ -160,6 +170,19 @@ mod tests {
     }
 
     #[test]
+    fn clouds_take_their_three_textures_and_no_vertex_blend() {
+        let clouds = definition("VolumeClouds", &["$basetexture", "$basetexture2"]);
+        assert_eq!(aux_key(&clouds), Some("$basetexture3"));
+        assert_eq!(super::second_base_key(&clouds), None);
+        let material = super::super::metadata(&clouds).unwrap();
+        assert!(material.clouds && material.unlit);
+        assert_eq!(
+            super::super::refract::second_key(&clouds, &material),
+            Some("$basetexture2")
+        );
+    }
+
+    #[test]
     fn terrain_normals_accept_flat_base_and_directional_encoding() {
         let mut def = definition(
             "WorldVertexTransition",
@@ -176,6 +199,18 @@ mod tests {
         );
         def.properties.remove("$basetexture2");
         assert!(!super::dual_normal(&def));
+    }
+
+    #[test]
+    #[ignore = "requires an owned installed Episode Two copy"]
+    fn owned_portal_clouds_and_shock_shell_load() {
+        let root = source_assets::install::discover().unwrap();
+        let loaded = crate::assets::load(&root, "ep2", "ep2_background01").unwrap();
+        let center = &loaded.materials["models/props_combine/combine_citadelcloudcenter"];
+        assert!(center.clouds && center.base.is_some() && center.base2.is_none());
+        assert!(center.iris.is_some() && center.aux.is_some());
+        let shell = &loaded.materials["models/props_combine/sphere"];
+        assert!(shell.refract.unwrap().aftershock.is_some() && shell.base.is_some());
     }
 
     #[test]

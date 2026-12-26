@@ -1,5 +1,6 @@
 //! Read owned Source assets before constructing the Bevy app; no system performs file I/O.
 mod blend;
+mod clouds;
 pub(crate) mod cubemaps;
 mod decal_order;
 pub(crate) mod late_models;
@@ -190,6 +191,8 @@ pub struct MaterialData {
     /// The extra texture: `$selfillummask` on models, `$blendmodulatetexture` on
     /// WorldVertexTransition (`blend::aux_key`).
     pub aux: Option<Arc<GpuImage>>,
+    /// `VolumeClouds`: three textures that turn at their own speeds (`clouds`).
+    pub clouds: bool,
     pub aux_path: Option<String>,
     pub terrain_ssbump: bool,
     pub bump2: Option<(String, Arc<GpuImage>)>,
@@ -276,6 +279,7 @@ impl Default for MaterialData {
             ssbump: false,
             self_illum: None,
             aux: None,
+            clouds: false,
             aux_path: None,
             terrain_ssbump: false,
             bump2: None,
@@ -470,7 +474,10 @@ pub(super) fn metadata(definition: &Definition) -> Result<MaterialData> {
         two_sided: scalar(p, "$nocull", 0.)?.trunc() != 0.,
         half_lambert: scalar(p, "$halflambert", 0.)?.trunc() != 0.,
         opacity: scalar(p, "$alpha", 1.)?.clamp(0., 1.),
-        unlit: definition.shader.eq_ignore_ascii_case("unlitgeneric") || modulate.is_shader(),
+        unlit: definition.shader.eq_ignore_ascii_case("unlitgeneric")
+            || modulate.is_shader()
+            || clouds::is(definition),
+        clouds: clouds::is(definition),
         no_fog: scalar(p, "$nofog", 0.)?.trunc() != 0.,
         eye_fallback: definition.shader.eq_ignore_ascii_case("eyes_dx8"),
         modulate,

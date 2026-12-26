@@ -5366,3 +5366,18 @@ control points are other entities. Three parts, and no system is known by name i
 
 Left out, and named in the run report: `Collision via traces`, `Color Light From Control Point`,
 the second sequence of `$dualsequence` materials, `$depthblend`, and `Refract` materials as particles.
+
+## Scaled props, portal clouds and shock waves (2026-12-26)
+
+- **Entity (`scalable_props.rs`).** `prop_scalable` is a model without collision or shadow. `SetScaleX`,
+  `SetScaleY` and `SetScaleZ` name a scale and the seconds to reach it from the current one, on a
+  smooth curve. Only props an input has reached are kept; `placement.rs` puts the scale on the
+  entity's root at the drawn time, so bounds and culling follow. The original scales along the
+  world's axes; ours turns that into the model's axes, exact for right angles and for one scale
+  across the turn, which is all the installed maps have.
+- **`VolumeClouds` (`assets/clouds.rs`, `SOURCE_CLOUDS`).** Three textures turn about their middle at
+  their own speeds, in ten layers that part with the view angle. They take the base, second and
+  extra texture slots, so no material grew. It is a pipeline variant: other materials do not pay.
+- **`Aftershock`.** The shell of a shock wave is a kind of Refract material: it bends, blurs and tints
+  the frame behind it and fades at its silhouette and where the ground cuts it.
+- **Missing.** The `Core` shader of `prop_coreball`.

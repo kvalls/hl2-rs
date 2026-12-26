@@ -336,7 +336,7 @@ fn plan_one(vfs: &Vfs, name: &str, hdr: bool, jobs: &mut JobPlan) -> PlannedMate
             res
         })
     };
-    let base2 = planned("$basetexture2", jobs);
+    let base2 = super::blend::second_base_key(&def).and_then(|key| planned(key, jobs));
     let bump2 = if super::blend::dual_normal(&def) {
         planned("$bumpmap2", jobs)
     } else {

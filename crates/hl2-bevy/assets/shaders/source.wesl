@@ -306,9 +306,42 @@ fn refraction_frame(uv: vec2<f32>) -> vec3<f32> {
     let at = clamp(uv, vec2(0.001), vec2(0.999));
     return textureSampleLevel(view_transmission_texture, view_transmission_sampler, at, 0.0).rgb;
 }
+// Aftershock (Source SDK aftershock_ps2x.fxc): the frame behind the shell of a shock wave, bent by
+// two layers of moving bumps, blurred and tinted; phong_tint holds the silhouette's color and
+// thickness, phong_fresnel the heights where the ground hides it and the blur.
+@if(SOURCE_REFRACT)
+fn aftershock(mesh: VertexOutput) -> vec4<f32> {
+    let fall = vec2(0.0, fract(scene_time() * 0.1));
+    let drift0 = textureSample(base_texture, base_sampler, mesh.uv * 3.0 - fall).xy * 0.03;
+    let drift1 = textureSample(base_texture, base_sampler, mesh.uv * 16.0 - fall).xy * 0.03;
+    let bump0 = textureSample(base_texture, base_sampler, mesh.uv + drift0).xyz * 2.0 - 1.0;
+    let bump1 = textureSample(base_texture, base_sampler, mesh.uv * 8.0 + drift1).xyz * 2.0 - 1.0;
+    let n = normalize(mesh.world_normal);
+    let bent = bump_normal(mesh, n, bump0 + 0.5 * bump1);
+    let to_eye = normalize(view.world_position - mesh.world_position.xyz);
+    var mask = saturate(dot(to_eye, n) * (2.0 - material.phong_tint.w));
+    mask *= smoothstep(material.phong_fresnel.x, material.phong_fresnel.y, n.y);
+    mask *= mask;
+    let rim = saturate(mask * (1.0 - mask) * 4.0);
+    let screen = (mesh.position.xy - view.viewport.xy) / view.viewport.zw;
+    let at = screen + (view.clip_from_world * vec4(bent, 0.0)).xy * (material.self_illum.x * mask);
+    let blur = material.phong_fresnel.z * mask;
+    let rgb = (refraction_frame(at)
+        + refraction_frame(at + vec2(-0.0876, 0.9703) * blur)
+        + refraction_frame(at + vec2(0.4802, 0.5651) * blur)
+        + refraction_frame(at + vec2(0.1851, 0.1580) * blur)
+        + refraction_frame(at + vec2(-0.2616, -0.0617) * blur)
+        + refraction_frame(at + vec2(-0.5477, -0.6603) * blur)
+        + refraction_frame(at + vec2(-0.5325, 0.0711) * blur)
+        + refraction_frame(at + vec2(-0.0751, -0.8954) * blur)
+        + refraction_frame(at + vec2(0.6384, 0.4054) * blur)) / 9.0;
+    let tinted = rgb * mix(vec3(1.0), material_tint().rgb, mask);
+    return vec4(tinted * (1.0 + rim * rim * rim * material.phong_tint.rgb), mask);
+}
 @if(SOURCE_REFRACT)
 fn refract(mesh: VertexOutput) -> vec4<f32> {
     let flags = u32(material.self_illum.y + 0.5);
+    if (flags & 32u) != 0u { return aftershock(mesh); }
     // TextureScroll on $bumptransform moves the normal and tint textures together.
     let uv = mesh.uv + fract(material.self_illum.zw * scene_time());
     let normal = textureSample(base_texture, base_sampler, uv);
@@ -350,6 +383,36 @@ fn refract(mesh: VertexOutput) -> vec4<f32> {
         }
     }
     return vec4(rgb, alpha);
+}
+// VolumeClouds (Source SDK volume_clouds_vs20.fxc, volume_clouds_ps2x.fxc): three textures turn
+// about their middle at 4, 2 and 1 times 0.065 radians a second, in ten layers from the highest
+// down, each shifted along the view.
+@if(SOURCE_CLOUDS)
+fn clouds(mesh: VertexOutput) -> vec4<f32> {
+    let n = normalize(mesh.world_normal);
+    let eye = normalize(mesh.world_position.xyz - view.world_position);
+    let lean = 0.005 * vec2(dot(eye, bump_normal(mesh, n, vec3(1.0, 0.0, 0.0))),
+        dot(eye, bump_normal(mesh, n, vec3(0.0, 1.0, 0.0))));
+    // Whole turns taken off: the middle and inner angles are multiples of the outer one.
+    let angle = fract(scene_time() * 0.065 / 6.2831853) * 6.2831853;
+    let outer = mat2x2(cos(angle), sin(angle), -sin(angle), cos(angle));
+    let middle = outer * outer;
+    let inner = middle * middle;
+    let uv = mesh.uv - 0.5;
+    var rgb = vec3(0.0);
+    var through = 1.0;
+    for (var j = 9.0; j >= 0.0; j -= 1.0) {
+        let at = uv + lean * j;
+        let a = textureSample(base_texture, base_sampler, saturate(inner * at + 0.5));
+        let b = textureSample(iris_texture, iris_sampler, saturate(middle * at + 0.5));
+        let c = textureSample(aux_texture, aux_sampler, saturate(outer * at + 0.5));
+        let cover = 1.0 - (1.0 - a.a) * (1.0 - b.a) * (1.0 - c.a);
+        // The shader's own numbers for its textures.
+        let blend = saturate(pow(cover, mix(5.0, 0.8625, j / 9.0)));
+        rgb = a.rgb * a.a + b.rgb * b.a + srgb_to_linear(c.rgb) * c.a + rgb * (1.0 - blend);
+        through *= 1.0 - blend;
+    }
+    return vec4(rgb * view.exposure, 1.0 - through);
 }
 fn srgb_to_linear(color: vec3<f32>) -> vec3<f32> {
     return select(pow((color + vec3(0.055)) / 1.055, vec3(2.4)), color / 12.92, color <= vec3(0.04045));
@@ -673,6 +736,9 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         let refracted = refract(mesh);
         if no_fog { return refracted; }
         return vec4(fog::apply_fog_exposed(refracted.rgb, mesh.world_position.xyz), refracted.a);
+    }
+    @if(SOURCE_CLOUDS) {
+        return clouds(mesh);
     }
     // Linear light: the sampler decodes sRGB before it filters (SDK EnableSRGBRead), except for
     // DecalModulate/Modulate, whose texture stays in gamma.

@@ -99,6 +99,7 @@ pub mod player_mods;
 pub mod point_spotlight;
 pub mod posed_colliders;
 pub mod projectile_visuals;
+pub mod scalable_props;
 
 pub mod attention;
 pub mod gestures;

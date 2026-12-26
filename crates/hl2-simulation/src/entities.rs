@@ -503,6 +503,7 @@ pub struct Scene {
     pub sprites: crate::env_sprite::EnvSprites,
     pub map_effects: crate::map_effects::MapEffects,
     pub placed_systems: crate::placed_systems::PlacedSystems,
+    pub scalable_props: crate::scalable_props::ScalableProps,
     pub func_trains: crate::func_train::FuncTrains,
     /// The new game's intro: script_intro and env_credits' logo.
     pub intro: crate::script_intro::Intro,

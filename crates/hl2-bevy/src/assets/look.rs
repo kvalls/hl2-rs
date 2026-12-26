@@ -150,6 +150,7 @@ mod tests {
         let glass = MaterialData {
             translucent: true,
             refract: Some(super::super::refract::Refract {
+                aftershock: None,
                 masked: false,
                 amount: 1.,
                 blur: true,

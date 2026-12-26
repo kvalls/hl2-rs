@@ -411,6 +411,7 @@ fn append_entity_models(world: &mut World, vfs: &Vfs) {
                     | "prop_dynamic_override"
                     | "prop_door_rotating"
                     | "prop_ragdoll"
+                    | "prop_scalable"
                     | "prop_vehicle_airboat"
                     | "raggib"
                     | "prop_vehicle_choreo_generic"
@@ -475,6 +476,8 @@ fn append_entity_models(world: &mut World, vfs: &Vfs) {
                     // Dormant canisters are SOLID_NONE until launched (SDK Spawn).
                     && entity.class() != "env_headcrabcanister"
                     && entity.class() != "prop_ragdoll"
+                    // CPropScalable::Spawn makes no solid.
+                    && entity.class() != "prop_scalable"
                     // CRagGib::Spawn: FSOLID_NOT_SOLID, then a client ragdoll.
                     && entity.class() != "raggib"
                     && solid != Some("0")

@@ -70,6 +70,8 @@ impl Caster {
         let rig = world.rigs.get(&key)?;
         let entity = &world.entities[id];
         let casts = crate::assets::visible_entity(world, id)
+            // CPropScalable::Spawn: EF_NOSHADOW.
+            && entity.class() != hl2_simulation::scalable_props::CLASS
             && entity
                 .get("disableshadows")
                 .is_none_or(|v| v.trim().parse::<i32>().unwrap_or(0) == 0);

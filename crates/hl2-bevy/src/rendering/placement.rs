@@ -21,6 +21,7 @@ pub(super) fn place_entities(
     sim: &crate::simulation::Simulation,
     blend: Option<&crate::tick_blend::TickBlend>,
 ) {
+    let time = crate::tick_blend::drawn_time(game, blend);
     for (owner, mut transform, mut visibility, weapon) in entities {
         // Physics props and brush movers blend across the tick like retail's.
         let Some((origin, rotation)) = crate::tick_blend::drawn_pose(game, sim, blend, owner.0)
@@ -28,7 +29,11 @@ pub(super) fn place_entities(
             *visibility = Visibility::Hidden;
             continue;
         };
-        let pose = entity_transform(origin, rotation);
+        let mut pose = entity_transform(origin, rotation);
+        if let Some(scale) = game.scene.prop_scale(owner.0, time) {
+            // Local axes as `source_to_bevy` names them.
+            pose.scale = bevy::math::Vec3::new(scale.x, scale.z, scale.y);
+        }
         if *transform != pose {
             *transform = pose;
         }
