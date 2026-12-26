@@ -3,7 +3,7 @@
 use super::{Delivery, Scene};
 use crate::entities::ScenePause;
 
-/// Start, Pause, Resume, Cancel.
+/// Start, Pause, Resume, Cancel, InterjectResponse.
 pub(super) fn choreographed_scene(scene: &mut Scene, d: &Delivery) -> bool {
     let id = d.id;
     match d.input {
@@ -29,6 +29,7 @@ pub(super) fn choreographed_scene(scene: &mut Scene, d: &Delivery) -> bool {
             }
         }
         "cancel" => scene.cancel_choreography(id),
+        "interjectresponse" => scene.ask_for_interjection(id, &d.pending.parameter),
         _ => return false,
     }
     true

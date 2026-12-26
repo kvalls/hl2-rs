@@ -57,6 +57,10 @@ impl Globals {
             .get(&name.to_ascii_lowercase())
             .map_or(GlobalState::Off, |g| g.0)
     }
+    /// Every state in the table (GlobalEntity_GetNumGlobals).
+    pub fn states(&self) -> impl Iterator<Item = (&str, GlobalState)> {
+        self.table.iter().map(|(name, g)| (name.as_str(), g.0))
+    }
     pub fn is_on(&self, name: &str) -> bool {
         self.state(name) == GlobalState::On
     }

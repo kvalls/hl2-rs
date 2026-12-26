@@ -2028,7 +2028,7 @@ pub fn apply_hit(
     } else {
         bullet_impulse(ammo_type)
     };
-    physics.impulse_at(id, direction * (force / 39.37), hit.position);
+    physics.damage_push(world, id, direction * (force / 39.37), Some(hit.position));
     let Some(e) = entity else {
         return false;
     };

@@ -38,6 +38,7 @@ use serde::Serialize;
 use source_assets::vpk::Vfs;
 use std::collections::BTreeMap;
 mod actbusy_host;
+mod answers;
 mod apcs;
 mod awake;
 use actbusy_host::HintSearch;
@@ -744,9 +745,7 @@ impl AiRuntime {
             held_weapons,
             was_enabled: false,
             sound_wait: BTreeMap::new(),
-            ally: vfs
-                .map(super::ally_speech::AllySpeech::load)
-                .unwrap_or_default(),
+            ally: super::ally_speech::AllySpeech::load(vfs, world),
             combine_question: 0,
             rally_locks: BTreeMap::new(),
             assault_used: BTreeMap::new(),
@@ -847,7 +846,7 @@ impl AiRuntime {
         transients: &[ActorHull],
         player: PlayerState,
     ) {
-        self.take_damage_reports(world, scene, player);
+        self.take_reports(world, scene, physics, player);
         if let Some(value) = self.stunstick_damage {
             super::metropolice::STUNSTICK_DAMAGE.with(|d| d.set(value));
         }

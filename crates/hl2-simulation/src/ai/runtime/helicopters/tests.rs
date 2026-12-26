@@ -52,7 +52,7 @@ impl Rig {
         }
     }
 
-    fn run(&mut self, seconds: f64, mut each: impl FnMut(&Self)) {
+    pub fn run(&mut self, seconds: f64, mut each: impl FnMut(&Self)) {
         for _ in 0..(seconds / 0.015).round() as usize {
             let Self { world, scene, .. } = self;
             scene.tick(world, self.player.feet, 0.015);

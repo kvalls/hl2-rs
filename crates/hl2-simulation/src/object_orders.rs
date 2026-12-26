@@ -20,6 +20,8 @@ pub enum Order {
     Stop(Hold),
     Wake,
     Sleep,
+    /// EnableDamageForces, DisableDamageForces: whether damage pushes it.
+    DamageForces(bool),
     /// ForceDrop: the player lets go of what they carry (ForceDropOfCarriedPhysObjects).
     Drop,
     /// CBaseEntity::Teleport; without a rotation it stays turned as it is.
@@ -69,6 +71,9 @@ impl Inventory {
                 Order::Stop(hold) => physics.disable_motion(id, hold),
                 Order::Wake => physics.rest_object(id, false),
                 Order::Sleep => physics.rest_object(id, true),
+                Order::DamageForces(on) => {
+                    physics.motion.damage_forces.insert(id, on);
+                }
                 Order::Drop => self.drop_carried(weapons, physics, scene, world, id),
                 Order::Move { origin, rotation } => physics.teleport_object(id, origin, rotation),
                 Order::Device(input) => scene.device_input(world, physics, id, input),

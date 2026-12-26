@@ -332,7 +332,7 @@ impl Gameplay {
         if let Some(text) = skill.as_deref() {
             scene.skill = hl2_simulation::skill::Skill::parse(text, 2);
         }
-        let mut ai = hl2_simulation::ai::runtime::AiRuntime::new(&world, Some(vfs));
+        let mut ai = hl2_simulation::ai::runtime::AiRuntime::load(&mut world, vfs);
         ai.enabled = AI_ENABLED.load(std::sync::atomic::Ordering::Relaxed);
         scene.load_vehicles(&world, vfs);
         Ok(Self::from_prepared(

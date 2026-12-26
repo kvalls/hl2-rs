@@ -24,11 +24,31 @@ mod movement;
 mod pose;
 mod resume;
 pub(super) mod scene_lock;
+pub(crate) mod spoken;
+
+impl Choreography {
+    fn new(data: Arc<ChoreoScene>) -> Self {
+        let mut order: Vec<_> = (0..data.events.len()).collect();
+        order.sort_by(|a, b| {
+            data.events[*a]
+                .start
+                .total_cmp(&data.events[*b].start)
+                .then_with(|| data.events[*a].name.cmp(&data.events[*b].name))
+        });
+        Self {
+            data,
+            order,
+            playback: None,
+            spoken: None,
+        }
+    }
+}
 
 impl Scene {
     /// Preload map choreography before simulation; no blocking asset reads in tick.
     pub fn load_choreography(&mut self, world: &World, vfs: &Vfs) -> anyhow::Result<usize> {
         use anyhow::Context;
+        self.lipsync.load_classes(vfs);
         if !world
             .entities
             .iter()
@@ -36,7 +56,6 @@ impl Scene {
         {
             return Ok(0);
         }
-        self.lipsync.load_classes(vfs);
         let bytes = vfs
             .read("scenes/scenes.image")?
             .context("installed scenes.image missing")?;
@@ -71,22 +90,8 @@ impl Scene {
         Ok(self.choreography.len())
     }
 
-    pub(super) fn install_choreography(&mut self, id: usize, data: Arc<ChoreoScene>) {
-        let mut order: Vec<_> = (0..data.events.len()).collect();
-        order.sort_by(|a, b| {
-            data.events[*a]
-                .start
-                .total_cmp(&data.events[*b].start)
-                .then_with(|| data.events[*a].name.cmp(&data.events[*b].name))
-        });
-        self.choreography.insert(
-            id,
-            Choreography {
-                data,
-                order,
-                playback: None,
-            },
-        );
+    pub(crate) fn install_choreography(&mut self, id: usize, data: Arc<ChoreoScene>) {
+        self.choreography.insert(id, Choreography::new(data));
         self.diagnostics.scenes_loaded = self.choreography.len();
     }
 
@@ -183,6 +188,20 @@ impl Scene {
             }),
             ..cue.into()
         }
+    }
+
+    /// A SPEAK event starts: its sound at the actor's mouth, and its caption.
+    fn speak_event(&mut self, world: &World, scene: &ChoreoScene, index: usize, actor: usize) {
+        let mut request =
+            self.actor_sound_request(world, actor, &scene.events[index].parameters[0]);
+        // Scenes marked ignorePhonemes play without lip sync (CVoiceData::ShouldIgnorePhonemes).
+        if let Some(a) = request.actor.as_mut().filter(|_| scene.ignore_phonemes) {
+            a.entity = None;
+        }
+        // The scene captions its master token itself (CSceneEntity::DispatchStartSpeak).
+        request.caption = false;
+        self.scene_caption(scene, index, actor, request.actor.clone());
+        self.sounds.push(request);
     }
 
     /// The caption of SPEAK event `index` of `scene` spoken by `actor`: only its group's
@@ -392,7 +411,10 @@ impl Scene {
                 ChoreographyState {
                     entity: *id,
                     targetname: self.ent(world, *id).get("targetname").unwrap_or("").into(),
-                    file: self.ent(world, *id).get("SceneFile").unwrap_or("").into(),
+                    file: (scene.spoken.as_deref())
+                        .or_else(|| self.ent(world, *id).get("SceneFile"))
+                        .unwrap_or("")
+                        .into(),
                     elapsed: play.map(|p| p.elapsed),
                     pause: pause_reason.is_some(),
                     pause_reason,
@@ -500,7 +522,10 @@ impl Scene {
                 .data
                 .actors
                 .iter()
-                .map(|a| self.scene_actor(world, id, &a.name, activator))
+                .map(|a| {
+                    Self::spoken_actor(id, &scene, &a.name)
+                        .or_else(|| self.scene_actor(world, id, &a.name, activator))
+                })
                 .collect();
             scene.playback = Some(Playback {
                 elapsed: 0.,
@@ -612,7 +637,7 @@ impl Scene {
         let ids: Vec<_> = self.choreography.keys().copied().collect();
         for id in ids {
             let mut scene = self.choreography.remove(&id).unwrap();
-            if self.states[id].killed {
+            if self.states[id].dead() {
                 scene.playback = None;
                 self.clear_scene_animations(id, None);
             }
@@ -647,7 +672,7 @@ impl Scene {
                             if event.name.eq_ignore_ascii_case("NULL") {
                                 continue;
                             }
-                            self.find_event_actor(world, id, &scene.data, event, &mut play.actors);
+                            self.find_event_actor(world, id, &scene, event, &mut play.actors);
                             let actor = event.actor.and_then(|actor| play.actors[actor]);
                             if event.actor.is_some() && actor.is_none() {
                                 self.unsupported_input(
@@ -679,31 +704,7 @@ impl Scene {
                                     if let Some(actor) =
                                         actor.filter(|_| !event.parameters[0].is_empty())
                                     {
-                                        if let Some(mut request) = self.scene_sound_request(
-                                            world,
-                                            id,
-                                            &scene.data.actors[event.actor.unwrap()].name,
-                                            actor,
-                                            &event.parameters[0],
-                                        ) {
-                                            // Scenes marked ignorePhonemes play without
-                                            // lip sync (CVoiceData::ShouldIgnorePhonemes).
-                                            if scene.data.ignore_phonemes {
-                                                if let Some(a) = request.actor.as_mut() {
-                                                    a.entity = None;
-                                                }
-                                            }
-                                            // The scene captions its master token itself
-                                            // (CSceneEntity::DispatchStartSpeak).
-                                            request.caption = false;
-                                            self.scene_caption(
-                                                &scene.data,
-                                                index,
-                                                actor,
-                                                request.actor.clone(),
-                                            );
-                                            self.sounds.push(request);
-                                        }
+                                        self.speak_event(world, &scene.data, index, actor);
                                     }
                                 }
                                 EventType::Gesture => {
@@ -883,9 +884,10 @@ impl Scene {
                                 EventType::Loop | EventType::SubScene => {
                                     self.control_event(&mut play, &scene, index)
                                 }
-                                EventType::Interrupt
-                                | EventType::PermitResponses
-                                | EventType::Unspecified => {
+                                EventType::PermitResponses => {
+                                    self.permit_answers(actor, event);
+                                }
+                                EventType::Interrupt | EventType::Unspecified => {
                                     self.unsupported_input(
                                         "logic_choreographed_scene",
                                         &format!("event:{:?}", event.kind),
@@ -940,7 +942,10 @@ impl Scene {
                     }
                 }
             }
-            self.choreography.insert(id, scene);
+            // One that a character played by himself is over with its end.
+            if scene.spoken.is_none() || scene.playback.is_some() {
+                self.choreography.insert(id, scene);
+            }
         }
     }
 }

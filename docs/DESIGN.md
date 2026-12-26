@@ -2721,6 +2721,27 @@ Validation: unit tests of the mind, the flight, the gun, the container and the s
 
 Since rapier 0.36 the sweep of fast bodies leaves out a cylinder inside a compound, which was the grenade's shape: hard throws passed walls 16 units thick. It is a prism of 32 sides now, whose contacts with large brushes are exact as well (a cylinder's normals leaned by up to 9 degrees). Friction works against the way each contact slides: the solver bounds it by the push that every direction would need, which brakes a long thin body across its way when it lands on one end. A landing brakes half as much, fitted to five throws recorded in retail; the replay of these five is a test of the simulation (`projectiles/frag_replay.rs`). The solver's bound holds for every other body too; whether it shows on props is not known.
 
+14z-z35. Answers to the player (2026-12-26)
+
+Nobody answered the player's Use: citizens fired no OnPlayerUse, and the lines of the first maps ("Don't drink the water") did not exist here. They are answers of the talker rules, chosen by contexts.
+
+- Contexts (`entities/contexts.rs`): the key ResponseContext and the inputs AddContext, RemoveContext and ClearContext of every entity; "name:value:seconds", several with commas. The rules ask for a character's own contexts, the global states, and the world's with "world" before their names. A rule may leave a context on its speaker or on the world (applycontext).
+- Use (`ai/runtime/answers.rs`): OnPlayerUse, then CNPC_Citizen::SimpleUse: the rules' answer to TLK_USE, else a greeting the first time and small talk later; OnDenyCommanderUse when he has nothing of the last two to say and does not follow the player anyway. Barney and Alyx only answer TLK_USE, no sooner than their last answer allows. Who is used answers while another ally talks, but not while he speaks himself, under a script, or in a scene with a line still to come. What a prop thrown by the player hits says so (TLK_PLYR_PHYSATK).
+- Scenes of one's own (`entities/choreography/spoken.rs`, the SDK's CInstancedSceneEntity): an answer that is a scene plays with its face, gestures, looks and captions under its speaker's id, which no map scene has; it is gone when it ends, when he dies or when he answers anew. The allies' calls in a fight play their whole scenes the same way now, not only their first sound. The only actor of such a scene is its speaker, whatever name the file has for him.
+- Loading: the answers to the player are loaded for what the map has people, names, contexts and a global state for (`ai/talker/on_map.rs`): five waves more on d1_trainstation_01. The rules and scenes take under 0.1 s off the main thread, as before.
+- The SDK's odds are the percentage of answers that stay unsaid; ours had it the other way round.
+- Remarks in a scene (InterjectResponse, 21 outputs in Kleiner's lab): one of its actors, in random order, for whom the rules have an answer to what fell over, and whose part leaves time for the whole of it (PERMIT_RESPONSES events). A search uses up what a `norepeat` answer has, spoken or not. In a test on the installed map Kleiner and Alyx make theirs in lab02_lcs, Kleiner in lab03a_lcs; Barney has none of his there.
+
+Checked against the Source SDK 2013 and the installed rules, scenes and maps; the retail binary was not read for it. On the installed d1_trainstation_01 to _03 and d1_canals_01 (a test) everybody was used once: who has an answer in the rule files gives it, whose rule is empty stays silent. Not built: the squad that follows the player (TLK_QUESTION and its answer when a free citizen is used in d3_c17), vortigaunts, who heal on Use, the general small talk between citizens. **Not seen or heard in the game yet.**
+
+14z-z36. What damage pushes (2026-12-26)
+
+- Explosions pushed objects 7.6 times too weakly: CalculateExplosiveDamageForce gives 75 kg four units a second for each point of damage (400 at most, 15 % more or less), towards the middle of the object. `Physics::damage_push` takes every push of bullets, bolts and blasts.
+- A blast sets moving what a strong enough push frees (`forcetoenablemotion`); until now only bullets did.
+- The key `nodamageforces` and the inputs EnableDamageForces and DisableDamageForces: damage that does not push (the two wooden piers of d1_canals_07, whose parts must not fly before a leg breaks, and four props of later maps). The push that sets a held one moving still counts.
+
+Source SDK 2013 and the installed maps; the server's strings name the key. Not compared with retail in the game: how far barrels and crates fly is **not tested** there, and replays with explosions may change.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.

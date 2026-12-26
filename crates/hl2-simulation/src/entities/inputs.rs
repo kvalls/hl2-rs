@@ -166,6 +166,14 @@ const HANDLERS: &[(&str, Handler)] = &[
 
 pub(super) use lights::spawn_lights;
 
+/// The inputs of the entity's class, and the contexts that every entity can have.
+pub(super) fn of_its_class(scene: &mut Scene, d: &Delivery) -> bool {
+    if matches!(d.input, "addcontext" | "removecontext" | "clearcontext") {
+        scene.context_input(d.world, d.id, d.input, &d.pending.parameter);
+        return true;
+    }
+    handler(d.class).is_some_and(|handle| handle(scene, d))
+}
 /// The handler of `class`'s own inputs, if it has any.
 pub(super) fn handler(class: &str) -> Option<Handler> {
     HANDLERS

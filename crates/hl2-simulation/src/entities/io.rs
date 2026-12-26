@@ -265,7 +265,7 @@ impl Scene {
             input: &input,
             value,
         };
-        if inputs::handler(class).is_some_and(|handle| handle(self, &delivery)) {
+        if inputs::of_its_class(self, &delivery) {
             return;
         }
         // Inputs every entity takes.

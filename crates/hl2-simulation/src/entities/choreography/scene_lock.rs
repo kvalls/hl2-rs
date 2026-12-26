@@ -24,6 +24,10 @@ pub(in crate::entities) struct SceneActors {
     until: BTreeMap<usize, (f64, usize)>,
     /// NPCs whose AI does not give in to a scene now (EnterSceneSequence answered false).
     refused: BTreeSet<usize>,
+    /// Until when PERMIT_RESPONSES events let each actor say something of his own.
+    pub answers_until: BTreeMap<usize, f64>,
+    /// What an InterjectResponse input asks the actors of a scene to say.
+    pub interjection: Option<super::spoken::Interjection>,
     /// The upper bodies FACE events turn.
     pub twists: BTreeMap<usize, Twist>,
 }

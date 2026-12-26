@@ -14,6 +14,7 @@ pub mod brush_triggers;
 pub mod buttons;
 pub mod charging;
 mod color_correction;
+pub(crate) mod contexts;
 mod door_sounds;
 mod door_use;
 mod facing_queue;
@@ -153,6 +154,8 @@ struct Choreography {
     data: Arc<ChoreoScene>,
     order: Vec<usize>,
     playback: Option<Playback>,
+    /// The file of a scene that a character plays by himself.
+    spoken: Option<String>,
 }
 #[derive(Clone)]
 struct SceneAnimation {
@@ -435,6 +438,7 @@ pub struct Scene {
     watery_deaths: BTreeMap<usize, brush_triggers::WateryDeath>,
     unsupported: BTreeSet<String>,
     choreography: BTreeMap<usize, Choreography>,
+    contexts: contexts::Contexts,
     pub movement_commands: Vec<SceneMoveCommand>,
     movement_ready: BTreeMap<crate::npc::GoalKey, crate::npc::Progress>,
     scene_actors: choreography::scene_lock::SceneActors,

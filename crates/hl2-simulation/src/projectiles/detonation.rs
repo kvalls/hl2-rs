@@ -192,7 +192,14 @@ impl Projectiles {
                     continue;
                 }
             }
-            physics.impulse(id, delta.normalize_or_zero(), amount);
+            let middle = physics.entity_world_bounds(id);
+            let middle = middle.map_or(target, |(mins, maxs)| (mins + maxs) * 0.5);
+            let push = blast_push(
+                middle - origin,
+                amount,
+                crate::fire::roll(id, scene.time, 11),
+            );
+            physics.damage_push(world, id, push, None);
             if damageable {
                 damage.push(Damage {
                     target: DamageTarget::Entity(id),
@@ -223,6 +230,13 @@ impl Projectiles {
     }
 }
 
+/// CalculateExplosiveDamageForce (kg m/s): 4 units a second for 75 kg with each point of damage,
+/// 400 at most, up to 15 % more or less.
+fn blast_push(way: Vec3, damage: f32, roll: f32) -> Vec3 {
+    let force = (damage * 75. * 4.).min(75. * 400.) * (0.85 + 0.3 * roll);
+    way.normalize_or_zero() * force / 39.37
+}
+
 /// A grenade's detonation shake for the player standing at `player_feet`.
 pub(super) fn grenade_shake(scene: &mut Scene, origin: Vec3, player_feet: Vec3) {
     let now = scene.time;
@@ -232,6 +246,14 @@ pub(super) fn grenade_shake(scene: &mut Scene, origin: Vec3, player_feet: Vec3) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_blast_gives_75_kg_four_units_a_second_for_each_point_of_damage() {
+        let speed = |damage, roll| blast_push(Vec3::Y * 9., damage, roll).y * 39.37 / 75.;
+        assert!((speed(50., 0.5) - 200.).abs() < 0.01);
+        assert!((speed(500., 0.5) - 400.).abs() < 0.01);
+        assert!((speed(50., 0.) - 170.).abs() < 0.01);
+    }
 
     /// d1_canals_01a's barrels: one with damage, one for show (flags 1), one for its sound only.
     #[test]
