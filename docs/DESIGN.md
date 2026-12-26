@@ -1,5 +1,20 @@
 # Design
 
+## Offline checks after an incomplete handoff (2026-12-26)
+
+Compare the flags recorded at the constructor call site with the last
+flag-setting instruction on each possible path. Test the arithmetic
+independently on controlled inputs, including examples where both paths
+could leave the same flags. Check the constructor's return against the
+nonzero and null publication cases. Keep compatibility with a path distinct
+from observing its calls or identifying a virtual target.
+
+For the next consumer, follow the bounded static argument route from the
+initializer through the later accumulation wrapper. Separate output buffers,
+the borrowed parameter pointer, optional callbacks and an actual indexed
+word read. Use only already identified code regions and source anchors.
+No new retail execution or runtime implementation is part of these checks.
+
 ## Conditions for a single retail handoff observation (2026-12-26)
 
 Use the existing guarded launch with a private write location. Admit only the

@@ -1,5 +1,27 @@
 # MODLOG
 
+## 2026-12-26 â€¢ Preserve a rejected retail trace
+
+- **Agent and model** â€” Codex Desktop, GPT-6 family. Exact identifier unavailable.
+  The chronology subagent reviewed the event prefix. The endpoints subagent
+  reviewed the fixed observer. The guard review subagent checked startup,
+  supervisor admission and forced closure.
+- **Changed** â€” Documented the safeguards, failed control check and diagnostic
+  interval from one Windows retail attempt. No runtime source changed.
+- **Why** â€” The previous accepted trace stopped at getter return.
+- **Tested how** â€” Checked startup on an empty test program, exercised job
+  shutdown and timeout in controlled processes, then reviewed one retail run.
+  Independently replayed the recorded interval and the cleanup records.
+- **Result** â€” All six endpoint rows are present. The command guard refused
+  before the first helper ran. Forced closure invalidates clean acceptance.
+  The selected settings and desktop cursor bounds matched at the endpoints.
+- **Still open** â€” No failed guard snapshot, final observer summary, normal
+  shutdown, screenshot, later pose read or rendered result. Rust builds,
+  gameplay parity and other platforms were **not tested**.
+- **Next** â€” Check what the saved register flags can distinguish about the
+  optional diagnostic branch. Keep any result conditional on the recorded
+  instruction windows and separate from the rejected run's disposition.
+
 ## 2026-12-26 â€¢ Compare observed and unobserved handoff tests
 
 - **Agent and model** â€” Codex Desktop, GPT-6 family. Exact identifier unavailable.

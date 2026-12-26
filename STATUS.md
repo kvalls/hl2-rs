@@ -1,5 +1,29 @@
 # STATUS
 
+## Retail handoff attempt rejected after capture (2026-12-26 MUâ€“NB)
+
+The observer reached the initializer call site. The supervisor then refused
+the first control command because it could not confirm ownership. It stopped
+its own job. Both processes exited 52. The job was empty at the final check.
+No screenshot or quit command was sent. The failed check combined several
+conditions and did not retain the failing snapshot. Its cause is unknown.
+
+The available trace ends at event 478. It has no final module unload, process
+exit event or end summary. At that cutoff 34 armed peers lacked a recorded
+retirement. The recorded process exits do not fill those gaps. The last
+accepted retail observation for this chain still ends at getter return.
+
+Preserve the rejected interval for diagnostics only. The controlled tests and
+the partial retail record agree on the sampled handoff layout. There is no
+proof that the initializer executed or that any later consumer read a pose
+word. No retry, runtime change, campaign result or parity claim.
+
+Two early supervision tests failed. One assumed implicit stream inheritance
+and another assumed a two-process job. Explicit forwarding and a live list of
+job members exposed two additional console hosts in the revised tests. A
+separate review also rejected the initial supervisor's deadline handling
+before launch. See docs/validation.md for the corrected tests.
+
 ## Cycle and context handoff in controlled tests (2026-12-26 MPâ€“MT, MW)
 
 Four of eight recorded 32-bit test calls reached the initializer call site.

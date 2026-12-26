@@ -1,5 +1,50 @@
 # Local validation — 2026-10-05
 
+## Replaying a rejected retail handoff (2026-12-26)
+
+Two prelaunch checks were clear. The control check after capture failed.
+A valid earlier foreground or cursor observation cannot substitute for the
+missing command-time snapshot. The supervisor recorded an ownership error,
+forced cleanup and two exits with code 52 after 55.094 seconds. The
+70-second watchdog did not fire. Six selected setting entries and cursor
+bounds matched. There were no remaining job members. The evidence cannot
+identify a specific competing program or prove clean application shutdown.
+
+| Recorded boundary | Evidence |
+|---|---|
+| Startup | Two first-chance breaks inside the expected executable loader mappings |
+| Client loads | Two intervals at one base, only the first with a recorded unload |
+| Event prefix | 478 events, 46 thread lifetimes and 125 context triples |
+| Debug ownership | 59 acquisitions, 23 idle restorations, one selected restoration, one armed exit and 34 outstanding at cutoff |
+| Read results | 523 complete transfers totaling 29,880 bytes, including 450 code reads |
+| Selected interval | Events 436â€“478, with 13 pairs totaling 744 bytes at the six handoff stops |
+| Missing conclusion | No final continuation witness, process-exit event, end summary or visual check |
+
+Replay only the original records. Stop at the last event and require the
+same lifetime, generation, frame and activation throughout the selected
+interval. Keep thread exits separate from restorations. Independently join
+each pointer, count, byte length, result and recorded payload. Compare the
+two representations of the floating-point registers. All six phase rows
+share a tick value. Their elapsed time cannot be resolved within that tick.
+
+The chronology review rejected 209 altered inputs, the endpoint review
+rejected 502 and the closure review rejected 51. These checks reproduce a
+rejected run. They do not restore the missing observations.
+
+### Preflight controls
+
+An empty 32-bit test program exercised both loader mappings and 44 safety
+checks. The revised supervisor tests required explicit stream forwarding,
+verified process handles and an empty final job. Both ordinary exit and
+forced termination passed. A review caught a path that could accept command
+completion after the deadline. The corrected supervisor applied the time
+remaining to the launch, commands and wait. Nine boundary cases and a
+quarter-second timeout test passed before the retail attempt.
+
+Future command checks should record the decision before invoking a helper,
+including each failed or skipped condition. Preserve the refusal if any
+ownership check fails.
+
 ## Controlled animation handoff replay (2026-12-26)
 
 The Windows test recorded 570 events, 340 stops, 402 context triples and

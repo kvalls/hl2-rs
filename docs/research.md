@@ -1,5 +1,29 @@
 # Sources and native research
 
+## Diagnostic interval from an incomplete retail run (2026-12-26)
+
+**The retail attempt failed clean acceptance.** The observer flushed the
+last capture marker before continuing that event. The file cannot establish
+that the process resumed from the last stop.
+
+Within the retained interval, one lifetime and one module generation account
+for 43 consecutive stops. The getter returned a count of eleven at each of
+twelve checks. The eleven sampled source words agree with their destination
+samples and with the prefix at caller resume. Thirteen remaining words agree
+at the two sampled endpoints. They have no established parameter meaning.
+
+At the scalar load, the low word of XMM0 changed. Its upper 96 bits were
+already zero. The object and stack samples agree with the new low word.
+The constructor arguments and the later four-field samples agree on a
+wrapper, mask, borrowed array address and zero callback. The same nonzero
+context address appears at return and immediately before the initializer
+call. The two output addresses agree with the earlier samples.
+
+These are relations between retained samples. Neither a read by a later
+consumer nor continuous equality between stops follows. Four source words
+differ from the earlier successful getter run. The two records come from
+separate processes and have no established actor correspondence.
+
 ## What the animation context borrows (2026-12-26)
 
 The client path in Source SDK `game/client/c_baseanimating.cpp` calls the
