@@ -767,7 +767,7 @@ impl Behavior for Metropolice {
             .unwrap_or_else(|| "SCHED_FAIL".into())
     }
     /// TranslateSchedule.
-    fn translate_schedule(&mut self, name: &str, npc: &AiNpc, ctx: &Context) -> String {
+    fn translate_schedule(&mut self, name: &str, npc: &mut AiNpc, ctx: &Context) -> String {
         if let Some(name) = self.gun.translate(name, npc, ctx) {
             return name.into();
         }

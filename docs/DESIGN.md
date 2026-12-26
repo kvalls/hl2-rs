@@ -2783,6 +2783,18 @@ Source SDK 2013 (citadel_effects.cpp, env_alyxemp.cpp, c_citadel_effects.cpp, c_
 
 A `scripted_sequence` without SF_SCRIPT_REPEATABLE is gone once its post idle has played, or its action without one, unless that idle loops; from then on BeginSequence and MoveToPosition do nothing (Source SDK scripted.cpp PostIdleDone, `m_bInitiatedSelfDelete`). Before, any trigger that fired twice played such a script again: 72 of the 96 scripts of d1_trainstation_01, 02, 03, 05 and d1_canals_01 are of this kind. Retail removes it 0.1 s later; ours at once. Unit test; the replays have not run on it.
 
+14z-z43. Two of a squad shoot at one enemy (2026-12-26)
+
+Every member of a squad shot at once; only manhacks took turns. Source gives a squad two attack slots per enemy (SQUAD_SLOT_ATTACK1 and 2), and what somebody without one does depends on the class (Source SDK ai_squad.cpp, ai_basenpc_squad.cpp, npc_metropolice.cpp, npc_combine.cpp, npc_playercompanion.cpp, npc_citizen17.cpp, npc_headcrab.cpp; retail not compared):
+
+- `ai::squad::Slots`, one per NPC: what it holds and what it sees of its mates' slots. The runtime lets it look before it chooses and writes back after; it is given up at every change of schedule, with the enemy, on death and on leaving the squad. Alone every slot is free.
+- Gun cops shoot from one slot for 2 to 6 s, then need the other or advance (TryToEnterPistolSlot); one of a squad charges at a time.
+- Soldiers (`humanoid/combine.rs`): without a slot they throw a grenade (one at a time) or take cover, wait there until a slot is free (COND_COMBINE_ATTACK_SLOT_AVAILABLE), or run at an enemy they see when no cover is found. An enemy hidden farther than 3000 units away is approached by all. A new enemy: the first who can opens fire at once, the leader shoots too or keeps watch, the others throw, press on or take cover.
+- Citizens and other companions stand off without a slot; whoever shoots while walking needs one too, except the companions with a name.
+- Fast headcrabs: two leap, four chase, the others patrol.
+
+Not here: the soldiers' hand signs, the citizens' two rocket launcher slots, and the slots for deploying manhacks and arrests. Checked by unit tests (three cops take turns, three soldiers share) and the tests on the installed files; the replays have not run on it, and fights will turn out differently: each changed outcome has to be compared with retail.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.

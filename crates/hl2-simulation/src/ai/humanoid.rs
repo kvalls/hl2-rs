@@ -11,20 +11,21 @@
 mod behaviors;
 
 mod announce;
+mod combine;
+pub(super) use combine::gather_conditions as combine_conditions;
 mod push;
 pub(crate) mod train;
 use super::assault::Assault;
 use super::conditions::{
-    Cond, Conditions, COND_CAN_MELEE_ATTACK1, COND_CAN_RANGE_ATTACK1, COND_ENEMY_DEAD,
-    COND_ENEMY_OCCLUDED, COND_HEAR_DANGER, COND_HEAR_MOVE_AWAY, COND_HEAR_PHYSICS_DANGER,
-    COND_HEAVY_DAMAGE, COND_LIGHT_DAMAGE, COND_LOW_PRIMARY_AMMO, COND_NO_PRIMARY_AMMO,
-    COND_PLAYER_PUSHING, COND_SEE_ENEMY, COND_TOO_FAR_TO_ATTACK, LAST_SHARED_CONDITION,
+    Cond, Conditions, COND_HEAR_DANGER, COND_HEAR_MOVE_AWAY, COND_LOW_PRIMARY_AMMO,
+    COND_NO_PRIMARY_AMMO, COND_PLAYER_PUSHING, COND_SEE_ENEMY, LAST_SHARED_CONDITION,
 };
 use super::metropolice::CopRequest;
 use super::schedule::{
     base_select_schedule, AiNpc, Behavior, Context, Motor, Schedule, Schedules, TaskArg, TaskStatus,
 };
 use super::senses::sound;
+use super::squad::ATTACK_SLOTS;
 use super::state::NpcState;
 use glam::Vec3;
 use serde::Serialize;
@@ -82,8 +83,9 @@ pub const RPG_SAFE_DISTANCE: f32 = 200. + 64.;
 
 /// CNPC_Combine's PrescheduleThink condition while IsOnFire.
 pub const COND_COMBINE_ON_FIRE: Cond = Cond(LAST_SHARED_CONDITION + 1);
-/// CNPC_Combine's schedules used here (SDK text; COND_COMBINE_NO_FIRE and
-/// COND_COMBINE_ATTACK_SLOT_AVAILABLE need squads and are left out of the interrupts).
+/// COND_COMBINE_ATTACK_SLOT_AVAILABLE, an interrupt of SCHED_COMBINE_WAIT_IN_COVER alone.
+const COND_COMBINE_ATTACK_SLOT_AVAILABLE: Cond = Cond(LAST_SHARED_CONDITION + 2);
+/// CNPC_Combine's schedules used here (SDK text without COND_COMBINE_NO_FIRE).
 const COMBINE_SCHEDULES: &[(&str, &str)] = &[
     (
         "SCHED_COMBINE_BURNING_STAND",
@@ -156,6 +158,30 @@ const COMBINE_SCHEDULES: &[(&str, &str)] = &[
          TASK_RUN_PATH 0 TASK_WAIT_FOR_MOVEMENT 0 TASK_REMEMBER MEMORY:INCOVER \
          TASK_FACE_ENEMY 0 TASK_RELOAD 0 Interrupts COND_CAN_MELEE_ATTACK1 \
          COND_CAN_MELEE_ATTACK2 COND_HEAVY_DAMAGE COND_HEAR_DANGER COND_HEAR_MOVE_AWAY",
+    ),
+    (
+        "SCHED_COMBINE_SUPPRESS",
+        "Tasks TASK_STOP_MOVING 0 TASK_FACE_ENEMY 0 TASK_COMBINE_SET_STANDING 0 \
+         TASK_RANGE_ATTACK1 0 Interrupts COND_ENEMY_DEAD COND_LIGHT_DAMAGE COND_HEAVY_DAMAGE \
+         COND_NO_PRIMARY_AMMO COND_HEAR_DANGER COND_HEAR_MOVE_AWAY COND_WEAPON_BLOCKED_BY_FRIEND",
+    ),
+    (
+        "SCHED_COMBINE_ENTER_OVERWATCH",
+        "Tasks TASK_STOP_MOVING 0 TASK_COMBINE_SET_STANDING 0 TASK_SET_ACTIVITY ACTIVITY:ACT_IDLE \
+         TASK_FACE_ENEMY 0 TASK_SET_SCHEDULE SCHEDULE:SCHED_COMBINE_OVERWATCH \
+         Interrupts COND_HEAR_DANGER COND_NEW_ENEMY",
+    ),
+    (
+        "SCHED_COMBINE_OVERWATCH",
+        "Tasks TASK_WAIT_FACE_ENEMY 10 Interrupts COND_CAN_RANGE_ATTACK1 COND_ENEMY_DEAD \
+         COND_LIGHT_DAMAGE COND_HEAVY_DAMAGE COND_NO_PRIMARY_AMMO COND_HEAR_DANGER \
+         COND_HEAR_MOVE_AWAY COND_NEW_ENEMY",
+    ),
+    (
+        "SCHED_COMBINE_MOVE_TO_MELEE",
+        "Tasks TASK_STORE_ENEMY_POSITION_IN_SAVEPOSITION 0 TASK_GET_PATH_TO_SAVEPOSITION 0 \
+         TASK_RUN_PATH 0 TASK_WAIT_FOR_MOVEMENT 0 \
+         Interrupts COND_NEW_ENEMY COND_ENEMY_DEAD COND_CAN_MELEE_ATTACK1",
     ),
     (
         "SCHED_COMBINE_WAIT_IN_COVER",
@@ -518,165 +544,9 @@ impl Humanoid {
         }
         base_select_schedule(npc, ctx, self.armed)
     }
-    /// CNPC_Combine::SelectSchedule without a squad.
-    fn select_combine(&mut self, npc: &mut AiNpc, ctx: &Context) -> String {
-        // CNPC_Combine::SelectSchedule: burning comes first (after rappelling).
-        if npc.conditions.has(COND_COMBINE_ON_FIRE) {
-            return "SCHED_COMBINE_BURNING_STAND".into();
-        }
-        if npc.state != NpcState::Script {
-            // At a gun he only ever holds its pose, so no danger moves him.
-            let at_gun = self.gunner.mounted;
-            if npc.conditions.has(COND_HEAR_MOVE_AWAY) && !at_gun {
-                return "SCHED_MOVE_AWAY".into();
-            }
-            if !matches!(npc.state, NpcState::Dead | NpcState::Prone) && !at_gun {
-                if npc.conditions.has(COND_HEAR_PHYSICS_DANGER) {
-                    return "SCHED_FLINCH_PHYSICS".into();
-                }
-                // A danger sound: "COMBINE_DANGER" and cover (the approaching-danger
-                // face-ideal-yaw case needs danger-approach sound contexts).
-                if npc.conditions.has(COND_HEAR_DANGER) && ctx.best_sound.is_some() {
-                    self.requests.push(CopRequest::Sentence("COMBINE_DANGER"));
-                    return "SCHED_TAKE_COVER_FROM_BEST_SOUND".into();
-                }
-            }
-            if let Some(schedule) = self.behavior_select(npc, ctx) {
-                return schedule;
-            }
-        }
-        match npc.state {
-            NpcState::Idle | NpcState::Alert => {
-                // Hurt by an unseen danger: SCHED_TAKE_COVER_FROM_ORIGIN (the danger
-                // memory's facing test is not modeled). Combat sounds investigate only as
-                // a squad's nearest member; patrols need m_bShouldPatrol.
-                if (npc.conditions.has(COND_LIGHT_DAMAGE) || npc.conditions.has(COND_HEAVY_DAMAGE))
-                    && npc.enemy.is_none()
-                {
-                    return "SCHED_TAKE_COVER_FROM_ORIGIN".into();
-                }
-            }
-            NpcState::Combat => {
-                if let Some(schedule) = self.combine_combat(npc, ctx) {
-                    return schedule;
-                }
-            }
-            _ => {}
-        }
-        base_select_schedule(npc, ctx, self.armed)
-    }
-    /// CNPC_Combine::SelectCombatSchedule without a squad (the new-enemy block is
-    /// squad-only; no grenades, kick, crouch or physcannon charge).
-    fn combine_combat(&mut self, npc: &mut AiNpc, _ctx: &Context) -> Option<String> {
-        let c = npc.conditions;
-        if c.has(COND_ENEMY_DEAD) {
-            return None;
-        }
-        if (c.has(COND_NO_PRIMARY_AMMO) || c.has(COND_LOW_PRIMARY_AMMO))
-            && !c.has(COND_CAN_MELEE_ATTACK1)
-        {
-            return Some("SCHED_HIDE_AND_RELOAD".into());
-        }
-        // A standing soldier hit runs for cover (the 50% crouch needs crouching).
-        if c.has(COND_LIGHT_DAMAGE) && npc.enemy.is_some() {
-            return Some("SCHED_TAKE_COVER_FROM_ENEMY".into());
-        }
-        // SelectScheduleAttack.
-        if c.has(COND_CAN_MELEE_ATTACK1) {
-            return Some("SCHED_MELEE_ATTACK1".into());
-        }
-        if c.has(COND_CAN_RANGE_ATTACK1) {
-            return Some("SCHED_RANGE_ATTACK1".into());
-        }
-        // The flush: an enemy out of sight for at most 3 s and within 256 units of where it
-        // was last seen gets a grenade (CanGrenadeEnemy(false): its last seen position).
-        if !c.has(COND_SEE_ENEMY) && self.flush_window && self.can_grenade_enemy(false) {
-            return Some("SCHED_RANGE_ATTACK2".into());
-        }
-        if c.has(COND_ENEMY_OCCLUDED) {
-            // Slots are free without a squad: charge in and break the enemy's cover.
-            return Some("SCHED_ESTABLISH_LINE_OF_FIRE".into());
-        }
-        if c.has(COND_SEE_ENEMY) && !c.has(COND_CAN_RANGE_ATTACK1) {
-            if c.has(COND_TOO_FAR_TO_ATTACK) {
-                return Some("SCHED_COMBINE_PRESS_ATTACK".into());
-            }
-            return Some("SCHED_COMBINE_ASSAULT".into());
-        }
-        None
-    }
-    /// CNPC_Combine::TranslateSchedule without a squad.
-    fn translate_combine(&mut self, name: &str, npc: &AiNpc) -> String {
-        let c = npc.conditions;
-        match name {
-            // The 50% grenade cover needs COND_CAN_RANGE_ATTACK2 (no grenades yet).
-            "SCHED_TAKE_COVER_FROM_ENEMY" => "SCHED_COMBINE_TAKE_COVER1".into(),
-            "SCHED_TAKE_COVER_FROM_BEST_SOUND" => "SCHED_COMBINE_TAKE_COVER_FROM_BEST_SOUND".into(),
-            "SCHED_COMBINE_TAKECOVER_FAILED" => {
-                if c.has(COND_CAN_RANGE_ATTACK1) {
-                    self.translate_combine("SCHED_RANGE_ATTACK1", npc)
-                } else {
-                    self.translate_combine("SCHED_FAIL", npc)
-                }
-            }
-            "SCHED_FAIL_ESTABLISH_LINE_OF_FIRE" => {
-                if c.has(COND_SEE_ENEMY) {
-                    self.translate_combine("SCHED_TAKE_COVER_FROM_ENEMY", npc)
-                } else if !self.assault.as_ref().is_some_and(|a| a.active()) {
-                    self.translate_combine("SCHED_COMBINE_PATROL", npc)
-                } else {
-                    name.into()
-                }
-            }
-            "SCHED_COMBINE_ASSAULT" => "SCHED_COMBINE_ASSAULT".into(),
-            // An elite that could put a combine ball at the enemy's last known position.
-            "SCHED_ESTABLISH_LINE_OF_FIRE" => {
-                if self.can_alt_fire_enemy() {
-                    "SCHED_COMBINE_AR2_ALTFIRE".into()
-                } else {
-                    "SCHED_COMBINE_ESTABLISH_LINE_OF_FIRE".into()
-                }
-            }
-            // "If I COULD throw a grenade and I need to reload, 20% chance I'll throw a
-            // grenade before I hide to reload" (CanGrenadeEnemy() at the last known position).
-            "SCHED_HIDE_AND_RELOAD" => {
-                if self.can_grenade_enemy(true) && self.random_int(0, 100) < 20 {
-                    "SCHED_COMBINE_GRENADE_AND_RELOAD".into()
-                } else {
-                    "SCHED_COMBINE_HIDE_AND_RELOAD".into()
-                }
-            }
-            // The NPC weapons have no bits_CAP_WEAPON_RANGE_ATTACK2: the innate toss.
-            "SCHED_RANGE_ATTACK2" => "SCHED_COMBINE_RANGE_ATTACK2".into(),
-            "SCHED_RANGE_ATTACK1" => {
-                if c.has(COND_NO_PRIMARY_AMMO) || c.has(COND_LOW_PRIMARY_AMMO) {
-                    self.translate_combine("SCHED_HIDE_AND_RELOAD", npc)
-                } else if self.can_alt_fire_enemy() {
-                    "SCHED_COMBINE_AR2_ALTFIRE".into()
-                } else {
-                    "SCHED_COMBINE_RANGE_ATTACK1".into()
-                }
-            }
-            "SCHED_FAIL" => {
-                if npc.enemy.is_some() {
-                    "SCHED_COMBINE_COMBAT_FAIL".into()
-                } else {
-                    "SCHED_FAIL".into()
-                }
-            }
-            "SCHED_COMBINE_PATROL" => {
-                if npc.enemy.is_some() {
-                    "SCHED_COMBINE_PATROL_ENEMY".into()
-                } else {
-                    "SCHED_COMBINE_PATROL".into()
-                }
-            }
-            other => other.into(),
-        }
-    }
     /// CNPC_PlayerCompanion::TranslateSchedule (+ CNPC_Citizen's, which only matter with
     /// a command goal, a dead player or an RPG).
-    fn translate_companion(&self, name: &str, npc: &AiNpc, ctx: &Context) -> String {
+    fn translate_companion(&self, name: &str, npc: &mut AiNpc, ctx: &Context) -> String {
         // CNPC_Citizen: an RPG fires its own schedule unless the enemy is within
         // RPG_SAFE_DISTANCE (EXPLOSION_RADIUS 200 + 64) of the player (so never at the
         // player himself); mortars and striders (squad slots) are not modeled.
@@ -700,12 +570,13 @@ impl Humanoid {
                 "SCHED_PC_MOVE_TOWARDS_COVER_FROM_BEST_SOUND".into()
             }
             "SCHED_FLEE_FROM_BEST_SOUND" => "SCHED_PC_FLEE_FROM_BEST_SOUND".into(),
-            // A rest in the shot regulator: stand off (no squad slots to fail).
+            // A rest in the shot regulator, or two of the squad shoot already: stand off.
             "SCHED_RANGE_ATTACK1"
                 if npc
                     .shot_regulator
                     .as_ref()
-                    .is_some_and(|r| r.is_in_rest_interval(ctx.now)) =>
+                    .is_some_and(|r| r.is_in_rest_interval(ctx.now))
+                    || !npc.slots.occupy(ATTACK_SLOTS) =>
             {
                 "SCHED_STANDOFF".into()
             }
@@ -788,11 +659,14 @@ impl Behavior for Humanoid {
                 "SCHED_STANDOFF".into()
             };
         }
+        if self.kind == Kind::Combine && combine::rushes(npc, failed) {
+            return "SCHED_COMBINE_MOVE_TO_MELEE".into();
+        }
         npc.fail_schedule
             .clone()
             .unwrap_or_else(|| "SCHED_FAIL".into())
     }
-    fn translate_schedule(&mut self, name: &str, npc: &AiNpc, ctx: &Context) -> String {
+    fn translate_schedule(&mut self, name: &str, npc: &mut AiNpc, ctx: &Context) -> String {
         let name = match self.kind {
             Kind::Combine => self.translate_combine(name, npc),
             Kind::Companion { .. } => self.translate_companion(name, npc, ctx),
@@ -814,6 +688,9 @@ impl Behavior for Humanoid {
             c = push::interrupts(npc);
         } else if npc.schedule.as_deref() != Some("SCHED_COMBINE_BURNING_STAND") {
             c.set(COND_COMBINE_ON_FIRE);
+            if npc.schedule.as_deref() == Some(combine::WAIT_IN_COVER) {
+                c.set(COND_COMBINE_ATTACK_SLOT_AVAILABLE);
+            }
         }
         c.union(super::assault::running_interrupts(
             self.running_assault,
@@ -982,6 +859,9 @@ mod tests {
     use super::super::schedule::tests::FakeMotor;
     use super::*;
     use crate::ai::conditions::Cond;
+    use crate::ai::conditions::{
+        COND_CAN_RANGE_ATTACK1, COND_ENEMY_OCCLUDED, COND_LIGHT_DAMAGE, COND_TOO_FAR_TO_ATTACK,
+    };
     use crate::npc_weapons::{builtin, RegulatorRule, ShotRegulator};
 
     fn setup(kind: Kind) -> (Humanoid, AiNpc, Schedules) {
@@ -1114,24 +994,23 @@ mod tests {
     }
     #[test]
     fn rpg_citizens_stand_off_near_the_player_and_guide_their_missile() {
-        let (mut h, npc, _) = setup(Kind::Companion { citizen: true });
+        let (mut h, mut npc, _) = setup(Kind::Companion { citizen: true });
         h.rpg = true;
         let mut c = ctx(5.);
         // The enemy is the player himself (within RPG_SAFE_DISTANCE): no rocket.
         c.player = Some(Vec3::X * 300.);
         assert_eq!(
-            h.translate_schedule("SCHED_RANGE_ATTACK1", &npc, &c),
+            h.translate_schedule("SCHED_RANGE_ATTACK1", &mut npc, &c),
             "SCHED_STANDOFF"
         );
         c.player = Some(Vec3::new(-400., 0., 0.));
         assert_eq!(
-            h.translate_schedule("SCHED_RANGE_ATTACK1", &npc, &c),
+            h.translate_schedule("SCHED_RANGE_ATTACK1", &mut npc, &c),
             "SCHED_CITIZEN_RANGE_ATTACK1_RPG"
         );
         // TASK_CIT_RPG_AUGER: waits for the launch, guides while the missile flies (the
         // dot moves at most 90 units per think toward the enemy), ends with the missile.
         let mut m = FakeMotor::default();
-        let mut npc = npc;
         h.start_task(
             &mut npc,
             "TASK_CIT_RPG_AUGER",
@@ -1160,41 +1039,41 @@ mod tests {
 
     #[test]
     fn elites_alt_fire_only_with_a_grenade_a_clear_path_and_after_the_delay() {
-        let (mut h, npc, _) = setup(Kind::Combine);
+        let (mut h, mut npc, _) = setup(Kind::Combine);
         let c = ctx(5.);
         h.now = 5.;
         h.alt_fire_probe = Some(Vec3::new(300., 0., 48.));
         // Not an elite.
         assert_eq!(
-            h.translate_schedule("SCHED_RANGE_ATTACK1", &npc, &c),
+            h.translate_schedule("SCHED_RANGE_ATTACK1", &mut npc, &c),
             "SCHED_COMBINE_RANGE_ATTACK1"
         );
         h.elite = true;
         // No grenades: CanAltFireEnemy refuses (designers disable balls with 0).
         assert_eq!(
-            h.translate_schedule("SCHED_RANGE_ATTACK1", &npc, &c),
+            h.translate_schedule("SCHED_RANGE_ATTACK1", &mut npc, &c),
             "SCHED_COMBINE_RANGE_ATTACK1"
         );
         h.grenades = 1;
         assert_eq!(
-            h.translate_schedule("SCHED_RANGE_ATTACK1", &npc, &c),
+            h.translate_schedule("SCHED_RANGE_ATTACK1", &mut npc, &c),
             "SCHED_COMBINE_AR2_ALTFIRE"
         );
         assert_eq!(h.alt_fire_target, Vec3::new(300., 0., 48.));
         assert_eq!(
-            h.translate_schedule("SCHED_ESTABLISH_LINE_OF_FIRE", &npc, &c),
+            h.translate_schedule("SCHED_ESTABLISH_LINE_OF_FIRE", &mut npc, &c),
             "SCHED_COMBINE_AR2_ALTFIRE"
         );
         // After a shot: 10 s of plain attacks; a blocked path never alt-fires.
         h.delay_alt_fire(10.);
         assert_eq!(
-            h.translate_schedule("SCHED_RANGE_ATTACK1", &npc, &c),
+            h.translate_schedule("SCHED_RANGE_ATTACK1", &mut npc, &c),
             "SCHED_COMBINE_RANGE_ATTACK1"
         );
         h.now = 15.1;
         h.alt_fire_probe = None;
         assert_eq!(
-            h.translate_schedule("SCHED_RANGE_ATTACK1", &npc, &c),
+            h.translate_schedule("SCHED_RANGE_ATTACK1", &mut npc, &c),
             "SCHED_COMBINE_RANGE_ATTACK1"
         );
     }
@@ -1308,7 +1187,7 @@ mod tests {
         npc.conditions.set(COND_HEAR_DANGER);
         let schedule = h.select_schedule(&mut npc, &c);
         assert_eq!(
-            h.translate_schedule(&schedule, &npc, &c),
+            h.translate_schedule(&schedule, &mut npc, &c),
             "SCHED_PC_MOVE_TOWARDS_COVER_FROM_BEST_SOUND"
         );
     }
@@ -1379,7 +1258,7 @@ mod tests {
     }
     #[test]
     fn soldiers_throw_before_reloading_one_time_in_five_when_they_can() {
-        let npc = AiNpc::new(1);
+        let mut npc = AiNpc::new(1);
         let ready = ThrowProbe::Ready {
             velocity: Vec3::new(300., 0., 200.),
             in_view: true,
@@ -1390,7 +1269,7 @@ mod tests {
             h.grenades = 5;
             h.now = 10.;
             h.throw_probes.last_known = Some(ready);
-            let name = h.translate_combine("SCHED_HIDE_AND_RELOAD", &npc);
+            let name = h.translate_combine("SCHED_HIDE_AND_RELOAD", &mut npc);
             // CanGrenadeEnemy ran (and succeeded) before the dice: next check in 1 s.
             assert_eq!(h.next_grenade_check, 11.);
             assert_eq!(h.toss_velocity, Vec3::new(300., 0., 200.));

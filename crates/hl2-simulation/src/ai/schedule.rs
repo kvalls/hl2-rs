@@ -234,7 +234,7 @@ pub trait Behavior {
     }
     /// TranslateSchedule (the class reads the NPC's conditions and enemy, like the SDK's
     /// member function).
-    fn translate_schedule(&mut self, name: &str, _npc: &AiNpc, _ctx: &Context) -> String {
+    fn translate_schedule(&mut self, name: &str, _npc: &mut AiNpc, _ctx: &Context) -> String {
         name.to_owned()
     }
     /// BuildScheduleTestBits: class interrupts added to the current schedule's.
@@ -335,6 +335,9 @@ pub struct AiNpc {
     /// about (the host passes it on).
     #[serde(skip)]
     pub squad_alert: Option<usize>,
+    /// Its place among those who attack the same enemy.
+    #[serde(skip)]
+    pub slots: super::squad::Slots,
 }
 
 /// UnreachableEnt_t.
@@ -527,6 +530,7 @@ impl AiNpc {
                     && !self.conditions.intersects(interrupts)
             });
             if !valid || self.state != self.ideal_state {
+                self.slots.vacate();
                 self.select_ideal_state(ctx);
                 // A state change means an entirely new schedule, even after a failure.
                 let next = if failed && self.state == self.ideal_state {

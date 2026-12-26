@@ -523,7 +523,7 @@ impl Behavior for Manhack {
         }
         .into()
     }
-    fn translate_schedule(&mut self, name: &str, _npc: &AiNpc, _ctx: &Context) -> String {
+    fn translate_schedule(&mut self, name: &str, _npc: &mut AiNpc, _ctx: &Context) -> String {
         match name {
             "SCHED_IDLE_STAND" | "SCHED_ALERT_STAND" | "SCHED_ALERT_FACE" => if self.swarm.squadded
             {
@@ -658,7 +658,7 @@ mod tests {
         m.swarm.squadded = true;
         assert_eq!(m.select_schedule(&mut npc, &ctx), swarm::SWARM_IDLE);
         assert_eq!(
-            m.translate_schedule("SCHED_ALERT_FACE", &npc, &ctx),
+            m.translate_schedule("SCHED_ALERT_FACE", &mut npc, &ctx),
             swarm::SWARM_IDLE
         );
     }

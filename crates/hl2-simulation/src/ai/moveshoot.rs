@@ -8,6 +8,7 @@ use super::conditions::{
     Conditions, COND_CAN_RANGE_ATTACK1, COND_ENEMY_DEAD, COND_ENEMY_OCCLUDED, COND_ENEMY_TOO_FAR,
     COND_TOO_FAR_TO_ATTACK,
 };
+use super::squad::{Slots, ATTACK_SLOTS};
 use crate::npc_weapons::ShotRegulator;
 use serde::Serialize;
 
@@ -39,6 +40,19 @@ pub struct Outcome {
     pub shoot: bool,
     /// AddFacingTarget(enemy LKP, 0.8 s).
     pub face_enemy: bool,
+}
+
+/// What holds a moving NPC's fire: its shot regulator and, for cops, soldiers and citizens, one of
+/// the squad's two attack slots (OnBeginMoveAndShoot).
+#[derive(Default)]
+pub struct Trigger<'a> {
+    pub regulator: Option<&'a mut ShotRegulator>,
+    pub slots: Option<&'a mut Slots>,
+}
+impl Trigger<'_> {
+    fn begin(&mut self) -> bool {
+        (self.slots.as_mut()).is_none_or(|slots| slots.occupy(ATTACK_SLOTS))
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -98,20 +112,25 @@ impl MoveShoot {
         moving: bool,
         conditions: Conditions,
         has_enemy: bool,
-        regulator: Option<&mut ShotRegulator>,
+        mut trigger: Trigger,
         now: f64,
     ) -> Outcome {
         let mut out = Outcome::default();
         let continuous = task.is_some_and(|(_, t, _)| continuous_move_task(t));
         let key = task.map(|(s, _, i)| (s.to_owned(), i));
-        let mut regulator = regulator;
         if self.started_task != key {
             // EndTaskOverlay for the previous task, StartTaskOverlay for this one.
-            self.end(regulator.as_deref_mut(), now);
+            self.end(&mut trigger, now);
             self.started_task = key;
             if continuous {
                 if allowed {
-                    self.start(scripted, armed, has_aim, regulator.as_deref_mut(), now);
+                    self.start(
+                        scripted,
+                        armed,
+                        has_aim,
+                        trigger.regulator.as_deref_mut(),
+                        now,
+                    );
                 } else {
                     self.no_shoot = true;
                 }
@@ -147,19 +166,19 @@ impl MoveShoot {
         if can_aim != self.aiming {
             self.aiming = can_aim;
             out.aim = Some(can_aim);
-            if let Some(r) = regulator.as_deref_mut() {
+            if let Some(r) = trigger.regulator.as_deref_mut() {
                 r.fire_no_earlier_than(now + 0.3);
             }
         }
         if !can_aim {
-            self.end(regulator, now);
+            self.end(&mut trigger, now);
             return out;
         }
-        if let Some(r) = regulator {
+        if let Some(r) = trigger.regulator.as_deref_mut() {
             if conditions.has(COND_CAN_RANGE_ATTACK1) {
                 if r.is_in_rest_interval(now) {
-                    self.end(Some(r), now);
-                } else if r.should_shoot(now) {
+                    self.end(&mut trigger, now);
+                } else if r.should_shoot(now) && (self.moving_and_shooting || trigger.begin()) {
                     self.moving_and_shooting = true;
                     out.shoot = true;
                     self.shots += 1;
@@ -176,10 +195,13 @@ impl MoveShoot {
         }
         out
     }
-    /// EndShootWhileMove: a burst cut short starts a rest.
-    pub fn end(&mut self, regulator: Option<&mut ShotRegulator>, now: f64) {
+    /// EndShootWhileMove: a burst cut short starts a rest, and the slot is free again.
+    pub fn end(&mut self, trigger: &mut Trigger, now: f64) {
         if self.moving_and_shooting {
-            if let Some(r) = regulator {
+            if let Some(slots) = &mut trigger.slots {
+                slots.vacate();
+            }
+            if let Some(r) = &mut trigger.regulator {
                 if !r.is_in_rest_interval(now) {
                     r.reset(false, now);
                 }
@@ -188,8 +210,8 @@ impl MoveShoot {
         }
     }
     /// SuspendMoveAndShoot.
-    pub fn suspend(&mut self, duration: f64, regulator: Option<&mut ShotRegulator>, now: f64) {
-        self.end(regulator, now);
+    pub fn suspend(&mut self, duration: f64, mut trigger: Trigger, now: f64) {
+        self.end(&mut trigger, now);
         self.suspend_until = Some(now + duration);
     }
 }
@@ -204,6 +226,12 @@ mod tests {
     fn moving_npc_aims_and_fires_by_the_regulator_then_rests() {
         let spec = builtin("weapon_smg1").and_then(|d| d.fire).unwrap();
         let mut regulator = ShotRegulator::for_weapon(&spec, RegulatorRule::Weapon, 0., 7);
+        fn trigger(regulator: &mut ShotRegulator) -> Trigger<'_> {
+            Trigger {
+                regulator: Some(regulator),
+                slots: None,
+            }
+        }
         let mut overlay = MoveShoot::default();
         let mut seen = Conditions::default();
         seen.set(COND_SEE_ENEMY);
@@ -220,7 +248,7 @@ mod tests {
             true,
             seen,
             true,
-            Some(&mut regulator),
+            trigger(&mut regulator),
             1.,
         );
         assert_eq!(out.aim, Some(true));
@@ -237,7 +265,7 @@ mod tests {
                 true,
                 seen,
                 true,
-                Some(&mut regulator),
+                trigger(&mut regulator),
                 t,
             );
             if out.shoot {
@@ -258,7 +286,7 @@ mod tests {
             true,
             occluded,
             true,
-            Some(&mut regulator),
+            trigger(&mut regulator),
             4.,
         );
         assert_eq!(out.aim, Some(false));
@@ -271,7 +299,7 @@ mod tests {
             false,
             seen,
             true,
-            Some(&mut regulator),
+            trigger(&mut regulator),
             4.1,
         );
         assert!(!out.shoot);
@@ -283,10 +311,28 @@ mod tests {
         let mut seen = Conditions::default();
         seen.set(COND_CAN_RANGE_ATTACK1);
         let task = Some(("S", "TASK_RUN_PATH_TIMED", 1));
-        let out = overlay.think(task, true, (true, true, true), true, seen, true, None, 1.);
+        let out = overlay.think(
+            task,
+            true,
+            (true, true, true),
+            true,
+            seen,
+            true,
+            Trigger::default(),
+            1.,
+        );
         assert_eq!(out, Outcome::default());
         let mut overlay = MoveShoot::default();
-        let out = overlay.think(task, false, (false, true, true), true, seen, true, None, 1.);
+        let out = overlay.think(
+            task,
+            false,
+            (false, true, true),
+            true,
+            seen,
+            true,
+            Trigger::default(),
+            1.,
+        );
         assert_eq!(out, Outcome::default());
     }
 }

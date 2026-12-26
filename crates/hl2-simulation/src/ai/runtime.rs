@@ -1898,17 +1898,7 @@ impl AiRuntime {
             let fov = enemy_fovs.iter().find(|(id, _)| *id == e).map(|f| f.1);
             enemy_sees_me(id, e, fov, scene, player)
         });
-        if let AiClass::Metropolice(cop) = &mut actor.class {
-            cop.gather_conditions(&mut actor.npc, &ctx);
-        }
-        // CNPC_Combine::PrescheduleThink: COND_COMBINE_ON_FIRE while IsOnFire.
-        if matches!(&actor.class, AiClass::Humanoid(h) if h.kind == humanoid::Kind::Combine) {
-            if scene.fires.burning(id) {
-                actor.npc.conditions.set(humanoid::COND_COMBINE_ON_FIRE);
-            } else {
-                actor.npc.conditions.clear(humanoid::COND_COMBINE_ON_FIRE);
-            }
-        }
+        gather::class_conditions(actor, &self.squads, &ctx, scene.fires.burning(id));
         let dt = (now - actor.last_think).clamp(0., 0.2) as f32;
         actor.last_think = now;
         if dt > 0. {
@@ -2100,6 +2090,8 @@ impl AiRuntime {
         }
         let (defs, schedules) = (&self.weapon_defs, &self.schedules);
         gather::move_and_shoot(actor, &mut motor, schedules, defs, &ctx, id);
+        let squad = (actor.squad.as_ref()).and_then(|name| self.squads.get_mut(name));
+        actor.npc.slots.report(squad, (id, actor.npc.enemy));
         // The idle activity is translated again when the angry-idle inputs change
         // (MaintainActivity re-translates the ideal ACT_IDLE).
         if idle_angry != actor.idle_angry {
