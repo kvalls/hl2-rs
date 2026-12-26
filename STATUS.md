@@ -1,5 +1,22 @@
 # STATUS
 
+## A conditional sequence clue before the getter (2026-12-26 OTâ€“PB)
+
+Both getter dispatches preserve the register value two. The backing
+image supports an earlier load from the sequence field. In the proposed
+ordinary setter path, none of six final flag sources permits the saved
+carry and sign together. The conclusion requires three unobserved
+indirect targets. Leaving any one unresolved makes this test inconclusive.
+
+Do not turn two into an observed current sequence. The two independent
+initializer recordings read one directly. For the separate file candidate,
+fresh virtual positions zero, one and two lack immediate pose selectors,
+pose-driven cycles and layers. They reference different animations.
+
+The one retail run remains rejected. Next address the residual failure
+coverage with fabricated inputs to the isolated decision logic. Keep
+the guard, deadline, terminal and cleanup claims separate.
+
 ## What the recordings actually identify (2026-12-26 OOâ€“OS)
 
 All 64 earlier initializer-return stops retain a root include count of

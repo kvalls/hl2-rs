@@ -1,5 +1,33 @@
 # Local validation — 2026-10-05
 
+## Conditions behind the return-path comparison (2026-12-26)
+
+In both getter dispatch records, the stopped image and the image before
+the context request agree. At both dispatches and at the rejected run's
+later constructor pre-call, the six arithmetic bits survive the request
+and readback. The latter clears a reserved bit outside that mask. These
+are correlated copies of a stop. The test rejected 72 single-bit edits.
+
+The arithmetic review examined all 64 subsets of the six bits. For the
+getter, 16 subsets separate the recorded value from all listed setter
+returns. They all contain carry and sign. For the later constructor,
+60 subsets distinguish the proposed diagnostic cleanup. Carry, parity,
+auxiliary carry or sign would each suffice for that recorded stack.
+The two tests concern different segments of the trace.
+
+A second review traced the last writers of carry and sign backwards
+through 145 instruction starts and 153 edges. Six suffixes remain under
+the selected dispatch assumptions. Ten earlier calls can have arbitrary
+flag effects without changing this result. A different target at any
+of the three critical calls restores an unconstrained path. The review
+rejected 157 changes. This test cannot establish which route ran.
+
+A separate direct-path review found no independent discriminator in
+the retained registers or stack. The expected earlier register state
+was not sampled. The stored argument now occupies a position used by
+an earlier return. The file-based three-position comparison rejected
+30 changed cases. No execution of the analyzed code was required.
+
 ## Completeness of the header comparison (2026-12-26)
 
 The read-coverage review checked 8,836 same-stop intervals in the two

@@ -1,5 +1,50 @@
 # Sources and native research
 
+## A setter can intervene before the getter (2026-12-26)
+
+The signed guard compares a saved sequence against the sequence count.
+If the first value is smaller, it checks the field again for minus one.
+Otherwise it requests zero through a virtual setter. A second read equal
+to minus one also requests zero. A stable two with a count at most two
+would therefore request zero. A zero count would still leave no valid
+sequence. The pose count of eleven cannot stand in for the sequence count.
+
+The examined setter can write the requested value, invalidate animation
+state and enter a secondary update. Its early equality returns would
+leave zero set. The longer path ends through a service. A factory call
+can supply the model cache to the client cell used here. The guard checks
+a neighboring cell. An existing nonzero value there skips the assignment.
+The slot order fits the SDK lock pair, but does not prove a live provider.
+
+The proposed final service path reaches two ordinary returns. One clears
+carry. The other decrements a value after comparing it with one. Only
+an original zero gives carry on this arm, and decrementing zero sets
+sign. The observed getter dispatches have carry set and sign clear.
+
+The calculation depends on the receiver's setter, the final service
+method and the second section method resolving as proposed. None was
+sampled live. With those assumptions, ordinary execution and the proposed
+paths exhaustive, the direct route would require a signed count above
+two. Even then the second field read is not unique. Values two and four
+would both fit the comparison. No current field value follows solely
+from the saved register.
+
+### File-based alternatives
+
+In the candidate model considered separately, the first three fresh
+virtual positions retain their local positions. Each has one blend cell,
+two absent selectors, no pose-driven cycle and no layers. The looping
+flag is common to all three. Their local animation references differ.
+This is a statement about immediate eligibility, independent of which
+model or sequence the getter traces actually used.
+
+The SDK also separates the earlier header differences. The root's flag
+changes fit bump mapping and converted flex deltas. The first include
+has only the latter flag change. The two other shared words fit distinct
+activity and event indexing versions. Both have reset and propagation
+paths. The root's low halfword fits a cache handle in implementation-
+specific storage. No writer has been identified from these samples.
+
 ## Comparing all available header bytes (2026-12-26)
 
 The two earlier initializer-return runs contained 32 stops each. Their

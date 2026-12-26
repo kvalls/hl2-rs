@@ -1,5 +1,26 @@
 # MODLOG
 
+## 2026-12-26 Â· Sequence repair and preserved arithmetic flags
+
+- Agent/model â€” Codex Desktop, GPT-6 family. Exact identifier unavailable.
+  Chronology checked SDK fields and candidate positions. Guard_review
+  checked the SDK guard and service assignment. Endpoints reviewed direct
+  state, both final returns and the conditional chain independently.
+- Changed â€” Documented the possible earlier sequence, header field roles
+  and the assumptions needed to discriminate between two caller paths.
+- Why â€” An intervening setter could change memory without changing the
+  saved register. A common numeric index cannot identify an activation.
+- Tested how â€” Rechecked three stopped contexts and their corresponding
+  request and readback records, exact image slots and return paths,
+  the full depth-word domain and all subsets of six arithmetic bits.
+- Result â€” Carry and sign together exclude the reviewed ordinary repair
+  returns. Earlier activity can have arbitrary flags at ten call sites.
+  Relaxing any of three critical target assignments defeats the exclusion.
+- Still broken or not tested â€” Live targets, the earlier sequence field
+  and count, the selected branch and subsequent use remain unobserved.
+  No retail retry, gameplay test or Rust comparison.
+- Next â€” Test unexercised guard and terminal outcomes in isolation.
+
 ## 2026-12-26 Â· Model differences and observation boundaries
 
 - Agent/model â€” Codex Desktop, GPT-6 family. Exact identifier unavailable.

@@ -1,5 +1,20 @@
 # Design
 
+## Residual handoff failures under fabricated inputs (2026-12-26)
+
+Check the decisions for invalid header geometry, changing peer ownership,
+ordinary pair failures and late outcomes. Where possible exercise isolated
+predicates from the reviewed recorder with fixed data and a synthetic
+clock. Compare results with an independent expectation for each sample,
+including errors on either leg, unequal successful samples, the last
+admissible tick and the first late tick.
+
+Keep this work separate from capture and control. No process access,
+game input or new retail run is needed. Distinguish a decision reached
+on invented data from one reached in a controlled process or in retail.
+Check whether a locally successful terminal record alone could admit
+a changed handoff.
+
 ## Checking the unobserved precursor (2026-12-26)
 
 Follow only the sequence test before the getter, the selected table's
