@@ -1453,9 +1453,7 @@ def check_effect(name: str) -> Callable[[Run], None]:
                   == p["observed_decals"] == 1 and impacts["unclippable"] == 0)
             holds("one pistol round spent", g["inventory"]["shots"] == 1
                   and g["inventory"]["owned"]["weapon_pistol"] == 17)
-            # The installation has no base textures for five unused sand shot decals.
-            holds("only the sand shot decals are missing", len(impacts["errors"]) == 5
-                  and all(k.startswith("decals/sand/") for k in impacts["errors"]), impacts["errors"])
+            holds("every impact mark has its texture", not impacts["errors"], impacts["errors"])
             if name == "decal-door":
                 expect("the marked door opens both leaves", g["io"]["door_completions"], 2)
     check.__doc__ = f"Effects fixture {name}: frozen final frame and its effect state."
