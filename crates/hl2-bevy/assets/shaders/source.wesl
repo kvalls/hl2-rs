@@ -1,4 +1,5 @@
 import package::shaders::source_uniforms::material;
+import package::shaders::source_fog::{apply_fog, fog_factor, water_depth};
 import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_view_bindings::{view, clustered_lights, lights, directional_shadow_textures, directional_shadow_textures_comparison_sampler};
 import bevy_render::maths::orthonormalize;
@@ -206,18 +207,22 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     if material.envmap_tint.w > 0.5 && (u32(material.envmap_saturation.w + 0.5) & 16u) != 0u {
         let ray = mesh.world_position.xyz - view.world_position;
         let room = textureSample(envmap_texture, envmap_sampler, vec3(ray.x, -ray.z, ray.y)).rgb;
-        return vec4(min(room, vec3(16.0)) * view.exposure, 1.0);
+        return vec4(apply_fog(min(room, vec3(16.0)), mesh.world_position.xyz) * view.exposure, 1.0);
     }
     // Linear light: the sampler decodes sRGB before it filters (SDK EnableSRGBRead), except for
     // DecalModulate, whose texture stays in gamma.
     var base = textureSample(base_texture, base_sampler, mesh.uv);
+    // WorldVertexTransition (SDK lightmappedgeneric_ps2_3_x.h BASETEXTURE2): the vertex alpha is the
+    // share of the second texture, at the first one's coordinates.
+    let blended = (u32(material.envmap_saturation.w + 0.5) & 64u) != 0u;
+    if blended { base = mix(base, textureSample(iris_texture, iris_sampler, mesh.uv), mesh.color.a); }
     let base_alpha = base.a;
     if material.parameters.w > 0.5 {
         let iris = textureSample(iris_texture, iris_sampler, mesh.uv_b);
         base = vec4(mix(base.rgb, iris.rgb, iris.a), base.a);
     }
     base.a = select(base.a, 1.0, material.parameters.y > 0.5);
-    var vertex_color = mesh.color;
+    var vertex_color = vec4(mesh.color.rgb, select(mesh.color.a, 1.0, blended));
     let lit = material.lighting.params.x > 0.5;
     if lit { vertex_color = vec4(1.0, 1.0, 1.0, vertex_color.a); }
     if material.parameters.w < -0.5 {
@@ -246,7 +251,10 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     // TONEMAP_SCALE_NONE: the lit frame is the multiplicand, so neither light nor exposure
     // applies. The pipeline blends Dst x Src + Src x Dst (material.rs mod2x_blend), so half the
     // linear multiplier is returned: the 8-bit target clamps the output to 1 before blending.
-    if material.parameters.z > 1.5 { return vec4(0.5 * mod2x_factor(base.rgb), 1.0); }
+    // In the fog it fades to gray, which changes nothing (FogToGrey).
+    if material.parameters.z > 1.5 {
+        return vec4(0.5 * mix(mod2x_factor(base.rgb), vec3(1.0), fog_factor(mesh.world_position.xyz)), 1.0);
+    }
 
     let baked = select(textureSample(lightmap_texture, lightmap_sampler, mesh.uv_b).rgb, vec3(1.0), material.parameters.w > 0.5);
     // Lightmaps are linear and unclamped (Source HDR path); white fallbacks are 1.0.
@@ -268,10 +276,25 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     if material.envmap_tint.w > 0.5 {
         rgb += envmap_specular(mesh, base_alpha);
     }
+    // What adds light fades to black in the fog, the rest to the fog's colour (SDK DefaultFog); a
+    // 2D sky face and $nofog materials stay as they are.
+    let additive = material.parameters.z > 0.5;
+    if (u32(material.envmap_saturation.w + 0.5) & 32u) == 0u {
+        if additive {
+            rgb *= 1.0 - fog_factor(mesh.world_position.xyz);
+        } else {
+            rgb = apply_fog(rgb, mesh.world_position.xyz);
+        }
+    }
     // Source FinalOutput TONEMAP_SCALE_LINEAR: the camera's exposure is the tonemap scale.
     rgb *= view.exposure;
     // Bevy Add uses a premultiplied pipeline. Alpha zero retains all of the
     // destination while premultiplying RGB implements Source SrcAlpha/One.
-    if material.parameters.z > 0.5 { return vec4(rgb * base.a, 0.0); }
-    return vec4(rgb, base.a);
+    if additive { return vec4(rgb * base.a, 0.0); }
+    @if(SOURCE_OPAQUE) {
+        return vec4(rgb, water_depth(mesh.world_position.xyz));
+    }
+    @if(!SOURCE_OPAQUE) {
+        return vec4(rgb, base.a);
+    }
 }

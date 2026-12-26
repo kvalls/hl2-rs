@@ -152,6 +152,9 @@ impl Scene {
         if let Some(aim) = self.parts.cameras.get(&id) {
             aim.apply(rig, &mut params);
         }
+        if let Some(looks) = self.parts.vehicles.get(&id) {
+            looks.apply(rig, &mut params);
+        }
         self.parts.helicopters.pose(id, rig, &mut params);
         if let Some(gun) = self.parts.guns.get(&id) {
             gun.apply(rig, &mut params);
@@ -196,6 +199,9 @@ impl Scene {
         }
         if let Some(aim) = self.parts.cameras.get(&id) {
             hash = mix(mix(hash, aim.yaw), aim.pitch);
+        }
+        if let Some(looks) = self.parts.vehicles.get(&id) {
+            hash = looks.values().map(|v| v.1).into_iter().fold(hash, mix);
         }
         if self.parts.helicopters.machines.contains_key(&id) {
             hash = (self.parts.helicopters.pose_values(id).into_iter()).fold(hash, mix);

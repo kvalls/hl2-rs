@@ -161,7 +161,7 @@ impl Scene {
             self.use_button(world, id, usize::MAX);
         } else if crate::func_tank::CLASSES.contains(&entity.class()) {
             self.use_tank(world, id);
-        } else {
+        } else if !self.vehicles.board(id) {
             self.prop_player_used(world, id);
         }
     }

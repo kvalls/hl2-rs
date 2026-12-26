@@ -38,6 +38,7 @@ pub use startup::weapon_idle_activity;
 mod touch;
 pub(crate) use touch::own_box;
 mod tracktrain;
+mod transitions;
 pub(crate) mod triggers;
 mod turning;
 mod types;
@@ -314,7 +315,7 @@ impl State {
 fn self_positioned(class: &str) -> bool {
     // CFuncBrush and triggers have no movement of their own and doors travel in their
     // parent's frame: parented ones follow it (d1_trainstation_01's car door and triggers).
-    class != "func_brush"
+    !matches!(class, "func_brush" | "func_vehicleclip")
         && !movers::travels(class)
         && ["func_", "prop_door", "prop_physics", "npc_"]
             .iter()
@@ -438,6 +439,8 @@ pub struct Scene {
     pub tonemap: crate::tonemap::Control,
     /// color_correction and color_correction_volume entities.
     pub color_correction: crate::color_correction::ColorCorrection,
+    /// The map's fog (env_fog_controller) and that of its 3D skybox (sky_camera).
+    pub fog: crate::fog::FogState,
     /// The point_viewcontrol and env_zoom the local player's view follows.
     pub view_control: crate::view_control::ViewControl,
     /// func_tracktrain trains and the moves they and point_teleport give the player.
@@ -542,6 +545,8 @@ pub struct Scene {
     pub ragdoll_matrices: BTreeMap<usize, Vec<glam::Mat4>>,
     /// Barnacle ropes, written over the tongue bones in `actor_matrices`.
     pub tongues: BTreeMap<usize, crate::ai::barnacle::TonguePose>,
+    /// The vehicles the player can drive, and the one he is in.
+    pub vehicles: crate::vehicles::Vehicles,
     /// The parts that machines among the NPCs turn themselves.
     pub parts: MovingParts,
     /// Last scene time consumed by `ai_auto_movement` for `(actor -> (sequence_name, time))`.
@@ -556,6 +561,8 @@ pub struct Scene {
     pub npc_knows_player: std::collections::BTreeSet<usize>,
     /// When the sequence the AI started last ends, per actor.
     ai_sequence_end: BTreeMap<usize, f64>,
+    /// Who changes his pose, and what follows.
+    transitions: transitions::Transitions,
 }
 /// AllowedToIgnite: the NPC classes CBaseAnimating::Ignite sets on fire when no level
 /// designer asked (CNPC_BaseZombie, CNPC_CombineS, CBaseHeadcrab, CNPC_MetroPolice).
@@ -715,6 +722,7 @@ impl Scene {
             monitors: crate::monitors::Cameras::new(world),
             color_correction: crate::color_correction::ColorCorrection::new(world),
             tanks: crate::func_tank::Tanks::new(world),
+            fog: crate::fog::FogState::new(world),
             ..Default::default()
         }
     }
@@ -737,6 +745,7 @@ impl Scene {
         self.think_logic_autos(world);
         self.monitors.tick(&self.states, self.time);
         self.update_color_correction(world);
+        self.fog.step(self.time);
         self.look_targets.cleanup(self.time, |id| {
             self.states.get(id).is_some_and(|s| !s.killed)
         });

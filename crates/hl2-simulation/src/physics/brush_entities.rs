@@ -17,7 +17,9 @@ impl Physics {
     /// NPC traces keep its contents. A func_physbox whose motion is enabled is one
     /// dynamic body instead (physbox.rs).
     pub(super) fn add_brush_entity_colliders(&mut self, world: &World) {
+        self.add_vehicle_clips(world);
         for (id, e) in world.entities.iter().enumerate() {
+            self.note_entity_sight(id, e);
             let model = e
                 .get("model")
                 .and_then(|m| m.strip_prefix('*'))

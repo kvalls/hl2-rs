@@ -16,6 +16,7 @@ mod embedded;
 mod exclusions;
 mod graph;
 mod hint_limits;
+mod holding;
 mod move_style;
 mod restrictions;
 mod simplify;
@@ -273,12 +274,14 @@ struct Actor {
     playback_rate: f32,
     /// The sequence held in place while the AI pauses a move (the goal stays active).
     pause_sequence: Option<String>,
+    /// Until when on the movement clock it stands in a transition (`holding`).
+    held_until: f64,
     /// Jump and climb links (ground only by default).
     caps: MoveCaps,
     /// Entities this actor's probes pass (`exclusions::nav_ignored_by`).
     nav_ignored: Vec<usize>,
-    /// The graph nodes it may use under hint-group navigation limiting (`hint_limits`).
-    hint_nodes: Option<BTreeSet<usize>>,
+    /// Its hint group's nodes, and whether it uses no others (`hint_limits`).
+    hint_group: Option<hint_limits::HintGroup>,
     /// The blended motor's acceleration (`blended`); None moves at full speed at once.
     accel: Option<blended::Accel>,
     turning: turning::TurnRates,
@@ -464,16 +467,6 @@ impl Controller {
             actor.aiming = aiming && actor.locomotion.has_aim();
         }
     }
-    /// The AI's playback rate for the actor's moves (CFastHeadcrab::PrescheduleThink's run
-    /// mode) and an optional sequence to hold in place: a paused goal stays active, does
-    /// not move and reports that sequence; resuming restarts the move's cycle
-    /// (SetActivity(ACT_RUN)).
-    pub fn set_playback(&mut self, entity: usize, rate: f32, pause: Option<String>) {
-        if let Some(actor) = self.actors.get_mut(&entity) {
-            actor.playback_rate = if rate.is_finite() { rate.max(0.) } else { 1. };
-            actor.pause_sequence = pause;
-        }
-    }
     /// The model has both aiming locomotions for the current weapon.
     pub fn has_move_aim(&self, entity: usize) -> bool {
         self.actors
@@ -603,9 +596,10 @@ impl Controller {
                 opens_doors: true,
                 playback_rate: 1.,
                 pause_sequence: None,
+                held_until: 0.,
                 caps: MoveCaps::default(),
                 nav_ignored: Vec::new(),
-                hint_nodes: None,
+                hint_group: None,
                 accel: None,
                 turning: Default::default(),
                 carried: None,
@@ -841,7 +835,7 @@ impl Controller {
                 if links::traverse(world, actor, goal, query, dt, &mut self.stats)? {
                     return Ok(());
                 }
-                if hold_pause(goal, actor, dt) {
+                if holding::holds(goal, actor, self.clock, dt) {
                     return Ok(());
                 }
                 let is_npc = |id| self.actors.contains_key(&id);
@@ -869,26 +863,13 @@ impl Controller {
             let name = self
                 .actors
                 .get(&key.actor)
-                .map(|a| links::sequence(goal, a));
+                .and_then(|a| links::sequence(goal, a));
             updates.push(update::of(*key, goal, &self.doors, name));
             self.launches
                 .extend(goal.link.launch.take().map(|v| (key.actor, v)));
         }
         updates
     }
-}
-/// A moving goal held by its actor's pause: no movement, the pause's own clock in
-/// animation_time. Leaving the pause restarts the move's cycle. True while held.
-fn hold_pause(goal: &mut Goal, actor: &Actor, dt: f32) -> bool {
-    let pause = actor.pause_sequence.is_some() && goal.state.is_moving();
-    if pause != goal.paused {
-        goal.paused = pause;
-        goal.animation_time = 0.;
-    }
-    if pause {
-        goal.animation_time += dt;
-    }
-    pause
 }
 /// The mover itself, or every crab for a crab (HL2COLLISION_GROUP_HEADCRAB).
 fn advance<W: NpcCollisionWorld>(
@@ -1216,7 +1197,7 @@ pub(crate) mod tests {
         assert_eq!((r.missing_dynamic, r.off_links.len()), (0, 1));
         assert!(r.set_dynamic(0, true) && r.off_links.is_empty());
     }
-    fn graph(points: &[Vec3], edges: &[(usize, usize)]) -> Graph {
+    pub(super) fn graph(points: &[Vec3], edges: &[(usize, usize)]) -> Graph {
         Graph {
             version: 37,
             map_revision: 1,
@@ -1881,28 +1862,31 @@ pub(crate) mod tests {
             Controller::new(Some(graph(&points, &edges)), NavRestrictions::default());
         // Threat far behind (-X): every node is "cover" past x 250; the nearest wins.
         let threat = Vec3::new(-1000., 0., 0.);
-        let cover = controller.find_cover_node(Vec3::ZERO, threat, 0., 1024., |p| p.x > 250.);
+        let cover = controller.find_cover_node((7, Vec3::ZERO), threat, 0., 1024., |p| p.x > 250.);
         assert_eq!(cover, Some(Vec3::new(300., 0., 0.)));
         // FindCoverNode locks the node for a second; a locked node is not expanded
         // either, so on this chain nothing past it is reachable until it unlocks.
-        let cover = controller.find_cover_node(Vec3::ZERO, threat, 0., 1024., |p| p.x > 250.);
+        let cover = controller.find_cover_node((7, Vec3::ZERO), threat, 0., 1024., |p| p.x > 250.);
         assert_eq!(cover, None);
         controller.clock += 1.01;
-        let cover = controller.find_cover_node(Vec3::ZERO, threat, 0., 1024., |p| p.x > 250.);
+        let cover = controller.find_cover_node((7, Vec3::ZERO), threat, 0., 1024., |p| p.x > 250.);
         assert_eq!(cover, Some(Vec3::new(300., 0., 0.)));
         controller.clock += 1.01;
         // A threat ahead (+X 450): nodes nearer to it than 1/1.5 of their distance to us
         // are not expanded, so the search cannot run through the threat.
         let ahead = Vec3::new(450., 0., 0.);
-        let cover = controller.find_cover_node(Vec3::ZERO, ahead, 0., 1024., |p| p.x > 450.);
+        let cover = controller.find_cover_node((7, Vec3::ZERO), ahead, 0., 1024., |p| p.x > 450.);
         assert_eq!(cover, None);
         // Line of fire: skips the start node, needs (min, max) to the threat.
-        let los = controller.find_los_node(Vec3::ZERO, ahead, 0., 300., |_| true);
+        let los = controller.find_los_node((7, Vec3::ZERO), ahead, 0., 300., |_| true);
         assert_eq!(los, Some(Vec3::new(200., 0., 0.)));
-        let los = controller.find_los_node(Vec3::ZERO, ahead, 0., 1024., |p| p.x >= 500.);
+        // It is locked for a second like a cover node, but the search goes past it.
+        let los = controller.find_los_node((7, Vec3::ZERO), ahead, 0., 300., |_| true);
+        assert_eq!(los, Some(Vec3::new(300., 0., 0.)));
+        let los = controller.find_los_node((7, Vec3::ZERO), ahead, 0., 1024., |p| p.x >= 500.);
         assert_eq!(los, Some(Vec3::new(500., 0., 0.)));
         assert!(Controller::new(None, NavRestrictions::default())
-            .find_los_node(Vec3::ZERO, ahead, 0., 1024., |_| true)
+            .find_los_node((7, Vec3::ZERO), ahead, 0., 1024., |_| true)
             .is_none());
     }
 }

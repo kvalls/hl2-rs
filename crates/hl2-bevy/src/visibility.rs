@@ -1,4 +1,5 @@
 //! Conservative Source PVS rejection, after current animated bounds and transforms.
+use crate::rendering::water::mirror::WORLD_LAYER;
 use bevy::{
     camera::{primitives::Aabb, visibility::RenderLayers},
     prelude::*,
@@ -14,6 +15,9 @@ pub struct PvsDraw {
     pub culled: bool,
     tested: Option<(u64, glam::Vec3, glam::Vec3, bool)>,
 }
+/// Where a camera sees from that is not where it is: a mirrored eye is under the ground.
+#[derive(Component)]
+pub struct PvsEye(pub Vec3);
 #[derive(Resource)]
 pub struct SourceVisibility {
     index: Option<VisibilityIndex>,
@@ -73,11 +77,30 @@ type DrawItem = (
     &'static Aabb,
     Option<&'static crate::rendering::SourceEntity>,
     Option<&'static crate::rendering::NpcWeaponDraw>,
+    Option<&'static crate::rendering::portal_windows::PortalWindowDraw>,
 );
+type ViewItem = (
+    &'static Camera,
+    &'static GlobalTransform,
+    Option<&'static RenderLayers>,
+    Option<&'static PvsEye>,
+);
+/// Whether the game itself hides a draw. A window draws its brush whether the brush is shown or not.
+fn hidden(
+    game: &crate::gameplay::Gameplay,
+    owner: usize,
+    weapon: Option<&crate::rendering::NpcWeaponDraw>,
+    window: Option<&crate::rendering::portal_windows::PortalWindowDraw>,
+) -> bool {
+    match window {
+        Some(window) => window.clear() || game.scene.states[owner].killed,
+        None => crate::rendering::draw_hidden(game, owner, weapon),
+    }
+}
 pub fn present(
     mut visibility: ResMut<SourceVisibility>,
     game: Res<crate::gameplay::Gameplay>,
-    cameras: Query<(&Camera, &GlobalTransform, Option<&RenderLayers>)>,
+    cameras: Query<ViewItem>,
     mut draws: Query<DrawItem>,
     performance: Option<Res<crate::performance::Performance>>,
 ) {
@@ -89,11 +112,11 @@ pub fn present(
     if visibility.index.is_some() {
         visibility.error = None;
     }
-    let world_layers = RenderLayers::layer(0).with(5);
+    let world_layers = RenderLayers::from_layers(&[0, 5, WORLD_LAYER]);
     let mut rows = Vec::new();
     let mut unrestricted = visibility.disabled || visibility.index.is_none();
     if !unrestricted {
-        for (camera, transform, layers) in &cameras {
+        for (camera, transform, layers, eye) in &cameras {
             if !camera.is_active
                 || !layers
                     .unwrap_or(&RenderLayers::default())
@@ -101,8 +124,9 @@ pub fn present(
             {
                 continue;
             }
+            let eye = eye.map_or(transform.translation(), |eye| eye.0);
             match visibility.row(glam::Vec3::from_array(
-                crate::bevy_to_source(transform.translation()).to_array(),
+                crate::bevy_to_source(eye).to_array(),
             )) {
                 Ok(Some(row)) => rows.push(row),
                 Ok(None) => unrestricted = true,
@@ -120,9 +144,8 @@ pub fn present(
         visibility.view_epoch = visibility.view_epoch.wrapping_add(1);
     }
     visibility.unrestricted = unrestricted;
-    for (mut pvs, mut draw, transform, aabb, owner, weapon) in &mut draws {
-        let scene_hidden =
-            owner.is_some_and(|owner| crate::rendering::draw_hidden(&game, owner.0, weapon));
+    for (mut pvs, mut draw, transform, aabb, owner, weapon, window) in &mut draws {
+        let scene_hidden = owner.is_some_and(|owner| hidden(&game, owner.0, weapon, window));
         visibility.checked += 1;
         let culled = if unrestricted || scene_hidden {
             false

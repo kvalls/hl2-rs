@@ -242,8 +242,12 @@ pub(super) fn carry_state(
     request: &Request,
     loaded: &mut crate::assets::LoadedMap,
     game: &mut crate::gameplay::Gameplay,
+    (physics, shift): (&hl2_simulation::physics::Physics, glam::Vec3),
 ) {
     if !request.direct {
+        // What he drives comes along, moved like he is.
+        let crossing = game.scene.vehicle_crossing(physics, shift);
+        loaded.gameplay.scene.bring_vehicle(crossing);
         // changelevel keeps the global table and the player's damage state.
         let previous = game.scene.globals.clone();
         loaded.gameplay.scene.globals.carry(&previous);

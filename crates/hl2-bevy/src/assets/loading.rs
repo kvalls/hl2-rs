@@ -3,6 +3,7 @@ use super::{
     FRAG_RIGID_BODY, LoadedMap, MAX_MATERIALS, MaterialData, add_static_decals, load_material,
     names, normalize_bsp_render_winding,
 };
+use crate::rendering::detail_props::PreparedDetails;
 use anyhow::{Context, Result, bail};
 use modkit_core::World;
 use source_assets::{bsp::Bsp, models, vpk::Vfs};
@@ -93,7 +94,7 @@ pub(crate) fn load(input: LoadInput<'_>, mode: LoadMode) -> Result<LoadedMap> {
     let root_lod = config.video.root_lod();
     let picmip = config.video.picmip();
     let hdr = config.video.hdr.is_hdr();
-    let (vfs, bsp) = mount(root, game, map, hdr, progress, &mut timing)?;
+    let (vfs, mut bsp) = mount(root, game, map, hdr, progress, &mut timing)?;
     let vfs = Arc::new(vfs);
     progress.report(0.35, "LoadingProgress_PrecacheWorld");
     let PreparedWorld {
@@ -131,6 +132,8 @@ pub(crate) fn load(input: LoadInput<'_>, mode: LoadMode) -> Result<LoadedMap> {
     let (cubemaps, cubemap_errors) = super::cubemaps::load(&vfs, map, &bsp, (picmip, hdr));
     texture_errors.extend(cubemap_errors);
     timing.mark("cubemaps");
+    let details = PreparedDetails::load(&vfs, &mut bsp, &world, picmip);
+    timing.mark("detail_props");
     progress.report(0.90, "LoadingProgress_SignonLocal");
     let super::loading_auxiliary::Auxiliary {
         hud,
@@ -156,6 +159,7 @@ pub(crate) fn load(input: LoadInput<'_>, mode: LoadMode) -> Result<LoadedMap> {
         flashlight_cookie,
         game: game.to_owned(),
         effects,
+        details,
         eyes: faces.eyes,
         gaze: faces.gaze,
         flexes: faces.flexes,
@@ -340,6 +344,7 @@ fn prepare_models(
     let model_report = models::append_models_lod(world, vfs, root_lod);
     source_assets::door_sounds::resolve(world, vfs);
     source_assets::bone_followers::resolve(world, vfs);
+    source_assets::converted_props::resolve(world, vfs);
     let _gibs_without_physics = models::append_break_physics(world, vfs);
     // NPC weapon world models: their sequence events fire NPC weapons (DESIGN 14w).
     let weapon_models: Vec<String> = hl2_simulation::npc_weapons::definitions(vfs)

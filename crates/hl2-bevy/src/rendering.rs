@@ -18,6 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod cpu_skin;
 pub(crate) mod cubemaps;
+pub(crate) mod detail_props;
 pub(crate) mod drawing;
 use cpu_skin::skin_on_cpu;
 mod face_flex;
@@ -34,11 +35,14 @@ pub use material::MaterialKey;
 mod model_cache;
 mod npc_weapon_draws;
 mod placement;
+pub(crate) mod portal_windows;
+pub(crate) mod water;
 pub(crate) use placement::draw_hidden;
 mod runtime;
 use map_draw::{MapDrawContext, insert_map_draw_components};
 pub(crate) use material::texture_image;
-use material::{alpha_mode, blends, cube_image_filtered, mip_image_filtered, unfilter};
+use material::unfilter;
+use material::{alpha_mode, blends, cube_image_filtered, entity_modulation, mip_image_filtered};
 pub(crate) use material::{black_cube, fallback_images, image, make_material, sampler_descriptor};
 pub use model_cache::ModelCache;
 use model_cache::strip_pixels;
@@ -243,9 +247,7 @@ impl Batch {
         let offset = self.positions.len() as u32;
         self.model |= surface.flex_source.is_some();
         let rotation = Mat3::from_mat4(transform);
-        let rows = material
-            .map(|m| m.uv_transform)
-            .unwrap_or([[1., 0., 0.], [0., 1., 0.]]);
+        let rows = material.map_or([[1., 0., 0.], [0., 1., 0.]], |m| m.uv_transform);
         for (i, vertex) in surface.vertices.iter().enumerate() {
             self.skin.push((vertex.position, vertex.skin.clone()));
             self.flex.push(surface.flex_source.as_ref().and_then(|f| {
@@ -267,7 +269,8 @@ impl Batch {
                 rows[1][0] * uv.x + rows[1][1] * uv.y + rows[1][2],
             ]);
             self.light_uvs.push(vertex.light_uv.to_array());
-            self.colors.push(vertex.color.map(|v| f32::from(v) / 255.));
+            self.colors
+                .push(material::vertex_color(vertex.color, material));
             let normal = glam::Vec3::from_array(vertex.normal.to_array());
             self.normals.push(
                 glam::Mat3::from_cols_array(&rotation.to_cols_array())
@@ -609,9 +612,9 @@ pub fn present_weapons(
 ) {
     let skin = game.inventory.viewmodel_skin();
     for (weapon, variant, mut visibility) in &mut draws {
-        // A prop in his hands and a mounted gun both holster the weapon.
+        // The +USE carry and a vehicle holster the weapon.
         *visibility = if weapon.0 == game.inventory.active
-            && !game.hands_full()
+            && !game.weapon_away()
             && variant.is_none_or(|v| v.0 == skin)
         {
             Visibility::Inherited
@@ -715,7 +718,7 @@ pub fn spawn_map_filtered(
             m.iris.as_ref().zip(m.iris_key()).map(|(image, key)| {
                 let handle = texture_handles
                     .entry(key)
-                    .or_insert_with(|| images.add(texture_image(image, false, true, filtering)))
+                    .or_insert_with(|| images.add(texture_image(image, m.blended, true, filtering)))
                     .clone();
                 (name.clone(), handle)
             })
@@ -810,6 +813,9 @@ pub fn spawn_map_filtered(
         {
             transparent_id += 1;
             transparent_id
+        } else if definition.is_some_and(|m| m.water.is_some()) {
+            // Every pool has its own height.
+            surface.vertices.first().map_or(0, water::level)
         } else {
             0
         };
@@ -923,7 +929,7 @@ pub fn spawn_map_filtered(
         // outside kRenderNormal (e.g. the trainstation's dim additive vol_light shafts).
         let modulation = owner
             .entity()
-            .map_or(Vec4::ONE, |id| entity_modulation(world, id));
+            .map_or(Vec4::ONE, |id| portal_windows::modulation(world, id));
         // Studio models carry per-entity light state, so their materials are not shared.
         let lit = batch.model
             && matches!(
@@ -1076,7 +1082,7 @@ pub fn spawn_map_filtered(
             animation.gpu = Some(skeleton.clone());
         }
         // CPU assets retain bounds and eye projection data; GPU skinning keeps their positions immutable.
-        let animated = animation.is_some() || irises.contains_key(&name);
+        let animated = animation.is_some() || irises.contains_key(&name) && !definition.blended;
         let mut mesh = batch.mesh();
         if let Some(skeleton) = animation.as_ref().and_then(|a| a.gpu.as_ref()) {
             skeleton.attributes(&mut mesh, &animation.as_ref().unwrap().bind);
@@ -1303,26 +1309,6 @@ pub(crate) fn build_model_draws(
     }
     draws
 }
-/// Source render color/alpha of an entity (rendercolor, renderamt when rendermode != 0).
-fn entity_modulation(world: &modkit_core::World, id: usize) -> Vec4 {
-    let Some(e) = world.entities.get(id) else {
-        return Vec4::ONE;
-    };
-    let color = e
-        .get("rendercolor")
-        .and_then(modkit_core::parse_vec3)
-        .map_or(Vec3::ONE, |c| {
-            Vec3::from_array(c.to_array()).clamp(Vec3::ZERO, Vec3::splat(255.)) / 255.
-        });
-    let alpha = if e.get("rendermode").is_some_and(|m| m.trim() != "0") {
-        e.get("renderamt")
-            .and_then(|a| a.trim().parse::<f32>().ok())
-            .map_or(1., |a| (a / 255.).clamp(0., 1.))
-    } else {
-        1.
-    };
-    color.extend(alpha)
-}
 pub(crate) fn mesh_from_surface(surface: &Surface, definition: &MaterialData) -> Mesh {
     let mut batch = Batch::default();
     batch.append(surface, Mat4::IDENTITY, Some(definition));
@@ -1475,13 +1461,6 @@ mod tests {
             rigs: BTreeMap::from([(
                 key.clone(),
                 Rig {
-                    view_bounds: Default::default(),
-                    pose_parameters: Vec::new(),
-                    autoplay: Vec::new(),
-                    attachments: Vec::new(),
-                    activities: Default::default(),
-                    hitboxes: Vec::new(),
-                    bone_surfaces: Vec::new(),
                     bones: vec![Bone {
                         name: "root".into(),
                         parent: None,
@@ -1512,6 +1491,7 @@ mod tests {
                     )]),
                     warnings: vec![],
                     sequences: vec![],
+                    ..Default::default()
                 },
             )]),
             ..default()

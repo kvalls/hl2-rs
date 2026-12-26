@@ -173,6 +173,7 @@ impl AiRuntime {
             idle_chatter: COP_CHATTER_ASK_QUESTION,
             harassed: false,
             next_idle_decision: 0.,
+            attention: super::awake::Attention::new(flags),
             fall: None,
             fall_owner: None,
             panic_locomotion: false,
@@ -255,7 +256,7 @@ impl AiRuntime {
     pub(super) fn weapon_aim(
         &mut self,
         id: usize,
-        scene: &Scene,
+        (world, scene): (&World, &Scene),
         player: PlayerState,
         now: f64,
     ) -> Option<(Vec3, Vec3, f32)> {
@@ -270,7 +271,8 @@ impl AiRuntime {
             feet + Vec3::Z * view * (0.7 + 0.3 * self.random())
         } else {
             let feet = memory.map_or(scene.states.get(enemy)?.origin, |m| m.last_known);
-            feet + Vec3::Z * (27. + 37. * (0.5 * self.random() + 0.5 * self.random()))
+            let share = 0.5 * self.random() + 0.5 * self.random();
+            feet + Vec3::Z * crate::ai_hull::aim_height(world.entities[enemy].class(), share)
         };
         Some((shoot, target, since_valid))
     }

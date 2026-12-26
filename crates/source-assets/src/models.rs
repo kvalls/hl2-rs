@@ -368,6 +368,7 @@ pub use bodygroups::{body_variants, RUNTIME_BODYGROUPS};
 pub use chunks::used_chunk_models;
 pub mod ai_activities;
 mod geometry;
+mod header;
 pub mod pickups;
 mod prop_data;
 mod root_motion;
@@ -434,6 +435,7 @@ fn append_entity_models(world: &mut World, vfs: &Vfs) {
                     | "prop_dynamic_override"
                     | "prop_door_rotating"
                     | "prop_ragdoll"
+                    | "prop_vehicle_airboat"
                     | "raggib"
             )
         {
@@ -565,21 +567,8 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
             let known = (&mut world.model_collision, &mut world.model_surfaceprops);
             collision::compiled(vfs, instance, known, &mut report);
         }
-        // CAI_BaseNPC::SetupVPhysicsHull sets the shadow's mass from the studio header.
-        if instance
-            .entity
-            .is_some_and(|id| world.entities.get(id).is_some_and(|e| e.is_actor()))
-            && !world.model_mass.contains_key(&instance.asset_key())
-        {
-            if let Some(mass) = vfs
-                .read(&instance.model)
-                .ok()
-                .flatten()
-                .and_then(|mdl| studio_mass(&mdl).ok())
-            {
-                world.model_mass.insert(instance.asset_key(), mass);
-            }
-        }
+        let known = (&mut world.model_mass, &mut world.model_sight);
+        header::note(vfs, instance, &world.entities, known);
         // Breakable props: prop_data health from the MDL keyvalues.
         if instance.kind.starts_with("prop_physics")
             && !world.model_prop_health.contains_key(&instance.asset_key())
@@ -613,7 +602,7 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
         }
         // VPhysics props (CPhysicsProp::CreateVPhysics): authored solid parameters and
         // the authored convex pieces as stored (PhysModelCreate: entity space, any root).
-        if instance.kind.starts_with("prop_physics")
+        if modkit_core::moves_by_physics(&instance.kind)
             && !world.model_physics.contains_key(&instance.asset_key())
         {
             match read_physics(vfs, &instance.model) {

@@ -52,12 +52,17 @@ pub(super) enum EnemyChoice {
 /// ChooseEnemy's gate: the running schedule can be interrupted by COND_NEW_ENEMY (or by
 /// COND_LOST_ENEMY, with an eluded enemy), or the enemy `went_null`. Otherwise the assault's walk
 /// (CAI_AssaultBehavior::RunTask) and the move-and-shoot overlay (RunShootWhileMove) look for one.
+/// An NPC's first think only begins its idling: it has no state yet (GatherConditions).
 pub(super) fn enemy_choice(
     actor: &mut AiActor,
     schedules: &Schedules,
     (went_null, eluded): (bool, bool),
     now: f64,
 ) -> EnemyChoice {
+    if actor.npc.state == NpcState::None {
+        actor.npc.set_state(NpcState::Idle);
+        return EnemyChoice::Skipped;
+    }
     let custom = actor.class.behavior_mut().custom_interrupts(&actor.npc);
     let npc = &actor.npc;
     let name = npc.schedule.as_deref().unwrap_or_default();

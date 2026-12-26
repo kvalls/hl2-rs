@@ -2,11 +2,15 @@
 pub(crate) mod cubemaps;
 pub(crate) mod envmap_select;
 mod faces;
+mod ground_blend;
 pub(crate) mod loading;
 mod loading_auxiliary;
 mod names;
 pub(crate) mod reuse;
+mod special;
 mod static_decals;
+mod textures;
+pub(crate) mod water;
 pub(crate) mod work;
 #[cfg(test)]
 use names::rendered_material_names;
@@ -55,6 +59,7 @@ pub struct LoadedMap {
     pub(crate) pending_audio: Option<work::Work<crate::audio::PreparedAudio>>,
     pub sky: Option<source_assets::sky::Skybox>,
     pub effects: crate::effects::PreparedEffects,
+    pub(crate) details: crate::rendering::detail_props::PreparedDetails,
     pub gaze: BTreeMap<String, source_assets::eyes::Gaze>,
     /// Facial flex data per NPC model asset key, read at setup.
     pub flexes: BTreeMap<String, Arc<source_assets::flexes::FaceModel>>,
@@ -86,7 +91,7 @@ pub fn map_metadata(loaded: &LoadedMap) -> serde_json::Value {
                 .map(|(k, i)| (k.clone(), i.bytes()))
         })
         .collect();
-    serde_json::json!({"loading_ms":loaded.load_timings,"map":loaded.world.name,"bsp_revision":loaded.revision,"models":loaded.models,"texture_errors":loaded.texture_errors,"asset_warnings":loaded.world.warnings,
+    serde_json::json!({"loading_ms":loaded.load_timings,"map":loaded.world.name,"bsp_revision":loaded.revision,"models":loaded.models,"detail_props":loaded.details.report(),"texture_errors":loaded.texture_errors,"asset_warnings":loaded.world.warnings,
         "spawn_sky_visibility":format!("{:?}",loaded.bsp.sky_visibility(loaded.world.spawn().0)),
         "textures":{"source_materials":loaded.materials.len(),"unique_base_textures":unique.len(),"decoded_base_bytes":unique.values().sum::<usize>(),"decoded_base_budget":MAX_DECODED_BYTES,
             "owned_eye_dx8_fallbacks":loaded.materials.iter().filter(|(_,m)|m.eye_fallback).map(|(n,_)|n).collect::<Vec<_>>()}})
@@ -96,11 +101,16 @@ pub fn map_metadata(loaded: &LoadedMap) -> serde_json::Value {
 pub struct MaterialData {
     /// `WindowImposter`: drawn as its cubemap along the view ray, with no base texture.
     pub window_imposter: bool,
+    /// `$nofog`: distance fog leaves it alone.
+    pub no_fog: bool,
     pub base: Option<Arc<Image>>,
     /// Normalized VTF key shared by both decoded textures and GPU image handles.
     pub base_path: Option<String>,
+    /// An eye's `$iris`, or the texture a `blended` ground fades to.
     pub iris: Option<Arc<Image>>,
     pub iris_path: Option<String>,
+    /// The vertices' alpha is the share of the second texture (`ground_blend`).
+    pub blended: bool,
     pub eye_fallback: bool,
     /// DecalModulate (decals/glass/shot*: the train's window cracks): mod2x of the frame
     /// behind it, unlit, alpha-tested above 0.
@@ -146,6 +156,8 @@ pub struct MaterialData {
     /// $selfillum with $selfillumtint: diffuse = lerp(diffuse, tint * albedo, base alpha).
     pub self_illum: Option<[f32; 3]>,
     pub two_texture: Option<TwoTexture>,
+    /// A surface of water: drawn by `rendering::water` instead.
+    pub water: Option<Arc<water::Water>>,
 }
 
 impl MaterialData {
@@ -171,10 +183,12 @@ impl Default for MaterialData {
     fn default() -> Self {
         Self {
             window_imposter: false,
+            no_fog: false,
             base: None,
             base_path: None,
             iris: None,
             iris_path: None,
+            blended: false,
             eye_fallback: false,
             modulate: false,
             alpha_cutoff: None,
@@ -207,6 +221,7 @@ impl Default for MaterialData {
             envmap_bump: false,
             self_illum: None,
             two_texture: None,
+            water: None,
         }
     }
 }
@@ -471,6 +486,7 @@ fn metadata(definition: &Definition) -> Result<MaterialData> {
     let mut material = MaterialData {
         translucent: scalar(p, "$translucent", 0.)?.trunc() != 0.,
         additive: scalar(p, "$additive", 0.)?.trunc() != 0.,
+        no_fog: scalar(p, "$nofog", 0.)?.trunc() != 0.,
         two_sided: scalar(p, "$nocull", 0.)?.trunc() != 0.,
         half_lambert: scalar(p, "$halflambert", 0.)?.trunc() != 0.,
         opacity: scalar(p, "$alpha", 1.)?.clamp(0., 1.),
@@ -690,20 +706,16 @@ fn reflection(
 }
 
 fn base_image(
-    vfs: &Vfs,
     definition: &Definition,
-    cache: &mut BTreeMap<String, Arc<Image>>,
-    decoded_bytes: &mut usize,
-    picmip: i32,
+    textures: &mut textures::Textures,
 ) -> Result<(String, Arc<Image>)> {
-    let named = |key: &str| definition.properties.get(key);
-    let base = named("$basetexture").or_else(|| named("$refracttinttexture"));
-    let path = asset_path(base.context("VMT has no supported base texture")?, ".vtf")?;
-    let image = cached_texture(cache, decoded_bytes, &path, picmip, || {
-        vfs.read(&path)?
-            .with_context(|| format!("VTF absent: {path}"))
-    })?;
-    Ok((path, image))
+    let own = definition.properties.contains_key("$basetexture");
+    let key = if own {
+        "$basetexture"
+    } else {
+        "$refracttinttexture"
+    };
+    textures.single(definition, key)
 }
 
 fn load_material(
@@ -722,180 +734,60 @@ fn load_material(
             return MaterialData::default();
         }
     };
-    let mut material = match metadata(&definition) {
-        Ok(material) => material,
-        Err(error) => {
-            errors.push(format!("{name}: {error:#}"));
-            MaterialData::default()
+    let mut check = |part: &str, result: Result<()>| {
+        if let Err(error) = result {
+            errors.push(format!("{name}: {part}{error:#}"));
         }
     };
+    let mut material = metadata(&definition).unwrap_or_else(|error| {
+        check("", Err(error));
+        MaterialData::default()
+    });
     material.window_imposter = envmap_select::window_imposter(&definition);
-    if definition
-        .properties
-        .get("$basetexture")
-        .is_some_and(|base| base.eq_ignore_ascii_case("_rt_camera"))
-    {
-        material.camera = true;
-        material.unlit = true;
-        material.base_path = Some("_rt_camera".into());
-        material.camera_vertex_color =
-            scalar(&definition.properties, "$vertexcolor", 0.).unwrap_or(0.) != 0.;
-        material.camera_animation =
-            source_assets::monitor_material::Animation::parse_with_properties(
-                &definition.proxies,
-                &definition.properties,
-            );
-        if let Some(color) = definition.properties.get("$color2") {
-            let color = color
-                .trim()
-                .trim_matches(['[', ']'])
-                .split_whitespace()
-                .map(str::parse::<f32>)
-                .collect::<std::result::Result<Vec<_>, _>>();
-            match color {
-                Ok(color) if color.len() == 3 && color.iter().all(|v| v.is_finite()) => {
-                    material.camera_color2.copy_from_slice(&color)
-                }
-                _ => errors.push(format!("{name}: invalid monitor $color2")),
-            }
-        }
-        if let Some(second) = definition.properties.get("$texture2") {
-            let texture = (|| -> Result<_> {
-                let path = asset_path(second, ".vtf")?;
-                let image = cached_texture(cache, decoded_bytes, &path, picmip, || {
-                    vfs.read(&path)?.context("owned monitor overlay absent")
-                })?;
-                Ok((path, image))
-            })();
-            match texture {
-                Ok((path, image)) => {
-                    material.camera_overlay_path = Some(path);
-                    material.camera_overlay = Some(image);
-                }
-                Err(e) => errors.push(format!("{name}: monitor overlay: {e:#}")),
-            }
-        }
+    let mut textures = textures::Textures {
+        vfs,
+        cache,
+        frames: frame_cache,
+        decoded_bytes,
+        picmip,
+    };
+    if special::is_monitor(&definition) {
+        check("", special::monitor(&definition, &mut material));
+        let overlay = special::monitor_overlay(&definition, &mut material, &mut textures);
+        check("monitor overlay: ", overlay);
+        return material;
+    }
+    if definition.shader.eq_ignore_ascii_case("Water") {
+        let water = water::load(&definition, &mut textures);
+        check("water: ", water.map(|w| material.water = Some(Arc::new(w))));
         return material;
     }
     if definition.shader.eq_ignore_ascii_case("UnlitTwoTexture") {
-        let textures = (|| -> Result<_> {
-            let frames = source_assets::proximity_material::Frames::parse(
-                &definition.proxies,
-                &definition.properties,
-            )?;
-            let mut load = |key: &str| -> Result<(String, TextureFrames)> {
-                let path = asset_path(
-                    definition
-                        .properties
-                        .get(key)
-                        .context("two-texture material texture absent")?,
-                    ".vtf",
-                )?;
-                let cache_key = format!(
-                    "{path}#{}",
-                    if frames.active() { "frames" } else { "single" }
-                );
-                if let Some(images) = frame_cache.get(&cache_key) {
-                    return Ok((path, images.clone()));
-                }
-                let data = vfs.read(&path)?.context("two-texture VTF absent")?;
-                if data.len() > MAX_TEXTURE_BYTES {
-                    bail!("encoded VTF exceeds 64 MiB");
-                }
-                // Source samples the authored mips with distance; the shield frames'
-                // smaller mips are part of their far look.
-                let mut images = vtf::decode_frame_mips_picmip(
-                    &data,
-                    MAX_TEXTURE_DIMENSION,
-                    picmip,
-                    MAX_DECODED_BYTES.saturating_sub(*decoded_bytes),
-                )?;
-                if !frames.active() {
-                    images.truncate(1);
-                }
-                let bytes = images.iter().flatten().map(|i| i.rgba.len()).sum::<usize>();
-                if bytes > MAX_DECODED_BYTES.saturating_sub(*decoded_bytes) {
-                    bail!(OVER_BUDGET);
-                }
-                *decoded_bytes += bytes;
-                let images = Arc::new(images.into_iter().map(Arc::new).collect::<Vec<_>>());
-                frame_cache.insert(cache_key, images.clone());
-                Ok((path, images))
-            };
-            let (base_path, base_frames) = load("$basetexture")?;
-            let (second_path, second_frames) = load("$texture2")?;
-            let scroll = source_assets::monitor_material::Animation::parse(&definition.proxies);
-            Ok((
-                base_path,
-                TwoTexture {
-                    base_frames,
-                    second_frames,
-                    second_path,
-                    frames,
-                    scroll,
-                },
-            ))
-        })();
-        match textures {
-            Ok((path, textures)) => {
-                material.base_path = Some(path);
-                material.base = textures
-                    .base_frames
-                    .first()
-                    .and_then(|chain| chain.first())
-                    .map(|top| Arc::new(top.clone()));
-                material.two_texture = Some(textures);
-                material.unlit = true;
-            }
-            Err(error) => errors.push(format!("{name}: two-texture: {error:#}")),
-        }
+        let two = special::two_textures(&definition, &mut material, &mut textures);
+        check("two-texture: ", two);
         return material;
     }
-    match base_image(vfs, &definition, cache, decoded_bytes, picmip) {
+    match base_image(&definition, &mut textures) {
         Ok((path, image)) => {
             material.base_path = Some(path);
             material.base = Some(image);
         }
         Err(_) if material.window_imposter => {}
-        Err(error) => errors.push(format!("{name}: {error:#}")),
+        Err(error) => check("", Err(error)),
     }
+    let ground = ground_blend::load(&definition, &mut material, &mut textures);
+    check("$basetexture2: ", ground);
     match self_illum(&definition, material.base.as_deref()) {
         Ok(tint) => material.self_illum = tint,
-        Err(error) => errors.push(format!("{name}: selfillum: {error:#}")),
+        Err(error) => check("selfillum: ", Err(error)),
     }
-    if let Err(error) = reflection(
-        vfs,
-        &definition,
-        &mut material,
-        cache,
-        decoded_bytes,
-        (picmip, hdr),
-    ) {
-        // Without its mask an envmap would be far too strong, so it is dropped entirely.
-        errors.push(format!("{name}: envmap: {error:#}"));
-    }
-    if definition.shader.eq_ignore_ascii_case("eyes") || material.eye_fallback {
-        let iris = (|| -> Result<(String, Arc<Image>)> {
-            let path = asset_path(
-                definition
-                    .properties
-                    .get("$iris")
-                    .context("Eyes VMT missing $iris")?,
-                ".vtf",
-            )?;
-            let image = cached_texture(cache, decoded_bytes, &path, picmip, || {
-                vfs.read(&path)?.context("owned iris VTF absent")
-            })?;
-            Ok((path, image))
-        })();
-        match iris {
-            Ok((path, image)) => {
-                material.iris_path = Some(path);
-                material.iris = Some(image);
-            }
-            Err(e) => errors.push(format!("{name}: iris: {e:#}")),
-        }
-    }
+    // Without its mask an envmap would be far too strong, so it is dropped entirely.
+    let quality = (picmip, hdr);
+    let (cache, bytes) = (&mut *textures.cache, &mut *textures.decoded_bytes);
+    let envmap = reflection(vfs, &definition, &mut material, cache, bytes, quality);
+    check("envmap: ", envmap);
+    let iris = special::iris(&definition, &mut material, &mut textures);
+    check("iris: ", iris);
     material
 }
 

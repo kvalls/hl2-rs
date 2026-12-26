@@ -129,6 +129,7 @@ impl Scene {
                 state.animation = previous.previous;
                 state.animation_started = previous.previous_started;
                 state.animation_done = previous.previous_done;
+                self.transitions.walked(actor, previous.sequence);
             }
         }
     }

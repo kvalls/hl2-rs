@@ -106,7 +106,7 @@ pub(crate) fn skip_covered_outputs(mut cameras: FrameCameras, frame: Option<Res<
             continue;
         }
         let writes = writes_frame(camera.order, last);
-        if writes == matches!(camera.output_mode, CameraOutputMode::Skip) {
+        if !routes(camera.output_mode, writes) {
             camera.output_mode = if writes {
                 // The copy replaces the frame: nothing beneath it was written this frame.
                 CameraOutputMode::Write {
@@ -120,9 +120,24 @@ pub(crate) fn skip_covered_outputs(mut cameras: FrameCameras, frame: Option<Res<
     }
 }
 
+/// Whether a camera's output is as wanted. Left to itself the last of several cameras blends by its
+/// alpha, which holds how deep things lie under water.
+fn routes(mode: CameraOutputMode, writes: bool) -> bool {
+    match mode {
+        CameraOutputMode::Skip => !writes,
+        CameraOutputMode::Write { blend_state, .. } => writes && blend_state.is_some(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_last_camera_replaces_the_frame_from_the_start() {
+        assert!(!routes(CameraOutputMode::default(), true));
+        assert!(routes(CameraOutputMode::Skip, false) && !routes(CameraOutputMode::Skip, true));
+    }
 
     #[test]
     fn only_the_last_camera_writes_the_frame() {

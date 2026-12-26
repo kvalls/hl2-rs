@@ -65,7 +65,7 @@ pub fn install(
             ..default()
         },
         RenderTarget::Image(image.clone().into()),
-        RenderLayers::layer(0),
+        RenderLayers::from_layers(&[0, crate::rendering::water::LAYER]),
         crate::tonemap::PASSTHROUGH,
         // Integer HDR draws monitor views before TurnOnToneMapping, after the previous main
         // view reset the scale to 1 (SDK viewrender.cpp 2080/2090/2214).
@@ -73,9 +73,10 @@ pub fn install(
             ev100: crate::tonemap::ev100(1.),
         },
         Msaa::Off,
+        crate::fog::disabled(),
         Projection::Perspective(PerspectiveProjection {
             near: 1.,
-            far: 32000.,
+            far: crate::fog::FAR,
             ..default()
         }),
         Transform::IDENTITY,
@@ -176,7 +177,7 @@ pub fn present(
             p.far = if definition.fog_enabled {
                 definition.fog_end.max(p.near + 1.)
             } else {
-                32000.
+                crate::fog::FAR
             };
         }
         monitors.frames += 1;

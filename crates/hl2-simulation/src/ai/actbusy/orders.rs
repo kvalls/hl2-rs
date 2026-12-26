@@ -73,7 +73,7 @@ impl ActBusy {
     pub(super) fn start_walk_task(&self, npc: &mut AiNpc, motor: &mut dyn Motor) {
         let activity = self.movement.as_deref().unwrap_or("ACT_WALK");
         npc.activity = activity.to_owned();
-        motor.set_activity(activity);
+        motor.set_movement_activity(activity);
     }
 }
 

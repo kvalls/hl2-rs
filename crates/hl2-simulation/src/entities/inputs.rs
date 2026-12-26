@@ -8,6 +8,7 @@ use modkit_core::{Entity, World};
 
 mod aircraft;
 mod beams;
+mod devices;
 mod doors;
 mod env;
 mod lights;
@@ -72,6 +73,20 @@ const HANDLERS: &[(&str, Handler)] = &[
     }),
     ("prop_dynamic", objects::breakable),
     ("prop_dynamic_override", objects::breakable),
+    ("phys_ballsocket", devices::constraint),
+    ("phys_constraint", devices::constraint),
+    ("phys_convert", devices::convert),
+    ("phys_hinge", devices::constraint),
+    ("phys_lengthconstraint", devices::constraint),
+    ("phys_keepupright", devices::drive),
+    ("phys_motor", devices::drive),
+    ("phys_pulleyconstraint", devices::constraint),
+    ("phys_ragdollconstraint", devices::constraint),
+    ("phys_slideconstraint", devices::constraint),
+    ("phys_thruster", devices::drive),
+    ("phys_torque", devices::drive),
+    ("point_angularvelocitysensor", devices::sensor),
+    ("point_velocitysensor", devices::sensor),
     ("logic_relay", logic::relay),
     ("logic_branch", logic::branch),
     ("logic_case", logic::case),
@@ -89,6 +104,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("point_viewcontrol", env::viewcontrol),
     ("env_zoom", env::zoom),
     ("env_fade", env::fade),
+    ("env_fog_controller", env::fog_controller),
     ("env_tonemap_controller", env::tonemap_controller),
     ("color_correction", env::color_correction),
     ("color_correction_volume", env::color_correction),
@@ -114,6 +130,12 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("env_beam", beams::beam),
     ("env_sprite", beams::sprite),
     ("env_microphone", super::microphones::input),
+    (crate::vehicles::AIRBOAT, |scene, d| {
+        scene.vehicle_input(d.world, d.id, d.input, d.value != 0.)
+    }),
+    ("func_vehicleclip", |scene, d| {
+        scene.vehicle_clip_input(d.id, d.input)
+    }),
     ("env_muzzleflash", map_effects::burst),
     ("env_dustpuff", map_effects::burst),
     ("env_ar2explosion", map_effects::burst),

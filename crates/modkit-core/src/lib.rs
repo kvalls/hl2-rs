@@ -6,6 +6,7 @@ pub mod animation;
 pub mod decals;
 pub mod lighting;
 mod liquids;
+pub mod model_sight;
 pub mod movement;
 pub mod studio_decals;
 pub mod viewmodel;
@@ -86,6 +87,10 @@ pub struct Entity {
 }
 fn is_plain_actor_class(class: &str) -> bool {
     matches!(class, "generic_actor" | "cycler_actor")
+}
+/// A class whose model is one body of the physics from the start: props, and vehicles.
+pub fn moves_by_physics(class: &str) -> bool {
+    class.starts_with("prop_physics") || class == "prop_vehicle_airboat"
 }
 /// `Entity::is_actor` by class.
 pub fn is_actor_class(class: &str) -> bool {
@@ -223,6 +228,9 @@ pub struct World {
     /// against its hull reports (static props have no `model_physics` entry).
     #[serde(default)]
     pub model_surfaceprops: std::collections::BTreeMap<String, String>,
+    /// How looks and shots pass a model, by asset key.
+    #[serde(default)]
+    pub model_sight: std::collections::BTreeMap<String, model_sight::ModelSight>,
     /// Ragdolls (.phy ragdoll section) per NPC model asset key, prepared at load.
     #[serde(default)]
     pub model_ragdolls: std::collections::BTreeMap<String, std::sync::Arc<RagdollModel>>,

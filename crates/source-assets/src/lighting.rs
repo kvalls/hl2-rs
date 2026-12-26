@@ -26,6 +26,16 @@ pub struct FaceLight {
     pub width: usize,
     pub height: usize,
 }
+impl FaceLight {
+    /// Where the light of a displacement's grid point lies on its page: the luxels run from one
+    /// corner of the grid to the other, whatever its shape (Source SDK `public/builddisp.cpp`
+    /// CalcLuxelCoords). `fx` and `fy` are the point's places from 0 to 1. From @OrbitalMan's PR #5.
+    pub fn displacement_uv(self, fx: f32, fy: f32) -> glam::Vec2 {
+        let last = glam::Vec2::new(self.width as f32 - 1., self.height as f32 - 1.);
+        let corner = glam::Vec2::new(self.x as f32, self.y as f32) + 0.5;
+        (corner + glam::Vec2::new(fx, fy) * last) / 1024.
+    }
+}
 pub fn build(lumps: &[Vec<u8>], hdr: bool) -> Result<(Vec<Lightmap>, Vec<Option<FaceLight>>)> {
     let hdr = choose_hdr(lumps, hdr);
     let data = &lumps[if hdr { 53 } else { 8 }];
@@ -287,5 +297,20 @@ mod tests {
         assert_eq!(texel(r.x), [2., 0., 0., 1.]);
         assert_eq!(texel(r.x - 1), [2., 0., 0., 1.]);
         assert_eq!(texel(r.x + 1), [0., 1., 0., 1.]);
+    }
+
+    #[test]
+    fn a_displacement_spreads_its_luxels_from_corner_to_corner() {
+        let light = FaceLight {
+            page: 0,
+            x: 10,
+            y: 20,
+            width: 66,
+            height: 34,
+        };
+        let texel = |fx, fy| light.displacement_uv(fx, fy) * 1024.;
+        assert_eq!(texel(0., 0.), glam::Vec2::new(10.5, 20.5));
+        assert_eq!(texel(1., 0.), glam::Vec2::new(75.5, 20.5));
+        assert_eq!(texel(0.5, 1.), glam::Vec2::new(43., 53.5));
     }
 }

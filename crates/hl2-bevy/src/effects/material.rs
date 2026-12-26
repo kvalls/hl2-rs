@@ -1,5 +1,5 @@
 //! Material blending and opaque/masked effect prepass contract.
-use super::EffectMaterial;
+use super::{EffectKey, EffectMaterial};
 use bevy::{
     mesh::MeshVertexBufferLayoutRef,
     pbr::{MaterialPipeline, MaterialPipelineKey},
@@ -36,6 +36,11 @@ impl Material for EffectMaterial {
         key: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
         descriptor.primitive.cull_mode = None;
+        if let Some((fragment, fade)) =
+            (descriptor.fragment.as_mut()).zip(fog_fade(key.bind_group_data))
+        {
+            fragment.shader_defs.push(fade.into());
+        }
         if key.bind_group_data.ignore_z
             && let Some(depth) = descriptor.depth_stencil.as_mut()
         {
@@ -55,6 +60,16 @@ impl Material for EffectMaterial {
         }
         Ok(())
     }
+}
+/// What distance fog makes of a sprite (`sprite_dx9.cpp`): one that adds goes to black, others to
+/// the fog's colour.
+fn fog_fade(key: EffectKey) -> Option<&'static str> {
+    let adds = matches!(
+        key.kind,
+        3 | hl2_simulation::projectile_visuals::KIND_ALPHA_ADD
+    );
+    let fade = if adds { "FOG_TO_BLACK" } else { "FOG_TO_COLOR" };
+    key.fogged.then_some(fade)
 }
 fn effect_blend(kind: usize) -> Option<BlendState> {
     match kind {
@@ -96,6 +111,18 @@ fn effect_blend(kind: usize) -> Option<BlendState> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fog_takes_sprites_by_their_blending_and_leaves_particles() {
+        let sprite = |kind, fogged| EffectKey {
+            kind,
+            ignore_z: false,
+            fogged,
+        };
+        assert_eq!(fog_fade(sprite(2, true)), Some("FOG_TO_COLOR"));
+        assert_eq!(fog_fade(sprite(3, true)), Some("FOG_TO_BLACK"));
+        assert_eq!(fog_fade(sprite(3, false)), None);
+    }
 
     #[test]
     fn decal_modulate_blends_both_terms_and_keeps_the_frame_alpha() {

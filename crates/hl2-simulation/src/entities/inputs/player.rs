@@ -6,6 +6,7 @@ pub(super) fn input(scene: &mut Scene, delivery: &Delivery) -> bool {
     match delivery.input {
         "enableflashlight" => scene.flashlight.request_enabled(true),
         "disableflashlight" => scene.flashlight.request_enabled(false),
+        "setfogcontroller" => return scene.fog.select_by_name(delivery.pending.parameter.trim()),
         _ => return false,
     }
     true

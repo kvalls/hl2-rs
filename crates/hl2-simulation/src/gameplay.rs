@@ -294,9 +294,9 @@ pub fn bullet_impulse(ammo_type: &str) -> f32 {
     match ammo_type.to_ascii_lowercase().as_str() {
         "357" => impulse(800., 5000.),
         "buckshot" => impulse(400., 1200.),
+        "airboatgun" => impulse(10., 600.),
         "helicoptergun" => impulse(400., 1225.),
-        // Pistol, SMG1, AR2.
-        _ => impulse(200., 1225.),
+        _ => impulse(200., 1225.), // Pistol, SMG1, AR2.
     }
 }
 /// CBreakable's modifiers: func_breakdmg_bullet 0.5, func_breakdmg_club 1.5,
@@ -1571,7 +1571,7 @@ impl Inventory {
                         }
                     }
                     let dead = scene.states[id].value <= 0.;
-                    scene.fire(id, "OnDamaged", usize::MAX);
+                    hits::fire_damaged(world, scene, id);
                     if dead {
                         let origin = scene.states[id].origin;
                         hits::flame_out(scene, id, origin, npc);
@@ -2113,7 +2113,7 @@ pub fn apply_hit(
     });
     scene.states[id].value -= damage;
     let push = direction * force;
-    hits::report_hit(scene, id, attacker.player, (damage, push), melee);
+    hits::report_hit(world, scene, id, attacker.player, (damage, push), melee);
     if scene.states[id].value <= 0. {
         scene.fire(id, "OnDeath", usize::MAX);
         scene.npc_deaths.push(id);

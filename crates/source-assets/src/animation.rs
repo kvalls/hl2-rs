@@ -7,6 +7,8 @@ use modkit_core::animation::{
     PoseParameter, Rig,
 };
 use std::collections::BTreeSet;
+
+mod nodes;
 fn offset(data: &[u8], field: usize) -> Result<usize> {
     Ok(usize::try_from(i32le(data, field)?)?)
 }
@@ -450,6 +452,7 @@ fn sequence_metadata(data: &[u8], at: usize) -> Result<modkit_core::animation::S
         weight: i32le(data, at + 20)?,
         order: 0,
         bounds: (vec3(data, at + 32)?, vec3(data, at + 44)?),
+        nodes: (0, 0),
     })
 }
 /// mstudioposeparamdesc_t table (header 300/304, stride 20).
@@ -683,6 +686,25 @@ fn with_sequence_layer(clip: Clip, layer: ClipLayer) -> Clip {
         ..clip
     }
 }
+/// Autolayer children are dependencies of their parents; the parent alone has no pose.
+fn add_autolayers(
+    data: &[u8],
+    (sequences, base): (usize, usize),
+    selected: &mut BTreeSet<usize>,
+) -> Result<()> {
+    let mut pending = selected.iter().copied().collect::<Vec<_>>();
+    while let Some(id) = pending.pop() {
+        for RawAutoLayer { child, .. } in autolayer_records(data, base + id * 212)? {
+            if child >= sequences {
+                bail!("autolayer sequence outside table");
+            }
+            if selected.insert(child) {
+                pending.push(child);
+            }
+        }
+    }
+    Ok(())
+}
 fn load_sequences(
     vfs: &Vfs,
     path: &str,
@@ -737,18 +759,8 @@ fn load_sequences(
             selected.insert(id);
         }
     }
-    // Autolayer children are dependencies of their parents; the parent alone has no pose.
-    let mut pending = selected.iter().copied().collect::<Vec<_>>();
-    while let Some(id) = pending.pop() {
-        for RawAutoLayer { child, .. } in autolayer_records(data, base + id * 212)? {
-            if child >= sequences {
-                bail!("autolayer sequence outside table");
-            }
-            if selected.insert(child) {
-                pending.push(child);
-            }
-        }
-    }
+    nodes::add_links(data, (sequences, base), &mut selected)?;
+    add_autolayers(data, (sequences, base), &mut selected)?;
     // Local pose parameter indices map to the rig table by name (shared virtual-model params).
     let param_map = pose_parameters(data)?
         .into_iter()
@@ -774,6 +786,7 @@ fn load_sequences(
         let at = base + id * 212;
         let mut metadata = sequence_metadata(data, at)?;
         metadata.order = ordinal + id as u32;
+        metadata.nodes = nodes::of(data, at, rig)?;
         let name = metadata.name.clone();
         if rig.sequences.iter().any(|s| s.name == name) {
             continue;

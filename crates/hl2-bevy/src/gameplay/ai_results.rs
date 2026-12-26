@@ -56,7 +56,8 @@ impl Gameplay {
         }
     }
     /// This tick's actions. CHL2_Player::PlayerRunCommand: no +USE on a barnacle; and a ladder
-    /// that takes the key keeps it from everything else.
+    /// that takes the key keeps it from everything else. In a vehicle the key asks to get out,
+    /// and the weapons are away.
     pub(super) fn take_actions(
         &mut self,
         player: &Player,
@@ -69,13 +70,20 @@ impl Gameplay {
         if fly {
             ladders.cancel();
         }
-        if self.body.at_gun {
-            // HIDEHUD_WEAPONSELECTION: at a gun he does not choose among his weapons.
-            actions.retain(|action| !super::steps::weapon_action(action));
-        }
         let uses = |action: &super::Action| matches!(action, super::Action::Use);
         let pressed = actions.iter().any(uses);
-        let taken = self.ai.player_held()
+        let seated = self.scene.vehicles.occupied();
+        if seated {
+            if pressed {
+                self.scene.vehicles.use_from_seat();
+            }
+        }
+        // HIDEHUD_WEAPONSELECTION: neither here nor at a mounted gun does he choose a weapon.
+        if seated || self.body.at_gun {
+            actions.retain(|action| !action.of_weapons());
+        }
+        let taken = seated
+            || self.ai.player_held()
             || (!fly && !player.dead) && pressed && ladders.press_use(player, physics, facing);
         actions.retain(|action| !(taken && uses(action)));
         if self.use_held && !pressed && !taken {

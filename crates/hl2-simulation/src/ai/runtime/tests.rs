@@ -638,12 +638,20 @@ fn a_scanner_killed_low_goes_at_once_in_a_blast_and_its_death_cry() {
     assert!(r.scene.sounds.iter().any(|sound| sound.name == cry));
 }
 
+/// Past its first think, which looks for nobody: with no node to fly to a scanner's patrol fails for
+/// good, and a failed schedule takes no new enemy.
+fn begun(r: &mut Rig) {
+    let scanner = r.ai.actors.get_mut(&0).unwrap();
+    scanner.npc.set_state(NpcState::Idle);
+}
+
 #[test]
 fn a_diving_scanner_keeps_falling_then_strikes_the_player() {
     let mut r = scanner_rig("0");
     r.ai.enabled = true;
     r.scene.states[0].origin = Vec3::new(300., 0., 400.);
     let feet = player_at(0.);
+    begun(&mut r);
     run(&mut r, 8, feet);
     // A dive holds its line and its noise can carry it past: this one flies the line itself.
     if let Some(AiClass::Scanner(s)) = r.ai.actors.get_mut(&0).map(|a| &mut a.class) {
@@ -669,6 +677,7 @@ fn a_scanner_leaves_a_precriminal_player_alone_and_hunts_him_afterwards() {
     assert_eq!(spared.ai.actors[&0].npc.enemy, None);
     let mut hunted = scanner_rig("0");
     hunted.ai.enabled = true;
+    begun(&mut hunted);
     run(&mut hunted, 40, player_at(0.));
     assert_eq!(hunted.ai.actors[&0].npc.enemy, Some(PLAYER));
 }
@@ -990,6 +999,10 @@ fn an_npc_spawned_after_the_first_think_is_seen() {
     let id = r.scene.spawn_entity(&mut r.world, foe.clone());
     assert!(r.ai.add_actor(id, &foe));
     r.ai.set_player_disposition(id, Some(Disposition::HT));
+    // His first think only begins his idling; from the second on he looks about.
+    run(&mut r, 1, player_at(-3000.));
+    let new = &r.ai.actors[&id].npc;
+    assert_eq!((new.enemy, new.state), (None, NpcState::Idle));
     run(&mut r, 20, player_at(-3000.));
     assert_eq!(r.ai.actors[&0].npc.enemy, Some(id));
     assert_eq!(r.ai.actors[&id].npc.enemy, Some(0));
@@ -1755,4 +1768,67 @@ fn an_npc_placed_to_wait_for_a_script_waits_until_it_is_hurt() {
     assert_eq!(waiting, "SCHED_WAIT_FOR_SCRIPT");
     assert_ne!(hurt, "SCHED_WAIT_FOR_SCRIPT");
     assert_ne!(soldier("0")[0], "SCHED_WAIT_FOR_SCRIPT");
+}
+
+fn rig_of(entities: Vec<Entity>) -> Rig {
+    let world = World {
+        entities,
+        ..Default::default()
+    };
+    let (scene, physics) = (Scene::new(&world), Physics::new(&world));
+    let mut ai = AiRuntime::new(&world, None);
+    ai.enabled = true;
+    Rig {
+        world,
+        scene,
+        physics,
+        controller: Controller::new(None, Default::default()),
+        ai,
+    }
+}
+#[test]
+fn who_waits_to_be_seen_notices_nobody_until_the_player_looks() {
+    // A pigeon beside a cop it would fly from; nothing stands in the way.
+    let bird = |flags| {
+        entity(&[
+            ("classname", "npc_pigeon"),
+            ("origin", "300 0 0"),
+            ("angles", "0 180 0"),
+            ("spawnflags", flags),
+        ])
+    };
+    let cop = entity(&[("classname", "npc_metropolice"), ("origin", "200 0 0")]);
+    let scared = |r: &Rig| {
+        r.ai.actors[&0].npc.enemy.is_some()
+            || r.ai.actors[&0].npc.schedule.as_deref() == Some("SCHED_CROW_FLY_AWAY")
+    };
+    let mut r = rig_of(vec![bird("4"), cop.clone()]);
+    run(&mut r, 30, player_at(-900.));
+    assert!(scared(&r));
+    let mut r = rig_of(vec![bird("5"), cop]);
+    let mut player = player_at(-900.);
+    player.facing = Vec3::NEG_X;
+    run(&mut r, 100, player);
+    assert!(!scared(&r));
+    player.facing = Vec3::X;
+    run(&mut r, 30, player);
+    assert!(scared(&r));
+}
+#[test]
+fn nobody_out_of_the_players_pvs_looks_or_listens_unless_he_fights() {
+    let mut r = rig_of(vec![entity(&[
+        ("classname", "npc_metropolice"),
+        ("origin", "0 0 0"),
+        ("additionalequipment", "weapon_pistol"),
+    ])]);
+    r.scene.look_targets.set_pvs(Default::default(), 0.01);
+    run(&mut r, 40, player_at(400.));
+    assert_eq!(r.ai.actors[&0].npc.enemy, None);
+    r.scene.look_targets.set_pvs([0].into(), 0.01);
+    run(&mut r, 20, player_at(400.));
+    assert_eq!(r.ai.actors[&0].npc.enemy, Some(PLAYER));
+    assert_eq!(r.ai.actors[&0].npc.state, NpcState::Combat);
+    r.scene.look_targets.set_pvs(Default::default(), 0.01);
+    run(&mut r, 20, player_at(400.));
+    assert!(r.ai.actors[&0].npc.conditions.has(COND_SEE_ENEMY));
 }

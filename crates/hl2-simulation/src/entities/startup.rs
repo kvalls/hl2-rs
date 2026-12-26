@@ -118,7 +118,13 @@ fn entity_outputs(e: &Entity, diagnostics: &mut Diagnostics) -> Vec<super::Outpu
     let mut outputs = Vec::new();
     for (k, v) in &e.properties {
         let position = k.eq_ignore_ascii_case("Position") && e.class() == "momentary_rot_button";
-        if k.starts_with("On") || k.starts_with("Out") || position {
+        let vehicle = k.starts_with("PlayerO") && e.class() == crate::vehicles::AIRBOAT;
+        // A scanner's OnlyInspectPlayers is no output.
+        let named = |start: &str| {
+            let rest = k.strip_prefix(start);
+            rest.is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_lowercase()))
+        };
+        if named("On") || named("Out") || position || vehicle {
             match output(k, v) {
                 Some(o) => outputs.push(o),
                 None => diagnostics.malformed_outputs += 1,

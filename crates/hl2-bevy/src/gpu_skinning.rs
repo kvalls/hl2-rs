@@ -203,13 +203,6 @@ mod tests {
         };
         let bind_matrix = glam::Mat4::from_rotation_translation(bind.rotation, bind.position);
         let rig = Rig {
-            view_bounds: Default::default(),
-            pose_parameters: Vec::new(),
-            autoplay: Vec::new(),
-            attachments: Vec::new(),
-            activities: Default::default(),
-            hitboxes: Vec::new(),
-            bone_surfaces: Vec::new(),
             bones: vec![Bone {
                 name: "root".into(),
                 parent: None,
@@ -234,6 +227,7 @@ mod tests {
             )]),
             warnings: vec![],
             sequences: vec![],
+            ..Default::default()
         };
         let scale = 2.5;
         let actor = crate::rendering::entity_transform(

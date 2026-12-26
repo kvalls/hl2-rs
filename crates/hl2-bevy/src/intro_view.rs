@@ -5,7 +5,13 @@
 //! intro is active; the extra view exists only while the intro has a camera entity.
 mod pass;
 
-use crate::{FlyCamera, gameplay::Gameplay, source_to_bevy, video::GameFrame};
+use crate::{
+    FlyCamera,
+    campaign::MapOwned,
+    gameplay::Gameplay,
+    source_to_bevy,
+    video::{GameFrame, OwnTarget},
+};
 use bevy::{
     camera::{
         Camera, Camera3d, ClearColorConfig, PerspectiveProjection, Projection, RenderTarget,
@@ -44,7 +50,7 @@ pub struct IntroComposite {
 }
 
 #[derive(Component)]
-struct IntroCamera;
+pub(crate) struct IntroCamera;
 
 #[derive(Resource, Default)]
 struct IntroView {
@@ -126,11 +132,7 @@ fn update(
         }
         _ => {
             commands.spawn((
-                (
-                    IntroCamera,
-                    crate::video::OwnTarget,
-                    crate::campaign::MapOwned,
-                ),
+                (IntroCamera, OwnTarget, MapOwned),
                 Camera3d::default(),
                 Camera {
                     order: -4,
@@ -138,11 +140,12 @@ fn update(
                     ..default()
                 },
                 RenderTarget::Image(image.clone().into()),
-                RenderLayers::layer(0).with(5),
+                RenderLayers::from_layers(&[0, 5, crate::rendering::water::LAYER]),
                 (
                     crate::tonemap::PASSTHROUGH,
                     bevy::camera::Exposure::default(),
                     crate::tonemap::ToneMapped,
+                    crate::fog::disabled(),
                 ),
                 Msaa::Off,
                 projection,

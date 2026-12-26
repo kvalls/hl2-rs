@@ -1918,7 +1918,7 @@ it (MODLOG 2026-10-25, step 1).
 - The atlas material is marked changed after silhouettes are drawn: a Bevy material keeps the texture as it was
   prepared, so an edited image alone never reached the shader.
 - Not modeled: the falloff bias of fading entities (always 0), receivers on brush entities, two-sided receivers seen
-  from behind, fog (the world has none yet), a model's `$shadowlod` (the coarsest drawable level stands in),
+  from behind, a model's `$shadowlod` (the coarsest drawable level stands in),
   children's bounds and silhouettes in their parent's shadow (bone-merged NPC weapons cast nothing).
 
 

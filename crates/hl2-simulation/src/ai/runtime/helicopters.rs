@@ -5,15 +5,15 @@
 use super::super::attack_helicopter::fleet::{Drop, Fleet};
 use super::super::attack_helicopter::gun::Numbers;
 use super::super::attack_helicopter::{
-    damage, Around, Command, Enemy, Helicopter, Message, Mounts, EXPLODE, FIRE_GUN, ROTOR_BLAST,
-    SEARCH_DISTANCE,
+    damage, Around, Command, Enemy, Helicopter, Message, Mounts, Vehicle, EXPLODE, FIRE_GUN,
+    ROTOR_BLAST, SEARCH_DISTANCE,
 };
 use super::super::base_helicopter::{self, wash};
 use super::super::host::flight_trace;
 use super::super::track_pather::{Paths, View};
 use super::birds::Air;
 use super::scanners::break_body;
-use super::{center_z, AiRuntime, Disposition, PlayerState, PLAYER};
+use super::{center_z, eye_z, AiRuntime, Disposition, PlayerState, PLAYER};
 use crate::ai_hull::HullType;
 use crate::entities::Scene;
 use crate::npc_weapons::NpcShot;
@@ -121,8 +121,21 @@ impl Stage<'_> {
         }
     }
 
+    /// What the player drives.
+    fn player_vehicle(&self, scene: &Scene) -> Option<Vehicle> {
+        let (id, _) = scene.vehicles.driven()?;
+        let (motion, _) = self.physics.vehicle_motion(id)?;
+        let body = self.physics.entity_body(id)?;
+        Some(Vehicle {
+            center: self.physics.bounds_center(body)?,
+            velocity: motion.velocity,
+            turning: motion.spin.dot(motion.up()).to_degrees(),
+            radius: self.physics.entity_extents(id)?.length() * 0.5,
+        })
+    }
+
     /// The player as its enemy.
-    fn player_enemy(&self) -> Enemy {
+    fn player_enemy(&self, scene: &Scene) -> Enemy {
         let player = self.player;
         let height = if player.crouched { 36. } else { 72. };
         Enemy {
@@ -136,27 +149,19 @@ impl Stage<'_> {
             ),
             velocity: player.velocity,
             visible: false,
-            // No vehicle can be driven yet.
-            vehicle: None,
+            vehicle: self.player_vehicle(scene),
         }
     }
 
     fn npc_enemy(&self, scene: &Scene, id: usize) -> Enemy {
         let feet = scene.states[id].origin;
-        // A bullseye is a box around its origin, a target for the chopper's gun on d1_canals_02.
-        let class = self.class(id);
-        let (middle, eyes) = if class == "npc_bullseye" {
-            (0., 0.)
-        } else {
-            (center_z(self.world, id), crate::ai_hull::eye_height(class))
-        };
-        let center = feet + Vec3::Z * middle;
+        let center = feet + Vec3::Z * center_z(self.world, id);
         let bounds = self.physics.entity_world_bounds(id);
         Enemy {
             entity: id,
             player: false,
             center,
-            eyes: feet + Vec3::Z * eyes,
+            eyes: feet + Vec3::Z * eye_z(self.world, id),
             bounds: bounds.unwrap_or((center, center)),
             velocity: Vec3::ZERO,
             visible: false,
@@ -565,7 +570,10 @@ impl AiRuntime {
             None => self.hates(class, Class::Player),
         };
         if hates && !stage.player.noclip && !stage.player.dead {
-            note(self.priority(class, Class::Player), stage.player_enemy());
+            note(
+                self.priority(class, Class::Player),
+                stage.player_enemy(scene),
+            );
         }
         for (other, e) in world.entities.iter().enumerate() {
             let state = &scene.states[other];

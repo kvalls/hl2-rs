@@ -15,6 +15,8 @@ pub struct MovingParts {
     pub guns: BTreeMap<usize, crate::func_tank::GunPose>,
     /// Each manhack's panels, in degrees (`ai::manhack::PANELS`).
     pub manhack_panels: BTreeMap<usize, [f32; 4]>,
+    /// Vehicles' gauges and steering.
+    pub vehicles: BTreeMap<usize, crate::vehicles::airboat::looks::Looks>,
     /// The vortigaunts that charge a suit.
     pub(super) charging: super::charging::Charging,
 }

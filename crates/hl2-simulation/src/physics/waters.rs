@@ -1,6 +1,6 @@
 //! Where water and slime are now: the map's own liquid brushes, and the volumes that move with a
 //! `func_water_analog` (Source SDK `func_movelinear.cpp`, FSOLID_VOLUME_CONTENTS). Such a volume is
-//! solid to nobody. Not done: what floats does not rise with it (its fluid controller).
+//! solid to nobody. What floats rises with it (`buoyancy`).
 
 use crate::entities::triggers::brush_model_of;
 use glam::Vec3;
@@ -12,6 +12,8 @@ pub struct Waters {
     map: Liquids,
     /// By entity: its volume around its origin, and where that is.
     moving: BTreeMap<usize, (Liquids, Vec3)>,
+    /// One of them moved since `take_moved`.
+    moved: bool,
 }
 
 impl Waters {
@@ -27,7 +29,17 @@ impl Waters {
             moving: (world.entities.iter().enumerate())
                 .filter_map(volume)
                 .collect(),
+            moved: false,
         }
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.map.is_empty() && self.moving.is_empty()
+    }
+
+    /// Whether water moved since the last question: what sleeps in it has to wake.
+    pub(super) fn take_moved(&mut self) -> bool {
+        std::mem::take(&mut self.moved)
     }
 
     pub(super) fn at(&self, point: Vec3) -> Option<Liquid> {
@@ -36,25 +48,51 @@ impl Waters {
         self.map.at(point).or_else(moving)
     }
 
+    /// Where a line from outside first gets into a liquid, as a part of the line.
+    pub(super) fn enter(&self, start: Vec3, end: Vec3) -> Option<f32> {
+        let moving = self.moving.values();
+        moving
+            .map(|(volume, origin)| volume.enter(start - *origin, end - *origin))
+            .chain([self.map.enter(start, end)])
+            .filter_map(|hit| Some(hit?.0))
+            .min_by(f32::total_cmp)
+    }
+
+    /// How far a point is under the surface, straight up; 0 outside.
+    pub(super) fn depth(&self, point: Vec3) -> f32 {
+        let moving = self.moving.values();
+        moving
+            .map(|(volume, origin)| volume.depth(point - *origin))
+            .fold(self.map.depth(point), f32::max)
+    }
+
     /// The entity is at `origin` now; one that was removed takes its water with it.
     pub(super) fn put(&mut self, id: usize, origin: Vec3, there: bool) {
         if !there {
             self.moving.remove(&id);
         } else if let Some((_, at)) = self.moving.get_mut(&id) {
+            self.moved |= *at != origin;
             *at = origin;
         }
     }
 }
 
+impl super::Physics {
+    /// Whether a line from `start` to `end` is in water or slime anywhere.
+    pub(crate) fn meets_liquid(&self, start: Vec3, end: Vec3) -> bool {
+        self.waters.at(start).is_some() || self.waters.enter(start, end).is_some()
+    }
+}
+
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use crate::entities::Scene;
     use crate::physics::Physics;
     use glam::{Quat, Vec3};
     use modkit_core::{movement::CollisionWorld, Brush, BrushModel, Entity, Liquid, Plane, World};
 
     /// A pool of 200 by 200 units, 40 deep, that rises by 420 at 20 a second.
-    fn pool() -> World {
+    pub(in crate::physics) fn pool() -> World {
         let half = Vec3::new(100., 100., 20.);
         let planes = (Vec3::AXES.into_iter())
             .flat_map(|axis| [axis, -axis])

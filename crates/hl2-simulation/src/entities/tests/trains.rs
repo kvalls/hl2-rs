@@ -115,6 +115,45 @@ fn a_train_starts_on_its_first_path_track_and_follows_the_path_at_its_speed() {
 }
 
 #[test]
+fn a_train_skips_the_way_to_a_teleporting_node() {
+    // 100 units to b, whose next node is a teleport 1000 units on.
+    let mut world = line_world();
+    let c = |key: &str, value: &str| (key.to_string(), value.to_string());
+    let b = &mut world.entities[1].properties;
+    b.retain(|(k, _)| k != "OnPass" && k != "origin");
+    b.push(c("origin", "100 0 0"));
+    world.entities[2].properties.extend([
+        c("spawnflags", "16"),
+        c("OnTeleport", "marker,Kill,,0,-1"),
+        c("target", "d"),
+    ]);
+    let end = entity("path_track", "d", &[("origin", "1000 3000 0")]);
+    world.entities.push(end);
+    let mut scene = Scene::new(&world);
+    scene.tick(&world, Vec3::ZERO, 0.015);
+    scene.send(4, "SetSpeed", "1");
+    let mut before = scene.states[4].origin;
+    let mut leaps = Vec::new();
+    for _ in 0..200 {
+        scene.tick(&world, Vec3::ZERO, 0.015);
+        let at = scene.states[4].origin;
+        if at.distance(before) > 50. {
+            leaps.push((before, at));
+        }
+        before = at;
+    }
+    let [(from, to)] = leaps[..] else {
+        panic!("{leaps:?}");
+    };
+    assert!((85. ..101.).contains(&from.x), "{from}");
+    assert!(to.distance(Vec3::new(1000., 1000., 0.)) < 10., "{to}");
+    // It goes on toward d at its speed, facing along the path.
+    assert!((1050. ..1250.).contains(&before.y), "{before}");
+    assert!((scene.states[4].rotation * Vec3::X).y > 0.9);
+    assert!(scene.states[3].killed, "OnTeleport of c fired");
+}
+
+#[test]
 fn point_teleport_moves_the_player_to_its_origin_and_angles() {
     let world = line_world();
     let mut scene = Scene::new(&world);

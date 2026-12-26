@@ -103,7 +103,7 @@ impl Gun {
 pub(super) fn start_task(npc: &mut AiNpc, task: &str, motor: &mut dyn Motor) -> Option<TaskStatus> {
     (task == "TASK_RUN_PATH_FOR_UNITS").then(|| {
         npc.activity = "ACT_RUN".into();
-        motor.set_activity("ACT_RUN");
+        motor.set_movement_activity("ACT_RUN");
         TaskStatus::Running
     })
 }
