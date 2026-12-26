@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-26 - Plan faster checks and replays
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.
+- Changed: documentation only. docs/DESIGN.md "Faster checks and replays without less coverage": where the time goes, rules for grouping, twelve steps with what each saves, its risk and its acceptance check.
+- Why: owner request.
+- Tested how (macOS, Apple M1 Pro): recorded times and reports of a full suite; 14 checks with and without the 60 frames a second of the background loop; 20 at `TIMESCALE=16`; eight single launches; one build of the extended station. A first set of launches ran beside the start of that suite and was discarded; it made the gameplay times of the suite somewhat high.
+- Result: `--max-fps 240` has had no effect in background runs, because their loop waits 1/60 s a frame; without the wait six interface checks take 48 game-seconds instead of 86. Every check passed in each of these runs. Six security fixtures replay one scene.
+- Still broken or not tested: nothing is implemented; each timing is one run; the everyday `cargo test` was not measured; the 1.3 s of a launch after the map is installed are not attributed; the stages of `validate.sh` are timed only for its Python parts; Windows.
+- Next: steps 1, 1b and 2 of the plan.
+
 ## 2026-12-26 - The first map of Episode One can be played to its end (`ep1_citadel_00`)
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.
