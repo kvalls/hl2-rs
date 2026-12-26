@@ -31,6 +31,13 @@ installed maps against the code. 130 of 396 classes are never named in it; those
 now (triage and "Map entities and set pieces"). The episodes are counted there too. Newer work of main
 that is not merged is named in its row: **do not build it again**.
 
+**On main's branch `wip/session86-20261226`, to be merged next (do not build):** the Combine dropship;
+`env_alyxemp`, `env_screenoverlay`, `func_smokevolume`, scanner flocks and the lab's displays; NPC contexts
+and answers to Use; cops that throw manhacks, attack slots of squads; grenades that stop at walls;
+`scripted_sequence` that removes itself. It has an `env_citadel_energy_core` too, which is done here. By its
+own account none of it was seen in the packaged game. Not on it: pods, the player's jeep, the crane,
+turrets, snipers, foot placement.
+
 ## Selecting work
 
 Follow [task priority](DESIGN.md#task-priority) within eligible work.
