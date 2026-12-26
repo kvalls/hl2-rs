@@ -161,7 +161,7 @@ impl Scene {
             self.use_button(world, id, usize::MAX);
         } else if crate::func_tank::CLASSES.contains(&entity.class()) {
             self.use_tank(world, id);
-        } else if !self.vehicles.board(id) {
+        } else if !self.vehicles.board(id) && !self.try_car(id) {
             self.prop_player_used(world, id);
         }
     }
@@ -270,20 +270,15 @@ impl Scene {
         }
         // Inputs every entity takes.
         match input.as_str() {
-            // CBaseEntity::InputAddOutput, keyvalue form ("key value"): KeyValue on the
-            // entity. Stored as an override that keyvalue readers consult first (only
-            // impact damage's physdamagescale reads it so far); the output-connection
+            // CBaseEntity::InputAddOutput, keyvalue form ("key value"). The output-connection
             // form ("Output target:input:param:delay:times") is not supported.
             "addoutput" if !p.parameter.contains(':') => {
-                let mut parts = p.parameter.trim().splitn(2, char::is_whitespace);
-                match (parts.next(), parts.next()) {
-                    (Some(key), Some(v)) if !key.is_empty() => {
-                        self.keyvalue_overrides
-                            .insert((id, key.to_lowercase()), v.trim().to_string());
-                    }
-                    _ => self.unsupported_input(class, "AddOutput:malformed"),
+                match p.parameter.trim().split_once(char::is_whitespace) {
+                    Some((key, value)) => self.set_keyvalue(id, key, value),
+                    None => self.unsupported_input(class, "AddOutput:malformed"),
                 }
             }
+            "setdamagefilter" => self.set_keyvalue(id, "damagefilter", &p.parameter),
             "setlightingorigin" | "setlightingoriginhack" => {
                 crate::lighting_origins::input(self, world, id, &input, &p.parameter);
             }
@@ -509,6 +504,14 @@ impl Scene {
 }
 
 impl Scene {
+    /// KeyValue on an entity at runtime: an override that the readers of keys ask first (the
+    /// physdamagescale of impacts and damage filters do so far).
+    fn set_keyvalue(&mut self, id: usize, key: &str, value: &str) {
+        let key = (id, key.to_lowercase());
+        self.keyvalue_overrides
+            .insert(key, value.trim().to_string());
+    }
+
     /// One delivered entity input (a scripted_sequence's search think is not one).
     fn count_input(&mut self, p: &Pending) {
         if p.input != super::sequences::SCRIPT_THINK {
@@ -519,7 +522,8 @@ impl Scene {
 
 /// Whether an input belongs to the AI runtime (`Scene::ai_inputs`).
 fn is_ai_input(class: &str, input: &str) -> bool {
-    if class.starts_with("npc_") && matches!(input, "forgetentity" | "updateenemymemory") {
+    let everybodys = ["forgetentity", "updateenemymemory", "setrelationship"];
+    if class.starts_with("npc_") && everybodys.contains(&input) {
         return true;
     }
     match class {

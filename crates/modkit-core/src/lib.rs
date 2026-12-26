@@ -90,7 +90,8 @@ fn is_plain_actor_class(class: &str) -> bool {
 }
 /// A class whose model is one body of the physics from the start: props, and vehicles.
 pub fn moves_by_physics(class: &str) -> bool {
-    class.starts_with("prop_physics") || class == "prop_vehicle_airboat"
+    class.starts_with("prop_physics")
+        || matches!(class, "prop_vehicle_airboat" | "prop_vehicle_apc")
 }
 /// `Entity::is_actor` by class.
 pub fn is_actor_class(class: &str) -> bool {

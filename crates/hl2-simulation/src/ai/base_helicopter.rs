@@ -198,13 +198,17 @@ pub fn brush_boxes(world: &World, class: &str) -> Vec<(u32, (Vec3, Vec3))> {
     let entities = world.entities.iter().filter(|e| e.class() == class);
     entities
         .filter_map(|e| {
-            let id: usize = e.get("model")?.strip_prefix('*')?.parse().ok()?;
-            let model = world.brush_models.iter().find(|m| m.id == id)?;
             let flags = e.get("spawnflags").and_then(|v| v.trim().parse().ok());
-            let at = e.origin();
-            Some((flags.unwrap_or(0), (model.mins + at, model.maxs + at)))
+            Some((flags.unwrap_or(0), brush_box(world, e)?))
         })
         .collect()
+}
+
+/// The box of a brush entity in the world.
+pub fn brush_box(world: &World, entity: &modkit_core::Entity) -> Option<(Vec3, Vec3)> {
+    let model = crate::entities::triggers::brush_model_of(world, entity)?;
+    let at = entity.origin();
+    Some((model.mins + at, model.maxs + at))
 }
 
 pub fn avoid_boxes(world: &World) -> Vec<AvoidBox> {

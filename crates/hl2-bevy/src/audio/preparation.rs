@@ -51,29 +51,8 @@ impl PreparedAudio {
             cues.extend(hl2_simulation::sounds::animation_sound_names(rig));
         }
         cues.extend(hl2_simulation::sounds::steps::names(&game.world));
-        cues.extend(
-            cues::FIXED
-                .iter()
-                .copied()
-                .chain(hl2_simulation::ai::zombie::SOUNDS.iter().copied())
-                .chain(hl2_simulation::ai::zombie::fast::SOUNDS.iter().copied())
-                .chain(hl2_simulation::ai::headcrab::SOUNDS.iter().copied())
-                .chain(
-                    hl2_simulation::ai::attack_helicopter::SOUNDS
-                        .iter()
-                        .copied(),
-                )
-                .chain(hl2_simulation::ai::barnacle::SOUNDS.iter().copied())
-                .chain(hl2_simulation::ai::bird::SOUNDS.iter().copied())
-                .chain(hl2_simulation::ai::combine_camera::SOUNDS.iter().copied())
-                .chain(hl2_simulation::ai::manhack::SOUNDS.iter().copied())
-                .chain(hl2_simulation::ai::scanner::SOUNDS.iter().copied())
-                .chain(hl2_simulation::fire::SOUNDS.iter().copied())
-                .chain(hl2_simulation::func_tank::SOUNDS.iter().copied())
-                .chain(hl2_simulation::impact_damage::SOUNDS.iter().copied())
-                .chain(hl2_simulation::vehicles::SOUNDS.iter().copied())
-                .map(str::to_owned),
-        );
+        cues.extend(game.scene.vehicles.cars.sound_names().map(str::to_owned));
+        cues.extend(cues::fixed().map(str::to_owned));
         let mut paths = BTreeSet::new();
         let mut looped: BTreeSet<String> = ambient
             .values()

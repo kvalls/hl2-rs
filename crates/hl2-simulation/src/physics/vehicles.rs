@@ -13,6 +13,10 @@ use super::{
     WEAPON_GROUP,
 };
 use crate::vehicles::airboat::{Contact, Motion, Push, Surface, Surroundings};
+use source_assets::vehicle_script::VehicleBody;
+
+mod wheel_casts;
+pub use wheel_casts::WheelHit;
 
 /// COLLISION_GROUP_VEHICLE: everything but a dropped weapon is in its way.
 const VEHICLE_GROUP: Group = Group::GROUP_10;
@@ -33,19 +37,20 @@ pub(super) fn meets_clip(context: &PairFilterContext) -> bool {
 impl Physics {
     /// Gives a vehicle's body the script's mass and center of mass (`ParseVehicleScript`) and
     /// its controller's own gravity, m/s². False while the body does not exist.
-    pub fn set_up_vehicle(
-        &mut self,
-        id: usize,
-        script: &crate::vehicles::script::Body,
-        gravity: f32,
-    ) -> bool {
+    pub fn set_up_vehicle(&mut self, id: usize, script: &VehicleBody, gravity: f32) -> bool {
         let handle = self.dynamic.get(&id).copied();
         let Some((handle, body)) = handle.and_then(|h| Some((h, self.bodies.get_mut(h)?))) else {
             return false;
         };
         let props = body.mass_properties().local_mprops;
-        let mass = script.mass.unwrap_or(props.mass());
-        let center = (script.mass_center).map_or(props.local_com, vector);
+        let mass = match script.mass {
+            mass if mass > 0. => mass,
+            _ => props.mass(),
+        };
+        let center = match script.mass_center {
+            Vec3::ZERO => props.local_com,
+            center => vector(center),
+        };
         let scale = mass / props.mass().max(f32::EPSILON);
         let props = MassProperties::with_principal_inertia_frame(
             center,

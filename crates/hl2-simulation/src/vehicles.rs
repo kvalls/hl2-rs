@@ -1,16 +1,21 @@
-//! Vehicles the player drives (`CPropVehicleDriveable` with its `CBaseServerVehicle`).
+//! Vehicles the player drives (`CPropVehicleDriveable` with its `CBaseServerVehicle`), and the
+//! cars that NPCs drive.
 //!
-//! `script` reads the installed vehicle scripts, `seat` holds the rules of getting in and out,
-//! `ride` puts the player into the seat and out of it (`exits`), `view` is what he sees from
-//! there, and `airboat` moves the airboat.
+//! `seat` holds the rules of getting in and out, `ride` puts the player into the seat and out of
+//! it (`exits`), `view` is what he sees from there, and `airboat` moves the airboat. `driven` are
+//! the cars, with a `driver` at the wheel, `wheels` under them and their `engine_sounds`.
 
 use std::collections::BTreeMap;
 
 use anyhow::{Context, Result};
-use glam::{Quat, Vec3};
-use modkit_core::{Entity, World};
+use glam::{Mat4, Quat, Vec3};
+use modkit_core::{animation::Rig, Entity, World};
 use serde::Serialize;
-use source_assets::{vehicle_models::VehicleModel, vpk::Vfs};
+use source_assets::{
+    vehicle_models::VehicleModel,
+    vehicle_script::{self, VehicleScript},
+    vpk::Vfs,
+};
 
 use crate::{
     entities::Scene,
@@ -22,11 +27,14 @@ use seat::{Seat, SeatRules, Stand};
 pub mod airboat;
 mod crash;
 pub mod crossing;
+pub mod driven;
+pub mod driver;
+mod engine_sounds;
 mod exits;
 pub mod ride;
-pub mod script;
 pub mod seat;
 pub mod view;
+pub mod wheels;
 
 pub use airboat::sounds::SOUNDS;
 
@@ -53,10 +61,45 @@ pub fn remap_clamped(value: f32, from: (f32, f32), to: (f32, f32)) -> f32 {
     to.0 + (to.1 - to.0) * part
 }
 
+/// The files a vehicle is made from.
+struct Parts<'a> {
+    script: VehicleScript,
+    /// Its model's path and skeleton.
+    model: &'a str,
+    rig: &'a Rig,
+}
+
+fn read(vfs: &Vfs, path: &str) -> Result<Vec<u8>> {
+    vfs.read(path)?
+        .with_context(|| format!("{path} is missing"))
+}
+
+impl<'a> Parts<'a> {
+    fn read(world: &'a World, id: usize, vfs: &Vfs) -> Result<Self> {
+        let path = world.entities[id].get("vehiclescript");
+        let script = read(vfs, path.context("no vehicle script")?)?;
+        let instance = (world.model_instances.iter())
+            .find(|i| i.entity == Some(id))
+            .context("no model")?;
+        Ok(Self {
+            script: vehicle_script::read(&String::from_utf8_lossy(&script))?,
+            model: &instance.model,
+            rig: (world.rigs.get(&instance.asset_key())).context("no skeleton")?,
+        })
+    }
+}
+
+/// Where an attachment is while the model's bones are at `bones`.
+fn attachment_at(rig: &Rig, bones: &[Mat4], name: &str) -> Result<Vec3> {
+    let attachment = rig.attachment(name).with_context(|| format!("no {name}"))?;
+    let frame = rig.attachment_matrix(bones, attachment);
+    Ok(frame.context("no such bone")?.w_axis.truncate())
+}
+
 /// An airboat of the map.
 #[derive(Clone)]
 pub struct Vehicle {
-    script: script::VehicleScript,
+    script: VehicleScript,
     model: VehicleModel,
     pub seat: Seat,
     hull: Hull,
@@ -76,22 +119,9 @@ pub struct Vehicle {
 
 impl Vehicle {
     fn load(world: &World, id: usize, entity: &Entity, vfs: &Vfs) -> Result<Self> {
-        let read = |path: &str| {
-            vfs.read(path)?
-                .with_context(|| format!("{path} is missing"))
-        };
-        let path = entity.get("vehiclescript").context("no vehicle script")?;
-        let script = script::parse(&String::from_utf8_lossy(&read(path)?))?;
-        let instance = (world.model_instances.iter())
-            .find(|i| i.entity == Some(id))
-            .context("no model")?;
-        let rig = (world.rigs.get(&instance.asset_key())).context("no skeleton")?;
+        let Parts { script, model, rig } = Parts::read(world, id, vfs)?;
         let rest = rig.matrices("idle", 0.);
-        let point = |name: &str| {
-            let attachment = rig.attachment(name).with_context(|| format!("no {name}"))?;
-            let frame = rig.attachment_matrix(&rest, attachment);
-            Ok::<Vec3, anyhow::Error>(frame.context("no such bone")?.w_axis.truncate())
-        };
+        let point = |name: &str| attachment_at(rig, &rest, name);
         let points = [
             point("raytrace_fl")?,
             point("raytrace_fr")?,
@@ -107,7 +137,7 @@ impl Vehicle {
         Ok(Self {
             hull: Hull::new(&script, points),
             script,
-            model: VehicleModel::read(&read(&instance.model)?)?,
+            model: VehicleModel::read(&read(vfs, model)?)?,
             seat: Seat::new(rules, flag("VehicleLocked")),
             boat: Boat::default(),
             looks: Looks::default(),
@@ -153,7 +183,8 @@ impl Vehicle {
         input: Input,
     ) -> Option<&str> {
         if !self.ready {
-            self.ready = physics.set_up_vehicle(id, &self.script.body, airboat::GRAVITY);
+            let body = &self.script.params.body;
+            self.ready = physics.set_up_vehicle(id, body, airboat::GRAVITY);
         }
         let (motion, asleep) = physics.vehicle_motion(id).filter(|_| self.ready)?;
         let before = std::mem::replace(&mut self.speed, motion.speed());
@@ -171,7 +202,8 @@ impl Vehicle {
         let push = self.boat.step(&self.hull, &motion, &around, clock);
         physics.push_vehicle(id, &push, self.seat.occupied());
         let drives = self.seat.drives();
-        drives.then(|| crash::crash_sound(&self.script.sounds, before, self.speed))?
+        // The boat's few gears are within every limit.
+        drives.then(|| crash::crash_sound(&self.script.sounds, 0, before, self.speed))?
     }
 }
 
@@ -207,6 +239,8 @@ pub struct Vehicles {
     /// The vehicle he comes in from the last map, until his first tick here.
     arriving: Option<crossing::Crossing>,
     shots: Shots,
+    /// The ones NPCs drive.
+    pub cars: driven::Cars,
 }
 
 /// What its gun hit since the host last asked, and its flashes (muzzle frames).
@@ -276,23 +310,22 @@ impl Vehicles {
 }
 
 impl Scene {
-    /// Reads the scripts and models of the map's airboats. One whose script does not load is
+    /// Reads the scripts and models of the map's vehicles. One whose script does not load is
     /// not drivable, as `CPropVehicle::Spawn` removes it.
     pub fn load_vehicles(&mut self, world: &World, vfs: &Vfs) {
         for (id, entity) in world.entities.iter().enumerate() {
-            if entity.class() != AIRBOAT {
-                continue;
-            }
-            match Vehicle::load(world, id, entity, vfs) {
-                Ok(vehicle) => {
+            let loaded = match entity.class() {
+                AIRBOAT => Vehicle::load(world, id, entity, vfs).map(|vehicle| {
                     self.set_bodygroup(world, id, looks::GUN, i32::from(vehicle.gun.mounted));
                     self.set_bodygroup(world, id, looks::PROPELLER, 1);
                     self.vehicles.all.insert(id, vehicle);
-                }
-                Err(error) => {
-                    let what = format!("{AIRBOAT} {id}: {error:#}");
-                    *self.diagnostics.unsupported.entry(what).or_default() += 1;
-                }
+                }),
+                crate::apc::CLASS => self.load_car(world, id, vfs),
+                _ => continue,
+            };
+            if let Err(error) = loaded {
+                let what = format!("{} {id}: {error:#}", entity.class());
+                *self.diagnostics.unsupported.entry(what).or_default() += 1;
             }
         }
     }
@@ -300,6 +333,9 @@ impl Scene {
     /// A maker's copy `id` of a vehicle drives like the one it is made from: a new game's boat
     /// is such a copy.
     pub fn copy_vehicle(&mut self, world: &World, source: usize, id: usize) {
+        if self.vehicles.cars.copy(source, id) {
+            return;
+        }
         let Some(vehicle) = self.vehicles.all.get(&source).cloned() else {
             return;
         };
@@ -311,6 +347,7 @@ impl Scene {
 
     /// One step of every vehicle, right before the physics moves it.
     pub fn drive_vehicles(&mut self, world: &World, physics: &mut Physics, dt: f32) {
+        self.drive_cars(world, physics, dt);
         if self.vehicles.all.is_empty() {
             return;
         }

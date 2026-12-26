@@ -13,7 +13,7 @@ use super::super::host::flight_trace;
 use super::super::track_pather::{Paths, View};
 use super::birds::Air;
 use super::scanners::break_body;
-use super::{center_z, eye_z, AiRuntime, Disposition, PlayerState, PLAYER};
+use super::{center_z, eye_z, AiRuntime, PlayerState, PLAYER};
 use crate::ai_hull::HullType;
 use crate::entities::Scene;
 use crate::npc_weapons::NpcShot;
@@ -23,6 +23,9 @@ use crate::sounds::{entity_emitter, PatchOp, SoundRequest};
 use glam::Vec3;
 use modkit_core::movement::CollisionWorld;
 use modkit_core::World;
+use seeker::Seeker;
+
+pub(super) mod seeker;
 
 /// UpdateRotorWashVolume: from silent to full in this long.
 const ROTOR_FADE: f32 = 3.;
@@ -41,7 +44,6 @@ struct Stage<'a> {
     world: &'a World,
     physics: &'a Physics,
     player: PlayerState,
-    precriminal: bool,
 }
 
 impl Stage<'_> {
@@ -280,7 +282,7 @@ fn health(stage: &Stage, scene: &Scene, id: usize) -> (f32, f32) {
     )
 }
 
-fn effect(scene: &mut Scene, kind: EffectKind, position: Vec3, normal: Vec3) {
+pub(super) fn effect(scene: &mut Scene, kind: EffectKind, position: Vec3, normal: Vec3) {
     scene.impact_effects.push(Effect {
         id: 0,
         magnitude: 1.,
@@ -292,15 +294,24 @@ fn effect(scene: &mut Scene, kind: EffectKind, position: Vec3, normal: Vec3) {
     });
 }
 
-/// ExplodeAndThrowChunk without its chunk: the blast hurts nobody.
-fn blast(scene: &mut Scene, at: Vec3, player: PlayerState) {
+/// A blast that hurts nobody.
+pub(super) fn fireball(scene: &mut Scene, at: Vec3) {
     effect(scene, EffectKind::GrenadeExplosion, at, Vec3::Z);
     scene.sounds.push(SoundRequest {
         origin: Some(at),
         .."BaseExplosionEffect.Sound".into()
     });
+}
+
+pub(super) fn shake(scene: &mut Scene, at: Vec3, player: PlayerState) {
     let shake = (25., 150., 1., 750.);
     scene.shakes.start(at, shake, player.feet, scene.time);
+}
+
+/// ExplodeAndThrowChunk without its chunk.
+pub(super) fn blast(scene: &mut Scene, at: Vec3, player: PlayerState) {
+    fireball(scene, at);
+    shake(scene, at, player);
 }
 
 /// What it lost since its last think shows: blasts, trails of smoke and its output.
@@ -368,7 +379,6 @@ impl AiRuntime {
             world,
             physics,
             player,
-            precriminal: scene.globals.is_on("gordon_precriminal"),
         };
         let mut fleet = std::mem::take(&mut scene.parts.helicopters);
         fleet.paths.refresh(&scene.trains);
@@ -543,7 +553,7 @@ impl AiRuntime {
         }
     }
 
-    /// UpdateEnemy: the best of those it hates and sees within its reach, else the one it had.
+    /// UpdateEnemy, with what it wants to know of its enemy.
     fn helicopter_enemy(
         &self,
         id: usize,
@@ -551,44 +561,23 @@ impl AiRuntime {
         stage: &Stage,
         scene: &Scene,
     ) -> Option<Enemy> {
-        use crate::ai::relationships::Class;
-        let world = stage.world;
-        let class = self.npc_class(world, id, stage.precriminal);
-        let origin = h.body.origin;
-        let mut best: Option<(i32, f32, Enemy)> = None;
-        let mut note = |priority: i32, enemy: Enemy| {
-            let far = enemy.center.distance(origin);
-            let visible = far < SEARCH_DISTANCE && stage.sees(origin, enemy.eyes);
-            let known = visible || h.enemy == Some(enemy.entity) && h.remembers(scene.time);
-            let better = best.is_none_or(|(p, f, _)| priority > p || priority == p && far < f);
-            if known && better {
-                best = Some((priority, far, Enemy { visible, ..enemy }));
-            }
+        let from = h.body.origin;
+        let seeker = Seeker {
+            id,
+            from,
+            reach: SEARCH_DISTANCE,
+            remembers: h.enemy.filter(|_| h.remembers(scene.time)),
+            sees: &|_, eyes| stage.sees(from, eyes),
         };
-        let hates = match self.relationship_overrides.get(&(id, PLAYER)) {
-            Some(disposition) => *disposition == Disposition::HT,
-            None => self.hates(class, Class::Player),
+        let found = self.seek_enemy(&seeker, stage.world, scene, stage.player)?;
+        let enemy = match found.entity {
+            PLAYER => stage.player_enemy(scene),
+            npc => stage.npc_enemy(scene, npc),
         };
-        if hates && !stage.player.noclip && !stage.player.dead {
-            note(
-                self.priority(class, Class::Player),
-                stage.player_enemy(scene),
-            );
-        }
-        for (other, e) in world.entities.iter().enumerate() {
-            let state = &scene.states[other];
-            if other == id
-                || !crate::npc_makers::is_npc_class(e.class())
-                || state.dead()
-                || !state.visible
-                || self.npc_disposition(world, id, other, stage.precriminal) != Disposition::HT
-            {
-                continue;
-            }
-            let theirs = self.npc_class(world, other, stage.precriminal);
-            note(self.priority(class, theirs), stage.npc_enemy(scene, other));
-        }
-        best.map(|(_, _, enemy)| enemy)
+        Some(Enemy {
+            visible: found.visible,
+            ..enemy
+        })
     }
 }
 

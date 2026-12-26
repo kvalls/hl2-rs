@@ -62,7 +62,7 @@ pub(super) fn spread(firespread: f32) -> f32 {
 }
 
 /// CShotManipulator::ApplySpread without a bias: two rolls for each side of the cone.
-pub(super) fn scatter(forward: Vec3, cone: f32, uniform: &mut dyn FnMut() -> f32) -> Vec3 {
+pub(crate) fn scatter(forward: Vec3, cone: f32, uniform: &mut dyn FnMut() -> f32) -> Vec3 {
     if cone <= 0. {
         return forward;
     }

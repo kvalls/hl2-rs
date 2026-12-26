@@ -134,17 +134,15 @@ impl Scene {
             if goal.is_none() && offset.is_none() {
                 continue;
             }
-            if let Some(i) = rig.pose_parameter(param) {
-                let value = goal.unwrap_or(0.) + offset.unwrap_or(0.);
-                params[i] = rig.pose_parameters[i].normalize(value);
-            }
+            let value = goal.unwrap_or(0.) + offset.unwrap_or(0.);
+            rig.set_pose(&mut params, param, value);
         }
         let move_yaw = self
             .states
             .get(id)
             .and_then(|s| s.movement_animation.as_ref());
-        if let (Some(m), Some(i)) = (move_yaw, rig.pose_parameter("move_yaw")) {
-            params[i] = rig.pose_parameters[i].normalize(m.move_yaw);
+        if let Some(m) = move_yaw {
+            rig.set_pose(&mut params, "move_yaw", m.move_yaw);
         }
         if let Some(pose) = self.parts.scanners.get(&id) {
             pose.apply(rig, &mut params);
@@ -159,14 +157,12 @@ impl Scene {
         if let Some(gun) = self.parts.guns.get(&id) {
             gun.apply(rig, &mut params);
         }
+        if let Some(car) = self.parts.cars.get(&id) {
+            car.apply(rig, &mut params);
+        }
         if let Some(open) = self.parts.manhack_panels.get(&id) {
-            let panels = crate::ai::manhack::PANELS.map(|name| rig.pose_parameter(name));
-            for (i, open) in panels
-                .into_iter()
-                .zip(open)
-                .filter_map(|(i, o)| Some((i?, o)))
-            {
-                params[i] = rig.pose_parameters[i].normalize(*open);
+            for (name, open) in crate::ai::manhack::PANELS.into_iter().zip(open) {
+                rig.set_pose(&mut params, name, *open);
             }
         }
         params
@@ -208,6 +204,9 @@ impl Scene {
         }
         if let Some(gun) = self.parts.guns.get(&id) {
             hash = mix(mix(hash, gun.yaw.1), gun.pitch.1);
+        }
+        if let Some(car) = self.parts.cars.get(&id) {
+            hash = car.values().map(|v| v.1).fold(hash, mix);
         }
         if let Some(open) = self.parts.manhack_panels.get(&id) {
             hash = open.iter().copied().fold(hash, mix);

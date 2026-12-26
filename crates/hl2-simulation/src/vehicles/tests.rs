@@ -3,6 +3,35 @@ use modkit_core::{movement::CollisionWorld, movement::TICK, Brush, BrushModel, P
 use super::ride::Passenger;
 use super::*;
 use crate::physics::tests::native_prop_world;
+use source_assets::vehicle_script::VehicleBody;
+
+/// A small script of our own in the format of the installed ones.
+pub(super) const BOAT: &str = r#"
+    "vehicle"
+    {
+        "wheelsperaxle" "2"
+        "body" { "massCenterOverride" "0 4 -8" "massoverride" "400" }
+        "engine" { "maxspeed" "30" "maxReverseSpeed" "20" "gear" "3" "gear" "2" "autotransmission" "1" }
+        "steering"
+        {
+            "slowcarspeed" "0" "fastcarspeed" "30" "degreesSlow" "60" "slowSteeringRate" "8" "fastSteeringRate" "4"
+            "steeringRestRateSlow" "6" "steeringRestRateFast" "6"
+            "brakeSteeringRateFactor" "1" "throttleSteeringRestRateFactor" "1"
+        }
+        "axle"
+        {
+            "wheel" { "radius" "10" "material" "tire" }
+            "suspension" { "springConstant" "60" "springDamping" "4" "springDampingCompression" "5" }
+            "torquefactor" "0.5"
+        }
+        "axle" { "wheel" { "radius" "11" } "suspension" { "springConstant" "50" } }
+    }
+    "vehicle_sounds"
+    {
+        "crashsound" { "min_speed" "400" "min_speed_change" "300" "sound" "Boat.Crash" "gear_limit" "1" }
+        "skid_lowfriction" "Boat.Skid"
+    }
+"#;
 
 #[test]
 fn approach_stops_at_the_target() {
@@ -31,14 +60,14 @@ fn a_waves_length_is_read_from_its_header() {
     assert_eq!(wave_seconds(&wave[..30]), None);
 }
 
-fn entity(pairs: &[(&str, &str)]) -> Entity {
+pub(super) fn entity(pairs: &[(&str, &str)]) -> Entity {
     let pair = |(key, value): &(&str, &str)| (key.to_string(), value.to_string());
     Entity {
         properties: pairs.iter().map(pair).collect(),
     }
 }
 
-fn block(mins: Vec3, maxs: Vec3) -> BrushModel {
+pub(super) fn block(mins: Vec3, maxs: Vec3) -> BrushModel {
     let planes = Vec3::AXES.into_iter().enumerate().flat_map(|(axis, unit)| {
         let plane = |normal, distance| Plane { normal, distance };
         [plane(unit, maxs[axis]), plane(-unit, -mins[axis])]
@@ -76,7 +105,7 @@ fn only_a_vehicle_runs_into_a_vehicle_clip() {
     let slides_to = |class: &str, on: bool| {
         let (_, mut physics) = before_a_clip(class);
         if class == AIRBOAT {
-            assert!(physics.set_up_vehicle(0, &script::Body::default(), airboat::GRAVITY));
+            assert!(physics.set_up_vehicle(0, &VehicleBody::default(), airboat::GRAVITY));
         }
         physics.set_entity(1, Vec3::ZERO, Quat::IDENTITY, on);
         let body = physics.entity_body(0).unwrap();
@@ -109,10 +138,10 @@ fn nobody_on_foot_and_no_ray_meets_a_vehicle_clip() {
 #[test]
 fn the_script_sets_the_mass_its_center_and_the_boat_falls_slower() {
     let (_, mut physics) = before_a_clip(AIRBOAT);
-    let script = script::Body {
-        mass: Some(500.),
-        mass_center: Some(Vec3::new(0., 5., -10.)),
-        counter_torque: 0.,
+    let script = VehicleBody {
+        mass: 500.,
+        mass_center: Vec3::new(0., 5., -10.),
+        ..VehicleBody::default()
     };
     assert!(
         !physics.set_up_vehicle(1, &script, airboat::GRAVITY),
@@ -180,4 +209,4 @@ fn a_vehicle_clip_takes_enable_and_disable() {
     }
 }
 
-mod owned;
+pub(super) mod owned;

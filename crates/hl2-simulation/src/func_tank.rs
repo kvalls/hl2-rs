@@ -18,6 +18,7 @@ mod inputs;
 mod track;
 pub use aim::{turn, Axis, Mount};
 pub use crew::{Call, Crew, Gunner, Operator};
+pub(crate) use fire::scatter;
 use fire::{Bullet, Effects};
 pub use track::Target;
 #[cfg(test)]
@@ -61,9 +62,7 @@ impl GunPose {
     /// Writes its angles over the model's normalized pose parameters.
     pub fn apply(&self, rig: &modkit_core::animation::Rig, params: &mut [f32]) {
         for (name, value) in [&self.yaw, &self.pitch] {
-            if let Some(i) = rig.pose_parameter(name) {
-                params[i] = rig.pose_parameters[i].normalize(*value);
-            }
+            rig.set_pose(params, name, *value);
         }
     }
 }

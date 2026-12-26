@@ -36,21 +36,14 @@ pub(super) fn goal_active(actor: &AiActor, controller: &crate::npc::Controller) 
     let status = actor.goal.and_then(|key| controller.status(key));
     status.is_some_and(|s| matches!(s, Moving | Blocked(_)))
 }
+/// CAI_BaseNPC::EnemyDistance: center to center less the height the two boxes can overlap (half
+/// the sum of their heights).
+pub(super) fn enemy_distance(mut delta: Vec3, heights: f32) -> f32 {
+    let overlap = heights * 0.5;
+    delta.z -= delta.z.clamp(-overlap, overlap);
+    delta.length()
+}
 impl AttackView {
-    /// CAI_BaseNPC::EnemyDistance: center to center less the height the two boxes can
-    /// overlap (half the sum of their heights).
-    fn enemy_distance(&self, heights: f32) -> f32 {
-        let mut delta = self.t_center - self.center;
-        let overlap = heights * 0.5;
-        delta.z = if delta.z > overlap {
-            delta.z - overlap
-        } else if delta.z < -overlap {
-            delta.z + overlap
-        } else {
-            0.
-        };
-        delta.length()
-    }
     /// GatherAttackConditions' flDot: origin to origin against the facing, in 2D.
     fn dot(&self) -> f32 {
         (self.t_feet - self.origin)
@@ -119,7 +112,7 @@ fn crab_leap(
         ready: v.now >= crab.next_attack,
         on_ground,
         dot: v.dot(),
-        distance: v.enemy_distance(72. + 24.),
+        distance: enemy_distance(v.t_center - v.center, 72. + 24.),
         clear: sight.visible(v.eye, v.t_eye, &[v.id, v.enemy]),
         high_blocked,
     };
@@ -184,7 +177,9 @@ fn poison_ranges(
         }));
     }
     let los = sight.visible(v.eye, v.t_eye, &[v.id, v.enemy]);
-    for condition in z.poison_range_conditions(v.now, v.enemy_distance(144.), v.dot()) {
+    for condition in
+        z.poison_range_conditions(v.now, enemy_distance(v.t_center - v.center, 144.), v.dot())
+    {
         let Some(c) = condition else { continue };
         if !matches!(c, COND_CAN_RANGE_ATTACK1 | COND_CAN_RANGE_ATTACK2) || los {
             actor.npc.conditions.set(c);
@@ -230,7 +225,7 @@ fn fast_leap(actor: &mut AiActor, v: &AttackView, physics: &Physics) {
         on_ground,
         ready: v.now >= z.fast.next_attack,
         height: (v.t_feet.z - v.origin.z).abs(),
-        distance: v.enemy_distance(144.),
+        distance: enemy_distance(v.t_center - v.center, 144.),
         dot: v.dot(),
         moving: v.moving,
         seen,

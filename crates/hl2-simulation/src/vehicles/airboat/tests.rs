@@ -1,4 +1,4 @@
-use super::super::script;
+use super::super::tests::BOAT;
 use super::*;
 
 const TICK: f32 = 0.015;
@@ -36,7 +36,7 @@ impl Surroundings for Flat {
 struct Trial {
     boat: Boat,
     hull: Hull,
-    script: script::VehicleScript,
+    script: VehicleScript,
     motion: Motion,
     time: f64,
 }
@@ -46,7 +46,7 @@ const GYRATION: Vec3 = Vec3::new(1.5, 0.5, 1.7);
 
 impl Trial {
     fn new(height: f32) -> Self {
-        let script = script::parse(script::tests::BOAT).unwrap();
+        let script = source_assets::vehicle_script::read(BOAT).unwrap();
         let points = [
             Vec3::new(-30., 40., 0.),
             Vec3::new(30., 40., 0.),

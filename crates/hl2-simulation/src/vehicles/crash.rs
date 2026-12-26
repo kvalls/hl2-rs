@@ -1,7 +1,7 @@
 //! What the driver gets when his vehicle hits something (`CPropVehicleDriveable::VPhysicsCollision`)
 //! and how that sounds (`CBaseServerVehicle::PlayCrashSound`).
 
-use super::{script::VehicleSounds, Vehicles};
+use super::Vehicles;
 use crate::{
     entities::Scene,
     impact_damage::{prop_damage, ImpactTable, Impactor},
@@ -9,6 +9,7 @@ use crate::{
     player_damage::{DamageInfo, DMG_CRUSH, DMG_VEHICLE},
 };
 use modkit_core::World;
+use source_assets::vehicle_script::VehicleSounds;
 
 /// `gDefaultPlayerVehicleImpactDamageTable`: speed lost squared, and the damage from there on.
 const LINEAR: [(f32, f32); 6] = [
@@ -83,10 +84,16 @@ impl Scene {
 }
 
 /// The script's sound for a speed lost from one tick to the next: those with a gear limit
-/// first, then the others from the last. The boat's few gears are within every limit.
-pub(super) fn crash_sound(sounds: &VehicleSounds, before: f32, now: f32) -> Option<&str> {
+/// that the engine is within first, then the others from the last.
+pub(super) fn crash_sound(
+    sounds: &VehicleSounds,
+    gear: usize,
+    before: f32,
+    now: f32,
+) -> Option<&str> {
     let (before, now) = (before.abs(), now.abs());
-    let limited = sounds.crashes.iter().filter(|crash| crash.gear_limit > 0);
+    let within = |limit: i32| limit > 0 && gear as i32 <= limit;
+    let limited = (sounds.crashes.iter()).filter(move |crash| within(crash.gear_limit));
     limited
         .chain(sounds.crashes.iter().rev())
         .find(|crash| before - now > crash.min_speed_change && before > crash.min_speed)
@@ -95,7 +102,7 @@ pub(super) fn crash_sound(sounds: &VehicleSounds, before: f32, now: f32) -> Opti
 
 #[cfg(test)]
 mod tests {
-    use super::super::script;
+    use super::super::tests::BOAT;
     use super::*;
     use glam::Vec3;
 
@@ -118,8 +125,8 @@ mod tests {
 
     #[test]
     fn a_crash_sounds_by_the_speed_it_takes() {
-        let script = script::parse(script::tests::BOAT).unwrap();
-        let sound = |before, now| crash_sound(&script.sounds, before, now);
+        let script = source_assets::vehicle_script::read(BOAT).unwrap();
+        let sound = |before, now| crash_sound(&script.sounds, 0, before, now);
         assert_eq!(sound(500., 450.), None);
         assert_eq!(sound(500., 100.), Some("Boat.Crash"));
         assert_eq!(sound(-500., 0.), Some("Boat.Crash"));

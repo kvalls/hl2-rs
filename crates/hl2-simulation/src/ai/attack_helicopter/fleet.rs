@@ -106,9 +106,7 @@ impl Fleet {
             .into_iter()
             .zip(machine.pose())
         {
-            if let Some(i) = rig.pose_parameter(name) {
-                params[i] = rig.pose_parameters[i].normalize(value);
-            }
+            rig.set_pose(params, name, value);
         }
     }
 

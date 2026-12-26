@@ -15,6 +15,7 @@ pub mod physics;
 pub mod actors;
 pub mod ai;
 pub mod ai_hull;
+pub mod apc;
 pub mod chargers;
 pub mod citizens;
 pub mod crates;

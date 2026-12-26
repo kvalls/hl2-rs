@@ -12,6 +12,7 @@ mod actbusy_queue;
 mod enemy_memory;
 pub(super) mod hint_groups;
 pub(super) mod scripted;
+mod set_relationship;
 pub(super) use actbusy_queue::ActBusyGoals;
 
 /// The pairs each active ai_relationship applied.
@@ -80,6 +81,10 @@ impl AiRuntime {
         for (target, input, parameter, activator) in std::mem::take(&mut scene.ai_inputs) {
             let class = world.entities.get(target).map_or("", |e| e.class());
             if self.memory_input(world, scene, target, (&input, &parameter, player_feet)) {
+                continue;
+            }
+            if input == "setrelationship" {
+                self.set_relationship(world, target, &parameter);
                 continue;
             }
             if class == "ai_goal_assault" {

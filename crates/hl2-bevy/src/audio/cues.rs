@@ -1,8 +1,8 @@
 //! Sounds every map preloads besides those its entities, weapons and rigs name: HUD, player, pickup,
 //! impact and effect cues the simulation can ask for at any time.
 
-/// The fixed cues, by soundscript name or wave path.
-pub(super) const FIXED: &[&str] = &[
+/// The host's own, by soundscript name or wave path.
+const FIXED: &[&str] = &[
     "Player.WeaponSelectionMoveSlot",
     "Player.WeaponSelectionClose",
     "Player.WeaponSelected",
@@ -60,3 +60,27 @@ pub(super) const FIXED: &[&str] = &[
     // props.cpp CBreakableProp::Break with PROPINTER_PHYSGUN_BREAK_EXPLODE.
     "PropaneTank.Burst",
 ];
+
+/// The fixed cues: the host's and those of every kind of creature and machine.
+pub(super) fn fixed() -> impl Iterator<Item = &'static str> {
+    FIXED
+        .iter()
+        .copied()
+        .chain(hl2_simulation::ai::zombie::SOUNDS.iter().copied())
+        .chain(hl2_simulation::ai::zombie::fast::SOUNDS.iter().copied())
+        .chain(hl2_simulation::ai::headcrab::SOUNDS.iter().copied())
+        .chain(
+            hl2_simulation::ai::attack_helicopter::SOUNDS
+                .iter()
+                .copied(),
+        )
+        .chain(hl2_simulation::ai::barnacle::SOUNDS.iter().copied())
+        .chain(hl2_simulation::ai::bird::SOUNDS.iter().copied())
+        .chain(hl2_simulation::ai::combine_camera::SOUNDS.iter().copied())
+        .chain(hl2_simulation::ai::manhack::SOUNDS.iter().copied())
+        .chain(hl2_simulation::ai::scanner::SOUNDS.iter().copied())
+        .chain(hl2_simulation::fire::SOUNDS.iter().copied())
+        .chain(hl2_simulation::func_tank::SOUNDS.iter().copied())
+        .chain(hl2_simulation::impact_damage::SOUNDS.iter().copied())
+        .chain(hl2_simulation::vehicles::SOUNDS.iter().copied())
+}

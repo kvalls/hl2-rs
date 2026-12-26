@@ -134,9 +134,7 @@ impl Inventory {
     pub fn viewmodel_pose_values(&self, rig: &Rig) -> Vec<f32> {
         let mut params = rig.default_pose_values();
         if self.active == "weapon_physcannon" {
-            if let Some(i) = rig.pose_parameter("active") {
-                params[i] = rig.pose_parameters[i].normalize(self.physcannon.element_position);
-            }
+            rig.set_pose(&mut params, "active", self.physcannon.element_position);
         }
         params
     }

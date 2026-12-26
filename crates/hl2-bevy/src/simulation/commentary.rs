@@ -146,6 +146,10 @@ pub(super) fn sample_report(
     if let (Some(ride), Some(map)) = (game.scene.vehicles.report(physics), report.as_object_mut()) {
         map.insert("vehicle".into(), serde_json::json!(ride));
     }
+    let cars = game.scene.vehicles.cars.reports(physics);
+    if let (false, Some(map)) = (cars.is_empty(), report.as_object_mut()) {
+        map.insert("cars".into(), serde_json::json!(cars));
+    }
     if game.scene.commentary.enabled
         && let Some(map) = report.as_object_mut()
     {

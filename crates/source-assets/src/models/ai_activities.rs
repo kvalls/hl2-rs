@@ -86,6 +86,7 @@ pub fn class_ai_activities(class: &str) -> &'static [&'static str] {
         "npc_zombie" | "npc_zombie_torso" => ZOMBIE_AI_ACTIVITIES,
         "prop_door_rotating" => &["ACT_DOOR_OPEN", "ACT_DOOR_LOCKED"],
         "prop_vehicle_airboat" => crate::vehicle_models::AIRBOAT_SEQUENCES,
+        "prop_vehicle_apc" => &["idle"],
         "npc_headcrab_black" | "npc_headcrab_poison" => &["ACT_BLACKHEADCRAB_RUN_PANIC"],
         "npc_poisonzombie" => &["ACT_ZOMBIE_POISON_THREAT"],
         "item_healthcharger" | "item_suitcharger" => &["emptyclick"],

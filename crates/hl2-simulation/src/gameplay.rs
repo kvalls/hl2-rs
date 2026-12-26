@@ -1593,7 +1593,7 @@ impl Inventory {
                     }
                     if !npc {
                         let left = scene.states[id].value;
-                        scene.tell_health(world, id, left, breaking::activator(damage.attacker));
+                        scene.tell_health(world, id, left, damage.attacker.activator());
                     }
                     let _ = damage.direction; // Full native damage-force transport is separate.
                 }
@@ -2410,7 +2410,7 @@ pub fn npc_fire_bullets(
     }
 }
 /// Ray (unit direction) against an axis-aligned box: the entry distance.
-fn ray_box(origin: Vec3, direction: Vec3, min: Vec3, max: Vec3) -> Option<f32> {
+pub(crate) fn ray_box(origin: Vec3, direction: Vec3, min: Vec3, max: Vec3) -> Option<f32> {
     let (mut near, mut far) = (0f32, f32::MAX);
     for axis in 0..3 {
         if direction[axis].abs() < 1e-8 {

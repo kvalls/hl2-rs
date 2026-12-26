@@ -15,6 +15,7 @@ use source_assets::vpk::Vfs;
 mod audit;
 mod brush_triggers;
 mod doors;
+mod filters;
 mod idles;
 mod lifecycle;
 mod next_script;

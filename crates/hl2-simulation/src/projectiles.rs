@@ -3,6 +3,7 @@
 use crate::{
     entities::Scene,
     physics::{Physics, ProjectileHull},
+    player_damage,
 };
 use glam::Vec3;
 
@@ -12,6 +13,7 @@ pub use detonation::EnvExplosion;
 mod effects;
 pub use effects::{DustMaterial, Effect, EffectKind};
 mod frag;
+mod missiles;
 use frag::{frag_motion, frag_vphysics_update};
 use modkit_core::World;
 use serde::Serialize;
@@ -104,6 +106,8 @@ pub struct Projectile {
     pub owner: Attacker,
     /// What a chopper's bomb keeps.
     pub bomb: Option<chopper_bomb::Bomb>,
+    /// How an APC's rocket finds its way.
+    pub homing: Option<crate::apc::missile::Guidance>,
     /// That NPC's guiding laser dot (TASK_CIT_RPG_AUGER), set by the host each tick.
     pub npc_dot: Option<crate::weapon_rpg::LaserDot>,
 }
@@ -162,6 +166,15 @@ pub enum Attacker {
     Player,
     Entity(usize),
 }
+impl Attacker {
+    /// Whom an output names for it: the player has no entity of the map's.
+    pub(crate) fn activator(self) -> usize {
+        match self {
+            Self::Entity(id) => id,
+            Self::Player | Self::None => usize::MAX,
+        }
+    }
+}
 #[derive(Clone, Copy, Debug)]
 pub struct Damage {
     pub target: DamageTarget,
@@ -186,7 +199,6 @@ pub struct Diagnostics {
     pub ball_collision_removals: u64,
     pub damage_events: u64,
     pub occluded_blast_targets: u64,
-    pub unsupported_damage_filters: u64,
     pub capacity_rejections: u64,
     pub invalid_launches: u64,
     pub out_of_world: u64,
@@ -230,6 +242,7 @@ impl Projectiles {
                 self.effect(effect);
             }
             self.take_drops(scene);
+            self.take_rockets(scene);
         }
         runs
     }
@@ -288,17 +301,11 @@ impl Projectiles {
             position: launch.position,
             previous_position: launch.position,
             velocity: launch.velocity,
-            angles: if let Some(angles) = launch.angles {
-                angles
-            } else {
-                Vec3::new(
-                    (-direction.z)
-                        .atan2(direction.truncate().length())
-                        .to_degrees(),
-                    direction.y.atan2(direction.x).to_degrees(),
-                    0.,
-                )
-            },
+            angles: launch.angles.unwrap_or_else(|| {
+                let flat = direction.truncate().length();
+                let pitch = (-direction.z).atan2(flat).to_degrees();
+                Vec3::new(pitch, direction.y.atan2(direction.x).to_degrees(), 0.)
+            }),
             angular_velocity: launch.angular_velocity,
             spawned_at: launch.at,
             radius: if ball {
@@ -349,6 +356,7 @@ impl Projectiles {
             grounded: false,
             owner: Attacker::Player,
             bomb: None,
+            homing: None,
             npc_dot: None,
         });
     }
@@ -596,42 +604,9 @@ impl Projectiles {
                     }
                 }
                 ProjectileKind::RpgMissile => {
-                    // SeekThink follows only dots of the missile's own owner.
-                    let dot = if projectile.npc_owner().is_some() {
-                        projectile.npc_dot
-                    } else {
-                        self.laser_dot
-                    };
-                    if let crate::weapon_rpg::MissileOutcome::Explode =
-                        crate::weapon_rpg::missile_tick(
-                            &mut projectile,
-                            dot.as_ref(),
-                            scene,
-                            physics,
-                            dt,
-                        )
-                    {
-                        // Explode: StopSound("Missile.Ignite"), DoExplosion
-                        // (ExplosionCreate 200/200) through the shared blast, then
-                        // NotifyRocketDied.
-                        scene.sounds.push(crate::sounds::SoundRequest::stop(
-                            "Missile.Ignite",
-                            crate::sounds::projectile_emitter(projectile.id),
-                        ));
-                        let before = damage.len();
-                        let place = (world, &mut *scene, &mut *physics);
-                        let player = (player_feet, player_ducked);
-                        self.explode(&projectile, place, player, &mut damage);
-                        let blast = damage[before..].iter_mut();
-                        blast.for_each(|d| d.kind |= FROM_MISSILE);
-                        if let Some(owner) = projectile.npc_owner() {
-                            self.npc_missiles_died.push(owner);
-                        } else {
-                            self.missile_events
-                                .push(crate::weapon_rpg::MissileEvent::Died);
-                        }
-                        alive = false;
-                    }
+                    let world = (world, &mut *scene, &mut *physics);
+                    let player = (player_feet, player_ducked);
+                    alive = self.tick_missile(&mut projectile, world, player, dt, &mut damage);
                 }
                 ProjectileKind::BugBait => {
                     alive = self.tick_bait(&mut projectile, (world, scene, physics), dt);
@@ -668,27 +643,21 @@ impl Projectiles {
                                 alive = false;
                                 break;
                             }
-                            if entity
-                                .get("damagefilter")
-                                .is_some_and(|name| !name.is_empty())
+                            let (by, kind) = (projectile.owner, player_damage::DMG_DISSOLVE);
+                            let peaceful = scene.globals.is_on("gordon_precriminal")
+                                || scene.globals.is_on("citizens_passive");
+                            if scene.passes_damage_filter(world, hit.entity, by, kind)
+                                && ball_dissolves(world, entity.class(), by, peaceful)
                             {
-                                self.diagnostics.unsupported_damage_filters += 1;
-                            } else if ball_dissolves(
-                                world,
-                                entity.class(),
-                                projectile.owner,
-                                scene.globals.is_on("gordon_precriminal")
-                                    || scene.globals.is_on("citizens_passive"),
-                            ) {
                                 projectile.hit_entities.push(hit.entity);
                                 damage.push(Damage {
                                     target: DamageTarget::Entity(hit.entity),
                                     amount: 0.,
-                                    kind: crate::player_damage::DMG_DISSOLVE,
+                                    kind,
                                     dissolve: true,
                                     direction: projectile.velocity.normalize_or_zero(),
                                     origin: projectile.position,
-                                    attacker: projectile.owner,
+                                    attacker: by,
                                 });
                                 projectile.struck_entity = true;
                                 scene.sounds.push("NPC_CombineBall.KillImpact".into());
@@ -1249,6 +1218,7 @@ mod tests {
             grounded: false,
             owner: Attacker::Player,
             bomb: None,
+            homing: None,
             npc_dot: None,
         };
         let physics = Physics::new(&World::default());

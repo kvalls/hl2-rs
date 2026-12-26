@@ -817,6 +817,12 @@ impl Rig {
             .iter()
             .position(|p| p.name.eq_ignore_ascii_case(name))
     }
+    /// SetPoseParameter: writes an authored value over the normalized one, if the model has it.
+    pub fn set_pose(&self, params: &mut [f32], name: &str, value: f32) {
+        if let Some(i) = self.pose_parameter(name) {
+            params[i] = self.pose_parameters[i].normalize(value);
+        }
+    }
     /// CalcAutoplaySequences: each autoplay sequence at real-time cycle, weight one.
     pub fn accumulate_autoplay(
         &self,

@@ -17,6 +17,7 @@ mod color_correction;
 mod door_sounds;
 mod door_use;
 mod facing_queue;
+mod filters;
 mod giving_way;
 mod idles;
 mod inputs;

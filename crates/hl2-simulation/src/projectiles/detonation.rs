@@ -194,22 +194,15 @@ impl Projectiles {
             }
             physics.impulse(id, delta.normalize_or_zero(), amount);
             if damageable {
-                if entity
-                    .get("damagefilter")
-                    .is_some_and(|name| !name.is_empty())
-                {
-                    self.diagnostics.unsupported_damage_filters += 1;
-                } else {
-                    damage.push(Damage {
-                        target: DamageTarget::Entity(id),
-                        amount,
-                        kind: crate::player_damage::DMG_BLAST,
-                        dissolve: false,
-                        direction: delta.normalize_or_zero(),
-                        origin,
-                        attacker,
-                    });
-                }
+                damage.push(Damage {
+                    target: DamageTarget::Entity(id),
+                    amount,
+                    kind: crate::player_damage::DMG_BLAST,
+                    dissolve: false,
+                    direction: delta.normalize_or_zero(),
+                    origin,
+                    attacker,
+                });
             }
         }
         let maxs = player_feet + Vec3::new(16., 16., if player_ducked { 36. } else { 72. });

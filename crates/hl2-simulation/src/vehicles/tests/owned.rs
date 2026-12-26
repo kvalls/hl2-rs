@@ -16,7 +16,7 @@ struct Canals {
     feet: Vec3,
 }
 
-fn mount() -> (std::path::PathBuf, Vfs) {
+pub(in crate::vehicles) fn mount() -> (std::path::PathBuf, Vfs) {
     let game = source_assets::install::discover().unwrap();
     let vfs = Vfs::mount(&game).unwrap();
     (game, vfs)

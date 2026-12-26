@@ -134,6 +134,15 @@ const HANDLERS: &[(&str, Handler)] = &[
     (crate::vehicles::AIRBOAT, |scene, d| {
         scene.vehicle_input(d.world, d.id, d.input, d.value != 0.)
     }),
+    (crate::apc::CLASS, |scene, d| {
+        scene.car_input(d.world, d.id, (d.input, &d.pending.parameter))
+    }),
+    ("npc_vehicledriver", |scene, d| {
+        scene.driver_input(d.id, d.input, &d.pending.parameter)
+    }),
+    (crate::apc::DRIVER_CLASS, |scene, d| {
+        scene.driver_input(d.id, d.input, &d.pending.parameter)
+    }),
     ("func_vehicleclip", |scene, d| {
         scene.vehicle_clip_input(d.id, d.input)
     }),

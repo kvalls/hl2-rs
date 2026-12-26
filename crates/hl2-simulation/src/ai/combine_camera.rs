@@ -63,9 +63,7 @@ impl Aim {
     /// Writes its values over the model's normalized pose parameters.
     pub fn apply(&self, rig: &Rig, params: &mut [f32]) {
         for (name, value) in [("aim_yaw", self.yaw), ("aim_pitch", self.pitch)] {
-            if let Some(i) = rig.pose_parameter(name) {
-                params[i] = rig.pose_parameters[i].normalize(value);
-            }
+            rig.set_pose(params, name, value);
         }
     }
 }

@@ -278,6 +278,7 @@ impl Particles {
                 EffectKind::ManhackSmoke => {
                     self.trail_smoke(effect, &bullet::MANHACK_TRAIL, &mut rng)
                 }
+                EffectKind::CarSmoke => self.trail_smoke(effect, &bullet::CAR_TRAIL, &mut rng),
                 EffectKind::ManhackSparks => self.spark_fan(effect, &mut rng),
                 EffectKind::MapMuzzleFlash | EffectKind::DustPuff(_) | EffectKind::Ar2Dust(_) => {
                     self.map_burst(effect, physics, &mut rng)

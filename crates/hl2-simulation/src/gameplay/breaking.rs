@@ -35,14 +35,6 @@ pub(super) fn brush_takes_damage(entity: &Entity) -> bool {
     health && !trigger_only
 }
 
-/// Who the outputs of damage name as their activator.
-pub(super) fn activator(attacker: Attacker) -> usize {
-    match attacker {
-        Attacker::Entity(id) => id,
-        Attacker::Player | Attacker::None => usize::MAX,
-    }
-}
-
 /// The health it was made with, and the health it has now (`State::value` once anything changed it).
 fn health(world: &World, scene: &Scene, id: usize) -> (f32, f32) {
     let full = hits::spawn_health(world, &world.entities[id], id).unwrap_or(0.);
@@ -82,10 +74,13 @@ impl Scene {
         true
     }
 
-    /// OnTakeDamage of what does without health: a button is pushed, a window breaks, and the
-    /// player's crowbar opens an ammo crate. False for everything else.
+    /// OnTakeDamage of what does without our health: a button is pushed, a window breaks, the
+    /// player's crowbar opens an ammo crate, and an APC keeps its own. False for everything else.
     pub(super) fn answers_hit(&mut self, world: &World, id: usize, damage: &Damage) -> bool {
-        let by = activator(damage.attacker);
+        let by = damage.attacker.activator();
+        if self.parts.apcs.struck(id, damage, self.time) {
+            return true;
+        }
         if !self.is_ammo_crate(id) {
             return self.hit_button(world, id, by) || self.hit_window(world, id, damage.kind, by);
         }
@@ -161,7 +156,7 @@ pub(super) fn fall_apart(
         hits::prop_explosion(scene, physics, entity, id, data, attacker);
     }
     hits::record_prop_break(world, scene, physics, id);
-    scene.on_item_crate_break(world, id, activator(attacker));
+    scene.on_item_crate_break(world, id, attacker.activator());
 }
 
 /// The end of what an input broke since the last call.

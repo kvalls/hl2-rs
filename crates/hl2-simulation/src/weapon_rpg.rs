@@ -37,7 +37,7 @@ const MAX_TRACE_LENGTH: f32 = 56755.84;
 const GRAVITY: f32 = 600.;
 /// CMissile::Spawn UTIL_SetSize(-4, 4); IgniteThink shrinks it to a point.
 const LAUNCH_HALF_SIZE: f32 = 4.;
-const POINT_HALF_SIZE: f32 = 0.01;
+pub(crate) const POINT_HALF_SIZE: f32 = 0.01;
 
 /// CMissile::CreateSmokeTrail RocketTrail parameters (client C_RocketTrail::Update with
 /// particle/particle_smokegrenade and particle_noisesphere puffs every StartSize/2 units).

@@ -8,8 +8,8 @@
 //! and seconds, and every force is per kilogram of the boat.
 
 use glam::{Quat, Vec3};
+use source_assets::vehicle_script::VehicleScript;
 
-use super::script::VehicleScript;
 use super::{approach, remap_clamped, INCHES_PER_MILE_PER_HOUR};
 
 pub mod gun;
@@ -79,19 +79,20 @@ impl Controls {
             _ => 0.,
         };
         self.handbrake = false;
-        let steering = &script.steering;
+        let steering = &script.params.steering;
         let mph = speed.abs() / INCHES_PER_MILE_PER_HOUR;
-        let range = (steering.slow_speed, steering.fast_speed);
-        let mut rest = remap_clamped(mph, range, steering.rest_rate);
+        let range = (steering.speed_slow, steering.speed_fast);
+        let rests = (steering.rest_rate_slow, steering.rest_rate_fast);
+        let mut rest = remap_clamped(mph, range, rests);
         if !(keys.left || keys.right) {
             self.steering = approach(0., self.steering, rest * dt);
             return;
         }
         if keys.forward && !keys.back {
-            rest *= steering.throttle_rate_factor;
+            rest *= steering.throttle_rest_rate_factor;
         }
         let target = if keys.left { -1f32 } else { 1. };
-        let mut rate = remap_clamped(mph, range, steering.rate);
+        let mut rate = remap_clamped(mph, range, (steering.rate_slow, steering.rate_fast));
         // Over to the other side it goes at the rate of return, if that is faster. The middle
         // counts as the right side.
         if (target < 0.) != (self.steering < 0.) {
@@ -192,14 +193,16 @@ pub struct Hull {
 impl Hull {
     /// `points` are the model's `raytrace_*` attachments.
     pub fn new(script: &VehicleScript, points: [Vec3; 4]) -> Self {
-        let axle = script.axles.first().cloned().unwrap_or_default();
+        let params = &script.params;
+        let axle = params.axles.first().cloned().unwrap_or_default();
+        let springs = axle.suspension;
         Self {
             points,
-            spring: axle.spring_constant,
-            damping: (axle.spring_damping, axle.spring_damping_compression),
-            top_speed: script.max_speed(),
-            top_reverse: script.max_reverse_speed(),
-            rudder: script.steering.degrees.0.to_radians(),
+            spring: springs.spring_constant,
+            damping: (springs.spring_damping, springs.spring_damping_compression),
+            top_speed: params.engine.max_speed * INCHES_PER_MILE_PER_HOUR,
+            top_reverse: params.engine.max_reverse_speed * INCHES_PER_MILE_PER_HOUR,
+            rudder: params.steering.degrees_slow.to_radians(),
         }
     }
 }
