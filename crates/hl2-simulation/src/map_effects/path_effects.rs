@@ -165,17 +165,11 @@ impl PathEffects {
 
 /// RenderParticle_ColorSize: `$spritesize` is half the width.
 fn sprite_quad(material: String, position: Vec3, sprite: &Sprite, view: View) -> Quad {
-    let (right, up) = (view.right * sprite.look.size, view.up * sprite.look.size);
     Quad {
         material,
-        positions: [
-            position - right - up,
-            position - right + up,
-            position + right + up,
-            position + right - up,
-        ],
+        positions: super::square(position, sprite.look.size, 0., view),
         color: [255; 4],
-        uv: [[0., 1.], [0., 0.], [1., 0.], [1., 1.]],
+        uv: super::SQUARE_UV,
     }
 }
 

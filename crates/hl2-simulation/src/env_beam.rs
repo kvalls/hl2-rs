@@ -35,7 +35,8 @@ struct Spec {
     restrike: f32,
     random: bool,
     width: f32,
-    taper: bool,
+    /// Its width at the end: 0 with SF_BEAM_TAPEROUT.
+    end_width: f32,
     amplitude: f32,
     speed: f32,
     color: [u8; 3],
@@ -63,6 +64,7 @@ fn spec(world: &World, e: &Entity) -> Spec {
     let rgb = modkit_core::parse_vec3(e.get("rendercolor").unwrap_or("255 255 255"))
         .unwrap_or(Vec3::splat(255.));
     let texture = e.get("texture").unwrap_or("");
+    let width = number(e, "BoltWidth", 2.).min(102.3);
     Spec {
         start: named(world, e.get("LightningStart").unwrap_or("")),
         end: named(world, e.get("LightningEnd").unwrap_or("")),
@@ -73,8 +75,8 @@ fn spec(world: &World, e: &Entity) -> Spec {
         life: number(e, "life", 0.),
         restrike: number(e, "StrikeTime", 1.),
         random: flags & RANDOM != 0,
-        width: number(e, "BoltWidth", 2.).min(102.3),
-        taper: flags & TAPEROUT != 0,
+        width,
+        end_width: if flags & TAPEROUT != 0 { 0. } else { width },
         amplitude: number(e, "NoiseAmplitude", 0.).min(64.),
         speed: number(e, "TextureScroll", 35.).clamp(0., 100.),
         color: (rgb * renderamt)
@@ -195,6 +197,41 @@ impl EnvBeams {
     }
 }
 
+/// A beam that another entity makes (CBeam::BeamCreate): white, with a still texture.
+pub(crate) struct Strike {
+    pub material: &'static str,
+    pub ends: (Vec3, Vec3),
+    pub widths: (f32, f32),
+    pub noise: f32,
+}
+
+impl Strike {
+    pub(crate) fn draw(
+        &self,
+        time: f64,
+        view: (Vec3, Vec3),
+        random: &mut impl FnMut() -> f32,
+        out: &mut Vec<Quad>,
+    ) {
+        let spec = Spec {
+            start: None,
+            end: None,
+            material: self.material.to_owned(),
+            life: 0.,
+            restrike: 0.,
+            random: false,
+            width: self.widths.0,
+            end_width: self.widths.1,
+            amplitude: self.noise,
+            speed: 0.,
+            color: [255; 3],
+        };
+        let mut values = [0f32; NOISE_DIVISIONS + 1];
+        noise(&mut values, 1., random);
+        segments(&spec, self.ends, view, time, &values, out);
+    }
+}
+
 /// DrawSegs: the beam from `a` to `b` as quads between its noisy segment points.
 fn segments(
     s: &Spec,
@@ -212,8 +249,9 @@ fn segments(
     let per_unit = if s.amplitude >= 0.5 { 0.25 } else { 0.075 };
     let mut count = (length * per_unit + 3.) as usize;
     let half_width = s.width;
-    if length / ((count - 1) as f32) < half_width * 1.414 {
-        count = ((length / (half_width * 1.414)) as usize + 1).max(2);
+    let widest = half_width.max(s.end_width) * 1.414;
+    if length / ((count - 1) as f32) < widest {
+        count = ((length / widest) as usize + 1).max(2);
     }
     count = count.min(NOISE_DIVISIONS);
     let div = 1. / (count - 1) as f32;
@@ -225,11 +263,7 @@ fn segments(
         .map(|i| {
             let fraction = i as f32 * div;
             let offset = noise[(i * noise_step) >> 16] * scale;
-            let width = if s.taper {
-                half_width * (1. - fraction)
-            } else {
-                half_width
-            } * 2.;
+            let width = (half_width + (s.end_width - half_width) * fraction) * 2.;
             let v = ((time * f64::from(s.speed)).rem_euclid(1.)) as f32 + v_step * i as f32;
             (a + delta * fraction + perp * offset, width, v)
         })
@@ -267,7 +301,7 @@ mod tests {
                 restrike: 2.,
                 random: false,
                 width: 3.,
-                taper: false,
+                end_width: 3.,
                 amplitude: 8.,
                 speed: 10.,
                 color: [255, 255, 255],

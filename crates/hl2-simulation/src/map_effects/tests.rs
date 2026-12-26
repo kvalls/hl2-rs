@@ -10,7 +10,7 @@ fn entity(pairs: &[(&str, &str)]) -> Entity {
     }
 }
 
-fn world(entities: &[&[(&str, &str)]]) -> World {
+pub(super) fn world(entities: &[&[(&str, &str)]]) -> World {
     World {
         entities: entities.iter().map(|pairs| entity(pairs)).collect(),
         ..World::default()
@@ -19,7 +19,7 @@ fn world(entities: &[&[(&str, &str)]]) -> World {
 
 const STEP: f32 = 0.015;
 
-fn run(scene: &mut Scene, world: &World, seconds: f32) {
+pub(super) fn run(scene: &mut Scene, world: &World, seconds: f32) {
     for _ in 0..(seconds / STEP).round() as usize {
         scene.tick(world, Vec3::ZERO, STEP);
     }
@@ -103,7 +103,9 @@ fn a_flare_burns_ten_seconds_smokes_lights_and_dims() {
     run(&mut scene, &world, 0.3);
     let mut quads = Vec::new();
     let now = scene.time;
-    scene.map_effects.quads(view(now), |_| true, &mut quads);
+    scene
+        .map_effects
+        .quads(&scene, view(now), |_| true, &mut quads);
     assert!(quads.is_empty(), "it starts off");
     assert_eq!(scene.map_effects.flares.lights(now, 0.).count(), 0);
     scene.sounds.clear();
@@ -119,7 +121,9 @@ fn a_flare_burns_ten_seconds_smokes_lights_and_dims() {
         seconds: 2.
     }));
     let now = scene.time;
-    scene.map_effects.quads(view(now), |_| true, &mut quads);
+    scene
+        .map_effects
+        .quads(&scene, view(now), |_| true, &mut quads);
     let of = |quads: &[Quad], name: &str| quads.iter().filter(|q| q.material == name).count();
     assert_eq!(of(&quads, "effects/redflare"), 1);
     assert_eq!(of(&quads, "effects/yellowflare_noz"), 1);
@@ -129,7 +133,9 @@ fn a_flare_burns_ten_seconds_smokes_lights_and_dims() {
     assert!(light.is_some());
     // Its glows hide behind walls, its smoke does not.
     quads.clear();
-    scene.map_effects.quads(view(now), |_| false, &mut quads);
+    scene
+        .map_effects
+        .quads(&scene, view(now), |_| false, &mut quads);
     assert_eq!(of(&quads, "effects/redflare"), 0);
     // Burnt out: removed, its sound destroyed.
     run(&mut scene, &world, 9.3);
@@ -140,7 +146,9 @@ fn a_flare_burns_ten_seconds_smokes_lights_and_dims() {
     );
     quads.clear();
     let now = scene.time;
-    scene.map_effects.quads(view(now), |_| true, &mut quads);
+    scene
+        .map_effects
+        .quads(&scene, view(now), |_| true, &mut quads);
     assert_eq!(of(&quads, "effects/redflare"), 0);
 }
 

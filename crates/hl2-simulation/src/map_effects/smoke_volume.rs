@@ -1,7 +1,7 @@
 //! `func_smokevolume` (Source SDK func_smokevolume.cpp, c_func_smokevolume.cpp): smoke that fills
 //! a brush. A lattice of large puffs, each lit where it hangs and thinner near what is solid;
 //! neighbours keep changing places, which makes the smoke drift.
-use super::{between, light_at, unit, Corner};
+use super::{between, light_at, unit, Corner, SQUARE_UV};
 use crate::entities::{number, Scene};
 use crate::fog::parse_color_bytes;
 use crate::physics::Physics;
@@ -124,10 +124,9 @@ pub struct Sheet {
 }
 impl Sheet {
     pub fn corners(&self) -> [Corner; 4] {
-        const UV: [[f32; 2]; 4] = [[0., 1.], [0., 0.], [1., 0.], [1., 1.]];
         std::array::from_fn(|i| Corner {
             position: self.positions[i],
-            uv: UV[i],
+            uv: SQUARE_UV[i],
             color: self.color,
         })
     }

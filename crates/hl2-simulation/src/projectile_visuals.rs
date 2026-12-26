@@ -240,6 +240,18 @@ impl ProjectileVisuals {
         }
         self.spawn_sparks(position, time);
     }
+    /// An effect's sparks, once.
+    fn sparks_of(&mut self, effect: &crate::projectiles::Effect, time: f64) {
+        if !self.sparks_seen.insert(effect.id) {
+            return;
+        }
+        match effect.kind {
+            EffectKind::GaussSparks => {
+                self.spawn_gauss_sparks(effect.position, effect.normal, time);
+            }
+            _ => self.spawn_sparks(effect.position, time),
+        }
+    }
     pub fn spawn_sparks(&mut self, position: Vec3, time: f64) {
         let big = self.range(2., 4.) as usize;
         for _ in 0..big {
@@ -428,6 +440,7 @@ impl ProjectileVisuals {
             .chain(crate::env_sprite::MATERIALS)
             .chain(&[crate::npc_makers::rappel::line::MATERIAL])
             .chain(crate::map_effects::MATERIALS)
+            .chain(crate::map_effects::energy_cores::MATERIALS)
             .collect::<std::collections::BTreeSet<_>>()
         {
             result.add_sprite(vfs, name);
@@ -847,9 +860,7 @@ impl ProjectileVisuals {
                         128. / 255. * fade,
                     );
                 }
-                EffectKind::Sparks if self.sparks_seen.insert(effect.id) => {
-                    self.spawn_sparks(position, time);
-                }
+                EffectKind::Sparks | EffectKind::GaussSparks => self.sparks_of(effect, time),
                 // Particles only (explosion_particles.rs).
                 _ => (),
             }

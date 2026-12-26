@@ -8,6 +8,7 @@ use crate::projectiles::{DustMaterial, Effect, EffectKind};
 use glam::Vec3;
 use modkit_core::{Entity, World};
 
+pub mod energy_cores;
 pub mod flare;
 pub mod path_effects;
 pub mod rotor_shooter;
@@ -31,6 +32,7 @@ pub struct MapEffects {
     pub rotor_shooters: rotor_shooter::RotorShooters,
     pub smoke: smoke_volume::Controls,
     pub paths: path_effects::PathEffects,
+    pub cores: energy_cores::EnergyCores,
     seed: u64,
 }
 
@@ -55,6 +57,22 @@ pub struct Corner {
     pub color: [u8; 4],
 }
 
+/// The texture's corners on [`square`]'s.
+pub(crate) const SQUARE_UV: [[f32; 2]; 4] = [[0., 1.], [0., 0.], [1., 0.], [1., 1.]];
+
+/// A sprite facing the view, `size` from its middle to its edges, turned by `roll` radians.
+pub(crate) fn square(center: Vec3, size: f32, roll: f32, view: View) -> [Vec3; 4] {
+    let (sin, cos) = roll.sin_cos();
+    let r = (view.right * cos + view.up * sin) * size;
+    let u = (view.up * cos - view.right * sin) * size;
+    [
+        center - r - u,
+        center - r + u,
+        center + r + u,
+        center + r - u,
+    ]
+}
+
 /// What the sprites are drawn for: the eye, the view's axes and the time.
 #[derive(Clone, Copy, Debug)]
 pub struct View {
@@ -69,11 +87,19 @@ impl MapEffects {
         self.flares.spawn(world, time);
         self.rotor_shooters.spawn(world);
         self.smoke.spawn(world);
+        self.cores.spawn(world, time);
     }
 
     /// This frame's sprites. `visible` is whether the world leaves the line to a point open.
-    pub fn quads(&self, view: View, visible: impl Fn(Vec3) -> bool, out: &mut Vec<Quad>) {
+    pub fn quads(
+        &self,
+        scene: &Scene,
+        view: View,
+        visible: impl Fn(Vec3) -> bool,
+        out: &mut Vec<Quad>,
+    ) {
         self.flares.quads(view, &visible, out);
+        self.cores.beams(scene, view, out);
     }
 }
 
@@ -138,6 +164,7 @@ impl Scene {
     pub(crate) fn think_map_effects(&mut self) {
         let mut effects = std::mem::take(&mut self.map_effects);
         effects.flares.think(self, &mut effects.seed);
+        effects.cores.think(self, &mut effects.seed);
         self.map_effects = effects;
     }
 }

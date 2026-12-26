@@ -161,6 +161,8 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("func_smokevolume", map_effects::smoke_volume),
     ("env_particlescript", map_effects::particle_script),
     ("env_effectscript", map_effects::particle_script),
+    ("env_citadel_energy_core", map_effects::energy_core),
+    ("env_alyxemp", map_effects::energy_core),
     ("item_suitcharger", |scene, d| {
         scene.charger_input(d.world, d.id, d.input, d.value)
     }),

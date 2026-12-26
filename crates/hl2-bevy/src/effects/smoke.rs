@@ -1,5 +1,6 @@
-//! The smoke of `func_smokevolume` and the trails of `env_effectscript`: one mesh for each entity
-//! that shows, made anew every frame as all of it moves and faces the view.
+//! The smoke of `func_smokevolume`, the trails of `env_effectscript` and the glow of the
+//! Citadel's energy cores: one mesh for each material of an entity that shows, made anew every
+//! frame as all of it moves and faces the view.
 use super::{EffectMaterial, Effects, quads::corners_mesh};
 use crate::{gameplay::Gameplay, simulation::Simulation};
 use bevy::camera::primitives::MeshAabb;
@@ -11,14 +12,14 @@ use hl2_simulation::map_effects::{
     scripted_effects::ScriptedEffects,
     smoke_volume::{Eye, Sheet, SmokeVolumes},
 };
-use std::collections::BTreeMap;
+type Draw = (Entity, Handle<Mesh>);
 
 #[derive(Default)]
 pub(super) struct Smoke {
     /// The map's volumes, from its first frame on.
     volumes: Option<SmokeVolumes>,
     pub(super) scripted: ScriptedEffects,
-    draws: BTreeMap<usize, (Entity, Handle<Mesh>)>,
+    draws: Vec<Draw>,
 }
 
 impl Smoke {
@@ -53,28 +54,32 @@ pub(super) fn present(
         right: view.right,
         up: view.up,
     };
-    let mut hidden = smoke.draws.clone();
-    let mut show = |id: usize, material: &str, corners: Vec<Corner>| {
+    let mut used = 0;
+    let draws = &mut smoke.draws;
+    let mut show = |material: &str, corners: &[Corner]| {
         let Some(material) = materials.get(material).filter(|_| !corners.is_empty()) else {
             return;
         };
-        let old = hidden.remove(&id);
-        let draw = draw(commands, meshes, material, corners_mesh(&corners), old);
-        smoke.draws.insert(id, draw);
+        let old = draws.get(used).cloned();
+        let shown = draw(commands, meshes, material, corners_mesh(corners), old);
+        if used == draws.len() {
+            draws.push(shown);
+        }
+        used += 1;
     };
-    for (id, material, sheets) in volumes.draws(scene, eye) {
-        show(
-            id,
-            material,
-            sheets.iter().flat_map(Sheet::corners).collect(),
-        );
+    for (_, material, sheets) in volumes.draws(scene, eye) {
+        let corners: Vec<_> = sheets.iter().flat_map(Sheet::corners).collect();
+        show(material, &corners);
     }
-    for ((id, material), corners) in smoke.scripted.trails(eye) {
+    for ((_, material), corners) in smoke.scripted.trails(eye) {
         let look = source.sprites.get(material).map(|sprite| sprite.look);
         let picture = look.unwrap_or_default().frame(material, scene.time);
-        show(id, &picture, corners);
+        show(&picture, &corners);
     }
-    for (draw, _) in hidden.values() {
+    for ((_, material), corners) in scene.map_effects.cores.sprites(view) {
+        show(material, &corners);
+    }
+    for (draw, _) in &smoke.draws[used..] {
         if let Ok(mut draw) = commands.get_entity(*draw) {
             draw.insert(Visibility::Hidden);
         }
@@ -87,8 +92,8 @@ fn draw(
     meshes: &mut Assets<Mesh>,
     material: &Handle<EffectMaterial>,
     mesh: Mesh,
-    old: Option<(Entity, Handle<Mesh>)>,
-) -> (Entity, Handle<Mesh>) {
+    old: Option<Draw>,
+) -> Draw {
     let bounds = mesh.get_aabb();
     let (entity, handle) = match old {
         Some((entity, handle)) => {

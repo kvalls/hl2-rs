@@ -21,7 +21,7 @@ pub(crate) use model_reading::read_effect_model_lod;
 use modkit_core::Surface;
 use quads::{QuadDraw, draw_pool, mesh};
 use source_assets::vpk::Vfs;
-use sprite_modes::{glows, shading};
+use sprite_modes::{glows, shading, sprite_image};
 use std::collections::BTreeMap;
 
 /// What the miniature sky's camera draws.
@@ -285,7 +285,7 @@ pub fn install(
     let mut handles = BTreeMap::new();
     let particles = loaded.effects.sprites.particle_materials();
     for (name, sprite) in &loaded.effects.sprites.sprites {
-        let texture = images.add(rendering::sprite_image(sprite));
+        let texture = images.add(sprite_image(sprite));
         handles.insert(
             name.clone(),
             effects.add(sprite_material(

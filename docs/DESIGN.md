@@ -2771,6 +2771,14 @@ Source SDK 2013 (env_particlescript.cpp, c_env_particlescript.cpp) and the insta
 
 Source SDK 2013 (env_effectsscript.cpp, SpriteTrail.cpp) and the installed script, model and maps: up to 56 effects at once, 655 pieces, at most 0.8 ms in an unoptimized frame, all gone after 15 s. **Not seen in the game yet.**
 
+14z-z41. The Citadel's energy cores and the tool that opens locks (2026-12-26)
+
+- `env_citadel_energy_core` (51 in eight maps, from d2_prison_08 on) and `env_alyxemp` (d2_prison_06 to 08, d3_c17_07, d3_breen_01) are one effect with two tempers: `map_effects/energy_cores.rs`. StartCharge, StartDischarge and Stop change its state; a core throws its sprites every tick (retail: every frame), the tool 32 times a second. Specks fly into a core as CParticleAttractor pulls them. Sizes are bytes as in SimpleParticle and wrap round at 256, which leaves the final blast's core (scale 128) nothing but its specks.
+- While the tool discharges, a beam (`env_beam::Strike`, now with a width at each end) runs from the target to its tip, and `EffectKind::GaussSparks` flies where it strikes.
+- `effects/smoke.rs` draws the sprites of a core as one mesh for each material, from a pool that the smoke and the trails share.
+
+Source SDK 2013 (citadel_effects.cpp, env_alyxemp.cpp, c_citadel_effects.cpp, c_env_alyxtemp.cpp, particles_attractor.cpp, particles_simple.cpp) and the installed maps, materials and sound scripts. Eleven cores at once (d3_citadel_03): 1011 sprites, 0.05 ms a tick and 0.6 ms a frame in an unoptimized build. **Not seen in the game yet**; a core out of sight behind walls is still drawn.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.

@@ -87,7 +87,7 @@ fn map_effects(
     };
     let source = &mut effects.source;
     let (scene, quads) = (&game.scene, &mut source.quads);
-    scene.map_effects.quads(view, visible, quads);
+    scene.map_effects.quads(scene, view, visible, quads);
     let paths = &scene.map_effects.paths;
     paths.quads((scene, &game.world), view, false, &source.sprites, quads);
     let scripted = &mut effects.smoke.scripted;

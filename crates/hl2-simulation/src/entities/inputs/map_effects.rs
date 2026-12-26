@@ -30,3 +30,11 @@ pub(super) fn particle_script(scene: &mut Scene, d: &Delivery) -> bool {
     }
     set
 }
+
+/// env_citadel_energy_core and env_alyxemp StartCharge, StartDischarge and Stop, and the latter's
+/// SetTargetEnt.
+pub(super) fn energy_core(scene: &mut Scene, d: &Delivery) -> bool {
+    let input = (d.id, d.input, d.pending.parameter.as_str());
+    let fired = (scene.map_effects.cores).input(d.world, input, scene.time);
+    fired.map(|fired| fired.happen(scene, d.id)).is_some()
+}
