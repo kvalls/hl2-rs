@@ -75,7 +75,7 @@ mod tests {
         let named = |part: &str| {
             let mut all = loaded.materials.iter();
             all.find(|(n, _)| {
-                n.contains("blendmudmud001a") && n.ends_with("wvt_patch") == part.is_empty()
+                n.contains("blendmudmud001a") && n.contains("wvt_patch") == part.is_empty()
             })
             .map(|(n, m)| (n.clone(), m))
         };
