@@ -166,6 +166,14 @@ const COMBINE_SCHEDULES: &[(&str, &str)] = &[
          COND_NO_PRIMARY_AMMO COND_HEAR_DANGER COND_HEAR_MOVE_AWAY COND_WEAPON_BLOCKED_BY_FRIEND",
     ),
     (
+        combine::SIGNAL,
+        "Tasks TASK_STOP_MOVING 0 TASK_FACE_IDEAL 0 \
+         TASK_PLAY_SEQUENCE_FACE_ENEMY ACTIVITY:ACT_SIGNAL_GROUP TASK_COMBINE_SET_STANDING 0 \
+         TASK_RANGE_ATTACK1 0 Interrupts COND_ENEMY_DEAD COND_LIGHT_DAMAGE COND_HEAVY_DAMAGE \
+         COND_NO_PRIMARY_AMMO COND_WEAPON_BLOCKED_BY_FRIEND COND_WEAPON_SIGHT_OCCLUDED \
+         COND_HEAR_DANGER COND_HEAR_MOVE_AWAY",
+    ),
+    (
         "SCHED_COMBINE_ENTER_OVERWATCH",
         "Tasks TASK_STOP_MOVING 0 TASK_COMBINE_SET_STANDING 0 TASK_SET_ACTIVITY ACTIVITY:ACT_IDLE \
          TASK_FACE_ENEMY 0 TASK_SET_SCHEDULE SCHEDULE:SCHED_COMBINE_OVERWATCH \
@@ -342,6 +350,8 @@ pub struct Humanoid {
     rpg_wait_until: f64,
     /// The missile was seen in flight since the auger started.
     rpg_launched: bool,
+    /// He has given his one hand sign (not m_bFirstEncounter).
+    signalled: bool,
     /// CNPC_CombineS::m_fIsElite (models/combine_super_soldier.mdl).
     pub elite: bool,
     /// CNPC_Citizen on a func_tracktrain (d1_trainstation_01's passengers).
@@ -403,6 +413,7 @@ impl Humanoid {
             rpg_avoid_player: false,
             rpg_wait_until: 0.,
             rpg_launched: false,
+            signalled: false,
             elite: false,
             train: None,
             next_alt_fire: 0.,

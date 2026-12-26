@@ -1,14 +1,16 @@
 //! What a Combine soldier does (SDK npc_combine.cpp SelectSchedule, SelectCombatSchedule,
 //! TranslateSchedule). A squad has two places to shoot from at one enemy, one to throw a grenade
-//! and one to keep watch; whoever has none takes cover. Not here: the leader's hand signs.
+//! and one to keep watch; whoever has none takes cover.
 use super::super::conditions::{
     COND_CAN_MELEE_ATTACK1, COND_CAN_RANGE_ATTACK1, COND_ENEMY_DEAD, COND_ENEMY_OCCLUDED,
     COND_HEAR_DANGER, COND_HEAR_MOVE_AWAY, COND_HEAR_PHYSICS_DANGER, COND_HEAVY_DAMAGE,
     COND_LIGHT_DAMAGE, COND_LOW_PRIMARY_AMMO, COND_NEW_ENEMY, COND_NO_PRIMARY_AMMO, COND_SEE_ENEMY,
     COND_TOO_FAR_TO_ATTACK, COND_WEAPON_HAS_LOS,
 };
-use super::super::metropolice::CopRequest;
-use super::super::schedule::{base_select_schedule, AiNpc, Context, MEMORY_INCOVER};
+use super::super::metropolice::{CopRequest, PLAYER};
+use super::super::schedule::{
+    base_select_schedule, AiNpc, Context, Motor, TaskArg, TaskStatus, MEMORY_INCOVER,
+};
 use super::super::squad::{ATTACK_SLOTS, LAST_SHARED_SQUADSLOT, SLOT_ATTACK1};
 use super::super::state::NpcState;
 use super::{Humanoid, COND_COMBINE_ATTACK_SLOT_AVAILABLE, COND_COMBINE_ON_FIRE};
@@ -16,6 +18,9 @@ use glam::Vec3;
 use std::ops::RangeInclusive;
 
 pub(super) const WAIT_IN_COVER: &str = "SCHED_COMBINE_WAIT_IN_COVER";
+pub(super) const SIGNAL: &str = "SCHED_COMBINE_SIGNAL_SUPPRESS";
+/// MIN_SIGNAL_DIST.
+const SIGNALS_FROM: f32 = 256.;
 /// SQUAD_SLOT_GRENADE1 and SQUAD_SLOT_OVERWATCH.
 const SLOT_GRENADE: RangeInclusive<i32> = LAST_SHARED_SQUADSLOT..=LAST_SHARED_SQUADSLOT;
 const SLOT_OVERWATCH: RangeInclusive<i32> = LAST_SHARED_SQUADSLOT + 3..=LAST_SHARED_SQUADSLOT + 3;
@@ -23,6 +28,35 @@ const SLOT_OVERWATCH: RangeInclusive<i32> = LAST_SHARED_SQUADSLOT + 3..=LAST_SHA
 const WAITS_WITHIN: f32 = 3000.;
 /// An enemy known for less is a first contact.
 const FIRST_CONTACT: f64 = 3.;
+
+/// TASK_PLAY_SEQUENCE_FACE_ENEMY: he turns to the enemy while he gives the sign.
+pub(super) fn signal_task(
+    run: bool,
+    npc: &mut AiNpc,
+    (task, arg): (&str, &TaskArg),
+    ctx: &Context,
+    motor: &mut dyn Motor,
+) -> Option<TaskStatus> {
+    let TaskArg::Activity(activity) = arg else {
+        return None;
+    };
+    if task != "TASK_PLAY_SEQUENCE_FACE_ENEMY" {
+        return None;
+    }
+    if !run {
+        npc.activity = activity.clone();
+        motor.set_activity(activity);
+        return Some(TaskStatus::Running);
+    }
+    if let Some((_, enemy)) = ctx.enemy {
+        motor.face(super::super::schedule::Goal::Position(enemy));
+    }
+    Some(if motor.activity_finished() {
+        TaskStatus::Complete
+    } else {
+        TaskStatus::Running
+    })
+}
 
 /// SelectFailSchedule: without cover from an enemy two others shoot at, he runs at it.
 pub(super) fn rushes(npc: &AiNpc, failed: &str) -> bool {
@@ -158,13 +192,23 @@ impl Humanoid {
         }
         None
     }
+    /// SCHED_COMBINE_SUPPRESS: who meets the player for the first time, and not too near, waves his
+    /// squad on before he shoots.
+    fn opens_fire(&mut self, npc: &AiNpc, ctx: &Context) -> &'static str {
+        let away = ctx.enemy.map_or(0., |(_, at)| at.distance(ctx.origin));
+        if npc.enemy != Some(PLAYER) || self.signalled || away < SIGNALS_FROM {
+            return "SCHED_COMBINE_SUPPRESS";
+        }
+        self.signalled = true;
+        SIGNAL
+    }
     /// SelectCombatSchedule's new enemy, in a squad: the first who can shoots at once, the leader
     /// shoots too or keeps watch, the others throw, press on or take cover.
     fn meet_enemy(&mut self, npc: &mut AiNpc, ctx: &Context) -> Option<&'static str> {
         let c = npc.conditions;
         let shoots = c.has(COND_CAN_RANGE_ATTACK1);
         if shoots && npc.slots.occupy(SLOT_ATTACK1..=SLOT_ATTACK1) {
-            return Some("SCHED_COMBINE_SUPPRESS");
+            return Some(self.opens_fire(npc, ctx));
         }
         if npc.slots.leads() {
             if shoots && npc.slots.occupy(ATTACK_SLOTS) {
@@ -292,6 +336,24 @@ mod tests {
             chosen
         };
         soldiers.iter_mut().enumerate().map(turn).collect()
+    }
+
+    #[test]
+    fn who_meets_the_player_first_waves_once() {
+        let mut soldier = Humanoid::new(Kind::Combine, true, 7);
+        let mut npc = AiNpc::new(1);
+        let mut opens = |enemy: usize, away: f32| {
+            npc.enemy = Some(enemy);
+            let ctx = Context {
+                enemy: Some((enemy, Vec3::X * away)),
+                ..Default::default()
+            };
+            soldier.opens_fire(&npc, &ctx)
+        };
+        assert_eq!(opens(ENEMY, 500.), "SCHED_COMBINE_SUPPRESS");
+        assert_eq!(opens(PLAYER, 200.), "SCHED_COMBINE_SUPPRESS");
+        assert_eq!(opens(PLAYER, 500.), SIGNAL);
+        assert_eq!(opens(PLAYER, 500.), "SCHED_COMBINE_SUPPRESS");
     }
 
     #[test]
