@@ -1,5 +1,19 @@
 # STATUS
 
+## A later opportunity for pose reads (2026-12-26 NPâ€“NU)
+
+Two independent file calculations predict six autoplay candidates in
+virtual slots 360â€“365 under a successful fresh append. They can select
+pose slots 3â€“8. The later autoplay path can request dimensions before
+entering the accumulator again. This explains how a later read could
+occur even if the earlier root sequence had no active axis.
+
+The cache can supply a list from a virtual model or a separate entry.
+Neither a client request nor its returned list was captured. Of 64 earlier
+initializer-return samples, 39 contain all six words and their canonical
+pose records. The remaining 25 contain the words only. No later read
+is established. The rejected retail attempt remains closed.
+
 ## Candidate sequence selectors (2026-12-26 NLâ€“NO)
 
 The root and three included files have 459 local sequence records.

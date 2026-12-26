@@ -1,5 +1,18 @@
 # Design
 
+## Interpreting three-key inputs (2026-12-26)
+
+Check arithmetic controls at the recorded stops and distinguish them
+from the controls a later consumer would need. For the six candidate
+axes, preserve authored ordering and an interior key that may differ
+slightly from zero. Compare exact arithmetic with independent scalar
+rounding tests near the interior boundary. Keep all file inputs conditional.
+Do not fill missing per-stop descriptors or claim a later selected value.
+
+Cross-check the source names and declaration order for the two provider
+interfaces separately from the pinned image and from any actual runtime
+connection.
+
 ## Automatically played sequence candidates (2026-12-26)
 
 Check the bounded list update after included headers are processed.

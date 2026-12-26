@@ -1,5 +1,23 @@
 # MODLOG
 
+## 2026-12-26 Â· Autoplay route and evidence coverage
+
+- Agent/model â€” Codex Desktop, GPT-6 family. Exact identifier unavailable.
+  Chronology independently checked the candidate ranking. Endpoints
+  reviewed per-stop availability. Guard_review traced the client path.
+- Changed â€” Documented list construction, two possible list sources,
+  the later grid call and six conditional pose slots.
+- Why â€” An ordinary base sequence can leave both dimensions unused.
+  The same setup can be passed to a separate later calculation.
+- Tested how â€” Matched static client, engine and cache evidence, ranked
+  four model members independently and checked 64 stopped records.
+- Result â€” Both ranks agree. There are 234 word and descriptor pairs
+  in their own samples. The other 150 words have no paired descriptor.
+- Still broken or not tested â€” No live provider identity, list, selected
+  dimension, scalar use, rendered comparison or Rust test.
+- Next â€” Check key ordering and arithmetic sensitivity without inferring
+  an actual client selection.
+
 ## 2026-12-26 Â· Sequence ownership and selector census
 
 - Agent/model â€” Codex Desktop, GPT-6 family. Exact identifier unavailable.

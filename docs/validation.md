@@ -1,5 +1,33 @@
 # Local validation — 2026-10-05
 
+## Comparing autoplay predictions with retained inputs (2026-12-26)
+
+The client review checked the callback boundaries, list and descriptor
+gates, stack origins, grid call and later return route. The cache update
+review checked 210 instructions, 13 calls and 19 branches against five
+procedure records. The provider review checked four more records, five
+static table slots and 15 relocated operands or table entries across
+three images. Its argument review used the tail transfer itself. These
+are Windows static checks with no evidence of loaded interface identity.
+
+An independent rank calculation agreed on all six candidate slots.
+All 24 choices of owner for repeated labels leave those particular
+dimension conclusions unchanged. Flags and layer counts can differ.
+The rank review rejected 79 changes. The selected key checks rejected
+84, the list update checks 258 and the provider review 114.
+
+In one earlier run all 32 initializer-return stops had the six paired
+parameter records. In the other, only stops 2 and 27â€“32 did. The first
+two stops of the latter run had identical eleven-word domains and the
+same recorded cache generation value. Only the second had the first
+child's records. Equality cannot recover a missing sample.
+
+The availability check rejected 28 changes and covered 8,836 same-stop
+read intervals. None reached either the virtual sequence vector header
+or the virtual autoplay vector header. The separate fallback list was
+not established. No records from independent processes were joined to
+manufacture a live call.
+
 ## Checking bounded sequence candidates (2026-12-26)
 
 The client count and lookup review matched 345 instructions in 1,124 bytes

@@ -1,5 +1,45 @@
 # Sources and native research
 
+## A second route through autoplay (2026-12-26)
+
+After the initial accumulation, six intervening calls precede the autoplay
+wrapper. The wrapper reloads the setup pointer. A positive signed list
+count allows the client to read an unsigned 16-bit sequence index. It
+looks up a descriptor and checks its autoplay flag again. When that gate
+passes, the client can request both dimensions in a grid calculation
+before another accumulation call. Here the client calculates a rate
+inline. It does not require the separate real-time timing flag.
+
+The static interface chain passes through the model information service.
+The engine substitutes a 16-bit header handle for the header argument
+and transfers control to the cache, preserving the output argument. A
+decompiler warning left this argument list unresolved. The instruction
+and stack evidence supplies the missing distinction.
+
+| Cache result | Pointer and count on the selected path |
+|---|---|
+| Invalid handle sentinel | Clear a supplied output and return zero |
+| Virtual model available | Publish the vector pointer for a nonzero count and a supplied output. Read the count again for return |
+| Virtual model unavailable | Use the separate cache entry's list pointer and count, assuming a valid entry |
+
+An empty virtual list does not by itself select the last path. The virtual
+list update first counts flagged descriptors, sizes storage and then
+performs a second bounded scan to copy 16-bit indices. It does not use
+the second scan's result to revise the recorded size at this site.
+Matching counts need not mean matching membership.
+
+### A conditional file prediction
+
+Assume a fresh empty model, all four groups in the observed file order,
+successful resolution, stable fields and no later owner changes. The
+cumulative distinct label counts are 7, 366, 391 and 454. Only the first
+include contains autoplay records. Its local indices 355â€“360 have unique
+labels and become candidate virtual indices 360â€“365. Each has one active
+axis, three keys, no auto-layer and a different potential pose slot from
+3 through 8. Four key tables descend and two rise. None has an exactly
+zero middle key. The observed records do not supply a live sequence
+table, list, or later call with which to test this prediction.
+
 ## Sequence ownership and candidate coverage (2026-12-26)
 
 A virtual model has its own sequence count, separate from the local header
