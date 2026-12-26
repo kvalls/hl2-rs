@@ -1,5 +1,32 @@
 # Local validation — 2026-10-05
 
+## Self-read boundaries, ceilings and the two clocks (2026-12-26)
+
+The Windows test made 5,062 calls. Of the 4,750 exact successes,
+2,297 retained a deliberately supplied nonzero error word. The 312
+failures comprise 78 with no readable prefix and 234 with some readable
+bytes. No failed request returned a positive transferred count. These
+observations are specific to the self-read test.
+
+Both legs of all 13 paired fields were tested. Another 39 cases
+changed the last byte between two successful reads. The clock inputs
+were synthetic. The 369 cases produced 1,536 phase rows. Six on-time
+completions and 117 on-time refusals were preserved. The other 246
+reached or exceeded the deadline. They include 234 underlying failures,
+ten intermediate states and two otherwise complete results.
+
+Separate accounting of the recording code bounds the selected streams
+at 849 stops, 1,617 context triples and 16,336 read rows under its
+lifetime and generation rules. Each bounded stream fits below 16 MiB.
+After the actual last record, 34 outstanding owners and four possible
+reloads constrain how many further records could have appeared.
+None was observed. External stream peaks remain unknown.
+
+At least 14.906 sampled seconds remained on the supervisor clock
+when the ownership check refused. A 2.532-second upper bound from
+the final phase to refusal would require the same clock origin and
+rate across the two sources. Those conditions are unverified.
+
 ## Comparing scalar calculations with a register residue (2026-12-26)
 
 The signed 16-bit turn grid produced two matching sine words. Only

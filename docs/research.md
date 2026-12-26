@@ -1,5 +1,25 @@
 # Sources and native research
 
+## What an accessible prefix can establish (2026-12-26)
+
+A standalone test allocated two pages in its own address space and
+made the second inaccessible. The requests included a fully readable
+region, a start in the inaccessible page and several lengths across
+the boundary. The last case included a 96-byte request with the first
+95 bytes readable. Every failed request left the destination sentinel
+unchanged and reported zero bytes with error 299.
+
+A separate synthetic example presents a plausible slot value in a
+partially supplied buffer. Accepting that example by inspecting the
+value would lose the refusal. Only a successful status and exact byte
+count admit each sample. Both admitted samples must then agree.
+
+The timing evidence also has distinct boundaries. Equal readings
+bracket five event-loop checks in the handoff. Assuming a nondecreasing
+clock, each check must share their recorded tick. The last check is
+still before the unrecorded continuation outcome. No clock reading
+connects that outcome to a later instruction.
+
 ## Why one signed grid match does not identify an angle (2026-12-26)
 
 All 209 saved XMM1 through XMM7 images agree across two getter

@@ -1,5 +1,16 @@
 # STATUS
 
+## Real boundary failures produced zero transferred bytes (2026-12-26 RI–RL)
+
+On this Windows machine, all 312 failed requests in a standalone
+self-read test transferred zero bytes. In 234 of them part of the
+source was readable. A positive short count remains unobserved here.
+
+The rejected handoff stopped while the supervisor still had about
+14.9 seconds left on its sampled clock. The failed ownership condition
+remains unidentified. No later record establishes continuation of
+the final stop or normal termination.
+
 ## Repeated register values have several explanations (2026-12-26 RE–RH)
 
 The seven remaining scalar registers agree across 209 stopped contexts.

@@ -1,5 +1,25 @@
 # MODLOG
 
+## 2026-12-26 — Check transfer failures and the supervision limits
+
+- Agent/model — Codex Desktop, GPT-6 family, exact identifier unavailable.
+  Guard_review checked the self-read experiment, Chronology bounded
+  record counts and Endpoints compared the retained clock readings.
+- Changed — Documented real boundary refusals, residual error words,
+  per-stream size bounds and limits on timing claims.
+- Why — An accessible prefix, a transferred prefix and the operating
+  system's error word convey different information.
+- Tested how — Ran a standalone 32-bit Windows calculator on its own
+  two-page region. Replayed all 369 cases independently. Reviewed
+  the recording limits and the ordering of the shutdown samples.
+- Result — All 312 refusals transferred zero bytes. Another 2,297
+  successful transfers kept a nonzero error word. The recorded
+  eligibility failure preceded the supervisor deadline.
+- Still broken or not tested — No positive short count, cross-process
+  trial of these failures, clean handoff run or Rust test.
+- Next — Keep decision inputs and the continuation outcome separate
+  in any later supervised test.
+
 ## 2026-12-26 — Restore punctuation in the research notes
 
 - Agent/model — Codex Desktop, GPT-6 family, exact identifier unavailable.
