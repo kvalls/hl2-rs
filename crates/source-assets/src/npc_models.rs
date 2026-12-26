@@ -135,6 +135,9 @@ fn class_gibs(models: &[&str]) -> Vec<modkit_core::BreakModel> {
 /// The class model of a map entity without a `model` key. Only classes with AI here, and Dog, whom
 /// the maps' scripts move: the rest of `default_model` would stand on the map as statues.
 pub fn map_default_model(class: &str) -> Option<&'static str> {
+    if class == "prop_coreball" {
+        return Some("models/props_combine/coreball.mdl");
+    }
     let moves = matches!(
         class,
         "npc_barney"
@@ -170,6 +173,12 @@ mod tests {
         assert_eq!(map_default_model("npc_manhack"), Some("models/manhack.mdl"));
         // CNPC_Dog::Spawn sets the model itself; maps name none.
         assert_eq!(map_default_model("npc_dog"), Some("models/dog.mdl"));
+    }
+
+    #[test]
+    fn the_citadels_core_ball_has_a_model_without_a_key() {
+        let model = Some("models/props_combine/coreball.mdl");
+        assert_eq!(map_default_model("prop_coreball"), model);
     }
 
     #[test]

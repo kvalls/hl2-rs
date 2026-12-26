@@ -5380,7 +5380,7 @@ the second sequence of `$dualsequence` materials, `$depthblend`, and `Refract` m
   extra texture slots, so no material grew. It is a pipeline variant: other materials do not pay.
 - **`Aftershock`.** The shell of a shock wave is a kind of Refract material: it bends, blurs and tints
   the frame behind it and fades at its silhouette and where the ground cuts it.
-- **Missing.** The `Core` shader of `prop_coreball`.
+- The `Core` shader of `prop_coreball`: "Combine balls and energy cores" below.
 
 ## Scripts, scenes and a gate: what `ep1_citadel_00` needs (2026-12-26)
 
@@ -5419,3 +5419,28 @@ the second sequence of `$dualsequence` materials, `$depthblend`, and `Refract` m
   and have no velocity, so a prop they hit was only pressed out the shortest way. A mover that goes more
   than 8 units in a tick now sweeps its step, gives the prop its speed along the hit and takes it along.
   The limit is ours; the prop gets no spin from the hit. Slower movers press as before.
+
+## Combine balls and energy cores (2026-12-26)
+
+- **One ball.** A ball of a map is the projectile the AR2 fires, with a `Ball` of its own state
+  (`projectiles/balls.rs`): in its field, held, thrown or launched. It has no rigid body; its tick alone
+  moves it. Its entity id lies past every map entity, so it never indexes a list of the map's.
+- **Who decides what.** `combine_balls.rs` keeps the generators and launchers, their counts, timers and
+  outputs. Triggers, filters and the gravity gun see the balls as the last projectile tick listed them and
+  leave orders (grab, carry, launch, dissolve and so on), which the next one carries out. A ball that no
+  one sees costs a look at the list; a map without generators costs nothing.
+- **Generators.** A ball turns at each end of the brush and fires its output there. Taken out, it counts
+  down; a loose ball that touches a generator with room is braked and sent on. Without the power supply
+  flag it goes out at the end and another follows.
+- **Traps** end balls too: one flies on for two seconds. Only the episodes tell its generator, as if it had
+  been taken: in `ep1_citadel_03` that `OnBallGrabbed` triggers the relay that shuts the generator down. The
+  player is not dissolved but killed at once (`CEntityDissolve::Create`); one who flies touches no trigger.
+- **Motion triggers** leave an order for each object inside (`object_orders.rs`); the physics step asks what
+  it adds. An object at rest stays asleep unless it has just come in. No installed map sends them inputs.
+- **Energy cores** (`map_effects/energy_core.rs`) keep no particles: each is worked out from the time it was
+  born, at 60 a second. The original adds some every frame; the rate is ours. Sizes are bytes, as there.
+- **`Core`** is a kind of Refract with a flow map and a color row that `$flowmaptexcoordoffset` picks. Its
+  center and width are numbers in the original shader, true for `ep1_citadel_03` only. It takes an HDR
+  cubemap as stored, a sixteenth of what other shaders see.
+- **Skins of two-texture glows.** A draw made again in play finds its frames through the model cache; before,
+  a shield post turned white at its first `Skin` input.

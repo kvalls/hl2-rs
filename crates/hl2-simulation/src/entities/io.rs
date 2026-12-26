@@ -260,6 +260,10 @@ impl Scene {
     }
 
     pub(super) fn deliver(&mut self, world: &World, id: usize, p: &Pending, player_feet: Vec3) {
+        if crate::physics::is_projectile_entity(id) && self.ball_input(id, &p.input) {
+            self.count_input(p);
+            return;
+        }
         if id >= self.states.len() {
             inputs::deliver_player(self, world, id, p, player_feet);
             return;

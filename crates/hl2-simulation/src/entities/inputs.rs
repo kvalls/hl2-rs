@@ -113,6 +113,8 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("env_entity_maker", spawners::entity_maker),
     ("env_headcrabcanister", spawners::canister),
     ("npc_launcher", spawners::launcher),
+    (crate::combine_balls::SPAWNER, spawners::combine_balls),
+    (crate::combine_balls::LAUNCHER, spawners::combine_balls),
     ("CAI_BaseNPC", scenes::npc),
     ("point_viewcontrol", env::viewcontrol),
     (super::vehicles::CLASS, super::vehicles::input),
@@ -170,12 +172,12 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("env_dustpuff", map_effects::burst),
     ("env_ar2explosion", map_effects::burst),
     ("env_flare", map_effects::flare),
+    ("env_citadel_energy_core", map_effects::energy_core),
     (crate::placed_systems::CLASS, |scene, d| {
         scene.placed_system_input(d.world, d.id, d.input)
     }),
-    (crate::scalable_props::CLASS, |scene, d| {
-        scene.scalable_prop_input(d.id, d.input, &d.pending.parameter)
-    }),
+    (crate::scalable_props::CLASS, map_effects::scale_prop),
+    (crate::scalable_props::CORE_BALL, map_effects::scale_prop),
     ("item_suitcharger", |scene, d| {
         scene.charger_input(d.world, d.id, d.input, d.value)
     }),

@@ -213,6 +213,9 @@ impl Scene {
             }
             "npc_launcher" => self.launchers.spawn_one(world, id),
             "logic_relay" => self.spawn_relay(id),
+            crate::combine_balls::SPAWNER | crate::combine_balls::LAUNCHER => {
+                self.add_ball_spawner(world, id)
+            }
             crate::placed_systems::CLASS => self.spawn_placed_system(world, id),
             _ => {}
         }

@@ -54,7 +54,7 @@ pub(super) const MAX_MATERIALS: usize = 16384;
 /// Animation frames, each with its authored mip chain (largest first).
 pub type TextureFrames = Arc<Vec<Arc<Vec<Image>>>>;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct TwoTexture {
     pub base_frames: TextureFrames,
     pub second_frames: TextureFrames,

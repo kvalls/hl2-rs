@@ -752,7 +752,7 @@ fn spawn_model_batch(
         ctx.transform,
         SourceEntity(ctx.id),
     ));
-    insert_space(&mut draw, ctx, triangles);
+    insert_model_components(&mut draw, ctx, definition, triangles);
     if ctx.fx_entry.is_some() {
         draw.insert(render_fx::RenderFxDraw {
             entity: ctx.id,
@@ -783,8 +783,18 @@ fn spawn_model_batch(
     }
 }
 
-/// A model of the 3D skybox is drawn with it; others are culled by the map's visibility.
-fn insert_space(draw: &mut EntityCommands, ctx: &ModelBatchBuild<'_>, triangles: usize) {
+/// A model of the 3D skybox is drawn with it; others are culled by the map's visibility. The
+/// proxies of a two-texture material run as on the map's own draws.
+fn insert_model_components(
+    draw: &mut EntityCommands,
+    ctx: &ModelBatchBuild<'_>,
+    definition: &MaterialData,
+    triangles: usize,
+) {
+    let textures = definition.two_texture.as_ref();
+    if let Some((textures, frames)) = textures.zip(ctx.cache.two_textures(definition)) {
+        map_draw::insert_two_textures(draw, (ctx.world, Some(ctx.id)), textures, frames);
+    }
     if ctx.world.background_entities.contains(&ctx.id) {
         let layer = bevy::camera::visibility::RenderLayers::layer(4);
         draw.insert((layer, crate::sky::SkyDraw));

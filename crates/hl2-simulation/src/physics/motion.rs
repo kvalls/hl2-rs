@@ -82,6 +82,27 @@ pub(super) fn builder(hold: Option<Hold>) -> RigidBodyBuilder {
 }
 
 impl Physics {
+    /// A motion controller's step on an object: `change` gives what is added to its velocity and
+    /// to its own angular velocity in degrees. An object at rest stays so unless it is woken.
+    pub fn move_in_field(
+        &mut self,
+        id: usize,
+        wake: bool,
+        change: impl Fn(Vec3, Vec3) -> (Vec3, Vec3),
+    ) {
+        let Some(handle) = self.dynamic.get(&id).copied() else {
+            return;
+        };
+        let asleep = self.bodies.get(handle).is_none_or(|b| b.is_sleeping());
+        let Some(state) = self.body_state(handle).filter(|_| wake || !asleep) else {
+            return;
+        };
+        let (added, turned) = change(state.velocity, state.local_angular_degrees);
+        if wake || added != Vec3::ZERO || turned != Vec3::ZERO {
+            self.add_entity_velocity(id, added, turned);
+        }
+    }
+
     /// Whether an object's motion is off, by the map, an input or a launch that stuck it.
     pub fn is_motion_disabled(&self, id: usize) -> bool {
         self.motion.still.contains_key(&id) || self.motion.stuck.contains_key(&id)

@@ -15,7 +15,7 @@ use bevy::{
     },
 };
 use pipeline_state::{casts_depth, faces_culled, mod2x_blend, multiply_blend};
-pub(super) use upload::{UploadedTextures, upload_map_textures, upload_textures};
+pub(super) use upload::{UploadedTextures, frame_key, upload_map_textures, upload_textures};
 
 /// Fallback for materials without an envmap (never sampled; envmap_tint.w is 0). Held by a
 /// strong handle like the white fallback: a UUID handle does not keep the image alive, and
@@ -436,7 +436,7 @@ pub(crate) fn bind_aux(
         if material.parameters.w == BLEND_SECOND_BASE {
             material.aux = aux.clone();
             material.aux_params.x = 1.;
-        } else if definition.clouds {
+        } else if definition.clouds || definition.refract.is_some_and(|r| r.core.is_some()) {
             material.aux = aux.clone();
         } else if mode == Some(SelfIllumMode::Mask) {
             material.aux = aux.clone();
@@ -1233,6 +1233,7 @@ mod tests {
         let mut refract_faded = make(&MaterialData {
             refract: Some(crate::assets::refract::Refract {
                 aftershock: None,
+                core: None,
                 amount: 2.,
                 blur: false,
                 tinted: false,
@@ -1375,6 +1376,7 @@ mod tests {
             &MaterialData {
                 refract: Some(crate::assets::refract::Refract {
                     aftershock: None,
+                    core: None,
                     amount: 2.,
                     blur: true,
                     tinted: true,

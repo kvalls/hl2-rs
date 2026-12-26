@@ -519,7 +519,12 @@ pub(crate) fn draw_material(
         (&cache.white, &cache.black_cube, &cache.flashlight),
     );
     material.lightmap_bump = cache.white_bump_array.clone();
-    super::material::apply_entity_modulation(&mut material, modulation);
+    if let Some((base, second)) = cache.two_textures(definition) {
+        let frames = (&base[..], &second[..]);
+        super::draw_material::bind_two_textures(&mut material, definition, frames, modulation);
+    } else {
+        super::material::apply_entity_modulation(&mut material, modulation);
+    }
     if lit {
         material.lighting = super::ModelLighting::fallback(definition.half_lambert);
     }

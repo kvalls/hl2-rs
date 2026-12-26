@@ -8,6 +8,7 @@ use crate::projectiles::{DustMaterial, Effect, EffectKind};
 use glam::Vec3;
 use modkit_core::{Entity, World};
 
+pub mod energy_core;
 pub mod flare;
 pub mod rotor_shooter;
 
@@ -20,11 +21,14 @@ pub const MATERIALS: &[&str] = &[
     "effects/muzzleflash3",
     "effects/muzzleflash4",
     "effects/combinemuzzle2",
+    "effects/combinemuzzle2_dark",
+    "effects/strider_muzzle",
 ];
 
 #[derive(Clone, Debug, Default)]
 pub struct MapEffects {
     pub flares: flare::Flares,
+    pub energy_cores: energy_core::EnergyCores,
     pub rotor_shooters: rotor_shooter::RotorShooters,
     seed: u64,
 }
@@ -54,12 +58,14 @@ pub struct View {
 impl MapEffects {
     pub fn spawn(&mut self, world: &World, time: f64) {
         self.flares.spawn(world, time);
+        self.energy_cores.spawn(world, time);
         self.rotor_shooters.spawn(world);
     }
 
     /// This frame's sprites. `visible` is whether the world leaves the line to a point open.
     pub fn quads(&self, view: View, visible: impl Fn(Vec3) -> bool, out: &mut Vec<Quad>) {
         self.flares.quads(view, &visible, out);
+        self.energy_cores.quads(view, &visible, out);
     }
 }
 
@@ -122,6 +128,7 @@ impl Scene {
     pub(crate) fn think_map_effects(&mut self) {
         let mut effects = std::mem::take(&mut self.map_effects);
         effects.flares.think(self, &mut effects.seed);
+        effects.energy_cores.think(self);
         self.map_effects = effects;
     }
 }

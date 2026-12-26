@@ -1,5 +1,21 @@
 # MODLOG
 
+## 2026-12-26 - Combine balls, energy cores and the ball in the Citadel's core
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.
+- Changed:
+  - `func_combine_ball_spawner`, `point_combine_ball_launcher` and `filter_combineball_type` (`combine_balls.rs`), on the ball that the AR2 already fired (`projectiles/balls.rs`). The gravity gun takes, holds, launches, drops and punts a ball (`weapon_physcannon/balls.rs`).
+  - `trigger_vphysics_motion` and `trigger_physics_trap` (`entities/brush_triggers/motion.rs`). A trap also ends balls, which in the episodes counts as taken from the generator, and kills the player, whatever their armor.
+  - `env_citadel_energy_core` (`map_effects/energy_core.rs`); `prop_coreball` and the `Core` shader (`assets/refract.rs`, `source.wesl`).
+  - A glow of two textures that a `Skin` input draws again keeps its textures (`rendering/model_cache.rs`). The posts of a shield wall turned solid white without it.
+- Why: next in the work order; the generators switch shield walls and beams in seven maps.
+- Tested how (macOS, Apple M1 Pro): unit tests, each new rule also seen to fail with the rule switched off (not so: that the core ball is not solid); the packaged game played one generator of `d3_citadel_03` with the gravity gun, looked at in pictures and in the trace of its outputs; a launcher of `ep1_citadel_01` and the core of `ep1_citadel_03` with its scale inputs in pictures; the player dropped into an always-on trap of `d3_citadel_03` and, to compare, beside it; replays: gameplay 86 of 86, interface 35 of 35, no outcome changed; full validation.
+- Result: the ball bounces in the generator; at the grab the shield wall and the field go off, after the ball is launched back they are on again. The launcher's balls bounce and burst. The core shows a dark middle in a yellow ring and shrinks when told. In the trap the player dies at once, beside it nothing happens.
+- Frame time (3456x2168 maxed, uncapped, mean of two runs, before and after; taken before a trap killed the player): d1_trainstation_02 at its start 6.15 and 5.98 ms (99th percentile 7.43 and 6.53), its simulation 1.07 and 1.02; before a generator of `d3_citadel_03` 9.33 and 9.99 (13.64 and 14.01), probably the ball and the glows that were not drawn before, which was not measured apart; before the core of `ep1_citadel_03` 20.48 and 21.01 (23.01 and 22.78), runs differing by up to 0.9.
+- Failed on the way: the first fix of the white posts did nothing, since the cached material had lost its second texture; the core was glaring white until its cubemap was taken as stored.
+- Still broken or not tested: the upgraded gravity gun, and a trap charging it; a launcher's bullseye; the mesh of a held ball; a ball's trail; objects in a trap vanish at once; air density, trails, ragdolls, balls and a slower player in motion triggers; a launcher's ball dissolves NPCs instead of hurting them by degrees. The motion trigger was tested by unit tests only: a crate dropped at one in the game was not seen to float. Inferred: the 60 particles a second of an energy core, and that the core ball is not solid and casts no shadow. The Citadel was not played through. `point_hurt` is left out, since an unmerged upstream branch has it. Nothing was compared with the native game; Windows at run time.
+- Next: the fresh captures for the owner comparisons.
+
 ## 2026-12-26 - `Alpha` and `Color` inputs
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.

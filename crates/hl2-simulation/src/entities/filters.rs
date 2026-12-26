@@ -11,6 +11,8 @@ const MAX_FILTER_DEPTH: usize = 8;
 enum FilterActivator {
     Player,
     Entity(usize),
+    /// A combine ball, which no list of the map's entities holds.
+    Ball(usize),
     None,
 }
 
@@ -18,6 +20,8 @@ impl FilterActivator {
     fn from_other(other: usize) -> Self {
         if other == usize::MAX {
             Self::Player
+        } else if crate::physics::is_projectile_entity(other) {
+            Self::Ball(other)
         } else {
             Self::Entity(other)
         }
@@ -51,7 +55,7 @@ impl Scene {
     }
 
     /// CBaseFilter::PassesFilter for triggers and microphones (`other` `usize::MAX` is the player).
-    pub(super) fn passes_filter(&self, world: &World, filter: &str, other: usize) -> bool {
+    pub(crate) fn passes_filter(&self, world: &World, filter: &str, other: usize) -> bool {
         self.eval_filter(world, filter, FilterActivator::from_other(other), None, 0)
     }
 
@@ -114,6 +118,10 @@ impl Scene {
         let matched = match f.class() {
             "filter_activator_name" => self.eval_activator_name(world, f, activator),
             "filter_activator_class" => self.eval_activator_class(world, f, activator),
+            "filter_combineball_type" => {
+                let kind = super::number(f, "balltype", 0.) as i32;
+                matches!(activator, FilterActivator::Ball(id) if self.ball_is_type(id, kind))
+            }
             "filter_damage_type" => eval_damage_type(f, damage_kind),
             "filter_multi" => self.eval_multi(world, f, activator, damage_kind, depth),
             _ => return true,
@@ -133,7 +141,7 @@ impl Scene {
                 .ent(world, id)
                 .get("targetname")
                 .is_some_and(|n| !n.is_empty() && glob(expected, n)),
-            FilterActivator::Player | FilterActivator::None => false,
+            FilterActivator::Player | FilterActivator::Ball(_) | FilterActivator::None => false,
         }
     }
 
@@ -148,6 +156,7 @@ impl Scene {
         let class = match activator {
             FilterActivator::Player => "player",
             FilterActivator::Entity(id) => self.ent(world, id).class(),
+            FilterActivator::Ball(_) => crate::combine_balls::CLASS,
             FilterActivator::None => return false,
         };
         // The sensor under a chopper is no entity of its own here: the chopper sets off the

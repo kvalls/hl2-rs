@@ -252,6 +252,11 @@ pub(in crate::rendering) fn upload_textures(
     }
 }
 
+/// The name of a frame of a two-texture material among the uploaded textures.
+pub(in crate::rendering) fn frame_key(path: &str, frame: usize) -> String {
+    format!("{path}#frame{frame}#mips#srgb")
+}
+
 fn upload_two_textures(
     materials: &BTreeMap<String, MaterialData>,
     handles: &mut BTreeMap<String, Handle<Image>>,
@@ -268,7 +273,7 @@ fn upload_two_textures(
                     .enumerate()
                     .map(|(i, chain)| {
                         handles
-                            .entry(format!("{path}#frame{i}#mips#srgb"))
+                            .entry(frame_key(path, i))
                             .or_insert_with(|| images.add(mip_image_filtered(chain, filtering)))
                             .clone()
                     })

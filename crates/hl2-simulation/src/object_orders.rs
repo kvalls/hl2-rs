@@ -3,7 +3,7 @@
 //! carries them out after the scene's tick (Source SDK server/props.cpp CPhysicsProp,
 //! server/physobj.cpp CPhysBox, server/triggers.cpp CTriggerTeleport).
 
-use crate::entities::Scene;
+use crate::entities::{brush_triggers::motion::Motion, Scene};
 use crate::gameplay::{Inventory, Weapon};
 use crate::physics::{motion::Hold, Physics};
 use glam::{Quat, Vec3};
@@ -34,6 +34,11 @@ pub enum Order {
     Push {
         velocity: Vec3,
         once: bool,
+    },
+    /// CTriggerVPhysicsMotion: how a field changes this tick's motion of what is awake in it.
+    Motion {
+        motion: Motion,
+        wake: bool,
     },
 }
 
@@ -76,6 +81,13 @@ impl Inventory {
                     let mass = physics.entity_mass(id).unwrap_or(100.).max(1.);
                     let share = if once { 1. } else { 100. * TICK / mass };
                     physics.add_entity_velocity(id, velocity * share, Vec3::ZERO);
+                }
+                Order::Motion { motion, wake } => {
+                    let held = self.physcannon.held == Some(id)
+                        || self.carry.as_ref().is_some_and(|grab| grab.entity == id);
+                    physics.move_in_field(id, wake, |velocity, turn| {
+                        motion.change(velocity, turn, held, TICK)
+                    });
                 }
             }
         }

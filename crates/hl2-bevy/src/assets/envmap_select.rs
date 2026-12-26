@@ -76,7 +76,7 @@ pub(super) fn envmap_candidates(
 ) -> Result<Option<(String, String, String)>> {
     if !definition.shader.eq_ignore_ascii_case("lightmappedgeneric")
         && !definition.shader.eq_ignore_ascii_case("water")
-        && !definition.shader.eq_ignore_ascii_case("refract")
+        && !super::refract::is_refract(definition)
         && !window_imposter(definition)
     {
         return Ok(None);
@@ -122,7 +122,7 @@ pub(super) fn reflects_sample(definition: &Definition) -> bool {
     (definition.shader.eq_ignore_ascii_case("vertexlitgeneric")
         || definition.shader.eq_ignore_ascii_case("lightmappedgeneric")
         || definition.shader.eq_ignore_ascii_case("water")
-        || definition.shader.eq_ignore_ascii_case("refract"))
+        || super::refract::is_refract(definition))
         && definition
             .properties
             .get("$envmap")

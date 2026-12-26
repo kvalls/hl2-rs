@@ -48,12 +48,7 @@ pub(super) fn build_draw_material(
         (cx.white, cx.black_cube, cx.flashlight),
     );
     if let Some((base, second)) = cx.uploaded.two_textures.get(name) {
-        material.base = base[0].clone();
-        material.iris = second[0].clone();
-        material.tint = Vec3::from_array(std::array::from_fn(|i| {
-            crate::monitors::linear_modulation(definition.tint[i] * modulation[i])
-        }))
-        .extend(1.);
+        bind_two_textures(&mut material, definition, (base, second), modulation);
     } else {
         material::apply_entity_modulation(&mut material, modulation);
     }
@@ -122,4 +117,19 @@ pub(super) fn build_draw_material(
         material.lighting = ModelLighting::fallback(definition.half_lambert);
     }
     material
+}
+
+/// UnlitTwoTexture shows the first frames until its proxies run; its tint is linear.
+pub(super) fn bind_two_textures(
+    material: &mut SourceMaterial,
+    definition: &MaterialData,
+    (base, second): (&[Handle<Image>], &[Handle<Image>]),
+    modulation: Vec4,
+) {
+    material.base = base[0].clone();
+    material.iris = second[0].clone();
+    material.tint = Vec3::from_array(std::array::from_fn(|i| {
+        crate::monitors::linear_modulation(definition.tint[i] * modulation[i])
+    }))
+    .extend(1.);
 }

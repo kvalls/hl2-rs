@@ -3,6 +3,8 @@
 //! `game/server/hl2/hl2_triggers.cpp`. After @OrbitalMan's PR #5. The leeches are heard, not drawn,
 //! and a push does not reach characters.
 
+pub mod motion;
+
 use super::{number, Scene, PLAYER};
 use crate::object_orders::Order;
 use crate::player_damage::DamageInfo;
