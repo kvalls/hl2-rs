@@ -1,5 +1,19 @@
 # Design
 
+## Checking the gap between a terminal stop and shutdown (2026-12-26)
+
+Review which notifications were possible before the terminal event's
+continuation result and which facts the control check could lose.
+Compare the older and current guard predicates using only their
+recorded inputs. Keep missing observations unknown.
+
+Use an inert producer and an isolated reader to test a separate
+continuation receipt, partial or duplicate records, reordered evidence,
+a refused decision and a failure after an apparently positive record.
+No control action may result from these tests. They have no game,
+debugger, input or desktop integration. Check closure independently
+of every intermediate decision.
+
 ## When setup reuses or clears readable bones (2026-12-26)
 
 Trace the counter comparison, time source and mask decisions leading

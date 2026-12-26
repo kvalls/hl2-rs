@@ -1,5 +1,30 @@
 # Sources and native research
 
+## What a blend mask includes (2026-12-26)
+
+On the candidate setup path, a request of minus one takes a stored
+mask. Either of two expansion conditions would set bits outside both
+observed masks. The effective request participates in a readability
+test before a later union with previous and readable bits. Provided
+the forwarded value is unchanged, 0x400 requires an effective 0x400.
+The later 0x600 permits 0x200, 0x400 or 0x600. Neither uniquely
+identifies the original request.
+
+The candidate primary table points to a getter returning the maximum
+finite binary32. This agrees with the SDK default for the candidate
+class. The equal-counter path bypasses the time test and rotation.
+After a counter mismatch the test compares the virtual return with
+the **stored** setup time. For a finite stored time that return clears
+readable and writable masks and stores the incoming time. A positive
+infinity or masked unordered comparison skips the clear. Both mismatch
+paths rotate the accumulated mask and reset it. These conclusions
+require the candidate dispatch and ordinary floating-point execution.
+
+A recorded time belongs to a blend argument. It does not sample the
+earlier comparison operand. A mask update can precede a failure or
+a cache hit. Neither a count of blends nor a count of distinct argument
+times measures cache invalidations.
+
 ## Following the saved parent of the base blend (2026-12-26)
 
 Let B be the frame pointer in the base blend. In three older recordings

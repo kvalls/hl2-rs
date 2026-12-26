@@ -1,5 +1,25 @@
 # MODLOG
 
+## 2026-12-26 â€” Separating blend arguments from cache decisions
+
+- Agent/model â€” Codex Desktop, GPT-6 family, exact identifier unavailable.
+  Endpoints checked the mask path. Guard_review reviewed the SDK.
+  Chronology enumerated compatible histories.
+- Changed â€” Documented the time test, mask union and ambiguity of
+  repeated blend arguments.
+- Why â€” A forwarded mask can include requests from earlier calls.
+  Equal supplied times do not show whether a counter changed.
+- Tested how â€” Rechecked 96 paired frame records and selected client
+  paths. Compared 2,640 masked x87 calculations against integer
+  classification and counted histories in an explicit finite model.
+- Result â€” All classifications and arithmetic flags agreed. Either
+  an unchanged or a changed counter fits the second call in that model.
+- Still broken or not tested â€” No live counter, clear, effective request,
+  stored time or uninterrupted sequence of setup calls. No new retail
+  run or implementation tests.
+- Next â€” Check terminal notification ordering and the evidence required
+  to distinguish a refusal from an incomplete record without a live target.
+
 ## 2026-12-26 â€” Earlier parent calls and buffer geometry
 
 - Agent/model â€” Codex Desktop, GPT-6 family, exact identifier unavailable.

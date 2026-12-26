@@ -1,5 +1,36 @@
 # Local validation — 2026-10-05
 
+## Repeated masks and conditional cache histories (2026-12-26)
+
+Three separate 32-stop series agreed on the mask pattern. Each had
+31 distinct incoming times. A standalone 32-bit test crossed 28 numeric
+words with each other at three masked x87 precision settings, then
+compared the maximum finite word with the 96 incoming samples at all
+three settings. All 2,640 comparisons matched integer predictions for
+load status, final status and arithmetic flags. The historical words
+served as examples. No stored setup time was recovered. Unmasked
+exceptions and other platforms were not tested.
+
+For a separate counting test, start with empty previous, accumulated
+and readable masks. Allow effective requests 0x200, 0x400 and 0x600.
+Between calls either retain state or move accumulated to previous and
+clear accumulated and readable. Accumulate the new request. Require
+each observed blend to miss on a requested bit and publish the union
+of readable, previous and requested bits. Exclude hidden calls,
+independent clears and a redundant change before the first call.
+
+| Decision before call two | Compatible histories per series |
+|---|---:|
+| Retain state | 734,592,086,398 |
+| Rotate and clear | 627,013,566,048 |
+| Total | 1,361,605,652,446 |
+
+After publishing 0x600 every allowed request would hit. The restricted
+model therefore needs rotation before calls 3 through 32. Independent
+clears can remove this requirement and hidden hits can change the
+accumulated mask. These are counts of possibilities, without
+probabilities or an assertion that the recorded calls were consecutive.
+
 ## Aligned frame test and a false match across stops (2026-12-26)
 
 For each of three earlier processes, 32 initializer returns have the

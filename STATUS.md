@@ -1,5 +1,19 @@
 # STATUS
 
+## The forwarded mask does not recover the request history (2026-12-26 PSâ€“PV)
+
+All three earlier series have one 0x400 mask followed by 31 instances
+of 0x600. In each series the first two incoming times agree. The
+remaining times rise. Neither observation reports the cache counter.
+A restricted model admits over a trillion histories even without
+hidden calls. Do not equate repeated stops with frames.
+
+The candidate time getter returns the largest finite binary32.
+On a counter mismatch it would normally clear access flags for
+any finite stored time. The stored time, counter and actual getter
+were not observed at that decision. The next offline check concerns
+the evidence missing between the terminal sample and shutdown.
+
 ## One more saved return in the earlier runs (2026-12-26 PNâ€“PR)
 
 All 96 earlier initializer returns have the same relative parent
