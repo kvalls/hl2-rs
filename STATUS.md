@@ -1,5 +1,16 @@
 # STATUS
 
+## Repeated register values have several explanations (2026-12-26 REâ€“RH)
+
+The seven remaining scalar registers agree across 209 stopped contexts.
+At least 14 input words fit one reading of the second sine and cosine
+sign. The observed value alone does not determine an angle, a grid or
+the producer of the register.
+
+The later nonzero context pointer can constrain an earlier call under
+a stable-history assumption. The recordings do not establish that
+assumption or a common activation with either getter trace.
+
 ## A register match suggests time without identifying its source (2026-12-26 QWâ€“RD)
 
 In the two getter recordings, XMM0 at dispatch exactly matches a

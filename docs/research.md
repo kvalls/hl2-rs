@@ -1,5 +1,28 @@
 # Sources and native research
 
+## Why one signed grid match does not identify an angle (2026-12-26)
+
+All 209 saved XMM1 through XMM7 images agree across two getter
+histories and four initializer-return series. Under a candidate
+matrix path with positive zeros for the first and third components
+and ordinary rounding, the second sine must match a particular word.
+The cosine sign must be clear. Flipping that sign disagrees with
+three register images, including signs of zero.
+
+The SDK's server proxy uses an unsigned turn grid with 65,536 steps.
+Its default property asks for 13 bits. These are separate stages.
+The client can interpolate, transform or normalize angles before
+asking for render angles. That path supplies no reason to assume
+one signed or unsigned grid at the final calculation.
+
+A separate conditional argument concerns the 128 later return samples.
+If the setup and return refer to the same object and only the reviewed
+pointer assignments can intervene, the nonzero context pointer requires
+the optional helper. Either reuse or a new assignment can fit. If even
+those assignments are excluded, only reuse fits. The recorded reads
+do not establish pointer continuity or the earlier comparison operand.
+The two getter records cannot inherit these conditions by association.
+
 ## The earlier time load cannot be the whole explanation (2026-12-26)
 
 In each getter recording the low scalar in XMM0 represents a number

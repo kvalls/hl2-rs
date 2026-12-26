@@ -1,5 +1,26 @@
 # Local validation — 2026-10-05
 
+## Comparing scalar calculations with a register residue (2026-12-26)
+
+The signed 16-bit turn grid produced two matching sine words. Only
+step âˆ’16,019 also met the cosine sign constraint. Neither corresponding
+unsigned step matched. Each rounded result was one binary32 step away.
+The integer-degree sweep had no matches. Four smaller neighborhoods
+gave 14 distinct inputs satisfying both conditions across the study.
+The input ranges were selected after inspecting the value.
+
+The independent calculator used binary32 scaling, the processor's
+paired trigonometric operation and binary32 result stores. A separate
+check verified 201,808 results using bounded integer arithmetic. It
+bounded each series through degree 85, including truncation and the
+remainder. Every nonzero-input interval lay strictly inside the
+rounding cell for its recorded output. Zero was checked exactly.
+All 544 altered fields in the sensitivity checks were rejected.
+
+These are scalar tests on one Windows machine. No recorded instruction
+establishes that these inputs were used. The result cannot determine
+a unique angle or identify an entity.
+
 ## Register comparisons at different points in the call path (2026-12-26)
 
 The two getter records show agreement of the legacy and extended

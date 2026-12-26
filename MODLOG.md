@@ -1,5 +1,23 @@
 # MODLOG
 
+## 2026-12-26 â€” Check the rest of the register bank
+
+- Agent/model â€” Codex Desktop, GPT-6 family, exact identifier unavailable.
+  Chronology traced the other seven registers, Endpoints compared the
+  SDK and Guard_review checked the conditional pointer history.
+- Changed â€” Documented the ambiguity in inferring scalar inputs from
+  register residues and the conditions needed for the time reload.
+- Why â€” An exact bit pattern recurs in six recordings. A particular
+  grid can make that pattern look more distinctive than it is.
+- Tested how â€” Rechecked 209 contexts and 12,100 read intervals.
+  An isolated 32-bit Windows calculator tested 100,904 inputs.
+  Independent interval arithmetic verified both outputs for each.
+- Result â€” A signed grid has one match under the sign constraint.
+  Local searches also found other compatible input words.
+- Still broken or not tested â€” No original angle, execution history,
+  transmitted value, platform comparison or Rust test.
+- Next â€” Check the failure evidence behind the handoff decision.
+
 ## 2026-12-26 â€” Check the possible origin of a time-shaped register value
 
 - Agent/model â€” Codex Desktop, GPT-6 family, exact identifier unavailable.
