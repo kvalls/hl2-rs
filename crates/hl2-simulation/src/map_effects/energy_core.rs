@@ -335,4 +335,25 @@ mod tests {
         assert!(core.input((0, "stop", 0.), 30.));
         assert!(drawn(&core, 30.6).is_empty());
     }
+
+    #[test]
+    fn a_maps_input_charges_a_core() {
+        let entity = modkit_core::Entity {
+            properties: [("classname", CLASS), ("targetname", "core"), ("scale", "2")]
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .to_vec(),
+        };
+        let world = World {
+            entities: vec![entity],
+            ..Default::default()
+        };
+        let mut scene = crate::entities::Scene::new(&world);
+        let mut quads = |input: &str, value: &str| {
+            scene.send_named("core", input, value, 0.);
+            (0..20).for_each(|_| scene.tick(&world, Vec3::ZERO, 0.015));
+            drawn(&scene.map_effects.energy_cores, scene.time).len()
+        };
+        assert_eq!(quads("Stop", "0"), 0);
+        assert!(quads("StartCharge", "1") > 0);
+    }
 }

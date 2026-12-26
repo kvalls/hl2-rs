@@ -471,4 +471,38 @@ mod tests {
         // A negative exponent darkens.
         assert!(light([200, 200, 200, (-2i8) as u8])[0] < 0.2);
     }
+
+    #[test]
+    fn a_switchable_light_in_reach_brightens_a_sprite() {
+        let style = source_assets::details::DetailStyle {
+            lighting: [64, 0, 0, 0],
+            style: 32,
+        };
+        let details = DetailProps {
+            styles_ldr: vec![style],
+            ..Default::default()
+        };
+        let mut instance = DetailInstance {
+            origin: glam::Vec3::ZERO,
+            angles: glam::Vec3::ZERO,
+            index: 0,
+            leaf: 0,
+            lighting: [64, 64, 64, 0],
+            style_first: 0,
+            style_count: 0,
+            sway: 0,
+            shape_angle: 0,
+            shape_size: 0,
+            orientation: 0,
+            kind: 1,
+            scale: 1.,
+        };
+        let own = sprite_color(&details, &instance);
+        instance.style_count = 1;
+        let lit = sprite_color(&details, &instance);
+        assert!(
+            (lit[0] / own[0] - 2.).abs() < 0.05 && lit[1..] == own[1..],
+            "{own:?} {lit:?}"
+        );
+    }
 }

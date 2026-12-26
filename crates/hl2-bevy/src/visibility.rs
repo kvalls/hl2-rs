@@ -550,6 +550,41 @@ mod tests {
     }
 
     #[test]
+    fn a_window_draws_its_brush_though_the_map_hides_it() {
+        let key = |k: &str, v: &str| (k.to_owned(), v.to_owned());
+        let brush = modkit_core::Entity {
+            properties: vec![key("classname", "func_brush"), key("StartDisabled", "1")],
+        };
+        let mut app = App::new();
+        app.insert_resource(crate::gameplay::Gameplay::synthetic(modkit_core::World {
+            entities: vec![brush],
+            ..default()
+        }));
+        app.insert_resource(SourceVisibility::new(Ok(tree(0)), false));
+        let at = GlobalTransform::from_translation(Vec3::X * 100.);
+        app.world_mut()
+            .spawn((Camera::default(), at, RenderLayers::layer(0)));
+        let bounds = Aabb {
+            center: default(),
+            half_extents: Vec3::ONE.into(),
+        };
+        let place = GlobalTransform::from_translation(Vec3::X * 10.);
+        let draw = || (PvsDraw::default(), Visibility::Inherited, place, bounds);
+        let plain = app
+            .world_mut()
+            .spawn((draw(), crate::rendering::SourceEntity(0)))
+            .id();
+        let window = crate::rendering::portal_windows::PortalWindowDraw(0);
+        let window = app
+            .world_mut()
+            .spawn((draw(), crate::rendering::SourceEntity(0), window))
+            .id();
+        app.world_mut().run_system_once(present).unwrap();
+        let seen = |id| *app.world().get::<Visibility>(id).unwrap();
+        assert_eq!(seen(plain), Visibility::Hidden);
+        assert_eq!(seen(window), Visibility::Inherited);
+    }
+    #[test]
     fn active_view_union_uses_current_bounds_preserves_script_visibility_and_fails_open() {
         let mut app = App::new();
         let game = crate::gameplay::Gameplay::synthetic(modkit_core::World {

@@ -289,4 +289,37 @@ mod tests {
         assert_eq!(clamp_win.alpha(400.), 0.25);
         assert_eq!(clamp_win.alpha(512.), 1.);
     }
+
+    #[test]
+    fn a_zoomed_view_brings_a_window_nearer() {
+        use super::{PortalWindowDraw, SourceMaterial, present_portal_windows};
+        use bevy::{ecs::system::RunSystemOnce, prelude::*};
+        let hidden = |zoomed: bool| {
+            let window = PortalWindow {
+                mins: glam::Vec3::ZERO,
+                maxs: glam::Vec3::ZERO,
+                fade_start: 1024.,
+                fade_end: 2048.,
+                limit: 0.,
+            };
+            let mut game = crate::gameplay::Gameplay::synthetic(modkit_core::World::default());
+            if zoomed {
+                game.inventory.fov.set(20, 0., 0.);
+            }
+            let mut world = bevy::prelude::World::new();
+            world.insert_resource(game);
+            world.insert_resource(PortalWindows {
+                entries: [(1, window)].into_iter().collect(),
+            });
+            world.init_resource::<Assets<SourceMaterial>>();
+            world.spawn((Camera::default(), GlobalTransform::from_xyz(2000., 0., 0.)));
+            let handle = MeshMaterial3d(Handle::<SourceMaterial>::default());
+            let draw = world
+                .spawn((PortalWindowDraw(1), handle, Visibility::Inherited))
+                .id();
+            world.run_system_once(present_portal_windows).unwrap();
+            *world.get::<Visibility>(draw).unwrap() == Visibility::Hidden
+        };
+        assert!(!hidden(false) && hidden(true));
+    }
 }

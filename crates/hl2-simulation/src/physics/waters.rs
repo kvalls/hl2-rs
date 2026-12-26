@@ -222,4 +222,26 @@ mod tests {
             assert!((low - over).abs() < 2., "{density}: {low}");
         }
     }
+
+    /// Source SDK `vehicle_airboat.cpp`, `SetBuoyancyRatio( 0 )`.
+    #[test]
+    fn water_does_not_carry_the_hull_of_a_vehicle() {
+        let sinks = |vehicle: bool| {
+            let world = pool();
+            let mut scene = Scene::new(&world);
+            let mut physics = Physics::new(&world);
+            let body = sleeping_box(&mut physics, 500.);
+            physics.bodies[body].wake_up(true);
+            let script = source_assets::vehicle_script::VehicleBody::default();
+            assert!(!vehicle || physics.set_up_vehicle(1, &script, 600.));
+            for _ in 0..60 {
+                physics.apply_fluids(&scene.env_splashes.fluid.immersed, 0.015);
+                physics.tick(0.015);
+                scene.fluid_splashes(&mut physics);
+            }
+            physics.bodies[body].center_of_mass().z / crate::physics::SCALE
+        };
+        assert!(sinks(false) > -10.);
+        assert!(sinks(true) < -200.);
+    }
 }
