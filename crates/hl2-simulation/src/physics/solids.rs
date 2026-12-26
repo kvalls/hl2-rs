@@ -16,9 +16,11 @@ pub(super) fn piece_shape(piece: &ConvexPiece) -> Option<SharedShape> {
 
 /// The sides of what stands for a round body.
 const ROUND_SIDES: usize = 32;
-/// One compiled piece of a body made at runtime.
-pub(super) fn runtime_piece(piece: &ConvexPiece) -> Option<SharedShape> {
-    round_prism(&piece.vertices).or_else(|| piece_shape(piece))
+/// One compiled piece of a body made at runtime. Props collide as their files say, like the map's
+/// own: retail's barrels slide ahead of the player so (a round one creeps).
+pub(super) fn runtime_piece(piece: &ConvexPiece, prop: bool) -> Option<SharedShape> {
+    let round = (!prop).then(|| round_prism(&piece.vertices)).flatten();
+    round.or_else(|| piece_shape(piece))
 }
 /// A hull that is a prism of at least 10 equal-radius sides about the model z axis (the
 /// frag's w_grenade.phy: 12 sides, radius 1.808) with more sides. Native IVP rolls such a hull

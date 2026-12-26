@@ -1315,9 +1315,9 @@ impl Physics {
             .get(model_key)
             .cloned()
             .unwrap_or_default();
+        let shape = |piece| runtime_piece(piece, prop);
         let pieces = world.model_collision.get(model_key);
-        let shapes: Option<Vec<SharedShape>> =
-            pieces.and_then(|pieces| pieces.iter().map(runtime_piece).collect());
+        let shapes: Option<Vec<_>> = pieces.and_then(|p| p.iter().map(shape).collect());
         let shapes = shapes.filter(|shapes| !shapes.is_empty());
         let shapes = shapes.unwrap_or_else(|| {
             let [x, y, z] = (half_extents * SCALE).to_array();
