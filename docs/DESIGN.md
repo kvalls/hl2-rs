@@ -2702,6 +2702,25 @@ Not built: the splash of a rocket under water, burning chunks and pieces, priori
 
 Validation: unit tests of each layer; the wheel code alone in a crate of its own; owned-file tests on d1_canals_01a: both APCs from their templates along their ways, the first one stops above the gun room, kills the bullseye with its fifth rocket, and the gun and its shield go; the APCs of d1_canals_06 drive their tracks, the parked ones of the later canals stand still. Not tested: any of it in the packaged game, the ride beside retail's.
 
+14z-z33. The Combine dropship (2026-12-26)
+
+d1_canals_06 and _12, the coast and City 17 bring soldiers and cars with it. Rules from the Source SDK (`server/hl2/npc_combinedropship.cpp`, `cbasehelicopter.cpp`, `physics_main.cpp`); it shares `base_helicopter` (`Body`, `Craft`: switches, thinking, wash) and `track_pather` with the hunter-chopper.
+
+- `ai/dropship.rs`: the mind. Ten thinks a second: along its `path_track`s, to a land target (level out, sink, touch down, unload, lift off), a hover, or down to something it picks up. It answers with commands and knows no world; `dropship/flight.rs` is its flight model, `dropship/gun.rs` the gun under its container, `dropship/sounds.rs` what is heard of it.
+- On the ground friction stops it, and what does not move does not turn (PhysicsStepRunTimestep): so it stands level however long it waits.
+- `ai/dropship/container.rs`: the container is an entity of its own (`prop_dropship_container`). Only blasts and the airboat's gun hurt it, a blast always by a quarter; what hits the ship hits the container; when it breaks, the ship flies on empty and tells how many soldiers were still inside. Its pieces come from its model's collision file.
+- `ai/dropship/parts.rs`: what a ship creates when it spawns (container or jeep, one `scripted_sequence` per soldier) is added to the map's entities at load, before models are read, hidden, with its ship's index in a key. So the loaders, the physics and the scripts we have do the rest.
+- `ai/dropship/squadron.rs` keeps ships and containers and what the map told them; `ai/runtime/dropships.rs` is the stage: it looks up targets, carries the bodies and places the loads. An APC or a prop on its hook is a physics body: `Scene::haul_loads` holds it from the physics step, a tick ahead of where the physics carries it, and the two do not collide (`Physics::keep_apart`).
+- `ai/runtime/dropships/troops.rs`: the soldiers come out of the held templates one after another (`npc_makers/brought.rs`; a template that is used up is copied), run out by their script (`Dropship_Deploy`) and walk to the ship's dust-off points without minding what they hear (SCHED_DROPSHIP_DUSTOFF). Whoever stands where the run ends holds the next one back for a second.
+
+Not built: rollermines (they have no AI yet) and striders as loads, a second ship from the same template (it flies without its container), the blocker that keeps others off the end of the run for 2.5 s, flames and smoke on the thrown pieces.
+
+Validation: unit tests of the mind, the flight, the gun, the container and the stage. On the installed maps (tests, not the packaged game): d1_canals_06, it lands at its target, stands level until StopWaitingForDropoff, lets three cops out who end on their points, and is gone at the end of its path; d1_canals_12, it brings its APC and drops it when that is destroyed. Packaged runs beside retail when games may run again.
+
+14z-z34. Thrown grenades (2026-12-26)
+
+Since rapier 0.36 the sweep of fast bodies leaves out a cylinder inside a compound, which was the grenade's shape: hard throws passed walls 16 units thick. It is a prism of 32 sides now, whose contacts with large brushes are exact as well (a cylinder's normals leaned by up to 9 degrees). Friction works against the way each contact slides: the solver bounds it by the push that every direction would need, which brakes a long thin body across its way when it lands on one end. A landing brakes half as much, fitted to five throws recorded in retail; the replay of these five is a test of the simulation (`projectiles/frag_replay.rs`). The solver's bound holds for every other body too; whether it shows on props is not known.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.

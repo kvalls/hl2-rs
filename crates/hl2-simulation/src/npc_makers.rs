@@ -7,6 +7,7 @@
 //! (`copy_requests`, created by the host with DESIGN 14r runtime entities, then
 //! `adopt`ed). An npc_maker names a class instead: its NPCs are all copies, of that class's
 //! hidden entity (`ai::spawn`). StartNPC runs once per NPC on its first live tick.
+pub mod brought;
 pub mod entity_makers;
 pub mod rappel;
 use std::collections::{BTreeMap, BTreeSet};
@@ -26,7 +27,12 @@ fn stays_where_placed(class: &str, flags: u32) -> bool {
     use crate::ai::bird::{Kind, SF_FLYING};
     matches!(
         class,
-        "npc_barnacle" | "npc_combine_camera" | "npc_cscanner" | "npc_helicopter" | "npc_manhack"
+        "npc_barnacle"
+            | "npc_combine_camera"
+            | "npc_combinedropship"
+            | "npc_cscanner"
+            | "npc_helicopter"
+            | "npc_manhack"
     ) || Kind::for_class(class).is_some() && flags & SF_FLYING != 0
 }
 /// SF_NPC_FADE_CORPSE.

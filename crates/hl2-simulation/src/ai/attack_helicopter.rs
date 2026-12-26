@@ -3,7 +3,7 @@
 //! of its enemy it keeps, `gun`, `bombs` and `bullrush` what it does to him; `runtime::helicopters`
 //! moves it in the world and carries out its commands.
 
-use super::base_helicopter::{self, AvoidBox, AvoidSphere, Body, Drift};
+use super::base_helicopter::{self, AvoidBox, AvoidSphere, Body, Craft, Drift};
 use super::host::angle_diff;
 use super::track_pather::{Reach, TrackPather, View};
 use glam::Vec3;
@@ -218,13 +218,9 @@ pub enum Attack {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Helicopter {
-    pub flags: u32,
+    pub craft: Craft,
     pub body: Body,
     pub pather: TrackPather,
-    /// Startup has run: it thinks, flies and sounds.
-    pub started: bool,
-    pub next_think: f64,
-    last_think: f64,
     /// m_flMaxSpeed: PatrolSpeed or its own.
     max_speed: f32,
     /// m_flForce, the push along its up axis at each think.
@@ -255,19 +251,8 @@ pub struct Helicopter {
     pub bombs: bombs::Bombs,
     pub rush: bullrush::Rush,
     pub hurt: damage::Hurt,
-    /// The world has it where its spawn put it.
-    pub placed: bool,
-    /// The time its body was last moved.
-    pub last_step: f64,
-    /// m_bSuppressSound.
-    pub silent: bool,
-    /// When an InputKill takes it away.
-    pub gone_at: Option<f64>,
     /// The volume its rotor goes to; None before it sounds.
     pub rotor_volume: Option<f32>,
-    pub wash: base_helicopter::wash::Wash,
-    /// Where its wash meets the ground or the water, if that is within its reach.
-    pub wash_at: Option<Vec3>,
     seed: u64,
 }
 
@@ -287,16 +272,13 @@ impl Helicopter {
         pather.target = e.get("target").map(str::to_owned);
         let angles = e.get("angles").and_then(modkit_core::parse_vec3);
         Some(Self {
-            flags,
+            craft: Craft::new(flags),
             body: Body {
                 origin: e.origin(),
                 angles: angles.unwrap_or(Vec3::ZERO),
                 ..Default::default()
             },
             pather,
-            started: false,
-            next_think: 0.,
-            last_think: 0.,
             max_speed: number("PatrolSpeed")
                 .filter(|s| *s > 0.)
                 .unwrap_or(MAX_SPEED),
@@ -318,35 +300,13 @@ impl Helicopter {
             bombs: bombs::Bombs::default(),
             rush: bullrush::Rush::default(),
             hurt: damage::Hurt::default(),
-            placed: false,
-            last_step: 0.,
-            silent: false,
-            gone_at: None,
             rotor_volume: None,
-            wash: Default::default(),
-            wash_at: None,
             seed: 0x9e37_79b9_7f4a_7c15 ^ (id as u64 + 1).wrapping_mul(0x2545_f491_4f6c_dd1d),
         })
     }
 
-    pub fn awaits_input(&self) -> bool {
-        self.flags & base_helicopter::AWAITS_INPUT != 0
-    }
-
-    /// Startup, by the map's start or by Activate.
-    pub fn start(&mut self, now: f64) {
-        self.flags &= !base_helicopter::AWAITS_INPUT;
-        self.started = true;
-        self.next_think = now + base_helicopter::THINK;
-        self.last_think = now;
-    }
-
-    pub fn washes(&self) -> bool {
-        self.started && self.flags & base_helicopter::NO_ROTOR_WASH == 0
-    }
-
     pub fn rotor(&self) -> &'static str {
-        if self.flags & LOUD_ROTOR != 0 {
+        if self.craft.flags & LOUD_ROTOR != 0 {
             ROTORS_LOUD
         } else {
             ROTORS
@@ -390,13 +350,6 @@ impl Helicopter {
                 let angles = modkit_core::parse_vec3(parameter);
                 self.body.angles = angles.unwrap_or(self.body.angles);
             }
-            "activate" if self.awaits_input() => self.start(view.now),
-            // It has no missiles.
-            "activate" | "missileon" | "missileoff" => {}
-            "enablerotorwash" => self.flags &= !base_helicopter::NO_ROTOR_WASH,
-            "disablerotorwash" => self.flags |= base_helicopter::NO_ROTOR_WASH,
-            "enablerotorsound" => self.silent = false,
-            "disablerotorsound" => self.silent = true,
             "disablepathvisibilitytests" => self.sees_from_everywhere = true,
             "enablepathvisibilitytests" => self.sees_from_everywhere = false,
             "startdefaultbehavior" => self.attack = Attack::Default,
@@ -416,11 +369,7 @@ impl Helicopter {
                     out.push(Command::SetHealth(percent * 0.01));
                 }
             }
-            "kill" => {
-                self.silent = true;
-                self.gone_at = Some(view.now + base_helicopter::KILL_DELAY);
-            }
-            _ => return false,
+            _ => return self.craft.input(input, view.now),
         }
         true
     }
@@ -442,9 +391,7 @@ impl Helicopter {
 
     /// Hunt: one think. Returns the nodes it passed.
     pub fn think(&mut self, view: &View, around: &Around, out: &mut Vec<Command>) -> Vec<usize> {
-        let since = (view.now - self.last_think) as f32;
-        self.last_think = view.now;
-        self.next_think = view.now + base_helicopter::THINK;
+        let since = self.craft.begin_think(view.now);
         self.note_enemy(view.now, around);
         self.pather.farthest_distance = self.firing_distance();
         if self.attack == Attack::Bullrush {
@@ -482,7 +429,7 @@ impl Helicopter {
         if new || enemy.visible {
             self.last_seen = now;
         }
-        if enemy.visible || self.flags & AGGRESSIVE != 0 {
+        if enemy.visible || self.craft.flags & AGGRESSIVE != 0 {
             self.target = enemy.center;
         }
     }
@@ -540,7 +487,7 @@ impl Helicopter {
         if let Some(pipe) = &pipe {
             wanted += pipe.pull();
         }
-        if self.flags & IGNORES_AVOIDANCE == 0 {
+        if self.craft.flags & IGNORES_AVOIDANCE == 0 {
             let (center, velocity) = (view.center, self.body.velocity);
             let sphere = |s: &AvoidSphere| s.push(center, velocity, AVOID_RADIUS, AVOID_AHEAD);
             let boxed = |b: &AvoidBox| b.push(center, velocity, AVOID_RADIUS, AVOID_AHEAD);
@@ -554,7 +501,7 @@ impl Helicopter {
     /// UpdateFacingDirection: its enemy while he was seen lately, else the way it goes.
     fn turn_to(&mut self, now: f64, target: Vec3, bombs: bool) {
         let origin = self.body.origin;
-        let recent = self.flags & AGGRESSIVE != 0 || self.last_seen + FACES_FOR > now;
+        let recent = self.craft.flags & AGGRESSIVE != 0 || self.last_seen + FACES_FOR > now;
         let rushing = self.attack == Attack::Bullrush;
         let to_enemy = self.target - origin;
         if self.enemy.is_some() && !rushing {

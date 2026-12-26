@@ -192,7 +192,9 @@ fn resolve_target_slot<'a>(world: &'a World, scene: usize, name: &'a str) -> &'a
     name
 }
 fn scene_actor_class(class: &str) -> bool {
-    modkit_core::is_actor_class(class) || class.starts_with("prop_dynamic")
+    modkit_core::is_actor_class(class)
+        || class.starts_with("prop_dynamic")
+        || class == crate::ai::dropship::container::CLASS
 }
 #[derive(Clone)]
 pub(crate) struct Output {

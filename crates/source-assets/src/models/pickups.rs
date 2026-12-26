@@ -59,10 +59,12 @@ pub fn solid_item(class: &str) -> bool {
     charger_model(class).is_some() || matches!(class, "item_ammo_crate" | "item_item_crate")
 }
 
-/// What the loader treats an entity's model as: a supply crate is a CPhysicsProp.
+/// What the loader treats an entity's model as: a supply crate is a CPhysicsProp, and a dropship's
+/// container moves with its ship.
 pub fn model_kind(class: &str) -> &str {
     match class {
         "item_item_crate" => "prop_physics",
+        "prop_dropship_container" => "prop_dynamic",
         class => class,
     }
 }

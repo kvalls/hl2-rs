@@ -34,17 +34,24 @@ impl Physics {
             if root == id {
                 continue;
             }
-            let Some(object) = self.object_body(root) else {
-                continue;
-            };
-            let pair = (root.min(id), root.max(id));
-            self.world_sides.disabled_pairs.insert(pair);
-            let colliders = self.bodies.get(object).map(|b| b.colliders().to_vec());
-            for c in colliders.unwrap_or_default() {
-                if let Some(collider) = self.colliders.get_mut(c) {
-                    let hooks = collider.active_hooks() | ActiveHooks::FILTER_CONTACT_PAIRS;
-                    collider.set_active_hooks(hooks);
-                }
+            self.keep_apart(id, root);
+        }
+    }
+
+    /// The object that `moving` is and `other` pass through each other from now on.
+    pub fn keep_apart(&mut self, other: usize, moving: usize) {
+        let Some(object) = self.object_body(moving) else {
+            return;
+        };
+        let pair = (moving.min(other), moving.max(other));
+        if !self.world_sides.disabled_pairs.insert(pair) {
+            return;
+        }
+        let colliders = self.bodies.get(object).map(|b| b.colliders().to_vec());
+        for c in colliders.unwrap_or_default() {
+            if let Some(collider) = self.colliders.get_mut(c) {
+                let hooks = collider.active_hooks() | ActiveHooks::FILTER_CONTACT_PAIRS;
+                collider.set_active_hooks(hooks);
             }
         }
     }

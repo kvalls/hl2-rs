@@ -154,6 +154,7 @@ impl Scene {
             looks.apply(rig, &mut params);
         }
         self.parts.helicopters.pose(id, rig, &mut params);
+        self.parts.dropships.pose(id, rig, &mut params);
         if let Some(gun) = self.parts.guns.get(&id) {
             gun.apply(rig, &mut params);
         }
@@ -201,6 +202,9 @@ impl Scene {
         }
         if self.parts.helicopters.machines.contains_key(&id) {
             hash = (self.parts.helicopters.pose_values(id).into_iter()).fold(hash, mix);
+        }
+        if let Some(values) = self.parts.dropships.pose_values(id) {
+            hash = values.into_iter().fold(hash, mix);
         }
         if let Some(gun) = self.parts.guns.get(&id) {
             hash = mix(mix(hash, gun.yaw.1), gun.pitch.1);

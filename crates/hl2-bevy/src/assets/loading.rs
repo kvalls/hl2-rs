@@ -279,6 +279,8 @@ fn prepare_world(
     hl2_simulation::ai::spawn::append_gib_pool(&mut world);
     // What the map's supply crates and resupplies can drop.
     hl2_simulation::crates::append_pool(&mut world);
+    // What its dropships carry, and how their soldiers come out.
+    hl2_simulation::ai::dropship::parts::append_loads(&mut world);
     // CNPC_Citizen::SelectModel (citizen types, random heads), before models load.
     hl2_simulation::citizens::select_models(&mut world, hl2_simulation::ai::spawn::POOL_KEY);
     let commentary_enabled = config.gameplay.commentary;

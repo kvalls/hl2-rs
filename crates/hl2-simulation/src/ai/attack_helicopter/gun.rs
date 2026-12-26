@@ -259,7 +259,7 @@ impl Helicopter {
             return false;
         }
         self.gun.state = State::Firing;
-        if self.flags & super::AGGRESSIVE != 0 {
+        if self.craft.flags & super::AGGRESSIVE != 0 {
             self.pather.pause = Pause::AtNextSight;
         }
         let deadly = self.shoots_to_kill();

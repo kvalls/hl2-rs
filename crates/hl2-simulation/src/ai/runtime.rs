@@ -6,8 +6,6 @@
 //! scripted_sequence or a choreographed scene are NPC_STATE_SCRIPT and the AI leaves
 //! them alone. Simplified from the SDK: every NPC thinks every 0.1 s (no PVS/efficiency
 //! throttling, no think staggering). Each class's own layer is in `class`.
-use super::assault;
-use super::bird;
 use super::conditions::{
     clear_range_complaints, COND_CAN_MELEE_ATTACK1, COND_CAN_RANGE_ATTACK1, COND_ENEMY_DEAD,
     COND_ENEMY_OCCLUDED, COND_ENEMY_UNREACHABLE, COND_ENEMY_WENT_NULL, COND_HEAVY_DAMAGE,
@@ -26,6 +24,7 @@ use super::schedule::{self, AiNpc, Behavior, Context, Schedules};
 use super::senses::{self, SightWorld, SoundEnt, Viewer};
 use super::state::NpcState;
 use super::zombie::{self, Zombie};
+use super::{assault, bird};
 use crate::{
     entities::Scene,
     npc::{Controller, GoalKey},
@@ -48,6 +47,7 @@ mod cameras;
 mod class;
 mod context;
 mod crabs;
+mod dropships;
 mod equipment;
 mod events;
 mod gather;

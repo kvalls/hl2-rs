@@ -80,7 +80,7 @@ impl Flight {
     }
     fn started(flags: &str) -> Self {
         let mut f = Self::new(flags);
-        f.chopper.start(0.);
+        f.chopper.craft.start(0.);
         f
     }
     fn with<R>(
@@ -135,7 +135,7 @@ impl Flight {
     fn fly(&mut self, seconds: f64) {
         for _ in 0..(seconds / 0.015).round() as usize {
             self.now += 0.015;
-            if self.chopper.started && self.now >= self.chopper.next_think {
+            if self.chopper.craft.thinks(self.now) {
                 let passed = self.with(|h, view, around, out| h.think(view, around, out));
                 self.passed.extend(passed);
             }
@@ -191,8 +191,8 @@ fn it_hovers_near_where_it_rests() {
 fn a_kill_silences_it_and_removes_it_three_seconds_later() {
     let mut f = Flight::new("0");
     f.input("kill", "");
-    assert!(f.chopper.silent);
-    assert_eq!(f.chopper.gone_at, Some(3.));
+    assert!(f.chopper.craft.silent);
+    assert_eq!(f.chopper.craft.gone_at, Some(3.));
 }
 
 #[test]

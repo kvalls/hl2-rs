@@ -31,6 +31,10 @@ pub struct Body {
     pub spin: Vec3,
 }
 
+/// sv_friction and sv_stopspeed.
+const GROUND_FRICTION: f32 = 4.;
+const STOP_SPEED: f32 = 10.;
+
 impl Body {
     /// Forward, right and up.
     pub fn axes(&self) -> (Vec3, Vec3, Vec3) {
@@ -45,12 +49,109 @@ impl Body {
         self.velocity *= 0.995;
     }
 
-    /// PhysicsStep's angles between two thinks.
+    /// PhysicsStepRunTimestep's friction, once a think: on the ground it stands still at once.
+    pub fn rest(&mut self) {
+        let speed = self.velocity.length();
+        let kept = speed - 0.1 * GROUND_FRICTION * speed.max(STOP_SPEED);
+        self.velocity = self.velocity.normalize_or_zero() * kept.max(0.);
+    }
+
+    /// PhysicsStep's angles between two thinks: only what moves turns.
     pub fn turn(&mut self, dt: f32) {
+        if self.velocity == Vec3::ZERO {
+            return;
+        }
         self.angles += self.spin * dt;
         for angle in [&mut self.angles.x, &mut self.angles.y, &mut self.angles.z] {
             *angle = super::host::angle_diff(*angle, 0.);
         }
+    }
+}
+
+/// Takes what the map told one machine out of what it told all of them, in order.
+pub fn take_inputs(all: &mut Vec<(usize, String, String)>, id: usize) -> Vec<(String, String)> {
+    let (mine, others): (Vec<_>, Vec<_>) =
+        (std::mem::take(all).into_iter()).partition(|(to, ..)| *to == id);
+    *all = others;
+    let mine = mine.into_iter();
+    mine.map(|(_, input, parameter)| (input, parameter))
+        .collect()
+}
+
+/// What every such machine is besides its body: its switches, when it thinks, and its wash.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Craft {
+    pub flags: u32,
+    /// Has begun to think (Startup).
+    pub started: bool,
+    pub next_think: f64,
+    pub last_think: f64,
+    /// m_bSuppressSound.
+    pub silent: bool,
+    /// Told to go: when it leaves the world.
+    pub gone_at: Option<f64>,
+    /// Its body has taken the place its maker gave it.
+    pub placed: bool,
+    pub last_step: f64,
+    #[serde(skip)]
+    pub wash: wash::Wash,
+    /// Where its wash meets the ground; None without one.
+    pub wash_at: Option<Vec3>,
+}
+
+impl Craft {
+    pub fn new(flags: u32) -> Self {
+        Self {
+            flags,
+            ..Default::default()
+        }
+    }
+
+    pub fn awaits_input(&self) -> bool {
+        self.flags & AWAITS_INPUT != 0
+    }
+
+    /// Startup, by the map's start or by Activate.
+    pub fn start(&mut self, now: f64) {
+        self.flags &= !AWAITS_INPUT;
+        self.started = true;
+        self.next_think = now + THINK;
+        self.last_think = now;
+    }
+
+    pub fn washes(&self) -> bool {
+        self.started && self.flags & NO_ROTOR_WASH == 0
+    }
+
+    pub fn thinks(&self, now: f64) -> bool {
+        self.started && now >= self.next_think
+    }
+
+    /// A think begins: how long the last one is over.
+    pub fn begin_think(&mut self, now: f64) -> f32 {
+        let since = (now - self.last_think) as f32;
+        self.last_think = now;
+        self.next_think = now + THINK;
+        since
+    }
+
+    /// The inputs of every one of them; false for another.
+    pub fn input(&mut self, input: &str, now: f64) -> bool {
+        match input {
+            "activate" if self.awaits_input() => self.start(now),
+            // Without missiles.
+            "activate" | "missileon" | "missileoff" => {}
+            "enablerotorwash" => self.flags &= !NO_ROTOR_WASH,
+            "disablerotorwash" => self.flags |= NO_ROTOR_WASH,
+            "enablerotorsound" => self.silent = false,
+            "disablerotorsound" => self.silent = true,
+            "kill" => {
+                self.silent = true;
+                self.gone_at = Some(now + KILL_DELAY);
+            }
+            _ => return false,
+        }
+        true
     }
 }
 

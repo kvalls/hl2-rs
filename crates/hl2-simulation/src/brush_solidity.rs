@@ -50,11 +50,15 @@ pub fn takes_damage(e: &Entity) -> bool {
 }
 
 /// Everything but characters that damage reaches; an ammo crate only notices it
-/// (DAMAGE_EVENTS_ONLY).
+/// (DAMAGE_EVENTS_ONLY), a dropship passes it on.
 pub fn takes_non_npc_damage(e: &Entity) -> bool {
+    use crate::ai::dropship::{container, CLASS};
     takes_damage(e)
         || is_breakable_prop(e.class())
-        || matches!(e.class(), "item_ammo_crate" | crate::apc::CLASS)
+        || matches!(
+            e.class(),
+            "item_ammo_crate" | crate::apc::CLASS | container::CLASS | CLASS
+        )
 }
 
 /// Whether `class` is a breakable physics or supply prop (`prop_physics*` or `item_item_crate`).

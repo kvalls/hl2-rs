@@ -383,6 +383,7 @@ fn append_entity_models(world: &mut World, vfs: &Vfs) {
                     | "prop_ragdoll"
                     | "prop_vehicle_airboat"
                     | "prop_vehicle_apc"
+                    | "prop_dropship_container"
                     | "raggib"
             )
         {
@@ -533,14 +534,7 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
                 // PropBreakableCreateAll's gib list (BuildGibList: the .phy break
                 // blocks); `append_break_physics` preloads the gibs' physics.
                 if health > 0. {
-                    let phy = format!("{}.phy", instance.model.trim_end_matches(".mdl"));
-                    let gibs = vfs
-                        .read(&phy)
-                        .ok()
-                        .flatten()
-                        .and_then(|data| crate::phy::read_keyvalues(&data).ok())
-                        .map(|entries| crate::phy::break_models(&entries))
-                        .unwrap_or_default();
+                    let gibs = crate::phy::read_breaks(vfs, &instance.model);
                     if !gibs.is_empty() {
                         world.model_breaks.insert(instance.asset_key(), gibs);
                     }
@@ -755,7 +749,7 @@ pub fn read_illumination(
 /// are left out without a load warning: they are only needed when a prop breaks, where
 /// the spawn falls back to the render hull. Returns the models left out.
 pub fn append_break_physics(world: &mut World, vfs: &Vfs) -> Vec<String> {
-    crate::npc_models::add_class_gibs(world);
+    crate::npc_models::add_class_gibs(world, vfs);
     let mut skipped = Vec::new();
     let models: std::collections::BTreeSet<String> = world
         .model_breaks

@@ -4,14 +4,19 @@ use crate::ai::relationships::Disposition;
 use crate::npc::Controller;
 use modkit_core::Entity;
 
-fn entity(pairs: &[(&str, &str)]) -> Entity {
+pub(in crate::ai::runtime) fn entity(pairs: &[(&str, &str)]) -> Entity {
     let own = |(k, v): &(&str, &str)| (k.to_string(), v.to_string());
     Entity {
         properties: pairs.iter().map(own).collect(),
     }
 }
 
-fn track(name: &str, target: &str, origin: &str, on_pass: &str) -> Entity {
+pub(in crate::ai::runtime) fn track(
+    name: &str,
+    target: &str,
+    origin: &str,
+    on_pass: &str,
+) -> Entity {
     entity(&[
         ("classname", "path_track"),
         ("targetname", name),
@@ -21,19 +26,19 @@ fn track(name: &str, target: &str, origin: &str, on_pass: &str) -> Entity {
     ])
 }
 
-struct Rig {
-    world: World,
-    scene: Scene,
-    physics: Physics,
-    controller: Controller,
-    ai: AiRuntime,
-    player: PlayerState,
+pub(in crate::ai::runtime) struct Rig {
+    pub world: World,
+    pub scene: Scene,
+    pub physics: Physics,
+    pub controller: Controller,
+    pub ai: AiRuntime,
+    pub player: PlayerState,
     /// The sounds of the whole run.
-    heard: Vec<SoundRequest>,
+    pub heard: Vec<SoundRequest>,
 }
 
 impl Rig {
-    fn new(world: World) -> Self {
+    pub fn new(world: World) -> Self {
         let mut ai = AiRuntime::new(&world, None);
         ai.enabled = true;
         Self {
@@ -67,7 +72,7 @@ impl Rig {
         }
     }
 
-    fn named(&self, name: &str) -> usize {
+    pub fn named(&self, name: &str) -> usize {
         crate::entities::named(&self.world, name).unwrap()
     }
 }
@@ -131,7 +136,7 @@ fn a_maker_sends_it_along_its_path_until_the_last_node_removes_it() {
     r.run(9., |r| {
         let now = r.scene.time;
         let h = &r.scene.parts.helicopters.machines[&id];
-        silent = silent.or(h.silent.then_some(now));
+        silent = silent.or(h.craft.silent.then_some(now));
         gone = gone.or(r.scene.states[id].killed.then_some(now));
     });
     let (silent, gone) = (silent.expect("silent"), gone.expect("gone"));
@@ -335,7 +340,7 @@ fn a_trigger_on_its_way_makes_it_bomb_a_target() {
     assert!((1700. ..2100.).contains(&dropped[0]), "{}", dropped[0]);
 }
 
-fn owned_map(name: &str) -> World {
+pub(in crate::ai::runtime) fn owned_map(name: &str) -> World {
     let game = source_assets::install::discover().unwrap();
     let data = std::fs::read(game.join(format!("hl2/maps/{name}.bsp"))).unwrap();
     let bsp = source_assets::bsp::Bsp::parse(&data).unwrap();

@@ -11,6 +11,8 @@ pub struct MovingParts {
     pub cameras: BTreeMap<usize, crate::ai::combine_camera::Aim>,
     /// The helicopters, whose rudders turn with them.
     pub helicopters: crate::ai::attack_helicopter::fleet::Fleet,
+    /// The dropships and their containers.
+    pub dropships: crate::ai::dropship::squadron::Squadron,
     /// The APCs' weapons and gunners.
     pub apcs: crate::apc::yard::Yard,
     /// Models whose gun a func_tank turns.

@@ -119,6 +119,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("ambient_generic", env::ambient_generic),
     ("npc_combine_camera", env::combine_camera),
     ("npc_helicopter", aircraft::helicopter),
+    ("npc_combinedropship", aircraft::dropship),
     ("point_spotlight", env::point_spotlight),
     ("env_shake", env::shake),
     ("script_intro", env::script_intro),
