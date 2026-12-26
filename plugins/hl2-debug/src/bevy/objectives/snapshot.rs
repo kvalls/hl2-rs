@@ -28,7 +28,10 @@ pub(crate) fn live(
 /// The runner's projectile kind index: grenade (SMG grenade, frag, bug bait), bolt, missile, ball.
 fn kind(kind: ProjectileKind) -> usize {
     match kind {
-        ProjectileKind::SmgGrenade | ProjectileKind::FragGrenade | ProjectileKind::BugBait => 0,
+        ProjectileKind::SmgGrenade
+        | ProjectileKind::FragGrenade
+        | ProjectileKind::BugBait
+        | ProjectileKind::ChopperBomb => 0,
         ProjectileKind::CrossbowBolt => 1,
         ProjectileKind::RpgMissile | ProjectileKind::PathMissile | ProjectileKind::Homer => 2,
         ProjectileKind::CombineBall => 3,

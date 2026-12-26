@@ -128,8 +128,14 @@ fn entity_outputs(e: &Entity, diagnostics: &mut Diagnostics) -> Vec<super::Outpu
     let mut outputs = Vec::new();
     for (k, v) in &e.properties {
         let position = k.eq_ignore_ascii_case("Position") && e.class() == "momentary_rot_button";
-        let passenger = k.starts_with("PlayerO") && e.class() == super::vehicles::CLASS;
-        if k.starts_with("On") || k.starts_with("Out") || position || passenger {
+        let vehicle = k.starts_with("PlayerO")
+            && [super::vehicles::CLASS, crate::vehicles::AIRBOAT].contains(&e.class());
+        // A scanner's OnlyInspectPlayers is no output.
+        let named = |start: &str| {
+            let rest = k.strip_prefix(start);
+            rest.is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_lowercase()))
+        };
+        if named("On") || named("Out") || position || vehicle {
             match output(k, v) {
                 Some(o) => outputs.push(o),
                 None => diagnostics.malformed_outputs += 1,
@@ -181,6 +187,8 @@ impl Scene {
         self.spawn_chargers(world);
         self.spawn_crates(world);
         self.setup_spawn_parents(world);
+        self.spawn_chargers(world);
+        self.spawn_crates(world);
         self.start_logic(world, new_game);
     }
 
@@ -212,6 +220,7 @@ impl Scene {
         self.start_scripts_on_spawn(world);
         super::inputs::spawn_lights(self, world);
         self.beams.spawn(world, self.time);
+        self.map_effects.spawn(world, self.time);
         self.env_sparks.spawn(world, self.time);
         self.env_splashes.spawn(world);
         self.env_shooters.spawn(world);

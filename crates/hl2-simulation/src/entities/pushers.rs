@@ -226,7 +226,7 @@ impl Scene {
     /// The player and the NPCs, who are moved out of the way; who is attached to something
     /// goes with it.
     fn pushable_bodies(&self, physics: &Physics, player: &Player) -> Vec<ActorHull> {
-        let walks = !self.player_noclip && !player.dead && !self.vehicles.occupied();
+        let walks = !self.player_noclip && !player.dead && !self.in_vehicle();
         let npcs = self.states.iter().enumerate().filter_map(|(id, s)| {
             let hull = physics.npc_hull_box(id)?;
             (s.collides() && s.parent.is_none()).then_some(ActorHull {

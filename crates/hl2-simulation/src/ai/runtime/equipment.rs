@@ -13,6 +13,7 @@ use crate::npc_weapons;
 use crate::npc_weapons::NpcWeapon;
 use crate::npc_weapons::NpcWeaponDef;
 use glam::Vec3;
+use modkit_core::World;
 use std::collections::BTreeMap;
 
 /// The NPC waits for a script to take it.
@@ -38,6 +39,21 @@ impl AiRuntime {
             .and_then(|a| a.weapon.as_ref())
             .or_else(|| self.held_weapons.get(&id))
             .map(|w| w.class.clone())
+    }
+    /// Where an NPC's muzzle flash shows: on its weapon's attachment, else on its own body.
+    pub fn muzzle_frame(
+        &self,
+        world: &World,
+        scene: &Scene,
+        id: usize,
+        attachment: &str,
+    ) -> Option<glam::Mat4> {
+        if let Some(model) = self.weapon_world_model(id) {
+            let key = format!("{model}#0");
+            return scene.merged_attachment_frame(world, id, &key, Some(attachment), 1);
+        }
+        let frames = scene.attachment_frames(world, id, &[attachment]);
+        frames.first().copied().flatten()
     }
 
     pub fn weapon_world_model(&self, id: usize) -> Option<String> {
@@ -183,6 +199,7 @@ impl AiRuntime {
             idle_chatter: COP_CHATTER_ASK_QUESTION,
             harassed: false,
             next_idle_decision: 0.,
+            attention: super::awake::Attention::new(flags),
             fall: None,
             fall_owner: None,
             panic_locomotion: false,
@@ -265,8 +282,7 @@ impl AiRuntime {
     pub(super) fn weapon_aim(
         &mut self,
         id: usize,
-        world: &modkit_core::World,
-        scene: &Scene,
+        (world, scene): (&World, &Scene),
         player: PlayerState,
         now: f64,
     ) -> Option<(Vec3, Vec3, f32)> {
@@ -280,9 +296,9 @@ impl AiRuntime {
             let view = if player.crouched { 28. } else { 64. };
             feet + Vec3::Z * view * (0.7 + 0.3 * self.random())
         } else {
-            let origin = memory.map_or(scene.states.get(enemy)?.origin, |m| m.last_known);
-            let (low, high) = body_target_span(world.entities.get(enemy)?.class());
-            origin + Vec3::Z * (low + (high - low) * (0.5 * self.random() + 0.5 * self.random()))
+            let feet = memory.map_or(scene.states.get(enemy)?.origin, |m| m.last_known);
+            let share = 0.5 * self.random() + 0.5 * self.random();
+            feet + Vec3::Z * crate::ai_hull::aim_height(world.entities[enemy].class(), share)
         };
         Some((shoot, target, since_valid))
     }
@@ -407,17 +423,6 @@ impl AiRuntime {
         activities: &std::collections::BTreeSet<String>,
     ) -> Vec<String> {
         npc_weapons::usable_weapons(class, activities, &self.weapon_defs)
-    }
-}
-
-/// CAI_BaseNPC::BodyTarget's span above an NPC's origin: from 75% of the height of
-/// WorldSpaceCenter to the eyes. For a centered flyer the center is its origin, not a point
-/// above a humanoid's feet.
-pub(super) fn body_target_span(class: &str) -> (f32, f32) {
-    if crate::ai_hull::class_hull(class) == Some(crate::ai_hull::HullType::TinyCentered) {
-        (0., crate::ai_hull::eye_height(class))
-    } else {
-        (27., 64.)
     }
 }
 

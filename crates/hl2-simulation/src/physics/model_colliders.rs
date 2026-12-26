@@ -49,7 +49,7 @@ pub(super) fn prop_motion(world: &World, instance: &ModelInstance) -> PropMotion
             hold: None,
         };
     }
-    let has_body = instance.kind.starts_with("prop_physics") || instance.kind == "item_item_crate";
+    let has_body = modkit_core::moves_by_physics(&instance.kind);
     if !has_body {
         return PropMotion {
             flags,
@@ -155,6 +155,7 @@ pub(super) fn prop_collider(
 #[allow(clippy::type_complexity)]
 pub(super) fn insert_model_colliders(
     physics: &mut super::Physics,
+    world: &World,
     instance_meta: (&ModelInstance, Option<usize>, u32, bool, Option<&str>),
     (shapes, material, masses, body, position, query_start): (
         &[SharedShape],
@@ -167,6 +168,7 @@ pub(super) fn insert_model_colliders(
 ) {
     let (instance, static_index, prop_flags, passes_player, surfaceprop) = instance_meta;
     let entity = instance.entity;
+    let contents = super::sight::contents(world, instance);
     if let Some(body) = body {
         physics.record_body_density(body, material);
     }
@@ -209,13 +211,7 @@ pub(super) fn insert_model_colliders(
         } else if body.is_some() && prop_flags & 4 != 0 {
             physics.colliders[c].set_collision_groups(super::DEBRIS_GROUPS);
         }
-        physics.npc_collider_contents.insert(
-            c,
-            if modkit_core::is_actor_class(&instance.kind) {
-                super::CONTENTS_MONSTER
-            } else {
-                1
-            },
-        );
+        physics.npc_collider_contents.insert(c, contents);
     }
+    physics.note_sight(world, instance);
 }

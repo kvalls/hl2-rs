@@ -1,5 +1,12 @@
-//! Brush trigger behaviors: trigger_push, trigger_teleport, trigger_gravity, trigger_remove.
+//! What the brush triggers do: trigger_push, trigger_teleport, trigger_gravity, trigger_remove,
+//! trigger_weapon_strip and trigger_waterydeath, and the dust brushes.
 use super::*;
+use crate::entities::brush_triggers::{PlayerPush, WATERY_DEATH_SOUNDS};
+use crate::object_orders::Order;
+use crate::sounds::PatchOp;
+
+const TICK: f32 = 0.015;
+const FAR: Vec3 = Vec3::new(200., 0., 0.);
 
 fn box_world(entities: Vec<Entity>) -> World {
     World {
@@ -22,75 +29,6 @@ fn box_world(entities: Vec<Entity>) -> World {
         }],
         ..Default::default()
     }
-}
-
-#[test]
-fn trigger_push_pushes_player_rotates_dir_respects_ladder_and_push_once() {
-    let world = box_world(vec![entity(
-        "trigger_push",
-        "wind",
-        &[
-            ("model", "*1"),
-            ("spawnflags", "257"), // clients (1) | affect ladder (0x100)
-            ("speed", "250"),
-            ("pushdir", "0 90 0"),
-        ],
-    )]);
-    let mut scene = Scene::new(&world);
-    scene.tick(&world, Vec3::ZERO, 0.015);
-    assert!((scene.trains.player_push_base - Vec3::new(0., 250., 0.)).length() < 1e-3);
-    assert!(scene.trains.player_push_ladder);
-    assert_eq!(scene.trains.player_push_impulse, Vec3::ZERO);
-
-    // Rotating the brush by +90 deg Z rotates pushdir +Y to -X.
-    scene.states[0].rotation = glam::Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
-    scene.tick(&world, Vec3::ZERO, 0.015);
-    assert!((scene.trains.player_push_base - Vec3::new(-250., 0., 0.)).length() < 1e-3);
-
-    // Leaving clears per-tick push.
-    scene.tick(&world, Vec3::new(200., 0., 0.), 0.015);
-    assert_eq!(scene.trains.player_push_base, Vec3::ZERO);
-    assert!(!scene.trains.player_push_ladder);
-
-    // Default speed = 100 when omitted or 0, and SF_TRIG_PUSH_ONCE (0x80) impulses + removes self.
-    let once_world = box_world(vec![
-        entity(
-            "trigger_push",
-            "launcher",
-            &[
-                ("model", "*1"),
-                ("spawnflags", "129"), // clients (1) | once (0x80)
-                ("speed", "0"),
-                ("pushdir", "-90 0 0"), // straight up (+Z)
-            ],
-        ),
-        entity(
-            "trigger_push",
-            "prop_fan",
-            &[
-                ("model", "*1"),
-                ("spawnflags", "8"), // physics objects
-                ("speed", "150"),
-                ("pushdir", "0 0 0"),
-            ],
-        ),
-        entity("prop_physics", "crate", &[("origin", "0 0 0")]),
-    ]);
-    let mut once_scene = Scene::new(&once_world);
-    once_scene.tick(&once_world, Vec3::ZERO, 0.015);
-    assert!((once_scene.trains.player_push_impulse - Vec3::new(0., 0., 100.)).length() < 1e-3);
-    assert!(once_scene.states[0].killed);
-    assert_eq!(
-        once_scene.trains.body_impulses,
-        vec![crate::trains::BodyPush {
-            id: 2,
-            velocity: Vec3::new(150., 0., 0.),
-            impulse: false,
-        }]
-    );
-    // Removed push-once trigger no longer impulses on the following tick.
-    once_scene.tick(&once_world, Vec3::ZERO, 0.015);
-    assert_eq!(once_scene.trains.player_push_impulse, Vec3::ZERO);
 }
 
 #[test]
@@ -210,7 +148,7 @@ fn trigger_teleport_handles_angles_preserve_flag_landmark_filter_and_props() {
 }
 
 #[test]
-fn trigger_gravity_and_trigger_remove_follow_sdk_rules() {
+fn trigger_gravity_scales_the_player_and_zero_is_one() {
     let grav_world = box_world(vec![
         entity(
             "trigger_gravity",
@@ -232,29 +170,6 @@ fn trigger_gravity_and_trigger_remove_follow_sdk_rules() {
     grav_scene.states[1].enabled = true;
     grav_scene.tick(&grav_world, Vec3::ZERO, 0.015);
     assert_eq!(grav_scene.trains.player_gravity, Some(1.0));
-
-    // trigger_remove kills touching props and fires OnRemove while leaving the player untouched.
-    let remove_world = box_world(vec![
-        entity(
-            "trigger_remove",
-            "cleanup",
-            &[
-                ("model", "*1"),
-                ("spawnflags", "65"), // clients (1) | everything (0x40)
-                ("OnRemove", "relay,Trigger,,1000,-1"),
-            ],
-        ),
-        entity("prop_physics", "debris", &[("origin", "0 0 0")]),
-        entity("logic_relay", "relay", &[]),
-    ]);
-    let mut remove_scene = Scene::new(&remove_world);
-    remove_scene.tick(&remove_world, Vec3::ZERO, 0.015);
-    assert!(!remove_scene.player_dead);
-    assert!(remove_scene.states[1].killed);
-    assert!(remove_scene
-        .queue
-        .iter()
-        .any(|p| p.target == "relay" && p.activator == 1));
 }
 
 #[test]
@@ -420,89 +335,134 @@ fn trigger_weapon_strip_strips_weapons_blocks_pickup_until_exit_and_honors_kill_
     assert!(!scene.prevent_weapon_pickup());
 }
 
-#[test]
-fn trigger_waterydeath_escalates_self_damage_bites_npcs_and_controls_leech_loops() {
-    use crate::player_damage::DMG_GENERIC;
-    use crate::sounds::PatchOp;
+fn trigger(class: &str, keys: &[(&str, &str)]) -> Entity {
+    let keys: Vec<_> = [("model", "*1")].iter().chain(keys).copied().collect();
+    entity(class, "trigger", &keys)
+}
 
+#[test]
+fn a_push_carries_the_player_along_its_direction_while_he_is_inside() {
+    let keys = [
+        ("spawnflags", "257"), // the player, also on a ladder
+        ("speed", "250"),
+        ("pushdir", "0 90 0"),
+    ];
+    let world = box_world(vec![trigger("trigger_push", &keys)]);
+    let mut scene = Scene::new(&world);
+    scene.tick(&world, Vec3::ZERO, TICK);
+    let push = scene.trains.player_push;
+    assert!(push.base.distance(Vec3::Y * 250.) < 1e-3 && push.ladder);
+    assert_eq!(push.impulse, Vec3::ZERO);
+    // It turns with the trigger.
+    scene.states[0].rotation = glam::Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
+    scene.tick(&world, Vec3::ZERO, TICK);
+    assert!(scene.trains.player_push.base.distance(-Vec3::X * 250.) < 1e-3);
+    scene.tick(&world, FAR, TICK);
+    assert_eq!(scene.trains.player_push, PlayerPush::default());
+}
+
+#[test]
+fn a_push_that_works_once_gives_its_speed_and_is_gone() {
+    let keys = [
+        ("spawnflags", "129"),
+        ("speed", "0"), // means 100
+        ("pushdir", "-90 0 0"),
+    ];
+    let world = box_world(vec![trigger("trigger_push", &keys)]);
+    let mut scene = Scene::new(&world);
+    scene.tick(&world, Vec3::ZERO, TICK);
+    assert!(scene.trains.player_push.impulse.distance(Vec3::Z * 100.) < 1e-3);
+    assert!(scene.states[0].killed);
+    scene.tick(&world, Vec3::ZERO, TICK);
+    assert_eq!(scene.trains.player_push, PlayerPush::default());
+}
+
+#[test]
+fn a_push_moves_objects_only_while_they_move() {
     let world = box_world(vec![
-        entity(
-            "trigger_waterydeath",
-            "leeches",
-            &[("model", "*1"), ("spawnflags", "15")],
-        ),
-        entity("npc_metropolice", "cop", &[("origin", "0 0 0")]),
-        entity("prop_dynamic", "decor", &[("origin", "0 0 0")]),
+        trigger("trigger_push", &[("spawnflags", "8"), ("speed", "150")]),
+        entity("prop_physics", "crate", &[("origin", "0 0 0")]),
     ]);
     let mut scene = Scene::new(&world);
+    scene.tick(&world, FAR, TICK);
+    let push = Order::Push {
+        velocity: Vec3::X * 150.,
+        once: false,
+    };
+    assert_eq!(std::mem::take(&mut scene.trains.object_orders), [(1, push)]);
+    scene.tick(&world, FAR, TICK);
+    assert!(scene.trains.object_orders.is_empty(), "it lies still");
+    scene.states[1].origin.x += 1.;
+    scene.tick(&world, FAR, TICK);
+    assert_eq!(scene.trains.object_orders, [(1, push)]);
+}
 
-    // Entry starts both leech loops without dealing an immediate bite.
-    scene.tick(&world, Vec3::ZERO, 0.015);
-    assert!(scene.player_damage.is_empty());
-    for cue in crate::entities::WATERY_DEATH_SOUNDS {
-        assert!(scene.sounds.iter().any(|s| {
-            s.name == cue
-                && s.patch
-                    == Some(PatchOp::Play {
-                        volume: 1.,
-                        pitch: 100.,
-                    })
-        }));
-    }
+#[test]
+fn trigger_remove_takes_what_passes_its_filters() {
+    let world = box_world(vec![
+        trigger("trigger_remove", &[("spawnflags", "9")]),
+        entity("prop_physics", "debris", &[("origin", "0 0 0")]),
+        entity("npc_citizen", "man", &[("origin", "0 0 0")]),
+    ]);
+    let mut scene = Scene::new(&world);
+    scene.tick(&world, Vec3::ZERO, TICK);
+    assert!(scene.states[1].killed);
+    assert!(!scene.states[2].killed, "no characters with these flags");
+}
 
-    // Bites fire every 0.3 s, escalating 2 -> 4 -> 6 -> 8 -> 10 -> 12 -> 14 -> 15 -> 15
-    // using unscaled self-DMG_GENERIC, while living NPCs take 15 and non-damageable props none.
+fn leeches(others: Vec<Entity>) -> World {
+    let mut entities = vec![trigger("trigger_waterydeath", &[("spawnflags", "15")])];
+    entities.extend(others);
+    box_world(entities)
+}
+
+/// What the player at the origin is bitten for in so many ticks.
+fn bites(world: &World, scene: &mut Scene, ticks: usize) -> Vec<f32> {
     let mut bites = Vec::new();
-    let mut npc_bites = 0;
-    for _ in 0..180 {
-        scene.sounds.clear();
-        scene.player_damage.clear();
-        scene.entity_damage.clear();
-        scene.tick(&world, Vec3::ZERO, 0.015);
-        for d in &scene.player_damage {
-            assert_eq!(d.kind, DMG_GENERIC);
-            assert!(d.no_skill_scale);
-            bites.push(d.amount);
-        }
-        assert!(scene.entity_damage.iter().all(|d| {
-            d.target == crate::projectiles::DamageTarget::Entity(1) && d.amount == 15.
-        }));
-        npc_bites += scene.entity_damage.len();
+    for _ in 0..ticks {
+        scene.tick(world, Vec3::ZERO, TICK);
+        bites.extend(scene.player_damage.drain(..).map(|info| info.amount));
     }
-    assert_eq!(bites, vec![2., 4., 6., 8., 10., 12., 14., 15., 15.]);
-    assert_eq!(npc_bites, 9);
+    bites
+}
 
-    // Leaving fades out both looping sounds and resets pain on re-entry.
-    scene.sounds.clear();
-    scene.tick(&world, Vec3::new(200., 0., 0.), 0.015);
-    for cue in crate::entities::WATERY_DEATH_SOUNDS {
-        assert!(scene
-            .sounds
-            .iter()
-            .any(|s| s.name == cue && s.patch == Some(PatchOp::FadeOut { seconds: 0.5 })));
-    }
-    scene.sounds.clear();
-    scene.player_damage.clear();
-    for _ in 0..21 {
-        scene.tick(&world, Vec3::ZERO, 0.015);
-    }
-    assert_eq!(
-        scene
-            .player_damage
-            .iter()
-            .map(|d| d.amount)
-            .collect::<Vec<_>>(),
-        vec![2.]
-    );
-
-    // Player death stops the loops cleanly.
+#[test]
+fn leeches_bite_harder_and_harder_until_he_is_out() {
+    let world = leeches(vec![entity("prop_dynamic", "decor", &[])]);
+    let mut scene = Scene::new(&world);
+    let heard = |scene: &Scene, op: PatchOp| {
+        let plays = |name| (scene.sounds.iter()).any(|s| s.name == name && s.patch == Some(op));
+        WATERY_DEATH_SOUNDS.into_iter().all(plays)
+    };
+    let (volume, pitch, seconds) = (1., 100., 0.5);
+    assert!(bites(&world, &mut scene, 1).is_empty(), "he is warned");
+    assert!(heard(&scene, PatchOp::Play { volume, pitch }));
+    let first = bites(&world, &mut scene, 200);
+    assert_eq!(first, [2., 4., 6., 8., 10., 12., 14., 15., 15.]);
+    assert!(scene.entity_damage.is_empty(), "furniture is not eaten");
+    scene.tick(&world, FAR, TICK);
+    assert!(heard(&scene, PatchOp::FadeOut { seconds }));
+    assert_eq!(bites(&world, &mut scene, 25), [2.], "from the start again");
+    // The skill does not scale it (`DamageInfo::self_generic`).
+    scene.skill.level = 1;
+    assert_eq!(bites(&world, &mut scene, 21), [4.]);
     scene.sounds.clear();
     scene.player_dead = true;
-    scene.tick(&world, Vec3::ZERO, 0.015);
-    for cue in crate::entities::WATERY_DEATH_SOUNDS {
-        assert!(scene
-            .sounds
-            .iter()
-            .any(|s| s.name == cue && s.patch == Some(PatchOp::FadeOut { seconds: 0.5 })));
-    }
+    assert!(bites(&world, &mut scene, 30).is_empty());
+    assert!(heard(&scene, PatchOp::FadeOut { seconds }));
+}
+
+#[test]
+fn somebody_else_in_the_water_makes_the_leeches_hungrier() {
+    let world = leeches(vec![entity(
+        "npc_metropolice",
+        "cop",
+        &[("origin", "0 0 0")],
+    )]);
+    let mut scene = Scene::new(&world);
+    // m_flPainValue is one for all, and others get the most at once.
+    assert_eq!(bites(&world, &mut scene, 65), [2., 15., 15.]);
+    let cop = std::mem::take(&mut scene.entity_damage);
+    let target = crate::projectiles::DamageTarget::Entity(1);
+    assert!(cop.len() == 3 && cop.iter().all(|b| b.amount == 15. && b.target == target));
 }

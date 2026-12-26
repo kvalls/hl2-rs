@@ -237,7 +237,6 @@ pub(super) fn water_splashes(game: &Gameplay, effects: &mut Effects, view: ([f32
     }
 }
 
-/// env_beam segments this frame, facing [`effect_view`].
 /// Env-headcrabcanister flight trails and landed smoke, after the
 /// projectile frame (their puffs join the next frame's rocket-puff draw).
 pub(super) fn canister_visuals(
@@ -253,6 +252,32 @@ pub(super) fn canister_visuals(
         .frame_canisters(&flights, &smokes, eye, game.scene.time, paused);
 }
 
+/// The sprites of the map's burning flares and other lasting effects.
+pub(super) fn map_effects(
+    game: &Gameplay,
+    effects: &mut Effects,
+    physics: &hl2_simulation::physics::Physics,
+    view: ([f32; 3], glam::Vec3),
+) {
+    let (eye, forward) = effect_view(game, view);
+    let right = forward.cross(glam::Vec3::Z).normalize_or(glam::Vec3::Y);
+    let up = right.cross(forward).normalize_or(glam::Vec3::Z);
+    let view = hl2_simulation::map_effects::View {
+        eye,
+        right,
+        up,
+        time: game.scene.time,
+    };
+    let visible = |p: glam::Vec3| {
+        physics
+            .brush_ray(eye, p)
+            .is_none_or(|hit| hit.distance(p) < 8.)
+    };
+    let quads = &mut effects.source.quads;
+    game.scene.map_effects.quads(view, visible, quads);
+}
+
+/// env_beam segments and rappel lines this frame, facing [`effect_view`].
 pub(super) fn env_beams(game: &Gameplay, effects: &mut Effects, view: ([f32; 3], glam::Vec3)) {
     let scene = &game.scene;
     let states = &scene.states;
@@ -267,6 +292,8 @@ pub(super) fn env_beams(game: &Gameplay, effects: &mut Effects, view: ([f32; 3],
         &mut || xorshift(rng),
         &mut source.quads,
     );
+    let makers = &scene.makers;
+    makers.rappel_lines(scene, &game.world, view.0, &mut source.quads);
 }
 
 /// Active stunsticks' halos (C_WeaponStunStick::DrawModel), new sizes every frame.

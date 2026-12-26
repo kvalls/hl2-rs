@@ -5,6 +5,7 @@ use serde::Serialize;
 mod ground;
 mod leash;
 mod legs;
+mod pushed;
 pub mod water;
 pub use leash::Leash;
 pub const TICK: f32 = 0.015;
@@ -97,6 +98,8 @@ pub struct Player {
     pub wish_velocity: Vec3,
     /// The velocity this step's move set out with, before anything blocked it.
     pub swept_velocity: Vec3,
+    /// CBaseEntity::GetBaseVelocity: what a push carries him along with (`set_base_velocity`).
+    pub base_velocity: Vec3,
     /// CGameMovement::CheckStuck blocked this step: the hull starts inside a solid.
     pub stuck: bool,
     /// m_outStepHeight: how far StepMove raised the feet this step.
@@ -105,8 +108,6 @@ pub struct Player {
     stuck_last: usize,
     /// m_flStuckCheckTime (server slot), in simulated seconds.
     stuck_check_time: f64,
-    /// Conveyor / trigger_push velocity carried on top of movement and subtracted after slide.
-    pub base_velocity: Vec3,
     /// Gravity multiplier (1.0 normal, modified by trigger_gravity).
     pub gravity_scale: f32,
     /// m_nWaterLevel: how deep he is in (`water::FEET`, `WAIST`, `EYES`), and in what.
@@ -176,11 +177,11 @@ impl Player {
             dead: false,
             wish_velocity: Vec3::ZERO,
             swept_velocity: Vec3::ZERO,
+            base_velocity: Vec3::ZERO,
             stuck: false,
             step_height: 0.,
             stuck_last: 0,
             stuck_check_time: f64::NEG_INFINITY,
-            base_velocity: Vec3::ZERO,
             gravity_scale: 1.,
             water: 0,
             liquid: None,
@@ -335,7 +336,6 @@ impl Player {
         self.stuck = !self.dead && self.check_stuck(world, mins, self.hull_maxs(), dt);
         if self.stuck {
             // "Can't move, we're stuck."
-            self.base_velocity = Vec3::ZERO;
             return;
         }
         // Classify the existing hull before changing it. New players and hosts
@@ -355,7 +355,7 @@ impl Player {
         // Source starts the first gravity half-step before checking for a jump,
         // including while grounded. Ground walking clears it again below.
         let half_gravity = self.half_gravity(dt);
-        self.velocity.z += std::mem::take(&mut self.base_velocity.z) * dt - half_gravity;
+        self.start_gravity(dt);
         let forward = Vec3::new(input.yaw.cos(), input.yaw.sin(), 0.);
         let right = Vec3::new(input.yaw.sin(), -input.yaw.cos(), 0.);
         // CheckParameters crops the command components before CheckJumpButton
@@ -411,7 +411,7 @@ impl Player {
         }
         self.accelerate(wishdir, wishspeed, input.surface.player_friction(), dt);
         let walks = self.grounded;
-        self.step_move(world, dt);
+        self.carried_along((world, dt), Self::step_move);
         if walks {
             self.stay_on_ground(world);
         }
@@ -454,10 +454,9 @@ impl Player {
     /// WalkMove, AirMove: along the ground or through the air, and on the ground up a step.
     fn step_move(&mut self, world: &impl CollisionWorld, dt: f32) {
         let (mins, maxs) = (HULL_MINS, self.hull_maxs());
-        let base = self.base_velocity;
         let before = self.feet;
         self.swept_velocity = self.velocity;
-        let old_velocity = self.velocity + base;
+        let old_velocity = self.velocity;
         let (flat, flat_velocity) =
             slide(world, before, old_velocity, dt, mins, maxs, self.grounded);
         self.feet = flat;
@@ -494,7 +493,6 @@ impl Player {
                 }
             }
         }
-        self.velocity -= base;
     }
     /// Half a tick of sv_gravity, as strong as trigger_gravity left it.
     fn half_gravity(&self, dt: f32) -> f32 {

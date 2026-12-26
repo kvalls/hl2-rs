@@ -44,17 +44,8 @@ impl Gameplay {
             // borrow. In particular, do not re-read the limit partway through.
             let start = self.world.entities.len();
             for request in group {
-                let mut copy = request.instantiate(&self.world, self.world.entities.len());
-                if let (true, Some(instance)) = (copy.0.class().starts_with("weapon_"), &mut copy.1)
-                {
-                    // A weapon is an object that falls, like a physics prop.
-                    (instance.kind, instance.solid) = ("prop_physics".into(), true);
-                }
-                let id = self.insert_copy(request.source, copy, physics);
-                if self.world.entities[id].class().starts_with("weapon_") {
-                    // CBaseCombatWeapon::FallInit: COLLISION_GROUP_WEAPON.
-                    physics.set_weapon_group(id);
-                }
+                let copy = request.instantiate(&self.world, self.world.entities.len());
+                let id = self.insert_thing(request.source, copy, physics);
                 if request.velocity != Vec3::ZERO {
                     physics.add_entity_velocity(id, request.velocity, Vec3::ZERO);
                 }
@@ -67,6 +58,50 @@ impl Gameplay {
                 self.scene.setup_parent_for(&self.world, id);
             }
         }
+    }
+
+    /// What broken crates and resupplies drop: copies of the hidden templates that
+    /// `crates::append_pool` had loaded with the map.
+    pub(super) fn tick_crates(&mut self, physics: &mut Physics) {
+        (self.scene).tick_crates(&self.world, &mut self.inventory, &self.weapons);
+        for drop in std::mem::take(&mut self.scene.crates.spawns) {
+            let label = hl2_simulation::crates::pool_label(&drop.class);
+            let source = spawn::templates(&self.world, &label).first().copied();
+            let room = self.check_capacity(1, spawn::MAX_EDICTS.load(Ordering::Relaxed));
+            let made = room.and_then(|()| source.ok_or_else(|| "not loaded on this map".into()));
+            match made {
+                Ok(source) => {
+                    let (id, at) = (self.world.entities.len(), (drop.origin, drop.angles));
+                    let copy = spawn::instantiate_angles(&self.world, source, id, at.0, at.1);
+                    let id = self.insert_thing(source, copy, physics);
+                    if drop.settles {
+                        self.scene.settle_item(id);
+                    }
+                }
+                Err(error) => bevy::log::warn!("{}: {error}", drop.class),
+            }
+        }
+    }
+
+    /// A copy of a loaded thing: a weapon is an object that falls (CBaseCombatWeapon::FallInit)
+    /// and that people pass over (COLLISION_GROUP_WEAPON); a vehicle can be driven.
+    fn insert_thing(
+        &mut self,
+        source: usize,
+        mut copy: (Entity, Option<ModelInstance>),
+        physics: &mut Physics,
+    ) -> usize {
+        let weapon = copy.0.class().starts_with("weapon_");
+        if let (true, Some(instance)) = (weapon, &mut copy.1) {
+            (instance.kind, instance.solid) = ("prop_physics".into(), true);
+        }
+        let id = self.insert_copy(source, copy, physics);
+        self.scene.copy_vehicle(&self.world, source, id);
+        physics.add_vehicle_clip(&self.world, id);
+        if weapon {
+            physics.set_weapon_group(id);
+        }
+        id
     }
 
     /// CreateEntityByName + DispatchSpawn + Activate of a copy of a loaded entity (an F4

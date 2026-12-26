@@ -28,7 +28,11 @@ pub(super) fn give(ui: &mut Console, game: &mut Gameplay, class: &str) {
         }
         return;
     }
-    if game.inventory.take_item(class, &game.weapons).is_none() {
+    let scale = game.scene.skill.ammo_quantity_scale();
+    if (game.inventory)
+        .take_item(class, &game.weapons, scale)
+        .is_none()
+    {
         ui.source.log(format!(
             "give: {class} is not a weapon or item the player can carry"
         ));

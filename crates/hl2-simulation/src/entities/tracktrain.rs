@@ -250,61 +250,39 @@ impl Scene {
         if next != path {
             train.path = Some(next);
             self.arrive_at_node(world, id, next);
-            let dir_forward = self.trains.trains[&id].dir >= 0.;
-            if let Some(tp) = self
-                .trains
-                .links
-                .as_ref()
-                .and_then(|l| l.next_in_dir(next, dir_forward))
-            {
-                if number(&world.entities[tp], "spawnflags", 0.) as u32 & PATH_TELEPORT != 0 {
-                    self.teleport_to_path_track(world, id, tp);
-                }
-            }
+            self.train_teleport(world, id, next);
         }
         self.fire(id, "OnNext", id);
     }
 
-    /// CFuncTrackTrain::TeleportToPathTrack: jump directly onto `tp` when it carries
-    /// `SF_PATH_TELEPORT`, zeroing velocity/angular velocity for this tick and firing `OnTeleport`.
-    fn teleport_to_path_track(&mut self, world: &World, id: usize, tp: usize) {
-        let at = world.entities[tp].origin();
+    /// CFuncTrackTrain::Next past a node: when the one after it is a teleport, the train goes
+    /// there at once (TeleportToPathTrack, which first came with PR #5 by @OrbitalMan). It
+    /// reaches that node by its next look ahead and keeps its velocity until then.
+    fn train_teleport(&mut self, world: &World, id: usize, passed: usize) {
+        let forward = self.trains.trains[&id].dir >= 0.;
+        let links = self.trains.links.as_ref();
+        let Some(node) = links.and_then(|l| l.next_in_dir(passed, forward)) else {
+            return;
+        };
+        if number(&world.entities[node], "spawnflags", 0.) as u32 & PATH_TELEPORT == 0 {
+            return;
+        }
+        let at = world.entities[node].origin();
         let train = &self.trains.trains[&id];
-        let (height, length, dir, flags, cur_angles) = (
-            train.height,
-            train.length,
-            train.dir,
-            train.flags,
-            train.angles,
-        );
-        let look = if length > 0. {
-            let signed = if dir >= 0. { length } else { -length };
-            self.trains.look_ahead(world, tp, at, signed, false).point
-        } else {
-            at
-        };
-        let next_angles = if flags & FIXED_ORIENTATION != 0 || look == at {
-            cur_angles
-        } else {
-            let mut face = look - at;
-            if dir < 0. {
-                face = -face;
+        let look = (self.trains.look_ahead(world, node, at, train.length, false)).point;
+        let mut angles = train.angles;
+        if train.flags & FIXED_ORIENTATION == 0 && look != at {
+            let (pitch, yaw) = angles_toward(if forward { look - at } else { at - look });
+            angles.y = yaw;
+            if train.flags & NO_PITCH == 0 {
+                angles.x = pitch;
             }
-            let (pitch, yaw) = angles_toward(face);
-            let pitch = if flags & NO_PITCH != 0 {
-                cur_angles.x
-            } else {
-                pitch
-            };
-            Vec3::new(pitch, yaw, cur_angles.z)
-        };
+        }
         let train = self.trains.trains.get_mut(&id).expect("train");
-        train.angles = next_angles;
-        train.velocity = Vec3::ZERO;
-        train.angular = Vec3::ZERO;
-        self.states[id].origin = at + Vec3::Z * height;
-        self.states[id].rotation = crate::physics::angles(next_angles);
-        self.fire(tp, "OnTeleport", id);
+        (train.angles, train.angular) = (angles, Vec3::ZERO);
+        self.states[id].origin = at;
+        self.states[id].rotation = crate::physics::angles(angles);
+        self.fire(node, "OnTeleport", id);
     }
 
     /// UpdateTrainVelocity: linear or eased blends between the speeds of the nodes around it.

@@ -6,32 +6,38 @@
 //! 4 rotation, 7 alpha, 8 creation time, ...); retail behavior was not decompiled and
 //! nothing here is native-verified. Movement Lock to Bone follows the model's center
 //! (no bones yet). env_fire's systems (particles/fire_01.pcf) add the operators in
-//! [`fire_ops`]. Unsupported operators are counted, not guessed: Movement Lock to
-//! Control Point, Position Modify Warp Random, Sequence Two Random's second sequence, and
-//! the SpriteCard dual sequence / frame blending. Noise operators draw uniform randoms (no
+//! [`fire_ops`], what is held to a moving point (particles/vortigaunt_fx.pcf) those in
+//! [`held`]. Unsupported operators are counted, not guessed: Position Modify Warp Random,
+//! Sequence Two Random's second sequence, and the SpriteCard dual sequence / frame blending.
+//! Noise operators draw uniform randoms (no
 //! Perlin field). SpriteCard `$STARTFADESIZE` / `$ENDFADESIZE` fade a sprite out as its
 //! height grows from that fraction of the screen height to the other.
 mod draw;
 mod fire_ops;
+mod held;
 mod splash_ops;
 
 use glam::Vec3;
+pub use held::Playing;
 use serde::Serialize;
 use source_assets::pcf::{ParticleSystem, Value};
 use source_assets::vtf::SheetSequence;
 use std::collections::BTreeMap;
 
-/// The installed systems this runtime plays and where they come from.
-pub const FILES: &[&str] = &[
-    "particles/burning_fx.pcf",
-    "particles/fire_01.pcf",
-    "particles/water_impact.pcf",
+/// The installed systems this runtime plays, by file; their children come with them.
+const FILES: &[(&str, &[&str])] = &[
+    ("particles/burning_fx.pcf", &[BURNING_CHARACTER]),
+    ("particles/fire_01.pcf", FIRES),
+    (
+        "particles/water_impact.pcf",
+        &["slime_splash_01", "slime_splash_02", "slime_splash_03"],
+    ),
+    ("particles/vortigaunt_fx.pcf", &[CHARGE_TOKEN, HAND_GLOW]),
 ];
 /// C_EntityFlame's system.
 pub const BURNING_CHARACTER: &str = "burning_character";
-/// The systems played (with their children): C_EntityFlame's and C_FireSmoke's.
-const ROOTS: &[&str] = &[
-    BURNING_CHARACTER,
+/// C_FireSmoke's systems.
+const FIRES: &[&str] = &[
     "env_fire_tiny",
     "env_fire_small",
     "env_fire_medium",
@@ -40,9 +46,6 @@ const ROOTS: &[&str] = &[
     "env_fire_small_smoke",
     "env_fire_medium_smoke",
     "env_fire_large_smoke",
-    "slime_splash_01",
-    "slime_splash_02",
-    "slime_splash_03",
 ];
 
 /// Where sprites are seen from: the eye and its forward.
@@ -51,6 +54,9 @@ pub struct View {
     pub eye: Vec3,
     pub direction: Vec3,
 }
+/// C_VortigauntChargeToken's and C_VortigauntEffectDispel's.
+pub const CHARGE_TOKEN: &str = "vortigaunt_charge_token";
+pub const HAND_GLOW: &str = "vortigaunt_hand_glow";
 
 /// A material path from a PCF ("particle\\x\\y.vmt" -> "particle/x/y").
 pub fn material_name(path: &str) -> String {
@@ -78,6 +84,24 @@ impl Library {
     }
     pub fn overbright(&self, material: &str) -> f32 {
         self.overbright.get(material).copied().unwrap_or(1.)
+    }
+    /// Keeps the systems of a file that are played, and their children.
+    fn take(&mut self, systems: Vec<ParticleSystem>, played: &[&str]) {
+        let mut of_file: BTreeMap<_, _> =
+            (systems.into_iter()).map(|s| (s.name.clone(), s)).collect();
+        let mut wanted: Vec<String> = played.iter().map(|&s| s.to_owned()).collect();
+        while let Some(name) = wanted.pop() {
+            let Some(system) = of_file.remove(&name) else {
+                continue;
+            };
+            wanted.extend(system.children.iter().map(|(child, _)| child.clone()));
+            for (key, value) in &system.properties {
+                if let ("time to sleep when not drawn", Value::Float(t)) = (key.as_str(), value) {
+                    self.sleep.insert(name.clone(), *t);
+                }
+            }
+            self.systems.insert(system.name.clone(), system);
+        }
     }
     /// Every material the systems draw with.
     pub fn materials(&self) -> Vec<String> {
@@ -199,15 +223,12 @@ impl Runtime {
     }
     /// Start (or keep) the effect `system` on `owner`; control points follow `points`.
     pub fn start(&mut self, owner: usize, system: &str, points: ControlPoints, library: &Library) {
-        if let Some(effect) = self.effects.get_mut(&owner) {
-            let center = |p: &ControlPoints| (p.model_min + p.model_max) * 0.5;
-            effect.moved += center(&points) - center(&effect.points);
-            effect.points = points;
-            if effect.stopped {
+        if self.follow(owner, points) {
+            if let Some(effect) = self.effects.get_mut(&owner).filter(|e| e.stopped) {
                 // Starting emission again grants a fresh sleep interval, as at creation.
                 effect.awake = library.sleep_time(system);
+                effect.stopped = false;
             }
-            effect.stopped = false;
             return;
         }
         if let Some(instance) = Self::instance(library, system, 0.) {
@@ -223,6 +244,16 @@ impl Runtime {
                 },
             );
         }
+    }
+    /// The control points of `owner`'s effect moved; false when it has none any more.
+    pub fn follow(&mut self, owner: usize, points: ControlPoints) -> bool {
+        let Some(effect) = self.effects.get_mut(&owner) else {
+            return false;
+        };
+        let center = |p: &ControlPoints| (p.model_min + p.model_max) * 0.5;
+        effect.moved += center(&points) - center(&effect.points);
+        effect.points = points;
+        true
     }
     fn instance(library: &Library, system: &str, delay: f32) -> Option<Instance> {
         let def = library.systems.get(system)?;
@@ -434,25 +465,9 @@ impl Runtime {
                         }
                     }
                 }
-                "Movement Lock to Bone" => {
-                    // Young particles ride with the model; the lock fades out between
-                    // the lifetime fractions "lifetime fade start" and "... end".
-                    let (start, end) = (
-                        op.float("lifetime fade start").unwrap_or(0.),
-                        op.float("lifetime fade end").unwrap_or(0.),
-                    );
-                    if moved != Vec3::ZERO {
-                        for p in &mut particles {
-                            let f = (t - p.created) / p.life.max(1e-3);
-                            let lock = if end > start {
-                                1. - ((f - start) / (end - start)).clamp(0., 1.)
-                            } else {
-                                f32::from(u8::from(f < end))
-                            };
-                            p.position += moved * lock;
-                            p.previous += moved * lock;
-                        }
-                    }
+                "Movement Lock to Bone" => held::lock_to_bone(op, &mut particles, moved, t),
+                "Movement Lock to Control Point" => {
+                    held::lock_to_point(op, op_index, &mut particles, moved, t);
                 }
                 "Remap Distance to Control Point to Scalar" => {
                     let (dmin, dmax) = (
@@ -480,6 +495,7 @@ impl Runtime {
                 _ => self.operate(op, op_index, &mut particles, t, dt),
             }
         }
+        held::draw_in(def, &mut particles, points.origin, dt);
         // Emitters.
         let max = def.max_particles.unwrap_or(1000).max(0) as usize;
         let new = if stopped {
@@ -726,45 +742,19 @@ fn in_view(view: &View, points: &ControlPoints) -> bool {
     to.dot(view.direction) >= to.length() * 0.34 - 256.
 }
 
-/// The systems reachable from [`ROOTS`] through their children.
-fn reachable(systems: &BTreeMap<String, ParticleSystem>) -> std::collections::BTreeSet<String> {
-    let mut seen = std::collections::BTreeSet::new();
-    let mut stack: Vec<String> = ROOTS.iter().map(|r| r.to_string()).collect();
-    while let Some(name) = stack.pop() {
-        if let Some(def) = systems.get(&name).filter(|_| !seen.contains(&name)) {
-            stack.extend(def.children.iter().map(|(child, _)| child.clone()));
-            seen.insert(name);
-        }
-    }
-    seen
-}
-
 /// Load the runtime's systems and their materials' sheets from the installation.
 pub fn load(vfs: &source_assets::vpk::Vfs) -> (Library, Vec<String>) {
     let mut library = Library::default();
     let mut errors = Vec::new();
-    for file in FILES {
+    for (file, played) in FILES {
         match vfs.read(file) {
             Ok(Some(data)) => match source_assets::pcf::particle_systems(&data) {
-                Ok(systems) => {
-                    for s in systems {
-                        let sleep = s.properties.iter().find_map(|(k, v)| match v {
-                            Value::Float(t) if k == "time to sleep when not drawn" => Some(*t),
-                            _ => None,
-                        });
-                        if let Some(t) = sleep {
-                            library.sleep.insert(s.name.clone(), t);
-                        }
-                        library.systems.insert(s.name.clone(), s);
-                    }
-                }
+                Ok(systems) => library.take(systems, played),
                 Err(e) => errors.push(format!("{file}: {e:#}")),
             },
             _ => errors.push(format!("{file}: missing")),
         }
     }
-    let keep = reachable(&library.systems);
-    library.systems.retain(|name, _| keep.contains(name));
     for material in library.materials() {
         let value = |key: &str| {
             vfs.material_value(&material, key)
@@ -892,8 +882,7 @@ mod tests {
         );
         assert!(!library.systems.contains_key("env_fire_medium_spread"));
         let mut counts = Vec::new();
-        let fires = ROOTS.iter().filter(|s| s.starts_with("env_fire"));
-        for (i, system) in fires.enumerate() {
+        for (i, system) in FIRES.iter().enumerate() {
             let mut runtime = Runtime::default();
             runtime.start(i, system, ControlPoints::default(), &library);
             for _ in 0..400 {

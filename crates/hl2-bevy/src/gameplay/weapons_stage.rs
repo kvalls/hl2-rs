@@ -43,7 +43,7 @@ impl Gameplay {
             self.secondary_consumed |= self.secondary;
         }
         self.attack_stage(
-            carrying || self.scene.vehicles.occupied(),
+            carrying || self.scene.in_vehicle(),
             physics,
             player,
             eye,

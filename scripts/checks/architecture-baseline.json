@@ -1,10 +1,22 @@
 {
  "counts": {
+  "hl2-advanced-options": {
+   "glob imports": 0
+  },
   "hl2-bevy": {
    "dead_code allowances": 11,
    "glob imports": 27,
    "mutable statics": 4,
    "too_many_arguments allowances": 5
+  },
+  "hl2-debug": {
+   "glob imports": 0
+  },
+  "hl2-map-edit": {
+   "glob imports": 0
+  },
+  "hl2-map-extensions": {
+   "glob imports": 0
   },
   "hl2-simulation": {
    "glob imports": 11,
@@ -14,6 +26,12 @@
   "hl2-ui": {
    "glob imports": 4,
    "too_many_arguments allowances": 2
+  },
+  "hl2rs": {
+   "glob imports": 0
+  },
+  "modkit-core": {
+   "glob imports": 0
   },
   "source-assets": {
    "glob imports": 1
@@ -119,9 +137,9 @@
  ],
  "files": {
   "crates/hl2-simulation/src/ai/default_schedules.rs": 1247,
-  "crates/hl2-simulation/src/ai/runtime.rs": 2114,
-  "crates/hl2-simulation/src/gameplay.rs": 2231,
-  "crates/hl2-simulation/src/physics.rs": 2127,
+  "crates/hl2-simulation/src/ai/runtime.rs": 2090,
+  "crates/hl2-simulation/src/gameplay.rs": 2230,
+  "crates/hl2-simulation/src/physics.rs": 1942,
   "crates/hl2-simulation/src/sounds.rs": 1003,
   "crates/hl2-ui/src/gameui/options.rs": 2519,
   "crates/source-ui/src/widgets.rs": 2176
@@ -155,7 +173,7 @@
    111
   ],
   "crates/hl2-simulation/src/ai/runtime.rs::think": [
-   1072
+   1045
   ],
   "crates/hl2-simulation/src/ai/runtime.rs::tick": [
    226
@@ -188,7 +206,7 @@
    121
   ],
   "crates/hl2-simulation/src/gameplay.rs::apply_projectile_damage": [
-   127
+   126
   ],
   "crates/hl2-simulation/src/gameplay.rs::attack": [
    143
@@ -212,19 +230,16 @@
    216
   ],
   "crates/hl2-simulation/src/pcf_runtime.rs::simulate_instance": [
-   206
-  ],
-  "crates/hl2-simulation/src/physics.rs::add_constraints": [
-   170
+   191
   ],
   "crates/hl2-simulation/src/physics.rs::add_model_instance": [
-   141
+   142
   ],
   "crates/hl2-simulation/src/projectile_visuals.rs::frame": [
    164
   ],
   "crates/hl2-simulation/src/projectiles.rs::tick": [
-   184
+   189
   ],
   "crates/hl2-simulation/src/ragdolls.rs::impacts": [
    126
@@ -263,7 +278,7 @@
    134
   ],
   "crates/modkit-core/src/movement.rs::step": [
-   116
+   115
   ],
   "crates/source-assets/src/animation.rs::load_sequences": [
    194
@@ -275,7 +290,7 @@
    143
   ],
   "crates/source-assets/src/models.rs::append_models_lod": [
-   155
+   159
   ],
   "crates/source-assets/src/phy.rs::read_solid": [
    160
@@ -292,18 +307,18 @@
  },
  "min_tests": {
   "hl2-advanced-options": 62,
-  "hl2-bevy": 506,
+  "hl2-bevy": 515,
   "hl2-debug": 205,
   "hl2-map-edit": 41,
   "hl2-map-extensions": 290,
-  "hl2-simulation": 1453,
+  "hl2-simulation": 1588,
   "hl2-ui": 397,
-  "modkit-core": 124,
-  "source-assets": 188,
+  "modkit-core": 128,
+  "source-assets": 192,
   "source-ui": 172
  },
  "test_files": {
-  "crates/hl2-simulation/src/ai/runtime/tests.rs": 2217,
+  "crates/hl2-simulation/src/ai/runtime/tests.rs": 2280,
   "crates/hl2-ui/src/console/tests.rs": 4458,
   "crates/hl2-ui/src/gameui/options/tests.rs": 2839
  },
@@ -313,6 +328,7 @@
   "crates/hl2-simulation/src/player_convex.rs",
   "crates/hl2-simulation/src/profiling.rs",
   "crates/hl2-simulation/src/trains.rs",
+  "crates/modkit-core/src/model_sight.rs",
   "crates/modkit-core/src/viewmodel.rs",
   "crates/source-ui/src/bitmap_text.rs",
   "plugins/hl2-advanced-options/src/commands.rs",

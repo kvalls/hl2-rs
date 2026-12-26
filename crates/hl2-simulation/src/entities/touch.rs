@@ -11,6 +11,7 @@
 //! Enable) touches everything inside it at once (PostClientActive, Enable).
 
 mod solids;
+pub(crate) use solids::own_box;
 
 use super::{number, Scene, PLAYER};
 use crate::npc_makers::is_npc_class;
@@ -49,7 +50,6 @@ struct Rules<'a> {
     clients: bool,
     npcs: bool,
     objects: bool,
-    damageable_only: bool,
     solids: bool,
     filter: Option<&'a str>,
 }
@@ -77,7 +77,6 @@ fn rules(e: &Entity) -> Rules<'_> {
         clients: !gated || flags & (1 | 0x40) != 0,
         npcs: gated && flags & (2 | 0x40) != 0,
         objects: gated && flags & (8 | 0x40) != 0,
-        damageable_only: e.class() == "trigger_waterydeath",
         solids: gated && flags & 0x40 != 0,
         filter: gated
             .then(|| e.get("filtername").map(str::trim).filter(|f| !f.is_empty()))
@@ -132,13 +131,14 @@ impl Scene {
                 self.trigger_weapon_strip(world, id, &delta.entered, &delta.left)
             }
             "trigger_waterydeath" => {
-                self.trigger_waterydeath(world, id, enabled, &delta.entered, &delta.left)
+                // Also when it was just turned off: the leeches fall silent.
+                self.trigger_waterydeath(world, id)
             }
             _ if enabled && !self.states[id].touchers.is_empty() => match e.class() {
                 "trigger_push" => self.trigger_push(world, id),
                 "trigger_teleport" => self.trigger_teleport(world, id),
                 "trigger_gravity" => self.trigger_gravity(world, id),
-                "trigger_remove" => self.trigger_remove(world, id),
+                "trigger_remove" => self.trigger_remove(id),
                 _ => {}
             },
             _ => {}
@@ -186,7 +186,7 @@ impl Scene {
 
     /// An NPC or object that has not moved since the last trigger pass: its touches are not
     /// re-tested (the player's are, every tick).
-    fn resting(&self, other: usize) -> bool {
+    pub(super) fn resting(&self, other: usize) -> bool {
         other != PLAYER
             && self
                 .states
@@ -285,26 +285,13 @@ impl Scene {
         }
     }
 
-    fn takes_watery_damage(&self, world: &World, other: usize) -> bool {
-        if other == PLAYER {
-            return !self.player_dead;
-        }
-        let entity = self.ent(world, other);
-        let class = entity.class();
-        is_npc_class(class)
-            || crate::brush_solidity::takes_damage(entity)
-            || class.starts_with("prop_physics")
-            || class == "item_item_crate"
-    }
-
     /// Entities that start touching trigger `id` this tick and pass its filters; once
     /// `armed`, only NPCs and objects that moved.
     fn entering(&self, world: &World, id: usize, armed: bool, rules: &Rules) -> Vec<usize> {
         let held = &self.states[id].touchers;
-        // Already touching first, then damageable check, then overlap, then filter entity.
+        // Already touching first, then overlap, then filter entity.
         let starts = |other: usize, overlaps: &dyn Fn() -> bool| {
             !held.contains(&other)
-                && (!rules.damageable_only || self.takes_watery_damage(world, other))
                 && overlaps()
                 && rules
                     .filter

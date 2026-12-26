@@ -139,10 +139,8 @@ fn owned_switch_is_found_in_its_lever() {
     let forward = (Vec3::new(-7079., -1273., 55.) - eye).normalize();
     let view = UseView::new(eye, forward, feet, false);
     let used = map.scene.find_use(&map.world, &map.physics, &view);
-    assert_eq!(
-        used.map(|used| used.entity),
-        Some(map.named("tport_switch"))
-    );
+    let used = used.map(|found| found.entity);
+    assert_eq!(used, Some(map.named("tport_switch")));
 }
 
 /// d1_trainstation_05: Kleiner's lift has brought him up; he walks off it to his console.

@@ -1768,7 +1768,8 @@ mod tests {
         let mut physics = hl2_simulation::physics::Physics::default();
         let mut player = Player::new(center + glam::Vec3::Z * 28.);
         let mut saw_play = false;
-        for _ in 0..42 {
+        // Bites come 0.3 s after the touch and after each other, on the first tick past that time.
+        for _ in 0..44 {
             game.sound_requests.clear();
             game.tick(&mut physics, &player, center, glam::Vec3::X, false);
             saw_play |= game

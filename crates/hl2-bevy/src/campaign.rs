@@ -301,7 +301,8 @@ pub fn poll(
         &loaded.world,
         previous_eye,
     );
-    loading::carry_state(&job.request, &mut loaded, &mut game);
+    let moved = (&sim.physics, eye - previous_eye);
+    loading::carry_state(&job.request, &mut loaded, &mut game, moved);
     loaded.gameplay.consume_attacks();
     campaign.history.push(serde_json::json!({"from":game.world.name,"to":loaded.world.name,"direct":job.request.direct,"landmark":job.request.landmark,
         "arrivals":arrival_report(&loaded),"previous_eye":previous_eye.to_array(),"arrival_eye":eye.to_array(),"inventory":loaded.gameplay.inventory,"previous_time":game.scene.time}));

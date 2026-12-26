@@ -1,11 +1,11 @@
 //! Depth-tested host adapter for shared owned projectile sprites and impact marks.
-mod fires;
 mod frame_quads;
 mod gibs;
 mod initial;
 mod marks;
 mod material;
 mod model_reading;
+mod playing;
 mod quads;
 mod shells;
 mod shots;
@@ -81,11 +81,6 @@ impl PreparedEffects {
         let mut model_errors = Vec::new();
         let mut loaded = BTreeMap::new();
         let gibs = gib_models(world);
-        let combine_frag = world
-            .entities
-            .iter()
-            .any(|e| e.class() == "npc_combine_s")
-            .then_some(hl2_simulation::projectiles::FRAG_MODEL);
         // npc_launcher missiles (their MissileModel keyvalues).
         let launcher_models = hl2_simulation::launchers::missile_models(world);
         let npc_shells = hl2_simulation::npc_weapons::required_npc_weapons(
@@ -104,7 +99,7 @@ impl PreparedEffects {
                     .iter()
                     .filter_map(|c| hl2_simulation::shells::npc_weapon_shell(c).map(|k| k.model())),
             )
-            .chain(combine_frag)
+            .chain(hl2_simulation::gameplay::thrown_models(world))
             .chain(launcher_models.iter().map(String::as_str))
             .map(|path| (path.to_string(), 0));
         for (path, skin) in fixed.chain(gibs) {
@@ -806,7 +801,8 @@ pub fn present(
     );
     frame_quads::steam_jets(&game, &mut effects, view);
     frame_quads::water_splashes(&game, &mut effects, view);
-    fires::present(&game, &sim, &mut effects, direction);
+    frame_quads::map_effects(&game, &mut effects, &sim.physics, view);
+    playing::particle_systems(&game, &sim, &mut effects, direction);
     let aspect = crate::video::frame_aspect(frame.as_deref());
     frame_quads::stunstick_glows(&game, &mut effects, direction);
     effects.draws = effects.source.quads.len();

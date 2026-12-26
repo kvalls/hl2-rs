@@ -4,9 +4,8 @@
 //! SelectIdealState) through the class behavior. Switched by `enabled` (the host's
 //! `ai_disable`, on by default like Source's ai_disabled 0). NPCs owned by a
 //! scripted_sequence or a choreographed scene are NPC_STATE_SCRIPT and the AI leaves
-//! them alone. Quiet, stationary actors can run decisions at the Source efficiency
-//! cadence. Class layers: npc_metropolice and the humanoids
-//! (npc_citizen, npc_barney, npc_alyx, npc_combine_s); other classes have no AI yet.
+//! them alone. Simplified from the SDK: every NPC thinks every 0.1 s (no PVS/efficiency
+//! throttling, no think staggering). Each class's own layer is in `class`.
 use super::assault;
 use super::bird;
 use super::conditions::{
@@ -41,6 +40,7 @@ use source_assets::vpk::Vfs;
 use std::collections::BTreeMap;
 mod actbusy_host;
 mod aim;
+mod awake;
 use actbusy_host::HintSearch;
 mod barnacles;
 mod birds;
@@ -54,6 +54,7 @@ mod equipment;
 mod events;
 mod gather;
 mod goal_inputs;
+mod helicopters;
 mod manhacks;
 mod navlinks;
 pub(super) mod push;
@@ -339,6 +340,8 @@ pub struct AiActor {
     /// m_flNextDecisionTime for the idle sound roll (UpdateEfficiency's interval).
     #[serde(skip)]
     next_idle_decision: f64,
+    #[serde(skip)]
+    attention: awake::Attention,
     /// Off the ground (FL_ONGROUND clear): velocity and the last fall step.
     pub fall: Option<(Vec3, f64)>,
     /// SetOwnerEntity: the thrower whose box the falling NPC does not hit (a poison
@@ -861,7 +864,7 @@ impl AiRuntime {
             if !events.is_empty() {
                 let knock_out = self.knock_out_player(id, world, scene, physics, player);
                 let ctx = self.context(id, world, scene, player, now, 0.);
-                let aim = self.weapon_aim(id, world, scene, player, now);
+                let aim = self.weapon_aim(id, (world, scene), player, now);
                 let def = self.actors[&id]
                     .weapon
                     .as_ref()
@@ -1075,7 +1078,9 @@ impl AiRuntime {
         let sight = PhysicsSight { physics, world };
         let my_class = self.npc_class(world, id, precriminal);
         let field_of_view = self.actors[&id].class.field_of_view();
-        let sound_interests = self.actors[&id].class.sound_interests();
+        let attends = self.attends(id, scene, &sight, &player);
+        let interests = |class: &AiClass| if attends { class.sound_interests() } else { 0 };
+        let sound_interests = interests(&self.actors[&id].class);
         // CFastHeadcrab::QuerySeeEntity: outside combat, nothing 150+ units above or below.
         let fast_combat = match &self.actors[&id].class {
             AiClass::Headcrab(h) if h.fast => {
@@ -1086,7 +1091,8 @@ impl AiRuntime {
         let sees_height = |z: f32| {
             fast_combat.is_none_or(|combat| headcrab::fast_sees_height(combat, origin.z, z))
         };
-        let player_visible = !player.noclip
+        let player_visible = attends
+            && !player.noclip
             && !player.dead
             && sees_height(player.feet.z)
             && senses::in_view_cone(
@@ -1103,16 +1109,6 @@ impl AiRuntime {
             && player.eye().distance(eye) <= senses::LOOK_DISTANCE
             && sight.visible(eye, player.eye(), &[id]);
         let fvisible = !player.noclip && sight.visible(eye, player.center(), &[id]);
-        // NPC-vs-NPC sight (DESIGN 14n step 1): hated, live NPCs in the view cone and look
-        // distance with LOS to their center.
-        self.npc_ids.get_or_insert_with(|| {
-            world
-                .entities
-                .iter()
-                .enumerate()
-                .filter_map(|(id, entity)| entity.class().starts_with("npc_").then_some(id))
-                .collect()
-        });
         let viewer = Viewer {
             entity: id,
             class: my_class,
@@ -1121,28 +1117,11 @@ impl AiRuntime {
             field_of_view,
             look_distance: senses::LOOK_DISTANCE,
         };
-        let seen_npcs: Vec<(usize, Vec3)> = self
-            .npc_ids
-            .as_deref()
-            .unwrap_or_default()
-            .iter()
-            .copied()
-            .filter(|&other| {
-                let Some(state) = scene.states.get(other) else {
-                    return false;
-                };
-                let center = state.origin + Vec3::Z * 36.;
-                other != id
-                    && !state.dead()
-                    && state.is_visible()
-                    && sees_height(state.origin.z)
-                    && center.distance_squared(eye) <= senses::LOOK_DISTANCE * senses::LOOK_DISTANCE
-                    && senses::in_view_cone(&viewer, center)
-                    && self.npc_disposition(world, id, other, precriminal) == Disposition::HT
-                    && sight.visible(eye, center, &[id, other])
-            })
-            .map(|other| (other, scene.states[other].origin))
-            .collect();
+        let seen_npcs = if attends {
+            self.sighted((world, scene), &viewer, &sight, precriminal, sees_height)
+        } else {
+            Vec::new()
+        };
         // CAI_PolicingBehavior::GatherConditions: the goal entity is gone (killed, e.g.
         // the can cop's OnKnockOut -> cupcop_policegoal Kill): the behavior disables.
         if let Some(cop) = self.actors.get_mut(&id).and_then(|a| a.class.cop_mut()) {
@@ -1202,6 +1181,7 @@ impl AiRuntime {
             .relationships
             .get(my_class, classify("player", precriminal))
             .1;
+        let spared = self.spared(id, (world, scene), transients, &player, precriminal);
         let actor = self.actors.get_mut(&id).expect("actor");
         gather::start_gather(actor);
         if pushed {
@@ -1534,16 +1514,10 @@ impl AiRuntime {
                     // GatherAttackConditions: the weapon's LOS from Weapon_ShootPosition to
                     // the enemy's eyes, else its BodyTarget, and
                     // CBaseCombatWeapon::WeaponRangeAttack1Condition(flDot, flDist).
-                    // WeaponLOSCondition sets COND_WEAPON_SIGHT_OCCLUDED when the world
-                    // blocks the shot (friends do not block our sight traces yet).
-                    let shoot = origin + Vec3::Z * 55.;
-                    let los = sight.visible(shoot, t_eye, &[id, enemy])
-                        || sight.visible(shoot, t_center, &[id, enemy]);
-                    if los {
-                        actor.npc.conditions.set(COND_WEAPON_HAS_LOS);
-                    } else {
-                        actor.npc.conditions.set(COND_WEAPON_SIGHT_OCCLUDED);
-                    }
+                    let held = |at| spared.in_the_way(&sight, (id, origin), (enemy, at));
+                    let held = held(t_eye).and_then(|_| held(t_center));
+                    let los = held.is_none();
+                    (actor.npc.conditions).set(held.unwrap_or(COND_WEAPON_HAS_LOS));
                     let to = t_feet - origin;
                     let dot = to.truncate().normalize_or_zero().dot(forward);
                     // CWeaponRPG::WeaponRangeAttack1Condition ignores vertical distance.
@@ -2034,6 +2008,8 @@ impl AiRuntime {
             weapon: actor.weapon.as_ref().map(|w| w.class.clone()),
             rules: actor.class.activity_rules(),
             on_fire,
+            spared: &spared,
+            enemy: actor.npc.enemy,
             weapon_activity: None,
             tolerance: Default::default(),
             step_aside: &mut self.pushes.spots,

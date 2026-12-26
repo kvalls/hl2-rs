@@ -589,14 +589,6 @@ impl Inventory {
             let mass = body_mass(physics, id).unwrap_or(1.);
             let (dv, offset) = punt_impulse(forward, mass);
             scene.prop_physgun_pickup(world, id, crate::entities::PhysGunPickup::Punt);
-            if world.entities.get(id).is_some_and(|e| {
-                e.class() == "item_item_crate"
-                    && e.get("CrateAppearance")
-                        .and_then(|v| v.trim().parse::<i32>().ok())
-                        != Some(1)
-            }) {
-                scene.crates.punt_breaks.push(id);
-            }
             if let Some(body) = physics.bodies.get_mut(handle) {
                 let j = dv * mass * SCALE;
                 body.apply_impulse(Vec3::new(j.x, j.y, j.z), true);

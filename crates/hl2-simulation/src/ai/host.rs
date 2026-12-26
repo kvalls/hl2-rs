@@ -1,5 +1,6 @@
 //! Host adapters for the AI core: `Motor` over the npc.rs ground controller and the
 //! scene's actor animation, and `SightWorld` over the Rapier world queries.
+use super::line_of_fire::Spared;
 use super::runtime::push::Spots;
 use super::schedule::{Goal, Motor, MoveStatus};
 use super::senses::SightWorld;
@@ -44,6 +45,9 @@ pub struct SceneMotor<'a> {
     pub rules: ActivityRules,
     /// CNPC_BaseZombie::NPC_TranslateActivity while IsOnFire.
     pub on_fire: bool,
+    /// Whom its shots must not hit, and its enemy.
+    pub spared: &'a Spared,
+    pub enemy: Option<usize>,
     /// Weapon_SetActivity requests of this think: (weapon activity, NPC sequence
     /// duration), applied by the runtime to the weapon's world model.
     pub weapon_activity: Option<(String, f32)>,
@@ -299,19 +303,35 @@ impl Motor for SceneMotor<'_> {
                 !sight.visible(threat_eye, feet + Vec3::Z * EYE_HEIGHT, &[me])
             })
     }
-    /// FindLosNode with TestShootPosition (WeaponLOSCondition from the node's
-    /// Weapon_ShootPosition, m_HackedGunPos 55 above the feet, to the threat's eye).
+    /// FindLateralLos, else FindLosNode, with TestShootPosition (WeaponLOSCondition from
+    /// there to the threat's eye).
     fn find_los(&mut self, threat: Vec3, threat_eye: Vec3, min: f32, max: f32) -> Option<Vec3> {
         let sight = PhysicsSight {
             physics: self.physics,
             world: self.world,
         };
         let me = self.entity;
-        let origin = self.scene.states[me].origin;
-        self.controller
-            .find_los_node(origin, threat, min, max, |feet| {
-                sight.visible(feet + Vec3::Z * GUN_HEIGHT, threat_eye, &[me])
-            })
+        let enemy = self.enemy.unwrap_or(me);
+        let state = &self.scene.states[me];
+        let (origin, forward) = (state.origin, state.rotation * Vec3::X);
+        let shoots = |feet: Vec3| {
+            let shot = (self.spared).in_the_way(&sight, (me, feet), (enemy, threat_eye));
+            shot.is_none()
+        };
+        let sees = |feet| sight.visible(threat_eye, feet + Vec3::Z * EYE_HEIGHT, &[me, enemy]);
+        let excluded = [me];
+        let query = Query {
+            excluded_entities: &excluded,
+            transients: self.transients,
+            ..Default::default()
+        };
+        let fits = |feet: Vec3| sees(feet) && shoots(feet);
+        let beside =
+            (self.controller).find_lateral_los(self.physics, me, (origin, forward), query, fits);
+        let in_range = |place: &Vec3| (min..max).contains(&place.distance(threat_eye));
+        beside
+            .filter(in_range)
+            .or_else(|| (self.controller).find_los_node(origin, threat, min, max, shoots))
     }
     /// FindBackAwayPos from the NPC's feet, its own body excluded.
     fn find_backaway(&mut self, threat: Vec3) -> Option<Vec3> {
@@ -428,34 +448,21 @@ pub fn flight_trace(
     )
 }
 
-/// FVisible with MASK_BLOCKLOS: world and solid entities (brushes, doors, props) block
-/// sight; NPC bodies (CONTENTS_MONSTER) do not, so they are skipped.
+/// FVisible: the world, brush entities and large props stop looks (`Physics::sight_ray`).
 pub struct PhysicsSight<'a> {
     pub physics: &'a Physics,
     pub world: &'a World,
 }
 impl PhysicsSight<'_> {
-    fn blocks_sight(&self, entity: usize, ignore: &[usize]) -> bool {
-        !ignore.contains(&entity)
-            && !self.world.entities.get(entity).is_some_and(|e| {
-                e.class().starts_with("npc_")
-                    || source_assets::models::supply_model(e.class()).is_some()
-            })
-    }
-    /// Where a line first meets something that stops sight; NPCs do not (Source's MASK_BLOCKLOS has
-    /// no CONTENTS_MONSTER). `filtered_sight_ray` skips `NPC_GROUP` in the bitmask before the
-    /// predicate runs.
+    /// Where a line first meets something that stops sight. NPCs do not; their colliders are left
+    /// out of the one ray: casting again past each NPC met cost up to nine rays a look in a crowd.
     pub fn first_solid(&self, from: Vec3, to: Vec3, ignore: &[usize]) -> Option<Vec3> {
-        let keep = |entity: usize| self.blocks_sight(entity, ignore);
-        self.physics
-            .filtered_sight_ray(from, to, &keep)
-            .map(|hit| hit.position)
+        self.physics.sight_ray(from, to, ignore)
     }
 }
 impl SightWorld for PhysicsSight<'_> {
     fn visible(&self, from: Vec3, to: Vec3, ignore: &[usize]) -> bool {
-        let keep = |entity: usize| self.blocks_sight(entity, ignore);
-        !self.physics.sight_blocked(from, to, &keep)
+        !self.physics.sight_blocked(from, to, ignore)
     }
 }
 

@@ -227,6 +227,7 @@ impl crate::entities::Scene {
         let states = &self.states;
         self.dynamic_lights
             .think(self.time, |id| live_origin(states, id));
+        self.think_map_effects();
     }
 
     /// The dynamic lights on the world's surfaces.
@@ -246,6 +247,7 @@ impl crate::entities::Scene {
                 .collect_lights(origin, floor, (move |b| b == baked, scale))
         };
         lights.extend(collect(false));
+        lights.extend(self.map_effects.flares.lights(self.time, floor));
         let end = lights.len();
         lights.extend(collect(true));
         end

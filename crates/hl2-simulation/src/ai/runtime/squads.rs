@@ -4,11 +4,12 @@ use super::super::conditions::{COND_HEAR_PLAYER, COND_SEE_PLAYER};
 use super::super::relationships::Disposition;
 use super::super::state::NpcState;
 use super::{
-    humanoid, AiActor, AiClass, AiRuntime, PhysicsSight, PlayerState, SightWorld, SquadEvent,
+    humanoid, push, AiActor, AiClass, AiRuntime, PhysicsSight, PlayerState, SightWorld, SquadEvent,
     COND_SEE_ENEMY, COP_CHATTER_ASK_QUESTION, COP_CHATTER_WAIT_FOR_RESPONSE, PLAYER,
 };
-use crate::entities::Scene;
+use crate::ai::line_of_fire::{Spared, HUMAN_WIDTH};
 use crate::physics::Physics;
+use crate::{ai_hull::class_hull, entities::Scene, npc_probe::ActorHull};
 use glam::Vec3;
 use modkit_core::World;
 
@@ -60,6 +61,43 @@ impl AiActor {
 }
 
 impl AiRuntime {
+    /// Whom `id` must not hit when it shoots: nobody while it has no weapon.
+    pub(super) fn spared(
+        &self,
+        id: usize,
+        (world, scene): (&World, &Scene),
+        bodies: &[ActorHull],
+        player: &PlayerState,
+        precriminal: bool,
+    ) -> Spared {
+        let actor = &self.actors[&id];
+        if actor.weapon.is_none() {
+            return Spared::default();
+        }
+        let hates = |body: &ActorHull| {
+            let other = body.entity.unwrap_or(PLAYER);
+            self.npc_disposition(world, id, other, precriminal) == Disposition::HT
+        };
+        // An npc_enemyfinder takes no damage, so nobody minds it.
+        let class = |mate: usize| world.entities[mate].class();
+        let minds = |&mate: &usize| !scene.states[mate].killed && class(mate) != "npc_enemyfinder";
+        let width = |mate| {
+            class_hull(class(mate)).map_or(HUMAN_WIDTH, |hull| {
+                hull.bounds().maxs.x - hull.bounds().mins.x
+            })
+        };
+        let squad = actor.squad.as_ref().and_then(|name| self.squads.get(name));
+        let mates = squad.iter().flat_map(|squad| squad.others(id));
+        let minds_player = push::companion(&actor.class) && !player.noclip && !player.dead;
+        Spared {
+            bodies: bodies.iter().map(|body| (*body, hates(body))).collect(),
+            mates: (mates.filter(minds))
+                .map(|mate| (scene.states[mate].origin, width(mate)))
+                .collect(),
+            player: minds_player.then(|| player.center()),
+        }
+    }
+
     /// CAI_BaseNPC::InitSquad for NPCs in the world (map NPCs on the first tick, maker
     /// and runtime copies when they appear; hidden templates never join), and
     /// Event_Killed's RemoveFromSquad(death) -> NotifyDeadFriend for the killed.

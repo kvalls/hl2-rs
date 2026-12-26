@@ -10,7 +10,7 @@ pub(super) fn draw(hud: &Hud, game: &Gameplay, ui: &Console) {
     let scene = &game.scene;
     let camera = scene.view_control.active().is_some()
         || scene.commentary.view_control_override().is_some()
-        || scene.vehicles.occupied();
+        || scene.in_vehicle();
     if !ui.source.paused() && !camera {
         hud.source.draw_zoom(&game.inventory, game.scene.time);
     }

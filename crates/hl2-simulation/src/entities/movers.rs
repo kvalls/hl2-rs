@@ -13,6 +13,7 @@ pub(super) fn moves(class: &str) -> bool {
             | "func_door_rotating"
             | "prop_door_rotating"
             | "func_movelinear"
+            | "func_water_analog"
             | "func_tracktrain"
             | "func_rotating"
     ) || super::buttons::is_button(class)
@@ -23,7 +24,7 @@ pub(super) fn moves(class: &str) -> bool {
 pub(super) fn travels(class: &str) -> bool {
     matches!(
         class,
-        "func_door" | "func_door_rotating" | "func_movelinear"
+        "func_door" | "func_door_rotating" | "func_movelinear" | "func_water_analog"
     ) || super::buttons::is_button(class)
 }
 

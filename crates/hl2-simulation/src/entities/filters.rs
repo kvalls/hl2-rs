@@ -144,7 +144,9 @@ impl Scene {
             FilterActivator::Entity(id) => self.ent(world, id).class(),
             FilterActivator::None => return false,
         };
-        glob(expected, class)
+        // The sensor under a chopper is no entity of its own here: the chopper sets off the
+        // triggers that tell it where to drop its bombs.
+        glob(expected, class) || expected == "npc_helicoptersensor" && class == "npc_helicopter"
     }
 
     fn eval_multi(

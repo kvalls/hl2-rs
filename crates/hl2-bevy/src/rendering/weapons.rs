@@ -40,7 +40,7 @@ pub fn present_weapons(
 ) {
     let skin = game.inventory.viewmodel_skin();
     // The +USE carry (CPlayerPickupController::Init) and a vehicle holster the weapon.
-    let holstered = game.inventory.carrying() || game.scene.vehicles.occupied();
+    let holstered = game.weapon_away();
     for (weapon, variant, mut visibility) in &mut draws {
         let target = if weapon.0 == game.inventory.active
             && !holstered

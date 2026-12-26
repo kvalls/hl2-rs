@@ -1,7 +1,6 @@
 //! CAI_BaseNPC::PostMovement after a think: AimGun for NPCs with bits_CAP_AIM_GUN (Source SDK
 //! `game/server/ai_basenpc.cpp`), then the next decision time.
 use super::super::host::GUN_HEIGHT;
-use super::equipment::body_target_span;
 use super::{AiRuntime, PlayerState, PLAYER};
 use crate::entities::Scene;
 use glam::Vec3;
@@ -39,8 +38,8 @@ impl AiRuntime {
             lkp.unwrap_or(player.feet) + (player.eye() - player.feet)
         } else {
             let origin = scene.states.get(enemy)?.origin;
-            let (low, high) = body_target_span(world.entities.get(enemy)?.class());
-            lkp.unwrap_or(origin) + Vec3::Z * (low + high) * 0.5
+            let class = world.entities.get(enemy)?.class();
+            lkp.unwrap_or(origin) + Vec3::Z * crate::ai_hull::aim_height(class, 0.5)
         };
         let shoot = scene.states.get(id)?.origin + Vec3::Z * GUN_HEIGHT;
         (target - shoot).try_normalize()

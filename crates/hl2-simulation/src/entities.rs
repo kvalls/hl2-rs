@@ -11,8 +11,9 @@ pub mod entity_maker;
 mod filters;
 mod npc_damage;
 pub use npc_damage::NpcDamage;
-pub mod buttons;
 pub use parts::MovingParts;
+pub mod brush_triggers;
+pub mod buttons;
 pub mod charging;
 mod color_correction;
 mod door_sounds;
@@ -42,10 +43,11 @@ mod startup;
 pub use startup::weapon_idle_activity;
 mod gun_aim;
 mod touch;
+pub(crate) use touch::own_box;
 mod tracktrain;
-mod triggers;
+pub use brush_triggers::WATERY_DEATH_SOUNDS;
+pub(crate) mod triggers;
 pub use gun_aim::GunAim;
-pub use triggers::WATERY_DEATH_SOUNDS;
 mod turning;
 mod types;
 pub mod vehicles;
@@ -336,8 +338,10 @@ fn self_positioned(class: &str) -> bool {
     // CFuncBrush and triggers have no movement of their own and doors travel in their
     // parent's frame: parented ones follow it (d1_trainstation_01's car door and triggers). Nor
     // has CBreakable: the glass of a door moves with it (ep1_c17_02a).
-    !matches!(class, "func_brush" | "func_monitor" | "func_breakable")
-        && !movers::travels(class)
+    !matches!(
+        class,
+        "func_brush" | "func_monitor" | "func_breakable" | "func_vehicleclip"
+    ) && !movers::travels(class)
         && ["func_", "prop_door", "prop_physics", "npc_"]
             .iter()
             .any(|p| class.starts_with(p))
@@ -448,11 +452,11 @@ pub struct Scene {
     /// `trigger_weapon_strip` stripped the player's weapons this tick (preserving suit/ammo).
     pub strip_weapons: bool,
     weapon_strip_holders: BTreeSet<usize>,
-    watery_death: BTreeMap<usize, triggers::WateryDeathState>,
     pub flashlight: crate::flashlight::PlayerFlashlight,
     /// ScreenFade messages for the local player (env_fade).
     pub screen_fades: Vec<crate::player_damage::ScreenFade>,
     hurt: BTreeMap<usize, HurtState>,
+    watery_deaths: BTreeMap<usize, brush_triggers::WateryDeath>,
     unsupported: BTreeSet<String>,
     choreography: BTreeMap<usize, Choreography>,
     pub movement_commands: Vec<SceneMoveCommand>,
@@ -477,7 +481,8 @@ pub struct Scene {
     pub color_correction: crate::color_correction::ColorCorrection,
     /// The point_viewcontrol and env_zoom the local player's view follows.
     pub view_control: crate::view_control::ViewControl,
-    pub vehicles: vehicles::Vehicles,
+    /// The passenger seats that a map's scenes drive (`prop_vehicle_choreo_generic`).
+    pub passenger: vehicles::Vehicles,
     /// func_tracktrain trains and the moves they and point_teleport give the player.
     pub trains: crate::trains::Trains,
     pub buttons: buttons::Buttons,
@@ -496,6 +501,7 @@ pub struct Scene {
     pub breakable_surfs: crate::breakable_surf::BreakableSurfs,
     pub env_shooters: crate::env_shooter::EnvShooters,
     pub sprites: crate::env_sprite::EnvSprites,
+    pub map_effects: crate::map_effects::MapEffects,
     pub func_trains: crate::func_train::FuncTrains,
     /// The new game's intro: script_intro and env_credits' logo.
     pub intro: crate::script_intro::Intro,
@@ -509,7 +515,7 @@ pub struct Scene {
     /// Player feet from the latest tick; FACE targets of `!player` turn toward it.
     player_feet: Vec3,
     /// Duration of the latest tick (NPC movement turning runs after the scene tick).
-    tick_dt: f32,
+    pub(crate) tick_dt: f32,
     pose_memo: choreography::pose::PoseMemo,
     /// Inputs for the AI (step 14): (target entity, lowercase input, parameter,
     /// activator). The AI runtime drains them; without it they are dropped.
@@ -608,6 +614,8 @@ pub struct Scene {
     pub ragdoll_matrices: BTreeMap<usize, Vec<glam::Mat4>>,
     /// Barnacle ropes, written over the tongue bones in `actor_matrices`.
     pub tongues: BTreeMap<usize, crate::ai::barnacle::TonguePose>,
+    /// The vehicles the player can drive, and the one he is in.
+    pub vehicles: crate::vehicles::Vehicles,
     /// The parts that machines among the NPCs turn themselves.
     pub parts: MovingParts,
     /// Last scene time consumed by `ai_auto_movement` for `(actor -> (sequence_name, time))`.
@@ -862,7 +870,6 @@ impl Scene {
         self.monitors.tick(&self.states, self.time);
         self.fog.step(self.time);
         self.ambient.tick(self.time, &mut self.sounds);
-        self.tick_chargers(world);
         self.update_color_correction(world);
         self.look_targets.cleanup(self.time, |id| {
             self.states.get(id).is_some_and(|s| !s.killed)
@@ -880,7 +887,7 @@ impl Scene {
     }
 
     pub fn tick(&mut self, world: &World, player_feet: Vec3, dt: f32) {
-        self.trains.clear_tick_triggers();
+        self.trains.player_push = Default::default();
         self.begin_tick(dt);
         if let Some(camera) = self.view_control.expired(world, self.time) {
             self.view_control.disable(camera);
@@ -927,6 +934,7 @@ impl Scene {
         // Parented children follow this tick's parent poses and animated attachments.
         self.follow_parents(world);
         self.think_effects();
+        self.tick_chargers(world);
         for _ in 0..2048 {
             let Some(index) = self
                 .queue

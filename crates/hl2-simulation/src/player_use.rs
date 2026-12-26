@@ -11,6 +11,8 @@ use crate::{
 use glam::Vec3;
 use modkit_core::{movement::Player, Entity, World};
 
+/// CHL2_Player::PlayerUse: something to use is there (a character answers for himself), or nothing.
+pub const SOUNDS: [&str; 2] = ["HL2Player.Use", "HL2Player.UseDeny"];
 /// PLAYER_USE_RADIUS (baseplayer_shared.h).
 pub const USE_RADIUS: f32 = 80.;
 /// VEC_VIEW.
@@ -25,8 +27,8 @@ const TANGENTS: [f32; 7] = [
     -0.176_326_98,
     -0.267_949_2,
 ];
-/// MASK_OPAQUE: what hides a character from the player; rails and fences do not.
-const MASK_OPAQUE: u32 = 0x1 | 0x80 | 0x4000;
+/// MASK_OPAQUE_AND_NPCS: what hides a character from the player; rails and fences do not.
+const MASK_OPAQUE_AND_NPCS: u32 = 0x1 | 0x80 | 0x4000 | 0x200_0000;
 /// SF_PHYSPROP_ENABLE_PICKUP_OUTPUT and SF_PHYSBOX_ENABLE_PICKUP_OUTPUT.
 const PROP_TELLS_USE: u32 = 0x100;
 const PHYSBOX_TELLS_USE: u32 = 0x80000;
@@ -137,7 +139,11 @@ fn used_beside(class: &str) -> bool {
     buttons::is_button(class)
         || matches!(
             class,
-            "func_door" | "func_door_rotating" | "prop_door_rotating" | "item_ammo_crate"
+            "func_door"
+                | "func_door_rotating"
+                | "prop_door_rotating"
+                | "item_ammo_crate"
+                | crate::vehicles::AIRBOAT
         )
 }
 
@@ -172,13 +178,13 @@ impl Scene {
         match e.class() {
             "func_door" | "func_door_rotating" => when(flags & DOOR_USABLE != 0, Caps::NEAR),
             "prop_door_rotating" => when(flags & DOOR_IGNORES_USE == 0, Caps::NEAR),
-            "item_ammo_crate" => Caps::NEAR,
+            "item_ammo_crate" | crate::vehicles::AIRBOAT => Caps::NEAR,
             crate::entities::vehicles::CLASS => Caps::PRESS,
             "func_brush" | "func_monitor" => when(flags & BRUSH_IGNORES_USE == 0, Caps::PRESS),
             // FCAP_DIRECTIONAL_USE: it takes the press, though no one drives it here.
             "func_tracktrain" => Caps::PRESS,
             "func_physbox" => when(flags & PHYSBOX_TELLS_USE != 0 || pickup(id), Caps::PRESS),
-            class if class.starts_with("prop_physics") => {
+            class if crate::brush_solidity::is_breakable_prop(class) => {
                 when(flags & PROP_TELLS_USE != 0 || pickup(id), Caps::PRESS)
             }
             class if ALLIES.contains(&class) || OTHER_USABLE_NPCS.contains(&class) => Caps::PRESS,
@@ -337,7 +343,7 @@ impl Scene {
     /// Someone seen through a rail or fence that stopped the other traces.
     fn ally_behind_rails(&self, world: &World, physics: &Physics, view: &UseView) -> Option<usize> {
         let end = view.eye + view.forward * USE_RADIUS;
-        let hit = physics.masked_ray(view.eye, end, MASK_OPAQUE, &|_| true)?;
+        let hit = physics.masked_ray(view.eye, end, MASK_OPAQUE_AND_NPCS, &|_| true)?;
         self.ally(world, hit.entity).then_some(hit.entity)
     }
 
@@ -371,5 +377,7 @@ impl Scene {
     }
 }
 
+#[cfg(test)]
+mod owned_tests;
 #[cfg(test)]
 mod tests;

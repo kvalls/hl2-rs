@@ -60,8 +60,9 @@ pub fn bullet_impulse(ammo_type: &str) -> f32 {
     match ammo_type.to_ascii_lowercase().as_str() {
         "357" => impulse(800., 5000.),
         "buckshot" => impulse(400., 1200.),
-        // Pistol, SMG1, AR2.
-        _ => impulse(200., 1225.),
+        "airboatgun" => impulse(10., 600.),
+        "helicoptergun" => impulse(400., 1225.),
+        _ => impulse(200., 1225.), // Pistol, SMG1, AR2.
     }
 }
 
@@ -101,7 +102,7 @@ fn prop_health(world: &World, entity: &Entity, id: usize) -> Option<f32> {
 /// health nor a health keyvalue).
 pub(crate) fn breaks(world: &World, entity: &Entity, id: usize) -> bool {
     let class = entity.class();
-    let prop = class.starts_with("prop_physics") || class == "item_item_crate";
+    let prop = crate::brush_solidity::is_breakable_prop(class);
     if prop_health(world, entity, id) == Some(0.)
         || (prop && spawn_health(world, entity, id).is_none())
     {
@@ -389,11 +390,88 @@ pub(crate) fn record_prop_break(world: &World, scene: &mut Scene, physics: &Phys
     }
 }
 
-/// A bullet or club's damage kind against a breakable.
+/// TakeDamage's PassesDamageFilter refusal (`damage_refused`) with its outputs: a refused
+/// player fires OnDamagedByPlayer and OnDamagedByPlayerSquad. A helicopter refuses most kinds of
+/// damage before that, and the entity's `damagefilter` after it. True when refused.
+pub(super) fn refuse_damage(
+    world: &World,
+    scene: &mut Scene,
+    id: usize,
+    (attacker, kind, amount): (Attacker, u32, f32),
+) -> bool {
+    if scene
+        .parts
+        .helicopters
+        .refuses(id, (attacker, kind, amount))
+    {
+        return true;
+    }
+    if damage_refused(world, scene, id, attacker) {
+        if attacker == Attacker::Player {
+            damaged_by_player(scene, id);
+        }
+        return true;
+    }
+    !scene.passes_damage_filter(world, id, attacker, kind)
+}
+
+/// It counts as being harmed by the player's squad too.
+fn damaged_by_player(scene: &mut Scene, id: usize) {
+    scene.fire(id, "OnDamagedByPlayer", usize::MAX);
+    scene.fire(id, "OnDamagedByPlayerSquad", usize::MAX);
+}
+
+/// The outputs of whatever just lost health. An NPC's (CAI_BaseNPC::OnTakeDamage_Alive) come once
+/// a tick, however many pellets hit it, and two more with them when the player did it; every hit
+/// that leaves it half of its health or less fires OnHalfHealth.
+pub(super) fn fire_damaged(world: &World, scene: &mut Scene, id: usize) {
+    let mut reports = (scene.npc_damage.iter()).filter(|report| report.victim == id);
+    let Some(first) = reports.next() else {
+        scene.fire(id, "OnDamaged", usize::MAX);
+        return;
+    };
+    let (by_player, again) = (first.by_player, reports.next().is_some());
+    if !again {
+        scene.fire(id, "OnDamaged", usize::MAX);
+        if by_player {
+            damaged_by_player(scene, id);
+        }
+    }
+    let half = super::npc_max_health(scene, &world.entities[id], id) / 2.;
+    if scene.states[id].value <= half {
+        scene.fire(id, "OnHalfHealth", usize::MAX);
+    }
+}
+
+/// How far along an NPC's bullet meets the player, before anything else in its way. The chopper's
+/// pass him by once a burst has hit him often enough.
+pub(super) fn meets_player(
+    scene: &Scene,
+    shot: &crate::npc_weapons::NpcShot,
+    player: Option<f32>,
+    world: f32,
+) -> Option<f32> {
+    let spared = scene.parts.helicopters.spares_player(shot.attacker);
+    player.filter(|t| *t < world && !spared)
+}
+
+/// An NPC's bullet hits the player: what it takes of him. The chopper's rounds do him another
+/// damage than NPCs (AMMO_INTERPRET_PLRDAMAGE_AS_DAMAGE_TO_PLAYER), and it counts them.
+pub(super) fn strike_player(scene: &mut Scene, shot: &crate::npc_weapons::NpcShot) -> f32 {
+    scene.parts.helicopters.struck_player(shot.attacker);
+    if shot.ammo_type == "HelicopterGun" {
+        return scene.skill.get("sk_npc_dmg_helicopter_to_plr", 3.);
+    }
+    shot.damage
+}
+
+/// A bullet or club's damage kind.
 pub(super) fn bullet_kind(ammo_type: &str, melee: bool) -> u32 {
-    use crate::player_damage::{DMG_BUCKSHOT, DMG_BULLET, DMG_CLUB};
+    use crate::player_damage::{DMG_AIRBOAT, DMG_BUCKSHOT, DMG_BULLET, DMG_CLUB};
     if melee {
         DMG_CLUB
+    } else if ammo_type.eq_ignore_ascii_case("AirboatGun") {
+        DMG_AIRBOAT
     } else if ammo_type.eq_ignore_ascii_case("Buckshot") {
         DMG_BULLET | DMG_BUCKSHOT
     } else {
@@ -404,6 +482,7 @@ pub(super) fn bullet_kind(ammo_type: &str, melee: bool) -> u32 {
 /// A bullet's or a club's hit for the AI's OnTakeDamage_Alive, with its damage force, and the
 /// victim's OnDamaged output.
 pub(super) fn report_hit(
+    world: &World,
     scene: &mut Scene,
     id: usize,
     by_player: bool,
@@ -412,7 +491,7 @@ pub(super) fn report_hit(
 ) {
     let report = crate::entities::NpcDamage::hit(id, by_player, damage, force, club);
     scene.npc_damage.push(report);
-    scene.fire(id, "OnDamaged", usize::MAX);
+    fire_damaged(world, scene, id);
 }
 
 /// A club hit takes all of a barnacle's health, and half as much again from a manhack
@@ -429,7 +508,7 @@ pub(super) fn club_damage(e: &Entity, melee: bool, health: f32, damage: f32) -> 
 pub(super) fn remove_killed(scene: &mut Scene, e: &Entity, id: usize) {
     if matches!(
         e.class(),
-        "npc_barnacle" | "npc_combine_camera" | "npc_cscanner" | "npc_manhack"
+        "npc_barnacle" | "npc_combine_camera" | "npc_cscanner" | "npc_helicopter" | "npc_manhack"
     ) {
         scene.states[id].corpse = true;
     } else {
@@ -561,19 +640,6 @@ pub(crate) fn is_character(world: &World, scene: &Scene, attacker: Attacker) -> 
     }
 }
 
-/// TakeDamage's PassesDamageFilter refusal (`damage_refused`) with its outputs: a refused
-/// player fires OnDamagedByPlayer and OnDamagedByPlayerSquad. True when refused.
-pub fn refuse_damage(world: &World, scene: &mut Scene, id: usize, attacker: Attacker) -> bool {
-    if !damage_refused(world, scene, id, attacker) {
-        return false;
-    }
-    if attacker == Attacker::Player {
-        scene.fire(id, "OnDamagedByPlayer", usize::MAX);
-        scene.fire(id, "OnDamagedByPlayerSquad", usize::MAX);
-    }
-    true
-}
-
 /// CAI_BaseNPC::PassesDamageFilter's friendly rule: NPCs with bits_CAP_FRIENDLY_DMG_IMMUNE
 /// refuse damage from another character that likes them.
 pub fn damage_refused(world: &World, scene: &Scene, id: usize, attacker: Attacker) -> bool {
@@ -610,18 +676,6 @@ pub fn damage_refused(world: &World, scene: &Scene, id: usize, attacker: Attacke
     };
     let class = classify(entity.class(), precriminal);
     subject != Class::None && Relationships::default().get(subject, class).0 == Disposition::LI
-}
-
-/// TakeDamage -> PassesDamageFilter: friendly immunity refusal or entity `damagefilter`.
-pub(super) fn refuse_filtered_damage(
-    world: &World,
-    scene: &mut Scene,
-    id: usize,
-    attacker: Attacker,
-    damage_kind: u32,
-) -> bool {
-    refuse_damage(world, scene, id, attacker)
-        || !scene.passes_damage_filter(world, id, attacker, damage_kind)
 }
 
 /// An NPC hit before its health was set starts from the spawn health.

@@ -31,6 +31,7 @@ pub struct ModelLevels {
     pub root: Vec<Surface>,
     pub lower: Vec<ModelLod>,
     pub(super) mass: Option<f32>,
+    pub(super) sight: Option<modkit_core::model_sight::ModelSight>,
     pub(super) keyvalues: Option<String>,
     pub(super) illumination: modkit_core::lighting::ModelIllumination,
     /// studiohdr_t.checksum, used to match the prop's baked VHV file.
@@ -104,6 +105,7 @@ pub fn read_model_levels(
         root,
         lower,
         mass: model.mass,
+        sight: model.sight,
         keyvalues: model.keyvalues,
         illumination: model.illumination,
         checksum: model.checksum,
@@ -157,6 +159,7 @@ struct Parsed {
     submodels: Vec<Vec<super::StudioSubmodel>>,
     skin_reference_count: usize,
     mass: Option<f32>,
+    sight: Option<modkit_core::model_sight::ModelSight>,
     keyvalues: Option<String>,
     illumination: modkit_core::lighting::ModelIllumination,
 }
@@ -202,6 +205,7 @@ impl Parsed {
         }
         let mass = super::studio_mass(&mdl_bytes).ok();
         let keyvalues = super::studio_keyvalues(&mdl_bytes).ok().flatten();
+        let sight = super::header::sight(&mdl_bytes, keyvalues.as_deref()).ok();
         let illumination = studio_illumination(&mdl_bytes).unwrap_or_default();
         // Geometry loading must not enter vmdl's unimplemented external animation-block path.
         let mut geometry_bytes = mdl_bytes.clone();
@@ -220,6 +224,7 @@ impl Parsed {
             },
             submodels: studio_submodels(&mdl_bytes)?,
             mass,
+            sight,
             keyvalues,
             illumination,
         })
@@ -529,6 +534,7 @@ mod tests {
                 surfaces: vec![surface],
             }],
             mass: None,
+            sight: None,
             keyvalues: None,
             illumination: Default::default(),
             checksum: 0,

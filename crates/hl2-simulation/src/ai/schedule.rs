@@ -758,7 +758,7 @@ impl AiNpc {
                 _ => Failed,
             },
             "TASK_GET_PATH_TO_ENEMY_LOS" | "TASK_GET_PATH_TO_ENEMY_LKP_LOS" => {
-                paths::enemy_los(task, ctx, motor)
+                paths::enemy_los(ctx, motor)
             }
             "TASK_GET_PATH_TO_ENEMY_LKP" => self.path_to_enemy_lkp(ctx, motor),
             "TASK_FIND_COVER_FROM_ENEMY" | "TASK_FIND_COVER_FROM_ORIGIN" => {

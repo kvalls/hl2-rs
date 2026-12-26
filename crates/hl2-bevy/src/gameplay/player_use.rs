@@ -1,13 +1,56 @@
 //! The Use key (`CHL2_Player::PlayerUse`): what a press does, and what goes on while it is held.
-use super::Gameplay;
+use super::{Action, Gameplay, ShotEffect};
 use glam::Vec3;
 use hl2_simulation::{
+    muzzle_effects::MuzzleKind,
     physics::Physics,
     player_use::{UseTarget, UseView},
 };
 use modkit_core::movement::Player;
 
+impl Action {
+    /// What the player can only do with a weapon in his hands.
+    pub(super) fn of_weapons(&self) -> bool {
+        matches!(
+            self,
+            Self::Slot { .. }
+                | Self::Wheel { .. }
+                | Self::Confirm
+                | Self::Previous
+                | Self::Weapon { .. }
+                | Self::Reload
+        )
+    }
+}
+
 impl Gameplay {
+    /// The +USE carry (CPlayerPickupController::Init) and a vehicle holster the weapon.
+    pub fn weapon_away(&self) -> bool {
+        self.inventory.carrying() || self.scene.in_vehicle()
+    }
+
+    /// The attack key is down, and no menu or selection has used the press.
+    pub(crate) fn attack_held(&self) -> bool {
+        self.primary && !self.primary_consumed
+    }
+
+    /// This tick's bullets of a vehicle's gun: what they hit, their tracers and its flash.
+    pub(crate) fn show_vehicle_shots(&mut self, physics: &Physics) {
+        let shots = self.scene.vehicles.take_shots();
+        for (hit, direction) in shots.bullets.impacts {
+            (self.impacts).add_shot(hit, direction, &self.world, physics, &mut self.scene);
+        }
+        for (hit, color) in shots.bullets.blood {
+            (self.impacts).add_blood(hit, color, &self.world, physics, &self.scene);
+        }
+        for (_, start, end, _) in shots.bullets.tracers {
+            self.push_shot_effect(ShotEffect::NpcTracer(start, end, false));
+        }
+        for frame in shots.flashes {
+            self.push_shot_effect(ShotEffect::NpcFlash(MuzzleKind::Smg1, frame));
+        }
+    }
+
     pub(super) fn apply_use_action(
         &mut self,
         physics: &mut Physics,
@@ -32,12 +75,14 @@ impl Gameplay {
             self.scene.sounds.push("HL2Player.Use".into());
         }
         let UseTarget { entity: id, .. } = found;
-        if self.scene.is_charger(id) {
-            let inventory = &mut self.inventory;
-            self.scene.use_charger(&self.world, id, inventory, true);
-        } else if self.scene.is_ammo_crate(id) {
-            self.scene.use_ammo_crate(&self.world, id);
-        } else {
+        // A gravity gun that holds something cannot be put away (CanEnterVehicle).
+        let hands_full = self.inventory.physcannon.held.is_some();
+        if hands_full && self.scene.vehicles.get(id).is_some() {
+            return;
+        }
+        if !(self.scene).use_charger(&self.world, id, &mut self.inventory, true)
+            && !self.scene.use_ammo_crate(&self.world, id)
+        {
             let state = self.ai_player_state(player, fly, direction);
             let (world, scene) = (&self.world, &mut self.scene);
             if !self.ai.player_used(id, world, scene, physics, state) {
@@ -55,17 +100,14 @@ impl Gameplay {
         player: &Player,
         (eye, direction, fly): (Vec3, Vec3, bool),
     ) {
-        if player.dead || self.inventory.carrying() || self.scene.vehicles.occupied() {
+        if player.dead || self.weapon_away() {
             return;
         }
         let view = UseView::of(player, eye, direction, fly);
         let Some(id) = self.scene.find_held_use(&self.world, physics, &view) else {
             return;
         };
-        if self.scene.is_charger(id) {
-            let inventory = &mut self.inventory;
-            self.scene.use_charger(&self.world, id, inventory, false);
-        } else {
+        if !(self.scene).use_charger(&self.world, id, &mut self.inventory, false) {
             self.scene.use_entity(&self.world, id);
         }
     }

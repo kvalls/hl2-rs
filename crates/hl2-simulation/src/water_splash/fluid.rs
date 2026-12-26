@@ -17,7 +17,7 @@ use crate::physics::fluid::{BodyShape, Immersed};
 use crate::physics::{Physics, SCALE};
 use glam::{Mat3, Vec3};
 use rapier3d::parry::bounding_volume::Aabb;
-use rapier3d::prelude::{ColliderSet, RigidBody, RigidBodyHandle};
+use rapier3d::prelude::{RigidBody, RigidBodyHandle};
 use std::collections::HashMap;
 
 /// FLUID_TIME_MAX: how long an object's first fluid touch is remembered.
@@ -204,13 +204,7 @@ impl crate::entities::Scene {
                 continue;
             }
             let ragdoll = physics.world_sides.ragdoll_bodies.get(&handle).map(|r| r.0);
-            self.fluid_touch(
-                handle,
-                body,
-                &physics.colliders,
-                physics.body_density(handle),
-                ragdoll,
-            );
+            self.fluid_touch(handle, body, physics, physics.body_density(handle), ragdoll);
         }
         for handle in std::mem::take(&mut self.env_splashes.fluid.entering) {
             physics.fluid_entry_damping(handle, modkit_core::movement::TICK);
@@ -222,7 +216,7 @@ impl crate::entities::Scene {
         &mut self,
         handle: RigidBodyHandle,
         body: &RigidBody,
-        colliders: &ColliderSet,
+        physics: &Physics,
         density: Option<f32>,
         ragdoll: Option<u64>,
     ) {
@@ -230,7 +224,7 @@ impl crate::entities::Scene {
         let tracked = touches.bodies.entry(handle).or_default();
         let Some(shape) = *tracked
             .shape
-            .get_or_insert_with(|| BodyShape::of(body, colliders, density))
+            .get_or_insert_with(|| BodyShape::of(body, &physics.colliders, density))
         else {
             return;
         };
@@ -243,7 +237,13 @@ impl crate::entities::Scene {
         let still = tracked
             .tested
             .is_some_and(|c| c.distance_squared(center) < 1.);
+        let rising = physics.moving_surface(Vec3::new(center.x, center.y, fluid.min.z));
         let inside = match tracked.inside {
+            _ if rising.is_some() => {
+                // Its surface moves on its own: nothing about it is kept.
+                (tracked.tested, tracked.surface) = (None, rising.map(|z| (z, false)));
+                true
+            }
             Some(inside) if still => inside,
             _ => {
                 tracked.tested = Some(center);

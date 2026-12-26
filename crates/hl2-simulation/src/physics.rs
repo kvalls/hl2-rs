@@ -9,8 +9,13 @@ use std::sync::Mutex;
 pub mod body_bounds;
 mod brush_entities;
 mod collisions;
+pub mod constraints;
+pub mod convert;
+mod devices;
 mod diagnostics;
 mod drag_step;
+pub mod drives;
+mod families;
 pub mod fluid;
 mod followers;
 pub mod friction;
@@ -30,9 +35,13 @@ mod player_convex;
 mod player_trace;
 mod rays;
 mod round_sweep;
+pub mod sensors;
 mod shadow_push;
+mod sight;
 mod solids;
 mod springs;
+pub mod vehicles;
+mod waters;
 mod world_brushes;
 pub use collisions::{impact_order, PhysicsCollision};
 use drag_step::{apply_drag, drag_geometry};
@@ -445,11 +454,15 @@ pub struct WorldSideMaterials {
     /// ShouldCollide tests against PhysicsSolidMaskForEntity: physics objects (MASK_SOLID)
     /// pass through them. Player movement and traces keep their own clip handling.
     pub clip_brushes: std::collections::HashSet<ColliderHandle>,
+    /// Entities that do not stop a look (`sight`).
+    pub looked_past: std::collections::HashSet<usize>,
     /// Bodies whose world constraint has SF_CONSTRAINT_DISABLE_COLLISION: the
     /// constraint disables the entity pair with the world entity
     /// (PhysDisableEntityCollisions on g_PhysWorldObject), which also owns the static
     /// props, so these bodies ignore every static collider without an entity.
     pub world_disabled_bodies: std::collections::HashSet<RigidBodyHandle>,
+    /// Objects that a phys_motor holds on a hinge of its own.
+    pub turned_in_place: std::collections::HashSet<RigidBodyHandle>,
     /// Ragdoll bodies `(serial, debris)` and colliding same-ragdoll pairs (`CRagdollCollisionRules`).
     pub ragdoll_bodies: HashMap<RigidBodyHandle, (u64, bool)>,
     pub ragdoll_pairs: std::collections::HashSet<(RigidBodyHandle, RigidBodyHandle)>,
@@ -555,8 +568,10 @@ pub struct Physics {
     /// Objects whose motion is off, and those it was just turned on for.
     pub motion: motion::Motion,
     springs: Vec<springs::Spring>,
-    /// The map's water and slime.
-    liquids: modkit_core::Liquids,
+    joints: constraints::Constraints,
+    drives: drives::Drives,
+    sensors: sensors::Sensors,
+    waters: waters::Waters,
     /// Props the player threw from a +USE carry (CPhysicsProp m_bThrownByPlayer): the
     /// next NPC they hit gets g_interactionHitByPlayerThrownPhysObj, once and until they sleep.
     pub thrown_by_player: std::collections::HashSet<usize>,
@@ -569,7 +584,7 @@ impl Physics {
     pub fn new(world: &World) -> Self {
         let mut p = Self {
             player_world_brushes: BrushSet::new(world.brushes.clone()),
-            liquids: modkit_core::Liquids::new(&world.water_brushes),
+            waters: waters::Waters::new(world),
             air_density: crate::drag::AIR_DENSITY,
             ..Self::default()
         };
@@ -608,8 +623,7 @@ impl Physics {
         for (_, body) in p.bodies.iter_mut() {
             body.recompute_mass_properties_from_colliders(&p.colliders);
         }
-        p.add_constraints(world);
-        p.add_springs(world);
+        p.add_devices(world);
         p.add_collision_pairs(world);
         p.filter_sleeping_contacts();
         p.refresh_queries();
@@ -650,212 +664,6 @@ impl Physics {
                 }
             }
         }
-    }
-    /// VPhysics constraint entities (SDK physconstraint.cpp CPhysConstraint::
-    /// ActivateConstraint) as Rapier impulse joints between the attached bodies; a
-    /// missing or non-physics attachment is the world. phys_hinge: revolute about
-    /// `hingeaxis - origin`, with SetAxisFriction(hingefriction x 1000, kg in^2/s^2) as a
-    /// capped zero-velocity motor; phys_ballsocket: spherical at the origin;
-    /// phys_ragdollconstraint: spherical with the x/y/z min/max limits (degrees) in the
-    /// constraint's angles; phys_lengthconstraint: rope from the origin (attach1 side) to
-    /// `attachpoint` (attach2 side), length + addlength; phys_constraint: fixed.
-    /// SF_CONSTRAINT_DISABLE_COLLISION (1) turns contacts off between the pair.
-    /// Not modeled: breaking (force/torque limits), constraint systems' solver
-    /// grouping, StartInactive/TurnOn/TurnOff, sounds, sliders, pulleys, phys_thruster.
-    fn add_constraints(&mut self, world: &World) {
-        let named = |name: &str| {
-            world.entities.iter().position(|e| {
-                e.get("targetname")
-                    .is_some_and(|n| n.eq_ignore_ascii_case(name.trim()))
-            })
-        };
-        let mut fixed = None;
-        for (id, e) in world.entities.iter().enumerate() {
-            let class = e.class();
-            if !matches!(
-                class,
-                "phys_hinge"
-                    | "phys_ballsocket"
-                    | "phys_ragdollconstraint"
-                    | "phys_lengthconstraint"
-                    | "phys_constraint"
-            ) {
-                continue;
-            }
-            let body = |key: &str| {
-                e.get(key)
-                    .filter(|n| !n.trim().is_empty())
-                    .and_then(named)
-                    .and_then(|target| self.object_body(target))
-            };
-            let (a, b) = (body("attach1"), body("attach2"));
-            if a.is_none() && b.is_none() {
-                self.constraint_errors
-                    .push(format!("{class} #{id}: no physics attachment"));
-                continue;
-            }
-            let world_hinge = a.is_none() || b.is_none();
-            let swapped = a.is_some() && b.is_none();
-            let world_body =
-                *fixed.get_or_insert_with(|| self.bodies.insert(RigidBodyBuilder::fixed()));
-            // The world side first (a multibody's fixed root is its parent).
-            let (a, b) = match (a, b) {
-                (Some(a), Some(b)) => (a, b),
-                (Some(body), None) | (None, Some(body)) => (world_body, body),
-                (None, None) => unreachable!("checked above"),
-            };
-            let flags = e
-                .get("spawnflags")
-                .and_then(|v| v.trim().parse::<u32>().ok())
-                .unwrap_or(0);
-            let origin = e.origin();
-            // SF_CONSTRAINT_ASSUME_WORLD_GEOMETRY on a world hinge (CPhysHinge::Spawn):
-            // the object's mass center is snapped onto the hinge axis
-            // (masscenteroverride_t::SnapToAxis) and IVP makes it a BecomeHinged object;
-            // here the snapped body keeps an ordinary revolute joint to the world. Session
-            // 15's impulse joint drifted 115 units because the teeter-totter seat also
-            // collided with the base it is authored inside; logic_collision_pair now
-            // disables that pair.
-            if class == "phys_hinge" && flags & 8 != 0 && world_hinge {
-                if let Some(axis) = e
-                    .get("hingeaxis")
-                    .and_then(modkit_core::parse_vec3)
-                    .map(|p| (p - origin).normalize_or_zero())
-                    .filter(|a| a.length_squared() > 0.5)
-                {
-                    self.snap_mass_center_to_axis(b, origin, axis);
-                }
-            }
-            let point = |key: &str| e.get(key).and_then(modkit_core::parse_vec3);
-            let number = |key: &str| {
-                e.get(key)
-                    .and_then(|v| v.trim().parse::<f32>().ok())
-                    .unwrap_or(0.)
-            };
-            let frame_rotation = if class == "phys_hinge" {
-                let Some(axis) = point("hingeaxis")
-                    .map(|p| (p - origin).normalize_or_zero())
-                    .filter(|a| a.length_squared() > 0.5)
-                else {
-                    self.constraint_errors
-                        .push(format!("{class} #{id}: bad hinge axis"));
-                    continue;
-                };
-                Quat::from_rotation_arc(Vec3::X, axis)
-            } else {
-                angles(point("angles").unwrap_or(Vec3::ZERO))
-            };
-            let frame = pose(origin, frame_rotation);
-            let local = |handle: RigidBodyHandle| {
-                self.bodies
-                    .get(handle)
-                    .map_or(frame, |body| body.position().inv_mul(&frame))
-            };
-            let contacts = flags & 1 == 0;
-            if !contacts && world_hinge {
-                self.world_sides.world_disabled_bodies.insert(b);
-                for c in self
-                    .bodies
-                    .get(b)
-                    .map(|body| body.colliders().to_vec())
-                    .unwrap_or_default()
-                {
-                    if let Some(collider) = self.colliders.get_mut(c) {
-                        let hooks = collider.active_hooks() | ActiveHooks::FILTER_CONTACT_PAIRS;
-                        collider.set_active_hooks(hooks);
-                    }
-                }
-            }
-            let joint: GenericJoint = match class {
-                "phys_hinge" => {
-                    // SetAxisFriction(hingefriction x 1000), x DEG2RAD into IVP (retail
-                    // vphysics InitHinge FUN_1000b110).
-                    let friction = (number("hingefriction") * 1000.).to_radians();
-                    let mut joint = GenericJointBuilder::new(JointAxesMask::LOCKED_REVOLUTE_AXES)
-                        .local_frame1(local(a))
-                        .local_frame2(local(b))
-                        .contacts_enabled(contacts);
-                    if friction > 0. {
-                        joint = joint
-                            .motor_velocity(JointAxis::AngX, 0., 1e3)
-                            .motor_max_force(JointAxis::AngX, friction);
-                    }
-                    joint.build()
-                }
-                "phys_ballsocket" => GenericJointBuilder::new(JointAxesMask::LOCKED_SPHERICAL_AXES)
-                    .local_frame1(local(a))
-                    .local_frame2(local(b))
-                    .contacts_enabled(contacts)
-                    .build(),
-                "phys_ragdollconstraint" => {
-                    let limit =
-                        |min: &str, max: &str| [number(min).to_radians(), number(max).to_radians()];
-                    GenericJointBuilder::new(JointAxesMask::LOCKED_SPHERICAL_AXES)
-                        .local_frame1(local(a))
-                        .local_frame2(local(b))
-                        .contacts_enabled(contacts)
-                        .limits(JointAxis::AngX, limit("xmin", "xmax"))
-                        .limits(JointAxis::AngY, limit("ymin", "ymax"))
-                        .limits(JointAxis::AngZ, limit("zmin", "zmax"))
-                        .build()
-                }
-                "phys_lengthconstraint" => {
-                    let Some(attach) = point("attachpoint") else {
-                        continue;
-                    };
-                    let length = (origin.distance(attach) + number("addlength")).max(1e-3);
-                    let (p1, p2) = if swapped {
-                        (attach, origin)
-                    } else {
-                        (origin, attach)
-                    };
-                    let anchor = |handle: RigidBodyHandle, at: Vec3| {
-                        let p = vector(at);
-                        self.bodies
-                            .get(handle)
-                            .map_or(p, |body| body.position().inverse_transform_point(p))
-                    };
-                    RopeJointBuilder::new(length * SCALE)
-                        .local_anchor1(anchor(a, p1))
-                        .local_anchor2(anchor(b, p2))
-                        .contacts_enabled(contacts)
-                        .build()
-                        .data
-                }
-                _ => GenericJointBuilder::new(JointAxesMask::LOCKED_FIXED_AXES)
-                    .local_frame1(local(a))
-                    .local_frame2(local(b))
-                    .contacts_enabled(contacts)
-                    .build(),
-            };
-            self.impulses.insert(a, b, joint, true);
-            self.constraints += 1;
-        }
-    }
-    /// masscenteroverride_t::SnapToAxis: move a body's mass center to the closest point
-    /// on the line through `point` along `axis` (world space), keeping mass and inertia.
-    fn snap_mass_center_to_axis(&mut self, handle: RigidBodyHandle, point: Vec3, axis: Vec3) {
-        // CanPickupObject refuses what IsHinged.
-        self.no_pickup.extend(self.entity_of_body(handle));
-        let Some(body) = self.bodies.get_mut(handle) else {
-            return;
-        };
-        let props = body.mass_properties().local_mprops;
-        let com = body.position() * props.local_com;
-        let com = Vec3::new(com.x, com.y, com.z) / SCALE;
-        let snapped = point + axis * (com - point).dot(axis);
-        let local = body.position().inverse_transform_point(vector(snapped));
-        let mass = props.mass();
-        let snapped_props = MassProperties::with_principal_inertia_frame(
-            local,
-            mass,
-            props.principal_inertia(),
-            props.principal_inertia_local_frame,
-        );
-        // Map props carry their mass as additional properties over zero-density
-        // colliders, so replacing them moves the center.
-        body.set_additional_mass_properties(snapped_props, true);
-        body.recompute_mass_properties_from_colliders(&self.colliders);
     }
     /// One model instance's colliders (props, NPC hull + studio hitboxes), shared by
     /// map load and runtime spawns (DESIGN 14r). `shape_cache` shares convex shapes
@@ -978,6 +786,7 @@ impl Physics {
         let surfaceprop = solid_surfaceprop(world, instance, solid.as_ref());
         model_colliders::insert_model_colliders(
             self,
+            world,
             (
                 instance,
                 static_index,
@@ -1053,7 +862,11 @@ impl Physics {
         if let Some(handle) = dynamic {
             self.set_body_enabled(handle, enabled);
         }
+        self.follow_mover(id, origin, rotation);
         self.move_npc_shadow(id, origin, enabled);
+        if self.waters.put(id, origin, enabled) {
+            self.wake_in_moving_water();
+        }
         self.enable_hitboxes(id, enabled);
         let target = dynamic.is_none().then(|| pose(origin, rotation));
         self.place_still(id, target, enabled);
@@ -1199,9 +1012,10 @@ impl Physics {
                 (body.linvel(), body.angvel(), body.center_of_mass()),
             );
         }
-        self.pull_springs(dt);
+        let gravity = Vec3::new(0., 0., -600. * SCALE);
+        self.work_devices(gravity, dt);
         self.pipeline.step(
-            Vec3::new(0., 0., -600. * SCALE),
+            gravity,
             &IntegrationParameters {
                 dt,
                 ..Default::default()
@@ -1219,6 +1033,7 @@ impl Physics {
             &(),
         );
         self.time += f64::from(dt);
+        self.rest_devices();
         // physics_performanceparams_t::Defaults (SDK performance.h; CPhysicsHook keeps
         // them): world-space speed limits of 2000 u/s and 3600 deg/s per object.
         for (_, body) in self.bodies.iter_mut() {

@@ -2,18 +2,21 @@
 //! class's handler first; an input the handler does not take falls back to the inputs every
 //! entity takes (Kill, Enable, SetParent, ...), then is reported as unsupported.
 
-use super::{buttons::Press, Pending, Scene};
+use super::{Pending, Scene};
 use glam::Vec3;
 use modkit_core::{Entity, World};
 
+mod aircraft;
 mod beams;
 mod client;
+mod devices;
 #[cfg(test)]
 mod door_tests;
 mod doors;
 mod env;
 mod lights;
 mod logic;
+mod map_effects;
 mod objects;
 mod player;
 mod scenes;
@@ -56,9 +59,13 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("func_door_rotating", doors::door),
     ("prop_door_rotating", doors::door),
     ("func_movelinear", doors::movelinear),
-    ("func_button", button),
-    ("func_rot_button", button),
-    ("momentary_rot_button", button),
+    ("func_water_analog", doors::movelinear),
+    ("func_button", super::buttons::input),
+    ("func_rot_button", super::buttons::input),
+    ("momentary_rot_button", super::buttons::input),
+    ("func_useableladder", |scene, d| {
+        scene.trains.player_ladders.input(d.id, d.input)
+    }),
     ("func_tracktrain", trains::tracktrain),
     ("func_rotating", trains::rotating),
     ("func_train", trains::func_train),
@@ -75,6 +82,20 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("func_breakable", objects::breakable),
     ("prop_dynamic", objects::breakable),
     ("prop_dynamic_override", objects::breakable),
+    ("phys_ballsocket", devices::constraint),
+    ("phys_constraint", devices::constraint),
+    ("phys_convert", devices::convert),
+    ("phys_hinge", devices::constraint),
+    ("phys_lengthconstraint", devices::constraint),
+    ("phys_keepupright", devices::drive),
+    ("phys_motor", devices::drive),
+    ("phys_pulleyconstraint", devices::constraint),
+    ("phys_ragdollconstraint", devices::constraint),
+    ("phys_slideconstraint", devices::constraint),
+    ("phys_thruster", devices::drive),
+    ("phys_torque", devices::drive),
+    ("point_angularvelocitysensor", devices::sensor),
+    ("point_velocitysensor", devices::sensor),
     ("logic_relay", logic::relay),
     ("logic_branch", logic::branch),
     ("logic_case", logic::case),
@@ -105,6 +126,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("env_physimpact", env::physimpact),
     ("ambient_generic", env::ambient_generic),
     ("npc_combine_camera", env::combine_camera),
+    ("npc_helicopter", aircraft::helicopter),
     ("point_spotlight", env::point_spotlight),
     ("env_shake", env::shake),
     ("script_intro", env::script_intro),
@@ -137,9 +159,16 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("env_lightglow", |scene, d| {
         scene.lightglows.input(d.id, d.input, &d.pending.parameter)
     }),
-    ("func_useableladder", |scene, d| {
-        scene.trains.player_ladders.input(d.id, d.input)
+    (crate::vehicles::AIRBOAT, |scene, d| {
+        scene.vehicle_input(d.world, d.id, d.input, d.value != 0.)
     }),
+    ("func_vehicleclip", |scene, d| {
+        scene.vehicle_clip_input(d.id, d.input)
+    }),
+    ("env_muzzleflash", map_effects::burst),
+    ("env_dustpuff", map_effects::burst),
+    ("env_ar2explosion", map_effects::burst),
+    ("env_flare", map_effects::flare),
     ("item_suitcharger", |scene, d| {
         scene.charger_input(d.world, d.id, d.input, d.value)
     }),
@@ -147,26 +176,6 @@ const HANDLERS: &[(&str, Handler)] = &[
         scene.resupply_input(d.id, d.input)
     }),
 ];
-
-fn button(scene: &mut Scene, d: &Delivery) -> bool {
-    let activator = d.pending.activator;
-    let press = match d.input {
-        "press" => Press::Either,
-        "pressin" => Press::In,
-        "pressout" => Press::Out,
-        "use" => {
-            scene.button_use_input(d.world, d.id, activator);
-            return true;
-        }
-        "lock" | "unlock" => {
-            scene.lock_button(d.id, d.input == "lock");
-            return true;
-        }
-        _ => return scene.valve_input(d),
-    };
-    scene.press_button(d.world, d.id, press, activator);
-    true
-}
 
 pub(super) use lights::{follow_lights, spawn_lights, use_styles};
 

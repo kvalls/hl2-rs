@@ -77,6 +77,24 @@ impl Projectiles {
     }
 
     /// RPG missile impact explosion, scorch trace, sound stop, and shooter notification.
+    /// The blast of a projectile that carries its damage and radius.
+    pub(super) fn explode(
+        &mut self,
+        projectile: &Projectile,
+        (world, scene, physics): (&World, &mut Scene, &mut Physics),
+        player: (Vec3, bool),
+        damage: &mut Vec<super::Damage>,
+    ) {
+        let blast = (
+            projectile.position,
+            projectile.damage,
+            projectile.radius,
+            Vec3::Z,
+            projectile.owner,
+        );
+        self.grenade_explosion(blast, world, scene, physics, player, damage);
+    }
+
     pub(super) fn detonate_missile(
         &mut self,
         projectile: &Projectile,
@@ -90,20 +108,16 @@ impl Projectiles {
             "Missile.Ignite",
             crate::sounds::projectile_emitter(projectile.id),
         ));
-        self.grenade_explosion(
-            (
-                projectile.position,
-                projectile.damage,
-                projectile.radius,
-                Vec3::Z,
-                projectile.owner,
-            ),
-            world,
-            scene,
-            physics,
-            (player_feet, player_ducked),
+        let before = damage.len();
+        let player = (player_feet, player_ducked);
+        self.explode(
+            projectile,
+            (world, &mut *scene, &mut *physics),
+            player,
             damage,
         );
+        let blast = damage[before..].iter_mut();
+        blast.for_each(|d| d.kind |= super::FROM_MISSILE);
         rpg_scorch(
             projectile.position,
             projectile.previous_position,
@@ -413,6 +427,7 @@ pub(super) fn projectile_from(launch: ProjectileSpawn, id: u64) -> Projectile {
         grounded: false,
         owner: crate::projectiles::Attacker::Player,
         npc_dot: None,
+        bomb: None,
         model_path: launch.model,
         path: launch.path,
         fly_speed: launch.speed,

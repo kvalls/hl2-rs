@@ -104,6 +104,8 @@ pub fn class_hull(class: &str) -> Option<HullType> {
         "npc_crow" | "npc_pigeon" | "npc_seagull" => Some(HullType::Tiny),
         // CNPC_BaseScanner::Spawn and CNPC_Manhack::Spawn.
         "npc_cscanner" | "npc_manhack" => Some(HullType::TinyCentered),
+        // CNPC_AttackHelicopter::Spawn.
+        "npc_helicopter" => Some(HullType::LargeCentered),
         // CNPC_Vortigaunt::Spawn (SDK hl2/npc_vortigaunt_episodic.cpp, HL2's vortigaunt too).
         "npc_vortigaunt" => Some(HullType::WideHuman),
         // CNPC_Dog::Spawn.
@@ -142,8 +144,12 @@ pub fn body_box(class: &str) -> Option<(glam::Vec3, glam::Vec3)> {
 }
 
 /// WorldSpaceCenter's height above the origin: the middle of the class hull (36 for the
-/// human hull and classes not reviewed yet).
+/// human hull and classes not reviewed yet). A bullseye is a box around its origin
+/// (CNPC_Bullseye::Spawn).
 pub fn center_height(class: &str) -> f32 {
+    if class == "npc_bullseye" {
+        return 0.;
+    }
     class_hull(class).map_or(36., |t| {
         let hull = t.bounds();
         (hull.mins.z + hull.maxs.z) * 0.5
@@ -161,8 +167,16 @@ pub fn eye_height(class: &str) -> f32 {
         "npc_crow" | "npc_pigeon" | "npc_seagull" => crate::ai::bird::EYE_HEIGHT,
         "npc_cscanner" => crate::ai::scanner::EYE_HEIGHT,
         "npc_manhack" => crate::ai::manhack::EYE_HEIGHT,
+        // Neither has eyes in its model: a bullseye has none.
+        "npc_helicopter" | "npc_bullseye" => 0.,
         _ => 64.,
     }
+}
+/// CAI_BaseNPC::BodyTarget's height, where somebody who shoots at an NPC of this class aims:
+/// between three quarters of the way to its middle (`share` 0) and its eyes (1).
+pub fn aim_height(class: &str, share: f32) -> f32 {
+    let low = center_height(class) * 0.75;
+    low + (eye_height(class) - low) * share
 }
 
 #[cfg(test)]
@@ -181,6 +195,10 @@ mod tests {
         );
         assert_eq!(HullType::from_bounds(HullType::Tiny.bounds(), 1.2), None);
         assert_eq!(class_hull("npc_zombie_torso"), Some(HullType::Tiny));
+        // Shots at a person go between his belly and his eyes, at a bullseye to its place.
+        assert_eq!(aim_height("npc_citizen", 0.), 27.);
+        assert_eq!(aim_height("npc_citizen", 1.), 64.);
+        assert_eq!(aim_height("npc_bullseye", 0.3), 0.);
         assert_eq!(class_hull("npc_zombie"), Some(HullType::Human));
         assert_eq!(HullType::named("tiny_hull"), HullType::Tiny);
         assert_eq!(HullType::named("no such hull"), HullType::Human);

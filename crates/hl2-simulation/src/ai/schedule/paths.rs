@@ -4,10 +4,12 @@ use crate::npc::Tolerance;
 use glam::Vec3;
 use TaskStatus::{Complete, Failed};
 
-pub(super) fn enemy_los(task: &str, ctx: &Context, motor: &mut dyn Motor) -> TaskStatus {
-    // FindLos from the enemy's origin (LKP for the _LKP_ task) and eye, within
-    // the weapon's range (2000 without one) capped by m_flDistTooFar; the
-    // lateral LOS probe is not modeled.
+/// TASK_GET_PATH_TO_ENEMY_LOS and _LKP_LOS: both to where the enemy really is (the SDK's test for
+/// the last known position names another task), or somebody who lost sight of him would find
+/// his own place good enough again and again.
+pub(super) fn enemy_los(ctx: &Context, motor: &mut dyn Motor) -> TaskStatus {
+    // FindLos from the enemy's origin and eye, within
+    // the weapon's range (2000 without one) capped by m_flDistTooFar.
     let Some((_, origin)) = ctx.enemy else {
         return Failed;
     };
@@ -17,13 +19,8 @@ pub(super) fn enemy_los(task: &str, ctx: &Context, motor: &mut dyn Motor) -> Tas
     } else {
         1024.
     });
-    let threat = if task == "TASK_GET_PATH_TO_ENEMY_LOS" {
-        origin
-    } else {
-        ctx.enemy_lkp.unwrap_or(origin)
-    };
-    let eye = threat + (ctx.enemy_eye.unwrap_or(origin + Vec3::Z * 64.) - origin);
-    match motor.find_los(threat, eye, min, max) {
+    let eye = ctx.enemy_eye.unwrap_or(origin + Vec3::Z * 64.);
+    match motor.find_los(origin, eye, min, max) {
         Some(goal) if motor.path_to(goal, true) => Complete,
         _ => Failed,
     }

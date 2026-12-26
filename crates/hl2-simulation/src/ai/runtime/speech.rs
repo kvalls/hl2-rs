@@ -397,6 +397,7 @@ impl AiRuntime {
                 actor.class.hurt(&report, scene);
             }
             self.barnacle_hurt(report.victim);
+            scene.parts.helicopters.struck(&report);
             self.pain_or_death_sound(report.victim, world, scene, player);
         }
     }

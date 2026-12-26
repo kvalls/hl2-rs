@@ -372,6 +372,8 @@ fn prepare_world(
         &mode.extra_npc_classes
     };
     hl2_simulation::ai::spawn::append_required_pool(&mut world, extras);
+    // What the map's supply crates and resupplies can drop.
+    hl2_simulation::crates::append_pool(&mut world);
     // CNPC_Citizen::SelectModel (citizen types, random heads), before models load.
     hl2_simulation::citizens::select_models(&mut world, hl2_simulation::ai::spawn::POOL_KEY);
     let arrivals = mode
@@ -451,11 +453,20 @@ fn mount(
 /// The weapons that lie on the map are VPhysics objects once a maker copies them.
 fn append_lying_weapon_physics(world: &mut World, vfs: &Vfs) {
     let lying: BTreeSet<_> = (world.model_instances.iter())
-        .filter(|instance| instance.kind.starts_with("weapon_"))
+        .filter(|instance| {
+            ["weapon_", "item_"]
+                .iter()
+                .any(|own| instance.kind.starts_with(own))
+        })
         .map(|instance| instance.model.clone())
         .collect();
     for model in lying {
         let _ = source_assets::models::append_model_physics(world, vfs, &model);
+    }
+    // A chopper's bombs are physics objects too.
+    if world.entities.iter().any(|e| e.class() == "npc_helicopter") {
+        let bomb = hl2_simulation::projectiles::chopper_bomb::MODEL;
+        let _ = source_assets::models::append_model_physics(world, vfs, bomb);
     }
 }
 
@@ -521,6 +532,7 @@ fn prepare_models(
         }
     }
     source_assets::bone_followers::resolve(world, vfs);
+    source_assets::converted_props::resolve(world, vfs);
     let _gibs_without_physics = source_assets::models::append_break_physics(world, vfs);
     timing.mark("model_gibs");
     // NPC weapon world models: only those used by map/pooled NPCs or scripts (DESIGN 14w).

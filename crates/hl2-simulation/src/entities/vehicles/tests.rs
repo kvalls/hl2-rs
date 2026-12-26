@@ -106,7 +106,7 @@ fn scene(world: &World) -> Scene {
         pitch: (-5., 5.),
         fov: 70.,
     };
-    scene.vehicles.specs.insert(0, spec);
+    scene.passenger.specs.insert(0, spec);
     scene
 }
 
@@ -126,7 +126,7 @@ fn step(scene: &mut Scene, world: &World, seconds: f32, turned: Vec2) -> Option<
     let mut ride = None;
     for _ in 0..(seconds / 0.015).ceil() as usize {
         scene.tick(world, Vec3::ZERO, 0.015);
-        ride = scene.ride(world, &Ground(Some(36.)), player(AWAY, turned));
+        ride = scene.ride_seat(world, &Ground(Some(36.)), player(AWAY, turned));
     }
     ride
 }
@@ -143,7 +143,7 @@ fn a_locked_vehicle_takes_the_player_only_when_the_map_says_so() {
     };
     // The view sets out from where it was.
     assert!(eye.distance(AWAY) < 10., "{eye}");
-    assert!(scene.vehicles.occupied());
+    assert!(scene.passenger.occupied());
     scene.tick(&world, Vec3::ZERO, 0.015);
     assert!(scene.states[1].killed && !scene.states[2].killed);
     let Some(Ride::Seated { eye, angles, fov }) = step(&mut scene, &world, 1.1, Vec2::ZERO) else {
@@ -179,7 +179,7 @@ fn an_exit_waits_for_the_lock_and_ends_on_the_ground() {
     step(&mut scene, &world, 0.1, Vec2::ZERO);
     scene.send(0, "Unlock", "");
     step(&mut scene, &world, 1.1, Vec2::ZERO);
-    assert!(scene.vehicles.occupied());
+    assert!(scene.passenger.occupied());
     assert!(scene.use_from_seat());
     let mut left = None;
     for _ in 0..80 {
@@ -196,7 +196,7 @@ fn an_exit_waits_for_the_lock_and_ends_on_the_ground() {
     assert!(feet.distance(Vec3::new(0., 80., 36.)) < 0.1, "{feet}");
     assert!((angles.y - 90.).abs() < 0.01 && angles.z == 0., "{angles}");
     assert_eq!(step(&mut scene, &world, 0.03, Vec2::ZERO), None);
-    assert!(scene.states[2].killed && !scene.vehicles.occupied());
+    assert!(scene.states[2].killed && !scene.passenger.occupied());
     assert!(!scene.use_from_seat());
 }
 
@@ -206,12 +206,13 @@ fn an_exit_without_ground_ends_in_the_air() {
     let mut scene = scene(&world);
     scene.send(0, "EnterVehicleImmediate", "");
     scene.tick(&world, Vec3::ZERO, 0.015);
-    let nowhere = |scene: &mut Scene| scene.ride(&world, &Ground(None), player(AWAY, Vec2::ZERO));
+    let nowhere =
+        |scene: &mut Scene| scene.ride_seat(&world, &Ground(None), player(AWAY, Vec2::ZERO));
     assert!(matches!(nowhere(&mut scene), Some(Ride::Seated { eye, .. }) if eye.z == 100.));
     scene.send(0, "ExitVehicle", "");
     scene.tick(&world, Vec3::ZERO, 0.015);
     nowhere(&mut scene);
-    let phase = scene.vehicles.current.map(|c| c.phase);
+    let phase = scene.passenger.current.map(|c| c.phase);
     let Some(Phase::Exiting(_, feet)) = phase else {
         panic!("{phase:?}");
     };
@@ -226,7 +227,7 @@ fn a_removed_vehicle_lets_the_player_go() {
     step(&mut scene, &world, 0.5, Vec2::ZERO);
     scene.send(0, "Kill", "");
     scene.tick(&world, Vec3::ZERO, 0.015);
-    let ride = scene.ride(&world, &Ground(None), player(AWAY, Vec2::ZERO));
+    let ride = scene.ride_seat(&world, &Ground(None), player(AWAY, Vec2::ZERO));
     assert!(matches!(ride, Some(Ride::Left { .. })), "{ride:?}");
 }
 
@@ -247,13 +248,13 @@ fn a_leaning_seat_is_levelled_and_scripts_keep_defaults() {
 fn a_blocked_exit_and_death_still_let_the_player_out() {
     let world = world(&[]);
     let mut scene = scene(&world);
-    scene.vehicles.specs.get_mut(&0).unwrap().exits.clear();
+    scene.passenger.specs.get_mut(&0).unwrap().exits.clear();
     scene.send(0, "EnterVehicleImmediate", "");
     step(&mut scene, &world, 0.03, Vec2::ZERO);
     scene.send(0, "ExitVehicle", "");
     scene.tick(&world, Vec3::ZERO, 0.015);
     // The seat faces +Y: 90 units behind it is the first side with a free way.
-    let out = |scene: &mut Scene| scene.ride(&world, &Ground(None), player(AWAY, Vec2::ZERO));
+    let out = |scene: &mut Scene| scene.ride_seat(&world, &Ground(None), player(AWAY, Vec2::ZERO));
     assert!(matches!(out(&mut scene), Some(Ride::Seated { .. })));
     scene.tick(&world, Vec3::ZERO, 0.015);
     let Some(Ride::Left { feet, .. }) = out(&mut scene) else {
@@ -263,16 +264,16 @@ fn a_blocked_exit_and_death_still_let_the_player_out() {
 
     scene.send(0, "EnterVehicleImmediate", "");
     step(&mut scene, &world, 0.03, Vec2::ZERO);
-    assert!(scene.vehicles.occupied());
+    assert!(scene.passenger.occupied());
     let dead = Passenger {
         dead: true,
         ..player(AWAY, Vec2::ZERO)
     };
-    let ride = scene.ride(&world, &Ground(None), dead);
+    let ride = scene.ride_seat(&world, &Ground(None), dead);
     assert!(matches!(ride, Some(Ride::Left { .. })), "{ride:?}");
     scene.send(0, "EnterVehicle", "");
     scene.tick(&world, Vec3::ZERO, 0.015);
-    assert_eq!(scene.ride(&world, &Ground(None), dead), None);
+    assert_eq!(scene.ride_seat(&world, &Ground(None), dead), None);
 }
 
 #[test]

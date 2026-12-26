@@ -9,7 +9,7 @@ use rapier3d::prelude::{Group, InteractionGroups, InteractionTestMode, QueryFilt
 /// Sight lines pass through NPC hulls, model meshes, and studio hitboxes (`NPC_GROUP`), so
 /// skipping them in the interaction bitmask avoids running the predicate on ~1,400 hitbox
 /// colliders per ray.
-const SIGHT_GROUPS: InteractionGroups = InteractionGroups::new(
+pub(super) const SIGHT_GROUPS: InteractionGroups = InteractionGroups::new(
     Group::ALL,
     Group::ALL
         .difference(PROJECTILE_GROUP)
@@ -180,8 +180,8 @@ impl super::Physics {
     }
 }
 impl Physics {
-    /// `filtered_ray` with a contents mask for world brushes (MASK_BLOCKLOS is 0x4041:
-    /// world windows and grates do not block it).
+    /// `filtered_ray` with a contents mask (MASK_BLOCKLOS is 0x4041: windows and grates do not
+    /// block it).
     pub fn masked_ray(
         &self,
         start: Vec3,
@@ -226,15 +226,6 @@ impl Physics {
         trace
     }
 
-    /// `masked_ray` restricted to `SIGHT_GROUPS` (`NPC_GROUP` excluded in the bitmask).
-    pub fn filtered_sight_ray(
-        &self,
-        start: Vec3,
-        end: Vec3,
-        keep: &dyn Fn(usize) -> bool,
-    ) -> Option<RayHit> {
-        self.masked_ray_in(SIGHT_GROUPS, start, end, 0x0200_400b, keep)
-    }
     fn masked_segment<'a>(
         &'a self,
         start: Vec3,
@@ -252,12 +243,16 @@ impl Physics {
             vector(start),
             Vec3::new(direction.x, direction.y, direction.z),
         );
+        let contents = if mask == 0 {
+            &self.world_brush_contents
+        } else {
+            &self.npc_collider_contents
+        };
         let predicate = move |handle: ColliderHandle, collider: &Collider| {
             let entity = (collider.user_data as usize).wrapping_sub(1);
             collider.is_enabled()
                 && keep(entity)
-                && self
-                    .world_brush_contents
+                && contents
                     .get(&handle)
                     .is_none_or(|contents| contents & mask != 0)
         };
@@ -294,7 +289,7 @@ impl Physics {
         })
     }
     /// Early-exit boolean blocker test matching `masked_ray_in`, stopping on the first hit.
-    fn masked_ray_blocked(
+    pub(super) fn masked_ray_blocked(
         &self,
         groups: InteractionGroups,
         start: Vec3,
@@ -316,10 +311,6 @@ impl Physics {
             .next()
             .is_some();
         blocked
-    }
-    /// True if any sight-blocking collider intersects the segment `start..=end`.
-    pub fn sight_blocked(&self, start: Vec3, end: Vec3, keep: &dyn Fn(usize) -> bool) -> bool {
-        self.masked_ray_blocked(SIGHT_GROUPS, start, end, 0x0200_400b, keep)
     }
     /// True if `projectile_ray(start, end, excluded)` would hit any collider.
     pub fn ray_blocked(&self, start: Vec3, end: Vec3, excluded: &[usize]) -> bool {

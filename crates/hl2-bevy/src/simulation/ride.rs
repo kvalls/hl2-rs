@@ -11,19 +11,6 @@ use crate::gameplay::Gameplay;
 use glam::Vec3;
 use modkit_core::movement::{HULL_MINS, Input, TICK};
 
-/// What trigger_push pushed this tick.
-pub(super) fn move_bodies(sim: &mut Simulation, game: &mut Gameplay) {
-    for bp in game.scene.trains.body_impulses.drain(..) {
-        let dv = if bp.impulse {
-            bp.velocity
-        } else {
-            let mass = sim.physics.entity_mass(bp.id).unwrap_or(100.).max(1.);
-            bp.velocity * (100. * modkit_core::movement::TICK / mass)
-        };
-        sim.physics.add_entity_velocity(bp.id, dv, Vec3::ZERO);
-    }
-}
-
 /// Moves the player for one tick; returns the feet after what carried them (a train or lift) and
 /// before their own move, the ladder's or the tongue's that holds them.
 pub(super) fn step(
@@ -71,13 +58,25 @@ fn own_move(sim: &mut Simulation, mut input: Input, game: Option<&mut Gameplay>)
     sim.player.step(input, &sim.physics, dt);
 }
 
+/// What this tick's trigger_pushes do; on a ladder only those that take the player off it.
+fn push_player(sim: &mut Simulation, game: &mut Gameplay) {
+    let trains = &mut game.scene.trains;
+    let push = trains.player_push;
+    let holds = trains.player_ladders.climbing() && !push.ladder;
+    let base = if holds { Vec3::ZERO } else { push.base };
+    if base != Vec3::ZERO {
+        trains.player_ladders.cancel();
+    }
+    sim.player.velocity += push.impulse;
+    sim.player.grounded &= push.impulse.z <= 0.;
+    sim.player.set_base_velocity(base, TICK);
+}
+
 fn apply(sim: &mut Simulation, game: &mut Gameplay) {
     game.scene.shakes.player_airborne = !sim.player.grounded;
-    sim.player.base_velocity = Vec3::ZERO;
     if let Some(g) = game.scene.trains.player_gravity.take() {
         sim.player.gravity_scale = g;
     }
-    move_bodies(sim, game);
     let teleport = game.scene.trains.teleport.take();
     let teleported = teleport.is_some();
     if let Some(teleport) = teleport {
@@ -94,6 +93,7 @@ fn apply(sim: &mut Simulation, game: &mut Gameplay) {
     }
     let pushed = game.scene.pushers.player.take();
     if sim.player.dead {
+        sim.player.base_velocity = Vec3::ZERO;
         return;
     }
     if let Some(push) = pushed.filter(|_| !teleported) {
@@ -101,27 +101,7 @@ fn apply(sim: &mut Simulation, game: &mut Gameplay) {
         sim.eye = sim.player.eye();
         sim.yaw += push.yaw.to_radians();
     }
-    let push_impulse = game.scene.trains.player_push_impulse;
-    if push_impulse != Vec3::ZERO {
-        sim.player.velocity += push_impulse;
-        if push_impulse.z > 0. {
-            sim.player.grounded = false;
-        }
-    }
-    let push_base = game.scene.trains.player_push_base;
-    if push_base != Vec3::ZERO {
-        let on_ladder = game.scene.trains.player_ladders.climbing();
-        if !on_ladder || game.scene.trains.player_push_ladder {
-            if on_ladder {
-                game.scene.trains.player_ladders.cancel();
-            }
-            if push_base.z > 0. && sim.player.grounded {
-                sim.player.grounded = false;
-                sim.player.feet.z += 1.;
-            }
-            sim.player.base_velocity = push_base;
-        }
-    }
+    push_player(sim, game);
     let time = game.scene.time;
     let pushes = game.scene.trains.pushes.iter().filter(|p| p.time == time);
     let (mins, maxs) = (HULL_MINS, sim.player.hull_maxs());

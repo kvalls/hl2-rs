@@ -140,34 +140,6 @@ impl Physics {
         }
     }
 
-    /// Takes an entity's body out of the simulation (hidden, killed or non-solid) or puts it
-    /// back, with its constraints: a joint works only while both its bodies are enabled.
-    /// Rapier 0.36 tracks that per body: it re-enables a joint whenever either body is
-    /// processed as enabled, even though the other is still disabled. A joint between the
-    /// (fixed) world and a disabled prop then reaches the solver with nothing to move, which
-    /// panics there.
-    pub(super) fn set_body_enabled(&mut self, handle: RigidBodyHandle, enabled: bool) {
-        if self
-            .bodies
-            .get(handle)
-            .is_none_or(|body| body.is_enabled() == enabled)
-        {
-            return;
-        }
-        self.bodies[handle].set_enabled(enabled);
-        let joints: Vec<_> = self
-            .impulses
-            .attached_joints(handle)
-            .map(|(a, b, joint, _)| (joint, if a == handle { b } else { a }))
-            .collect();
-        for (joint, other) in joints {
-            let both = enabled && self.bodies.get(other).is_some_and(|b| b.is_enabled());
-            if let Some(joint) = self.impulses.get_mut(joint, false) {
-                joint.data.set_enabled(both);
-            }
-        }
-    }
-
     /// Takes in the body of a prop or box of the map.
     pub(super) fn add_object(&mut self, id: usize, body: RigidBodyHandle, hold: Option<Hold>) {
         match hold {
@@ -260,6 +232,13 @@ impl Physics {
             body.set_body_type(RigidBodyType::Fixed, false);
         }
         self.motion.still.insert(id, (handle, hold));
+    }
+
+    /// An object that may move whatever its entity's keys say, without OnMotionEnabled.
+    pub(super) fn free(&mut self, id: usize) {
+        if self.motion.still.contains_key(&id) && self.enable_motion(id) {
+            self.motion.started.pop();
+        }
     }
 
     /// The objects set moving since the last call.

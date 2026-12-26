@@ -55,6 +55,19 @@ pub fn projectile_models(class: &str) -> &'static [&'static str] {
     }
 }
 
+/// What the map's own soldiers and choppers throw.
+pub fn thrown_models(world: &modkit_core::World) -> Vec<&'static str> {
+    let throwers = [
+        ("npc_combine_s", crate::projectiles::FRAG_MODEL),
+        ("npc_helicopter", crate::projectiles::chopper_bomb::MODEL),
+    ];
+    let placed = |class: &str| world.entities.iter().any(|e| e.class() == class);
+    throwers
+        .into_iter()
+        .filter_map(|(class, model)| placed(class).then_some(model))
+        .collect()
+}
+
 /// Extra fixed soundscript cues tied to a specific player or NPC weapon class.
 pub fn extra_sound_cues(class: &str) -> &'static [&'static str] {
     match class {

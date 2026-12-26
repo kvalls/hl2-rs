@@ -5,7 +5,9 @@
 pub mod actbusy;
 pub mod ally_speech;
 pub mod assault;
+pub mod attack_helicopter;
 pub mod barnacle;
+pub mod base_helicopter;
 pub mod bird;
 pub mod combine_camera;
 pub mod conditions;
@@ -17,6 +19,7 @@ pub mod headcrab;
 pub mod host;
 pub mod hover;
 pub mod humanoid;
+pub mod line_of_fire;
 pub mod manhack;
 pub mod memory;
 pub mod metropolice;
@@ -31,6 +34,7 @@ pub mod spawn;
 pub mod squad;
 pub mod state;
 pub mod talker;
+pub mod track_pather;
 pub mod turn;
 pub mod zombie;
 

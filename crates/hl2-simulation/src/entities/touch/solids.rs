@@ -71,7 +71,7 @@ impl Scene {
 }
 
 /// The box around an entity's brushes or collision model in its own frame.
-pub(super) fn own_box(world: &World, n: usize, e: &Entity) -> Option<(Vec3, Vec3)> {
+pub(crate) fn own_box(world: &World, n: usize, e: &Entity) -> Option<(Vec3, Vec3)> {
     let (mins, maxs) = if let Some(model) = brush_model_of(world, e) {
         (model.mins, model.maxs)
     } else {

@@ -69,6 +69,7 @@ impl Gameplay {
             }
             Action::Cancel => self.selection.cancel(),
             Action::Previous => self.selection.last(&self.inventory, &self.weapons),
+            Action::Weapon { name } => self.selection.named(&self.inventory, &self.weapons, &name),
             Action::ToggleZoom => {
                 if !player.dead {
                     self.inventory.toggle_suit_zoom(self.scene.time);
@@ -416,15 +417,8 @@ impl Gameplay {
             let Some((kind, attachment)) = hl2_simulation::muzzle_effects::parse(&options) else {
                 continue;
             };
-            if let Some(frame) = self.ai.weapon_world_model(npc).and_then(|model| {
-                self.scene.merged_attachment_frame(
-                    &self.world,
-                    npc,
-                    &format!("{model}#0"),
-                    Some(&attachment),
-                    1,
-                )
-            }) {
+            let (world, scene) = (&self.world, &self.scene);
+            if let Some(frame) = self.ai.muzzle_frame(world, scene, npc, &attachment) {
                 self.push_shot_effect(ShotEffect::NpcFlash(kind, frame));
                 if kind == hl2_simulation::muzzle_effects::MuzzleKind::Combine {
                     self.push_shot_effect(ShotEffect::MuzzleLight(
@@ -716,42 +710,6 @@ impl Gameplay {
                     "stuck": sticks.iter().any(|(s, _, _)| *s == id),
                 }));
             }
-        }
-    }
-
-    pub(super) fn tick_crates(&mut self, physics: &mut Physics, player: &Player) {
-        let punt_breaks = std::mem::take(&mut self.scene.crates.punt_breaks);
-        if !punt_breaks.is_empty() {
-            let world = self.world.clone();
-            let damage = punt_breaks
-                .into_iter()
-                .map(|id| hl2_simulation::projectiles::Damage {
-                    target: hl2_simulation::projectiles::DamageTarget::Entity(id),
-                    amount: 10_000.,
-                    kind: 0, // DMG_GENERIC
-                    dissolve: false,
-                    direction: Vec3::ZERO,
-                    origin: self.scene.states.get(id).map_or(Vec3::ZERO, |s| s.origin),
-                    attacker: hl2_simulation::projectiles::Attacker::Player,
-                })
-                .collect();
-            self.inventory
-                .apply_projectile_damage(damage, &world, &mut self.scene, physics);
-        }
-        self.scene.tick_crates(
-            &self.world,
-            &mut self.inventory,
-            &self.weapons,
-            player.feet + Vec3::Z * 36.,
-        );
-        for spawn in std::mem::take(&mut self.scene.crates.spawns) {
-            let entity = modkit_core::Entity {
-                properties: vec![
-                    ("classname".into(), spawn.class),
-                    ("angles".into(), format!("0 {} 0", spawn.yaw)),
-                ],
-            };
-            let _ = self.queue_model_at(entity, spawn.origin);
         }
     }
 

@@ -5,6 +5,7 @@ mod ragdolls;
 mod rays;
 mod runtime_spawns;
 mod shadow;
+mod sight;
 use super::*;
 use modkit_core::movement::{CollisionWorld, Input, Player, TICK};
 fn box_surface(min: Vec3, max: Vec3) -> Surface {

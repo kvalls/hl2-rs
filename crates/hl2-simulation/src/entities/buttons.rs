@@ -5,7 +5,7 @@
 //!
 //! Sentences (`locked_sentence`, `unlocked_sentence`) are not spoken: no installed map asks for one.
 
-use super::{movers, number, triggers::brush_model_of, Scene, State, PLAYER};
+use super::{inputs::Delivery, movers, number, triggers::brush_model_of, Scene, State, PLAYER};
 use crate::sounds::{entity_emitter, SoundRequest};
 use glam::Vec3;
 use modkit_core::{parse_vec3, Entity, World};
@@ -259,13 +259,34 @@ fn slide(world: &World, e: &Entity, state: &mut State, lip: f32) -> f32 {
     }
 }
 
+/// The inputs of the three classes.
+pub(super) fn input(scene: &mut Scene, d: &Delivery) -> bool {
+    let activator = d.pending.activator;
+    let press = match d.input {
+        "press" => Press::Either,
+        "pressin" => Press::In,
+        "pressout" => Press::Out,
+        "use" => {
+            scene.button_use_input(d.world, d.id, activator);
+            return true;
+        }
+        "lock" | "unlock" => {
+            scene.lock_button(d.id, d.input == "lock");
+            return true;
+        }
+        _ => return scene.valve_input(d),
+    };
+    scene.press_button(d.world, d.id, press, activator);
+    true
+}
+
 impl Scene {
     fn button(&mut self, id: usize) -> Option<&mut Button> {
         self.buttons.items.get_mut(&id)
     }
 
     /// The middle of a brush entity's box as it stands, where its sounds and sparks are.
-    fn brush_center(&self, world: &World, id: usize) -> Vec3 {
+    pub(crate) fn brush_center(&self, world: &World, id: usize) -> Vec3 {
         let state = &self.states[id];
         let model = self.brush_model(world, id);
         let middle = model.map_or(Vec3::ZERO, |m| (m.mins + m.maxs) / 2.);

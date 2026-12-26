@@ -697,6 +697,20 @@ impl AiRuntime {
         };
     }
 
+    /// Whether NPC `id` would fight the player: by what was set for it, else by its class.
+    pub fn hates_the_player(&self, world: &World, scene: &Scene, id: usize) -> bool {
+        let Some(actor) = self.actors.get(&id) else {
+            return false;
+        };
+        let named = self.relationship_overrides.get(&(id, PLAYER)).copied();
+        if let Some(disposition) = named.or(actor.player_disposition) {
+            return disposition == Disposition::HT;
+        }
+        let precriminal = scene.globals.is_on("gordon_precriminal");
+        let class = self.npc_class(world, id, precriminal);
+        self.hates(class, classify("player", precriminal))
+    }
+
     /// Classify(): the class table's, but a manhack the gravity gun holds is the player's ally
     /// (m_bHeld).
     pub fn npc_class(&self, world: &World, id: usize, precriminal: bool) -> Class {

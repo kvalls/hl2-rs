@@ -1,5 +1,5 @@
 //! What the map asks of its physics objects (the inputs EnableMotion, DisableMotion, Wake, Sleep
-//! and ForceDrop, a trigger_teleport's move): the scene takes the orders and the physics world
+//! and ForceDrop, a trigger_teleport's move, a trigger_push's push): the scene takes the orders and the physics world
 //! carries them out after the scene's tick (Source SDK server/props.cpp CPhysicsProp,
 //! server/physobj.cpp CPhysBox, server/triggers.cpp CTriggerTeleport).
 
@@ -7,8 +7,10 @@ use crate::entities::Scene;
 use crate::gameplay::{Inventory, Weapon};
 use crate::physics::{motion::Hold, Physics};
 use glam::{Quat, Vec3};
-use modkit_core::World;
+use modkit_core::{movement::TICK, World};
 use std::collections::BTreeMap;
+
+pub mod devices;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Order {
@@ -24,6 +26,14 @@ pub enum Order {
     Move {
         origin: Vec3,
         rotation: Option<Quat>,
+    },
+    /// An input of a constraint, a motor, a thruster or a sensor.
+    Device(devices::Input),
+    /// CTriggerPush::Touch: a speed at once, or for this tick the force that gives it to 100 kg in
+    /// a second.
+    Push {
+        velocity: Vec3,
+        once: bool,
     },
 }
 
@@ -61,8 +71,15 @@ impl Inventory {
                 Order::Sleep => physics.rest_object(id, true),
                 Order::Drop => self.let_go_of(id, weapons, (world, scene), physics),
                 Order::Move { origin, rotation } => physics.teleport_object(id, origin, rotation),
+                Order::Device(input) => scene.device_input(world, physics, id, input),
+                Order::Push { velocity, once } => {
+                    let mass = physics.entity_mass(id).unwrap_or(100.).max(1.);
+                    let share = if once { 1. } else { 100. * TICK / mass };
+                    physics.add_entity_velocity(id, velocity * share, Vec3::ZERO);
+                }
             }
         }
+        scene.hear_devices(world, physics);
         // What damage has left of those that enough of it sets moving (0 until the first hit).
         for id in physics.held_by_health() {
             let health = scene.states.get(id).map_or(0., |state| state.value);

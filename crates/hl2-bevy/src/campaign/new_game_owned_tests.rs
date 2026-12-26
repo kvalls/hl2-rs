@@ -154,7 +154,7 @@ fn episode_one_new_game_gives_the_player_control_after_the_intro() {
     let mut freed = None;
     for tick in 0..10_000 {
         app.update();
-        let occupied = (app.world().resource::<Gameplay>().scene.vehicles).occupied();
+        let occupied = (app.world().resource::<Gameplay>().scene).in_vehicle();
         if occupied {
             rode.get_or_insert(tick);
         } else if rode.is_some() {
@@ -208,6 +208,6 @@ fn board_the_van(app: &mut App) {
         tap(app, KeyCode::KeyE);
         app.update();
         let scene = &app.world().resource::<Gameplay>().scene;
-        assert_eq!(scene.vehicles.occupied(), unlocked);
+        assert_eq!(scene.in_vehicle(), unlocked);
     }
 }

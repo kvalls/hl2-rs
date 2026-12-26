@@ -53,6 +53,6 @@ impl CollisionWorld for Physics {
     }
 
     fn liquid(&self, point: Vec3) -> Option<Liquid> {
-        self.liquids.at(point)
+        self.waters.at(point)
     }
 }

@@ -1,6 +1,8 @@
 //! The player in a vehicle of the map: his own move stops, his eye is the seat's and his mouse
 //! turns the view within the vehicle's limits (Source SDK CBasePlayer::GetInVehicle, VehicleMove
-//! and GetVehicleView).
+//! and GetVehicleView). A scene's seat carries him along; his movement keys drive an airboat.
+mod drive;
+
 use super::Simulation;
 use crate::gameplay::Gameplay;
 use glam::{Vec2, Vec3};
@@ -9,8 +11,11 @@ use hl2_simulation::{
     view_control::View,
 };
 
+pub(super) use drive::keys;
+
 pub(crate) struct Seat {
-    pub(super) view: View,
+    /// A scene's seat has a view of its own, which may lean.
+    pub(super) view: Option<View>,
     /// The vehicle's own field of view, when it is wider than the player's.
     pub(super) fov: Option<f32>,
     /// `yaw` and `pitch` as this tick left them: the player's own turn is the change since.
@@ -20,10 +25,16 @@ pub(crate) struct Seat {
 impl Simulation {
     /// The player's tick in a vehicle; false while he is in none and moves himself.
     pub(super) fn ride_vehicle(&mut self, game: &mut Gameplay) -> bool {
+        if game.scene.vehicles.takes_player() {
+            return self.drive(game);
+        }
         let before = self.vehicle.take();
         let (yaw, pitch) = (before.as_ref()).map_or((self.yaw, self.pitch), |seat| seat.facing);
         let turned = Vec2::new(pitch - self.pitch, self.yaw - yaw).map(f32::to_degrees);
-        let roll = before.as_ref().map_or(0., |seat| seat.view.roll);
+        let roll = before
+            .as_ref()
+            .and_then(|seat| seat.view)
+            .map_or(0., |view| view.roll);
         let passenger = Passenger {
             eye: self.eye,
             angles: Vec3::new(-pitch.to_degrees(), yaw.to_degrees(), roll),
@@ -31,7 +42,7 @@ impl Simulation {
             default_fov: self.fov,
             dead: self.player.dead,
         };
-        let Some(ride) = (game.scene).ride(&game.world, &self.physics, passenger) else {
+        let Some(ride) = (game.scene).ride_seat(&game.world, &self.physics, passenger) else {
             return false;
         };
         self.player.velocity = Vec3::ZERO;
@@ -51,13 +62,13 @@ impl Simulation {
                 }
                 self.set_eye(eye);
                 self.vehicle = Some(Seat {
-                    view: View {
+                    view: Some(View {
                         origin: eye,
                         pitch: angles.x,
                         yaw: angles.y,
                         roll: angles.z,
                         freeze_player: true,
-                    },
+                    }),
                     fov,
                     facing: (self.yaw, self.pitch),
                 });
@@ -68,7 +79,6 @@ impl Simulation {
         // Hits hurt him here too, but neither they nor the map's triggers move him.
         game.player_impulse = Vec3::ZERO;
         game.scene.trains.teleport = None;
-        super::ride::move_bodies(self, game);
         super::commentary::player_hurt(self, game);
         true
     }

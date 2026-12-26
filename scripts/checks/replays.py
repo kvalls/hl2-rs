@@ -1456,7 +1456,8 @@ STATION_02 = ("bevy-barrier-hum", "bevy-bugbait", "bevy-bugbait-wall", "bevy-car
 STATION_04 = ("bevy-use-deny", "bevy-glass", "bevy-player-death", "bevy-player-hurt")  # station 02 keeps the player invulnerable
 GAMEPLAY_MAPS = {**{f: "d1_trainstation_01" for f in STATION_01},
                  **{f: "d1_trainstation_02" for f in STATION_02},
-                 **{f: "d1_trainstation_04" for f in STATION_04}}
+                 **{f: "d1_trainstation_04" for f in STATION_04},
+                 "bevy-airboat": "d1_canals_06"}
 # Fixtures used by the UI checks above (by file name stem).
 UI_FIXTURES = tuple(f"bevy-chapters-{game}{suffix}" for game in ("hl2", "episodic", "ep2", "lostcoast")
                     for suffix in ("", "-preview")) + ("bevy-menu-submenus", "bevy-menu-return", "bevy-menu-chapter-return",
@@ -1499,6 +1500,9 @@ KNOWN_COLLISION_WARNINGS = {
         "models/props_junk/wood_crate001a_damaged.mdl: invalid KeyValues entry"},
     "d1_trainstation_02": {
         "models/props_c17/doll01.mdl: unsupported PHY root rotation; dynamic prop uses its render hull"},
+    # The installed collision file belongs to another build of the model.
+    "d1_canals_06": {
+        "models/props_wasteland/bridge_railing.mdl: PHY/MDL checksum mismatch; using render collision fallback"},
 }
 
 
@@ -1985,6 +1989,29 @@ def check_luggage_shove(run: Run) -> None:
     holds("he walks off toward luggage_guy_lean", closer >= 40, f"{closer:.1f} units closer")
 
 
+def check_airboat(run: Run) -> None:
+    """d1_canals_06 from its start: the player walks to the boat a new game makes, +USE puts him into
+    it, the fan brings it over the water to the vehicle script's 34 mph (598 units/s), he brakes with
+    it and gets out beside the boat."""
+    def ride(label: str) -> dict | None:
+        return run.sample(label)["gameplay"].get("vehicle")
+
+    supplies = run.sample("at-the-boat")["gameplay"]["inventory"]
+    holds("the map's resupplies gave him armor and at least two boxes of SMG rounds",
+          supplies["armor"] == 30 and supplies["reserve_ammo"].get("SMG1", 0) >= 90, supplies)
+    expect("nobody drives at first", ride("at-the-boat"), None)
+    seated, fast, braked = ride("seated"), ride("fast"), ride("braked")
+    holds("he sits in the boat and has the controls", bool(seated) and seated["drives"], seated)
+    holds("full throttle reaches the top speed", bool(fast) and 570 <= fast["speed"] <= 640, fast)
+    way = sum((a - b) ** 2 for a, b in zip(fast["origin"], seated["origin"])) ** 0.5
+    holds("it went over the water", way >= 1000, f"{way:.0f} units")
+    holds("the fan brakes it", bool(braked) and abs(braked["speed"]) < 176, braked)
+    expect("he is out of it", ride("out"), None)
+    feet = run.sample("out")["player"]["feet"]
+    off = sum((a - b) ** 2 for a, b in zip(feet[:2], braked["origin"])) ** 0.5
+    holds("he stands or swims beside it", off <= 250, f"{off:.0f} units away")
+
+
 def check_pen_barney_leads(run: Run) -> None:
     """d1_trainstation_01's pen: Barney opens barney_door_1, and security_pen_01 waits for his walks
     to mark_barney_01 and mark_barney_02. The second mark hangs 16 units over the doorway's floor;
@@ -2111,6 +2138,9 @@ EXPECTED = REPO / "test-inputs" / "expected"
 # Fields that differ between two runs of the same build, by fixture (left out of the comparison).
 # "field.counter" leaves out one counter of a field and keeps the rest.
 UNSTABLE = {
+    # A resupply looks for the player in the PVS of the last drawn frame, so one box of SMG rounds
+    # more or less is a matter of frame timing (check_airboat asks for two).
+    "bevy-airboat": {"reserve"},
     # Where gibs land, and so when they fade and what the aim ray meets, varies between runs; the
     # gib rules are checked instead (check_pallet_gibs_fade, gibs_add_up).
     "bevy-monitors-kleiner-scene": {"gibs.removed"},
@@ -2234,9 +2264,10 @@ GAMEPLAY_CHECKS: dict[str, Callable[[Run], None]] = {
     "bevy-entities-weapons": check_entities_weapons,
     "bevy-door-swing": check_door_swing,
     "bevy-door-inputs": check_door_inputs,
+    "bevy-luggage-shove": check_luggage_shove,
+    "bevy-airboat": check_airboat,
     "bevy-pen-barney-leads": check_pen_barney_leads,
     "bevy-attention": check_attention,
-    "bevy-luggage-shove": check_luggage_shove,
     **{f"bevy-effect-{n}": check_effect(n) for n in ("grenade", "ball", "decal", "explosion", "decal-door")},
     **{f"bevy-particles-{n}": check_particles(n) for n in ("fire", "smoke", "ball")},
 }

@@ -1,9 +1,25 @@
 //! Movement script commands and parser for automated replay validation.
 
+use super::route::Foe;
 use anyhow::{Result, bail};
+use hl2_simulation::ai::{host::PhysicsSight, senses::SightWorld};
+use hl2_simulation::ai_hull;
 use modkit_core::movement::Input;
 use serde::Deserialize;
 use std::path::Path;
+
+/// Whom a player leaves alone where he meets them: scanners, and what his guns cannot hurt.
+const LEFT_ALONE: [&str; 9] = [
+    "scanner",
+    "camera",
+    "turret",
+    "copter",
+    "gunship",
+    "dropship",
+    "strider",
+    "bullseye",
+    "rollermine",
+];
 
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -228,10 +244,26 @@ impl super::Simulation {
     /// The route's move for this tick; it waits while the player has no control.
     fn route_command(&mut self, game: Option<&crate::gameplay::Gameplay>) -> Option<Command> {
         let game = game?;
+        if let Some(route) = self.route.as_mut().filter(|_| self.player.dead) {
+            route.end("he died");
+        }
         if self.frozen() || self.paused() || self.player.dead {
             return None;
         }
         let mut route = self.route.take()?;
+        let near = self.foes(game);
+        let sight = PhysicsSight {
+            physics: &self.physics,
+            world: &game.world,
+        };
+        let clear = |eye: glam::Vec3, foe: &Foe| sight.visible(eye, foe.at, &[foe.id]);
+        // His chest, or his head where only that shows.
+        let shown = |places: &[Foe; 2]| places.iter().find(|foe| clear(self.eye, foe)).copied();
+        let foes: Vec<Foe> = near.iter().filter_map(shown).collect();
+        let hidden = |feet: glam::Vec3| {
+            let eye = feet + glam::Vec3::Z * hl2_simulation::ai::host::EYE_HEIGHT;
+            !near.iter().any(|[_, head]| clear(eye, head))
+        };
         let hands = route.tick(&super::route::Seen {
             time: game.scene.time,
             feet: self.player.feet,
@@ -240,19 +272,29 @@ impl super::Simulation {
             yaw: self.yaw.to_degrees(),
             pitch: self.pitch.to_degrees(),
             place_of: &|name| self.place_of(game, name),
+            foes: &foes,
+            hidden: &hidden,
+            arms: self.arms(game),
         });
         let command = hands.zip(route.step()).map(|(hands, (at, step))| {
             let starts = hands.starts == Some(at);
-            let mut actions = if starts { step.actions.clone() } else { vec![] };
+            let mut actions = if starts { step.begins_with() } else { vec![] };
             if hands.press_use {
                 actions.push(crate::gameplay::Action::Use);
+            }
+            if hands.reload {
+                actions.push(crate::gameplay::Action::Reload);
+            }
+            if let Some(name) = hands.takes {
+                actions.push(crate::gameplay::Action::Weapon { name });
             }
             Command {
                 tick: self.host_tick,
                 actions,
                 ui: vec![],
-                primary: step.attack,
+                primary: hands.attack,
                 secondary: false,
+                use_held: hands.hold_use,
                 label: step.label.clone().filter(|_| starts),
                 eye: step.set.filter(|_| starts).map(|[x, y, z]| [x, y, z + 64.]),
                 yaw: Some(hands.yaw),
@@ -271,7 +313,6 @@ impl super::Simulation {
                 slow: step.slow,
                 up: false,
                 down: false,
-                use_held: false,
                 profile_window: None,
             }
         });
@@ -304,6 +345,53 @@ impl super::Simulation {
         line
     }
 
+    /// Everybody near who would shoot the player or strike him, nearest first: his chest and
+    /// his head.
+    fn foes(&self, game: &crate::gameplay::Gameplay) -> Vec<[Foe; 2]> {
+        let left_alone = |class: &str| LEFT_ALONE.iter().any(|part| class.contains(part));
+        let entities = game.world.entities.iter().zip(&game.scene.states);
+        let mut foes: Vec<[Foe; 2]> = entities
+            .enumerate()
+            .filter(|(_, (entity, state))| !left_alone(entity.class()) && !state.dead())
+            .filter(|(id, _)| game.ai.hates_the_player(&game.world, &game.scene, *id))
+            .map(|(id, (entity, state))| {
+                let feet = self.physics.entity_pose(id);
+                let feet = feet.map_or(state.origin, |pose| pose.0);
+                [0.6, 0.95].map(|share| Foe {
+                    id,
+                    at: feet + glam::Vec3::Z * ai_hull::aim_height(entity.class(), share),
+                })
+            })
+            .filter(|[chest, _]| chest.at.distance(self.eye) < super::route::FAR)
+            .collect();
+        let away = |foe: &[Foe; 2]| foe[0].at.distance_squared(self.eye);
+        foes.sort_by(|a, b| away(a).total_cmp(&away(b)));
+        foes
+    }
+
+    fn arms(&self, game: &crate::gameplay::Gameplay) -> super::route::Arms {
+        let inventory = &game.inventory;
+        let magazine = (game.weapons.get(&inventory.active)).map_or(0, |gun| gun.magazine);
+        let clip = inventory.owned.get(&inventory.active).copied();
+        // The one in his hand, else the heaviest that still has rounds.
+        let loaded = |(class, clip): &(&String, &i32)| {
+            let spare = inventory.reserve_for(class, &game.weapons);
+            let gun = game.weapons.get(*class);
+            gun.is_some_and(|gun| gun.magazine > 0) && (**clip > 0 || spare > 0)
+        };
+        let best = |(class, _): &(&String, &i32)| {
+            let weight = game.weapons.get(*class).map(|gun| gun.weight);
+            (**class == inventory.active, weight)
+        };
+        let gun = inventory.owned.iter().filter(loaded).max_by_key(best);
+        super::route::Arms {
+            weapon: inventory.active.clone(),
+            rounds: (magazine > 0).then(|| clip.unwrap_or(0)),
+            gun: gun.map(|(class, _)| class.clone()),
+            health: inventory.health,
+        }
+    }
+
     /// Where a person looks at an entity (by name or class): an NPC's face, else its origin.
     fn place_of(&self, game: &crate::gameplay::Gameplay, name: &str) -> Option<glam::Vec3> {
         let entities = game.world.entities.iter().zip(&game.scene.states);
@@ -311,7 +399,7 @@ impl super::Simulation {
             let named = entity.get("targetname");
             let fits =
                 named.is_some_and(|n| n.eq_ignore_ascii_case(name)) || entity.class() == name;
-            (fits && !state.killed).then(|| (id, entity.class()))
+            (fits && !state.dead()).then(|| (id, entity.class()))
         })?;
         let origin = self.physics.entity_pose(id).map(|pose| pose.0);
         let height = if class.starts_with("npc_") { 62. } else { 0. };
@@ -375,6 +463,7 @@ impl super::Simulation {
                 }
             }
         } else if let Some(game) = game.as_deref_mut() {
+            game.use_held = c.use_held;
             game.buttons(c.primary, c.secondary);
             game.use_held = c.use_held;
             game.actions.extend(c.actions);

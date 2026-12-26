@@ -45,8 +45,7 @@ pub fn solid(e: &Entity) -> bool {
     class && !passable && e.get("solid") != Some("0") && e.get("Solidity") != Some("1")
 }
 
-/// The brush classes damage reaches (CBreakable and its subclasses: func_breakable,
-/// func_breakable_surf, func_physbox) and the buttons that take a hit as a push.
+/// The brushes that damage reaches: what breaks, and the buttons that take a hit as a push.
 pub fn takes_damage(e: &Entity) -> bool {
     matches!(
         e.class(),
@@ -54,14 +53,16 @@ pub fn takes_damage(e: &Entity) -> bool {
     ) || buttons::takes_damage(e)
 }
 
-/// Whether `class` is a breakable physics/supply prop (`prop_physics*` or `item_item_crate`).
-pub fn is_breakable_prop(class: &str) -> bool {
-    class.starts_with("prop_physics") || class == "item_item_crate"
+/// Everything but characters that damage reaches; an ammo crate only notices it
+/// (DAMAGE_EVENTS_ONLY).
+pub fn takes_non_npc_damage(e: &Entity) -> bool {
+    takes_damage(e) || is_breakable_prop(e.class()) || e.class() == "item_ammo_crate"
 }
 
-/// Non-NPC damageable entities: brushes that take damage plus breakable physics/supply props.
-pub fn takes_non_npc_damage(e: &Entity) -> bool {
-    takes_damage(e) || is_breakable_prop(e.class())
+/// Whether `class` is a breakable physics or supply prop (`prop_physics*` or `item_item_crate`).
+/// From @OrbitalMan's PR #5.
+pub fn is_breakable_prop(class: &str) -> bool {
+    class.starts_with("prop_physics") || class == "item_item_crate"
 }
 
 #[cfg(test)]

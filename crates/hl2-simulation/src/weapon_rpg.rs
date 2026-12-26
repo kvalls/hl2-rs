@@ -293,8 +293,7 @@ impl Inventory {
                     && (physics.object_body(hit.entity).is_some()
                         || world.entities.get(hit.entity).is_some_and(|e| {
                             e.class().starts_with("npc_")
-                                || matches!(e.class(), "func_breakable" | "func_physbox")
-                                || crate::brush_solidity::is_breakable_prop(e.class())
+                                || crate::brush_solidity::takes_non_npc_damage(e)
                         })))
                 .then_some(hit.entity),
             ),

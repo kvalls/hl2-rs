@@ -301,25 +301,28 @@ impl ProjectileVisuals {
     pub fn dispatch(&mut self, system: &str, origin: Vec3) {
         self.pcf.dispatch(system, origin, &self.pcf_library);
     }
-    /// C_EntityFlame's "burning_character" and C_FireSmoke's env_fire systems, one per owner
-    /// key (owner, system, control points): a system starts on a new key and stops (live
-    /// particles finish) when its key is gone;
+    /// The particle systems of this frame, one per key: a new one starts, one that is gone or
+    /// stopped emits no more (live particles finish);
     /// then every effect advances by the scene time since the last frame (0 while
     /// paused) and its sprites join this frame's quads. Call after `frame`.
-    pub fn burning(
+    pub fn play(
         &mut self,
-        flames: &[(usize, &str, crate::pcf_runtime::ControlPoints)],
+        playing: &[crate::pcf_runtime::Playing],
         view: &crate::pcf_runtime::View,
         time: f64,
         paused: bool,
     ) {
         for owner in self.pcf.owners() {
-            if !flames.iter().any(|(id, _, _)| *id == owner) {
+            if !playing.iter().any(|p| p.key == owner && !p.stopped) {
                 self.pcf.stop(owner);
             }
         }
-        for (owner, system, points) in flames {
-            self.pcf.start(*owner, system, *points, &self.pcf_library);
+        for p in playing {
+            if p.stopped {
+                self.pcf.follow(p.key, p.points);
+            } else {
+                self.pcf.start(p.key, p.system, p.points, &self.pcf_library);
+            }
         }
         let dt = if paused {
             0.
@@ -432,13 +435,11 @@ impl ProjectileVisuals {
             match load_sprite_sized(vfs, &name, 1024) {
                 Ok(mut sprite) => {
                     // SpriteCard: $addself flames add (ONE, ONE_MINUS_SRC_ALPHA in
-                    // spritecard_dx9; approximated as additive), smoke alpha-blends.
-                    sprite.kind = if vfs
-                        .material_value(&name, "$addself")
-                        .ok()
-                        .flatten()
-                        .is_some()
-                    {
+                    // spritecard_dx9; approximated as additive), $additive ones do,
+                    // smoke alpha-blends.
+                    let value = |key: &str| vfs.material_value(&name, key).ok().flatten();
+                    let adds = value("$additive").is_some_and(|v| v.trim() == "1");
+                    sprite.kind = if adds || value("$addself").is_some() {
                         3
                     } else {
                         2
@@ -456,6 +457,8 @@ impl ProjectileVisuals {
             .chain(crate::explosion_particles::MATERIALS)
             .chain(crate::muzzle_effects::MATERIALS)
             .chain(crate::env_beam::MATERIALS)
+            .chain(&[crate::npc_makers::rappel::line::MATERIAL])
+            .chain(crate::map_effects::MATERIALS)
             .collect::<std::collections::BTreeSet<_>>()
         {
             match load_sprite(vfs, name) {

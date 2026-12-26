@@ -1,7 +1,7 @@
 //! Damage to the props of `game/server/props.cpp` CBreakableProp that damage can reach.
 //! `prop_dynamic` only takes the inputs: nothing here hits it yet.
 
-use super::{finish, Damage, Inventory, Physics, Scene, World};
+use super::{finish, Attacker, Damage, Inventory, Physics, Scene, World};
 use crate::entities::number;
 use crate::gameplay::{breakable_damage, hits};
 
@@ -16,7 +16,7 @@ impl Inventory {
         (id, damage): (usize, &Damage),
     ) {
         let entity = &world.entities[id];
-        if scene.hit_button(world, id, damage.attacker.activator()) {
+        if scene.answers_hit(world, id, damage) {
             return;
         }
         let enough = damage.dissolve || damage.amount >= number(entity, "minhealthdmg", 0.);
@@ -45,6 +45,22 @@ impl Inventory {
         // Also from damage that takes nothing (DAMAGE_EVENTS_ONLY).
         scene.report_health(world, id, health, activator);
         scene.fire(id, "OnTakeDamage", activator);
+    }
+}
+
+impl Scene {
+    /// OnTakeDamage of what does without health: a button is pushed, and the player's crowbar
+    /// opens an ammo crate. False for everything else.
+    fn answers_hit(&mut self, world: &World, id: usize, damage: &Damage) -> bool {
+        if !self.is_ammo_crate(id) {
+            return self.hit_button(world, id, damage.attacker.activator());
+        }
+        let club = damage.kind & crate::player_damage::DMG_CLUB != 0;
+        if club && damage.attacker == Attacker::Player {
+            self.sounds.push(crate::player_use::SOUNDS[0].into());
+            self.use_ammo_crate(world, id);
+        }
+        true
     }
 }
 

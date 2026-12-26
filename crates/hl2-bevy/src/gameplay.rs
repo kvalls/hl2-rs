@@ -56,6 +56,9 @@ pub enum Action {
     Confirm,
     Cancel,
     Previous,
+    Weapon {
+        name: String,
+    },
     Reload,
     Use,
     ToggleZoom,
@@ -355,7 +358,7 @@ impl Gameplay {
     ) -> Result<Self> {
         let mut scene = Scene::with_campaign(&world, new_game);
         scene.load_choreography(&world, vfs)?;
-        scene.load_vehicles(&world, vfs);
+        scene.load_seats(&world, vfs);
         actors::prepare_choreography_animations(&mut world, vfs, &scene);
         let map = world.name.clone();
         let npcs = actors::prepare_npcs(&mut world, vfs, &map, revision, &scene);
@@ -375,7 +378,7 @@ impl Gameplay {
         }
         let mut ai = hl2_simulation::ai::runtime::AiRuntime::new(&world, Some(vfs));
         ai.enabled = AI_ENABLED.load(std::sync::atomic::Ordering::Relaxed);
-        // The Props tab: every installed (and map pak) model with a .phy.
+        scene.load_vehicles(&world, vfs);
         Ok(Self::from_prepared(
             world,
             empty::PreparedGameplay {
@@ -621,11 +624,6 @@ impl Gameplay {
         }
         Arc::make_mut(&mut self.world).merge_model_tables(loaded);
     }
-    fn push_shot_effect(&mut self, effect: ShotEffect) {
-        self.shot_serial += 1;
-        self.shot_effects
-            .push((self.shot_serial, self.scene.time, effect));
-    }
     pub fn consume_attacks(&mut self) {
         self.primary_consumed = true;
         self.secondary_consumed = true;
@@ -698,7 +696,7 @@ impl Gameplay {
         self.tick_npc_makers(physics, player, eye, direction);
         self.inventory.water_level = if fly { 0 } else { player.water };
         self.weapons_stage(physics, player, eye, direction);
-        self.tick_crates(physics, player);
+        self.tick_crates(physics);
         for (id, state) in self.scene.states.iter().enumerate() {
             physics.set_entity(id, state.origin, state.rotation, state.collides());
         }

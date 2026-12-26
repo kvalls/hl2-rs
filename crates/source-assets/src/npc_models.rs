@@ -64,6 +64,8 @@ const MANHACK_GIBS: [&str; 6] = [
     "models/gibs/manhack_gib06.mdl",
 ];
 const SCANNER_GIB_SPEED: f32 = 375.;
+/// The middle of 550 to 800.
+const HELICOPTER_GIB_SPEED: f32 = 675.;
 const SCANNER_GIB_LIFE: f32 = 25.;
 
 /// Gib lists of NPC classes that break apart in code, not from their model's .phy: the same
@@ -82,6 +84,36 @@ pub fn add_class_gibs(world: &mut modkit_core::World) {
         let gibs = class_gibs(&MANHACK_GIBS);
         world.model_breaks.entry(key).or_insert(gibs);
     }
+    for key in keys(world, "npc_helicopter") {
+        world.model_breaks.entry(key).or_insert(helicopter_gibs());
+    }
+}
+
+/// Chopper_BecomeChunks: the body, the cockpit and the tail fall as they were, and three smaller
+/// pieces fly off for five seconds.
+fn helicopter_gibs() -> Vec<modkit_core::BreakModel> {
+    let gib = |name: &str, offset: [f32; 3]| modkit_core::BreakModel {
+        model: format!("models/gibs/helicopter_brokenpiece_{name}.mdl"),
+        ragdoll: false,
+        offset: offset.into(),
+        health: 0.,
+        fade_time: 0.,
+        debris: Some(false),
+        motion_disabled: false,
+        burst: Some(0.),
+    };
+    let whole = [
+        gib("06_body", [0.; 3]),
+        gib("04_cockpit", [100., 0., -38.]),
+        gib("05_tailfan", [-175., 0., 0.]),
+    ];
+    let loose = ["01", "02", "03"].map(|name| modkit_core::BreakModel {
+        fade_time: 5.,
+        debris: Some(true),
+        burst: Some(HELICOPTER_GIB_SPEED),
+        ..gib(name, [0.; 3])
+    });
+    whole.into_iter().chain(loose).collect()
 }
 
 fn class_gibs(models: &[&str]) -> Vec<modkit_core::BreakModel> {
@@ -112,6 +144,7 @@ pub fn map_default_model(class: &str) -> Option<&'static str> {
             | "npc_combine_camera"
             | "npc_barnacle"
             | "npc_cscanner"
+            | "npc_helicopter"
             | "npc_manhack"
             | "npc_crow"
             | "npc_pigeon"

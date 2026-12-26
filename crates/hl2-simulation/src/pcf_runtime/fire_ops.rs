@@ -22,8 +22,8 @@ fn ages(p: &Particle, t: f32) -> (f32, f32) {
 }
 
 /// The sum of this tick's "random force" forces (one draw per system and tick, as
-/// before); "twist around axis" is per particle and applied in `movement`. Any other
-/// force is counted as unsupported.
+/// before); "twist around axis" is per particle and applied in `movement`, the pull towards
+/// a control point in [`super::held`]. Any other force is counted as unsupported.
 pub(super) fn random_forces(runtime: &mut Runtime, def: &ParticleSystem) -> Vec3 {
     let mut sum = Vec3::ZERO;
     for f in &def.forces {
@@ -39,7 +39,7 @@ pub(super) fn random_forces(runtime: &mut Runtime, def: &ParticleSystem) -> Vec3
                     lerp(min.z, max.z, runtime.random()),
                 );
             }
-            "twist around axis" => {}
+            "twist around axis" | "Pull towards control point" => {}
             other => runtime.unsupported(other),
         }
     }

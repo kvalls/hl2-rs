@@ -83,6 +83,20 @@ pub(super) fn rappeller(scene: &mut Scene, d: &Delivery) -> bool {
     begins
 }
 
+impl Scene {
+    /// Brings one entity of a template into the world by itself: the one that comes with the
+    /// player from the last map. The template does not make it again.
+    pub(crate) fn bring_template_child(&mut self, id: usize) {
+        for children in self.templates.values_mut() {
+            if let Some(at) = children.iter().position(|(child, ..)| *child == id) {
+                let (_, visible, enabled) = children.remove(at);
+                let state = &mut self.states[id];
+                (state.killed, state.visible, state.enabled) = (false, visible, enabled);
+            }
+        }
+    }
+}
+
 /// ForceSpawn.
 pub(super) fn template(scene: &mut Scene, d: &Delivery) -> bool {
     if d.input != "forcespawn" {

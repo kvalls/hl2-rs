@@ -15,7 +15,9 @@ use rapier3d::prelude::{
 /// (SF_PHYSPROP_START_ASLEEP) woke on what it rests on at the first step:
 /// d1_trainstation_02's cupcop_can fell into the static trash can under it and set off
 /// trashcan_trigger and the cop's scene. Moving bodies still wake it on contact.
-fn sleeping_on_fixed(context: &PairFilterContext) -> bool {
+/// Two bodies created asleep leave each other alone as well: d2_coast_04's road signs stand on
+/// constraints that bear less than they weigh until something wakes them.
+fn both_rest(context: &PairFilterContext) -> bool {
     let bodies = context.bodies;
     let sleeping = |b: Option<RigidBodyHandle>| {
         b.and_then(|b| bodies.get(b))
@@ -23,8 +25,9 @@ fn sleeping_on_fixed(context: &PairFilterContext) -> bool {
     };
     let fixed =
         |b: Option<RigidBodyHandle>| b.and_then(|b| bodies.get(b)).is_none_or(|b| b.is_fixed());
-    (sleeping(context.rigid_body1) && fixed(context.rigid_body2))
-        || (sleeping(context.rigid_body2) && fixed(context.rigid_body1))
+    let (first, second) = (context.rigid_body1, context.rigid_body2);
+    let rests = |b| sleeping(b) || fixed(b);
+    rests(first) && rests(second) && (sleeping(first) || sleeping(second))
 }
 
 impl Physics {
@@ -50,7 +53,7 @@ impl PhysicsHooks for WorldSideMaterials {
     /// The player controller's contact filter: the shadow touches only movable
     /// (dynamic) bodies, never world geometry, doors or the object the player holds.
     fn filter_contact_pair(&self, context: &PairFilterContext) -> Option<SolverFlags> {
-        if sleeping_on_fixed(context) {
+        if both_rest(context) {
             return None;
         }
         if self.hitboxes.contains(&context.collider1) || self.hitboxes.contains(&context.collider2)
@@ -66,8 +69,9 @@ impl PhysicsHooks for WorldSideMaterials {
                 }
             }
         }
-        if self.clip_brushes.contains(&context.collider1)
-            || self.clip_brushes.contains(&context.collider2)
+        let clip = |c| self.clip_brushes.contains(&c);
+        if (clip(context.collider1) || clip(context.collider2))
+            && !super::vehicles::meets_clip(context)
         {
             return None;
         }
@@ -117,15 +121,32 @@ impl PhysicsHooks for WorldSideMaterials {
         // prop on the floor (owner report: stacked crates sat higher than native).
         let colliders = context.colliders;
         let skin = |c| colliders.get(c).map_or(0., |c| c.contact_skin());
+        let bodies = context.bodies;
+        let fixed =
+            |b: Option<RigidBodyHandle>| b.and_then(|b| bodies.get(b)).is_none_or(|b| b.is_fixed());
         let shared = skin(context.collider1).min(skin(context.collider2));
+        // An object that a motor turns in place passes what is within its margin: Rapier's
+        // joint and contact would jam it (d1_canals_03's stirrer).
+        let margin_of = |c: ColliderHandle, b: Option<RigidBodyHandle>, other| {
+            let held = b.is_some_and(|b| self.turned_in_place.contains(&b)) && fixed(other);
+            if held {
+                skin(c)
+            } else {
+                0.
+            }
+        };
+        let margin = margin_of(context.collider1, context.rigid_body1, context.rigid_body2)
+            + margin_of(context.collider2, context.rigid_body2, context.rigid_body1);
         let (collider1, collider2) = (context.collider1, context.collider2);
         let ModifiableContacts::Rigid(manifold) = &mut context.contacts else {
             return;
         };
-        if shared > 0. {
+        if shared + margin > 0. {
             for contact in manifold.solver_contacts.iter_mut() {
-                contact.dist += shared;
+                contact.dist += shared + margin;
             }
+        }
+        if shared > 0. {
             return;
         }
         let n = *manifold.normal;

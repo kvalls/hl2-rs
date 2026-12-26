@@ -167,7 +167,7 @@ impl Depth {
         distance: f32,
     ) -> bool {
         self.blocked(game, false, eye, ray, distance)
-            || physics.sight_blocked(eye, eye + ray * distance, &|id| {
+            || physics.view_blocked(eye, eye + ray * distance, &|id| {
                 !self.1.mapped(id) && game.scene.states.get(id).is_some_and(|s| s.is_visible())
             })
     }

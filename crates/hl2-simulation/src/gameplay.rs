@@ -27,7 +27,7 @@ mod viewmodel;
 pub use health::{fall_damage, npc_health, npc_max_health, npc_spawn_health};
 pub use hits::{blood_color, breakable_health, bullet_impulse, prop_data_of, BloodColor};
 pub use pickups::PickupEvent;
-pub use precache::{extra_sound_cues, projectile_models, required_weapons};
+pub use precache::{extra_sound_cues, projectile_models, required_weapons, thrown_models};
 pub(crate) use viewmodel::activity_sequence;
 pub(crate) use weapon_script::duration;
 use weapon_script::{cone, fallback_duration, fire_rate, is_automatic};
@@ -689,7 +689,7 @@ impl Inventory {
         for (id, e) in world.entities.iter().enumerate() {
             if scene.states[id].killed
                 || !scene.states[id].enabled
-                || !e.class().starts_with("item_") && !weapons.contains_key(e.class())
+                || !pickups::loose(e.class(), weapons)
                 || scene.states[id].origin.distance(feet + Vec3::Z * 24.) > 48.
             {
                 continue;
@@ -697,7 +697,7 @@ impl Inventory {
             // Found, whether or not he has a use for it.
             scene.fire(id, "OnCacheInteraction", usize::MAX);
             let taken = self
-                .take_item(e.class(), weapons)
+                .take_item(e.class(), weapons, scene.skill.ammo_quantity_scale())
                 .unwrap_or_else(|| self.take_weapon(e, weapons, scene));
             if taken {
                 pickups::taken(scene, id, e);
@@ -1246,8 +1246,7 @@ impl Inventory {
                         continue;
                     }
                     // TakeDamage -> PassesDamageFilter: friends or damagefilter refuse damage.
-                    if hits::refuse_filtered_damage(world, scene, id, damage.attacker, damage.kind)
-                    {
+                    if hits::refuse_damage(world, scene, id, damage.blow()) {
                         scene.npc_hit_forces.remove(&id);
                         continue;
                     }
@@ -1320,7 +1319,7 @@ impl Inventory {
                         }
                     }
                     let dead = scene.states[id].value <= 0.;
-                    scene.fire(id, "OnDamaged", usize::MAX);
+                    hits::fire_damaged(world, scene, id);
                     if dead {
                         let origin = scene.states[id].origin;
                         hits::flame_out(scene, id, origin, true);
@@ -1676,7 +1675,7 @@ impl Inventory {
     }
 }
 use hits::is_character;
-pub use hits::{damage_refused, player_damage_refused, refuse_damage};
+pub use hits::{damage_refused, player_damage_refused};
 /// The struck entity's side of one bullet or club hit, shared by the player's weapons
 /// and NPC operators: VPhysicsTakeDamage's force at the hit point (bullets: the ammo's
 /// CalculateBulletDamageForce impulse; melee: damage x ImpulseScale(75, 4), kg in/s with
@@ -1733,7 +1732,7 @@ pub fn apply_hit(
     }
     // DispatchTraceAttack -> PassesDamageFilter, before TraceAttack: friends neither bleed nor lose health.
     let kind = hits::bullet_kind(ammo_type, melee);
-    if hits::refuse_filtered_damage(world, scene, id, attacker.attacker(), kind) {
+    if hits::refuse_damage(world, scene, id, (attacker.attacker(), kind, damage)) {
         return false;
     }
     hits::record_hit_location(scene, (id, e.class()), hit, melee);
@@ -1790,7 +1789,7 @@ pub fn apply_hit(
     });
     scene.states[id].value -= damage;
     let push = direction * force;
-    hits::report_hit(scene, id, attacker.player, (damage, push), melee);
+    hits::report_hit(world, scene, id, attacker.player, (damage, push), melee);
     if scene.states[id].value <= 0. {
         hits::finish_npc_hit_death(
             scene,
@@ -2032,7 +2031,7 @@ pub fn npc_fire_bullets(
                 Some(hitbox) => hitbox,
             }
         });
-        let player_hit = player_distance.filter(|t| *t < world_distance);
+        let player_hit = hits::meets_player(scene, shot, player_distance, world_distance);
         // The impact (or RagdollImpact) strikes client ragdolls along the shot, which also
         // crosses cracked windows up to what it hit (TraceAttackToTriggers).
         let end = shot.origin + direction * player_hit.unwrap_or(world_distance);
@@ -2042,7 +2041,7 @@ pub fn npc_fire_bullets(
         });
         scene.shot_breakable_surfs((shot.origin, end), shot.attacker);
         if let Some(t) = player_hit {
-            out.player_hits.push((shot.origin, shot.damage));
+            (out.player_hits).push((shot.origin, hits::strike_player(scene, shot)));
             // CBasePlayer::TraceAttack bleeds before OnTakeDamage (which refuses the damage
             // while gordon_invulnerable is on), and CWeaponAR2::DoImpactEffect adds its
             // AR2Impact on the player too (native hall run: both show on a player hit).

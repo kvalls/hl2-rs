@@ -204,24 +204,17 @@ impl Player {
             self.velocity += gained;
             self.wish_velocity += gained;
         }
-        self.swept_velocity = self.velocity;
-        let base = self.base_velocity;
-        self.velocity += base;
-        self.swim_along(world, dt);
-        self.velocity -= base;
+        self.carried_along((world, dt), Self::swim_along);
     }
 
     /// The rest of WaterMove: where the velocity takes him.
     fn swim_along(&mut self, world: &impl CollisionWorld, dt: f32) {
+        self.swept_velocity = self.velocity;
         let (from, maxs) = (self.feet, self.hull_maxs());
         let to = from + self.velocity * dt;
         if world.trace_hull(from, to, HULL_MINS, maxs).fraction < 1. {
             if self.grounded {
-                // It carries him along by itself.
-                let base = self.base_velocity;
-                self.velocity -= base;
                 self.step_move(world, dt);
-                self.velocity += base;
             } else {
                 self.slide(world, dt);
             }

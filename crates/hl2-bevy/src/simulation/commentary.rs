@@ -25,6 +25,7 @@ pub(super) fn before_gameplay_tick(
             .flashlight
             .set_infinite_aux_power(ui.source.cheats && ui.source.infinite_aux_power);
     }
+    super::vehicle::keys(sim, game);
     if !game.scene.commentary.enabled {
         let commands = std::mem::take(&mut game.scene.player_mods.client_commands);
         run_commands(sim, game, ui, commands);
@@ -167,6 +168,9 @@ pub(super) fn sample_report(
     physics: &hl2_simulation::physics::Physics,
 ) -> serde_json::Value {
     let mut report = game.report(physics);
+    if let (Some(ride), Some(map)) = (game.scene.vehicles.report(physics), report.as_object_mut()) {
+        map.insert("vehicle".into(), serde_json::json!(ride));
+    }
     if game.scene.commentary.enabled
         && let Some(map) = report.as_object_mut()
     {

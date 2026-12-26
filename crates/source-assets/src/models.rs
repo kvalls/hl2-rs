@@ -331,6 +331,7 @@ use collision::append_map_collision;
 pub mod ai_activities;
 mod entity_rigs;
 mod geometry;
+mod header;
 mod hull;
 mod pickups;
 mod prefetch;
@@ -410,6 +411,7 @@ fn append_entity_models(world: &mut World, vfs: &Vfs) {
                     | "prop_dynamic_override"
                     | "prop_door_rotating"
                     | "prop_ragdoll"
+                    | "prop_vehicle_airboat"
                     | "raggib"
                     | "prop_vehicle_choreo_generic"
             )
@@ -497,7 +499,7 @@ fn load_surface_materials(world: &mut World, vfs: &Vfs, warnings: &mut Vec<Strin
 }
 
 fn has_model_physics(kind: &str) -> bool {
-    kind.starts_with("prop_physics")
+    modkit_core::moves_by_physics(kind)
         || physical_pickup(kind)
         || charger_model(kind).is_some()
         || matches!(kind, "item_ammo_crate" | "item_item_crate")
@@ -651,6 +653,10 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
             &mut collision_attempted,
         );
         record_npc_mass(&world.entities, &mut world.model_mass, instance, model.mass);
+        if let Some(sight) = model.sight {
+            let known = world.model_sight.entry(instance.asset_key());
+            known.or_insert(sight);
+        }
         // Breakable props: prop_data from the MDL keyvalues, plus .phy break blocks.
         chunks::record_prop_breaks(
             (

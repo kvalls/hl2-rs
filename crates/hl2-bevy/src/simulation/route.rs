@@ -9,6 +9,9 @@ use modkit_core::movement::TICK;
 use serde::Deserialize;
 use std::path::Path;
 
+mod fight;
+pub use fight::{Arms, FAR, Foe};
+
 /// How far ahead on the way the walker aims.
 const LOOK_AHEAD: f32 = 72.;
 /// The keys are let go this far before a stop; friction takes the rest of the way.
@@ -31,6 +34,12 @@ const KEY_HOLD: f32 = 9.;
 const STUCK_AFTER: f64 = 0.6;
 /// How long one try to get round it lasts (s).
 const SIDESTEP: f64 = 0.5;
+/// With nobody to fight for this long (s) he fills up the magazine he shot from.
+const LULL: f64 = 0.3;
+/// Where shots and blows go: from a character's face down to its chest.
+const CHEST: Vec3 = Vec3::new(0., 0., -14.);
+/// Half as wide as somebody's chest: the view is on him when it is no further off.
+const CHEST_WIDTH: f32 = 9.;
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(untagged)]
@@ -67,6 +76,8 @@ pub struct Step {
     pub keys: Option<[f32; 2]>,
     #[serde(rename = "use")]
     pub press_use: bool,
+    /// Keeps Use pressed for so many seconds: at a wall charger.
+    pub hold: f64,
     pub wait: f64,
     /// Part of an entity I/O line, in lower case: `scene_name.start`.
     pub until: Option<String>,
@@ -80,12 +91,19 @@ pub struct Step {
     pub hop: bool,
     /// Strikes or shoots as long as the step lasts.
     pub attack: bool,
+    /// Fights this character, by its name or class, until it is dead: aims at it and strikes
+    /// or shoots. With the same name in `go` he goes after it.
+    pub fight: Option<String>,
+    /// Keeps to the route whoever is in sight.
+    pub calm: bool,
     pub crouch: bool,
     pub sprint: bool,
     pub slow: bool,
     /// Puts the player's feet there at once. Only for a stretch that this game cannot walk yet
     /// (a ladder): a playtest walks everything else.
     pub set: Option<[f32; 3]>,
+    /// Takes this weapon in hand when the step begins, if he has it.
+    pub weapon: Option<String>,
     pub actions: Vec<crate::gameplay::Action>,
 }
 
@@ -96,6 +114,21 @@ impl Step {
             Some(Go::Place(place)) => Some(place.into()),
             _ => None,
         }
+    }
+
+    /// Whom he goes after, wherever it moves.
+    fn chased(&self) -> Option<&String> {
+        match &self.go {
+            Some(Go::Entity(name)) => self.fight.as_ref().filter(|f| *f == name),
+            _ => None,
+        }
+    }
+
+    /// What he does at once when the step begins.
+    pub fn begins_with(&self) -> Vec<crate::gameplay::Action> {
+        let take = |name: &String| crate::gameplay::Action::Weapon { name: name.clone() };
+        let weapon = self.weapon.iter().map(take);
+        self.actions.iter().cloned().chain(weapon).collect()
     }
 }
 
@@ -109,6 +142,11 @@ pub struct Seen<'a> {
     pub yaw: f32,
     pub pitch: f32,
     pub place_of: &'a dyn Fn(&str) -> Option<Vec3>,
+    /// Everybody in sight who could shoot him, nearest first, and whether none of them sees
+    /// somebody who stands at a place.
+    pub foes: &'a [Foe],
+    pub hidden: &'a dyn Fn(Vec3) -> bool,
+    pub arms: Arms,
 }
 
 /// What the player's hands do this tick (angles in degrees, side positive to the right).
@@ -119,6 +157,12 @@ pub struct Hands {
     pub forward: f32,
     pub side: f32,
     pub press_use: bool,
+    /// Use stays down.
+    pub hold_use: bool,
+    pub attack: bool,
+    pub reload: bool,
+    /// The weapon he takes in hand.
+    pub takes: Option<String>,
     /// The step that starts with this tick.
     pub starts: Option<usize>,
 }
@@ -131,13 +175,24 @@ pub struct Walker {
     since: Option<f64>,
     arrived: Option<f64>,
     from: Vec2,
-    used: bool,
+    /// When Use was pressed in this step.
+    used: Option<f64>,
     heard: bool,
+    /// Whether he shot or struck since he last reloaded, and when he last did or had somebody
+    /// to fight.
+    shot: bool,
+    busy: f64,
     turning: Vec2,
     keys: (i8, i8),
     pressed_since: f64,
     sidestep: Option<(f64, i8)>,
     last_side: i8,
+    fight: fight::Fight,
+    /// The weapon his route wants, whether a fight changed what he holds, and when he last
+    /// reached for another weapon.
+    wanted: Option<String>,
+    fought: bool,
+    asked: f64,
     /// What went wrong, for the log.
     pub troubles: Vec<String>,
 }
@@ -179,13 +234,19 @@ impl Walker {
             since: None,
             arrived: None,
             from: Vec2::ZERO,
-            used: false,
+            used: None,
             heard: false,
+            shot: false,
+            busy: 0.,
             turning: Vec2::ZERO,
             keys: (0, 0),
             pressed_since: 0.,
             sidestep: None,
             last_side: -1,
+            fight: Default::default(),
+            wanted: None,
+            fought: false,
+            asked: 0.,
             troubles: Vec::new(),
         })
     }
@@ -197,6 +258,14 @@ impl Walker {
     /// The current step and its number.
     pub fn step(&self) -> Option<(usize, &Step)> {
         self.steps.get(self.at).map(|step| (self.at, step))
+    }
+
+    /// Leaves the rest of the way out.
+    pub fn end(&mut self, why: &str) {
+        if !self.done() {
+            self.troubles.push(format!("step {}: {why}", self.at));
+            self.at = self.steps.len();
+        }
     }
 
     /// I/O lines of the map since the last tick.
@@ -226,24 +295,98 @@ impl Walker {
             hands.starts = Some(self.at);
         }
         let step = self.steps.get(self.at)?.clone();
-        let way = self.way(seen.feet.truncate());
-        self.turn(seen, &step, way, &mut hands);
+        let act = self.reflex(seen, &step);
+        hands.takes = self.reaches_for(seen, &step, act.is_some());
+        let way = match (act, step.chased()) {
+            (Some(act), _) => act.way,
+            (None, Some(name)) => (seen.place_of)(name).and_then(|place| {
+                let to = place.truncate() - seen.feet.truncate();
+                (to.length() > REACH + 6.).then(|| to.normalize())
+            }),
+            (None, None) => self.way(seen.feet.truncate()),
+        };
+        hands.attack = step.attack && act.is_none();
+        self.turn(seen, (&step, act), way, &mut hands);
+        if act.is_some() {
+            self.sidestep = None; // He stands because he wants to.
+        }
         self.press_keys(seen, way, &mut hands);
         if let Some([forward, side]) = step.keys {
             (hands.forward, hands.side) = (forward, side);
         }
         let resting = self.turning.length() < 25.;
-        hands.press_use = step.press_use && !self.used && self.arrived.is_some() && resting;
-        self.used |= hands.press_use;
+        let first = step.press_use && self.used.is_none() && act.is_none();
+        hands.press_use = first && self.arrived.is_some() && resting;
+        self.used = self.used.or(hands.press_use.then_some(seen.time));
+        hands.hold_use = self.used.is_some_and(|at| seen.time - at < step.hold);
+        let shoots = hands.attack || act.is_some_and(|act| act.shoots);
+        hands.reload = self.reloads(seen, &step, shoots);
         Some(hands)
+    }
+
+    /// Whoever stands in sight and could shoot him comes before the route, whose step waits.
+    fn reflex(&mut self, seen: &Seen, step: &Step) -> Option<fight::Act> {
+        let jumps = step.jump || step.hop || step.rise;
+        let busy = step.keys.is_some() || step.set.is_some() || jumps || step.calm;
+        if busy || step.chased().is_some() {
+            return None;
+        }
+        let here = (seen.time, seen.feet);
+        let act = (self.fight).tick(here, seen.foes, seen.hidden, &seen.arms)?;
+        let waits = |at: f64| at + f64::from(TICK);
+        self.since = self.since.map(waits);
+        self.arrived = self.arrived.map(waits);
+        // Back to the charger afterwards.
+        self.used = self.used.filter(|_| step.hold <= 0.);
+        Some(act)
+    }
+
+    /// What he takes in hand now: a gun for a fight, and what his route wants again once he
+    /// strikes or fights with it.
+    fn reaches_for(&mut self, seen: &Seen, step: &Step, fights: bool) -> Option<String> {
+        const AGAIN: f64 = 0.7;
+        self.fought |= fights;
+        if !fights && !step.attack && step.fight.is_none() {
+            return None;
+        }
+        let gun = || (seen.arms.gun.clone()).or_else(|| Some("weapon_crowbar".into()));
+        let want = if fights { gun() } else { self.wanted.clone() };
+        let want = want.filter(|_| self.fought);
+        let Some(want) = want.filter(|want| *want != seen.arms.weapon) else {
+            self.fought &= fights;
+            return None;
+        };
+        let now = seen.time - self.asked >= AGAIN;
+        self.asked = if now { seen.time } else { self.asked };
+        now.then_some(want)
+    }
+
+    /// Whether he reloads now: he shot, and nobody he fights has been there for a moment (a
+    /// step without `fight` takes him behind cover). A full magazine ignores the key.
+    fn reloads(&mut self, seen: &Seen, step: &Step, attacks: bool) -> bool {
+        let foe = (step.fight.as_ref()).is_some_and(|name| (seen.place_of)(name).is_some());
+        self.shot |= attacks;
+        if attacks || foe {
+            self.busy = seen.time;
+        }
+        let empty = seen.arms.rounds == Some(0);
+        let now = self.shot && (seen.time - self.busy > LULL || empty);
+        self.shot &= !now;
+        now
     }
 
     fn begin(&mut self, seen: &Seen) {
         self.since = Some(seen.time);
         self.arrived = None;
         self.from = seen.feet.truncate();
-        self.used = false;
+        self.used = None;
         self.heard = false;
+        if let Some(weapon) = &self.steps[self.at].weapon {
+            (self.wanted, self.fought) = (Some(weapon.clone()), false);
+        }
+        if self.steps[self.at].chased().is_some() {
+            return;
+        }
         if let Some(Go::Entity(name)) = &self.steps[self.at].go {
             if let Some(thing) = (seen.place_of)(name).map(|place| place.truncate()) {
                 let before = (thing - self.from).normalize_or_zero() * REACH;
@@ -261,6 +404,7 @@ impl Walker {
         step.wait <= 0.
             && step.until.is_none()
             && !step.press_use
+            && step.fight.is_none()
             && (self.steps.get(self.at + 1)).is_some_and(|s| s.place().is_some())
     }
 
@@ -281,7 +425,10 @@ impl Walker {
         }
         let late = seen.time - since > step.timeout;
         let there = self.arrived.is_some_and(|at| seen.time - at >= step.wait);
-        let done = there && (!step.press_use || self.used) && (step.until.is_none() || self.heard);
+        let done = there
+            && (!step.press_use || self.used.is_some_and(|at| seen.time - at >= step.hold))
+            && (step.until.is_none() || self.heard)
+            && (step.fight.as_ref()).is_none_or(|name| (seen.place_of)(name).is_none());
         if late && !done {
             let name = step.label.clone().unwrap_or_default();
             self.troubles.push(format!(
@@ -308,7 +455,8 @@ impl Walker {
             } else {
                 0.
             };
-            let last = step.wait > 0. || step.until.is_some() || step.press_use;
+            let last =
+                step.wait > 0. || step.until.is_some() || step.press_use || step.fight.is_some();
             let goes_on = (self.steps.get(index + 1)).is_some_and(|s| s.place().is_some());
             if along + ahead <= length || last || !goes_on {
                 let point = from + line.normalize_or_zero() * (along + ahead).min(length);
@@ -321,7 +469,13 @@ impl Walker {
     }
 
     /// Turns the view like a hand on a mouse: quicker the further off it is, never at once.
-    fn turn(&mut self, seen: &Seen, step: &Step, way: Option<Vec2>, hands: &mut Hands) {
+    fn turn(
+        &mut self,
+        seen: &Seen,
+        (step, act): (&Step, Option<fight::Act>),
+        way: Option<Vec2>,
+        hands: &mut Hands,
+    ) {
         let towards = |target: Vec3| {
             let to = target - seen.eye;
             let flat = to.truncate().length();
@@ -334,11 +488,17 @@ impl Walker {
             })
         };
         let ahead = way.map(|way| Vec2::new(way.y.atan2(way.x).to_degrees(), 0.));
+        let foe = step.fight.as_ref().and_then(|name| (seen.place_of)(name));
+        let foe = match act {
+            Some(act) => act.shoots.then_some(act.look - CHEST),
+            None => foe,
+        };
         let wanted = match &step.look {
+            _ if act.is_some() => act.and_then(|act| towards(act.look)),
             Some(Look::Place(place)) => towards(Vec3::from(*place)),
             Some(Look::Direction(angles)) => Some(Vec2::from(*angles)),
             Some(Look::Entity(name)) => (seen.place_of)(name).map_or(ahead, towards),
-            None => ahead,
+            None => foe.map_or(ahead, |place| towards(place + CHEST)),
         };
         let error = wanted.map_or(Vec2::ZERO, |w| {
             Vec2::new(wrap(w.x - seen.yaw), w.y - seen.pitch)
@@ -351,6 +511,12 @@ impl Walker {
         }
         hands.yaw = wrap(seen.yaw + self.turning.x * TICK);
         hands.pitch = (seen.pitch + self.turning.y * TICK).clamp(-89., 89.);
+        if let Some(foe) = foe {
+            let wide = (CHEST_WIDTH / foe.distance(seen.eye)).atan().to_degrees();
+            let aimed = error.length() < wide.max(ON_TARGET / 2.);
+            let (often, down) = fight::trigger(&seen.arms);
+            hands.attack |= aimed && (seen.time * often).fract() < down;
+        }
         // Someone who wants to use a thing looks at it first.
         if step.press_use && error.length() > ON_TARGET {
             self.turning = self.turning.clamp_length_min(26.);
@@ -436,6 +602,9 @@ mod tests {
                 yaw,
                 pitch,
                 place_of: &statue,
+                foes: &[],
+                hidden: &|_| false,
+                arms: Arms::default(),
             }) else {
                 break;
             };
@@ -508,6 +677,85 @@ mod tests {
     }
 
     #[test]
+    fn use_stays_down_at_a_charger() {
+        let trail = walk(
+            serde_json::json!([{"look": "statue", "use": true, "hold": 1.5}]),
+            10.,
+            (99., ""),
+        );
+        let held = trail.iter().filter(|(_, hands)| hands.hold_use).count() as f32 * TICK;
+        assert!((1.45..1.55).contains(&held), "{held}");
+        assert_eq!(trail.iter().filter(|(_, h)| h.press_use).count(), 1);
+    }
+
+    #[test]
+    fn a_route_that_ends_early_says_where() {
+        let mut walker = Walker::new(vec![Step::default(), Step::default()]).unwrap();
+        walker.end("he died");
+        walker.end("again");
+        assert!(walker.done());
+        assert_eq!(walker.troubles, ["step 0: he died"]);
+    }
+
+    #[test]
+    fn a_step_can_begin_with_a_weapon_in_hand() {
+        let step: Step =
+            serde_json::from_str(r#"{"weapon": "weapon_crowbar", "wait": 1.0}"#).unwrap();
+        let crowbar = |a: &crate::gameplay::Action| matches!(a, crate::gameplay::Action::Weapon { name } if name == "weapon_crowbar");
+        assert!(step.begins_with().iter().all(crowbar));
+        assert_eq!(step.begins_with().len(), 1);
+    }
+
+    #[test]
+    fn a_fight_goes_on_until_the_other_is_dead() {
+        let route = serde_json::json!([
+            {"fight": "statue", "go": "statue", "timeout": 9.0},
+            {"fight": "nobody"},
+            {"go": [0, 0]}
+        ]);
+        let mut walker = Walker::new(serde_json::from_value(route).unwrap()).unwrap();
+        let mut feet = Vec3::ZERO;
+        let (mut yaw, mut pitch, mut pulls, mut held) = (0., 0., 0, false);
+        let mut reloads = Vec::new();
+        for tick in 0..400 {
+            let time = f64::from(tick) * f64::from(TICK);
+            // Somebody walks away from him and falls after five seconds.
+            let foe = Vec3::new(200., 100. + time as f32 * 20., 62.);
+            let place = |name: &str| (name == "statue" && time < 5.).then_some(foe);
+            let seen = Seen {
+                time,
+                feet,
+                eye: feet + Vec3::Z * 64.,
+                velocity: Vec3::X * 190.,
+                yaw,
+                pitch,
+                place_of: &place,
+                foes: &[],
+                hidden: &|_| false,
+                arms: Arms::default(),
+            };
+            let hands = walker.tick(&seen).unwrap();
+            (yaw, pitch) = (hands.yaw, hands.pitch);
+            let turned = glam::Mat2::from_angle(yaw.to_radians());
+            let pressed = turned * Vec2::new(hands.forward, -hands.side);
+            feet += (pressed.normalize_or_zero() * 190. * TICK).extend(0.);
+            pulls += i32::from(hands.attack && !held);
+            held = hands.attack;
+            reloads.extend(hands.reload.then_some(time));
+            assert_eq!(walker.at, if time < 5. { 0 } else { 2 }, "at {time}");
+            if (4.0..4.99).contains(&time) {
+                let away = foe.truncate().distance(feet.truncate());
+                assert!((25. ..60.).contains(&away), "{away} at {time}");
+            }
+        }
+        assert!((15..26).contains(&pulls), "{pulls}");
+        // Once, as soon as the other has fallen.
+        assert_eq!(reloads.len(), 1, "{reloads:?}");
+        assert!((5.2..5.5).contains(&reloads[0]), "{reloads:?}");
+        assert!(walker.troubles.is_empty(), "{:?}", walker.troubles);
+    }
+
+    #[test]
     fn a_step_waits_for_its_event_and_gives_up_in_time() {
         let route = serde_json::json!([{"until": "door.open", "timeout": 3.0}, {"wait": 0.1}]);
         let line = "(1.50) input relay: Door.Open()";
@@ -524,6 +772,9 @@ mod tests {
             yaw: 0.,
             pitch: 0.,
             place_of: &nowhere,
+            foes: &[],
+            hidden: &|_| false,
+            arms: Arms::default(),
         };
         assert!(walker.tick(&seen(0.)).is_some());
         walker.tick(&seen(3.1));

@@ -1,4 +1,5 @@
 mod crates;
+mod damage_outputs;
 mod pickups;
 mod refused_hits;
 mod shotgun;

@@ -511,6 +511,9 @@ fn apply_active_controls(
         }
     }
     if typing {
+        if let Some(game) = game.as_deref_mut() {
+            game.use_held = false;
+        }
         return;
     }
     // +klook routes forward/back into keyboard pitch. Until cl_mouselook is modeled,

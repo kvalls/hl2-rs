@@ -42,6 +42,31 @@ impl Liquids {
             .find(|volume| volume.holds(point))
             .map(|volume| volume.liquid)
     }
+
+    /// Where a line from outside first gets into a liquid, as a part of the line.
+    pub fn enter(&self, start: Vec3, end: Vec3) -> Option<(f32, Liquid)> {
+        (self.0.iter())
+            .filter_map(|volume| Some((volume.span(start, end)?.0, volume.liquid)))
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+    }
+
+    /// How far a point is under the surface, straight up; 0 outside. Water may be made of
+    /// several brushes, one on top of the other.
+    pub fn depth(&self, point: Vec3) -> f32 {
+        const REACH: f32 = 8192.;
+        let mut top = point;
+        loop {
+            let above = top + Vec3::Z * REACH;
+            let higher = (self.0.iter())
+                .filter(|volume| volume.holds(top))
+                .filter_map(|volume| volume.span(top, above))
+                .fold(0f32, |higher, (_, leave)| higher.max(leave * REACH));
+            if higher < 0.01 {
+                return top.z - point.z;
+            }
+            top.z += higher;
+        }
+    }
 }
 
 impl Volume {
@@ -67,6 +92,24 @@ impl Volume {
             planes: brush.planes.clone(),
             liquid,
         }
+    }
+
+    /// The part of a line inside, as fractions of the line.
+    fn span(&self, start: Vec3, end: Vec3) -> Option<(f32, f32)> {
+        let (mut enter, mut leave) = (0f32, 1f32);
+        for plane in &self.planes {
+            let from = plane.normal.dot(start) - plane.distance;
+            let to = plane.normal.dot(end) - plane.distance;
+            if from > 0. && to > 0. {
+                return None;
+            }
+            if from > 0. {
+                enter = enter.max(from / (from - to));
+            } else if to > 0. {
+                leave = leave.min(from / (from - to));
+            }
+        }
+        (enter < leave).then_some((enter, leave))
     }
 
     fn holds(&self, point: Vec3) -> bool {
@@ -107,5 +150,44 @@ mod tests {
         assert_eq!(slime, Some(Liquid::Slime));
         assert_eq!(liquids.at(Vec3::new(200., 0., -4.)), None, "solid");
         assert!(Liquids::new(&brushes[2..]).is_empty());
+    }
+
+    fn pool(min: Vec3, max: Vec3) -> Brush {
+        let planes = Vec3::AXES.into_iter().enumerate().flat_map(|(axis, unit)| {
+            let plane = |normal, distance| Plane { normal, distance };
+            [plane(unit, max[axis]), plane(-unit, -min[axis])]
+        });
+        Brush {
+            contents: 0x20,
+            planes: planes.collect(),
+        }
+    }
+
+    /// Two pools, one on top of the other: the surface is at 100.
+    fn liquids() -> Liquids {
+        let (low, high) = (Vec3::new(-50., -50., 0.), Vec3::new(50., 50., 60.));
+        Liquids::new(&[pool(low, high), pool(low.with_z(60.), high.with_z(100.))])
+    }
+
+    #[test]
+    fn a_line_from_above_meets_the_surface() {
+        let hit = liquids().enter(Vec3::Z * 120., Vec3::Z * 20.);
+        let (part, liquid) = hit.unwrap();
+        assert!(
+            (part - 0.2).abs() < 1e-5 && liquid == Liquid::Water,
+            "{part}"
+        );
+        assert_eq!(liquids().enter(Vec3::Z * 120., Vec3::Z * 101.), None);
+        let beside = Vec3::X * 60.;
+        assert_eq!(liquids().enter(beside + Vec3::Z * 120., beside), None);
+    }
+
+    #[test]
+    fn depth_counts_through_water_of_several_brushes() {
+        let liquids = liquids();
+        for (height, depth) in [(110., 0.), (99., 1.), (30., 70.)] {
+            let found = liquids.depth(Vec3::Z * height);
+            assert!((found - depth).abs() < 0.05, "{height}: {found}");
+        }
     }
 }

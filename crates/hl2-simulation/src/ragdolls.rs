@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 mod death;
 mod friction;
+mod magnets;
 mod prop_gib;
 #[cfg(test)]
 use death::physics_bone;
@@ -288,7 +289,7 @@ impl Ragdolls {
             self.skipped += 1;
             return;
         }
-        let death = scene.npc_death_forces.remove(&source);
+        let death = magnets::death_force(world, scene, source);
         let hit_bone = scene.npc_force_bones.remove(&source);
         let parents: Vec<_> = rig.bones.iter().map(|b| b.parent).collect();
         if let Some((force, position)) = death {
@@ -497,6 +498,7 @@ impl Ragdolls {
             if flags & SF_RAGDOLLPROP_STARTASLEEP != 0 {
                 physics.ragdoll_sleep(&bodies);
             }
+            physics.hold_ragdoll(world, id, bodies[0]);
             // SetAbsAngles(vec3_angle): the entity's model space is unrotated from now on;
             // its origin follows the root solid.
             let state = &mut scene.states[id];

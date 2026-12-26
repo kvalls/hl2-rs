@@ -23,7 +23,8 @@ impl Gameplay {
         }
     }
     /// This tick's actions. CHL2_Player::PlayerRunCommand: no +USE on a barnacle; and a ladder
-    /// that takes the key keeps it from everything else.
+    /// that takes the key keeps it from everything else. In a vehicle the key asks to get out,
+    /// and the weapons are away.
     pub(super) fn take_actions(
         &mut self,
         player: &Player,
@@ -32,8 +33,12 @@ impl Gameplay {
         fly: bool,
     ) -> Vec<super::Action> {
         let mut actions = std::mem::take(&mut self.actions);
+        let seated = self.scene.in_vehicle();
         let ladders = &mut self.scene.trains.player_ladders;
-        let elsewhere = fly || self.scene.vehicles.occupied();
+        if seated {
+            actions.retain(|action| !action.of_weapons());
+        }
+        let elsewhere = fly || seated;
         if elsewhere {
             ladders.cancel();
         }

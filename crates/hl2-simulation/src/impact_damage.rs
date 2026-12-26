@@ -78,7 +78,7 @@ pub fn slices(world: &World, entity: usize) -> bool {
     let Some(e) = world.entities.get(entity) else {
         return false;
     };
-    if !e.class().starts_with("prop_physics") && e.class() != "item_item_crate" {
+    if !crate::brush_solidity::is_breakable_prop(e.class()) {
         return false;
     }
     e.get("Damagetype").is_some_and(|v| v.trim() == "1")
@@ -242,14 +242,16 @@ pub fn world_sticks(
             if !seen.insert(id) {
                 continue;
             }
-            let sticky = world.entities.get(id).is_some_and(|e| {
-                e.class().starts_with("prop_physics") || e.class() == "item_item_crate"
-            }) && world
-                .model_instances
-                .iter()
-                .find(|i| i.entity == Some(id))
-                .and_then(|i| world.model_prop_data.get(&i.asset_key()))
-                .is_some_and(|d| d.world_stick);
+            let sticky = world
+                .entities
+                .get(id)
+                .is_some_and(|e| crate::brush_solidity::is_breakable_prop(e.class()))
+                && world
+                    .model_instances
+                    .iter()
+                    .find(|i| i.entity == Some(id))
+                    .and_then(|i| world.model_prop_data.get(&i.asset_key()))
+                    .is_some_and(|d| d.world_stick);
             // IsWorld: world geometry (no entity, not a free body).
             if !sticky || event.entities[other].is_some() || event.masses[other] > 0. {
                 continue;
@@ -561,7 +563,7 @@ pub fn queue_prop_damage(
             let Some(entity) = world.entities.get(id) else {
                 continue;
             };
-            if (!entity.class().starts_with("prop_physics") && entity.class() != "item_item_crate")
+            if !crate::brush_solidity::is_breakable_prop(entity.class())
                 || scene.states.get(id).is_none_or(|s| s.killed)
                 || event.entities[other] == Some(id)
             {

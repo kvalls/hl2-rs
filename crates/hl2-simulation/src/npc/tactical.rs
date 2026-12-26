@@ -1,7 +1,12 @@
 //! The node searches of CAI_TacticalServices: cover from a threat, a line of fire to it.
 use super::graph::{nearest_usable, pop_nearest};
 use super::{Controller, COVER_NODE_LOCK};
+use crate::npc_probe::{walks_to, NpcCollisionWorld, Query};
 use glam::Vec3;
+
+/// The places FindLateralLos tries: so many on each side, so far apart.
+const LATERAL_CHECKS: i32 = 5;
+const LATERAL_STEP: f32 = 48.;
 
 impl Controller {
     /// CAI_TacticalServices::FindCoverNode: from the usable node nearest `near` (the
@@ -51,6 +56,27 @@ impl Controller {
             }
         }
         None
+    }
+    /// CAI_TacticalServices::FindLateralLos: where `entity` stands at `feet`, else the first
+    /// place that `fits` in steps to its left and right, nearest first, if it walks there in a
+    /// straight line.
+    pub fn find_lateral_los<W: NpcCollisionWorld>(
+        &self,
+        world: &W,
+        entity: usize,
+        (feet, forward): (Vec3, Vec3),
+        query: Query<'_>,
+        fits: impl Fn(Vec3) -> bool,
+    ) -> Option<Vec3> {
+        let ground = self.actors.get(&entity)?.ground;
+        if fits(feet) {
+            return Some(feet);
+        }
+        let right = Vec3::new(forward.y, -forward.x, 0.).normalize_or_zero() * LATERAL_STEP;
+        (1..=LATERAL_CHECKS)
+            .flat_map(|step| [-step, step])
+            .map(|step| feet + right * step as f32)
+            .find(|&place| fits(place) && walks_to(world, feet, place, ground, query))
     }
     /// CAI_TacticalServices::FindLosNode (FLANKTYPE_NONE): from the usable node nearest
     /// `origin` (the NPC), visit nodes nearest-first by distance from `origin`, skipping

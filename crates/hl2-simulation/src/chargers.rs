@@ -1,6 +1,7 @@
 //! Wall-mounted health and suit chargers (`item_healthcharger` / `CNewWallHealth` in Source SDK
 //! `game/server/hl2/item_healthkit.cpp`, `item_suitcharger` / `CNewRecharge` in
-//! `game/server/hl2/func_recharge.cpp`).
+//! `game/server/hl2/func_recharge.cpp`). By @OrbitalMan (PR #5, 8c1311d6). No map of the campaign has
+//! the brushes `func_healthcharger` and `func_recharge`.
 
 use crate::{
     entities::{Scene, State},
@@ -19,6 +20,16 @@ const CHARGE_INTERVAL: f64 = 0.1;
 const DENY_SOUND_DELAY: f64 = 0.62;
 const LOOP_SOUND_DELAY: f64 = 0.56;
 const FL_STEP: f32 = 1.0 / 7.0;
+
+/// Everything the chargers play, for the map's sound preload.
+pub const SOUNDS: [&str; 6] = [
+    "WallHealth.Deny",
+    "WallHealth.Start",
+    "WallHealth.LoopingContinueCharge",
+    "SuitRecharge.Deny",
+    "SuitRecharge.Start",
+    "SuitRecharge.ChargingLoop",
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChargerKind {
@@ -133,6 +144,8 @@ impl ChargerState {
 #[derive(Default)]
 pub struct Chargers {
     items: BTreeMap<usize, ChargerState>,
+    /// The host reads skill.cfg after the map's entities were made: the first tick takes it.
+    sized: bool,
 }
 
 impl Chargers {
@@ -422,6 +435,9 @@ impl Scene {
     pub(crate) fn tick_chargers(&mut self, world: &World) {
         if self.chargers.items.is_empty() {
             return;
+        }
+        if !std::mem::replace(&mut self.chargers.sized, true) {
+            self.chargers.refresh_skill(world, &self.skill);
         }
         let due: Vec<usize> = self
             .chargers

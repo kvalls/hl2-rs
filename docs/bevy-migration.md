@@ -77,7 +77,7 @@ The milestones planned before replacing `main` were partly completed: the render
 
 ## Entity and weapon fixture
 
-`launch-bevy.cmd --map d1_trainstation_02 --movement-script test-inputs/bevy-entities-weapons.json --capture artifacts/bevy-entities-weapons.png --report artifacts/bevy-entities-weapons.json` checks a closed/open/reclosed station doorway, E use, bucket confirmation, pistol primary fire, SMG grenade ammo and delayed AR2 launch. `actions` are one-shot commands; held `primary`/`secondary` replace the previous held state alongside movement. `send` targets named map entities for controlled setup. Deployment delays must elapse before firing. Labels include gameplay state and a 128-unit forward ray; the final report checks entity presentation against collider/scene poses. It does not prove an ordinary campaign playthrough.
+`launch-bevy.cmd --map d1_trainstation_02 --movement-script test-inputs/bevy-entities-weapons.json --capture artifacts/bevy-entities-weapons.png --report artifacts/bevy-entities-weapons.json` checks a closed/open/reclosed station doorway, E use, bucket confirmation, pistol primary fire, SMG grenade ammo and delayed AR2 launch. `actions` are one-shot commands; held `primary`/`secondary`/`use_held` (the Use key stays down, for wheels and chargers) replace the previous held state alongside movement. `send` targets named map entities for controlled setup. Deployment delays must elapse before firing. Labels include gameplay state and a 128-unit forward ray; the final report checks entity presentation against collider/scene poses. It does not prove an ordinary campaign playthrough.
 
 ## Shared HUD and capture fixture
 

@@ -6,9 +6,9 @@ fn sun_sight_stops_at_sky_and_passes_through_prop_gaps() {
     let physics = Physics::new(&world);
     let center = world.model_instances[0].origin + Vec3::Z * 10.;
     let start = center - Vec3::Y * 40.;
-    assert!(!physics.sight_blocked(start, start + Vec3::Y * 10., &|_| true));
-    assert!(physics.sight_blocked(start, center, &|_| true));
-    assert!(!physics.sight_blocked(center - Vec3::X * 40., center + Vec3::X * 40., &|_| true));
+    assert!(!physics.sight_blocked(start, start + Vec3::Y * 10., &[]));
+    assert!(physics.sight_blocked(start, center, &[]));
+    assert!(!physics.sight_blocked(center - Vec3::X * 40., center + Vec3::X * 40., &[]));
 }
 
 #[test]

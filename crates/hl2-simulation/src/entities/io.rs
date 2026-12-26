@@ -1,6 +1,7 @@
 //! Entity I/O: firing outputs, resolving targets, queuing and delivering inputs, and +USE.
 
 use super::{glob, inputs, number, pushers::Blocker, Pending, PhysGunPickup, Scene};
+use crate::brush_solidity::is_breakable_prop;
 use glam::Vec3;
 use modkit_core::{Entity, World};
 
@@ -201,11 +202,9 @@ impl Scene {
             self.use_button(world, id, usize::MAX);
         } else if entity.class() == super::vehicles::CLASS {
             self.send(id, "Use", "");
-        } else {
+        } else if !self.vehicles.board(id) {
             self.tell_use(world, id);
-            if crate::brush_solidity::is_breakable_prop(entity.class())
-                || entity.class().starts_with("npc_")
-            {
+            if is_breakable_prop(entity.class()) || entity.class().starts_with("npc_") {
                 return true;
             }
             // CBasePlayer::FindUseEntity: a part that has no use of its own stands for what it
@@ -220,11 +219,11 @@ impl Scene {
     /// a gravity gun pickup or a punt (activator: the player).
     pub fn prop_physgun_pickup(&mut self, world: &World, id: usize, reason: PhysGunPickup) {
         let class = world.entities.get(id).map_or("", |e| e.class());
-        if source_assets::models::supply_model(class).is_some() || class == "item_item_crate" {
+        if source_assets::models::supply_model(class).is_some() {
             self.fire(id, "OnCacheInteraction", usize::MAX);
             return;
         }
-        if !class.starts_with("prop_physics") && class != "func_physbox" {
+        if !is_breakable_prop(class) && class != "func_physbox" {
             return;
         }
         self.physics_attackers.insert(id, self.time);
@@ -237,12 +236,15 @@ impl Scene {
         if class != "func_physbox" && reason != PhysGunPickup::Punt {
             self.fire(id, "OnPlayerPickup", usize::MAX);
         }
+        if class == "item_item_crate" {
+            self.crate_physgun_pickup(world, id, reason);
+        }
     }
 
     /// OnPhysGunDrop (+USE drop or throw, gravity gun drop or launch).
     pub fn prop_physgun_drop(&mut self, world: &World, id: usize) {
         let class = world.entities.get(id).map_or("", |e| e.class());
-        if class.starts_with("prop_physics") || class == "func_physbox" {
+        if is_breakable_prop(class) || class == "func_physbox" {
             self.physics_attackers.insert(id, self.time);
             self.fire(id, "OnPhysGunDrop", usize::MAX);
         }
@@ -290,10 +292,7 @@ impl Scene {
                 .push((id, input, p.parameter.clone(), p.activator));
             return;
         }
-        let (npc, physics_prop) = (
-            class.starts_with("npc_"),
-            crate::brush_solidity::is_breakable_prop(class),
-        );
+        let (npc, physics_prop) = (class.starts_with("npc_"), is_breakable_prop(class));
         if (npc || physics_prop) && self.ignite_input(world, id, npc, &input, &p.parameter) {
             return;
         }
