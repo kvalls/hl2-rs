@@ -1,5 +1,31 @@
 # Local validation — 2026-10-05
 
+## Isolated receipt and closure cases (2026-12-26)
+
+Each of 33 toy children used only invented numbers and private files.
+The reader sampled each announced fact, then checked the final file
+inventory, diagnostics and the real child exit. A separate decoder
+compared 186 notices and 185 files with the expected case matrix.
+
+| Evidence that looked sufficient in isolation | Histories still rejected |
+|---|---:|
+| Six valid leading notices and samples | 5 |
+| Expected final inventory | 8 |
+| Zero child exit code | 29 |
+
+These sets overlap. After six valid notices, a trailing line, nonzero
+exit, error message, changed file and unexpected file each caused
+one refusal. A notice preceding its file also failed even though
+the final inventory was complete. A transient change restored before
+the last sample matched at both endpoints. The recorded values cannot
+prove uninterrupted contents or the truth of the invented facts.
+
+The test observed one process ID reused across separate children and
+ties in sample timestamps. Joining by case and ordinal preserved their
+separation. The reader rejected 192 coherent single-byte changes and
+six shortened histories in memory. An independent review rejected 12
+altered records. Windows only. No desktop, game or debugger integration.
+
 ## Repeated masks and conditional cache histories (2026-12-26)
 
 Three separate 32-stop series agreed on the mask pattern. Each had

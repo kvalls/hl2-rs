@@ -1,5 +1,17 @@
 # STATUS
 
+## Why the command refusal remains unexplained (2026-12-26 PWâ€“PZ)
+
+The earlier accepted getter run did not record enough facts to replay
+the later command guard. In the rejected run the guard failed before
+logging the failing snapshot. The final watcher record contains no
+reported failure. That cannot recover the missing snapshot.
+
+In an isolated test, five children supplied six consistent notices
+before a later check failed. A deliberate change and restoration
+between samples escaped the endpoint test. Neither result repairs
+the rejected run. No new game process or control request was made.
+
 ## The forwarded mask does not recover the request history (2026-12-26 PSâ€“PV)
 
 All three earlier series have one 0x400 mask followed by 31 instances

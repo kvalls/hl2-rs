@@ -1,5 +1,29 @@
 # Sources and native research
 
+## Interpreting a failed ownership check (2026-12-26)
+
+The older getter supervisor checked for one matching game process
+and a live handle. It recorded successful helper returns. The more
+recent guard also checks the foreground snapshot, desktop and clip,
+additional game identities, job ownership, image and window details.
+The older success cannot establish that the newer checks would pass.
+
+In the rejected run a combined ownership test failed before either
+helper. Its first part can short-circuit the child check. The failing
+snapshot was never recorded. Neither earlier clean samples nor a later
+foreground observation supply that missing evidence.
+
+A background failure reported after the first eligibility check can
+escape the foreground's initial error-list test. The watcher in this
+run closed with an empty failure list. Under the reviewed append-only
+behavior this excludes a completed ordinary error report. It does
+not exclude an unsampled conflict. No cause was assigned.
+
+A terminal notice can precede the result of continuing the event.
+A separate result for the same event, evidence of later progress,
+a recorded control decision, peer retirement and final closure answer
+different questions. None can be supplied retrospectively by a test.
+
 ## What a blend mask includes (2026-12-26)
 
 On the candidate setup path, a request of minus one takes a stored

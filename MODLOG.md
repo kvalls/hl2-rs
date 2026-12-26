@@ -1,5 +1,25 @@
 # MODLOG
 
+## 2026-12-26 â€” Separating notification from closure
+
+- Agent/model â€” Codex Desktop, GPT-6 family, exact identifier unavailable.
+  Guard_review compared guard records. Endpoints reviewed concurrent
+  errors. Chronology independently decoded the fabricated receipts.
+- Changed â€” Documented why a terminal notification and even a full
+  set of consistent notices cannot establish clean completion.
+- Why â€” The retail notification came before evidence of continuation.
+  The failed ownership decision did not retain its inputs.
+- Tested how â€” Reviewed the two supervisors as files. Used 33 standalone
+  toy children with invented facts, synchronized notifications, final
+  inventories and actual child exit status.
+- Result â€” Three histories passed the sampled checks, including one
+  deliberate change and restoration between samples. Thirty failed.
+  A reused process ID and tied timestamps required separate run keys.
+- Still broken or not tested â€” No live integration, approved retry,
+  recovered refusal reason or accepted retail handoff. No Rust changes.
+- Next â€” Check actual reuse of output and frame addresses in the older
+  recordings. Keep every comparison tied to its two observation keys.
+
 ## 2026-12-26 â€” Separating blend arguments from cache decisions
 
 - Agent/model â€” Codex Desktop, GPT-6 family, exact identifier unavailable.

@@ -1,5 +1,18 @@
 # Design
 
+## Physical address reuse across stops (2026-12-26)
+
+Compare the first three initializer returns in each earlier recording.
+For any shared address, retain both stop keys, the byte range, the
+meaning of the buffer at each stop and both observed values. Separate
+the eleven pose words from the unclassified tail. Check which earlier
+unselected output positions were later sampled under another mask.
+
+Compare actual same-address differences with what a statically matched
+frame or buffer offset would predict. A changed value bounds a difference
+between observations. It cannot identify a writer. Equal endpoints
+cannot exclude intervening changes. Never fill gaps using another stop.
+
 ## Checking the gap between a terminal stop and shutdown (2026-12-26)
 
 Review which notifications were possible before the terminal event's
