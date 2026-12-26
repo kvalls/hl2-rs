@@ -10,6 +10,8 @@ use std::collections::BTreeMap;
 pub struct Grounds {
     read: bool,
     heard: BTreeMap<usize, char>,
+    /// What the player stood on a tick ago (m_chPreviousTextureType); nothing in the air.
+    under: char,
 }
 
 impl Scene {
@@ -25,12 +27,14 @@ impl Scene {
         !grounds.heard.is_empty()
     }
 
-    /// CEnvPlayerSurfaceTrigger::PlayerSurfaceChanged with the game material of the ground (None
-    /// in the air, which changes nothing): `gamematerial` is a character's code (78, N: sand).
+    /// The end of CGameMovement::CategorizePosition: a change of the ground's game material, to
+    /// nothing in the air too, goes to CEnvPlayerSurfaceTrigger::PlayerSurfaceChanged.
+    /// `gamematerial` is a character's code (78, N: sand).
     pub fn player_stands_on(&mut self, world: &World, ground: Option<char>) {
-        let Some(ground) = ground else {
+        let ground = ground.unwrap_or('\0');
+        if std::mem::replace(&mut self.parts.grounds.under, ground) == ground {
             return;
-        };
+        }
         for (id, heard) in self.parts.grounds.heard.clone() {
             let watched = number(self.ent(world, id), "gamematerial", 0.) as u32;
             let watched = char::from_u32(watched).unwrap_or('\0');
@@ -88,11 +92,12 @@ mod tests {
         };
         let (rock, sand) = (Some('C'), Some('N'));
         assert_eq!(steps(&mut scene, &[rock, None, rock, Some('D')]), [0., 0.]);
-        // A jump over the sand does not count as leaving it.
-        assert_eq!(steps(&mut scene, &[sand, None, sand]), [1., 0.]);
-        assert_eq!(steps(&mut scene, &[rock, Some('D')]), [1., 1.]);
+        // A jump leaves the sand and comes back to it.
+        assert_eq!(steps(&mut scene, &[sand, sand, None, None]), [1., 1.]);
+        assert_eq!(steps(&mut scene, &[sand]), [2., 1.]);
+        assert_eq!(steps(&mut scene, &[rock, Some('D')]), [2., 2.]);
         scene.send_named("sand", "Disable", "", 0.);
         steps(&mut scene, &[None]);
-        assert_eq!(steps(&mut scene, &[sand]), [1., 1.]);
+        assert_eq!(steps(&mut scene, &[sand]), [2., 2.]);
     }
 }
