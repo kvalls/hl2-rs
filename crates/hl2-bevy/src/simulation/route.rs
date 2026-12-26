@@ -11,7 +11,7 @@ use std::path::Path;
 
 mod fight;
 mod past;
-pub use fight::{Arms, FAR, Foe};
+pub use fight::{Arms, Foe};
 
 /// How far ahead on the way the walker aims.
 const LOOK_AHEAD: f32 = 72.;
@@ -93,6 +93,8 @@ pub struct Step {
     pub fight: Option<String>,
     /// Keeps to the route whoever is in sight.
     pub calm: bool,
+    /// He has a mounted gun in his hands: he stays, and shoots with it at everybody in its range.
+    pub mounted: bool,
     pub crouch: bool,
     pub sprint: bool,
     pub slow: bool,
@@ -257,6 +259,12 @@ impl Walker {
         self.steps.get(self.at).map(|step| (self.at, step))
     }
 
+    /// How far away somebody may be whom he takes on.
+    pub fn range(&self) -> f32 {
+        let mounted = self.step().is_some_and(|(_, step)| step.mounted);
+        [fight::FAR, fight::MOUNTED_FAR][usize::from(mounted)]
+    }
+
     /// Leaves the rest of the way out.
     pub fn end(&mut self, why: &str) {
         if !self.done() {
@@ -292,6 +300,11 @@ impl Walker {
             hands.starts = Some(self.at);
         }
         let step = self.steps.get(self.at)?.clone();
+        let mounted = Seen {
+            arms: Arms::mounted(),
+            ..*seen
+        };
+        let seen = if step.mounted { &mounted } else { seen };
         let act = self.reflex(seen, &step);
         hands.takes = self.reaches_for(seen, &step, act.is_some());
         // Without a round left he has to walk up to whomever the step names.
@@ -345,8 +358,8 @@ impl Walker {
     /// strikes or fights with it.
     fn reaches_for(&mut self, seen: &Seen, step: &Step, fights: bool) -> Option<String> {
         const AGAIN: f64 = 0.7;
-        self.fought |= fights;
-        if !fights && !step.attack && step.fight.is_none() {
+        self.fought |= fights && !step.mounted;
+        if step.mounted || !fights && !step.attack && step.fight.is_none() {
             return None;
         }
         let gun = || (seen.arms.gun.clone()).or_else(|| Some("weapon_crowbar".into()));

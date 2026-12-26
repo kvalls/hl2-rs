@@ -642,7 +642,14 @@ impl NpcMakers {
         };
         // The held template exists once; makers sharing a TemplateName and every later
         // spawn create a new entity from it.
-        let copy = maker.plain.is_some() || maker.template_used || !self.held.contains(&template);
+        // CNPCSpawnDestination::OnSpawnedNPC gives the child a name; the held template keeps its
+        // own, so a renamed child is a new entity too.
+        let name = destination.and_then(|d| world.entities[d].get("RenameNPC"));
+        let name = name.filter(|n| !n.is_empty());
+        let copy = maker.plain.is_some()
+            || name.is_some()
+            || maker.template_used
+            || !self.held.contains(&template);
         let class = world.entities[template].class();
         let maker_entity = &world.entities[id];
         let (origin, yaw) = if radius_mode {
@@ -676,6 +683,7 @@ impl NpcMakers {
         if copy {
             let mut keys = maker.plain.unwrap_or_default();
             keys.push(("spawnflags", spawnflags.to_string()));
+            keys.extend(name.map(|n| ("targetname", n.to_owned())));
             self.copy_requests.push(CopyRequest {
                 maker: id,
                 template,
@@ -742,13 +750,7 @@ impl NpcMakers {
         destination: Option<usize>,
     ) {
         if let Some(dest) = destination {
-            // CNPCSpawnDestination::OnSpawnedNPC.
-            if world.entities[dest]
-                .get("RenameNPC")
-                .is_some_and(|n| !n.is_empty())
-            {
-                scene.unsupported_input("info_npc_spawn_destination", "RenameNPC");
-            }
+            // CNPCSpawnDestination::OnSpawnedNPC (RenameNPC: the copy was made with it).
             scene.fire(dest, "OnSpawnNPC", child);
             let delay = number(&world.entities[dest], "ReuseDelay", 1.);
             self.destination_free_at
@@ -1105,6 +1107,53 @@ mod tests {
         tick(&world, &mut scene, &physics, None, 0.015);
         assert!(scene.makers.makers[&2].live.is_empty());
         assert_eq!(scene.makers.makers[&3].live, vec![id]);
+    }
+
+    #[test]
+    fn a_destination_names_the_child_and_the_template_stays_as_it_is() {
+        // d1_canals_01a's gallery: its assault goals look for the names of the destinations.
+        let world = floor_world(vec![
+            entity(&[("classname", "worldspawn")]),
+            entity(&[
+                ("classname", "npc_metropolice"),
+                ("targetname", "gallery_cop_template"),
+                ("spawnflags", "2048"),
+            ]),
+            entity(&[
+                ("classname", "npc_template_maker"),
+                ("targetname", "maker"),
+                ("TemplateName", "gallery_cop_template"),
+                ("DestinationGroup", "group"),
+                ("CriterionVisibility", "2"),
+                ("StartDisabled", "1"),
+                ("MaxNPCCount", "3"),
+            ]),
+            entity(&[
+                ("classname", "info_npc_spawn_destination"),
+                ("targetname", "group"),
+                ("origin", "100 0 40"),
+                ("RenameNPC", "gallery_left_cop"),
+            ]),
+        ]);
+        let mut scene = Scene::new(&world);
+        let physics = Physics::new(&world);
+        let viewer = Viewer {
+            eye: Vec3::new(500., 0., 64.),
+            forward: Vec3::X,
+            feet: Vec3::new(500., 0., 0.),
+            crouched: false,
+            notarget: false,
+        };
+        scene.send_named("maker", "Spawn", "", 0.);
+        scene.tick(&world, Vec3::splat(9999.), 0.015);
+        tick(&world, &mut scene, &physics, Some(viewer), 0.015);
+        let requests = std::mem::take(&mut scene.makers.copy_requests);
+        assert_eq!(requests.len(), 1);
+        let name = ("targetname", "gallery_left_cop".to_owned());
+        assert!(requests[0].keys.contains(&name));
+        assert_eq!(requests[0].origin, Vec3::new(100., 0., 40.));
+        assert!(scene.makers.held(1) && scene.states[1].killed);
+        assert!(scene.diagnostics.unsupported.is_empty());
     }
 
     #[test]

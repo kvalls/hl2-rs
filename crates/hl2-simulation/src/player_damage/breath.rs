@@ -23,13 +23,24 @@ pub(super) struct Breath {
 }
 
 impl PlayerDamage {
+    /// Another map has its own clock: air, the next hit and recovery stay as far off as they were.
+    pub fn rebase_clock(&mut self, old: f64, new: f64) {
+        let shift = new - old;
+        self.tbd_prev += shift;
+        self.breath.lasts_until += shift;
+        self.breath.hurts_at += shift;
+        if let Some(seen) = &mut self.breath.seen {
+            *seen += shift;
+        }
+    }
+
     /// Once a tick. `air`: the eyes are over water, or the suit has power for its breather.
     pub fn breathe(&mut self, inv: &Inventory, now: f64, air: bool) -> Option<DamageInfo> {
         if inv.health <= 0. {
             return None;
         }
         let breath = &mut self.breath;
-        // A new life, another map, or he flew through the walls meanwhile.
+        // A new life, or he flew through the walls meanwhile.
         if (breath.seen).is_none_or(|seen| (now - seen).abs() > 0.5) {
             breath.lasts_until = now + AIR;
         }
@@ -122,5 +133,40 @@ mod tests {
         assert_eq!(damage.sounds, ["Player.DrownStart"]);
         assert_eq!(health, [70., 80., 90., 100.]);
         assert_eq!(damage.bits() & (DMG_DROWN | DMG_DROWNRECOVER), 0);
+    }
+
+    #[test]
+    fn he_goes_on_drowning_and_recovering_on_the_next_map() {
+        let mut inv = Inventory::default();
+        let mut damage = PlayerDamage::default();
+        let under = |damage: &mut PlayerDamage, inv: &mut Inventory, from: f64, to: f64| {
+            let mut hits = Vec::new();
+            for tick in 0..((to - from) / 0.015) as u32 {
+                let now = from + f64::from(tick) * 0.015;
+                if let Some(info) = damage.breathe(inv, now, false) {
+                    hits.push(now);
+                    damage.take(inv, info);
+                }
+            }
+            hits
+        };
+        // The second hit half a second before the change, from a late clock to an early one.
+        let hits = under(&mut damage, &mut inv, 500., 508.5);
+        assert_eq!(hits.len(), 2, "{hits:?}");
+        damage.rebase_clock(508.5, 1.);
+        let hits = under(&mut damage, &mut inv, 1., 3.);
+        assert_eq!(hits.len(), 2, "{hits:?}");
+        assert!((hits[0] - 1.5).abs() < 0.05, "{hits:?}");
+        assert_eq!(inv.health, 60.);
+        // The same while he gets it back: ten every two seconds, whatever the clock says.
+        assert!(damage.breathe(&inv, 3., true).is_none());
+        damage.check_time_based(&mut inv, 3.);
+        assert_eq!(inv.health, 70.);
+        damage.rebase_clock(3., 900.);
+        for (now, health) in [(901.9, 70.), (902.1, 80.)] {
+            assert!(damage.breathe(&inv, now, true).is_none());
+            damage.check_time_based(&mut inv, now);
+            assert_eq!(inv.health, health, "at {now}");
+        }
     }
 }

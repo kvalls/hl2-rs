@@ -525,6 +525,20 @@ impl Scene {
     }
 }
 
+/// What every goal for people who keep busy takes.
+fn busy_goal_takes(input: &str) -> bool {
+    matches!(
+        input,
+        "activate"
+            | "deactivate"
+            | "updateactors"
+            | "forcenpctoactbusy"
+            | "forcethisnpctoactbusy"
+            | "forcethisnpctoleave"
+            | "setbusysearchrange"
+    )
+}
+
 /// Whether an input belongs to the AI runtime (`Scene::ai_inputs`).
 fn is_ai_input(class: &str, input: &str) -> bool {
     let everybodys = ["forgetentity", "updateenemymemory", "setrelationship"];
@@ -563,27 +577,14 @@ fn is_ai_input(class: &str, input: &str) -> bool {
         "ai_battle_line" => matches!(input, "activate" | "deactivate"),
         "ai_ally_manager" => matches!(input, "replenish" | "setmaxallies" | "setmaxmedics"),
         "aiscripted_schedule" => matches!(input, "startschedule" | "stopschedule"),
-        "ai_goal_actbusy" => matches!(
-            input,
-            "activate"
-                | "deactivate"
-                | "forcenpctoactbusy"
-                | "forcethisnpctoactbusy"
-                | "forcethisnpctoleave"
-                | "setbusysearchrange"
-        ),
-        "ai_goal_actbusy_queue" => matches!(
-            input,
-            "activate"
-                | "deactivate"
-                | "forcenpctoactbusy"
-                | "forcethisnpctoactbusy"
-                | "forcethisnpctoleave"
-                | "setbusysearchrange"
-                | "movequeueup"
-                | "playerstartedblocking"
-                | "playerstoppedblocking"
-        ),
+        "ai_goal_actbusy" => busy_goal_takes(input),
+        "ai_goal_actbusy_queue" => {
+            busy_goal_takes(input)
+                || matches!(
+                    input,
+                    "movequeueup" | "playerstartedblocking" | "playerstoppedblocking"
+                )
+        }
         "info_node_link" | "info_node_link_controller" => matches!(input, "turnon" | "turnoff"),
         "info_node_hint" => matches!(input, "enablehint" | "disablehint"),
         "ai_relationship" => matches!(input, "applyrelationship" | "revertrelationship"),

@@ -297,6 +297,9 @@ pub(super) fn refuse_damage(
     {
         return true;
     }
+    if (world.entities.get(id)).is_some_and(crate::bullseyes::takes_no_damage) {
+        return true;
+    }
     if !super::damage_refused(world, scene, id, attacker) {
         return !scene.passes_damage_filter(world, id, attacker, kind);
     }

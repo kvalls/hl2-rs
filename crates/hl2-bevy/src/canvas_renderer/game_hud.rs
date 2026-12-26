@@ -7,6 +7,7 @@ pub(super) fn draw(hud: &Hud, game: &Gameplay, ui: &Console) {
         .set_poisoned(game.player_damage.hud_poisoned(&game.inventory));
     let hint = game.scene.intro.key_hint.as_ref();
     hud.source.set_key_hint(hint, &ui.source.config.keys);
+    hud.source.set_vehicle(game.scene.vehicles.rounds());
     hud.source.draw_status(
         &game.inventory,
         &game.weapons,

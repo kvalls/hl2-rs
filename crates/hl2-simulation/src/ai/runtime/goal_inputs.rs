@@ -10,8 +10,10 @@ use modkit_core::World;
 use std::collections::BTreeMap;
 mod actbusy_queue;
 mod ally_managers;
+mod assaults;
 mod enemy_memory;
 pub(super) mod hint_groups;
+mod members;
 pub(super) mod scripted;
 mod set_relationship;
 mod standoffs;
@@ -20,6 +22,7 @@ pub(super) use actbusy_queue::ActBusyGoals;
 /// What the map's goal entities keep: standoffs with their battle lines, and ally managers.
 #[derive(Clone, Debug, Default)]
 pub(super) struct MapGoals {
+    members: members::Members,
     standoffs: standoffs::Standoffs,
     ally_managers: ally_managers::AllyManagers,
 }
@@ -181,6 +184,7 @@ impl AiRuntime {
                 _ => {}
             }
         }
+        self.refresh_goals(world, scene);
         self.think_actbusy_queues(world, scene);
         self.think_standoffs(world, scene, player_feet);
         self.think_ally_managers(world, scene, player_feet);
@@ -290,20 +294,19 @@ impl AiRuntime {
         let now = scene.time;
         let range = self.actbusy_ranges.get(&goal).copied().unwrap_or(2048.);
         match input {
-            "activate" | "deactivate" => {
-                for id in self.goal_actors(world, goal) {
-                    let Some(actor) = self.actors.get_mut(&id) else {
-                        continue;
-                    };
-                    let Some(busy) = actor.class.actbusy_mut() else {
-                        continue;
-                    };
-                    if input == "activate" {
-                        if !busy.enabled {
-                            busy.enable(Some(goal), range, now);
+            "activate" | "deactivate" | "updateactors" => {
+                let change = self.goal_change(world, scene, goal, input);
+                for (ids, on) in [(change.on, true), (change.off, false)] {
+                    for id in ids {
+                        let actor = self.actors.get_mut(&id).expect("actor");
+                        match actor.class.actbusy_mut() {
+                            // One may be busy already (ForceNPCToActBusy).
+                            Some(busy) if on && !busy.enabled => {
+                                busy.enable(Some(goal), range, now)
+                            }
+                            Some(busy) if !on => busy.disable(&mut actor.npc, now),
+                            _ => {}
                         }
-                    } else {
-                        busy.disable(&mut actor.npc, now);
                     }
                 }
             }
@@ -407,200 +410,6 @@ impl AiRuntime {
             .collect()
     }
 
-    fn assault_point(world: &World, id: usize) -> assault::AssaultPoint {
-        let e = &world.entities[id];
-        let num = |k: &str, d: f32| e.get(k).and_then(|v| v.trim().parse().ok()).unwrap_or(d);
-        let flag = |k: &str| {
-            e.get(k)
-                .is_some_and(|v| v.trim() != "0" && !v.trim().is_empty())
-        };
-        assault::AssaultPoint {
-            entity: id,
-            name: e.get("targetname").unwrap_or("").to_owned(),
-            origin: e.origin(),
-            yaw: yaw_keyvalue(e),
-            next: e.get("nextassaultpoint").unwrap_or("").to_owned(),
-            timeout: num("assaulttimeout", 3.),
-            clear_on_contact: flag("clearoncontact"),
-            allow_diversion: flag("allowdiversion"),
-            diversion_radius: num("allowdiversionradius", 0.),
-            never_timeout: flag("nevertimeout"),
-            strict: flag("strict"),
-            tolerance: num("assaulttolerance", assault::CUE_POINT_TOLERANCE),
-            clear_on_arrival: num("spawnflags", 0.) as u32 & 1 != 0,
-        }
-    }
-
-    /// ai_goal_assault inputs: Activate (EnableGoal: SetParameters for each actor),
-    /// Deactivate (DisableGoal), BeginAssault (ReceiveAssaultCue(CUE_ENTITY_INPUT)).
-    fn assault_goal_input(&mut self, world: &World, scene: &mut Scene, goal: usize, input: &str) {
-        // Held templates (not spawned yet) and dead NPCs are not actors.
-        let actors: Vec<usize> = self
-            .goal_actors(world, goal)
-            .into_iter()
-            .filter(|&id| scene.states[id].visible && !scene.states[id].killed)
-            .collect();
-        match input {
-            "activate" | "updateactors" => {
-                let e = &world.entities[goal];
-                let rally_name = e.get("rallypoint").unwrap_or("").to_owned();
-                let cue = assault::Cue::from_keyvalue(
-                    e.get("AssaultCue")
-                        .and_then(|v| v.trim().parse().ok())
-                        .unwrap_or(1),
-                );
-                let random_select = e.get("RallySelectMethod").is_some_and(|v| v.trim() == "1");
-                for id in actors {
-                    if input == "updateactors"
-                        && self.actors[&id]
-                            .class
-                            .assault()
-                            .is_some_and(|a| a.goal == goal && a.active())
-                    {
-                        continue;
-                    }
-                    self.release_rally(id);
-                    let origin = scene.states[id].origin;
-                    // Unlocked rally points: highest priority, then nearest (or random).
-                    let mut rallies: Vec<usize> =
-                        Self::named(world, "assault_rallypoint", &rally_name)
-                            .into_iter()
-                            .filter(|r| !self.rally_locks.contains_key(r))
-                            .collect();
-                    let priority = |r: usize| {
-                        world.entities[r]
-                            .get("priority")
-                            .and_then(|v| v.trim().parse::<i32>().ok())
-                            .unwrap_or(0)
-                    };
-                    let best = if random_select {
-                        (!rallies.is_empty()).then(|| {
-                            let i = (self.random() * rallies.len() as f32) as usize;
-                            rallies[i.min(rallies.len() - 1)]
-                        })
-                    } else {
-                        rallies.sort_by(|&a, &b| {
-                            priority(b).cmp(&priority(a)).then(
-                                world.entities[a]
-                                    .origin()
-                                    .distance_squared(origin)
-                                    .total_cmp(
-                                        &world.entities[b].origin().distance_squared(origin),
-                                    ),
-                            )
-                        });
-                        rallies.first().copied()
-                    };
-                    let Some(rally) = best else {
-                        *self
-                            .diagnostics
-                            .unknown_goals
-                            .entry(format!("rally {rally_name}"))
-                            .or_default() += 1;
-                        continue;
-                    };
-                    let r = &world.entities[rally];
-                    let rally_point = assault::RallyPoint {
-                        entity: rally,
-                        origin: r.origin(),
-                        yaw: yaw_keyvalue(r),
-                        assault_point: r.get("assaultpoint").unwrap_or("").to_owned(),
-                        delay: r
-                            .get("assaultdelay")
-                            .and_then(|v| v.trim().parse().ok())
-                            .unwrap_or(0.),
-                        priority: priority(rally),
-                    };
-                    // The assault chain by name, following nextassaultpoint.
-                    let mut chain: Vec<(String, Vec<assault::AssaultPoint>)> = Vec::new();
-                    let mut name = rally_point.assault_point.clone();
-                    while !name.is_empty()
-                        && chain.len() < 64
-                        && !chain.iter().any(|(n, _)| n.eq_ignore_ascii_case(&name))
-                    {
-                        let points: Vec<_> = Self::named(world, "assault_assaultpoint", &name)
-                            .into_iter()
-                            .map(|p| Self::assault_point(world, p))
-                            .collect();
-                        let next = points.first().map(|p| p.next.clone()).unwrap_or_default();
-                        chain.push((name.clone(), points));
-                        name = next;
-                    }
-                    // FindAssaultPoint: one candidate, else random excluding the most
-                    // recently used (the hull fit test is not modeled).
-                    let candidates = chain.first().map(|c| c.1.clone()).unwrap_or_default();
-                    let pick = match candidates.len() {
-                        0 => None,
-                        1 => Some(0),
-                        n => {
-                            let recent = (0..n).max_by(|&a, &b| {
-                                let t = |i: usize| {
-                                    self.assault_used
-                                        .get(&candidates[i].entity)
-                                        .copied()
-                                        .unwrap_or(-1.)
-                                };
-                                t(a).total_cmp(&t(b))
-                            });
-                            let others: Vec<usize> =
-                                (0..n).filter(|&i| Some(i) != recent).collect();
-                            let i = (self.random() * others.len() as f32) as usize;
-                            Some(others[i.min(others.len() - 1)])
-                        }
-                    };
-                    let Some(pick) = pick else {
-                        *self
-                            .diagnostics
-                            .unknown_goals
-                            .entry(format!("assault point {}", rally_point.assault_point))
-                            .or_default() += 1;
-                        continue;
-                    };
-                    let point = candidates[pick].clone();
-                    self.assault_used.insert(point.entity, scene.time);
-                    self.rally_locks.insert(rally, id);
-                    let seed = 0x9e37_79b9_7f4a_7c15 ^ (id as u64) << 8;
-                    let actor = self.actors.get_mut(&id).expect("actor");
-                    *actor.class.assault_mut() = Some(assault::Assault::new(
-                        goal,
-                        cue,
-                        rally_point,
-                        point,
-                        chain,
-                        seed,
-                    ));
-                    // InitializeBehavior: ClearSchedule.
-                    actor.npc.schedule = None;
-                }
-            }
-            "deactivate" => {
-                for id in actors {
-                    let actor = self.actors.get_mut(&id).expect("actor");
-                    if let Some(a) = actor
-                        .class
-                        .assault_mut()
-                        .as_mut()
-                        .filter(|a| a.goal == goal)
-                    {
-                        a.disable();
-                        actor.npc.schedule = None;
-                    }
-                    self.release_rally(id);
-                }
-            }
-            "beginassault" => {
-                for id in actors {
-                    let actor = self.actors.get_mut(&id).expect("actor");
-                    if let Some(a) = actor.class.assault_mut().as_mut() {
-                        a.receive_cue(assault::Cue::EntityInput);
-                        a.provoke = true;
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-
     /// CAI_Relationship ApplyRelationship / RevertRelationship: subjects and targets by
     /// targetname or classname ("!player" for the player), within `radius` of the entity
     /// when set; disposition 1 hate, 2 fear, 3 like, 4 neutral; Reciprocal applies it both
@@ -681,11 +490,6 @@ impl AiRuntime {
             self.relationship_overrides.insert(pair, disposition);
         }
         self.applied_relationships.pairs.insert(rel, pairs);
-    }
-
-    /// UnlockRallyPoint for an NPC.
-    fn release_rally(&mut self, id: usize) {
-        self.rally_locks.retain(|_, holder| *holder != id);
     }
 
     /// The PoliceTarget: "!player" or a named entity (resolved each think).

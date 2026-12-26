@@ -1,5 +1,6 @@
 use super::*;
 use modkit_core::Entity;
+mod goal_members;
 
 fn entity(pairs: &[(&str, &str)]) -> Entity {
     Entity {

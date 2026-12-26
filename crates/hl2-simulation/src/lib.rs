@@ -5,6 +5,7 @@
 
 pub mod awakening;
 pub mod brush_solidity;
+pub mod bullseyes;
 pub mod drag;
 pub mod dynamic_lights;
 pub mod fire;

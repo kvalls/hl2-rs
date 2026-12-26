@@ -2801,6 +2801,21 @@ Not here: the citizens' two rocket launcher slots and the slot for arrests. Chec
 
 Cops with the key `manhacks` (two each in d1_canals_03, 08 and 13) carry one on the belt and throw it at a new enemy, when they get no slot to shoot from, or when they have nothing better to do; one of a squad at a time, and not while the spawnflag 0x800000 is set, which EnableManhackToss clears (Source SDK npc_metropolice.cpp; events and body group checked in the installed models). `metropolice/manhacks.rs` decides. AE_METROPOLICE_START_DEPLOY takes it off the belt: the host makes an npc_manhack from its template, packed and in the left hand (`hand_manhack`). AE_METROPOLICE_DEPLOY_MANHACK lets go (`runtime/manhacks/carried.rs`): 250 units/s up, falling until its engine starts, with the cop's enemy and in his squad. If he dies first it drops from his hand. Unit tests for the choice, the events and the flight; not seen in the game.
 
+14z-z45. What a map starts with, and whom its goals take in (2026-12-26)
+
+Found by reading for d1_canals_01a, where the gallery could not work. Rules from the Source SDK; order and names checked against recorded logs of the installed game and the installed maps.
+
+- **Reason for the load** (`entities/map_start.rs`, CLogicAuto::Think): 0.2 s after the start every logic_auto whose `globalstate` is on fires OnNewGame, OnMapTransition or OnBackgroundMap, then OnMapSpawn; spawnflag 1 removes it. The loader passes the reason (`MapLoad`). Before, walking into a map never fired OnMapTransition, and a new game fired its own list after the spawn's.
+- **Order of connections:** those of one output with the same delay fire last one first (CBaseEntityOutput::AddEventAction puts each new one in front). 118 of 119 lists in the installed game's logs of seven maps are in that order.
+- **Names from a spawn destination** (`npc_makers.rs`): RenameNPC names the child before OnSpawnNPC; the template keeps its own name. Eleven destinations of the gallery name their cops for eight assault goals that wait for those names.
+- **Members of a goal** (`ai/runtime/goal_inputs/members.rs`, CAI_GoalEntity): an active goal remembers whom it has taken. An NPC that appears makes every active goal look again 0.1 s later (UpdateActors), and only newcomers begin. A second Activate or Deactivate does nothing, a member whose assault is over does not begin again, a goal that is removed lets its members go. Assaults, busy goals and standoffs share it.
+- **Bullseyes** (`bullseyes.rs`): spawnflag 65536 sets off no trigger, 131072 takes no damage. The massacre's bullseye has both, and died in the first tick.
+- **Clocks across maps:** air, the next drowning hit and the recovery move to the next map's clock (`PlayerDamage::rebase_clock`), as the suit's and the weapons' already did.
+- **Ammunition in a vehicle** (`hud/vehicle.rs`, CHudAmmo::UpdateVehicleAmmo): the weapon he put away shows nothing; a gun on the vehicle shows its rounds without a clip or an icon. Out again, the weapon comes back as a new one.
+- **Mounted guns ask for the combine cannon's sound** only on a map that has one: Half-Life 2 has no such script, and every packaged check failed on it.
+
+Unit tests for each rule in the crate that owns it.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.

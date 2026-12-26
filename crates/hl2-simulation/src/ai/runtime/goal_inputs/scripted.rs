@@ -199,7 +199,7 @@ impl AiRuntime {
         }
     }
 
-    fn unknown_goal(&mut self, what: String) {
+    pub(super) fn unknown_goal(&mut self, what: String) {
         *self.diagnostics.unknown_goals.entry(what).or_default() += 1;
     }
 

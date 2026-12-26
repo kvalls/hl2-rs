@@ -229,6 +229,8 @@ pub fn poll(
 /// Player-owned transient state survives changelevel, but fresh direct loads start anew.
 fn carry_player_state(next: &mut gameplay::Gameplay, game: &mut gameplay::Gameplay) {
     next.player_damage = std::mem::take(&mut game.player_damage);
+    next.player_damage
+        .rebase_clock(game.scene.time, next.scene.time);
     next.suit = std::mem::take(&mut game.suit);
     next.suit.rebase_clock(game.scene.time, next.scene.time);
     next.scene.flashlight = std::mem::take(&mut game.scene.flashlight);

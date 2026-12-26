@@ -1745,8 +1745,8 @@ fn logic_auto_fires_at_its_think_a_fifth_of_a_second_after_spawn() {
     assert_eq!(
         lines,
         [
-            "(0.21) output: (logic_auto,) -> (relay,Trigger)()",
             "(0.21) output: (logic_auto,) -> (relay,Enable,6.0)()",
+            "(0.21) output: (logic_auto,) -> (relay,Trigger)()",
         ]
     );
     scene.tick(&world, Vec3::ZERO, 0.015);

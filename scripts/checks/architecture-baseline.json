@@ -196,9 +196,6 @@
   "crates/hl2-simulation/src/ai/runtime.rs::tick": [
    236
   ],
-  "crates/hl2-simulation/src/ai/runtime/goal_inputs.rs::assault_goal_input": [
-   167
-  ],
   "crates/hl2-simulation/src/ai/runtime/requests.rs::apply_requests": [
    263
   ],

@@ -47,6 +47,8 @@ list of steps in `test-inputs/routes/<map>.json`; the parts of a step apply toge
 - `weapon`, `attack` (a supply crate: the crowbar, `attack` and `look` at it, then a step to where
   it stood), `fight` (this character until he is dead).
 - `calm` keeps him to the route whoever is in sight, for jumps and rolling barrels.
+- `mounted` while he has a mounted gun in his hands (`use` it in the step before): he stays
+  there and shoots with it at everybody in its range. End it with `until`.
 - `timeout` gives a step up: put one on every `go` and `until`.
 - `set` puts him somewhere at once. Only for trying a route out, never in a finished one.
 

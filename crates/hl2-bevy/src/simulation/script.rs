@@ -234,6 +234,7 @@ impl super::Simulation {
     /// Everybody near who would shoot the player or strike him, nearest first: his chest and
     /// his head.
     fn foes(&self, game: &crate::gameplay::Gameplay) -> Vec<[Foe; 2]> {
+        let range = self.route.as_ref().map_or(0., |route| route.range());
         let left_alone = |class: &str| LEFT_ALONE.iter().any(|part| class.contains(part));
         let entities = game.world.entities.iter().zip(&game.scene.states);
         let mut foes: Vec<[Foe; 2]> = entities
@@ -248,7 +249,7 @@ impl super::Simulation {
                     at: feet + glam::Vec3::Z * ai_hull::aim_height(entity.class(), share),
                 })
             })
-            .filter(|[chest, _]| chest.at.distance(self.eye) < super::route::FAR)
+            .filter(|[chest, _]| chest.at.distance(self.eye) < range)
             .collect();
         let away = |foe: &[Foe; 2]| foe[0].at.distance_squared(self.eye);
         foes.sort_by(|a, b| away(a).total_cmp(&away(b)));

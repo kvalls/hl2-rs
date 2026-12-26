@@ -7,6 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Whoever is further away is left alone: a pistol only wastes its rounds there.
 pub const FAR: f32 = 800.;
+/// The same with a mounted gun.
+pub const MOUNTED_FAR: f32 = 2048.;
 /// How long (s) he waits for somebody to come back into sight.
 const MEMORY: f64 = 1.;
 /// Seconds at one foe that change nothing: he leaves it alone for as long.
@@ -47,10 +49,24 @@ pub struct Arms {
     pub health: f32,
 }
 
+impl Arms {
+    /// At a mounted gun: it never runs dry, and he stays there.
+    pub fn mounted() -> Self {
+        Self {
+            weapon: MOUNTED.into(),
+            rounds: Some(1),
+            gun: Some(MOUNTED.into()),
+            health: 100.,
+        }
+    }
+}
+const MOUNTED: &str = "func_tank";
+
 /// How often a second he pulls the trigger, and for what share of the time it stays down: a
 /// pistol recovers its aim only while the trigger is up (0.2 s for every shot).
 pub fn trigger(arms: &Arms) -> (f64, f64) {
     match arms.weapon.as_str() {
+        MOUNTED => (1., 1.),
         "weapon_smg1" | "weapon_ar2" => (2.5, 0.5),
         _ if arms.rounds.is_none() => (5., 0.5),
         _ => (4., 0.18),
@@ -244,6 +260,20 @@ mod tests {
                 .unwrap();
             assert_eq!((act.look, act.way), (COP.at, None));
         }
+    }
+
+    #[test]
+    fn at_a_mounted_gun_he_stays_and_keeps_the_trigger_down() {
+        let mut fight = Fight::default();
+        for step in 0..5 {
+            let feet = Vec3::X * (step * 30) as f32;
+            fight.tick((0., feet), &[], (&|_| true, &|_| true), &GUN(0, 9.));
+        }
+        let here = (1., Vec3::X * 125.);
+        let act = fight.tick(here, &[COP], (&|_| true, &|_| true), &Arms::mounted());
+        let act = act.unwrap();
+        assert_eq!((act.look, act.shoots, act.way), (COP.at, true, None));
+        assert_eq!(trigger(&Arms::mounted()), (1., 1.));
     }
 
     #[test]

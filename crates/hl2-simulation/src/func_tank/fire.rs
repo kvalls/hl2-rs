@@ -38,6 +38,8 @@ impl Effects {
     }
 }
 
+pub(super) const CANNON_SHOT: &str = "NPC_Combine_Cannon.FireBullet";
+
 /// Where the barrel points (AngleVectors of the gun's own angles).
 pub(super) fn barrel_forward(scene: &Scene, id: usize) -> Vec3 {
     scene.states[id].rotation * Vec3::X
@@ -142,7 +144,7 @@ impl FuncTank {
         let sound = match self.effects {
             Effects::Own => None,
             Effects::Ar2 => Some("Weapon_functank.Single"),
-            Effects::CombineCannon => Some("NPC_Combine_Cannon.FireBullet"),
+            Effects::CombineCannon => Some(CANNON_SHOT),
         };
         if let Some(sound) = sound {
             // DoMuzzleFlash: on the model whose gun it is.

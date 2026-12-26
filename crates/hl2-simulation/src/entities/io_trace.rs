@@ -154,8 +154,8 @@ mod tests {
         assert_eq!(
             lines,
             [
-                "(62.37) output: (logic_relay,start) -> (train,SetSpeed,0.6)(0.6)",
                 "(62.37) output: (logic_relay,start) -> (relay2,Trigger)()",
+                "(62.37) output: (logic_relay,start) -> (train,SetSpeed,0.6)(0.6)",
             ]
         );
         assert!(scene

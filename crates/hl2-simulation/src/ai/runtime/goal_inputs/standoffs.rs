@@ -1,6 +1,7 @@
 //! ai_goal_standoff and ai_battle_line (SDK 2013 ai_behavior_standoff.cpp, ai_goalentity.cpp):
 //! which NPCs a goal makes stand off, which lines hold for whom, and what each of them knows at
 //! its think.
+use super::members::alive;
 use super::{AiRuntime, Disposition, PLAYER};
 use crate::ai::relationships::classify;
 use crate::ai::standoff::{
@@ -12,18 +13,11 @@ use modkit_core::World;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// CAI_GoalEntity::OnEntityCreated's DelayedRefresh, and how often lines and goals are looked at.
+/// How often the lines are looked at.
 const REFRESH: f64 = 0.1;
 /// A line that moved this far (m_SelfMoveMonitor) is a new constraint for its NPCs.
 const LINE_MOVED: f32 = 60.;
 
-/// CAI_StandoffGoal.
-#[derive(Clone, Debug)]
-struct Goal {
-    aggressiveness: i32,
-    active: bool,
-    actors: BTreeSet<usize>,
-}
 /// CAI_BattleLine.
 #[derive(Clone, Debug)]
 struct Line {
@@ -37,11 +31,12 @@ struct Line {
 #[derive(Clone, Debug, Default)]
 pub(super) struct Standoffs {
     read: bool,
-    goals: BTreeMap<usize, Goal>,
+    /// Each CAI_StandoffGoal's aggressiveness.
+    goals: BTreeMap<usize, i32>,
     lines: BTreeMap<usize, Line>,
     low_cover: Arc<[Vec3]>,
     next_look: f64,
-    /// Which NPCs were in the world when goals and lines last looked for their actors.
+    /// Which NPCs were in the world when the lines last looked for theirs.
     population: Vec<usize>,
 }
 impl Standoffs {
@@ -52,12 +47,8 @@ impl Standoffs {
         for (id, e) in world.entities.iter().enumerate() {
             match e.class() {
                 "ai_goal_standoff" => {
-                    let goal = Goal {
-                        aggressiveness: number(e, "Aggressiveness", 2.) as i32,
-                        active: false,
-                        actors: BTreeSet::new(),
-                    };
-                    self.goals.insert(id, goal);
+                    let aggressiveness = number(e, "Aggressiveness", 2.) as i32;
+                    self.goals.insert(id, aggressiveness);
                 }
                 "ai_battle_line" => {
                     let line = Line {
@@ -100,67 +91,26 @@ impl AiRuntime {
             }
             return;
         }
-        let Some(goal) = self.map_goals.standoffs.goals.get_mut(&target) else {
+        let Some(aggressiveness) = self.map_goals.standoffs.goals.get_mut(&target) else {
             return;
         };
-        match input {
-            // The other goal inputs mean nothing to one that already is what they ask for.
-            "activate" if !goal.active => {
-                goal.active = true;
-                goal.actors.clear();
-                self.update_standoff_actors(world, scene, target);
-            }
-            "deactivate" if goal.active => {
-                self.update_standoff_actors(world, scene, target);
-                self.end_standoff_goal(world, target, scene.time);
-            }
-            "updateactors" if goal.active => self.update_standoff_actors(world, scene, target),
-            "setaggressiveness" => {
-                goal.aggressiveness = parameter.trim().parse().unwrap_or(0);
-                let params = Params::of(&world.entities[target], goal.aggressiveness);
-                let actors: Vec<usize> = goal.actors.iter().copied().collect();
-                for id in actors {
-                    self.set_standoff(id, target, params, None, scene.time);
-                }
-            }
-            _ => {}
+        let aggressive = input == "setaggressiveness";
+        if aggressive {
+            *aggressiveness = parameter.trim().parse().unwrap_or(0);
         }
-    }
-
-    /// CAI_GoalEntity::InputDeactivate after UpdateActors: nobody stands off for it any more.
-    fn end_standoff_goal(&mut self, world: &World, goal: usize, now: f64) {
-        let Some(g) = self.map_goals.standoffs.goals.get_mut(&goal) else {
+        let params = Params::of(&world.entities[target], *aggressiveness);
+        if aggressive {
+            for id in self.goal_members(world, scene, target) {
+                self.set_standoff(id, target, params, None, scene.time);
+            }
             return;
-        };
-        g.active = false;
-        let params = Params::of(&world.entities[goal], g.aggressiveness);
-        for id in std::mem::take(&mut g.actors) {
-            self.set_standoff(id, goal, params, Some(false), now);
         }
-    }
-
-    /// CAI_GoalEntity::InputUpdateActors of an active goal: the NPCs it names now take part, those
-    /// it named before do not.
-    fn update_standoff_actors(&mut self, world: &World, scene: &Scene, goal: usize) {
-        let named: BTreeSet<usize> = (self.goal_actors(world, goal).into_iter())
-            .filter(|&id| alive(scene, id))
-            .collect();
-        let Some(g) = self
-            .map_goals
-            .standoffs
-            .goals
-            .get_mut(&goal)
-            .filter(|g| g.active)
-        else {
-            return;
-        };
-        let params = Params::of(&world.entities[goal], g.aggressiveness);
-        let before = std::mem::replace(&mut g.actors, named.clone());
-        for &id in named.difference(&before) {
-            self.set_standoff(id, goal, params, Some(true), scene.time);
+        let change = self.goal_change(world, scene, target, input);
+        for id in change.on {
+            self.set_standoff(id, target, params, Some(true), scene.time);
         }
-        for &id in before.difference(&named) {
-            self.set_standoff(id, goal, params, Some(false), scene.time);
+        for id in change.off {
+            self.set_standoff(id, target, params, Some(false), scene.time);
         }
     }
 
@@ -237,8 +187,8 @@ impl AiRuntime {
         }
     }
 
-    /// Before the thinks of a tick: goals find NPCs that appeared, and every NPC in a standoff
-    /// that thinks now learns where its lines are.
+    /// Before the thinks of a tick: every NPC in a standoff that thinks now learns where its lines
+    /// are.
     pub(super) fn think_standoffs(&mut self, world: &World, scene: &Scene, player: Vec3) {
         self.map_goals.standoffs.read(world);
         if self.map_goals.standoffs.goals.is_empty() {
@@ -246,7 +196,7 @@ impl AiRuntime {
         }
         if scene.time >= self.map_goals.standoffs.next_look {
             self.map_goals.standoffs.next_look = scene.time + REFRESH;
-            self.look_for_standoff_actors(world, scene);
+            self.look_for_line_actors(world, scene);
         }
         let due = |a: &crate::ai::runtime::AiActor| {
             scene.time + 1e-9 >= a.next_think && a.class.standoff().is_some_and(|s| s.active)
@@ -261,15 +211,8 @@ impl AiRuntime {
         }
     }
 
-    fn look_for_standoff_actors(&mut self, world: &World, scene: &Scene) {
+    fn look_for_line_actors(&mut self, world: &World, scene: &Scene) {
         let killed = |id: usize| scene.states.get(id).is_none_or(|s| s.killed);
-        let gone: Vec<usize> = (self.map_goals.standoffs.goals.iter())
-            .filter(|&(&id, goal)| goal.active && killed(id))
-            .map(|(&id, _)| id)
-            .collect();
-        for goal in gone {
-            self.end_standoff_goal(world, goal, scene.time);
-        }
         for line in self
             .map_goals
             .standoffs
@@ -295,16 +238,6 @@ impl AiRuntime {
             return;
         }
         self.map_goals.standoffs.population = present.collect();
-        for goal in self
-            .map_goals
-            .standoffs
-            .goals
-            .keys()
-            .copied()
-            .collect::<Vec<_>>()
-        {
-            self.update_standoff_actors(world, scene, goal);
-        }
         for line in self
             .map_goals
             .standoffs
@@ -422,11 +355,6 @@ impl AiRuntime {
             }
         }
     }
-}
-
-/// In the world and not dead.
-fn alive(scene: &Scene, id: usize) -> bool {
-    (scene.states.get(id)).is_some_and(|s| s.visible && !s.killed)
 }
 
 /// m_bHasLowCoverActivity: whether the model has ACT_COVER_LOW with this weapon; None while the

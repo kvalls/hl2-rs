@@ -104,7 +104,7 @@ impl Canals {
         let made = self.first_copy();
         world.entities.truncate(made);
         (world.model_instances).retain(|i| i.entity.is_none_or(|id| id < made));
-        let mut scene = Scene::with_campaign(&world, false);
+        let mut scene = Scene::with_campaign(&world, crate::entities::MapLoad::Transition);
         scene.load_vehicles(&world, &mount().1);
         let crossing = (self.scene).vehicle_crossing(&self.physics, Vec3::Z * 100.);
         scene.bring_vehicle(crossing);

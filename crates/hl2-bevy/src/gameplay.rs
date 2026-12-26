@@ -314,9 +314,9 @@ impl Gameplay {
         mut world: World,
         vfs: &Vfs,
         revision: u32,
-        new_game: bool,
+        load: hl2_simulation::entities::MapLoad,
     ) -> Result<Self> {
-        let mut scene = Scene::with_campaign(&world, new_game);
+        let mut scene = Scene::with_campaign(&world, load);
         scene.load_choreography(&world, vfs)?;
         actors::prepare_choreography_animations(&mut world, vfs, &scene);
         let map = world.name.clone();

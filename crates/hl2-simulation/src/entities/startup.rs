@@ -1,12 +1,8 @@
 //! The last steps of a scene's construction at map start.
-use super::{number, output, parse_vec3, Diagnostics, Scene, State};
+use super::{number, output, parse_vec3, Diagnostics, MapLoad, Scene, State};
 use crate::physics;
-use crate::player_damage::{ScreenFade, FFADE_IN, FFADE_OUT, FFADE_PURGE, FFADE_STAYOUT};
 use glam::{Quat, Vec3};
 use modkit_core::{Entity, World};
-
-/// CLogicAuto::Activate's SetNextThink(curtime + 0.2) (Source SDK game/server/logicauto.cpp).
-const LOGIC_AUTO_THINK: f64 = 0.2;
 
 /// The value a math_counter, logic_branch or logic_compare begins with.
 fn start_value(e: &Entity) -> f32 {
@@ -143,6 +139,10 @@ fn entity_outputs(e: &Entity, diagnostics: &mut Diagnostics) -> Vec<super::Outpu
             }
         }
     }
+    // CBaseEntityOutput::AddEventAction puts each new connection in front of the others: those
+    // of one output that are due together go out in the reverse of the map's order (118 lists
+    // of recorded retail walks through seven maps).
+    outputs.reverse();
     outputs
 }
 
@@ -164,7 +164,7 @@ impl Scene {
     }
     /// The map's entities spawn: their states, idle activities, cameras, templates, makers,
     /// spotlights, parents and the logic that starts with the map.
-    pub(super) fn spawn_entities(&mut self, world: &World, new_game: bool) {
+    pub(super) fn spawn_entities(&mut self, world: &World, load: MapLoad) {
         let diagnostics = &mut self.diagnostics;
         self.states = (world.entities.iter())
             .map(|e| Self::initial_state(world, e, diagnostics))
@@ -182,11 +182,11 @@ impl Scene {
         self.setup_spawn_parents(world);
         self.spawn_chargers(world);
         self.spawn_crates(world);
-        self.start_logic(world, new_game);
+        self.start_logic(world, load);
     }
 
     /// Timers' first delays and logic_auto's outputs.
-    pub(super) fn start_logic(&mut self, world: &World, new_game: bool) {
+    pub(super) fn start_logic(&mut self, world: &World, load: MapLoad) {
         // CTimerEntity::Spawn -> Enable -> ResetTimer: random timers draw their first delay.
         for (id, e) in world.entities.iter().enumerate() {
             if e.class() == "logic_timer" && number(e, "UseRandomTime", 0.) != 0. {
@@ -204,54 +204,7 @@ impl Scene {
         for (id, origin) in self.func_trains.spawn(world, self.time) {
             self.states[id].origin = origin;
         }
-        // CLogicAuto::Activate: its outputs wait for the think 0.2 s on.
-        self.logic_auto_at = Some((self.time + LOGIC_AUTO_THINK, new_game));
-        // The client draws nothing of the map before that think's outputs have run (the
-        // owner saw d1_trainstation_01's G-Man, in front of the master player start, for
-        // the 0.2 s before OnNewGame's viewcontrol_black and intro fade): black until it.
-        self.screen_fades.push(ScreenFade::new(
-            [0, 0, 0, 255],
-            0.,
-            0.,
-            FFADE_OUT | FFADE_STAYOUT,
-        ));
-    }
-    /// CLogicAuto::Think once its time has come: OnMapSpawn, and OnNewGame on a new game.
-    pub(super) fn think_logic_autos(&mut self, world: &World) {
-        let Some((at, new_game)) = self.logic_auto_at else {
-            return;
-        };
-        if self.time + 1e-6 < at {
-            return;
-        }
-        self.logic_auto_at = None;
-        for (id, entity) in world.entities.iter().enumerate() {
-            if entity.class() == "logic_auto" {
-                self.fire(id, "OnMapSpawn", usize::MAX);
-                if new_game {
-                    self.fire(id, "OnNewGame", usize::MAX);
-                }
-            }
-        }
-        // Lift the spawn hold; the outputs just fired are delivered in this same tick.
-        self.screen_fades.push(ScreenFade::new(
-            [0, 0, 0, 0],
-            0.,
-            0.,
-            FFADE_IN | FFADE_PURGE,
-        ));
-    }
-    /// The map's first logic_auto think has not run yet (nothing of the map is drawn).
-    pub fn logic_autos_pending(&self) -> bool {
-        self.logic_auto_at.is_some()
-    }
-    /// The logic_auto think at once: a background level's first frame is drawn through the
-    /// camera its spawn outputs enable, before any time passes (no flash of the spawn view).
-    pub fn think_logic_autos_now(&mut self, world: &World) {
-        if let Some((at, _)) = self.logic_auto_at.as_mut() {
-            *at = self.time;
-        }
-        self.think_logic_autos(world);
+        self.schedule_logic_autos(load);
     }
     /// An enabled logic_timer whose time has come fires OnTimer and draws its next time.
     pub(super) fn think_timer(&mut self, world: &World, id: usize) {
@@ -429,35 +382,4 @@ impl Scene {
 pub fn weapon_idle_activity(weapon: &str) -> &'static str {
     crate::npc_weapons::translate(&weapon.trim().to_ascii_lowercase(), "ACT_IDLE")
         .unwrap_or("ACT_IDLE")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::Scene;
-    use crate::player_damage::{FFADE_OUT, FFADE_PURGE, FFADE_STAYOUT};
-    use glam::Vec3;
-    use modkit_core::World;
-
-    #[test]
-    fn the_map_stays_black_until_the_logic_auto_think() {
-        let world = World::default();
-        let mut scene = Scene::new(&world);
-        let hold = std::mem::take(&mut scene.screen_fades);
-        assert_eq!(hold.len(), 1);
-        assert_eq!(hold[0].color, [0, 0, 0, 255]);
-        assert_eq!(hold[0].flags, FFADE_OUT | FFADE_STAYOUT);
-        for _ in 0..13 {
-            scene.tick(&world, Vec3::ZERO, 0.015);
-        }
-        assert!(scene.screen_fades.is_empty());
-        scene.tick(&world, Vec3::ZERO, 0.015);
-        assert_eq!(scene.screen_fades.len(), 1);
-        assert_ne!(scene.screen_fades[0].flags & FFADE_PURGE, 0);
-        // A background level thinks at once: the hold and its purge arrive together.
-        let mut background = Scene::new(&world);
-        background.think_logic_autos_now(&world);
-        let flags: Vec<_> = background.screen_fades.iter().map(|f| f.flags).collect();
-        assert_eq!(flags.len(), 2);
-        assert_ne!(flags[1] & FFADE_PURGE, 0);
-    }
 }

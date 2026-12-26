@@ -38,12 +38,18 @@ const NOT_SOLID: u32 = 0x8000;
 
 /// The classes this module drives.
 pub const CLASSES: &[&str] = &["func_tank"];
-/// Func_Tank.BeginUse, and what the effects of `effecthandling` sound like.
-pub const SOUNDS: &[&str] = &[
-    "Func_Tank.BeginUse",
-    "Weapon_functank.Single",
-    "NPC_Combine_Cannon.FireBullet",
-];
+/// What every gun sounds like; `cannon_sound` is the one only some maps need.
+pub const SOUNDS: &[&str] = &["Func_Tank.BeginUse", "Weapon_functank.Single"];
+
+/// CFuncTank::Precache: the shot of the combine cannon, on a map that has a gun with its effects
+/// (the episodes; Half-Life 2 has no such sound script).
+pub fn cannon_sound(world: &World) -> Option<&'static str> {
+    let cannon = |e: &Entity| {
+        let effects = fire::Effects::from_key(number(e, "effecthandling", 0.));
+        CLASSES.contains(&e.class()) && effects == fire::Effects::CombineCannon
+    };
+    (world.entities.iter().any(cannon)).then_some(fire::CANNON_SHOT)
+}
 
 /// SetNextThink(curtime + delay): Source rounds a delay to whole ticks.
 fn wake(now: f64, delay: f64) -> f64 {

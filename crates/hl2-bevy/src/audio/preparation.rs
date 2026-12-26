@@ -53,6 +53,8 @@ impl PreparedAudio {
         cues.extend(hl2_simulation::sounds::steps::names(&game.world));
         cues.extend(game.scene.vehicles.cars.sound_names().map(str::to_owned));
         cues.extend(cues::fixed().map(str::to_owned));
+        let cannon = hl2_simulation::func_tank::cannon_sound(&game.world);
+        cues.extend(cannon.map(str::to_owned));
         let mut paths = BTreeSet::new();
         let mut looped: BTreeSet<String> = ambient
             .values()

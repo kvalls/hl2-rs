@@ -10,6 +10,16 @@ fn entity(pairs: &[(&str, &str)]) -> Entity {
     }
 }
 
+#[test]
+fn only_a_map_with_a_combine_cannon_asks_for_its_sound() {
+    let world = |effects: &str| World {
+        entities: vec![gun(&[("effecthandling", effects)])],
+        ..Default::default()
+    };
+    assert_eq!(cannon_sound(&world("1")), None);
+    assert_eq!(cannon_sound(&world("2")), Some(fire::CANNON_SHOT));
+}
+
 /// A gun at the origin that looks along X and turns 60 degrees to every side.
 fn gun(more: &[(&str, &str)]) -> Entity {
     let mut e = entity(&[

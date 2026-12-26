@@ -313,6 +313,9 @@ pub(super) struct NumericHudEffects {
     pub(super) reserve: i32,
     pub(super) secondary_active: String,
     pub(super) secondary_ammo: i32,
+    /// The rounds of the gun of the vehicle he is in, and whether the panel counts them already.
+    pub(super) vehicle: Option<i32>,
+    pub(super) vehicle_shown: bool,
     pub(super) time: f64,
     pub(super) viewport: Vec2,
     pub(super) initial_rects: Option<[Rect; 4]>,
@@ -343,6 +346,8 @@ impl NumericHudEffects {
             reserve: -1,
             secondary_active: String::new(),
             secondary_ammo: -1,
+            vehicle: None,
+            vehicle_shown: false,
             time: 0.,
             viewport: Vec2::ZERO,
             initial_rects: None,
@@ -516,8 +521,10 @@ impl NumericHudEffects {
             let viewport = self.viewport;
             let rects = self.initial_rects;
             let (poison_text, poisoned) = (self.poison_text, self.poisoned);
+            let vehicle = self.vehicle;
             *self = Self::new(settings).with_poison_text(poison_text);
             self.poisoned = poisoned;
+            self.vehicle = vehicle;
             self.viewport = viewport;
             self.initial_rects = rects;
             if let Some(rects) = rects {
@@ -539,8 +546,13 @@ impl NumericHudEffects {
             self.start(event, time, rules, events, settings);
         }
         self.observe_vitals(inv, time, rules, events, settings);
-        self.observe_ammo(inv, weapons, time, rules, events, settings);
-        if let Some(weapon) = weapons.get(&inv.active) {
+        self.observe_vehicle(time, rules, events, settings);
+        let weapon = weapons.get(&inv.active);
+        let weapon = weapon.filter(|_| self.vehicle.is_none());
+        if weapon.is_some() {
+            self.observe_ammo(inv, weapons, time, rules, events, settings);
+        }
+        if let Some(weapon) = weapon {
             let uses_secondary = uses_secondary_ammo(weapon);
             if uses_secondary {
                 let ammo = inv.secondary_for(&inv.active, weapons);
