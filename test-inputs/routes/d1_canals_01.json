@@ -111,6 +111,7 @@
  {"go": [698, -3336], "timeout": 12, "wait": 0.05, "label": "top of the stairs"},
  {"go": [560, -3200], "timeout": 12},
  {"go": [450, -3130], "timeout": 12, "label": "upper room"},
+ {"label": "the red drums", "look": [406.5, -2646, 404], "weapon": "weapon_pistol", "attack": true, "wait": 2.6, "calm": true},
  {"label": "the cop upstairs", "fight": "barrelpush_cop3", "go": "barrelpush_cop3", "weapon": "weapon_pistol", "timeout": 15},
  {"go": [448, -2690], "timeout": 12, "sprint": true},
  {"go": [472, -2640], "timeout": 12},

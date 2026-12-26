@@ -23,6 +23,8 @@ pub struct PlayLog {
     map: String,
     rows: HashMap<usize, Row>,
     objects: HashMap<usize, (glam::Vec3, glam::Quat)>,
+    /// The schedule and task every NPC was in at its last row.
+    schedules: HashMap<usize, (Option<String>, usize)>,
 }
 
 impl PlayLog {
@@ -32,6 +34,7 @@ impl PlayLog {
             map: String::new(),
             rows: HashMap::new(),
             objects: HashMap::new(),
+            schedules: HashMap::new(),
         })
     }
 }
@@ -85,6 +88,39 @@ fn changed(rows: &mut HashMap<usize, Row>, game: &Gameplay) -> Vec<serde_json::V
     out
 }
 
+/// The NPCs in another schedule or task than at their last row: these, the last task that failed
+/// and where the NPC walks to, with how that goes.
+fn scheduled(
+    last: &mut HashMap<usize, (Option<String>, usize)>,
+    game: &Gameplay,
+) -> Vec<serde_json::Value> {
+    let mut out = Vec::new();
+    let mut walks = None;
+    for (id, actor) in &game.ai.actors {
+        let npc = &actor.npc;
+        if last
+            .get(id)
+            .is_some_and(|(schedule, task)| *schedule == npc.schedule && *task == npc.task)
+        {
+            continue;
+        }
+        let walks = walks.get_or_insert_with(|| game.npcs.snapshots());
+        let walk = walks
+            .iter()
+            .find(|w| w.key.actor == *id && w.key.scene == hl2_simulation::npc::AI_SCENE)
+            .map(|w| (w.target_feet.round().to_array(), format!("{:?}", w.state)));
+        out.push(serde_json::json!([
+            id,
+            npc.schedule,
+            npc.task,
+            npc.last_failed_task,
+            walk,
+        ]));
+        last.insert(*id, (npc.schedule.clone(), npc.task));
+    }
+    out
+}
+
 /// The objects physics moves near the player that went somewhere since their last row: entity,
 /// name or else model, place and how far each one leans over.
 fn moved(log: &mut PlayLog, simulation: &Simulation, game: &Gameplay) -> Vec<serde_json::Value> {
@@ -127,6 +163,7 @@ pub fn write(mut log: ResMut<PlayLog>, simulation: Res<Simulation>, game: Option
         log.map.clone_from(&game.world.name);
         log.rows.clear();
         log.objects.clear();
+        log.schedules.clear();
         let _ = writeln!(log.file, "{}", serde_json::json!({"map": log.map}));
     }
     let mut line = simulation.play_line();
@@ -135,6 +172,10 @@ pub fn write(mut log: ResMut<PlayLog>, simulation: Res<Simulation>, game: Option
     let actors = changed(&mut log.rows, &game);
     if !actors.is_empty() {
         line["a"] = actors.into();
+    }
+    let schedules = scheduled(&mut log.schedules, &game);
+    if !schedules.is_empty() {
+        line["s"] = schedules.into();
     }
     let objects = moved(log, &simulation, &game);
     if !objects.is_empty() {
