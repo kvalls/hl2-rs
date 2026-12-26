@@ -46,6 +46,8 @@ fn looks_pass_grates_and_small_props_and_bullets_only_grates() {
     };
     assert_eq!(look(0., &[]), 299.);
     assert_eq!(look(0., &[1]), 399.);
+    // Leaving the player out, who has no collider, leaves the world's in.
+    assert_eq!(look(350., &[usize::MAX]), 399.);
     let shot = physics.bullet_ray(Vec3::ZERO, Vec3::X, 1000., &[]).unwrap();
     assert_eq!(shot.position.x.round(), 199.);
     let hit = physics.impact_ray(Vec3::ZERO, Vec3::X, 1000.).unwrap();

@@ -6,6 +6,15 @@ use super::{
 use glam::Vec3;
 use rapier3d::prelude::{InteractionGroups, QueryFilter, Ray};
 
+/// The number the world's colliders show: also the player's, who has none.
+const WORLD: usize = usize::MAX;
+
+/// Whether a ray that leaves `excluded` out meets what belongs to `entity`. The world stops every
+/// ray, also one that leaves the player out.
+pub(super) fn meets(entity: usize, excluded: &[usize]) -> bool {
+    entity == WORLD || !excluded.contains(&entity)
+}
+
 impl Physics {
     pub(super) fn hitgroup(&self, handle: ColliderHandle) -> i32 {
         self.collider_hitgroups.get(&handle).copied().unwrap_or(0)
@@ -32,12 +41,15 @@ impl Physics {
         distance: f32,
         excluded: &[usize],
     ) -> Option<RayHit> {
-        let predicate = |handle: ColliderHandle, collider: &Collider| {
-            collider.is_enabled()
-                && !self.world_sides.clip_brushes.contains(&handle)
-                && !excluded.contains(&(collider.user_data as usize).wrapping_sub(1))
-        };
-        self.cast_shot(origin, direction, distance, &predicate)
+        self.cast_shot(origin, direction, distance, &|handle, collider| {
+            self.stops_shots(handle, collider, excluded)
+        })
+    }
+    /// Whether `collider` stops a shot that leaves `excluded` out: clip brushes never do.
+    fn stops_shots(&self, handle: ColliderHandle, collider: &Collider, excluded: &[usize]) -> bool {
+        collider.is_enabled()
+            && !self.world_sides.clip_brushes.contains(&handle)
+            && meets((collider.user_data as usize).wrapping_sub(1), excluded)
     }
     /// One ray cast (QUERY_GROUPS) under `predicate`, as a RayHit with its hitgroup and bone.
     pub(super) fn cast_shot(
@@ -84,9 +96,7 @@ impl Physics {
         excluded: &[usize],
     ) -> Option<RayHit> {
         let predicate = |handle: ColliderHandle, collider: &Collider| {
-            collider.is_enabled()
-                && !self.world_sides.clip_brushes.contains(&handle)
-                && !excluded.contains(&(collider.user_data as usize).wrapping_sub(1))
+            self.stops_shots(handle, collider, excluded)
                 && self
                     .npc_collider_contents
                     .get(&handle)

@@ -2096,7 +2096,7 @@ impl Physics {
         let predicate = |handle: ColliderHandle, collider: &Collider| {
             let entity = (collider.user_data as usize).wrapping_sub(1);
             collider.is_enabled()
-                && !excluded.contains(&entity)
+                && rays::meets(entity, excluded)
                 && self
                     .world_brush_contents
                     .get(&handle)
@@ -2130,7 +2130,7 @@ impl Physics {
     /// Solid-mask visibility used by local projectile damage, excluding the
     /// damage receiver. Player/NPC-only clip brushes do not block this trace.
     pub fn projectile_ray(&self, start: Vec3, end: Vec3, excluded: &[usize]) -> Option<RayHit> {
-        self.filtered_ray(start, end, &|entity| !excluded.contains(&entity))
+        self.filtered_ray(start, end, &|entity| rays::meets(entity, excluded))
     }
     /// `projectile_ray` that only tests colliders whose entity passes `keep`.
     pub fn filtered_ray(

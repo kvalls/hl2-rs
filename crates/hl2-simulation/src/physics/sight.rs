@@ -1,5 +1,5 @@
 //! What stops a look: CBaseEntity::FVisible traces MASK_BLOCKLOS_AND_NPCS through CTraceFilterLOS.
-use super::{Physics, CONTENTS_MONSTER};
+use super::{rays::meets, Physics, CONTENTS_MONSTER};
 use glam::Vec3;
 use modkit_core::{is_actor_class, Entity, ModelInstance, World};
 
@@ -54,7 +54,7 @@ impl Physics {
     /// Where a look first ends on something that stops it.
     pub fn sight_ray(&self, from: Vec3, to: Vec3, ignore: &[usize]) -> Option<Vec3> {
         let past = &self.world_sides.looked_past;
-        let keep = |id: usize| !past.contains(&id) && !ignore.contains(&id);
+        let keep = |id: usize| !past.contains(&id) && meets(id, ignore);
         self.masked_ray(from, to, MASK_BLOCKLOS, &keep)
             .map(|hit| hit.position)
     }
