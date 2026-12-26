@@ -1,5 +1,26 @@
 # Sources and native research
 
+## The same address can serve different roles (2026-12-26)
+
+At the first and third initializer returns in each of three recordings,
+the frame and output arguments use the same addresses. At the second
+return the stack is deeper. Its sampled quaternion range covers the
+outside stops' frame, pose area and part of their quaternion range.
+
+Within each process, the first and third reads agree at 176 shared
+word addresses in total. A recorded value between them differs in
+every case. This includes 24 positions in the eleven-word pose
+prefix across the three processes. These are comparisons of bytes
+in different roles. They do not show that an active pose array was
+changed and restored within its lifetime.
+
+If individual byte samples faithfully represent ordered states,
+a distinct middle byte between equal outside bytes requires a change
+in what was visible during each interval. Mapping changes can also
+alter the bytes seen at a virtual address. The data cannot establish
+a physical page, a specific write, an uninterrupted allocation or a
+count of independent operations.
+
 ## Interpreting a failed ownership check (2026-12-26)
 
 The older getter supervisor checked for one matching game process

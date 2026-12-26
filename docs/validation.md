@@ -1,5 +1,34 @@
 # Local validation — 2026-10-05
 
+## Three observations per virtual address (2026-12-26)
+
+The comparison covers only the first three initializer returns from
+each of three earlier processes. Each key retains its own process,
+thread lifetime, generation, instruction and stop number. The word
+reader used one leg of each pair. A separate byte map used the other.
+
+| Role at the outside stops | Equal outside, different middle | Three distinct words |
+|---|---:|---:|
+| Frame | 12 | 9 |
+| Pose prefix | 24 | 9 |
+| Unclassified tail | 1 | 38 |
+| Quaternion | 139 | 24 |
+| Total | 176 | 80 |
+
+All middle words were quaternion samples. Of the 1,024 byte positions,
+732 had equal outside values only, 256 had three distinct values,
+24 had three equal values, seven differed only at the end and five
+only at the start. In the frame and pose portion, 731 of 744 adjacent
+byte comparisons differed. A fourth, separate output check is excluded
+from this table.
+
+On the first return, the mask left three bone indices unselected.
+Eight of those quaternion word addresses also appear at the second
+return under different indices. On the third return, all 21 formerly
+unselected output words differ from their first values. The other
+469 agree across the outside pair. Output equality does not supply
+a missing preimage or prove that any specific instruction wrote it.
+
 ## Isolated receipt and closure cases (2026-12-26)
 
 Each of 33 toy children used only invented numbers and private files.

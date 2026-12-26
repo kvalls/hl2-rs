@@ -1,5 +1,18 @@
 # STATUS
 
+## Equal endpoint words can hide observed differences (2026-12-26 QAâ€“QC)
+
+In three older recordings, 176 of 256 shared word addresses returned
+the same bytes at stops one and three and different bytes at stop two.
+The middle read was always part of a quaternion array. The earlier
+and later roles also include a frame and pose storage. This demonstrates
+why comparing endpoints alone cannot establish continuity.
+
+The results concern separate activations in those older processes.
+They supply no missing samples in the rejected handoff and identify
+no writer. Next, check the timing metadata behind the three earlier
+sequence alternatives without assuming a live animation choice.
+
 ## Why the command refusal remains unexplained (2026-12-26 PWâ€“PZ)
 
 The earlier accepted getter run did not record enough facts to replay

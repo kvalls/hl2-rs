@@ -1,5 +1,16 @@
 # Design
 
+## Timing behind the first three sequence alternatives (2026-12-26)
+
+Follow only the three previously identified single-cell references.
+Check how the local animation table and virtual group map could resolve
+them. Read descriptive fields from the authenticated candidate regions
+and compare the selected SDK and client timing paths. Distinguish frame
+count, rate, duration and a caller-supplied cycle. Test one-frame and
+invalid cases separately. Check exactly which fields the earlier
+recordings could supply. Do not decode animation tracks, recreate
+content or infer a live selection from the file candidate.
+
 ## Physical address reuse across stops (2026-12-26)
 
 Compare the first three initializer returns in each earlier recording.

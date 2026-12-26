@@ -1,5 +1,25 @@
 # MODLOG
 
+## 2026-12-26 â€” Reuse of addresses between initializer returns
+
+- Agent/model â€” Codex Desktop, GPT-6 family, exact identifier unavailable.
+  Chronology reviewed the frame and pose spans. Endpoints compared
+  repeated output addresses. Guard_review challenged the interpretation.
+- Changed â€” Documented real intermediate differences at addresses
+  with equal outside samples.
+- Why â€” An address can carry different data at separate stops.
+  Comparing only the outside pair would miss that distinction.
+- Tested how â€” Rejoined three ordered triplets, compared counterpart
+  samples independently at byte granularity and rejected 105 altered
+  identities, roles, positions and classifications.
+- Result â€” All 256 shared words differed across both adjacent pairs.
+  At byte granularity, 732 of 1,024 positions had equal outside
+  samples and a distinct middle sample.
+- Still broken or not tested â€” No allocation history, atomic snapshot,
+  writer, actual handoff continuity or Rust behavior was established.
+- Next â€” Check what the stored animation references can tell us about
+  the candidate sequence timing. No new game process.
+
 ## 2026-12-26 â€” Separating notification from closure
 
 - Agent/model â€” Codex Desktop, GPT-6 family, exact identifier unavailable.
