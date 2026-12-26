@@ -1,5 +1,34 @@
 # STATUS
 
+## Cross-system findings for implementation review (2026-12-26)
+
+**A carried deadline can postpone drowning.** An isolated Rust test
+of the methods at 40f8c4b2 inherited a pain deadline of 101. After a
+reset to a fresh scene clock, the next underwater damage request came
+at 101.010 seconds. A fresh controller requested it at 7.020. A stored
+recovery time could grant health on the first new tick. Check the
+controller on both sides of a real transfer. PR #5 at 2367450c already
+shifts the field-of-view ramp in its inventory rebase.
+
+**Track the attacker through delivery.** The selected retail path can
+credit a live, eligible squad member. The checked Rust path reduces
+credit to a player flag and can substitute the player sentinel for an
+NPC activator. A damage counter alone cannot tell which receiver fired.
+
+**Check deployment separately from troop timing.** The selected
+dropship path queues cleanup for an exit blocker 2.5 seconds after
+creation. The three-troop test does not assert that blocker.
+
+**Test the eye against two backgrounds.** The idle camera glow has
+separate RGB and alpha inputs. Two hypothetical blend paths changed
+their relative brightness with the background. The visual discrepancy
+is still open.
+
+Two standalone harness drafts failed on module scope and an unused
+method. A test harness then caught an off-by-one setup assumption.
+The corrected harness passed four tests. No integrated build, new
+package, gameplay, frame-time result or campaign parity was established.
+
 ## Implementation priorities for the next campaign walk (2026-12-26)
 
 **Start with a verified release package.** The sampled package still

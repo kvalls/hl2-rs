@@ -1,5 +1,21 @@
 # Design
 
+## Campaign state and observable effects (SJ–SS)
+
+Keep state that belongs to the player separate from identities owned
+by the previous world. Test a timer by recording its source time,
+stored deadline, destination time and first effect. Specify separately
+whether each field should carry remaining duration, expire or restart.
+Include fresh, continuous and reset clocks. Check PR #5's existing
+inventory rebase before adding any weapon adjustment.
+
+For damage, record the victim, credited attacker, membership at impact,
+acceptance, queued actions and eventual recipient. For a spawned
+blocker, distinguish owner, caller, activator, target and actual
+removal. Preserve identity across delayed delivery, including a target
+removed before its slot is reused. Keep these tests independent of
+frame timing and the number of events printed by diagnostics.
+
 ## Campaign validation across systems (RY–SI)
 
 Keep a run's input identity, package identity and observed results

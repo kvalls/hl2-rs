@@ -1,5 +1,28 @@
 # MODLOG
 
+## 2026-12-26 · SJ–SS · Clocks, damage, troop exits and sprite light
+
+- Agent/model — Codex Desktop, GPT-6 family only. The chronology reviewer
+  checked squad credit and dropships, the endpoint reviewer checked
+  blasts and timing, and the guard reviewer checked transfer state
+  and sprite inputs.
+- Changed — Documented reproducible timing cases and focused acceptance
+  checks for campaign, combat, rendering and performance work.
+- Why — An isolated output, matching scale or passing counter can hide
+  an incorrect timer, recipient, contact or blend.
+- Tested how — Ran four standalone Rust tests with 14 timing cases.
+  Compared selected SDK, private retail and Rust paths, checked owned
+  material and texture properties and reviewed archived timing pairs.
+  Checked overlapping changes in PR #5 at 2367450c.
+- Result — Old damage deadlines and recovery stamps affected the first
+  new requests in opposite directions. The PR's existing FOV adjustment
+  matched both uninterrupted controls. The blast fixtures share more
+  inputs than their separate labels suggest.
+- Still broken or not tested — No integrated game build, live render,
+  physical blocker, timing gain or complete map transfer was verified.
+- Next — Check a real transfer with a known prior damage time and
+  trace an NPC hit to distinct caller and activator receivers.
+
 ## 2026-12-26 · RY–SI · Campaign evidence for the implementation
 
 - Agent/model — Codex Desktop, GPT-6 family only. The chronology reviewer

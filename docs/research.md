@@ -1,5 +1,60 @@
 # Sources and native research
 
+## Damage, deployment and light in the selected retail paths (SJ–SQ)
+
+### Squad damage
+
+The selected server paths and Source SDK game/server/ai_basenpc.cpp
+agree on distinct accepted and friendly-refusal cases. For an accepted
+base NPC hit with a fresh timestamp, the victim is the caller and the
+credited attacker is the activator. A player can trigger the generic,
+player and player-squad outputs. A qualifying NPC can trigger the
+generic and squad outputs. The selected NPC branch requires a live
+NPC, a local player, the named player squad and non-silent membership.
+Friendship alone is insufficient.
+
+The stored damage time can suppress those three accepted-hit outputs.
+The half-health check is separate and can repeat. The selected friendly
+refusal path emits both special outputs for a player without the
+generic one. A companion refusal there does not do so. An ordinary
+filter rejection is another case. Connections and later delivery
+still determine the result on a particular map.
+
+At 40f8c4b2, check hl2-simulation's gameplay/hits.rs and
+entities/npc_damage.rs together. A boolean loses non-player identity.
+A test of output names alone misses the activator used by the receiver.
+
+### Troop exit
+
+In the selected deployment branch the ground-adjusted landing point
+and an expanded human hull define the exit check. Occupancy by an NPC
+or player can postpone deployment by one second. A two-second danger
+sound has its own lifetime. On the successful path a separate blocker
+is requested with the new NPC as owner. Before troop dispatch and the
+deployment script, the ship queues a Kill for the blocker with a
+2.5-second delay. The ship is both caller and activator. Later event
+service, handle validity and removal determine the actual lifetime.
+The timing does not define a universal delay between troops.
+
+### Idle camera eye
+
+Source SDK game/server/hl2/npc_combinecamera.cpp distinguishes the
+initial transparency from the idle brightness target. The selected
+client path agrees with game/shared/Sprite.cpp and game/client/c_sprite.cpp
+on using current brightness as a separate alpha input. For the
+no-dissipation path the visible fraction and a positive sight distance
+still matter. The prior blend and resulting glow factor scale the
+integer color channels. Alpha also reaches vertex packing separately.
+
+For full visibility and prior blend one, an ideal steady idle green
+channel and alpha are both 164. The corresponding Rust inputs on the
+ordinary path are 209 and 255 before shader conversion. The owned
+base material has no explicit alpha or secondary color strength. The
+ordinary decoder supplies opaque alpha for the selected 64 × 64
+texture. Material selection, fog, visibility, exposure and blending
+still affect the result. The SDK sprite shader has distinct color-space
+paths. No bound retail shader or final pixel was observed here.
+
 ## Gallery names and delayed membership (SD, SF, SG)
 
 The selected template-maker path and destination helper in the reviewed

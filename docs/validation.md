@@ -1,5 +1,66 @@
 # Local validation — 2026-10-05
 
+## Regression cases across systems (SJ–SS)
+
+### Transfer and view
+
+Isolated Rust methods at 40f8c4b2 ran in a Windows test harness with
+a minimal inventory and a clock sampled at tick number times 15 ms.
+Prior pain requests came from the breath method. The harness compared
+the inherited stamp with a control shifted by the transfer time.
+The tests never applied the requested underwater damage.
+
+| Case | First request or recovery after reset |
+| --- | --- |
+| Fresh, continuously submerged | 7.020 s |
+| Prior hit at 100 s, carried pain stamp | 101.010 s |
+| Same hit, stamp shifted at 100.2 s | 7.020 s |
+| Same carried stamp, 80 new ticks of air first | 101.010 s |
+| Same air, shifted stamp | 8.205 s |
+| Recovery already due by old-clock difference | 0.015 s |
+| Relative recovery stamp of −0.2 s | 1.815 s |
+| Newly pending poison, first tick restamps | 2.025 s |
+
+A completed zoom-out read 20 degrees on the new clock and 75 on the
+uninterrupted one. The existing adjustment from PR #5 matched the
+uninterrupted result for both completed and running ramps. Check the
+world view separately from the inventory. Cover air supply, recovery
+bits, health cap, skipped movement and scene overrides before inferring
+a visible defect. No retail transition policy follows from this test.
+
+### Combat and physics
+
+The four positive blast fixtures sampled at this revision all spend
+one SMG secondary round. Three share their input history through tick
+85. Keep each picture check and add distinct damage controls. Compare
+the same target's queued damage, actual health, hit count and velocity
+with its filter enabled and disabled. Repeat with forces disabled and
+with a held object released. Test both orders of player and squad hits
+on one victim, two victims and an actual report drain. Verify caller,
+activator and recipient beyond the output labels.
+
+The five separate hand-grenade checks take the lowest three-dimensional
+RMS error over seven spins per throw. Preserve peak errors and spin
+identity. A passing RMS need not bound every individual sample or
+exercise detonation. For dropships compare an occupied exit with an
+open one, overlapping deployments, owner and unrelated sweeps, early
+troop death and delayed removal against a reused slot.
+
+### Pictures and frame time
+
+Under explicitly hypothetical unit exposure and full visibility,
+comparing gamma addition against linear addition over the same base
+texture reversed their mean order between black and a background of
+0.4 encoded green. Compare the eye center and halo independently,
+with a matched phase, background, projection and exposure. Separate
+the flash. No scalar correction is established.
+
+Pair the same mirror-enabled baseline and revised builds in both
+orders. Use fresh reports, preserve full windows and record the
+actual overlay and water options. Repeat with the profiling overlay
+hidden on both sides. Reading frame statistics itself requests
+benchmark data. Its cost and the current mirror savings are unknown.
+
 ## Checks for the next canals comparison (RY–SI)
 
 1. **Build and regression coverage.** Record the release process result,
