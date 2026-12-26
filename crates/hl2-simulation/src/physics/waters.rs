@@ -1,6 +1,6 @@
 //! Where water and slime are now: the map's own liquid brushes, and the volumes that move with a
 //! `func_water_analog` (Source SDK `func_movelinear.cpp`, FSOLID_VOLUME_CONTENTS). Such a volume is
-//! solid to nobody. Not done: what floats does not rise with it (its fluid controller).
+//! solid to nobody. What floats rises with it (`buoyancy`).
 
 use crate::entities::triggers::brush_model_of;
 use glam::Vec3;
@@ -12,6 +12,8 @@ pub struct Waters {
     map: Liquids,
     /// By entity: its volume around its origin, and where that is.
     moving: BTreeMap<usize, (Liquids, Vec3)>,
+    /// One of them moved since `take_moved`.
+    moved: bool,
 }
 
 impl Waters {
@@ -27,7 +29,17 @@ impl Waters {
             moving: (world.entities.iter().enumerate())
                 .filter_map(volume)
                 .collect(),
+            moved: false,
         }
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.map.is_empty() && self.moving.is_empty()
+    }
+
+    /// Whether water moved since the last question: what sleeps in it has to wake.
+    pub(super) fn take_moved(&mut self) -> bool {
+        std::mem::take(&mut self.moved)
     }
 
     pub(super) fn at(&self, point: Vec3) -> Option<Liquid> {
@@ -59,6 +71,7 @@ impl Waters {
         if !there {
             self.moving.remove(&id);
         } else if let Some((_, at)) = self.moving.get_mut(&id) {
+            self.moved |= *at != origin;
             *at = origin;
         }
     }
@@ -72,14 +85,14 @@ impl super::Physics {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use crate::entities::Scene;
     use crate::physics::Physics;
     use glam::{Quat, Vec3};
     use modkit_core::{movement::CollisionWorld, Brush, BrushModel, Entity, Liquid, Plane, World};
 
     /// A pool of 200 by 200 units, 40 deep, that rises by 420 at 20 a second.
-    fn pool() -> World {
+    pub(in crate::physics) fn pool() -> World {
         let half = Vec3::new(100., 100., 20.);
         let planes = (Vec3::AXES.into_iter())
             .flat_map(|axis| [axis, -axis])

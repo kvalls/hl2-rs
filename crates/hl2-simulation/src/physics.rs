@@ -6,7 +6,9 @@ use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::prelude::*;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
+mod air;
 mod brush_entities;
+mod buoyancy;
 mod collisions;
 pub mod constraints;
 pub mod convert;
@@ -35,6 +37,7 @@ mod solids;
 mod springs;
 pub mod vehicles;
 mod waters;
+use air::{apply_drag, drag_geometry};
 pub use collisions::{impact_order, PhysicsCollision};
 use solids::{authored_mass_properties, piece_shape, solid_masses};
 #[derive(Clone, Copy, Debug, Default)]
@@ -530,6 +533,7 @@ pub struct Physics {
     player_world_brushes: Vec<Brush>,
     /// Where the map's water and slime are.
     waters: waters::Waters,
+    floating: buoyancy::Floating,
     player_convex_cache: Mutex<player_convex::ConvexCache>,
     pub dynamic: BTreeMap<usize, RigidBodyHandle>,
     /// Surfaceprop of each authored VPhysics prop (entity id -> lowercase name).
@@ -607,93 +611,12 @@ pub struct Physics {
     /// CPhysicsProp::CanBePickedUpByPhyscannon false.
     pub no_pickup: std::collections::HashSet<usize>,
 }
-/// Body-local hull points (metres) of a body's colliders for its drag geometry.
-fn drag_geometry(body: &RigidBody, colliders: &ColliderSet) -> Option<crate::drag::DragGeometry> {
-    let mut points = Vec::new();
-    for handle in body.colliders() {
-        let Some(collider) = colliders.get(*handle) else {
-            continue;
-        };
-        let local = collider
-            .position_wrt_parent()
-            .copied()
-            .unwrap_or_else(Pose::identity);
-        let shape = collider.shape();
-        let mut add = |p: Vec3| {
-            let q = local * p;
-            points.push(Vec3::new(q.x, q.y, q.z));
-        };
-        if let Some(hull) = shape.as_convex_polyhedron() {
-            hull.points().iter().copied().for_each(&mut add);
-        } else {
-            let aabb = shape.compute_local_aabb();
-            for i in 0..8 {
-                add(Vec3::new(
-                    if i & 1 == 0 { aabb.mins.x } else { aabb.maxs.x },
-                    if i & 2 == 0 { aabb.mins.y } else { aabb.maxs.y },
-                    if i & 4 == 0 { aabb.mins.z } else { aabb.maxs.z },
-                ));
-            }
-        }
-    }
-    crate::drag::DragGeometry::from_points(&points)
-}
-/// One drag-controller step on a body (retail 10012ec0 order: linear, then angular).
-fn apply_drag(
-    body: &mut RigidBody,
-    geometry: &crate::drag::DragGeometry,
-    density: f32,
-    dt: f32,
-    angular: bool,
-) {
-    use crate::drag::{angular_query, linear_query, step_factor, DEFAULT_COEFFICIENT};
-    let props = body.mass_properties().local_mprops;
-    let inertia = props.inv_principal_inertia.powf(0.5);
-    let inv_inertia = Vec3::new(
-        inertia.x * inertia.x,
-        inertia.y * inertia.y,
-        inertia.z * inertia.z,
-    );
-    let rotation = *body.rotation();
-    let v = body.linvel();
-    let local = rotation.inverse() * v;
-    let factor = step_factor(
-        linear_query(
-            geometry.linear_basis(props.inv_mass),
-            Vec3::new(local.x, local.y, local.z),
-            DEFAULT_COEFFICIENT,
-        ),
-        -0.5,
-        density,
-        dt,
-    );
-    if factor < 0. {
-        body.set_linvel(v + v * factor, false);
-    }
-    if !angular {
-        return;
-    }
-    let w = body.angvel();
-    let local = rotation.inverse() * w;
-    let factor = step_factor(
-        angular_query(
-            geometry.angular_basis(inv_inertia),
-            Vec3::new(local.x, local.y, local.z),
-            DEFAULT_COEFFICIENT,
-        ),
-        -1.,
-        density,
-        dt,
-    );
-    if factor < 0. {
-        body.set_angvel(w + w * factor, false);
-    }
-}
 impl Physics {
     pub fn new(world: &World) -> Self {
         let mut p = Self {
             player_world_brushes: world.brushes.clone(),
             waters: waters::Waters::new(world),
+            floating: buoyancy::Floating::new(world),
             air_density: crate::drag::AIR_DENSITY,
             ..Self::default()
         };
@@ -1303,6 +1226,7 @@ impl Physics {
         }
         let gravity = Vec3::new(0., 0., -600. * SCALE);
         self.work_devices(gravity, dt);
+        self.float(gravity, dt);
         self.pipeline.step(
             gravity,
             &IntegrationParameters {
