@@ -2444,6 +2444,29 @@ Main validation: five setup/control tests pass; workspace checks pass with **459
 
 Checkpoint: 2026-10-16 session 21 (native canals pistol comparison: metrocop pistol regulator, assault behavior, aiscripted_schedule, player hitboxes; on wip/npc-ai-20261014, not on main); 2026-10-16 session 20 (F4 overlay redesign, AI on by default + ai_disable, citizen heads, DX-level VMT blocks, RPG launch flash, grate fences/gates, combine ball rules; on wip/npc-ai-20261014, not on main); 2026-10-15 session 19 (template makers, StartNPC, NPC health/hitboxes/sneak attacks, NPC weapons in hands, muzzle flashes/tracers, stunstick glow; on wip/npc-ai-20261014, not on main); 2026-10-15 session 18 (terminal-cop policing like native; DESIGN 14w NPC weapons: equip, weapon-model events, pistol fire/reload; on wip/npc-ai-20261014, not on main); 2026-10-14 session 17 (explosions break props, explosive barrels, arsenal + physics merged to main with deferred leftovers, step 14 next); 2026-10-14 session 16 (prop data, chunk gibs, displacement and clip collision, world hinges); 2026-10-13 session 15 (stacked-prop margin, prop CCD frame drop, gibs, NPC studio decals, hinges, debris props; branch head after b0dc562 + debris); session 14 (frag pickup, stuck-on-props fix, NPC hull boxes, prop drag fractions, VPhysics contact margin, prop impact damage/break sound; branch head 5e170d0+docs); session 13 (frag rigid body default); 2026-10-12 session 12 (Claude Code desktop, claude-opus-5-5): cloud arsenal + physics branches validated and fixed locally on `wip/cloud-physics-20261010` (not merged); 2026-10-10 session 11 (arsenal WIP); main unchanged since session 10 (dedeb19 README).
 
+## Current session 87 (2026-12-26)
+
+Branch wip/session87-20261226 on top of sessions 85 and 86. **None of the three is merged into main** (session 84). bin/ is this session's build.
+
+**What a map starts with** (DESIGN "14z-z45"), found by reading for d1_canals_01a, whose gallery could not work:
+
+- Walking into a map fires OnMapTransition; it never did. Connections of one output fire last one first, as in the installed game's logs.
+- Goals take in NPCs that appear later, and names given by a spawn destination arrive in time: the gallery's eight assaults wait for such names.
+- The massacre's bullseye takes no damage and sets off no trigger; it died in the first tick.
+- Air, drowning and recovery go on across a level change.
+- In a vehicle the HUD shows the rounds of its gun, or none; it showed those of the weapon that was put away.
+- A weapon picked up comes into the hand only if it has ammunition and weighs more than the one held (FShouldSwitchWeapon); it always did. IgnoreDangerSounds works.
+
+**Playtests:** d1_canals_01a in our build only, five walks; **no walk has reached the exit, and retail was not walked** this session. The player now climbs the barricade of boards after the massacre, which no earlier session had walked in the game. The first four walks said nothing about the fights: a mistake of this session (aed92a70) left the route walker with a range of zero, so he fought nobody and died in the pipe (fixed). They showed one fault of the game itself: a weapon picked up always came into the hand, so at this map's start the crowbar replaced the pistol (fixed). The route went into a barred pipe mouth, a tipped railway car and a barricade; it is corrected to where the installed map leaves room. The fifth walk, with the fixed walker, reached the ladder below the mounted gun (step 34 of 118, 58 s): he shot both cops in the pipe, lost 22 HP and took the health and batteries; then he stood beside the ladder and did not get up. The route now takes the ladder with Use, which is not tested.
+
+**Replays** (session 86's build, 75 checks): all 73 fixtures failed at the first layer, on a sound that Half-Life 2 does not have (session 85 asked for it on every map; fixed). Judged from their saved reports without it, every general check and all 16 fixtures with assertions of their own pass (one assertion was out of date: five sand decals load since session 85). 59 of 73 outcomes differ from the recorded ones; causes, with traces of both builds: `filter_multi` works since session 85, so loose props in the storage room of d1_trainstation_01 no longer count as crates and people of the food queue in d1_trainstation_02 no longer start the talk of passers-by. **Nothing is recorded**: today's code changes the order of outputs, so the batch has to run again on it before a merge.
+
+**Pictures:** 26 on the build of aed92a70, the three verifiers pass (26, 17 and 26 assertions). Against session 84's batch only slight differences: the plaza and the energy ball's flash are about 2 % darker over the whole picture (cause not looked for), and the hallway shows the turn's motion blur again, as in every batch before session 84's.
+
+**Checked:** MODLOG "session 87".
+
+**Open:** the rest of d1_canals_01a (the ladder below the gun, the gallery, the station, the exit) and all of it in retail; the replays on this build and then their outcomes recorded; the UI replays; frame times (another project used the PC); a look at what sessions 85 and 86 wrote blind; then the merge. Damage that the player's squad does (OnDamagedByPlayerSquad), the invisible blocker in front of a dropship's exit (2.5 s) and the camera's eye glow are not built. Whether `give weapon_physcannon` (d1_eli_02) puts the gravity gun into the hand in retail, whose script forbids the automatic switch, is not checked.
+
 ## Current session 86 (2026-12-26)
 
 Branch wip/session86-20261226 on top of session 85's. **Neither is merged:** the PC was shared with another project (coding mode, owner), so no game runs, release builds, replays or pictures; bin/ is session 84's build. **Nothing below has been seen in the packaged game.** Normal mode again from session 87 on (owner): release build, replays and pictures first, then d1_canals_01a in both games.
@@ -3372,6 +3395,10 @@ Claude Code desktop, `claude-opus-5-5`. No subagents. New branch `wip/session35-
 - Tests: hl2-simulation 371 (new: settle timing and impact reset; a landed ragdoll rests and an impact wakes it, a forced sleep holds), strict Clippy and fmt clean; hl2-bevy: only the two known release-only should_panic image tests fail (PR #2's, since session 32). Owned suite (HL2_ROOT, --ignored): 63 pass, 0 fail (artifacts/s35/owned-suite.log). Regression artifacts/s35-regression: movement 26/26, weapons 17/17, attention 26/26; finals vs s34-regression: Breen slate 9 px (max 5), the rest identical.
 
 ### Open bugs and issues for future branches (consolidated 2026-10-28, owner request)
+
+Session 87 (details in "Current session 87"):
+- Damage that the player's squad does fires no OnDamagedByPlayerSquad; a dropship has no blocker in front of its exit.
+- Walks across a level change were not repeated since OnMapTransition fires: the tone mapping of the maps after it changes with that.
 
 Session 86 (details in "Current session 86"):
 - Nothing of it was seen in the packaged game: grenades, the dropship, answers, overlays, smoke, flocks, energy cores, squads that take turns. Replays with grenades, explosions or squads will end differently and need a review.
