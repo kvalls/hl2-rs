@@ -55,12 +55,19 @@ fn ray_blocked_matches_projectile_ray_presence() {
         (Vec3::ZERO, Vec3::X * 80., &[]),
         (Vec3::ZERO, Vec3::X * 80., &[3]),
         (Vec3::ZERO, Vec3::X * 150., &[3]),
+        // The player shares the world's id; who leaves him out still meets the walls.
+        (Vec3::ZERO, Vec3::X * 150., &[3, usize::MAX]),
     ];
     for (start, end, excluded) in queries {
         assert_eq!(
             physics.ray_blocked(start, end, excluded),
             physics.projectile_ray(start, end, excluded).is_some(),
             "mismatch for {start} -> {end} excluding {excluded:?}"
+        );
+        assert_eq!(
+            physics.sight_blocked(start, end, excluded),
+            physics.sight_ray(start, end, excluded).is_some(),
+            "sight mismatch for {start} -> {end} excluding {excluded:?}"
         );
     }
 }

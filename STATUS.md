@@ -1,9 +1,38 @@
 # STATUS
 
+Main's session 86 is merged (2026-12-26), before it reached main. The Combine dropship lands in `d1_canals_06` and
+sets down its soldiers, energy cores and Alyx's tool charge and strike, smoke fills its brushes, the teleporter
+lays its colours over the view, people answer Use, squads take turns to shoot, and blasts push 7.6 times harder.
+Run `bin/hl2-bevy --mute --map d1_canals_06` and drive to the landing. A pushed barrel and a rolled grenade are
+farther from the native game than before (20 and 36 units). A citizen's answer and a cop's thrown manhack were not
+seen in the packaged game; the native game side by side and Windows at run time are **not tested**. See MODLOG
+"Merge main's session 86 into the retail-fidelity branch".
+
+Main's session 85 is merged (2026-12-26), before it reached main. Cops and the player use mounted guns,
+the APC drives its path and fires rockets, cops hold standoffs, triggers wait for a look, and the coast has the
+Windows game's fog colours. Water, grass and visibility stay this branch's, with main's rules on top. Two older
+faults are gone: NPCs saw through walls when they chose a place to shoot from, and a route stopped in a scene's
+seat. Run `bin/hl2-bevy --mute --map d1_canals_01 --route test-inputs/routes/d1_canals_01.json --speed 8`.
+The native game side by side and Windows at run time are **not tested**. See MODLOG "Merge main's session 85 into the
+retail-fidelity branch".
+Combine balls fly in their generators (2026-12-26). The gravity gun takes, holds, launches and punts them;
+taking the last one of a generator in `d3_citadel_03` switches its shield wall off, putting it back switches
+it on. Launchers shoot, traps and motion triggers work, energy cores glow, and the ball in the core of
+`ep1_citadel_03` shows. Run `cargo test --locked -p hl2-simulation --lib -- combine_balls motion energy_cores`.
+The Citadel was not played through; the upgraded gravity gun is missing. The native game side by side and Windows are **not tested**. See MODLOG "Combine balls, energy
+cores and the ball in the Citadel's core".
+
+Entities take `Alpha` and `Color` (2026-12-26). What starts at alpha 0 can appear: the falling debris of
+`ep1_citadel_00`, the blue shards of `rot_spinners` in `ep1_citadel_01`. The alarm there turns red. What
+appears is solid, so a fast mover now throws the props it hits instead of squeezing them aside. Run
+`cargo test --locked -p hl2-simulation --lib -- render_tests pushers`. The player can also leave the van
+of `ep1_citadel_00` again after looking around in it. Colors were not compared with the native game;
+Windows is **not tested**. See MODLOG "`Alpha` and `Color` inputs".
+
 The first map of Episode One can be played to its end (2026-12-26). `ep1_citadel_00` runs from its opening
 to the level change without help: Alyx's climb, the gate, Dog and the gunship, the van ride and the way
 out. Run `bin/hl2-bevy --mute --map ep1_citadel_00 --route test-inputs/routes/ep1_citadel_00.json --speed 8`.
-The debris that starts invisible still never shows (`Alpha` input). The native game side by side and
+The debris that starts invisible fades in since the `Alpha` input works. The native game side by side and
 Windows are **not tested**. See MODLOG "The first map of Episode One can be played to its end".
 
 Main is merged again (2026-12-26). Sessions 82b and 83 of main and this branch are one tree: the
@@ -335,13 +364,407 @@ prefixes, draft preservation and binding commands. Physical keys and Windows
 
 **Fixed (2026-12-25):** a held weapon turned walls and props black on maps with fogged water below the eye (`d1_canals_01`, `d2_coast_01`). The viewmodel camera's copy into the game frame was alpha-blended; it now replaces the frame (`video/outputs.rs`, unit test). Captures with the crowbar, flashlight on and off, are right on both maps and `d1_trainstation_02`. Canals outdoors with a weapon takes 9.21 ms (10.35 with the flashlight), over budget. A live window and Windows are **not tested**.
 
-Chosen next (2026-12-26): the `Alpha` and `Color` inputs, then Combine balls. Then the fresh captures for the
+Chosen next (2026-12-26): the fresh captures for the
 [owner comparisons](docs/retail-differences.md#human-playtest-queue) and the first airboat. The
 full orders are in [retail differences](docs/retail-differences.md#selecting-work) and the
 [optimization backlog](docs/optimization-backlog.md#work-order-by-dependency), whose first stage (O56) is done; stage 2 is the new baseline.
 
 Tuning of O55, O1 and O3 awaits the owner comparisons; their live measurement does not.
 Foreground timing is a separate requirement. O33 remains rejected.
+
+## Implementation priorities for the next campaign walk (2026-12-26)
+
+**Start with a verified release package.** The sampled package still
+matched session 84, including all 16 declared assets. The replay
+inventory reviewed at 40f8c4b2 contains 73 gameplay fixtures on four
+maps. None runs on d1_canals_01a.
+
+**The gallery has an identity gap.** Eleven retained spawn destinations
+request eight distinct child names matching eight active assault goals.
+The Rust destination path flags the rename as unsupported. Static retail
+evidence puts the name write before the destination output. A second
+question concerns when a goal discovers a new actor. The APC-only
+test starts the encounter manually and cannot settle either issue.
+
+**Verify the actual crossing and transfer.** A partial route reached
+all 18 indices with positive health and a finished flag while sampled
+feet stayed short of the barricade. Two earlier walks of d1_canals_01
+changed maps while still on the last route step. Check the forward
+trigger, the next map, landmark and inventory together.
+
+See docs/validation.md for movement, combat, effects, sound and replay
+checks. There was no new playthrough, implementation edit or measured
+frame-time change from this analysis.
+
+## Getter handoff review (2026-12-26 RM–RP)
+
+**Eight controlled traces verified. The one new retail run was rejected.**
+Four fixtures reached all six handoff stops. The others cover a zero
+slot, an observation cap, a deadline and a deliberate read fault.
+All eight ended normally.
+
+Retail events 473–478 reached the instruction before the initializer.
+All nine applicable comparisons agree, including both sampled pose
+comparisons. The ownership guard refused before the screenshot helper.
+The failing snapshot is missing. Both owned processes were closed
+forcibly and the job drained. We cannot tell whether the last stopped
+instruction resumed or the initializer ran. The earlier admitted retail
+trace still ends at caller resume after the getter.
+
+Preserve that boundary. Any future observation needs separate
+authorization, fresh guard evidence, independent review and a record
+of the final continuation outcome. No Rust or campaign result follows.
+
+## Real boundary failures produced zero transferred bytes (2026-12-26 RI–RL)
+
+On this Windows machine, all 312 failed requests in a standalone
+self-read test transferred zero bytes. In 234 of them part of the
+source was readable. A positive short count remains unobserved here.
+
+At the ownership refusal, at least 14.906 sampled seconds remained
+on the supervisor clock. The failed condition remains unidentified.
+No later record establishes continuation of the final stop or
+normal termination.
+
+## Repeated register values have several explanations (2026-12-26 RE–RH)
+
+The seven remaining scalar registers agree across 209 stopped contexts.
+At least 14 input words fit one reading of the second sine and cosine
+sign. The observed value alone does not determine an angle, a grid or
+the producer of the register.
+
+The later nonzero context pointer can constrain an earlier call under
+a stable-history assumption. The recordings do not establish that
+assumption or a common activation with either getter trace.
+
+## A register match suggests time without identifying its source (2026-12-26 QW–RD)
+
+In the two getter recordings, XMM0 at dispatch exactly matches a
+residual value in an empty x87 slot. Each match lasts through the
+first pre-load stop. The time argument itself was never sampled there.
+
+An earlier setup load cannot pass unchanged through the matrix helper.
+A later optional helper can reload the time. The file also provides
+an ordinary path that bypasses it. None of these earlier calls has
+been observed in the two recordings. The most recent attempt remains
+rejected.
+
+## The recorded handoff revisits the same stack addresses (2026-12-26 QT–QV)
+
+The last six stops returned 744 data bytes from 152 distinct byte
+addresses. Only 44 of those addresses were new in the selected interval.
+The final two stops agree at the 116 data addresses they share. Another
+eight bytes at the last stop reuse earlier argument storage.
+
+A later event from the same process would not establish progress by
+this caller. In all eight controlled cases the only later event from
+the selected lifetime is its exit. The rejected game record has no
+later event. The initializer's execution remains unverified.
+
+## The interpolation loop tests a writable result (2026-12-26 QP–QS)
+
+Two readings of the function show a fixed zero. The instructions preserve a
+separate output from the history query. A valid one-entry example
+lets the outer method return one. The candidate caller tests the full
+word before clearing a pending flag.
+
+This is conditional file evidence. The earlier failed timing forecast
+remains rejected. No observed call connects these steps to a particular
+sample. No additional game ran.
+
+## The fixed cycle forecast failed on a fourth recording (2026-12-26 QI–QO)
+
+The forecast missed **all 32 stops** in the separate historical test.
+Every input was in range. No parameters or tolerances were changed.
+The apparent agreement in three exploratory series does not transfer.
+
+The client file supports registration of the cycle with a scalar
+interpolator. Its time query uses a stored delay, a history and several
+mode checks. Neither the sequence field nor the supplied setup time
+determines those inputs. No recorded run establishes a particular
+interpolation call. The failed forecast stays rejected.
+
+## What the candidate timing can explain (2026-12-26 QD–QH)
+
+The first three single-cell alternatives refer to different local
+animation records. Each stores 151 frames and 30 frames per second.
+At unit playback the nominal span is five seconds. This common
+metadata cannot identify a live sequence.
+
+The earlier 96 stops include the root table count and offset. They
+lack the animation descriptors, virtual mapping and local copy of
+the cycle. The rejected handoff has a matching scalar in two places
+but lacks the setup time and current sequence sample. Keep the
+recordings separate. Check whether a constant rate can even explain
+the paired times and object values in each earlier process.
+
+## Equal endpoint words can hide observed differences (2026-12-26 QA–QC)
+
+In three older recordings, 176 of 256 shared word addresses returned
+the same bytes at stops one and three and different bytes at stop two.
+The middle read was always part of a quaternion array. The earlier
+and later roles also include a frame and pose storage. This demonstrates
+why comparing endpoints alone cannot establish continuity.
+
+The results concern separate activations in those older processes.
+They supply no missing samples in the rejected handoff and identify
+no writer. Next, check the timing metadata behind the three earlier
+sequence alternatives without assuming a live animation choice.
+
+## Why the command refusal remains unexplained (2026-12-26 PW–PZ)
+
+The earlier accepted getter run did not record enough facts to replay
+the later command guard. In the rejected run the guard failed before
+logging the failing snapshot. The final watcher record contains no
+reported failure. That cannot recover the missing snapshot.
+
+In an isolated test, five children supplied six consistent notices
+before a later check failed. A deliberate change and restoration
+between samples escaped the endpoint test. Neither result repairs
+the rejected run. No new game process or control request was made.
+
+## The forwarded mask does not recover the request history (2026-12-26 PS–PV)
+
+All three earlier series have one 0x400 mask followed by 31 instances
+of 0x600. In each series the first two incoming times agree. The
+remaining times rise. Neither observation reports the cache counter.
+A restricted model admits over a trillion histories even without
+hidden calls. Do not equate repeated stops with frames.
+
+The candidate time getter returns the largest finite binary32.
+On a counter mismatch it would normally clear access flags for
+any finite stored time. The stored time, counter and actual getter
+were not observed at that decision. The next offline check concerns
+the evidence missing between the terminal sample and shutdown.
+
+## One more saved return in the earlier runs (2026-12-26 PN–PR)
+
+All 96 earlier initializer returns have the same relative parent
+return. The corresponding client call forwards five arguments to the
+base blend. The saved frame and both output offsets fit an aligned
+parent. Even a four-byte shift before alignment fits all 96, so the
+original argument anchor remains unresolved.
+
+The rejected recording lacks this parent return and any output bytes.
+Its two addresses are compatible with 128 disjoint entries at the
+initializer strides. No allocation, count or completed write follows.
+A next check is how setup chooses the forwarded mask. Preserve the
+rejection and the distinction between the requested and observed mask.
+
+## What the optional comparison can identify (2026-12-26 PH–PM)
+
+The client file links the setting to `r_sequence_debug` and the
+candidate return to a full entity index. An earlier recording contains
+a compatible interface table and index. No read establishes that table,
+the return or the effective setting at the comparison in the rejected
+run. The saved flags still favor the skip under ordinary control flow.
+They cannot recover an entity identity.
+
+The two stop histories now have an independent event-by-event check.
+The initial comparison looked for two older inputs directly in the
+December inventory. Their verified links run through older manifests.
+No recording was changed or extended. The next question is what the
+earlier return addresses and output arguments say about their own
+callers. No further retail run is authorized.
+
+## What passed and what remains open (2026-12-26 PC–PG)
+
+The six retained retail stops agree on all nine endpoint comparisons.
+The failed command guard, missing continuation evidence and forced
+shutdown still rule out clean acceptance. The approved retail attempt
+has been used. No new observation was made.
+
+Fabricated headers, peer histories and transfer results now exercise
+the previously untested decision cases offline. An independent comparison
+verified 381 timing and transfer histories. All nine endpoint comparisons
+can vary independently while a record still has six completed phases.
+
+Keep the accepted getter, rejected prefix, controlled cases and conditional
+later routes separate. A future observation would need its own approval,
+specific guard evidence and independently checked closure. No runtime
+or implementation changes.
+
+## A conditional sequence clue before the getter (2026-12-26 OT–PB)
+
+Both getter dispatches preserve the register value two. The backing
+image supports an earlier load from the sequence field. In the proposed
+ordinary setter path, none of six final flag sources permits the saved
+carry and sign together. The conclusion requires three unobserved
+indirect targets. Leaving any one unresolved makes this test inconclusive.
+
+Do not turn two into an observed current sequence. The two independent
+initializer recordings read one directly. For the separate file candidate,
+fresh virtual positions zero, one and two lack immediate pose selectors,
+pose-driven cycles and layers. They reference different animations.
+
+The one retail run remains rejected. Next address the residual failure
+coverage with fabricated inputs to the isolated decision logic. Keep
+the guard, deadline, terminal and cleanup claims separate.
+
+## What the recordings actually identify (2026-12-26 OO–OS)
+
+All 64 earlier initializer-return stops retain a root include count of
+three and a low handle of 249. The evidence comes from paired 408-byte
+model reads. The shorter header reads end before both fields. No retained
+observation supplies the autoplay list pointer or count.
+
+The two separate getter traces share a primary table association and a
+pose count with those earlier stops. Neither sampled the model header,
+an object-list row or the sequence field. All 128 comparisons differ in
+at least two of the eleven pose words. Do not assign the earlier model,
+actor or sequence to either getter trace.
+
+At both getter dispatches a saved register holds two. Earlier initializer
+recordings read one directly from the sequence field. Check what happens
+between the possible earlier register load and the observed dispatch.
+The rejected retail run remains closed. No gameplay or Rust change.
+
+## Two possible list sources (2026-12-26 OK–ON)
+
+The separate cache entry has a population path for a header without
+includes. With the four selected file headers unchanged, the root would
+skip that path. The first included file considered on its own has six
+qualifying local indices, 355–360. The composed model's conditional
+virtual indices are 360–365. Neither list has been seen in use.
+
+All eight controlled trials support later worker progress even though
+they lack explicit continuation receipts. The rejected retail trace
+lacks that later evidence too. Its final stopped point remains the limit.
+
+Next check which header and activation identities were actually retained,
+and whether the root file's older version could affect the comparison.
+No further retail attempt or implementation change.
+
+## Which observations identify a call? (2026-12-26 OB–OJ)
+
+The rejected run ends with local readback and a capture signal. That
+signal precedes the request to continue the last stopped event. No record
+establishes that the event was continued. The failed control decision
+and forced shutdown remain disqualifying. No further retail attempt.
+
+A conditional call path can be narrowed by following parent frames.
+The first return alone cannot distinguish the direct autoplay grid
+from a grid reached through a rate calculation. A separate fictional
+test found that even several matching identity fields can join samples
+from different alternatives. Check the actual mapping input, address
+overlap and omitted visits before interpreting a later scalar.
+
+The next offline checks concern the separate list source used without
+a virtual model and the precise evidence needed for terminal claims.
+There are no runtime changes.
+
+## Interior keys affect conditional decisions (2026-12-26 NV–NZ)
+
+In 234 conditional comparisons, substituting zero for the file's middle
+key changes 102 strict decisions. Substituting the average of the outer
+keys changes 110. Two independent calculations agree. These inputs pair
+earlier stopped words and descriptors with separately identified candidate
+key tables. No later scalar calculation or live sequence selection was
+captured. The other 150 words have no paired descriptor and are excluded.
+
+The earlier retail handoff attempt remains rejected. Keep the current
+guard refusal intact. Check how a future recording could distinguish
+which condition failed and which activation supplied a later scalar.
+No new retail run or runtime change.
+
+## A later opportunity for pose reads (2026-12-26 NP–NU)
+
+Two independent file calculations predict six autoplay candidates in
+virtual slots 360–365 under a successful fresh append. They can select
+pose slots 3–8. The later autoplay path can request dimensions before
+entering the accumulator again. This explains how a later read could
+occur even if the earlier root sequence had no active axis.
+
+The cache can supply a list from a virtual model or a separate entry.
+Neither a client request nor its returned list was captured. Of 64 earlier
+initializer-return samples, 39 contain all six words and their canonical
+pose records. The remaining 25 contain the words only. No later read
+is established. The rejected retail attempt remains closed.
+
+## Candidate sequence selectors (2026-12-26 NL–NO)
+
+The root and three included files have 459 local sequence records.
+Only 62 have an active dimension. None selects direct pose-based cycle
+timing. None of their 244 auto-layers sets the pose flag required by the
+reviewed nonlocal layer operand.
+
+On a successful fresh append in the reviewed order, root local sequence
+one would keep its slot. That record has no active dimension, timing
+override or auto-layer. Earlier initializer-return samples contain a
+candidate value of one. They do not prove later selection or even a
+fresh append. Check automatically played sequences as a separate route.
+No new retail observation or Rust change.
+
+## Where a borrowed pose word could be read (2026-12-26 NF–NK)
+
+The direct pose calculation calls a dimension helper twice before choosing
+how to time the sequence. A missing parameter yields two zero outputs. A
+mapped parameter can reach an indexed word load after descriptor lookup.
+The earlier accepted model captures do not identify a selected dimension
+or a completed read. They also lack the virtual sequence mapping needed
+to interpret the saved sequence candidate.
+
+The retail handoff attempt remains rejected. An offline test now separates
+the command checks whose combined failure lost the reason. No live guard
+was replaced. Next, bound the possibilities in the four previously
+identified model files and check how sequence identities could be shared.
+
+## Diagnostic path and later pose arguments (2026-12-26 NC–NE)
+
+The rejected trace contains a useful arithmetic clue. Under ordinary control
+flow, the saved flags favor the path that skips an optional diagnostic. The
+virtual return value is unresolved. The last accepted native observation still
+ends at the getter.
+
+The default initializer takes the model, two outputs and a mask. A later
+accumulation call can forward the pose array to a callback and to the core.
+The separate nonlocal layer route contains a conditional indexed read.
+None of those later reads was witnessed in this attempt. Next, check when
+the core's own dimension and timing paths could use an array element.
+
+## Retail handoff attempt rejected after capture (2026-12-26 MU–NB)
+
+The observer reached the initializer call site. The supervisor then refused
+the first control command because it could not confirm ownership. It stopped
+its own job. Both processes exited 52. The job was empty at the final check.
+No screenshot or quit command was sent. The failed check combined several
+conditions and did not retain the failing snapshot. Its cause is unknown.
+
+The available trace ends at event 478. It has no final module unload, process
+exit event or end summary. At that cutoff 34 armed peers lacked a recorded
+retirement. The recorded process exits do not fill those gaps. The last
+accepted retail observation ends at caller resume after the getter.
+
+Preserve the rejected interval for diagnostics only. The controlled tests and
+the partial retail record agree on the sampled handoff layout. There is no
+proof that the initializer executed or that any later consumer read a pose
+word. No retry, runtime change, campaign result or parity claim.
+
+Two early supervision tests failed. One assumed implicit stream inheritance
+and another assumed a two-process job. Explicit forwarding and a live list of
+job members exposed two additional console hosts in the revised tests. A
+separate review also rejected the initial supervisor's deadline handling
+before launch. See docs/validation.md for the corrected tests.
+
+## Cycle and context handoff in controlled tests (2026-12-26 MP–MT, MW)
+
+Four of eight recorded 32-bit test calls reached the initializer call site.
+One reached a nonzero slot address containing zero. Three stopped earlier
+by design. Each selected getter produced eleven matching source and
+destination samples. The mutation test changed the first pose word while
+preserving the address. A published address alone cannot establish what
+a later consumer reads.
+
+The first observer rejected a third module load before selection. The accepted
+review tracks each actual load interval, including short-lived loads and reuse
+of a base address. A separate reviewer error expected an increment too early.
+The recorded post-store stop precedes that instruction.
+
+At this checkpoint the last accepted retail trace ends at caller resume.
+Require fresh process and cursor checks, independent source review,
+bounded recording, loader origin checks, ownership checks before
+restoration and verified child exit before a new retail result can be
+accepted. Runtime code is unchanged.
 
 ## Studio lighting (2026-12-18)
 
@@ -2159,6 +2582,134 @@ interactive presentation and future optimized builds are **not tested**. Reprodu
 `python3 artifacts/performance-research-2026-11-11/benchmark.py`; raw accepted/rejected reports
 remain there. Next: matched Windows owner fixture, reuse upstream tracing improvements, then
 validate existing14s work or separate measured render-preparation/effects experiments.
+## Offline handoff contract and integrity closeout (2026-11-06 MM–MO)
+
+The six-phase authored handoff protocol passes 24 cases and rejects 54 malformed records. Independent review checks all six phase sites and 24 read records, rejects twelve extra malformed cases and retains four coherent endpoint/argument/publication changes as diagnostics. Masks and cycle words remain raw; successful reads retain nonzero LastError separately from BOOL/count/data. Partial frontiers, null allocation and unavailable/changed reads remain explicit. A coherent renamed fictional thread is a new authored example, not native identity. This protocol has no actual RPM, debugger, OS-event/module proof or context-write integration; no new native handoff or consumer is admitted.
+
+Final selected-root inventory authenticates twenty frozen roots, 416 local entries, 792 external binding occurrences and 692 unique files totaling 84,472,952 bytes. It preserves rejected/corrected-checker boundaries and executes no target/producer/capture verifier. Two successful native captures belong to this continuation; no Rust changes/builds/tests. Next integrate the bounded handoff reader and observer into separate authored fixtures, independently review full raw contexts and relocation/code/lifetime/cap cleanup, then consider one new fresh-guarded retail capture. Do not run the offline contract as a native observer.
+
+## Native-input replay and next handoff boundary (2026-11-06 MJ–MK)
+
+One separate x86 fixture exits 0 with two conditional calls. The 11-count call reproduces all eleven native sampled words and all 235 meaningful FP bytes of both native post-store and caller-resume snapshots. The zero-count call leaves 25 output words and all 235 meaningful FP bytes unchanged. Both calls preserve eight XMM registers and immediately restore original FP state. All eight raw 512-byte images remain retained; reserved bytes are excluded from semantic equality. Thirty-two corruption controls reject. MJ seals 18 files/15 bindings. This is conditional fixture evidence, not a second native handoff observation.
+
+MK authenticates 202 exact caller/constructor bytes and rejects 202 byte mutations. The constructor publishes a newly allocated context containing the pose-array pointer; it does not copy pose words. Two caller HIGHLOW fields require rebasing in future loaded-code checks. MOVSS changes XMM0 before context construction, and an unknown virtual call plus optional diagnostic path intervene. Earlier nested-context captures and MG getter history remain separate activations. MK seals 9 files/13 bindings. Next: authored same-activation getter/cycle/context protocol with independent source/raw review before a fresh native launch. No Rust action or campaign/parity claim.
+
+## First bounded native getter history (2026-11-06 MG–MI)
+
+A fresh guarded retail run exits cleanly after one selected getter activation: 38 stops, 289 actual reads, 151 context triples. Twelve actual signed EAX returns are 11; eleven sampled pre-FLD/post-FSTP word pairs match raw bits. The final sampled 24-word span retains that prefix and thirteen unchanged tail endpoints. Getter RET and caller resume are observed. This is separate from the earlier initializer and object/list/type captures: no same-process identity join, downstream consumer, intervening-write exclusion, final pose, campaign completion or Rust parity is established.
+
+The exact normal retail adapter was independently admitted before its fresh ownership guard. All captured non-debug context regions remain preserved; 54 idle generation retirements and four armed thread exits are recorded separately. Seven unchanged raw ownership refusals have zero comparator addresses/control words and nonclean DR6; they do not identify another debugger. Two same-base module generations and 46 thread lifetimes do not demonstrate numeric TID reuse. Settings, source pins and cursor are unchanged. The context screenshot remains the title card; startup Fontconfig stderr is retained.
+
+MG seals 69 files/71 bindings, MH 3/28 and independent MI 11/26. MI independently decodes the selected history and rejects 47 additional corruptions. Its rejected first decoder assumed every armed thread survives to restoration; the accepted decoder explicitly accounts for the four actual exit events without modifying capture files. No new Rust code/build is included. Next: a conditional authored replay of these exact eleven source words and entry FP state, including a zero-count control, followed by a separately designed getter-to-consumer witness.
+
+## One selected getter/cap admitted (2026-11-06 ME–MF)
+
+Three authored traces exit0 with one CAPeach: normal47stops/631reads/59context triples; dormant controls46/609/58; budget85/1187/97. Total178stops/2427reads/214triples; selected calls retain46sampled stores/49actual signed returns. The selector's current count is kept separate from those returned values. Normal/control selected calls complete11stores; budget retires before word25and the host still writes all25. All1500final output words and240raw FP images match the unchanged untraced baseline.
+
+After selection no new arm/seed occurs. Eleven later-generation entries per run remain unarmed; existing peers self-retire at owned anchors. ME36corruptions and independent MF21controls reject. MEseals82files/88bindings; MF11/41. Frozen ME/MD replay entrypoints have integer-key JSON comparison bugs; separate exact comparison-only adapters normalize the recomputed JSON and pass both full suites without editing source/reports. Use MFaccepted replay, not the unchanged failing entrypoints. No producer rerun or native getter history. Next independently admit a separate retail adapter and fresh ownership guard.
+
+## Loaded getter lifecycle fixture admission (2026-11-06 MA–MD)
+
+MA's private authored PEcarrier preserves106exact retail dispatch/getter/count bytes and passes106byte corruptions, complete text/permission/relocation checks and a warning-free final build. MB untraced host35792exits0:20worker records/two loads,500checked output words/144writes and20full FP restoration pairs.
+
+MC normal debugger39120/host10072 and controls43732/33452all exit0:508+432=940actual stops,12462reads,988context triples,38activations,262sampled stores and288signed count returns. All160raw FP images and500output words per run match the untraced baseline. Two dormantDR2threads decline unchanged, four unknown targets are never armed and four25-word paths continue after observer budget24. MD independently rederives940stops/988triples and rejects32additional corruptions; MC rejects96. MCseals58files/65bindings, MD3/24.
+
+Original MCverification incorrectly printed aggregate916despite correct508/432per-run results. Its accepted closure explicitly supersedes only that arithmetic with940; original report/source/captures are retained. CRLF control and carrier build drafts/failures remain recorded. No native getter history, numeric TID reuse, active-call unload safety or enabled-comparator/TF API control is established. No Rust action. Next admit a single selected activation and complete partial-capture cleanup before any retail adapter.
+
+## Current object/model bounded correspondence (2026-11-06 LZ)
+
+All32admitted current object/root associations correspond to bounded owned gman_high.mdl metadata, with explicit owned-v44/loaded-v48 relation. All39available header groups match uniquely across four owned candidates:32root and seven Humans/male_shared groups.95local descriptor observations produce88canonical observed/264unavailable occurrences;89groups remain unavailable. Cached group1is available at captures2and27–32, so availability is not monotonic and no cache operation/lifetime is inferred. Nine extra correlation controls reject; five frozen seals and unchanged native verifier pass. LZseals3files/16bindings.
+
+The model name does not identify a named G-Man scene actor. Next fixture-admit actual loader/generation/thread ownership for the earlier getter-history chain; existing current endpoints do not prove earlier dispatch/copy. No Rust action or first-map/parity completion.
+
+## Native stopped object/list/type correspondence (2026-11-06 LW–LY)
+
+After completed LQ review and separate LX prelaunch admission, fresh ownership guards clear. Debugger5108/native31388 exit0 after32fixed initializer-RET stops in43.078seconds. All32raw object observations match a bounded current entity-list row and loaded C_AI_BaseNPC metadata:192object/704list/640type reads. Raw index301h and handle1b3301h yield entry301h/serial1b3h; row pointer equals the observed object and serial matches at each stop. Raw index/entry equality is observed here, not assumed generally.
+
+Full current module/file/path/code/generation, stopped identity, caller FP, count/VM/header, cap/retirement, source/settings and owned cleanup checks pass.15,659selected output words match current defaults. Independent LY raw replay rejects154corruptions and retains two coherent diagnostics; LW seals80files/214bindings, LY4/24. Screenshot is only the opening title card; Fontconfig warning remains. Header availability is39successes/89unavailable, including32direct roots and seven cached group1headers.
+
+No observer-invoked lookup/conversion/cache helper, Rust work or owner-game control. Current stopped correspondence does not prove entity lifetime, named actor/scene, earlier getter/cache history, hierarchy contents, composed/rendered pose, campaign completion or Rust parity; first_map_finished:false. Next compare this capture's available model metadata with owned candidates, then bound a distinct getter-history witness.
+
+## Type-observer independent review completed (2026-11-06 LQ)
+
+LQ independently replays all85 frozen LP stops/1520type reads against exact private retail PE metadata and eleven HIGHLOW sites:70matches, six intentional stable contracts and nine object-dependency refusals/zero type reads.84additional copied-record controls reject. Full inherited module/FP/lifecycle proof and all three LP verifier/closure/seal checks pass; three sealed producer roots authenticate. The conditional reader0/integrated9 case remains a supplied-OI adapter, not a full coherent raw OI capture.
+
+An initial offline draft confused PC_BEGIN's journal ordinal with generation; it failed before a report and is preserved. Corrected generation joins use current TARGET_LOAD and all20stopped identity fields. No producer/native launch or Rust action. Next prepare/review a fresh combined object/list/type native root and use an immediate ownership guard; frozen LC remains deferred.
+
+## Authored stopped object-type witness (2026-11-06 LP)
+
+LP normalcaps1/12/36 and separate OIcontrols36 all exit0.85stops retain1520TIreads:70known-type matches,6intentional stable-prefix contract refusals and9object-dependency refusals with zero type reads. Normal49stops/980reads retain44matches/5contracts; controls36/540reads retain26matches/1contract/9dependencies. Current type observations remain independent of list sentinel/mismatch/null/disagreement. Every inherited list/FP/lifecycle/module/code/count/VM/header check passes. This is authored foreign-process evidence, not a retail actor/type observation.
+
+Another retail capture still needs a new root, complete actual-source admission, reviewed normal observer and immediate fresh ownership/cursor guards. Frozen LC remains a pre-spawn deferral on the owner's foreground game; no retail/debugger launch or owner game/cursor control occurred. Raw index/handle entry, row membership/type consistency and named actor/lifetime/history remain separate questions. No Rust action, ordinary campaign completion or parity claim.
+
+## Stopped list integration and known-type reader (2026-11-06 LF–LN)
+
+LG normalcaps1/12/36 and separate OIcontrols36 all exit0:85stops/1540list reads, with nine refused OI outcomes correctly skipping list reads. Normal49stops supply990reads; controls36 supply550. Every original caller-FP/lifecycle/module/code/count/VM/header check passes.72new integration corruptions reject; three coherent row diagnostics remain admitted. LK independently replays raw identities/phases/requests/results and demonstrates that the loaded-size helper must compose with the full module proof. Current retail list/object values remain unobserved after LC's frozen ownership deferral.
+
+LH/LI bind the selected candidate interface conversions statically; they do not observe a conversion. LM's standalone known-type reader host36044 exits0:209cases/2458actual reads,20real stage faults,10reverse changes,160callback API controls and40copied corruptions. Original pinned verifier's false valid-extent corruption expectation is retained; separate admission accepts coherent image_size+1 and rejects below-minimum extent without rerunning the producer. LN independently reproduces the raw cases and rejects31extra controls. No loaded retail type, named actor/entity lifetime, getter/cache history, final/rendered pose, campaign completion or Rust parity. No Rust action.
+
+## Passive list reader admitted; retail ownership deferred (2026-11-06 LA–LE)
+
+Fresh LC source admission and independent LB review pass180bindings/18private origins. At20:01:09UTC the initial ownership guard finds preexisting foreground Deadlock16872 with a confined cursor and refuses before settings/pins/command/finalguard/spawn. LC is frozen; zero actual debugger/retail launches and no game/cursor control. Independent LD verifies the control-flow boundary, all source pins and absence of capture artifacts. Another retail attempt requires a new root and immediate fresh guard.
+
+LA binds the exact direct interface to loaded client base+4bf344 and complete list to base+4af330, with17byte windows/26relocations. The instance lies in zero-filled writable data: static creator/constructor bytes do not establish current initialization. LE's standalone authored x86 host36684 exits0:237cases/3180actual reads,22real stage faults,11reverse mutations,176callback API controls,22BOOL2successes,10stable contract controls and45copied transcript corruptions. Sentinel/mismatch/null/object disagreement remain distinct. Exact loaded consumer-byte/slot/locator/name consistency is part of the reader, but stopped-event/module-generation integration remains untested. No retail object/list or named actor observation, Rust action, campaign completion or parity claim.
+
+## Retail capture deferral and exact handle-consumer boundary (2026-11-06 KS–KW)
+
+The separately reviewed normal-build retail producer is deferred before spawn. At 13:49:30 UTC its fresh guard found a preexisting hl2-bevy process and refused before settings snapshots, launch pins, command construction or debugger/game spawn. Cursor was unconfined. All 180 prelaunch source bindings remain unchanged; independent KU control-flow and absent-artifact checks confirm zero actual native attempts and no retail object-word observation. The existing game and cursor received no control. This root is frozen; another capture requires a new root and fresh guard.
+
+Offline KW binds the selected CClientEntityList consumer to 51 exact retail instruction bytes and static interface/locator evidence. It rejects raw handle ffffffff, uses entry mask fff and unsigned serial shift 12, compares the row serial, then returns the current raw row pointer or zero. The cached SDK constants instead use mask ffff and shift 16; preserve that difference. For the selected complete-list/interface displacement, row pointer and serial are at complete base+4+16*entry and base+8+16*entry. These are static relationships and authored arithmetic, not current loaded list/handle observations or lifetime proof.
+
+Next use a fresh-root passive object-word capture only after ownership clears. Any later entity-list join first needs a byte-bound current loaded list/interface pointer, module-generation and same-stop reader admission. Sentinel, serial mismatch, null pointer and pointer disagreement remain explicit outcomes. No target lookup/cache helper may fill a missing witness. Named actor/entity lifetime, earlier getter history, loaded RTTI, composed/rendered pose, ordinary campaign completion and Rust parity remain open; first_map_finished:false.
+
+## Passive object-word observer admitted on authored fixtures (2026-11-06 KP–KR)
+
+KP's unchanged standalone reader passes 73 cases/281 actual memory-read calls: 16 success, four range refusals, 50 transport refusals and three changed rereads. Actual protected/unmapped pages, reverse mutations, API-result controls and 41 transcript corruptions are retained separately. KQ normal caps 1/12/36 all exit 0 with 49 stable stops/294 object reads; its separate 36-stop control build retains 27 stable/six actual NULL-handle API refusals/three local buffer changes across 198 reads. All 85 enclosing lifecycle/module/FP checks pass. The 24-word outcome binds the same 20 stopped fields and independently read nested prefixes; 42 controls and three coherent diagnostics pass. KR independently replays all 85 stops and adds ten corruptions/two raw-word diagnostics.
+
+Normal build has injection disabled. Control payload changes are local returned-buffer perturbations, not remote mutations or retail races; invalid-handle API failures are not remote-page faults. Range refusal is standalone-only. Actual imported and explicitly executed verifier sources/code inputs are directly bound. A new retail root is prepared for source review and fresh ownership guards; no new retail capture is admitted at this checkpoint. No loaded RTTI, current retail index/handle, named actor/entity lifetime, earlier getter history, final pose, campaign completion or Rust parity follows.
+
+## Loaded pose metadata correspondence and relocation audit (2026-11-06 KI–KN)
+
+The completed KH native capture is independently replayed without another game launch: 32 initializer-RET stops, 128 header outcomes and 1,920 selected-header reads. Direct-root group 0 and existing-cache group 1 succeed in every sample; groups 2/3 retain explicit null-slot outcomes. KI compares all available metadata with four pinned owned candidates: 64 unique selected-field correspondences, 320 local descriptor observations and 288 canonical associations. Two of 11 canonical indices remain unavailable per sample. Root owned-v44/loaded-v48 correspondence is explicit; group 1 matches v48. No conversion operation or full loaded-file identity is observed.
+
+KK authenticates 628 frozen local entries and 187 external binding occurrences after a volume relocation. Original KF/KG entrypoints fail their lexical/resolved module-path equality; KH's seal entrypoint misclassifies seven unchanged local bindings as external. Separate narrow junction/same-file checks and exact original callable replays pass 98 authored stops. Original witnesses, manifests and failing entrypoints remain unchanged.
+
+KM finds 11 imported module paths directly pinned and two distinct older copies byte-identical to pinned copies. Complete prelaunch direct-path closure is not proven; the postcapture report now binds actual imports. KN independently reproduces the comparison and adds 18 controls. KL binds the retained prefix to three static C_AI_BaseNPC vtable candidates and exact raw handle/index field offsets; loaded RTTI and those field values remain unobserved. Next fixture-admit a passive same-stop reader. No Rust edit/build/test, actor/entity identity, cache lifetime, earlier getter history, final pose, campaign completion or parity claim; first_map_finished:false.
+
+## Stopped header integration admitted in fixtures (2026-11-05 KC–KE)
+
+KC caps1/12/36 debugger34580/61080/40908 and hosts9796/15488/29580 all exit0.49 stopped snapshots yield84 stable selected-group outcomes,1828 new RPM reads and304 bounded descriptor associations. Same20-field active identity, wrapper/model, VM/group bytes and selected local indices join; caller FP, module/code, cap and lifecycle checks pass.33 new and29 inherited corruption controls reject. Integrated refusal outcomes are not tested; standalone KB coverage stays separate.
+
+KD independently recomputes all152 KB cases/1555 reads and rejects237 additional corruptions; no material C/Python disagreement. Its rejected control-expectation draft remains retained. KE verifies six frozen roots:312 entries/100 external binding occurrences/394 unique files/451115671 bytes. No native attempt or Rust action. Next independently review KC before a new guarded native root; native loaded names, earlier getter, actor/final pose/campaign/parity remain open.
+
+## Passive header reader admission (2026-11-05 KA/KB)
+
+KA authenticates 185 exact retail instruction bytes and 13 owned descriptors, rejecting 38 instruction corruptions and 20 bounds controls while retaining nine coherent diagnostics. Group zero uses the wrapper root directly. Nonzero groups use resolved cached headers. Signed name deltas are descriptor-relative; zero local count leaves the table offset unused. Owned root v44 and previously loaded root v48 remain separate observations.
+
+KB Windows x86 self-process56000 exits0:152 cases/1555 RPM calls,11 successful snapshots, eight actual inaccessible-page cases, nine reverse mutations and80 API-result controls. Independent Python replay rejects36 transcript corruptions. Corrected /W4 /WX build passes; the initial CRT deprecation build rejection is retained. Active-stop integration and native child-header/name observation remain pending. No Rust action; earlier getter history, actor identity, final pose, campaign completion and parity remain open.
+
+## Passive cache slot eligibility fixture (2026-11-04 JQ)
+
+A Windows self-process fixture passes 17 cases and 44 real memory reads for existing cache slots. It separates locked, stale, null, out-of-range and inaccessible states, and rejects three reverse mutations. Six replay corruptions reject. The arena uses x86-range addresses in an x64 fixture host. Next admit bounded group-header, descriptor and name ranges before native integration.
+
+## Native virtual pose map observed (2026-11-04 JL–JO)
+
+After the earlier deferral, a new ownership guard cleared. Debugger 30164 and game 58256 exited 0. All 32 initializer-return samples admit the virtual count of 11, the same 11 ordered canonical pairs and all four group remap vectors. The 896 VM reads match the owned candidate structure in every sample. Independent replay rejects 26 transcript corruptions. The title-card screenshot and retained startup Fontconfig error delimit visual evidence.
+
+The raw group handles and wrapper cache metadata are current observations. Loaded group headers and descriptor bytes, earlier getter history and downstream consumption, actor/entity association, final pose, campaign completion and Rust parity remain open. The next passive descriptor check must first verify the live cache epoch and existing pointer slots. The separate peer fixture admits one deliberately scheduled overlap, while native getter lifetime and generation integration remain pending.
+
+## Getter history and virtual map fixture progress (2026-11-04 JE–JK)
+
+JE's two trap-flag debugger attempts rejected and remain frozen. The second reached the expected getter-entry exception address, then failed the context gate before the failing register image was retained. JG instead retargets one hardware execution slot. All eight traced and eight untraced authored cases exit 0. The replay verifies 215 stops, 66 signed count returns and 60 completed stores, with 25 corruptions rejected. Independent review confirms 223 debug-register-only context applications. The first JG rejection retains the exact WOW64 reserved-bit readback difference. The 25-word fixture retires observation before the last load and completes the write.
+
+JF's exact static merge rule predicts 11 global pose entries from four owned model files. JH admits the standalone symmetric VM pair and group-remap reader. JJ integrates it with 49 authored stops and 811 VM reads. A fresh JK guard found an existing game process and deferred before spawn. The live VM map and group headers, actual earlier getter history and downstream consumption, actor, final pose, first-map completion and Rust parity remain open.
+
+## Retail caller context and current poseparameter count (2026-11-04 JA–JD)
+
+One guarded Windows retail startup admitted 32 initializer return stops. Debugger 50388 and game 50640 exited 0. The 448 nested reads, 128 count reads and 128 parent sidecar reads bind the live caller window, frame, accumulator context, raw pose span and object fields to the same stopped thread and module generation. The loaded `gman_high.mdl` header reports 70 bones, one local poseparameter and three direct includes. The active virtual route reports 11 in every stop. All 15,659 selected current output words match the loaded defaults. The screenshot shows the title card and the startup Fontconfig error is retained.
+
+The independent replay finds 31 distinct first-11-word tuples and 22 distinct trailing-13-word tuples. Static relocation and RTTI evidence matches the stopped object prefix to a `C_AI_BaseNPC` candidate with subobject offsets 0, 4 and 8. The earlier dispatch, count and copy history, loaded RTTI, entity handle and actor, later pose consumers, cache, final pose, first-map completion and Rust parity remain unproven. The next bounded step is an authored trace of the earlier getter at the authenticated callsite.
+
 
 ## Current-count observer integration (2026-11-03 HH)
 
@@ -4604,6 +5155,69 @@ Main validation: five setup/control tests pass; workspace checks pass with **459
 
 Checkpoint: 2026-10-16 session 21 (native canals pistol comparison: metrocop pistol regulator, assault behavior, aiscripted_schedule, player hitboxes; on wip/npc-ai-20261014, not on main); 2026-10-16 session 20 (F4 overlay redesign, AI on by default + ai_disable, citizen heads, DX-level VMT blocks, RPG launch flash, grate fences/gates, combine ball rules; on wip/npc-ai-20261014, not on main); 2026-10-15 session 19 (template makers, StartNPC, NPC health/hitboxes/sneak attacks, NPC weapons in hands, muzzle flashes/tracers, stunstick glow; on wip/npc-ai-20261014, not on main); 2026-10-15 session 18 (terminal-cop policing like native; DESIGN 14w NPC weapons: equip, weapon-model events, pistol fire/reload; on wip/npc-ai-20261014, not on main); 2026-10-14 session 17 (explosions break props, explosive barrels, arsenal + physics merged to main with deferred leftovers, step 14 next); 2026-10-14 session 16 (prop data, chunk gibs, displacement and clip collision, world hinges); 2026-10-13 session 15 (stacked-prop margin, prop CCD frame drop, gibs, NPC studio decals, hinges, debris props; branch head after b0dc562 + debris); session 14 (frag pickup, stuck-on-props fix, NPC hull boxes, prop drag fractions, VPhysics contact margin, prop impact damage/break sound; branch head 5e170d0+docs); session 13 (frag rigid body default); 2026-10-12 session 12 (Claude Code desktop, claude-opus-5-5): cloud arsenal + physics branches validated and fixed locally on `wip/cloud-physics-20261010` (not merged); 2026-10-10 session 11 (arsenal WIP); main unchanged since session 10 (dedeb19 README).
 
+## Current session 86 (2026-12-26)
+
+Branch wip/session86-20261226 on top of session 85's. **Neither is merged:** the PC was shared with another project (coding mode, owner), so no game runs, release builds, replays or pictures; bin/ is session 84's build. **Nothing below has been seen in the packaged game.** Normal mode again from session 87 on (owner): release build, replays and pictures first, then d1_canals_01a in both games.
+
+**Playtests** (rules: docs/playtests.md): d1_trainstation_01, 02, 03, 05, 06 and d1_canals_01 are played from start to exit in both games; d1_trainstation_04 to its end, with gaps (below). **Next: d1_canals_01a.** Its barricade is passable after all: over the rubble at x 768 from y 5520 to 5696 (found in our physics; not walked in a game yet).
+
+- **Grenades** (DESIGN "14z-z34" and before): hard throws went through walls (the physics library sweeps no cylinder inside a compound shape). They stop, bounce and roll again; all five of retail's recorded throws are followed within their bounds.
+- **The Combine dropship** lands, lets its soldiers or cops out, carries and drops an APC (d1_canals_06, d1_canals_12 in tests).
+- **People** answer the player's Use and remark on what falls over (contexts, InterjectResponse, scenes of the speaker's own). Blasts push objects by the SDK's rule, 7.6 times harder than before.
+- **Scripts:** a scripted_sequence that is not repeatable is gone once it is done; triggers that fired twice played it again.
+- **Squads:** two of a squad shoot at one enemy. Cops take turns every 2 to 6 s and one charges at a time; on an assault or a standoff those without a place keep aiming; soldiers without a place to shoot from throw a grenade or wait in cover, and meet a new enemy as a squad (the first to shoot at the player waves the others on, once); citizens stand off; fast headcrabs leap two at a time.
+- **Cops throw their manhacks** (d1_canals_03, 08 and 13), one of a squad at a time; it falls until its engine starts and hunts with the squad.
+- **Effects:** the teleporter's overlay and what circles its passenger, the lab's displays, smoke that fills a brush (33 maps), scanner flocks round the Citadel, the Citadel's energy cores, the tool that opens locks. Dust of bullets was 3.7 times too dense (the material's `$alpha`), and beams longer than 100 units smeared their texture.
+
+**Checked:** MODLOG "session 86".
+
+**Open:** everything above in the packaged game; frame times; the review of changed replays (grenades, explosions, squads). The citizens' rocket launcher slots. Inputs that maps send and we ignore: 150 kinds, among them the prisoner pod (d3_breen_01, d3_citadel_01), the antlion template maker, Dog's game of catch (d1_eli_02), readiness of companions, autosaves.
+
+## Current session 85 (2026-12-26)
+
+Branch wip/session85-20261226 off main (session 84, d021b5ee). Merged into the retail-fidelity branch on 2026-12-26 (top of this file); not on main then: from 06:18 UTC the PC was shared with another project (owner), so no game runs, release builds, replays or pictures since; bin/ is session 84's build.
+
+**d1_canals_01 once more, whole:** 174 steps in 320.6 s, 95 health at the exit, next map loaded. A drum in a doorway no longer stops the walker: he steps aside, then jumps over it.
+
+**For d1_canals_01a** (DESIGN "14z-z32"):
+
+- Mounted guns: the cop goes to the emplacement gun, fires at the citizens and at the player; the player takes it with Use.
+- Cars that NPCs drive: scripts, wheels, engine sounds, drivers on path_corners and path_tracks.
+- The APC: gun, rockets that home in, damage by blasts only, smoke, chunks, wreck. On the installed map (in a test) the first one drives over its ramp, stops above the gun room and brings the gun down with five rockets; the second one drives its tracks. The APCs of d1_canals_06 drive theirs to the end, those of _07, _10, _11 and _12 stand where the maps put them (tests over the installed maps).
+- Vehicles set off triggers for physics objects: one of them sends an APC's driver of d1_canals_06 away.
+- Damage filters are asked for every blow. Until now a blast spared whatever had one, a bullet hit it all the same.
+- SetRelationship, ai_sound, crows that walk to where they peck; triggers that wait for the player's look, color blends.
+- Standoffs with battle lines; ally managers, hurt points, ground triggers, no-step zones, guns and bodies that maps tidy away; props that change their body (SetBodyGroup).
+
+**Looks:** citizens of group02 are no longer magenta (a doubled path separator); bullet holes in sand; every camera draws what its own eye sees; the water's mirror draws only the part of its picture that the surface covers.
+
+**Checked:** All unit tests of the simulation (1275), the core, source-ui and hl2-ui; 200 of the host crate (two known failures that only an optimized build shows); strict Clippy over the whole workspace with all targets, formatting, the architecture check. Over the installed files: about 700 tests of what changed (vehicles, APC, choppers, zombies, scanners, crabs, barnacles, breaking, projectiles, mounted guns, triggers, microphones, filters, standoffs, hint groups, assaults, every entity test, water, models), and all 209 of the asset crate (a8c1fc7d: Barney's levels of detail, whose test had been stale since faces keep a finer root). Not run: the rest of the tests over installed files, release build, packaged replays, regression pictures.
+
+**Open:** everything above since 06:18 UTC is **not tested** in the packaged game. The route of d1_canals_01a is drafted, not walked: how a player gets past the barricade at y 5504 to 5632 is not known yet. Retail comparison of the APC's ride height, ways and rockets. The rolled grenade is fixed in session 86. Session 84's open differences stand.
+
+## Current session 84 (2026-12-26)
+
+Branch wip/session84-20261225 off main (session 83, e50e9920). JOBS=3. @OrbitalMan's PR #5 had the fog, the grass, the light on displacements, portal windows and water; it had no transitions between poses.
+
+**d1_canals_01 is played from start to exit in both games** (route of 174 steps, no "set" step):
+
+- Ours: the exit after 357 s with 100 health, never below 57; cops, chargers and crates on the way as a person would. Retail: in two runs that overlap (steps 0 to 115, and 111 to the exit), alive; in one piece he falls off the barrel stairs in the fight.
+- Entity I/O of the second half: the same but for the random scanners and the train, which starts late in a run that begins half way. The scene in the boxcar runs to within 0.05 s.
+- The third cop of the barrel scene flickered between running and standing; he shoots, chases and turns like retail's since the transitions. The second one's charge down the stairs is a matter of who thinks first: retail 22.88 s after the start of the scene, ours half a second later, when the straight way is blocked and his hint group allows no other.
+- Without a round left, both walkers go after the enemy a step names even if the step leads elsewhere; one run died swinging the crowbar at the foot of the stairs.
+
+**Changed** (DESIGN "14z-z28" to "14z-z31"):
+
+- Rays that leave the player out no longer pass the world; transitions between poses (the models' own graphs), places to shoot from by hint group, a first think that only idles.
+- Distance fog of the world, the 3D sky and monitors; ground blended from two textures; grass; light on steep displacements; windows that open and close a view with distance.
+- **Water** where canals showed the missing texture: waves, depth, a mirror of the world and the sky, the view under it.
+- **What floats:** bodies in water were heavier than it; now they lie as deep as their material does and rise with it.
+- The last camera of a frame replaces the picture instead of blending it by alpha.
+
+**Checked:** 1190 tests of the simulation, 141 of the asset crate, 195 of the host crate (two known failures that only a release build shows), strict Clippy for the workspace, formatting, the architecture check. Tests over the installed files: 75, 63 and 24, all but two pass: a thrown grenade's roll is 73 units off retail's samples (limit 30), Barney's third level of detail has 5613 indices instead of 8763; neither was run on main, so since when is not known. Regression pictures: the three verifiers pass (26, 17 and 26 assertions). Gameplay replays, packaged: 74 of 75 pass on 8fc396df; the airboat's failed because it floated twice and passes on cdea0d9f (run alone). UI replays 34 of 35: background_reveal is the known failure. CI passed on Windows and macOS.
+
+**Open differences:** an NPC whose idle schedule fails over and over looks for nobody (m_bSkippedChooseEnemy); follow and assault behaviors do not limit where he may shoot from; NPCs made at the same time think at the same time. Looks: cattails (2432 models), `$detail`, normal maps of the world's light, cheap water at a distance, smoke, glass and decals seen through water, splashes. A Vortigaunt fills the suit in 8.0 s (retail 10.6 s, from a different charge; not tested directly).
+
 ## Current session 83 (2026-12-25)
 
 Branch wip/session83-20261225 off main (session 82, f0e7cb89). JOBS=3. PR #5 (@OrbitalMan, head 033c5a68) had neither the line of fire nor the transition animations.
@@ -4719,8 +5333,7 @@ Branch wip/session80-20261224 off main (session 79). JOBS=3. PR #5 (@OrbitalMan,
 **Open differences found by the playtests** (the list of session 79 stays, without its Combine cameras and used prop doors).
 
 - A camera's eye glow adds about seven times less light than retail's at the same size; two attempts, cause not found.
-- d1_trainstation_04: gunships (npc_combinegunship), APC drivers (npc_vehicledriver) and breakable windows (PR #5) are missing. Gun cops have no squad shooting slots, manhacks or bursts.
-- A prop_dynamic without bone followers still collides with its picture's triangles.
+- d1_trainstation_04: gunships (npc_combinegunship), APC drivers (npc_vehicledriver) and breakable windows (PR #5) are missing.
 - d1_trainstation_05: Barney does not open the suit's case (func_button Press), keypads and lamps keep their first skin, the charger gives nothing, steam jets do not change: all of it is in PR #5. Nobody has SetBodyGroup (Kleiner holds no clipboard); material_modify_control does nothing.
 - d1_trainstation_05: a player who stands in an NPC's way stops its walk (Alyx, 112 s); whether retail's Alyx walks round him is not tested.
 
@@ -4750,7 +5363,6 @@ Branch wip/session79-20261224 off wip/session78-20261223 (d981964e). JOBS=3 (own
 - Inputs without an effect: npc_citizen AddContext and ClearContext (response rules), StartScripting and StopScripting (PR #5 has them), npc_combine_camera SetTargetEntity and SetAngry, func_occluder Deactivate, logic_achievement FireEvent, point_viewcontrol's moveto, a scene's generic event AI_AIM.
 - The strider and the dropship of d1_trainstation_02 are not there (npc_strider is not implemented).
 - d1_trainstation_03's windows are magenta (dev_windowportal, WindowImposter); PR #5 has the shader and func_areaportalwindow's fade.
-- One-time scripts do not remove themselves.
 - The street's APC in d1_trainstation_03 does not drive (npc_vehicledriver is not implemented).
 - d1_trainstation_03's raid: fleeing_citizen_1 stops at (-3904, -4476) and cowers, retail's runs on to (-4002, -4135); npc_flr2_citizen4 stood idle after the bed while a spent trigger fired twice (fixed in 2a7ddef5, not looked at again).
 - A used prop door starts to move 0.2 s after its handle in retail (AE_DOOR_OPEN in the door's open sequence), here at once.
@@ -5472,16 +6084,25 @@ Claude Code desktop, `claude-opus-5-5`. No subagents. New branch `wip/session35-
 
 ### Open bugs and issues for future branches (consolidated 2026-10-28, owner request)
 
-Session 83 (details in "Current session 83"; the open lists of sessions 79 to 82 stand in their own sections):
-- d1_canals_01 has not been walked to its exit by the walkers that fight; their last rules (without a round he walks on, 800 units at most) were not run in either game.
-- Transition animations between standing, aiming and cover are missing (DESIGN "14z-z27" has the plan).
-- Two cops start their schedules on OnFoundPlayer more often in retail; one assault point fires OnArrival only in ours.
-- A companion who hits an NPC does not fire its OnDamagedByPlayerSquad.
-- The frame time of the new line of fire was not measured.
+Session 86 (details in "Current session 86"):
+- Nothing of it was seen in the packaged game: grenades, the dropship, answers, overlays, smoke, flocks, energy cores, squads that take turns. Replays with grenades, explosions or squads will end differently and need a review.
+- Citizens with rocket launchers do not take turns.
+
+Session 85 (details in "Current session 85"):
+- Tested in the packaged game after the merge into the retail-fidelity branch (top of this file): a mounted gun, the first APC, `trigger_look`, a standoff, the mirror's window, frame times. Not tested there: damage filters, battle lines, ally managers.
+- APC: a rocket under water has no splash, chunks and pieces do not burn; ride height, ways and rockets were not compared with retail. SetRelationship has no priorities.
+- Cars for the player (jeep) are not built; `vehicles/wheels.rs` is meant for them.
+
+Session 84 (details in "Current session 84"; the open lists of sessions 79 to 83 stand in their own sections):
+- Frame time: the mirror of far water cost up to 9 ms on open maps in session 84; since session 85 it draws only what the surface covers and each camera only what its own eye sees (backlog O64).
+- Water: no cheap water at a distance, no splashes; smoke, glass and decals are missing behind it; moving water (d1_canals_03) and water in monitors were not looked at.
+- What floats: the shape of the drag is ours, not the library's; the airboat's own ratio is not read.
+- Looks still missing: cattails, `$detail` textures, normal maps of the world's light.
+- Two cops start their schedules on OnFoundPlayer more often in retail; one assault point fires OnArrival only in ours (session 83).
+- A companion who hits an NPC does not fire its OnDamagedByPlayerSquad (session 83).
 
 Session 78 (details in "Current session 78"):
 - Decals: the color of blood is matched for a frame of gamma 0.3, not exact elsewhere (DESIGN "14z-z12"); a static prop's marks follow the world rule, so their v is upside down.
-- `$detail` textures are missing (PR #5 has them).
 - The pacer's lip sync was not compared with native sound by sound; the passengers' light next to another NPC was not compared.
 - Seen, not looked into: d2_coast_01 has no fog and no detail grass, its water is magenta and some displacement slopes are dark; the halo of d1_town_02's start lamp is missing.
 
@@ -6380,7 +7001,7 @@ Private database/native exports and published SDK research corroborate selected 
 - Native1080 oracle: private work/hl2-decompiled/original-oracle/crosshair-1080-20261005T153947Z, with installed module hashes, measurements and cleanup. Six installed settings stayed unchanged; test process closed.
 - Current public snapshot audit: 214 files, 0 failures, 2 unchanged known path warnings. Rust runtime code and executable hashes are unchanged; this pass validates research and documentation only.
 - Private gesture evidence: work/hl2-decompiled/animation-next-2026-10-05.md, owned census and pinned SDK notes.65 named plus59 empty active gesture occurrences; native handling of empty events is unproven. That research note has older build headers; current revisions/builds are above.
-- Uncapped/profiled1080 station02: CPU skinning35.05â†’GPU66.85FPS; PVS disabled66.69â†’enabled156.94; subsequent material package174.72. Separate local comparisons with run variation/profiling overhead, not one isolated cumulative benchmark or campaign guarantee. Spatial gains are small/experimental; see docs/performance.md.
+- Uncapped/profiled1080 station02: CPU skinning35.05→GPU66.85FPS; PVS disabled66.69→enabled156.94; subsequent material package174.72. Separate local comparisons with run variation/profiling overhead, not one isolated cumulative benchmark or campaign guarantee. Spatial gains are small/experimental; see docs/performance.md.
 
 ## Open work (session 6 handoff, in order)
 
@@ -6428,7 +7049,7 @@ Native oracle (private work/hl2-decompiled/original-oracle): run_view_oracle.py 
 - Rejected research approaches: uninitialized debug options failed before recovery evaluation; initializing options fixed the runner. Retyping the VPhysics return alone still failed; unlocking inferred inputs succeeded. The old catalogue builder rejected nested extension binary paths, so a separate path/hash/address ledger was used. An initial newline-sensitive navigator audit falsely flagged 827 mismatches; its rejected report remains saved, and normalized comparison finds 36. Do not reuse rejected results.
 - Debug-overhead explanation: packaged builds were already release; development dependency overrides existed. Profiling identified skinning/uploads and out-of-view preparation instead.
 - GPU skinning/current bounds, cached PVS and material reuse: measured local gains with inspected actor/eye/monitor regressions. Do not disable simulation or animation to fake FPS.
-- Equal reticle sizes: rejected in favor of original measurements; fix native rasterization instead. A retained yellow color filter was too strict because additive background raised green239â€“250; actual dot positions match.
+- Equal reticle sizes: rejected in favor of original measurements; fix native rasterization instead. A retained yellow color filter was too strict because additive background raised green239–250; actual dot positions match.
 - Hall culling comparison: rejected because its camera intersected a pillar. Valid plaza/spawn comparisons are accepted; do not reuse the bad viewpoint as proof.
 - Frozen900-frame benchmark with6000-tick script: rendered but returned incomplete-script error; helper stopped. Excluded from published comparisons. Do not remove completion validation or call it an engine crash.
 - Campaign texture-zero assertion: existing station03 errors caused failure; comparing the identical25 errors verified no new asset regression, not successful decoding.

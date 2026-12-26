@@ -3,13 +3,13 @@ use super::{EffectMaterial, PreparedEffects, material::ADDITIVE, quads};
 use crate::rendering;
 use bevy::{
     asset::{Assets, Handle},
-    image::Image,
+    image::{Image, ImageAddressMode, ImageSampler},
     math::Vec4,
 };
 use hl2_simulation::ai::combine_camera;
 use hl2_simulation::env_sprite::{self, DrawVariant};
 use hl2_simulation::projectile_visuals::{
-    GLOW_SUFFIX, KIND_ALPHA_ADD, ProjectileVisuals, load_sprite,
+    GLOW_SUFFIX, KIND_ALPHA_ADD, ProjectileVisuals, Sprite, load_sprite,
 };
 use source_assets::vpk::Vfs;
 use std::collections::{BTreeMap, BTreeSet};
@@ -121,12 +121,41 @@ pub(super) fn load_map_sprites(
     variants
 }
 
-fn map_parameters(name: &str, variant: DrawVariant) -> Vec4 {
+/// The alpha's factor as the shader takes it: 2 where the texture's does not count, negative
+/// without fog.
+fn opacity(sprite: &Sprite, fogless: bool) -> f32 {
+    let opacity = match sprite.kind {
+        0 => 2.,
+        _ => sprite.look.opacity.clamp(0.0001, 1.),
+    };
+    if fogless { -opacity } else { opacity }
+}
+
+/// A sprite's picture, which tiles across, along, both or neither.
+fn sprite_image(sprite: &Sprite) -> Image {
+    let picture = &sprite.image;
+    let rgba = picture.rgba.clone();
+    let mut image = rendering::image(picture.width, picture.height, rgba, false);
+    let [across, along] = sprite.look.repeats;
+    if let ImageSampler::Descriptor(sampler) = &mut image.sampler {
+        for (mode, tiles) in [
+            (&mut sampler.address_mode_u, across),
+            (&mut sampler.address_mode_v, along),
+        ] {
+            if tiles {
+                *mode = ImageAddressMode::Repeat;
+            }
+        }
+    }
+    image
+}
+
+fn map_parameters(name: &str, variant: DrawVariant, (opacity, light): (f32, f32)) -> Vec4 {
     // The installed UnlitGeneric glow uses a linear HDR multiplier. Use the
     // linear tint path, leaving ordinary sprites sharing this texture alone.
     match variant {
-        DrawVariant::HdrGlow(bits) => Vec4::new(0.001, 0., f32::from_bits(bits), -1.),
-        _ => Vec4::new(0.001, 0., 1., shading(name)),
+        DrawVariant::HdrGlow(bits) => Vec4::new(0.001, opacity, f32::from_bits(bits), -1.),
+        _ => Vec4::new(0.001, opacity, light, shading(name)),
     }
 }
 
@@ -137,13 +166,12 @@ pub(super) fn materials(
 ) -> (BTreeMap<String, Handle<EffectMaterial>>, BTreeSet<String>) {
     let mut handles = BTreeMap::new();
     let mut additive = BTreeSet::new();
+    // Particle systems draw with SpriteCard, which has no fog.
+    let particles = prepared.sprites.particle_materials();
     for (name, sprite) in &prepared.sprites.sprites {
-        let texture = images.add(rendering::image(
-            sprite.image.width,
-            sprite.image.height,
-            sprite.image.rgba.clone(),
-            sprite.repeat,
-        ));
+        let fogless = !sprite.look.fogged || particles.contains(name);
+        let (opacity, light) = (opacity(sprite, fogless), sprite.look.brightness);
+        let texture = images.add(sprite_image(sprite));
         let mut add = |key: String, parameters, kind, ignore_z| {
             if kind == ADDITIVE {
                 additive.insert(key.clone());
@@ -166,9 +194,8 @@ pub(super) fn materials(
                 KIND_ALPHA_ADD => -1.,
                 _ => 0.001,
             },
-            // 1: opaque; -1: no fog.
-            f32::from(i8::from(sprite.kind == 0) - i8::from(sprite.no_fog)),
-            1.,
+            opacity,
+            light,
             shading(name),
         );
         let map_sprite = prepared.map_sprites.get(name);
@@ -186,7 +213,8 @@ pub(super) fn materials(
         for &variant in map_sprite.into_iter().flat_map(|sprite| &sprite.variants) {
             add(
                 variant.material_key(name),
-                map_parameters(name, variant),
+                // An additive draw takes the texture's alpha whatever the material blends by.
+                map_parameters(name, variant, (opacity.clamp(-1., 1.), light)),
                 ADDITIVE,
                 variant != DrawVariant::DepthTested,
             );
@@ -206,10 +234,10 @@ mod tests {
         for scale in [0.0f32, 0.5, 0.7, 1., 3.5] {
             let variant = DrawVariant::HdrGlow(scale.to_bits());
             assert_ne!(variant.material_key(name), glow.material_key(name));
-            let parameters = map_parameters(name, variant);
+            let parameters = map_parameters(name, variant, (1., 1.));
             assert_eq!((parameters.z, parameters.w), (scale, -1.));
         }
-        assert_eq!(map_parameters(name, glow).z, 1.);
+        assert_eq!(map_parameters(name, glow, (1., 1.)).z, 1.);
     }
 
     #[test]
@@ -246,6 +274,37 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    /// The sign tells the shader about the fog, the size how much the texture's alpha counts.
+    #[test]
+    fn a_sprites_strength_and_its_fog_share_a_number() {
+        let look = hl2_simulation::projectile_visuals::Look {
+            opacity: 0.25,
+            ..Default::default()
+        };
+        let image = source_assets::vtf::Image {
+            width: 1,
+            height: 1,
+            rgba: vec![255; 4],
+            format: 0,
+            mips: Vec::new(),
+            translucent: true,
+        };
+        let image = std::sync::Arc::new(image);
+        let sprite = |kind| Sprite {
+            orientation: env_sprite::Orientation::Parallel,
+            image: image.clone(),
+            kind,
+            look,
+            ignore_z: false,
+        };
+        assert_eq!(opacity(&sprite(1), false), 0.25);
+        assert_eq!(opacity(&sprite(1), true), -0.25);
+        assert_eq!(opacity(&sprite(0), false), 2.);
+        assert_eq!(opacity(&sprite(0), true), -2.);
+        let drawn = map_parameters("sprites/a", DrawVariant::Glow, (-0.25, 0.5));
+        assert_eq!(drawn.y, -0.25);
     }
 
     #[test]

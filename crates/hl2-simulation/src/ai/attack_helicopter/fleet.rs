@@ -1,7 +1,7 @@
 //! The helicopters of a map with what they fly by: its path_tracks and the volumes to avoid.
 
+use super::super::base_helicopter::{self, AvoidBox, AvoidSphere};
 use super::super::base_helicopter::{avoid_boxes, avoid_spheres, brush_boxes};
-use super::super::base_helicopter::{AvoidBox, AvoidSphere};
 use super::super::track_pather::Paths;
 use super::damage::Blow;
 use super::Helicopter;
@@ -63,13 +63,7 @@ impl Fleet {
 
     /// What the map told one of them, in order.
     pub fn take_inputs(&mut self, id: usize) -> Vec<(String, String)> {
-        let (mine, others): (Vec<_>, Vec<_>) = std::mem::take(&mut self.inputs)
-            .into_iter()
-            .partition(|(to, ..)| *to == id);
-        self.inputs = others;
-        let mine = mine.into_iter();
-        mine.map(|(_, input, parameter)| (input, parameter))
-            .collect()
+        base_helicopter::take_inputs(&mut self.inputs, id)
     }
 
     /// Whether a shooter's bullets pass the player by now.
@@ -106,9 +100,7 @@ impl Fleet {
             .into_iter()
             .zip(machine.pose())
         {
-            if let Some(i) = rig.pose_parameter(name) {
-                params[i] = rig.pose_parameters[i].normalize(value);
-            }
+            rig.set_pose(params, name, value);
         }
     }
 

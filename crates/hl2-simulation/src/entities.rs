@@ -13,17 +13,25 @@ mod npc_damage;
 pub use npc_damage::NpcDamage;
 pub use parts::MovingParts;
 pub mod brush_triggers;
+mod burning;
 pub mod buttons;
+pub use burning::{allowed_to_ignite, scorch};
 pub mod charging;
 mod color_correction;
+pub(crate) mod contexts;
 mod door_sounds;
 mod facing_queue;
 mod giving_way;
+mod ground_triggers;
+mod hurt_points;
 mod idles;
 mod inputs;
 mod io;
 mod io_trace;
 mod late;
+mod litter;
+mod look_triggers;
+pub mod material_control;
 pub use io_trace::IoTrace;
 mod microphones;
 pub use microphones::Speaker;
@@ -32,11 +40,14 @@ mod tick_flags;
 pub use choreography::movement::MoveFacing;
 pub use tick_flags::TickFlags;
 mod next_script;
+mod no_steps;
+pub mod noises;
 mod parenting;
 mod parts;
 mod riding;
 pub use parenting::Parent;
 pub mod pushers;
+pub mod screen_overlay;
 mod sequences;
 pub(crate) use sequences::custom_move_walks;
 mod startup;
@@ -46,6 +57,7 @@ mod touch;
 pub(crate) use touch::own_box;
 mod tracktrain;
 pub use brush_triggers::WATERY_DEATH_SOUNDS;
+mod transitions;
 pub(crate) mod triggers;
 pub use gun_aim::GunAim;
 mod turning;
@@ -139,6 +151,8 @@ struct Choreography {
     data: Arc<ChoreoScene>,
     order: Vec<usize>,
     playback: Option<Playback>,
+    /// The file of a scene that a character plays by himself.
+    spoken: Option<String>,
 }
 #[derive(Clone)]
 struct SceneAnimation {
@@ -178,7 +192,9 @@ fn resolve_target_slot<'a>(world: &'a World, scene: usize, name: &'a str) -> &'a
     name
 }
 fn scene_actor_class(class: &str) -> bool {
-    modkit_core::is_actor_class(class) || class.starts_with("prop_dynamic")
+    modkit_core::is_actor_class(class)
+        || class.starts_with("prop_dynamic")
+        || class == crate::ai::dropship::container::CLASS
 }
 #[derive(Clone)]
 pub(crate) struct Output {
@@ -463,6 +479,7 @@ pub struct Scene {
     watery_deaths: BTreeMap<usize, brush_triggers::WateryDeath>,
     unsupported: BTreeSet<String>,
     choreography: BTreeMap<usize, Choreography>,
+    contexts: contexts::Contexts,
     pub movement_commands: Vec<SceneMoveCommand>,
     movement_ready: BTreeMap<crate::npc::GoalKey, crate::npc::Progress>,
     scene_actors: choreography::scene_lock::SceneActors,
@@ -508,7 +525,10 @@ pub struct Scene {
     pub map_effects: crate::map_effects::MapEffects,
     pub placed_systems: crate::placed_systems::PlacedSystems,
     pub scalable_props: crate::scalable_props::ScalableProps,
+    /// The balls of the map's generators and launchers.
+    pub combine_balls: crate::combine_balls::CombineBalls,
     pub func_trains: crate::func_train::FuncTrains,
+    pub tanks: crate::func_tank::Tanks,
     /// The new game's intro: script_intro and env_credits' logo.
     pub intro: crate::script_intro::Intro,
     /// Developer commentary state and `point_commentary_node` nodes.
@@ -622,6 +642,8 @@ pub struct Scene {
     pub tongues: BTreeMap<usize, crate::ai::barnacle::TonguePose>,
     /// The vehicles the player can drive, and the one he is in.
     pub vehicles: crate::vehicles::Vehicles,
+    /// What `ai_sound` entities let the NPCs hear, until their stage takes it.
+    pub noises: Vec<noises::Noise>,
     /// The parts that machines among the NPCs turn themselves.
     pub parts: MovingParts,
     /// Last scene time consumed by `ai_auto_movement` for `(actor -> (sequence_name, time))`.
@@ -642,43 +664,8 @@ pub struct Scene {
     pub render_fx: crate::render_fx::RenderFxTable,
     /// Active VPhysics sliding scrape sound patches (`m_current[4]`).
     pub scrapes: crate::physics_scrapes::ScrapeTracker,
-}
-/// AllowedToIgnite: the NPC classes CBaseAnimating::Ignite sets on fire when no level
-/// designer asked (CNPC_BaseZombie, CNPC_CombineS, CBaseHeadcrab, CNPC_MetroPolice).
-pub fn allowed_to_ignite(class: &str) -> bool {
-    crate::ai::zombie::is_zombie_class(class)
-        || matches!(
-            class,
-            "npc_combine_s"
-                | "npc_metropolice"
-                | "npc_headcrab"
-                | "npc_headcrab_fast"
-                | "npc_headcrab_black"
-                | "npc_headcrab_poison"
-        )
-}
-/// CBaseAnimating::Scorch(rate, floor) on `entity`'s runtime render color (`colors`,
-/// starting from its rendercolor keyvalue, default white): each channel above `floor`
-/// drops by `rate`.
-pub fn scorch(
-    colors: &mut BTreeMap<usize, [u8; 3]>,
-    entity: &modkit_core::Entity,
-    id: usize,
-    rate: u8,
-    floor: u8,
-) {
-    let color = colors.entry(id).or_insert_with(|| {
-        let c = entity
-            .get("rendercolor")
-            .and_then(modkit_core::parse_vec3)
-            .unwrap_or(Vec3::splat(255.));
-        [c.x, c.y, c.z].map(|v| v.clamp(0., 255.) as u8)
-    });
-    for channel in color.iter_mut() {
-        if *channel > floor {
-            *channel = channel.saturating_sub(rate);
-        }
-    }
+    /// Who changes his pose, and what follows.
+    transitions: transitions::Transitions,
 }
 impl Scene {
     pub(crate) fn record_npc_death(
@@ -844,6 +831,7 @@ impl Scene {
             monitors: crate::monitors::Cameras::new(world),
             fog: crate::fog::FogState::new(world),
             color_correction: crate::color_correction::ColorCorrection::new(world),
+            tanks: crate::func_tank::Tanks::new(world),
             ..Default::default()
         }
     }
@@ -874,9 +862,9 @@ impl Scene {
     fn tick_environment(&mut self, world: &World, dt: f32) {
         self.think_logic_autos(world);
         self.monitors.tick(&self.states, self.time);
-        self.fog.step(self.time);
         self.ambient.tick(self.time, &mut self.sounds);
         self.update_color_correction(world);
+        self.fog.step(self.time);
         self.look_targets.cleanup(self.time, |id| {
             self.states.get(id).is_some_and(|s| !s.killed)
         });
@@ -941,6 +929,8 @@ impl Scene {
         self.follow_parents(world);
         self.think_effects();
         self.tick_chargers(world);
+        self.think_hurt_points(world);
+        self.think_litter(world);
         for _ in 0..2048 {
             let Some(index) = self
                 .queue

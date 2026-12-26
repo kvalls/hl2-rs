@@ -16,6 +16,8 @@ pub struct Flipbook {
     /// Frames of the base texture; 0 until decoded (and when the texture has one frame).
     pub count: usize,
     pub frames: Option<Arc<Vec<Arc<GpuImage>>>>,
+    /// No clock runs it: a `material_modify_control` chooses the frame.
+    pub modified: bool,
 }
 
 impl Flipbook {
@@ -54,15 +56,26 @@ const SHADERS: [(&str, &str, &str); 5] = [
     ("refract", "$normalmap", "$bumpframe"),
 ];
 
+/// Whether a `material_modify_control` may set what the material shows.
+pub(super) fn is_modified(definition: &Definition) -> bool {
+    let mut proxies = definition.proxies.iter();
+    proxies.any(|p| p.key.eq_ignore_ascii_case("MaterialModify"))
+}
+
 /// The flipbook a material asks for: an AnimatedTexture on its base writing the frame variable
 /// its shader reads.
-/// MaterialModify proxies can also set `$frame` from a control entity, and MaterialModifyAnimated
-/// runs its own clock from the entity's spawn time; those materials keep frame 0 (not a pure
-/// time flipbook).
+/// A MaterialModify proxy has a control entity set `$frame`: all frames are loaded for it.
+/// MaterialModifyAnimated runs its own clock from the entity's spawn time and keeps frame 0.
 pub(super) fn candidate(definition: &Definition) -> Option<Flipbook> {
     let (_, target, frame_var) = SHADERS
         .iter()
         .find(|(shader, ..)| definition.shader.eq_ignore_ascii_case(shader))?;
+    if is_modified(definition) && *target == "$basetexture" {
+        return Some(Flipbook {
+            modified: true,
+            ..Flipbook::default()
+        });
+    }
     if definition
         .proxies
         .iter()
@@ -197,7 +210,7 @@ mod tests {
     }
 
     #[test]
-    fn generic_base_flipbooks_skip_other_shaders_targets_and_material_modify() {
+    fn generic_base_flipbooks_skip_other_shaders_and_targets() {
         let animated = r#"AnimatedTexture { animatedtexturevar "$basetexture"
             animatedtextureframenumvar "$frame" animatedtextureframerate 6 }"#;
         let flipbook = candidate(&definition("VertexLitGeneric", animated)).expect("flipbook");
@@ -205,7 +218,10 @@ mod tests {
         assert!(candidate(&definition("UnlitTwoTexture", animated)).is_none());
         assert!(candidate(&definition("Water", animated)).is_none());
         let modified = format!("{animated} MaterialModify {{ }}");
-        assert!(candidate(&definition("UnlitGeneric", &modified)).is_none());
+        let chosen = candidate(&definition("UnlitGeneric", &modified)).expect("a display");
+        assert!(chosen.modified && chosen.rate == 0., "the map turns it");
+        let own_clock = format!("{animated} MaterialModifyAnimated {{ }}");
+        assert!(candidate(&definition("UnlitGeneric", &own_clock)).is_none());
         let bump = r#"AnimatedTexture { animatedtexturevar "$bumpmap"
             animatedtextureframenumvar "$bumpframe" }"#;
         assert!(candidate(&definition("LightmappedGeneric", bump)).is_none());
@@ -248,6 +264,7 @@ mod tests {
             base_path: Some("materials/a.vtf".into()),
             flipbook: Some(Flipbook {
                 rate: 10.,
+                modified: false,
                 count: 3,
                 frames: Some(Arc::new(vec![Arc::new(frame(1)), Arc::new(frame(2))])),
             }),
@@ -273,6 +290,7 @@ mod tests {
             modulate: crate::assets::Modulate::Mod2x,
             flipbook: Some(Flipbook {
                 rate: 10.,
+                modified: false,
                 count: 2,
                 frames: Some(Arc::new(vec![Arc::new(frame(1))])),
             }),
@@ -283,5 +301,31 @@ mod tests {
             .map(|(key, _)| key)
             .collect();
         assert_eq!(linear_keys, ["materials/a.vtf#flipbook1"]);
+    }
+
+    #[test]
+    #[ignore = "requires an owned installed Half-Life 2 copy"]
+    fn owned_displays_that_the_map_turns_have_all_their_pictures() {
+        let root = source_assets::install::discover().unwrap();
+        let vfs = Vfs::mount_game(&root, "hl2").unwrap();
+        let (mut cache, mut frames, mut bytes) = (BTreeMap::new(), BTreeMap::new(), 0);
+        let mut errors = Vec::new();
+        let quality = (0, true, true);
+        // Only the scanner lays a second picture over the first.
+        for (name, count, two) in [
+            ("eyescanner_disp", 4, true),
+            ("miniteleport_disp", 2, false),
+        ] {
+            let name = format!("models/props_lab/{name}");
+            let (cache, frames, bytes) = (&mut cache, &mut frames, &mut bytes);
+            let load = super::super::load_material;
+            let material = load(&vfs, &name, cache, frames, bytes, &mut errors, quality);
+            let pictures = material.two_texture.as_ref().map(|t| t.base_frames.len());
+            assert_eq!(pictures.is_some(), two, "{name}");
+            let single = material.flipbook.as_ref().filter(|f| f.modified);
+            let pictures = pictures.or(single.map(|f| f.count));
+            assert_eq!(pictures, Some(count), "{name}");
+        }
+        assert!(errors.is_empty(), "{errors:?}");
     }
 }

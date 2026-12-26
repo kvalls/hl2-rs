@@ -152,6 +152,7 @@ struct Surroundings<'w, 's> {
     visibility: Option<ResMut<'w, SourceVisibility>>,
     faces: Query<'w, 's, &'static Transform, With<SkyFace>>,
     player: Query<'w, 's, &'static Msaa, With<crate::FlyCamera>>,
+    console: Option<Res<'w, crate::ui_host::Console>>,
 }
 
 /// Takes the last frame's cameras down, answers or repeats its request, or starts the next.
@@ -260,6 +261,7 @@ fn spawn(
     };
     let pvs = visibility.prepare_view(view.origin, forward);
     let full = view.quality == Quality::Full;
+    let hdr = (around.console.as_ref()).is_none_or(|c| c.source.config.video.hdr.is_hdr());
     // The player's sample count, so that the full view draws with shaders already prepared.
     let samples = around.player.single().copied().unwrap_or(Msaa::Off);
     let camera = |order, clear_color, (near, far)| {
@@ -326,7 +328,7 @@ fn spawn(
     match view.quality {
         Quality::Full => body.insert((
             world.with(5),
-            crate::fog::of_world(game, forward),
+            crate::fog::of_world(game, forward, hdr),
             Exposure::default(),
             crate::tonemap::ToneMapped,
         )),

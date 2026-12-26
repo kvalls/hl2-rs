@@ -152,7 +152,10 @@ pub(crate) fn present_portal_windows(
         &MeshMaterial3d<SourceMaterial>,
         &mut Visibility,
     )>,
-    mut materials: ResMut<Assets<SourceMaterial>>,
+    (game, mut materials): (
+        Res<crate::gameplay::Gameplay>,
+        ResMut<Assets<SourceMaterial>>,
+    ),
 ) {
     let Some(portal_windows) = portal_windows.filter(|w| !w.is_empty()) else {
         return;
@@ -176,6 +179,8 @@ pub(crate) fn present_portal_windows(
     if eyes.is_empty() {
         return;
     }
+    // GetFOVDistanceAdjustFactor: a zoomed view brings it nearer.
+    let zoom = game.inventory.fov.distance_factor(game.scene.time);
     for (&PortalWindowDraw(id), MeshMaterial3d(handle), mut visibility) in &mut draws {
         if *visibility == Visibility::Hidden {
             continue;
@@ -187,7 +192,7 @@ pub(crate) fn present_portal_windows(
             .iter()
             .map(|&eye| window.distance(eye))
             .fold(f32::INFINITY, f32::min);
-        let alpha = window.alpha(dist);
+        let alpha = window.alpha(dist * zoom);
         if alpha <= 0.001 {
             *visibility = Visibility::Hidden;
         } else if materials
@@ -283,5 +288,38 @@ mod tests {
         };
         assert_eq!(clamp_win.alpha(400.), 0.25);
         assert_eq!(clamp_win.alpha(512.), 1.);
+    }
+
+    #[test]
+    fn a_zoomed_view_brings_a_window_nearer() {
+        use super::{PortalWindowDraw, SourceMaterial, present_portal_windows};
+        use bevy::{ecs::system::RunSystemOnce, prelude::*};
+        let hidden = |zoomed: bool| {
+            let window = PortalWindow {
+                mins: glam::Vec3::ZERO,
+                maxs: glam::Vec3::ZERO,
+                fade_start: 1024.,
+                fade_end: 2048.,
+                limit: 0.,
+            };
+            let mut game = crate::gameplay::Gameplay::synthetic(modkit_core::World::default());
+            if zoomed {
+                game.inventory.fov.set(20, 0., 0.);
+            }
+            let mut world = bevy::prelude::World::new();
+            world.insert_resource(game);
+            world.insert_resource(PortalWindows {
+                entries: [(1, window)].into_iter().collect(),
+            });
+            world.init_resource::<Assets<SourceMaterial>>();
+            world.spawn((Camera::default(), GlobalTransform::from_xyz(2000., 0., 0.)));
+            let handle = MeshMaterial3d(Handle::<SourceMaterial>::default());
+            let draw = world
+                .spawn((PortalWindowDraw(1), handle, Visibility::Inherited))
+                .id();
+            world.run_system_once(present_portal_windows).unwrap();
+            *world.get::<Visibility>(draw).unwrap() == Visibility::Hidden
+        };
+        assert!(!hidden(false) && hidden(true));
     }
 }

@@ -1,5 +1,275 @@
 # Design
 
+## Campaign validation across systems (RY–SI)
+
+Keep a run's input identity, package identity and observed results
+together. Compare a release package only after the executable and
+asset manifest have both been checked. Run the existing picture and
+replay groups before interpreting a new walk. Isolate the first changed
+label before changing any expectation.
+
+The next exercise spans movement, spawning, goals, squad coordination,
+mounted weapons, vehicle damage, water, sound and map transfer. Align
+events inside each map and carry the transition as an explicit boundary.
+Pair actors by lifetime and entity identity before using names. Distinguish
+request, dispatch, visible effect and later state. A scheduled output or
+an advanced route index alone cannot establish the player received the
+intended result. Treat absent samples and truncated records explicitly.
+
+## Comparing sampled times with sampled cycles (2026-12-26)
+
+Compare the paired frame time and object field within each earlier
+series. Test the nominal rate and a single free slope with explicit
+rounding and wrap assumptions. Distinguish an unrestricted mathematical
+fit from a plausible inference about the running client.
+
+Early inspection suggests a plateau, a near-linear middle and a
+curved end. Treat any fitted breakpoints as exploratory. Compare the
+SDK registration and interpolation rules with selected client evidence
+before assigning any mechanism. Report mismatches and avoid using
+a reused sample as an independent prediction. No external capture,
+track access or change to the game.
+
+## Timing behind the first three sequence alternatives (2026-12-26)
+
+Follow only the three previously identified single-cell references.
+Check how the local animation table and virtual group map could resolve
+them. Read descriptive fields from the authenticated candidate regions
+and compare the selected SDK and client timing paths. Distinguish frame
+count, rate, duration and a caller-supplied cycle. Test one-frame and
+invalid cases separately. Check exactly which fields the earlier
+recordings could supply. Do not decode animation tracks, recreate
+content or infer a live selection from the file candidate.
+
+## Physical address reuse across stops (2026-12-26)
+
+Compare the first three initializer returns in each earlier recording.
+For any shared address, retain both stop keys, the byte range, the
+meaning of the buffer at each stop and both observed values. Separate
+the eleven pose words from the unclassified tail. Check which earlier
+unselected output positions were later sampled under another mask.
+
+Compare actual same-address differences with what a statically matched
+frame or buffer offset would predict. A changed value bounds a difference
+between observations. It cannot identify a writer. Equal endpoints
+cannot exclude intervening changes. Never fill gaps using another stop.
+
+## Checking the gap between a terminal stop and shutdown (2026-12-26)
+
+Review which notifications were possible before the terminal event's
+continuation result and which facts the control check could lose.
+Compare the older and current guard predicates using only their
+recorded inputs. Keep missing observations unknown.
+
+Use an inert producer and an isolated reader to test a separate
+continuation receipt, partial or duplicate records, reordered evidence,
+a refused decision and a failure after an apparently positive record.
+No control action may result from these tests. They have no game,
+debugger, input or desktop integration. Check closure independently
+of every intermediate decision.
+
+## When setup reuses or clears readable bones (2026-12-26)
+
+Trace the counter comparison, time source and mask decisions leading
+to the candidate call. Keep the requested, accumulated, previous,
+readable and forwarded bits distinct. Compare the selected client
+slot and SDK default. Test the floating-point decision separately with
+finite and exceptional values. Use explicit state assumptions to count
+possible histories and show how unobserved calls could change them.
+Repeated times or masks are insufficient to establish frame boundaries.
+Keep all checks offline.
+
+## Parent frames and output addresses (2026-12-26)
+
+Start from the earlier recorded initializer returns. Follow each saved
+frame and return address as far as the sampled memory allows. Bind
+a proposed parent to the exact call, its argument order, alignment
+and frame delta. Compare that evidence with the SDK's output buffer
+allocation and the caller's own mask and time sources. Keep the
+original argument anchor distinct from any aligned frame pointer.
+
+Separately test which output ranges could overlap each other or the
+published inputs in the rejected pre-call. State count, stride, range
+and non-wrapping assumptions. Check whether any recorded samples
+actually cover the destinations. A matching address difference alone
+cannot identify a caller, model or completed write. No new retail
+observation, change to runtime code or assumption of continuous history.
+
+## Residual handoff failures under fabricated inputs (2026-12-26)
+
+Check the decisions for invalid header geometry, changing peer ownership,
+ordinary pair failures and late outcomes. Where possible exercise isolated
+predicates from the reviewed recorder with fixed data and a synthetic
+clock. Compare results with an independent expectation for each sample,
+including errors on either leg, unequal successful samples, the last
+admissible tick and the first late tick.
+
+Keep this work separate from capture and control. No process access,
+game input or new retail run is needed. Distinguish a decision reached
+on invented data from one reached in a controlled process or in retail.
+Check whether a locally successful terminal record alone could admit
+a changed handoff.
+
+## Checking the unobserved precursor (2026-12-26)
+
+Follow only the sequence test before the getter, the selected table's
+possible repair call and the last operations on the ordinary return
+paths. Compare the SDK role, stored image, retained flags and any
+unchanged registers. Verify all indirect associations separately.
+A backing-file slot cannot stand in for a live dispatch. Identify
+which outcomes depend on ordinary control flow and which fields were
+never observed. Keep the two getter processes separate. No target
+execution or gameplay changes.
+
+## Relating file headers to earlier observations (2026-12-26)
+
+Check the selected header load and version adjustment, including the
+stores that can precede list selection. Compare the SDK with bounded
+image evidence and the four authenticated file regions. Keep explicit
+stores separate from effects of intervening calls and callbacks.
+
+Index only the relevant reads in the existing observations. Test
+whether the include count, handle, vector fields and actor associations
+are available at the same stop. Treat an absent field as unknown and a
+matching value in another run as a separate sample. Document what would
+still be needed for a contiguous handoff. No new target observation.
+
+## Checking alternative lists and incomplete histories (2026-12-26)
+
+Follow only the previously identified list provider and direct references
+to its two scan helpers. Check whether a separate entry is written, the
+conditions for the write and what can be inferred when the virtual model
+is absent. Compare exact stored records with bounded instruction evidence.
+Separate the caller's eligibility from the contents of a live cache.
+
+Use the existing records to distinguish terminal readback, continuation,
+later progress, retirement and clean shutdown. In a separate fictional
+study, test actual selector and mapping witnesses, distinct addresses,
+simultaneous values and coverage of repeated visits. Include a coherent
+alternative to show where consistency still falls short of identity.
+No fresh retail launch or game change is part of these checks.
+
+## Distinguishing an observed call from a plausible route (2026-12-26)
+
+Audit which ownership, read, timing and cleanup checks were exercised
+in a controlled program, in the rejected trace or only inspected in source.
+Test a file-only decision journal on synthetic data. A record must identify
+the attempt and stage, preserve the first failing or unknown check and
+distinguish skipped checks. Check incomplete writes, changed data, reused
+records and expiry. A complete journal is only one prerequisite.
+
+For a possible later scalar sample, trace caller returns, frame origins
+and the selected invocation independently of the numeric value. Retain
+alternative routes that share the same instruction. Test whether a
+record with missing or inconsistent evidence can be mistaken for an
+observed read. Use existing data and authored test records only. Do not
+change the live observer or start another game for these reviews.
+
+## Interpreting three-key inputs (2026-12-26)
+
+Check arithmetic controls at the recorded stops and distinguish them
+from the controls a later consumer would need. For the six candidate
+axes, preserve authored ordering and an interior key that may differ
+slightly from zero. Compare exact arithmetic with independent scalar
+rounding tests near the interior boundary. Keep all file inputs conditional.
+Do not fill missing per-stop descriptors or claim a later selected value.
+
+Cross-check the source names and declaration order for the two provider
+interfaces separately from the pinned image and from any actual runtime
+connection.
+
+## Automatically played sequence candidates (2026-12-26)
+
+Check the bounded list update after included headers are processed.
+Separate the number of matching sequences, allocated list size, copied
+indices and the list a client might obtain later. Verify the element
+width and the conditions for the two scans to agree.
+
+Independently count candidates under the successful fresh-append
+assumption. Trace the later client call, intervening operations and
+repeated flag checks. Identify which data would be needed to distinguish
+a later possible read from the initial root sequence's missing selectors.
+Keep the entire study offline.
+
+## Bounding local sequence candidates (2026-12-26)
+
+Limit the file review to the previously matched root and three direct
+includes. Verify each archive region, descriptor span, relative back
+reference, dimension and selector. Check layer selectors separately.
+Use the earlier pose maps only under an explicit correspondence assumption.
+Count local records separately from distinct labels and virtual indices.
+
+Trace the sequence count, fallback and merge decisions in the selected
+private images. Check which entry supplies the replacement flag and when
+a new label can take an index. Keep candidate file order, conditional
+virtual order and a future observed mapping separate. No runtime change
+or new retail observation is part of this work.
+
+## Conditional pose consumers (2026-12-26)
+
+Follow only the previously identified direct calculation and its dimension,
+mapping and rate calls. Match each selected instruction to the pinned image.
+Test argument order, index provenance, missing-index behavior and priority
+among timing flags. Separate a forwarded pointer from a load through that
+pointer. Track calls whose internals remain outside the checked intervals.
+
+Compare the inputs those instructions need with the fields available in
+the earlier bounded model records. Keep missing group, sequence and index
+data explicit. Do not combine independent processes into a synthetic live
+observation. This review requires no game launch or runtime changes.
+
+## Offline checks after an incomplete handoff (2026-12-26)
+
+Compare the flags recorded at the constructor call site with the last
+flag-setting instruction on each possible path. Test the arithmetic
+independently on controlled inputs, including examples where both paths
+could leave the same flags. Check the constructor's return against the
+nonzero and null publication cases. Keep compatibility with a path distinct
+from observing its calls or identifying a virtual target.
+
+For the next consumer, follow the bounded static argument route from the
+initializer through the later accumulation wrapper. Separate output buffers,
+the borrowed parameter pointer, optional callbacks and an actual indexed
+word read. Use only already identified code regions and source anchors.
+No new retail execution or runtime implementation is part of these checks.
+
+## Conditions for a single retail handoff observation (2026-12-26)
+
+Use the existing guarded launch with a private write location. Admit only the
+reviewed executable and client identities. Verify the loaded extent before
+address arithmetic and compare each relocated instruction window. Distinguish
+the two initial loader exceptions by origin, thread, order and chance. Stop on
+ambiguous ownership, an interrupted selection or an active unload. Check the
+current debug state before retiring idle ownership. Keep thread exits separate.
+
+Bound journal writes during recording. Measure the deadline through the final
+read and retain the result of that read even if the endpoint arrived late.
+Distinguish a refused range, failed or short transfer, inconsistent pair and
+null publication. Validate these cases offline. Check settings, cursor bounds
+and the actual exit of both owned processes independently of the capture result.
+Defer on a pre-existing game or control conflict. A complete trace can answer
+only for the selected activation through the initializer call site.
+
+## Test the handoff from pose parameters to the animation context (2026-12-26)
+
+The previous trace ended at caller resume after the getter. In a separate
+32-bit test program, follow the cycle load and store, context construction
+and return, and the next initializer call site. Keep the two relocated
+caller operands and the constructor under byte checks. Mark the allocator and
+any substitutes for virtual or diagnostic calls as test code.
+
+Record the original thread, module generation, frame, wrapper, pose buffer and
+arguments at each stop. Check both memory samples against the recorded address,
+requested and returned lengths, success flag and error. Retain the raw floating
+point state. Check which bytes change across the scalar load and store without
+requiring other calls to preserve volatile registers.
+
+Test a successful allocation, a null result, interrupted observation, changed
+data and unavailable memory. Compare unobserved and observed runs. Independently
+check event order, raw contexts, relocation, read results and cleanup before
+considering any new retail observation. A published pointer alone cannot show
+that a later operation read a pose word. Leave runtime code unchanged.
+
 ## NPC movement and replay timing (2026-12-24)
 
 Resolve the movement style before drawing a sequence. Keep the draw local to
@@ -1149,6 +1419,186 @@ packaged sensitivity runs at station02 indoor spawn are complete; existing PVS/G
 matter, while resolution/partition changes are within variation. Methods, rejected Low trials
 and limits are recorded in docs/performance-research.md. No new optimized build or matched
 RTX 3070/native result is established.
+## Offline handoff contract limits (2026-11-06 MM–MN)
+
+Six authored stopped-record phases bind one opaque activation token, exact EIP/EBP/ESP/register geometry and derived paired-read addresses. Complete endpoint records retain changed source snapshots, pose values, constructor arguments, context fields and publication pointers as diagnostics; they never reconstruct a missing witness. Null allocation, partial frontiers and unavailable reads remain separate outcomes. The contract performs no arithmetic or normalization on cycle/pose words and does not infer 24 meaningful getter outputs from a 96-byte span.
+
+This is a schema/provenance fixture only. Before native use, implement an actual bounded reader with Win32 BOOL/count/error retention and integrate phases into the admitted selected hardware observer. Authenticate relocation-aware code, active OS exceptions, owned PID/TID/lifetime/generation and full non-debug context preservation at every debugger write. Preserve application changes to XMM0/FP across MOVSS/diagnostic paths, selected-only cap/cleanup and no new ownership after selection. Independently replay authored captures before any fresh retail guard. Coherent metadata in fictional records is not an OS identity proof.
+
+## Next bounded same-activation handoff protocol (2026-11-06 MK)
+
+Keep the selected PID/TID/lifetime/module-generation/object/frame/model-wrapper token through getter return, cycle load/store and context publication. The exact caller loads object+7c0h at RVA a9be9, stores XMM0's low word at frame-4 at a9bf1, calls the context constructor at a9c47 and resumes at a9c4c. The constructor receives the model wrapper, mask, frame-74h pose pointer and literal zero callback; ECX addresses the context-handle slot at frame+8. Its success publishes a 16-byte allocation; failure publishes null. The initializer wrapper is called later at a9c56. Pointer forwarding is distinct from pose-word consumption.
+
+Future loaded-code proof covers caller122 with HIGHLOW fields a9be2/a9c2e rebased to the actual module, plus constructor80. Preserve raw API results and symmetric frame/context/pose endpoint reads. Observe the actual post-load XMM0 and post-store stack word; legacy memory MOVSS clears XMM0's upper 96 bits, so whole-XMM equality across program execution is not the debugger-preservation rule. Optional logging performs x87 operations. Unknown calls, allocation failure, deadline and partial frontiers remain explicit outcomes. Endpoint agreement does not exclude intervening writes. First admit authored protocol/relocation/failure fixtures and independent raw replay; any retail execution requires a new root and fresh ownership/cursor guards.
+
+## Conditional getter input replay plan (2026-11-06 MJ)
+
+MG–MI establish a bounded native getter history independently of earlier initializer captures. Reuse the sealed authored carrier's exact retail getter/count/dispatch windows in one separate x86 fixture. Supply only MI's extracted eleven source words and captured getter-entry 512-byte FP state. Validate masked FP controls before executing. Record before/after raw FP images and immediately restore the fixture's original state; include a zero-count case with untouched output. Keep output sentinels and stack equality checks.
+
+Compare all output words, all eight XMM registers, and the established 235 meaningful FXSAVE bytes for seed/restoration. Retain all 512 raw bytes and explicitly report reserved/address-field differences rather than silently normalizing them. Compare the conditional post-state with the independently extracted native post-store and caller-resume states, reporting any differences. Authenticate sealed carrier/input dependencies and executable/source pins before and after launch. This conditional fixture cannot identify the native actor, prove ordinary campaign behavior, establish a downstream initializer consumer or substitute for a new guarded native observation. Do not rerun the retail target for this fixture.
+
+## Selected retail getter adapter plan (2026-11-06 MG)
+
+ME–MF independently admit one selected activation and partial-cap cleanup. Create a separate normal-build retail adapter rather than running the authored-carrier observer unchanged. Its loaded target is the exact owned client module/file/path with SizeOfImage598000. Retain only the exact106retail dispatch/getter/count bytes in runtime code proof; omit authored prelude/epilogue/alternate and carrier relocation checks. Bind all private source/build/static inputs before launch and independently review exact transforms.
+
+At the retail pre-CALL anchor, select the first exact getter candidate whose symmetrically observed existing virtual count is11. This is eligibility only; retain every actual signed EAX return, sampled pre-FLD word, post-FSTP word and final getter/caller return separately. Unknown target, ineligible count/model, preexisting debug state, stop budget and24-before25frontier remain explicit outcomes. Never invoke a target lookup/getter/cache helper to fill a missing witness.
+
+After selection acquire no new thread/module debug ownership. Already armed peers self-retire at their own stops, end by observed thread exit or restore saved state at separately captured idle module retirement. Bind full non-debug context preservation, current module generation/code and complete terminal partitions. Do not claim arbitrary active-call unload safety or numeric TID reuse from these fixtures.
+
+Use a new native root, immediate ownership/cursor guards and the existing owned-process/window/settings/source cleanup discipline. Target one selected activation, at most24sampled stores/100selected stops, bounded debugger/parent deadlines. A cap screenshot is context only. Independently replay raw capture, source imports and cleanup before admitting any native history. This does not identify a named actor, establish a later pose consumer, exclude intervening writes or prove final pose/campaign/Rust parity. No Rust work is included.
+
+## One selected getter activation and cleanup plan (2026-11-06 ME)
+
+MA–MD admit exact getter fragments inside an authored loaded module, per-thread creation lifetimes, same-address module generations, active exception/frame/return joins and saved debug-state restoration. The accepted MC closure corrects its original aggregate arithmetic to940stops; original per-run records remain unchanged.
+
+Next fixture-admit a single selected activation. At the pre-CALL anchor, symmetrically read the current wrapper and existing virtual count word. Eligibility requires the exact bounded candidate getter and an observed virtual count11. This is a selection predicate, not evidence of a later returned count: retain every actual signed return independently, including change, signed exit and the24-store budget. No getter/cache helper may be called by the observer.
+
+Select only the first eligible thread/lifetime/activation. Other already armed threads retire at their own stopped anchors; once selected, new threads and later module loads acquire no new debug controls. After the selected terminal, retain complete own-state cleanup through self-retirement, exit or separately recorded idle module retirement. Do not mutate foreign unowned contexts to enforce the cap. Preserve explicit unknown-target, ineligible, cap-skip, dependency and transport outcomes and all raw records.
+
+Exercise normal and dormant-state control builds against the same frozen multithread/two-generation host and untraced outputs/FP images. Independently review raw phases, selected filter/source/actual-count distinction, single-capture uniqueness, complete terminal partitions and source closure before retail preparation. A future native adapter needs exact retail module/header/code selection rather than authored carrier fragments, a new root and fresh immediate ownership/cursor guards. This does not establish a downstream consumer or absence of intervening writes.
+
+## Getter-history lifecycle admission plan (2026-11-06 MA onward)
+
+The current stopped row/type/model relation is admitted separately. Earlier JG/JI/JM fixtures establish a one-slot getter chain and one scheduled unarmed peer; they do not establish real module identity/generation, general thread lifetimes or preservation of meaningful preexisting debug state. Do not use those fixtures for retail history without closing these boundaries.
+
+First create an authored x86 PE DLL carrier containing the exact independently pinned dispatch/getter/count windows at their retail-relative addresses and clearly separate authored setup/epilogue/alternate code. Verify PE section permissions, relocation sites, entrypoint and every exact fragment before any fixture execution. This adds an actual loader/file/path/generation identity to the former private allocated image. Keep all bytes and tools private.
+
+Then admit one bounded activation with per-thread lifetime state, exact module load/unload evidence, symmetric source/code reads and complete pre/request/readback contexts. Claim a thread only with a clean debug-register state; preserve and explicitly decline meaningful dormant/enabled comparator state instead of overwriting it. Use one execution slot, never trap-flag stepping or process-memory writes. Bind each active first-chance stop to PID/TID/lifetime/generation, expected site, original frame/object/wrapper/return and a monotonically advancing activation.
+
+Exercise normal and signed/null/alternate/budget paths, multiple worker lifetimes, a foreign unarmed peer and at least two actual module generations. Preserve full FP/output comparisons with untraced authored baselines. At cap, retire the currently stopped thread directly; other armed threads self-retire at their own stops, exit or separately recorded generation retirement. Unknown target/code/context and deadline paths require explicit bounded refusal/cleanup outcomes. Do not claim arbitrary active-call unload safety from idle retirement tests.
+
+A separate raw/source review must precede any later retail preparation. A future retail run still requires its own new root and fresh immediate ownership/cursor guards. Observing a getter store is separate from proving a later pose consumer or absence of intervening writes. No Rust work is included.
+
+## Native stopped identity disposition (2026-11-06 LW–LY)
+
+The passive fixed-return observer now admits current object prefix/index/handle, current complete-list/interface metadata, pointer/serial row and known-type metadata at one stopped20-key/module-generation identity. List status0 alone does not prove object equality; the raw equality word is checked separately. The native capture has32such equalities, while an independent coherent diagnostic preserves status0/equality0.
+
+Type matching is independent of list lookup outcome. Size-only loaded-header extraction must remain composed with the full native module-file/code/header proof: an independent nongeometry corruption passes extraction and fails that full proof. Keep the original complete TI/LI phase gates before exact-label filtering.
+
+Next consume only this admitted frozen capture for bounded owned header/descriptor correspondence and current object/model association. Preserve unavailable cached groups and the explicit root-v44/loaded-v48 relation. A later getter-history observer needs separately admitted variable-site debug-register ownership, per-activation/lifetime/module retirement, foreign-event handling and explicit unsafe-target refusal; current endpoint equality cannot supply that history. No target helper invocation or Rust implementation is included.
+
+## Combined stopped object/list/type continuation plan (2026-11-06 LW)
+
+LQ completes the independent postcapture LP review before another native preparation. Preserve the frozen producer and rejected review draft. Separate full raw type-phase admission from the later inherited parsers; size-only module extraction remains dependent on full current module-file/code/generation proof.
+
+Prepare a new passive native root selecting the admitted normal LP observer, with fixture injection disabled. Join object prefix/index/handle, bounded entity-list rows and known-type metadata at the same stopped20-field identity. Strictly admit complete TI and LI phases before filtering their exact known labels for unchanged OI/count/VM/header checks. Preserve transport, changed, contract, sentinel, mismatch, null, pointer-disagreement, dependency and prefix-disagreement outcomes; a successful type witness does not depend on list success.
+
+Authenticate exact source transforms, actual registered/unregistered/executed private verifier origins, reader/build identities and static code inputs before launch. Independently review this closure. Only an immediate fresh ownership/cursor guard can authorize one cap32 fixed initializer-RET native capture. Defer before spawn if another game is present or the cursor is confined. Do not reuse frozen LC or its guard, invoke target factory/lookup/conversion/cache helpers, or control an owner game.
+
+After any capture, independently verify raw records, active phases, current module generation/code, caller FP, source/settings pins and owned cleanup. Current row/type correspondence does not establish lifetime, named actor/scene identity, prior getter/cache history, composed/rendered pose, campaign completion or Rust parity. No Rust implementation belongs to this plan.
+
+## Authored stopped-type disposition (2026-11-06 LP)
+
+The type witness depends on successful object-sidecar evidence, not on the list lookup outcome. A list sentinel therefore does not suppress type reads. Type prefix must agree with both independently admitted object/nested prefix witnesses at the same stopped identity/module generation. OI refusal yields explicit dependency8 and zero type reads/derived words. Reader contract refusal remains separate from transport refusal and change.
+
+A successful raw reader followed by prefix-join disagreement uses outer outcome9 while retaining raw reader status0; the ten promoted type words are zeroed. Preserve both status layers in raw admission. This endpoint agreement does not prove conversion execution, intervening-write history, entity lifetime or a named actor. The current hierarchy pointer remains a pointer observation, not a hierarchy walk. A later retail run must retain the full module proof, source closure, active event phases and cleanup rather than substituting a size-only or static-type check.
+
+## Known-type stopped integration plan (2026-11-06 LM–LN)
+
+LG admits the list reader using the complete current module-file/code proof together with loaded header size/generation and the successful object-sidecar raw handle. A SizeOfImage-only parser is not a replacement for the full module proof. Refused object observations produce explicit dependency refusal with zero list reads/words; sentinel list outcomes produce no route witness. Stable row equality is a bounded stopped relation, not lifetime or lookup history.
+
+LM separately admits ten symmetric known-type sources: current object prefix12; three locator cells; three COL20records with offsets0/4/8; exact type-name19; two primary conversion slots18h/1ch; identity thunk3. Returned metadata pointers are compared at derived bounded addresses and never followed. The hierarchy pointer does not establish a loaded hierarchy walk. Valid caller extent changes can leave all requests/results unchanged and are coherent inputs, not corruptions. A future observer must supply the actual admitted current module extent/generation.
+
+Next integrate the unchanged reader after the list interval and before VM evidence in a new authored fixture. Join current prefix to the independently observed object-sidecar and nested prefixes plus the same20 stopped identity fields/module generation. An object dependency refusal must not promote words. List sentinel/mismatch/null/disagreement do not by themselves invalidate an independent type witness. Strictly admit complete type phases before filtering only known labels for inherited parsers. Preserve full/partial caps, caller FP, module/code and cleanup checks; seed metadata/thunk as data without invoking them. Retail use needs another fresh-root source review and immediate ownership guard.
+
+## Entity-list reader disposition and stopped integration plan (2026-11-06 LA–LE)
+
+The exact retail creator returns a direct static subobject: interface=modulebase+4bf344, complete=modulebase+4af330. Current pointer admission needs the separately observed creator immediate, primary/interface vptrs, both locator cells/COLs, exact type name, selected slot target and consumer51bytes. All read addresses derive from the admitted module base; target-returned pointers are compared rather than followed. Static initialized-layout correspondence remains separate from current initialized data.
+
+LE requests11bounded sources forward and reverse. Raw handle ffffffff exits without a row or route witness; other handles use the retail maskfff/shift12. Stable serial mismatch precedes null; supplied-object equality is a separate raw diagnostic and does not override a mismatch. Refused/changed/invalid-contract results expose no complete target words. Contract validation follows symmetric reads, so a refused contract may still have performed bounded row reads. Module base/extent are caller inputs, not a module-generation proof.
+
+Next integrate the unchanged reader into a new authored stopped observer. Bind every outcome and raw request to the existing20-field stopped identity, admitted loaded-module generation/size, stable object-sidecar handle and raw object. Strictly admit its event interval before filtering only its known labels for inherited parsers. Validate normal full/partial caps, sentinel/mismatch/null/disagreement cases, raw transport failures, source closure and caller-FP/lifecycle cleanup. Seed fixture layout as data only; never invoke copied creator/consumer bytes. Retail use still requires a separate root, reviewed normal observer and immediate ownership guard.
+
+## Passive object continuation plan (2026-11-06 evening)
+
+Resume the frozen KS deferral using a separate capture root. Reuse the admitted normal KQ observer and unchanged KP reader; reproduce the reviewed source transforms and authenticate actual registered, unregistered and executed private-source edges before launch. An independent reviewer checks that admission separately. A fresh process/cursor guard immediately precedes any owned retail launch; defer if another game owns the desktop.
+
+At the exact client initializer return, cap observations at32. Join raw object prefix, signed index word and raw handle rereads to the same stopped thread/lifetime/module generation and independent nested prefix. Preserve transport refusal and changed outcomes. Independently replay raw records, active event phases, selected default comparisons, source pins, module/code proofs, settings and cleanup before admitting any retail result.
+
+Separately derive the exact current entity-list/interface pointer route from retail bytes. Fixture-admit bounded symmetric pointer/serial row reads before native integration. Use the retail maskfff/shift12 rather than cached SDK constants. Raw object index and masked handle entry are independent observations. Never call target lookup/cache helpers. Current raw words do not establish named actor identity, entity lifetime, earlier getter history, cache lifetime, composed/rendered pose, campaign completion or Rust parity. No Rust work is included.
+
+## Handle-consumer continuation disposition (2026-11-06 KS–KW)
+
+The separately reviewed normal-build retail producer is deferred before spawn. At 13:49:30 UTC its fresh guard found a preexisting hl2-bevy process and refused before settings snapshots, launch pins, command construction or debugger/game spawn. Cursor was unconfined. All 180 prelaunch source bindings remain unchanged; independent KU control-flow and absent-artifact checks confirm zero actual native attempts and no retail object-word observation. The existing game and cursor received no control. This root is frozen; another capture requires a new root and fresh guard.
+
+Offline KW binds the selected CClientEntityList consumer to 51 exact retail instruction bytes and static interface/locator evidence. It rejects raw handle ffffffff, uses entry mask fff and unsigned serial shift 12, compares the row serial, then returns the current raw row pointer or zero. The cached SDK constants instead use mask ffff and shift 16; preserve that difference. For the selected complete-list/interface displacement, row pointer and serial are at complete base+4+16*entry and base+8+16*entry. These are static relationships and authored arithmetic, not current loaded list/handle observations or lifetime proof.
+
+Next use a fresh-root passive object-word capture only after ownership clears. Any later entity-list join first needs a byte-bound current loaded list/interface pointer, module-generation and same-stop reader admission. Sentinel, serial mismatch, null pointer and pointer disagreement remain explicit outcomes. No target lookup/cache helper may fill a missing witness. Named actor/entity lifetime, earlier getter history, loaded RTTI, composed/rendered pose, ordinary campaign completion and Rust parity remain open; first_map_finished:false.
+
+## Object-sidecar fixture disposition (2026-11-06 KP–KR)
+
+The standalone reader and stopped integration are admitted separately. KQ's normal and fixture-control builds share the unchanged reader; controls are compile-time only and absent from the normal build. Read outcomes retain raw BOOL/count/error, bounded payload length and complete stopped identity. A changed or refused snapshot never exposes complete target words. The initial transported prefix must match both nested prefix witnesses; stable reverse prefix must match too.
+
+OI phase admission runs on the original complete event stream before filtering exactly the three validated labels for the inherited VM parser. Missing, moved or foreign object events reject. Future native source admission records actual registered module origins plus unregistered importlib and executed source prefixes, not sys.modules alone. Stable index/handle words remain raw observations until an entity-list/lifetime contract is separately proved.
+
+## Loaded metadata admission disposition (2026-11-06)
+
+The active-phase and root-prefix omissions in the frozen original KC verifier remain documented. KF's independent supplement and KG's foreign-process refusal integration admit those joins; KK separately replays their original callables after authenticating the one recorded junction and exact lexical module witnesses. A path-resolution failure does not justify generic path normalization or regenerated historical seals.
+
+KH's unchanged raw verifier admits the current stopped headers, and KI/KN independently establish bounded correspondence for the two available groups. Candidate selection compares every available group with all four candidates; expected map order does not force a match. Preserve raw descriptor/name bytes, the narrow root-v44/loaded-v48 relation and unavailable groups.
+
+KM's source review is postcapture. Two actual imported paths were absent from direct launch pins even though their bytes equal pinned copies. Future producer admission must bind the actual resolved imported modules and their source bytes before ownership guards and launch. Current byte equivalence must not be presented as a retrospective direct-path receipt. Continue through the separate passive object-word plan; named actor identity still needs entity-list/lifetime and scene correspondence.
+
+## Passive object-word sidecar plan (2026-11-06)
+
+The retained 12-byte object prefixes map, relative to the admitted client image, to three static vtable candidates whose locator records name C_AI_BaseNPC. This is static correspondence; the loaded locator/vtable bytes and entity identity remain unobserved. Exact setter/getter instructions locate a raw handle word at outer object+ach; an exact secondary-interface getter and caller adjustment locate a current index candidate at outer object+50h. Preserve these as raw words without serial/index bit decoding.
+
+First validate a standalone passive reader on an authored x86 fixture: read prefix12, index4 and handle4, then reread in reverse. Admit overflow/null refusals, actual inaccessible pages, each reverse mutation and independent API BOOL/byte-count/error controls. Raw signed or sentinel values remain diagnostics, not presumed actor identities.
+
+Then integrate that unchanged reader into a new authored x64 debugger/x86 fixture observer. Bind each outcome to the same 20 stopped identity fields, same active phase and independently admitted symmetric nested prefix. Exercise full and partial caps, three worker lifetimes, module generations, caller FP preservation and explicit refusal outcomes. Do not invoke any target function or cache helper. Stop after two unsuccessful real attempts at one approach and retain failures.
+
+A later retail run requires a separate root, reviewed source closure including actual imported module origins, a fresh ownership/cursor guard immediately before spawn, unchanged selected installation/source pins and owned-process cleanup. Target one bounded d1_trainstation_01 startup at the fixed initializer RET, capped at 32 samples and the admitted debugger deadline. Stable current raw words would still leave entity-list/generation binding, named actor/scene correspondence, earlier getter history, composed/rendered pose, campaign completion and Rust parity open.
+
+## Relocated evidence and metadata continuation plan (2026-11-06)
+
+Preserve the frozen header captures and source pins. Audit relocation-sensitive path checks independently: retain each original lexical path, require the explicitly recorded junction and same-file identity, and authenticate every manifest entry and external binding. A current seal-script path-classification failure is distinct from changed captured bytes; do not silently regenerate an earlier seal or claim that failing replay passed.
+
+Reconstruct the unfinished postcapture source review and compare only admitted loaded header fields, complete observed local descriptors and raw names with all four pinned owned candidates. Preserve direct-root versus existing-cache routes, unavailable groups, ambiguous candidates and the explicit owned-v44/loaded-v48 relation. The historical native capture must not be rerun to repair offline checks.
+
+After these admissions, derive a bounded passive object-identity sidecar from exact caller bytes and independently validated fixture geometry. New native work requires a separate root, fresh ownership guard and admission of its reader and stopped-event joins. Current metadata cannot establish earlier getter history, object/entity lifetime, composed or rendered pose, ordinary campaign completion or Rust parity. No Rust action is part of this plan.
+
+## Passive-header continuation plan (2026-11-05 KF onward)
+
+Independently bind each header begin/end pair to the currently active stopped VM interval. The earlier verifier's globally ordered header list is insufficient: moving a complete pair to another capture interval can preserve that list. Preserve the original capture and verifier; add an independently validated strict phase witness with moved, missing, duplicated, foreign-event and wrong-outcome controls. Source placement and raw event admission remain separate evidence.
+
+Extend authored foreign-process coverage with explicit stale, locked, null, unsupported-version and read/bounds refusals while preserving the enclosing model/count snapshot, caller FP and cap/lifecycle proof. Group-zero root-direct reads must ignore irrelevant cache state. Review these admissions before preparing a new passive native root. A fresh ownership guard remains necessary for that run. Retain all unavailable outcomes and prohibit cache-helper invocation.
+
+## Passive header integration disposition (2026-11-05 KC)
+
+Authored full and partial caps admit selected-group metadata within the current VM/count interval. Each header identity carries the same20 active stopped fields plus eight expected reader inputs, outcome and read count. Independent parsing joins full wrapper48 to model rereads and VM36/group handle2/map16 to the VM journal. Successful associations require the selected local index to fit the separately observed local descriptor count. Refusals remain outcomes rather than invented descriptor identities; integrated refusal-path behavior is not tested.
+
+Before native use, independently review these joins and create a separate root with a fresh ownership guard and immutable input pins. Retain group-zero root-direct versus nonzero epoch-admitted cache routes. A successful native read would establish current stopped metadata only. Getter consumption history and actor/entity/rendered-pose association require separate witnesses.
+
+## Passive pose-header integration plan (2026-11-05)
+
+Continue JQ with independently authenticated descriptor geometry and a bounded Windows reader. Keep virtual group zero on the direct-root route; read nonzero existing cache slots only after neutral mutex, bounded vector and equal saved/live epoch checks. Validate v48 header prefixes, signed logical lengths, counted descriptor tables and descriptor-relative NUL spans; preserve raw names and IEEE words. Observer budgets may refuse valid larger inputs.
+
+Admit actual inaccessible pages, changing memory, API BOOL/count/error controls and an independent replay before integration. Join every selected group to the same active stopped identity, current wrapper/model, VM fields and group records. Require full and partial caps, caller FP preservation, module generations and cleanup in authored fixtures. A subsequent native root requires independent review and a fresh ownership guard. Cached header snapshots establish current metadata only; earlier getter history, actor identity and composed/rendered pose remain separate questions.
+
+## Existing header slot eligibility (2026-11-04 JQ)
+
+The standalone fixture admits only pointer slot eligibility. It requires the independently supplied wrapper root and VM, neutral mutex words, bounded vector count and equal saved/live epochs. Re-read the pointer vector, epoch and wrapper in reverse at the same addresses. Retain null slots as unavailable. Before integrating with the stopped observer, fixture-admit bounded header, descriptor and name reads, and bind the VM/group identity and complete outcome to the actual active event.
+
+## Passive loaded descriptor witness (2026-11-04)
+
+Current native pair/remap equality is established for 32 stops. Read the wrapper and its existing group-header vector only after the cache epoch saved in the wrapper agrees with the independently read live epoch. Re-read both symmetrically within the admitted stop. Preserve stale, absent, null, locked and out-of-range cases as separate outcomes. Bound group count, header ranges, local descriptor table and relative strings before reading. Match descriptor names and raw words against owned candidates only after verifying the loaded pointers and their headers. Exercise epoch and pointer changes plus read failures in a fixture before another native capture.
+
+The static cache chain distinguishes the 16-bit model dictionary handle from the 32-bit resource handle and the header pointer. Cache accessor calls can touch, frame-lock, load, or fall back, so the passive reader must avoid invoking them. A future observation of the engine's ordinary group-header return needs an independently admitted same-call stack, group and loaded code witness.
+
+The separate peer fixture deliberately suspends the selected fixture thread while an unarmed peer executes the same mapped getter. This proves one scheduled overlap. Broader thread lifetimes, module generations and debug-register ownership need separate admission before native getter observation.
+
+## Getter and VM reader integration boundaries (2026-11-04)
+
+Stop the rejected per-thread trap-flag approach. The authored one-slot hardware route independently validates the active exception, dispatch return, each count and store boundary, and retirement for one selected fixture thread. Before retail use, validate module identity and generation, debug-register ownership, peer and recycled thread events, invalid or alternate target admission, exact loaded bytes at the active boundary and cleanup across multiple lifetimes. Track a bounded chain of selected addresses and preserve a partial outcome at the observer cap.
+
+The VM map sidecar is admitted inside the existing stopped count and model interval. Its pair count must match the separately read current count. It preserves raw mapping diagnostics and may refuse unsafe ranges without invalidating the independently admitted count. Any future retail capture requires fresh ownership. Resolve group headers and descriptors with a separate passive witness before attributing raw maps to named loaded descriptors.
+
+## Earlier getter history witness (2026-11-04)
+
+The later initializer return yields a stable current count of 11 on the virtual route in the captured startup. Establish the earlier writer separately. Start with an authored x86 caller that reproduces the retail call and stack geometry. Use one hardware breakpoint at the indirect call and request per-thread instruction stepping after validating the active event. Bind the executed target to the slot read, actual call return, outer frame, object, wrapper, thread lifetime and module generation. Preserve the original flag contract and retire the observer state on bounded or alternate paths.
+
+At the candidate getter, witness each signed count return and the raw input before FLD and immediate output after FSTP. Keep the actual getter's dynamic count checks. Treat 24 words as an observer budget. If a 25th store is pending, leave the loop intact and classify the history as incomplete. Require a fixture with local and virtual count routes, alternate dispatch, signed exits, and a budget path before considering further retail use. Independently verify the sequence, stack, context, FP preservation and cleanup. Any later indexed load requires its own same-activation chain and no intervening writes may be inferred from equal endpoints.
+
 
 ## Current-count integration disposition (2026-11-03 HH)
 
@@ -2183,7 +2633,7 @@ Steps, each committed on its own:
    entity (studio-model entities without `disableshadows`, bounds as `C_BaseAnimating::GetRenderBounds`: the
    model's view box or hull with the current sequence's box), rewritten in place when its caster moved by a
    quarter shadow texel; a `ShadowMaterial` (multiply blend, the 5-tap coverage blur, colour gamma-to-linear
-   from `shadow_control`, no fog term as the world has none yet) drawn with other translucent geometry; the
+   from `shadow_control`, the fog fades it out: 14z-z29) drawn with other translucent geometry; the
    blob picture from the installed `decals/simpleshadow`.
 3. Medium: the engine's per-frame flow. Shadows in view (frustum and PVS) are ranked by screen area; the 32
    largest get a fragment of the 1024-texel page (`CTextureAllocator`: blocks of 16 to 256 texels, an LRU
@@ -3753,9 +4203,8 @@ in ours he shot through his mate's back.
 - `AiRuntime::spared` collects bodies and squadmates once per think of an armed NPC; `SceneMotor` asks the
   same rule for places.
 
-Next step, not begun: transition animations. In retail a cop who draws up to shoot plays `standtoshootpistol` before
-`pistolangryidle2` and `shoottostandpistol` afterwards; ours jumps from pose to pose. What the SDK and the installed
-models say:
+Transition animations (built, see 14z-z28). In retail a cop who draws up to shoot plays `standtoshootpistol` before
+`pistolangryidle2`; ours jumped from pose to pose. What the SDK and the installed models say:
 
 - A sequence names the node it begins on and the one it ends on (mstudioseqdesc_t +112, +116, flags +120); the model has a
   node table with names (studiohdr 248, 252, 256). Included models' nodes are merged by name, and then the graph's answer
@@ -3772,6 +4221,210 @@ models say:
   wait for it; `Controller::set_playback` holds the walker as it does for a fast headcrab's pause.
 - Retail's times to compare with (d1_canals_01, both cops appear at 117.49 s): cop 1 standtoshootpistol 117.77, ready at
   118.29, shots 118.92, 120.28, 121.44; cop 2 standtoshootpistol 117.63, beside his mate at 119.62, shot 119.73.
+
+14z-z28. Transitions as built, places to shoot from, the first think (2026-12-26)
+
+Transitions: `Rig::node` and `Rig::transition` (modkit-core) hold the graph, `source-assets` reads it and loads the
+linking sequences with those they link, `entities/transitions.rs` plays them, `npc/holding.rs` keeps the walker where
+he is meanwhile.
+
+- A task's activity (SetIdealActivity) goes through a transition. A walk or a run (CAI_Navigator::MoveNormal's
+  SetActivity) goes straight and waits for a transition that plays, so a cop never lowers his pistol before he runs;
+  retail shows the same: `run_hold_pistol`, `standtoshootpistol` (0.42 or 0.52 s), then the shot or the angry idle.
+- After a walk the pose follows the walk's sequence, not the one before it.
+
+The third cop of the barrel scene on d1_canals_01 flickered between two poses ten times a second and never came down his
+stairs. Four causes, all of them general:
+
+- Rays: the world's colliders carry the number the player has (who has no collider of his own), so a ray that left the
+  player out also left every wall out. All searches for a line of fire, the weapon's own line of sight, zombies' and
+  scanners' looks at the player went through walls. `physics/rays.rs::meets`: the world is never left out.
+- Hint groups: an NPC names his with `hintgroup`, a hint with `Group` (`ai_initutils.cpp`; 1538 hints in the installed
+  maps, none with another key). Ours looked for `hintgroup` on both, so no NPC had hints of his own, and the 69 with
+  `hintlimiting` had no node to walk over at all.
+- Valid places (CAI_BaseNPC::IsValidShootPosition, IsValidCover): who is in a hint group shoots and hides only at that
+  group's hints and does not step aside. His own place will do only if he sees the enemy or as the schedule begins
+  (FindLateralLos). A node found to shoot from is locked for a second, as one to hide at is.
+- First think: a new NPC has no state (NPC_STATE_NONE), so his first think gathers no conditions and only begins his
+  idling; he finds his enemy at the second, a tenth of a second later (retail: `pistolidle1` 218.72, reaction 218.82).
+
+Not built: GatherConditions a second time in the think in which a schedule ends that takes no new enemy
+(m_bSkippedChooseEnemy); an NPC whose idle schedule fails over and over looks for nobody. The places of the follow and
+assault behaviors (near the leader, near the cue) are not limited either.
+
+14z-z29. Distance fog, blended ground, grass and portal windows (2026-12-26)
+
+Both branches had built these; the merge of 2026-12-26 keeps one of each. The code is the one of the retail-fidelity branch, with what main's side knew better about the installed game.
+
+- **Fog, facts of the installed game** (build 19307283, private analysis; the SDK differs in the first two). The level's controller is the first `env_fog_controller`, replaced by each later one with spawnflag 1. Distance is measured from the eye only where the map says `fogradial 1`; otherwise along the view direction (the SDK turns radial fog on for all official maps, the installed server does not). With HDR on, `fogcolor_hdr` and `fogcolor2_hdr` take the place of the colours where they are not black (the coast maps set them). `fogblend` mixes the two colours by 0.5 (d . forward) + 0.5. The shader fogs with the colour in linear light times the tonemap scale: here the fog comes before the camera's exposure. No campaign map uses `foglerptime`.
+- **Fog, as drawn.** `hl2-simulation/src/fog.rs` holds the controllers, their inputs, `SetFogController` and a sky camera's own fog; `hl2-bevy/src/fog.rs` gives every camera its `DistanceFog` and far plane; `shaders/source_fog.wesl` has the one formula: factor = min(density, (distance - start) / (end - start)), squared. What adds light fades to black, mod2x decals to grey, `$nofog` and the 2D sky stay, a shadow fades by (1 - fog)^4. Particle systems and `$nofog` sprites take none. The last controller that claims to be the master wins, and `fogradial` is off unless the map sets it. Water fog is under "14z-z30". Not built: cutting single pixels at `farz` (whole draws beyond it are left out).
+- **Blended ground.** A displacement vertex's alpha is the share of `$basetexture2` in a `WorldVertexTransition` (`assets.rs`, the second base of `source.wesl`); both textures lie at the first one's coordinates. 74 materials in 55 maps. Its cubemap reflection is drawn too (`assets/envmap_select.rs`). Not built: `$blendmodulatetexture` (one material) and the normals of `$bumpmap2`.
+- **Grass.** `source-assets/src/details.rs` reads the map's detail props, `rendering/detail_props.rs` makes one mesh a leaf of the upright sprites, which the vertex shader turns to whoever looks; they fade between 800 and 1200 units and are culled with their leaf. 432193 sprites in the campaign, all upright; those that switchable lights reach are lit as if the lights were on. Not drawn: the 2432 cattail models of d1_canals_06 to 13 and d2_coast_04.
+
+- **Light on displacements.** Their lightmap runs over the grid from corner to corner (`source-assets/src/lighting.rs`), it is not found by projecting the raised point on the flat face (Source SDK `utils/vbsp/disp_vbsp.cpp`, `CalcLuxelCoords`): steep coast slopes were black.
+- **Portal windows** (`func_areaportalwindow`; Source SDK `func_areaportalwindow.cpp`, `c_func_areaportalwindow.cpp`). The window draws its target's brush itself, whatever that brush's own render mode and amount and whether it is shown, and lets it fade from `FadeStartDist` to `FadeDist` of the eye, scaled by the field of view; `TranslucencyLimit` is the least. 223 windows in 28 maps. Fully clear windows are not drawn at all. `rendering/portal_windows.rs`. Not built: closing the area behind a window that is opaque.
+
+Validation: unit tests of each part, owned-file tests (the banks of d1_canals_01a, d1_trainstation_02's sprites), still pictures at the same eye in both games, frame time with and without.
+
+14z-z30. Surfaces of water (2026-12-26)
+
+One implementation since the merge of 2026-12-26: the surfaces, cubemaps, detail settings and reflection cameras of "Water reflections and the Water detail setting" below, with the depth and wave rules that main's session 85 took from the SDK (Source SDK `materialsystem/stdshaders/water.cpp`, `water_ps2x_helper.h`, `common_ps_fxc.h`, `game/client/viewrender.cpp`).
+
+- **What a surface shows.** What lies behind it, moved by the waves and mixed with `$fogcolor` by how much water is in the way; over it the mirrored scene, by the fifth power of one minus the cosine of the angle of view, faded in where the water is deeper than a twentieth of `$fogend`. Waves: `$normalmap` frame by frame, scrolled by its `TextureScroll`, with `$scroll1` and `$scroll2` twice more and coarser. Their strength is the picture's own alpha and the depth, so a shore has none.
+- **Depth.** The scene's shader writes into the alpha of all that is solid how much of it the water in front hides (`source_fog.wesl`, `water_depth_alpha`): the part of the way to the eye that is water, times that way, over `$fogend - $fogstart`. The water's height and that range travel in the unused sun colour of the camera's `DistanceFog`; without water in sight the alpha stays 1. One plane a frame, the nearest in sight, as in Source. The water is drawn after everything solid and reads the picture so far.
+- **Mirror.** Two cameras (the 2D sky; the world, clipped two units under the surface) draw from the eye's mirror image, with the main view's lens (`rendering/water/reflection.rs`). They draw only the part of the picture that the surfaces in sight cover (`rendering/water/window.rs`), each camera draws only what its own eye can see (`visibility.rs::keep_apart`), and both rest while no water is in sight.
+- **Under water** the view fills with the colour and range of the surface's underside (`$abovewater 0`), and that surface bends what is above it and hides it by its own fog with the distance to the surface (`water_ps2x_helper.h`). The SDK draws what is above with the world's fog first; ours has none there. It is the camera that is in the water, not the player.
+- The last camera of a frame replaces the picture (`video/outputs.rs`), so the depth in its alpha never shows.
+- Cost: MODLOG "Merge main's session 85 into the retail-fidelity branch", and O64 in docs/optimization-backlog.md.
+- Not built: decals, smoke and glass seen through water, the flashlight in the mirror, water on moving brushes mirrored at more than one height.
+
+Validation, on main's side before the merge: unit tests of the mirror's place and clip plane, an owned-file test of the canal's material, pictures at the same eyes in both games (mean difference of 255: d1_canals_06 3.0 and 0.1, d1_canals_01 4.8 with the crowbar in retail's picture and 4.4, d1_canals_01a 8.5, 3.5 and 5.3 from under the surface). Not tested: moving water (d1_canals_03), water in monitors, the settings "Simple" and "Reflect all".
+
+14z-z31. What floats (2026-12-26)
+
+`hl2-simulation/src/physics/fluid.rs` and `fluid/hull.rs`, facts of the installed physics library (private analysis; the SDK has only its interface):
+
+- Water pushes a body up at the middle of what its hull displaces, with that water's weight times the body's ratio: mass over volume (at least 5 cubic inches), over the density of its material (`surfaceproperties`). Its own weight cancels out, so a crate lies as deep as wood does, full or empty.
+- The hull is cut at the surface triangle by triangle; seen from a point on the surface the cut itself holds no volume, so the sum over the rest is exact.
+- Drag: the library's factors (0.01, which vbsp writes for every water, against a surface; 0.05 along it), half the density, area and speed squared. How the library adds them up is not traced: the shape is ours, and so is the drag (see "Water buoyancy and drag" below).
+- Only bodies that are awake and touch water cost anything; when a `func_water_analog` moves, what sleeps in it wakes. The player's own body is left out, as is everything a game controls. The airboat and the APC are not carried (`SetBuoyancyRatio( 0 )`, `FluidState::uncarried`).
+- A narrow boat tips under a player who stands off its middle; the box of cells used before held it up too well.
+- Not built: currents.
+
+Validation: unit tests (a box of 500 and 800 kg per cubic metre and one of iron, rising water), the canal of d1_canals_01 beside retail.
+
+14z-z32. Mounted guns, cars that NPCs drive, the APC, damage filters (2026-12-26)
+
+d1_canals_01a needs them: a cop at an emplacement gun, then an APC that shoots the gun room to pieces. Rules from the Source SDK (`server/vehicle_base.cpp`, `server/npc_vehicledriver.cpp`, `server/hl2/vehicle_apc.cpp`, `npc_apcdriver.cpp`, `weapon_rpg.cpp`, `func_tank.cpp`, `server/filters.cpp`); the car controller's from the installed physics library (private analysis, own code).
+
+**Mounted guns** (`func_tank`, `func_tank/{fire,hands}.rs`, `ai/runtime/gunners.rs`): the map's rates, ranges and spread; an NPC goes to the gun, mans it and leaves it; the player takes it with Use from its control volume, his weapon away and his view on the barrel. Rocket and mortar tanks are missing.
+
+**A car** is four layers, each of them testable alone:
+
+- `source_assets::vehicle_script`: the vehicle's script (body, axles, engine, steering, sounds), from the owned files.
+- `vehicles/wheels.rs`: the controller. Steering by speed, engine, gears, boost, brakes. IVP's solver of real wheels is closed, so the suspension and the tires are ours: every wheel is a ball on a spring along the body's axis, and the friction of all tires is solved together, once per tick before the bodies move. `physics/vehicles/wheel_casts.rs` asks the world what a wheel stands on; a wheel meets `func_vehicleclip` like the body does.
+- `vehicles/driver.rs`: who drives. A marker runs ahead of the car on a curve through the `path_corner`s or `path_track`s; from it come the wanted speed and direction, and from them throttle, brake and steering, ten times a second.
+- `vehicles/driven.rs`: map, script and model together: templates, the driver's and the car's inputs, wheels in the model's pose, `engine_sounds.rs`. A parked car sleeps; only gas wakes it. Vehicles are physics objects for the maps' triggers.
+
+**The APC** (`apc.rs`, `apc/missile.rs`, `apc/yard.rs`, the shooting in `ai/runtime/apcs.rs`): only with a driver does it shoot. The gun fires bursts of the AR2's rounds within 1250 units and its cone; beyond, up to 5500 units, salvos of five rockets, one every 1.5 s, that home in on the driver's enemy or on an `info_apc_missile_hint` that has him in its box. Only blasts and the airboat's gun hurt it; every quarter of its health throws a chunk and smokes for five seconds; the last blow ends in five fireballs, four last rockets and the pieces of its wreck.
+
+- The driver looks for enemies as every NPC does, through `helicopters/seeker.rs`, which the hunter-chopper uses too.
+- Rockets are projectiles (`projectiles/missiles.rs`): they fly by their own guidance, meet the player as well as the world, and can be shot down by the airboat's gun.
+
+**Filters** (`entities/filters.rs`, after @OrbitalMan's PR #5): one judge for triggers, microphones and damage: by name, by class, by kind of damage, several together. `refuse_damage` asks it for every blow, so a blast no longer spares whatever has a filter. `SetDamageFilter` changes it while the map runs; `SetRelationship` (`goal_inputs/set_relationship.rs`) makes one NPC hate or like others.
+
+**Triggers.** `entities/look_triggers.rs`: trigger_look counts how long the player inside it looks at its target (the host tells the scene his view each tick) and fires, or times out.
+
+**Standoffs.** `ai/standoff.rs` is CAI_StandoffBehavior (ai_goal_standoff): cops, soldiers and companions shoot in bursts of the goal's aggressiveness, take cover in between, crouch behind a low cover hint, stand up for an enemy they lost and give up after a while. `ai/runtime/standoffs.rs` holds the map's goals and battle lines (ai_battle_line, and the player's own line for his followers) and tells each think its fronts. The order of hosted behaviors is the SDK's: act-busy, assault, standoff, mounted gun; whoever takes over ends the later ones. Places to shoot from and to hide at come from session 84's hint groups with the fronts as a further condition (`Motor::set_tactics`). Not built: sentences, lateral cover in a standoff, node locks.
+
+**Guns the map places.** A weapon lying on a map used to bring its model with the idle sequence only, and NPCs of that map then had no shot to play; `append_rigs` loads such a model again with all its sequences.
+
+**Small map entities.** `goal_inputs/ally_managers.rs` (ai_ally_manager), `entities/hurt_points.rs` (point_hurt), `ground_triggers.rs` (env_player_surface_trigger, told the ground by the host only on maps that have one), `no_steps.rs` (trigger_playermovement: `Input::no_steps`), `litter.rs` (game_weapon_manager, game_ragdoll_manager).
+
+**Bodies.** SetBodyGroup writes m_nBody as a whole into `Scene::bodies`. `source_assets::models::GivenBodies` reads from a map's outputs which bodies its entities can get, so the loader has their meshes and materials with the map; the host's body swap draws them.
+
+Not built: the splash of a rocket under water, burning chunks and pieces, priorities of relationships, a driver who leaves, cars the player drives (jeep: `wheels.rs` is meant for it).
+
+Validation: unit tests of each layer; the wheel code alone in a crate of its own; owned-file tests on d1_canals_01a: both APCs from their templates along their ways, the first one stops above the gun room, kills the bullseye with its fifth rocket, and the gun and its shield go; the APCs of d1_canals_06 drive their tracks, the parked ones of the later canals stand still. Not tested: any of it in the packaged game, the ride beside retail's.
+
+14z-z33. The Combine dropship (2026-12-26)
+
+d1_canals_06 and _12, the coast and City 17 bring soldiers and cars with it. Rules from the Source SDK (`server/hl2/npc_combinedropship.cpp`, `cbasehelicopter.cpp`, `physics_main.cpp`); it shares `base_helicopter` (`Body`, `Craft`: switches, thinking, wash) and `track_pather` with the hunter-chopper.
+
+- `ai/dropship.rs`: the mind. Ten thinks a second: along its `path_track`s, to a land target (level out, sink, touch down, unload, lift off), a hover, or down to something it picks up. It answers with commands and knows no world; `dropship/flight.rs` is its flight model, `dropship/gun.rs` the gun under its container, `dropship/sounds.rs` what is heard of it.
+- On the ground friction stops it, and what does not move does not turn (PhysicsStepRunTimestep): so it stands level however long it waits.
+- `ai/dropship/container.rs`: the container is an entity of its own (`prop_dropship_container`). Only blasts and the airboat's gun hurt it, a blast always by a quarter; what hits the ship hits the container; when it breaks, the ship flies on empty and tells how many soldiers were still inside. Its pieces come from its model's collision file.
+- `ai/dropship/parts.rs`: what a ship creates when it spawns (container or jeep, one `scripted_sequence` per soldier) is added to the map's entities at load, before models are read, hidden, with its ship's index in a key. So the loaders, the physics and the scripts we have do the rest.
+- `ai/dropship/squadron.rs` keeps ships and containers and what the map told them; `ai/runtime/dropships.rs` is the stage: it looks up targets, carries the bodies and places the loads. An APC or a prop on its hook is a physics body: `Scene::haul_loads` holds it from the physics step, a tick ahead of where the physics carries it, and the two do not collide (`Physics::keep_apart`).
+- `ai/runtime/dropships/troops.rs`: the soldiers come out of the held templates one after another (`npc_makers/brought.rs`; a template that is used up is copied), run out by their script (`Dropship_Deploy`) and walk to the ship's dust-off points without minding what they hear (SCHED_DROPSHIP_DUSTOFF). Whoever stands where the run ends holds the next one back for a second.
+
+Not built: rollermines (they have no AI yet) and striders as loads, a second ship from the same template (it flies without its container), the blocker that keeps others off the end of the run for 2.5 s, flames and smoke on the thrown pieces.
+
+Validation: unit tests of the mind, the flight, the gun, the container and the stage. On the installed maps (tests, not the packaged game): d1_canals_06, it lands at its target, stands level until StopWaitingForDropoff, lets three cops out who end on their points, and is gone at the end of its path; d1_canals_12, it brings its APC and drops it when that is destroyed. Packaged runs beside retail when games may run again.
+
+14z-z34. Thrown grenades (2026-12-26)
+
+Since rapier 0.36 the sweep of fast bodies leaves out a cylinder inside a compound, which was the grenade's shape: hard throws passed walls 16 units thick. It is a prism of 32 sides now (thrown grenades only: props made at runtime collide as their files say, which matches retail's pushed barrel within 10 units over four seconds, where a round one creeps), whose contacts with large brushes are exact as well (a cylinder's normals leaned by up to 9 degrees). Friction works against the way each contact slides: the solver bounds it by the push that every direction would need, which brakes a long thin body across its way when it lands on one end. A landing brakes half as much, fitted to five throws recorded in retail; the replay of these five is a test of the simulation (`projectiles/frag_replay.rs`). The solver's bound holds for every other body too; whether it shows on props is not known.
+
+14z-z35. Answers to the player (2026-12-26)
+
+Nobody answered the player's Use: citizens fired no OnPlayerUse, and the lines of the first maps ("Don't drink the water") did not exist here. They are answers of the talker rules, chosen by contexts.
+
+- Contexts (`entities/contexts.rs`): the key ResponseContext and the inputs AddContext, RemoveContext and ClearContext of every entity; "name:value:seconds", several with commas. The rules ask for a character's own contexts, the global states, and the world's with "world" before their names. A rule may leave a context on its speaker or on the world (applycontext).
+- Use (`ai/runtime/answers.rs`): OnPlayerUse, then CNPC_Citizen::SimpleUse: the rules' answer to TLK_USE, else a greeting the first time and small talk later; OnDenyCommanderUse when he has nothing of the last two to say and does not follow the player anyway. Barney and Alyx only answer TLK_USE, no sooner than their last answer allows. Who is used answers while another ally talks, but not while he speaks himself, under a script, or in a scene with a line still to come. What a prop thrown by the player hits says so (TLK_PLYR_PHYSATK).
+- Scenes of one's own (`entities/choreography/spoken.rs`, the SDK's CInstancedSceneEntity): an answer that is a scene plays with its face, gestures, looks and captions under its speaker's id, which no map scene has; it is gone when it ends, when he dies or when he answers anew. The allies' calls in a fight play their whole scenes the same way now, not only their first sound. The only actor of such a scene is its speaker, whatever name the file has for him.
+- Loading: the answers to the player are loaded for what the map has people, names, contexts and a global state for (`ai/talker/on_map.rs`): five waves more on d1_trainstation_01. The rules and scenes take under 0.1 s off the main thread, as before.
+- The SDK's odds are the percentage of answers that stay unsaid; ours had it the other way round.
+- Remarks in a scene (InterjectResponse, 21 outputs in Kleiner's lab): one of its actors, in random order, for whom the rules have an answer to what fell over, and whose part leaves time for the whole of it (PERMIT_RESPONSES events). A search uses up what a `norepeat` answer has, spoken or not. In a test on the installed map Kleiner and Alyx make theirs in lab02_lcs, Kleiner in lab03a_lcs; Barney has none of his there.
+
+Checked against the Source SDK 2013 and the installed rules, scenes and maps; the retail binary was not read for it. On the installed d1_trainstation_01 to _03 and d1_canals_01 (a test) everybody was used once: who has an answer in the rule files gives it, whose rule is empty stays silent. Not built: the squad that follows the player (TLK_QUESTION and its answer when a free citizen is used in d3_c17), vortigaunts, who heal on Use, the general small talk between citizens. **Not seen or heard in the game yet.**
+
+14z-z36. What damage pushes (2026-12-26)
+
+- Explosions pushed objects 7.6 times too weakly: CalculateExplosiveDamageForce gives 75 kg four units a second for each point of damage (400 at most, 15 % more or less), towards the middle of the object. `Physics::damage_push` takes every push of bullets, bolts and blasts.
+- A blast sets moving what a strong enough push frees (`forcetoenablemotion`); until now only bullets did.
+- The key `nodamageforces` and the inputs EnableDamageForces and DisableDamageForces: damage that does not push (the two wooden piers of d1_canals_07, whose parts must not fly before a leg breaks, and four props of later maps). The push that sets a held one moving still counts.
+
+Source SDK 2013 and the installed maps; the server's strings name the key. Not compared with retail in the game: how far barrels and crates fly is **not tested** there, and replays with explosions may change.
+
+14z-z37. What the map lays over the view and changes on its models (2026-12-26)
+
+- `env_screenoverlay` (`entities/screen_overlay.rs`): StartOverlays, StopOverlays, SwitchOverlay; each material for its time, the last until it is stopped; a second overlay waits for the first to be stopped, as in the client. The picture (`hud/overlays/materials.rs`) lies over the 3D view after the fade and before the HUD, added to it, in the frames and the `$color` of its material and scaled by the exposure. The three of the teleporter (61 frames each) are read with the map. Differences: drawn after bloom, where Source draws it before; `Modulate` materials (the binoculars of d2_coast_03) are not drawn.
+- `material_modify_control` (`entities/material_control.rs`): SetMaterialVar on `$frame`, the only variable the campaign sets; all frames of a MaterialModify picture are loaded, and the parent's draws show the one that is set (the eye scanner and the small teleporter in Kleiner's lab, also in d3_c17_01).
+
+Source SDK 2013 and the installed maps and materials. **Not seen in the game yet.** Cost: nothing without the entities; else one lookup per such draw and frame, and one more quad while an overlay shows.
+
+14z-z38. Smoke that fills a brush, and how strong a material's smoke is (2026-12-26)
+
+- `func_smokevolume` stands in 33 campaign maps (three of the station, the canals, Ravenholm, the coast, City 17, the citadel) and was not drawn. `map_effects/smoke_volume.rs`: a lattice of puffs `ParticleSpacingDistance` apart, none in the solid, each with the light of its place and thinned by the cube of its distance to solid things within 100 units; neighbours change places on a cosine within `spacing / (MovementSpeed + 0.1)` seconds; colour between the two colours times the light, or plus it (emissive); nothing within 10 units of the eye, all of it from 30. SetDensity (over `DensityRampSpeed`), SetRotationSpeed, SetMovementSpeed.
+- Placing costs six traces a puff: sixteen a frame, so a map's first second holds them all (0.7 ms a frame while it lasts; nothing at loading). Then 0.12 ms a frame in the lab's map with 415 puffs, the most but for the citadel's 604. Their quads (`effects/smoke.rs`) go through the shared quad buffer (`effects/quads.rs`), made anew each frame because all puffs move and face the view; none for a volume without density or behind the eye.
+- `load_sprite` honours `$alpha` and `$color2` with the conditions of their keys (`srgb?$alpha`, `vmt_vars`, now in source-assets). `particle/particle_smokegrenade` has `.27`: the dust of bullets, env_dustpuff and env_ar2explosion was drawn 3.7 times too dense.
+
+Source SDK 2013 (func_smokevolume.cpp, c_func_smokevolume.cpp, particle_util.h) and the installed maps and materials. **Not seen in the game yet, not compared with retail.** Differences: no `$depthblend` (particle_noisesphere's soft edges at walls), a volume does not move with a parent, the light is the ambient cube's mean.
+
+14z-z39. Sprites on the paths of a model nobody sees (2026-12-26)
+
+- `env_particlescript` (d1_trainstation_06, d1_canals_01, d1_eli_02): the flocks of scanners round the citadel and over the scrapyard. `map_effects/path_effects.rs`: SetSequence starts a sequence; its events 6002 and 6003 put a sprite on an attachment and clear it, so what shows follows from the sequence and the time alone and nothing has to be kept. In the miniature sky the paths are the sky's scale larger, and the quads go to its camera's layer; `$spritesize` is half their width, `$nofog` keeps the fog off, and all pictures of an animated material are loaded (sixty of `sprites/scanner_dots1`). The models are read with the sequences that the map's outputs name.
+- A sprite's material is read in `projectile_visuals/sprite.rs` ([`Look`]); the quads of the host are in `effects/quads.rs`.
+
+Source SDK 2013 (env_particlescript.cpp, c_env_particlescript.cpp) and the installed maps, models and materials: 54 sprites in d1_canals_01, 65 in d1_eli_02. **Not seen in the game yet.** Cost: a pose and nine to thirty quads for each script that plays.
+
+14z-z40. The effects on the teleporter's passenger; tiling sprites (2026-12-26)
+
+- `env_effectscript` (d1_trainstation_05, d2_prison_08): `map_effects/scripted_effects.rs` reads the effects of its script file; its sequence's events start and stop sprites and trails on its attachments. A trail keeps a point for each two units moved, at most 64, each for `fadetime` seconds; from its stop on an effect fades over the same time, in place with `stopfollowonkill`. The trails are drawn with the smoke volumes (`effects/smoke.rs`); a piece of a trail has the mean alpha of its two ends.
+- Sprites were sampled clamped at their edges whatever their texture said. `vtf::repeats` reads the texture's own flags: an `env_beam`, whose texture tiles every 100 units, showed only its first tile and then a smear.
+
+Source SDK 2013 (env_effectsscript.cpp, SpriteTrail.cpp) and the installed script, model and maps: up to 56 effects at once, 655 pieces, at most 0.8 ms in an unoptimized frame, all gone after 15 s. **Not seen in the game yet.**
+
+14z-z41. The Citadel's energy cores and the tool that opens locks (2026-12-26)
+
+- `env_citadel_energy_core` (51 in eight maps, from d2_prison_08 on) and `env_alyxemp` (d2_prison_06 to 08, d3_c17_07, d3_breen_01) are one effect with two tempers: `map_effects/energy_cores.rs`. StartCharge, StartDischarge and Stop change its state; a core throws its sprites every tick (retail: every frame), the tool 32 times a second. Specks fly into a core as CParticleAttractor pulls them. Sizes are bytes as in SimpleParticle and wrap round at 256, which leaves the final blast's core (scale 128) nothing but its specks.
+- While the tool discharges, a beam (`env_beam::Strike`, now with a width at each end) runs from the target to its tip, and `EffectKind::GaussSparks` flies where it strikes.
+- `effects/smoke.rs` draws the sprites of a core with the smoke and the trails, through the same quad buffer.
+
+Source SDK 2013 (citadel_effects.cpp, env_alyxemp.cpp, c_citadel_effects.cpp, c_env_alyxtemp.cpp, particles_attractor.cpp, particles_simple.cpp) and the installed maps, materials and sound scripts. Eleven cores at once (d3_citadel_03): 1011 sprites, 0.05 ms a tick and 0.6 ms a frame in an unoptimized build. **Not seen in the game yet**; a core out of sight behind walls is still drawn.
+
+14z-z42. One-time scripts remove themselves (2026-12-26)
+
+A `scripted_sequence` without SF_SCRIPT_REPEATABLE is gone once its post idle has played, or its action without one, unless that idle loops; from then on BeginSequence and MoveToPosition do nothing (Source SDK scripted.cpp PostIdleDone, `m_bInitiatedSelfDelete`). Before, any trigger that fired twice played such a script again: 72 of the 96 scripts of d1_trainstation_01, 02, 03, 05 and d1_canals_01 are of this kind. Retail removes it 0.1 s later; ours at once. Unit test; the replays have not run on it.
+
+14z-z43. Two of a squad shoot at one enemy (2026-12-26)
+
+Every member of a squad shot at once; only manhacks took turns. Source gives a squad two attack slots per enemy (SQUAD_SLOT_ATTACK1 and 2), and what somebody without one does depends on the class (Source SDK ai_squad.cpp, ai_basenpc_squad.cpp, npc_metropolice.cpp, npc_combine.cpp, npc_playercompanion.cpp, npc_citizen17.cpp, npc_headcrab.cpp; retail not compared):
+
+- `ai::squad::Slots`, one per NPC: what it holds and what it sees of its mates' slots. The runtime lets it look before it chooses and writes back after; it is given up at every change of schedule, with the enemy, on death and on leaving the squad. Alone every slot is free.
+- Gun cops shoot from one slot for 2 to 6 s, then need the other or advance (TryToEnterPistolSlot); one of a squad charges at a time.
+- Soldiers (`humanoid/combine.rs`): without a slot they throw a grenade (one at a time) or take cover, wait there until a slot is free (COND_COMBINE_ATTACK_SLOT_AVAILABLE), or run at an enemy they see when no cover is found. An enemy hidden farther than 3000 units away is approached by all. A new enemy: the first who can opens fire at once, the leader shoots too or keeps watch, the others throw, press on or take cover.
+- Cops whose assault or standoff has no order of its own for them: two shoot, the others keep facing the enemy where they stand (`metropolice/behaviors.rs`, CAI_BaseNPC::SelectCombatSchedule with UseAttackSquadSlots, which only cops have).
+- Citizens and other companions stand off without a slot; whoever shoots while walking needs one too, except the companions with a name.
+- Who opens fire on the player as the first of his squad waves it on before that, once in his life and only from 256 units on (SCHED_COMBINE_SIGNAL_SUPPRESS, ACT_SIGNAL_GROUP; the sequence is in the installed soldier's animations).
+- Fast headcrabs: two leap, four chase, the others patrol.
+
+Not here: the citizens' two rocket launcher slots and the slot for arrests. Checked by unit tests (three cops take turns, three soldiers share) and the tests on the installed files; the replays have not run on it, and fights will turn out differently: each changed outcome has to be compared with retail.
+
+14z-z44. Cops throw their manhacks (2026-12-26)
+
+Cops with the key `manhacks` (two each in d1_canals_03, 08 and 13) carry one on the belt and throw it at a new enemy, when they get no slot to shoot from, or when they have nothing better to do; one of a squad at a time, and not while the spawnflag 0x800000 is set, which EnableManhackToss clears (Source SDK npc_metropolice.cpp; events and body group checked in the installed models). `metropolice/manhacks.rs` decides. AE_METROPOLICE_START_DEPLOY takes it off the belt: the host makes an npc_manhack from its template, packed and in the left hand (`hand_manhack`). AE_METROPOLICE_DEPLOY_MANHACK lets go (`runtime/manhacks/carried.rs`): 250 units/s up, falling until its engine starts, with the cop's enemy and in his squad. If he dies first it drops from his hand. Unit tests for the choice, the events and the flight; not seen in the game.
 
 ## Paused: private decompilation coverage (passes01-14 record)
 
@@ -4993,7 +5646,7 @@ Retail (Source SDK `game/shared/physics_shared.cpp`, `game/server/physics.cpp`, 
 Plan:
 1. The after-step touch pass (`water_splash::fluid`) lists awake bodies in water, ragdoll parts included, with the flat surface height traced on entry. It keeps one record per body: inside, last traced centre, surface and cached shape.
 2. `physics::fluid` runs before the next step:
-   - buoyancy `ρ · V_cell · submerged · g · dt` at each cell of a 3×3×3 grid of the body's box, over the hull volume;
+   - buoyancy at the middle of what the hull displaces ("14z-z31"; until 2026-12-26 a 3×3×3 grid of the body's box);
    - vertical drag with the full water density;
    - the drag controller with density × submerged fraction, using the hull's projected areas, because brush solids store zero drag fractions.
 3. Entries that pass the 0.5 s guard get FluidStartTouch's damping, using the retail drag bases.
@@ -5380,7 +6033,7 @@ the second sequence of `$dualsequence` materials, `$depthblend`, and `Refract` m
   extra texture slots, so no material grew. It is a pipeline variant: other materials do not pay.
 - **`Aftershock`.** The shell of a shock wave is a kind of Refract material: it bends, blurs and tints
   the frame behind it and fades at its silhouette and where the ground cuts it.
-- **Missing.** The `Core` shader of `prop_coreball`.
+- The `Core` shader of `prop_coreball`: "Combine balls and energy cores" below.
 
 ## Scripts, scenes and a gate: what `ep1_citadel_00` needs (2026-12-26)
 
@@ -5505,3 +6158,43 @@ in play, which reload the whole map today.
 not measured. Windows, where the background loop is the same code,
 was not timed. The timings are single runs. The stages of `validate.sh` were not timed one by one, apart from the Python ones:
 architecture 5 s, helper tests 11 s, replay coordinates under 1 s.
+
+## `Alpha` and `Color` inputs (2026-12-26)
+
+- **Who takes them.** The last fallback of the input dispatch (`entities/inputs/render.rs`), as CBaseEntity
+  has them: a class with its own handling comes first (`env_beam`, `env_sprite`, `point_spotlight`,
+  `env_lightglow`). `shadow_control` refuses `Color`: that is the color of the shadows.
+- **What is stored.** `RenderFxTable` keeps a color only for entities an input has reached. The host reads
+  the ones that changed (`rendering/render_color.rs`) and gives such an entity a material of its own the
+  first time, since map draws share theirs. Entities no input reaches cost nothing per frame.
+- **Alpha and solidity.** An authored alpha of 0 hides an entity and takes it out of collision here. From its
+  first input on, the alpha is the draw's matter alone and the entity is in play, solid included, as in the
+  original at any alpha. Render mode 0 draws opaque whatever the alpha (`ComputeFxBlend`).
+- **Fast movers strike** (`physics/brush_entities/strikes.rs`). Movers are colliders placed anew each tick
+  and have no velocity, so a prop they hit was only pressed out the shortest way. A mover that goes more
+  than 8 units in a tick now sweeps its step, gives the prop its speed along the hit and takes it along.
+  The limit is ours; the prop gets no spin from the hit. Slower movers press as before.
+
+## Combine balls and energy cores (2026-12-26)
+
+- **One ball.** A ball of a map is the projectile the AR2 fires, with a `Ball` of its own state
+  (`projectiles/balls.rs`): in its field, held, thrown or launched. It has no rigid body; its tick alone
+  moves it. Its entity id lies past every map entity, so it never indexes a list of the map's.
+- **Who decides what.** `combine_balls.rs` keeps the generators and launchers, their counts, timers and
+  outputs. Triggers, filters and the gravity gun see the balls as the last projectile tick listed them and
+  leave orders (grab, carry, launch, dissolve and so on), which the next one carries out. A ball that no
+  one sees costs a look at the list; a map without generators costs nothing.
+- **Generators.** A ball turns at each end of the brush and fires its output there. Taken out, it counts
+  down; a loose ball that touches a generator with room is braked and sent on. Without the power supply
+  flag it goes out at the end and another follows.
+- **Traps** end balls too: one flies on for two seconds. Only the episodes tell its generator, as if it had
+  been taken: in `ep1_citadel_03` that `OnBallGrabbed` triggers the relay that shuts the generator down. The
+  player is not dissolved but killed at once (`CEntityDissolve::Create`); one who flies touches no trigger.
+- **Motion triggers** leave an order for each object inside (`object_orders.rs`); the physics step asks what
+  it adds. An object at rest stays asleep unless it has just come in. No installed map sends them inputs.
+- **Energy cores** are main's since its session 86 ("14z-z41"); they still show only with a free line of sight.
+- **`Core`** is a kind of Refract with a flow map and a color row that `$flowmaptexcoordoffset` picks. Its
+  center and width are numbers in the original shader, true for `ep1_citadel_03` only. It takes an HDR
+  cubemap as stored, a sixteenth of what other shaders see.
+- **Skins of two-texture glows.** A draw made again in play finds its frames through the model cache; before,
+  a shield post turned white at its first `Skin` input.

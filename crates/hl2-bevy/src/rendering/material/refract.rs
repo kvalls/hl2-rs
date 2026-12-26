@@ -2,7 +2,7 @@
 //! its draws in Bevy's transmissive phase (they read the frame copied behind them). Refract has
 //! no self-illumination, so `self_illum` carries its values: x `$refractamount`, y flags (1 blur,
 //! 2 a `$refracttinttexture` in the second slot, 4 depth, 8 vertex color, 16 `$masked`,
-//! 32 Aftershock), zw the `$bumptransform` scroll a second.
+//! 32 Aftershock, 64 Core), zw the `$bumptransform` scroll a second.
 use super::super::{MaterialData, SourceMaterial};
 use bevy::math::{Vec3, Vec4};
 
@@ -12,6 +12,7 @@ const WRITE_DEPTH: u8 = 4;
 const COLOR_MODULATE: u8 = 8;
 const MASKED: u8 = 16;
 const AFTERSHOCK: u8 = 32;
+const CORE: u8 = 64;
 
 /// Marks `material` as Refract when `definition` is one.
 pub(super) fn apply(material: &mut SourceMaterial, definition: &MaterialData) {
@@ -21,7 +22,8 @@ pub(super) fn apply(material: &mut SourceMaterial, definition: &MaterialData) {
             + WRITE_DEPTH * u8::from(refract.write_depth)
             + COLOR_MODULATE * u8::from(refract.color_modulate)
             + MASKED * u8::from(refract.masked)
-            + AFTERSHOCK * u8::from(refract.aftershock.is_some());
+            + AFTERSHOCK * u8::from(refract.aftershock.is_some())
+            + CORE * u8::from(refract.core.is_some());
         material.parameters.z = REFRACT_OUTPUT;
         // The second slot holds the tint texture, not an iris: no eye lighting.
         material.parameters.w = 0.;
@@ -35,6 +37,9 @@ pub(super) fn apply(material: &mut SourceMaterial, definition: &MaterialData) {
         if let Some(shock) = refract.aftershock {
             material.phong_tint = Vec4::from_array(shock.silhouette);
             material.phong_fresnel = Vec3::from_array(shock.fade).extend(0.);
+        }
+        if let Some(row) = refract.core {
+            material.phong_tint.x = row;
         }
     }
 }

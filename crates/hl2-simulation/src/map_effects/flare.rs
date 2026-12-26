@@ -329,18 +329,10 @@ pub(super) fn sprite(
     color: [u8; 4],
     view: View,
 ) -> Quad {
-    let (sin, cos) = roll.sin_cos();
-    let r = (view.right * cos + view.up * sin) * size;
-    let u = (view.up * cos - view.right * sin) * size;
     Quad {
         material: material.into(),
-        positions: [
-            center - r - u,
-            center - r + u,
-            center + r + u,
-            center + r - u,
-        ],
+        positions: super::square(center, size, roll, view),
         color,
-        uv: [[0., 1.], [0., 0.], [1., 0.], [1., 1.]],
+        uv: super::SQUARE_UV,
     }
 }

@@ -23,6 +23,8 @@ pub struct Water {
     pub distortion: f32,
     /// `$reflectamount`: how far the normal map shifts the planar reflection lookup.
     pub reflect: f32,
+    /// The steepest wave: the most of those shifts that a place gets.
+    pub swing: f32,
     pub density: f32,
     pub cheap: [f32; 2],
     pub refract: bool,
@@ -49,8 +51,19 @@ fn normal_frame_rate(def: &Definition) -> f32 {
         .map_or(0., |proxy| proxy.rate)
 }
 
-/// Every frame of an animated normal map, decoded once on the map worker (none for a
-/// single-frame texture or a failed read).
+/// How far the normal of the steepest wave leans, by its height map's opacity.
+fn swing(waves: &[source_assets::vtf::Image]) -> f32 {
+    let texels = waves
+        .iter()
+        .flat_map(|wave| wave.rgba.as_chunks::<4>().0.iter());
+    let lean = |texel: &[u8; 4]| {
+        let away = texel[0].abs_diff(128).max(texel[1].abs_diff(128));
+        u32::from(away) * u32::from(texel[3])
+    };
+    texels.map(lean).max().unwrap_or(0) as f32 / (127.5 * 255.)
+}
+
+/// Every frame of a normal map, decoded once on the map worker (none for a failed read).
 fn decode_normal_frames(vfs: &Vfs, path: &str, picmip: i32) -> Option<Frames> {
     let data = vfs.read(path).ok()??;
     if data.len() > super::MAX_TEXTURE_BYTES {
@@ -62,7 +75,7 @@ fn decode_normal_frames(vfs: &Vfs, path: &str, picmip: i32) -> Option<Frames> {
         picmip,
         super::MAX_DECODED_BYTES,
     ) {
-        Ok(frames) => (frames.len() > 1).then(|| Arc::new(frames)),
+        Ok(frames) => Some(Arc::new(frames)),
         Err(error) => {
             bevy::log::warn!("water normal frames {path}: {error:#}");
             None
@@ -101,8 +114,9 @@ impl Water {
                 let [x, y, _] = p.get(key).and_then(|v| vector3(v).ok()).unwrap_or([0.; 3]);
                 Vec2::new(x, y)
             }),
-            distortion: number("$refractamount", 0.05).clamp(0., 0.2),
+            distortion: number("$refractamount", 0.05).clamp(0., 8.),
             reflect: number("$reflectamount", 0.8).clamp(0., 8.),
+            swing: 0.,
             density: 64. / (fog_end - number("$fogstart", 0.)).max(16.),
             cheap: [
                 number("$cheapwaterstartdistance", 1000.),
@@ -152,7 +166,7 @@ impl PreparedWater {
         materials: &BTreeMap<String, MaterialData>,
         (vfs, picmip): (&Vfs, i32),
     ) -> Self {
-        let mut decoded = BTreeMap::<String, Option<Frames>>::new();
+        let mut decoded = BTreeMap::<String, (f32, Option<Frames>)>::new();
         let lod = world
             .entities
             .iter()
@@ -174,17 +188,18 @@ impl PreparedWater {
                     spec.cheap[1] = distance("CheapWaterEndDistance").unwrap_or(spec.cheap[1]);
                 }
                 spec.cheap[1] = spec.cheap[1].max(spec.cheap[0] + 1.);
-                let frames = material
-                    .base_path
-                    .as_ref()
-                    .filter(|_| spec.frame_rate > 0.)
-                    .filter(|path| {
-                        decoded
-                            .entry((*path).clone())
-                            .or_insert_with(|| decode_normal_frames(vfs, path, picmip))
-                            .is_some()
+                let normals = material.base_path.as_ref();
+                let waves = normals.map(|path| {
+                    decoded.entry(path.clone()).or_insert_with(|| {
+                        let frames = decode_normal_frames(vfs, path, picmip);
+                        let swing = frames.as_ref().map_or(0., |frames| swing(frames));
+                        (swing, frames.filter(|frames| frames.len() > 1))
                     })
-                    .cloned();
+                });
+                spec.swing = waves.as_ref().map_or(0., |(swing, _)| *swing);
+                let runs =
+                    spec.frame_rate > 0. && waves.is_some_and(|(_, frames)| frames.is_some());
+                let frames = normals.filter(|_| runs).cloned();
                 let mut lo = vertex.position;
                 let mut hi = lo;
                 for v in &surface.vertices {
@@ -205,7 +220,7 @@ impl PreparedWater {
             .collect();
         let frames = decoded
             .into_iter()
-            .filter_map(|(path, frames)| Some((path, frames?)))
+            .filter_map(|(path, (_, frames))| Some((path, frames?)))
             .collect();
         Self {
             draws,
@@ -216,7 +231,8 @@ impl PreparedWater {
     }
 }
 
-/// Resolve each BSP water volume on the worker, including faces omitted from the draw list.
+/// Resolve each BSP water volume on the worker, including faces omitted from the draw list: what
+/// an eye in it sees by, which is the look of the surface's underside (`$bottommaterial`).
 pub(crate) fn volume_fog(
     bsp: &source_assets::bsp::Bsp,
     vfs: &Vfs,
@@ -230,9 +246,13 @@ pub(crate) fn volume_fog(
         .map(|name| {
             let name = name?;
             let def = super::definition(vfs, &name, 0, hdr).ok();
-            let mut water = materials
-                .get(&name)
-                .and_then(|m| m.water)
+            let under = def
+                .as_ref()
+                .and_then(|def| def.properties.get("$bottommaterial"))
+                .and_then(|bottom| super::definition(vfs, bottom, 0, hdr).ok())
+                .and_then(|bottom| Water::parse(&bottom));
+            let mut water = under
+                .or_else(|| materials.get(&name)?.water)
                 .or_else(|| Water::parse(def.as_ref()?))?;
             water.overlay = def.and_then(|d| prepared.overlay(vfs, d, hdr));
             Some(water)
@@ -290,6 +310,43 @@ impl PreparedWater {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_steepest_wave_counts_by_its_opacity() {
+        let wave = |rgba: [u8; 8]| source_assets::vtf::Image {
+            width: 2,
+            height: 1,
+            rgba: rgba.to_vec(),
+            format: 0,
+            translucent: false,
+            mips: Vec::new(),
+        };
+        assert_eq!(swing(&[]), 0.);
+        assert_eq!(swing(&[wave([128, 128, 255, 255, 0, 128, 255, 0])]), 0.);
+        let two = [
+            wave([128, 128, 255, 255, 128, 64, 255, 255]),
+            wave([255, 128, 255, 51, 128, 128, 255, 255]),
+        ];
+        assert!((swing(&two) - 64. / 127.5).abs() < 1e-5);
+    }
+
+    #[test]
+    #[ignore = "requires an installed owned HL2 copy"]
+    fn owned_canal_water_mirrors_and_hides_what_is_deep() {
+        let game = source_assets::install::discover().unwrap();
+        let vfs = Vfs::mount(&game).unwrap();
+        let name = "nature/water_canals_city";
+        let definition = super::super::definition(&vfs, name, 0, true).unwrap();
+        let water = Water::parse(&definition).unwrap();
+        assert!(water.reflect_texture && water.force_expensive && water.above_water);
+        assert!(water.fog_enable && water.frame_rate > 0., "its waves run");
+        assert_eq!(water.fog_range, [0., 330.]);
+        let path = &definition.properties["$normalmap"];
+        let path = super::super::asset_path(path, ".vtf").unwrap();
+        let waves = decode_normal_frames(&vfs, &path, 0).unwrap();
+        let swing = swing(&waves);
+        assert!(waves.len() > 1 && swing > 0. && swing <= 1.01, "{swing}");
+    }
 
     #[test]
     fn normal_map_frame_rate_follows_the_animated_texture_proxy() {

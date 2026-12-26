@@ -7,10 +7,14 @@ pub enum EffectKind {
     GrenadeExplosion,
     BallImpact,
     BallExplosion,
+    /// A ball whose bounces are used up: one small ring.
+    BallFizzle,
     /// The crossbow bolt's glow sprite, turned on where it stuck and faded over 3 s.
     BoltGlow,
     /// g_pEffects->Sparks: where a bolt hit the world, and a scanner breaking up.
     Sparks,
+    /// TE GaussExplosion: sparks along `normal`, where the tool that opens locks strikes.
+    GaussSparks,
     /// The bug bait's SporeExplosion (env_sporeexplosion): emits for 5 s
     /// (bugbait_distract_time) toward `normal`, its last particles live 2 s more.
     SporeExplosion,
@@ -25,6 +29,8 @@ pub enum EffectKind {
     TrailSmoke,
     /// One puff of a damaged manhack's SmokeTrail (`normal` is the body's velocity).
     ManhackSmoke,
+    /// One puff of a damaged APC's SmokeTrail (`normal` is its velocity and the puff's rise).
+    CarSmoke,
     /// A manhack's Bump: ManhackSparks, FX_SparkFan's 35 sparks along `normal`.
     ManhackSparks,
     /// env_muzzleflash's Fire: FX_MuzzleEffect along `normal`, its scale in `magnitude`.
@@ -58,14 +64,16 @@ impl Effect {
             EffectKind::BallImpact => 4.,
             EffectKind::GrenadeExplosion => 3.,
             EffectKind::BallExplosion => 8.,
+            EffectKind::BallFizzle => 0.25,
             EffectKind::BoltGlow => crate::weapon_crossbow::STUCK_GLOW_TIME,
-            EffectKind::Sparks | EffectKind::MetalSpark => 0.5,
+            EffectKind::Sparks | EffectKind::GaussSparks | EffectKind::MetalSpark => 0.5,
             EffectKind::Flecks | EffectKind::WoodFlecks => 3.,
             EffectKind::Dust | EffectKind::DustPuff(_) => 1.,
             EffectKind::MapMuzzleFlash => 0.1,
             EffectKind::Ar2Dust(_) => 10.2,
             EffectKind::TrailSmoke => 2.,
             EffectKind::ManhackSmoke => 1.,
+            EffectKind::CarSmoke => 5.,
             EffectKind::ManhackSparks => f64::from(crate::explosion_particles::SPARK_FAN_LIFE),
             EffectKind::SporeExplosion => f64::from(crate::weapon_bugbait::DISTRACT_TIME) + 2.,
         }

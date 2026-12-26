@@ -201,6 +201,15 @@ impl Gameplay {
             makers.adopt(&world, &mut self.scene, &request, child);
             self.scene.makers = makers;
         }
+        // The soldiers of a dropship whose template is used up.
+        for copy in std::mem::take(&mut self.scene.makers.copies) {
+            let yaw = hl2_simulation::projectiles::quat_angles(copy.rotation).y;
+            if let Err(error) =
+                self.create_from_template(copy.source, copy.origin, yaw, &[], physics)
+            {
+                bevy::log::warn!("template copy: {error}");
+            }
+        }
         // env_entity_maker spawns: template copies at the maker's (or target's) pose.
         hl2_simulation::entities::entity_maker::tick(
             &self.world,

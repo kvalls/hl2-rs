@@ -68,9 +68,17 @@ const SCANNER_GIB_SPEED: f32 = 375.;
 const HELICOPTER_GIB_SPEED: f32 = 675.;
 const SCANNER_GIB_LIFE: f32 = 25.;
 
+/// What a dropship brings its soldiers in.
+pub const CONTAINER: &str = "prop_dropship_container";
+/// What `World::model_breaks` calls the pieces that an APC or a container throws, and how long
+/// they lie there.
+pub const APC_CHUNKS: [&str; 3] = ["apc_chunk_1", "apc_chunk_2", "apc_chunk_3"];
+const APC_CHUNK_LIFE: f32 = 7.;
+
 /// Gib lists of NPC classes that break apart in code, not from their model's .phy: the same
-/// table, so the gibs' physics and meshes are preloaded with the map.
-pub fn add_class_gibs(world: &mut modkit_core::World) {
+/// table, so the gibs' physics and meshes are preloaded with the map. A dropship's container has
+/// its list in its .phy like a prop, but no prop data.
+pub fn add_class_gibs(world: &mut modkit_core::World, vfs: &crate::vpk::Vfs) {
     let keys = |world: &modkit_core::World, class: &str| -> Vec<String> {
         let instances = world.model_instances.iter();
         let of_class = instances.filter(|instance| instance.kind == class);
@@ -87,12 +95,49 @@ pub fn add_class_gibs(world: &mut modkit_core::World) {
     for key in keys(world, "npc_helicopter") {
         world.model_breaks.entry(key).or_insert(helicopter_gibs());
     }
+    let cars = keys(world, "prop_vehicle_apc");
+    let mut entities = world.entities.iter();
+    let container = entities.find(|e| e.class() == CONTAINER);
+    let container = container
+        .and_then(|e| e.get("model"))
+        .map(str::to_lowercase);
+    if container.is_some() || !cars.is_empty() {
+        for (key, name) in APC_CHUNKS.into_iter().zip(["01", "02", "03"]) {
+            let chunk = modkit_core::BreakModel {
+                fade_time: APC_CHUNK_LIFE,
+                debris: Some(true),
+                ..helicopter_gib(name, [0.; 3])
+            };
+            world.model_breaks.insert(key.into(), vec![chunk]);
+        }
+    }
+    for key in cars {
+        world.model_breaks.entry(key).or_insert(apc_gibs());
+    }
+    if let Some(model) = container {
+        let pieces = crate::phy::read_breaks(vfs, &model);
+        world.model_breaks.insert(format!("{model}#0"), pieces);
+    }
 }
 
-/// Chopper_BecomeChunks: the body, the cockpit and the tail fall as they were, and three smaller
-/// pieces fly off for five seconds.
-fn helicopter_gibs() -> Vec<modkit_core::BreakModel> {
-    let gib = |name: &str, offset: [f32; 3]| modkit_core::BreakModel {
+/// CPropAPC::CreateCorpse: six pieces in its place, the small ones thrown from its middle at 100
+/// times 150 to 300 over their mass.
+fn apc_gibs() -> Vec<modkit_core::BreakModel> {
+    let speeds = [0., 225., 225., 225., 225., 450.];
+    let pieces = speeds.into_iter().enumerate();
+    pieces
+        .map(|(i, speed)| modkit_core::BreakModel {
+            model: format!("models/combine_apc_destroyed_gib{:02}.mdl", i + 1),
+            debris: Some(speed != 0.),
+            burst: Some(speed),
+            ..helicopter_gib("01", [0.; 3])
+        })
+        .collect()
+}
+
+/// A piece of a helicopter that lies where it falls.
+fn helicopter_gib(name: &str, offset: [f32; 3]) -> modkit_core::BreakModel {
+    modkit_core::BreakModel {
         model: format!("models/gibs/helicopter_brokenpiece_{name}.mdl"),
         ragdoll: false,
         offset: offset.into(),
@@ -101,17 +146,22 @@ fn helicopter_gibs() -> Vec<modkit_core::BreakModel> {
         debris: Some(false),
         motion_disabled: false,
         burst: Some(0.),
-    };
+    }
+}
+
+/// Chopper_BecomeChunks: the body, the cockpit and the tail fall as they were, and three smaller
+/// pieces fly off for five seconds.
+fn helicopter_gibs() -> Vec<modkit_core::BreakModel> {
     let whole = [
-        gib("06_body", [0.; 3]),
-        gib("04_cockpit", [100., 0., -38.]),
-        gib("05_tailfan", [-175., 0., 0.]),
+        helicopter_gib("06_body", [0.; 3]),
+        helicopter_gib("04_cockpit", [100., 0., -38.]),
+        helicopter_gib("05_tailfan", [-175., 0., 0.]),
     ];
     let loose = ["01", "02", "03"].map(|name| modkit_core::BreakModel {
         fade_time: 5.,
         debris: Some(true),
         burst: Some(HELICOPTER_GIB_SPEED),
-        ..gib(name, [0.; 3])
+        ..helicopter_gib(name, [0.; 3])
     });
     whole.into_iter().chain(loose).collect()
 }
@@ -135,6 +185,9 @@ fn class_gibs(models: &[&str]) -> Vec<modkit_core::BreakModel> {
 /// The class model of a map entity without a `model` key. Only classes with AI here, and Dog, whom
 /// the maps' scripts move: the rest of `default_model` would stand on the map as statues.
 pub fn map_default_model(class: &str) -> Option<&'static str> {
+    if class == "prop_coreball" {
+        return Some("models/props_combine/coreball.mdl");
+    }
     let moves = matches!(
         class,
         "npc_barney"
@@ -145,6 +198,7 @@ pub fn map_default_model(class: &str) -> Option<&'static str> {
             | "npc_barnacle"
             | "npc_cscanner"
             | "npc_helicopter"
+            | "npc_combinedropship"
             | "npc_manhack"
             | "npc_crow"
             | "npc_pigeon"
@@ -170,6 +224,12 @@ mod tests {
         assert_eq!(map_default_model("npc_manhack"), Some("models/manhack.mdl"));
         // CNPC_Dog::Spawn sets the model itself; maps name none.
         assert_eq!(map_default_model("npc_dog"), Some("models/dog.mdl"));
+    }
+
+    #[test]
+    fn the_citadels_core_ball_has_a_model_without_a_key() {
+        let model = Some("models/props_combine/coreball.mdl");
+        assert_eq!(map_default_model("prop_coreball"), model);
     }
 
     #[test]

@@ -123,19 +123,30 @@ fn prop_door_start(e: &Entity, flags: u32) -> (f32, f32) {
     };
     (degrees.to_radians(), open)
 }
+/// How the outputs of some classes start, which is neither On nor Out: PlayerOn and PlayerOff,
+/// SpawnAlly0 and SpawnMedicAlly.
+const OTHER_OUTPUTS: [(&str, &str); 4] = [
+    ("momentary_rot_button", "Position"),
+    ("prop_vehicle_", "PlayerO"),
+    ("ai_ally_manager", "Spawn"),
+    ("point_velocitysensor", "Velocity"),
+];
 /// The entity's outputs; malformed ones are counted.
 fn entity_outputs(e: &Entity, diagnostics: &mut Diagnostics) -> Vec<super::Output> {
     let mut outputs = Vec::new();
+    let other = |key: &str| {
+        let starts =
+            |start: &str| (key.get(..start.len())).is_some_and(|k| k.eq_ignore_ascii_case(start));
+        let own = |(class, start): &(&str, &str)| e.class().starts_with(class) && starts(start);
+        OTHER_OUTPUTS.iter().any(own)
+    };
     for (k, v) in &e.properties {
-        let position = k.eq_ignore_ascii_case("Position") && e.class() == "momentary_rot_button";
-        let vehicle = k.starts_with("PlayerO")
-            && [super::vehicles::CLASS, crate::vehicles::AIRBOAT].contains(&e.class());
         // A scanner's OnlyInspectPlayers is no output.
         let named = |start: &str| {
             let rest = k.strip_prefix(start);
             rest.is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_lowercase()))
         };
-        if named("On") || named("Out") || position || vehicle {
+        if named("On") || named("Out") || other(k) {
             match output(k, v) {
                 Some(o) => outputs.push(o),
                 None => diagnostics.malformed_outputs += 1,
@@ -213,6 +224,9 @@ impl Scene {
             }
             "npc_launcher" => self.launchers.spawn_one(world, id),
             "logic_relay" => self.spawn_relay(id),
+            crate::combine_balls::SPAWNER | crate::combine_balls::LAUNCHER => {
+                self.add_ball_spawner(world, id)
+            }
             crate::placed_systems::CLASS => self.spawn_placed_system(world, id),
             _ => {}
         }
@@ -322,6 +336,13 @@ impl Scene {
         }
         mode != 0 && number(e, "renderfx", 0.) as i32 == 0 && number(e, "renderamt", 255.) <= 0.
     }
+    /// Classes whose StartDisabled also hides them.
+    pub(super) fn hides_when_disabled(class: &str) -> bool {
+        matches!(
+            class,
+            "func_brush" | "func_monitor" | "prop_dynamic" | "prop_dynamic_override"
+        )
+    }
     /// The spawn state of one entity (map load and runtime spawns share this).
     pub(super) fn initial_state(world: &World, e: &Entity, diagnostics: &mut Diagnostics) -> State {
         let base_rotation =
@@ -344,10 +365,7 @@ impl Scene {
             // CDynamicProp::Spawn adds EF_NODRAW for StartDisabled.
             visible: !Self::hidden_by_render_mode(e)
                 && e.get(crate::ai::spawn::POOL_KEY).is_none()
-                && (!matches!(
-                    e.class(),
-                    "func_brush" | "func_monitor" | "prop_dynamic" | "prop_dynamic_override"
-                ) || enabled),
+                && (enabled || !Self::hides_when_disabled(e.class())),
             enabled,
             killed: false,
             animation: initial_animation(e),

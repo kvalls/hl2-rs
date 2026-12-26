@@ -1,6 +1,5 @@
 //! SDK 2013 ai_default.cpp schedule table (CAI_BaseNPC default schedules) as data:
-//! (schedule, [(task, argument)], [interrupt conditions]). Generated from the SDK
-//! definitions by the cloud session (2026-10-10); arguments keep the SDK spelling
+//! (schedule, [(task, argument)], [interrupt conditions]). Arguments keep the SDK spelling
 //! ("SCHEDULE:x", "ACTIVITY:x", "TASK:x" or a number).
 
 pub type ScheduleData = (
@@ -1137,6 +1136,7 @@ pub const DEFAULT_SCHEDULES: &[ScheduleData] = &[
     (
         "SCHED_DROPSHIP_DUSTOFF",
         &[
+            ("TASK_AISCRIPTED_GET_PATH_TO_GOAL", "0"),
             ("TASK_WALK_PATH", "0"),
             ("TASK_WAIT_FOR_MOVEMENT", "0"),
             ("TASK_WAIT_PVS", "0"),

@@ -5,18 +5,20 @@
 //! text over 79 maps) uses surfaceprop `water`, damping 0.01 and no current, so the map's
 //! water brushes and the `water` density (1000 kg/m^3, `scripts/surfaceproperties.txt`)
 //! describe them all. The controller's own float model is not traced; it stands in as:
-//! - buoyancy: the water's weight over the submerged hull volume (Archimedes), the hull
-//!   volume spread over a 3 x 3 x 3 grid of the body's own box so that each cell pushes
-//!   at its submerged centre and a tilted body rights itself;
+//! - buoyancy: the water's weight over the submerged hull volume (Archimedes), pushing at the
+//!   middle of what the hull displaces (`hull`), so a tilted body rights itself;
 //! - drag: the fluid's own, not the air drag controller's: a small share of the full
 //!   `density x speed^2 / 2` over the body's wet skin, so light props keep moving in water
 //!   and shoot up to its surface. The density is the water's times the body's buoyancy
 //!   ratio (mass over hull volume times material density), as for the lift.
 use super::{body_bounds, Physics, SCALE};
 use crate::drag::{angular_query, linear_query, DragGeometry, DEFAULT_COEFFICIENT};
-use glam::{Mat3, Vec3};
+use glam::Vec3;
 use rapier3d::parry::bounding_volume::Aabb;
 use rapier3d::prelude::{ColliderSet, RigidBody, RigidBodyHandle};
+
+mod hull;
+use hull::Hull;
 
 /// The `water` surfaceprop's density (kg/m^3).
 pub const WATER_DENSITY: f32 = 1000.;
@@ -25,38 +27,41 @@ const SKIN_DRAG: f32 = 0.05;
 const PRESSURE_DRAG: f32 = 0.01;
 /// The skin's mean arm for spin drag, of the half diagonal (exact for a cube).
 const SKIN_ARM: f32 = 0.62;
-/// Cells per axis of the buoyancy grid.
-const GRID: usize = 3;
+/// An object counts as at least 5 cubic inches.
+const LEAST_VOLUME: f32 = 5. * SCALE * SCALE * SCALE;
 
 /// Per-body fluid tracking and material densities on [`Physics`].
 #[derive(Clone, Debug, Default)]
 pub struct FluidState {
     pub(super) bodies: std::collections::HashSet<RigidBodyHandle>,
     pub(super) densities: std::collections::HashMap<RigidBodyHandle, f32>,
+    /// Bodies that water does not carry (`SetBuoyancyRatio( 0 )`), so it does not brake them.
+    pub(super) uncarried: std::collections::HashSet<RigidBodyHandle>,
 }
 
 impl FluidState {
     pub(super) fn remove_body(&mut self, handle: RigidBodyHandle) {
         self.bodies.remove(&handle);
         self.densities.remove(&handle);
+        self.uncarried.remove(&handle);
     }
 }
 
 /// A body touching water this step: its water surface (game units) and shape.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Immersed {
     pub body: RigidBodyHandle,
     pub surface: f32,
-    pub shape: BodyShape,
+    pub shape: std::sync::Arc<BodyShape>,
 }
 
 /// What water needs of a body's collision model, worked out once per body.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct BodyShape {
     /// The colliders' bounds in the body's frame (metres).
     pub local: Aabb,
-    /// The colliders' volume (m^3).
-    pub volume: f32,
+    /// The colliders' surface.
+    pub hull: Hull,
     /// That volume over the hull's own: the share of the water's density the body meets.
     pub ratio: f32,
     /// The drag geometry water acts on: the hull's own projected areas. Brush solids
@@ -65,29 +70,19 @@ pub struct BodyShape {
 }
 
 impl BodyShape {
-    /// Computes the body's bounds, drag geometry, and effective displaced volume (from
-    /// `mass / density` when the surfaceprop provides a positive density, else the raw
-    /// collider hull volume for unauthored test bodies).
+    /// Computes the body's bounds, hull, drag geometry and buoyancy ratio (1 for test bodies
+    /// without a surfaceprop density).
     pub fn of(body: &RigidBody, colliders: &ColliderSet, density: Option<f32>) -> Option<Self> {
-        let hull_volume: f32 = body
-            .colliders()
-            .iter()
-            .filter_map(|c| colliders.get(*c))
-            .map(|c| c.shape().mass_properties(1.).mass())
-            .sum();
+        let hull = Hull::of(body, colliders);
         let mass = body.mass();
-        let volume = match density {
-            Some(d) if d > 0. && mass > 0. => mass / d,
-            _ => hull_volume,
+        let ratio = match density {
+            Some(d) if d > 0. && mass > 0. => mass / hull.volume.max(LEAST_VOLUME) / d,
+            _ => 1.,
         };
         Some(Self {
             local: body_bounds::local_bounds(body, colliders)?,
-            volume,
-            ratio: if hull_volume > 0. {
-                volume / hull_volume
-            } else {
-                1.
-            },
+            hull,
+            ratio,
             geometry: super::drag_geometry(body, colliders),
         })
     }
@@ -126,39 +121,20 @@ impl Physics {
             if body.is_sleeping()
                 || body.gravity_scale() <= 0.
                 || self.drag_disabled.contains(&item.body)
+                || self.fluids.uncarried.contains(&item.body)
             {
                 continue;
             }
-            let local = item.shape.local;
-            let surface = item.surface * SCALE;
-            let pose = *body.position();
-            let rotation = Mat3::from_quat(pose.rotation);
-            let size = (local.maxs - local.mins) / GRID as f32;
-            // Half the world height of one cell.
-            let half_z = (rotation.row(2).abs() * size).element_sum() * 0.5;
-            let cell_volume = item.shape.volume / (GRID * GRID * GRID) as f32;
-            let mut submerged = 0.;
-            let mut pushes = [(Vec3::ZERO, 0.); GRID * GRID * GRID];
-            for (i, push) in pushes.iter_mut().enumerate() {
-                let index = Vec3::new(
-                    (i % GRID) as f32,
-                    (i / GRID % GRID) as f32,
-                    (i / (GRID * GRID)) as f32,
-                );
-                let centre = pose * (local.mins + size * (index + 0.5));
-                let bottom = centre.z - half_z;
-                let fraction = ((surface - bottom) / (2. * half_z).max(1e-4)).clamp(0., 1.);
-                submerged += fraction;
-                let at = Vec3::new(centre.x, centre.y, bottom + fraction * half_z);
-                *push = (at, WATER_DENSITY * cell_volume * fraction * g * dt);
-            }
+            let hull = &item.shape.hull;
+            let displaced = hull.displaced(body.position(), item.surface * SCALE);
             let Some(body) = self.bodies.get_mut(item.body) else {
                 continue;
             };
-            for (at, impulse) in pushes.into_iter().filter(|(_, i)| *i > 0.) {
-                body.apply_impulse_at_point(Vec3::Z * impulse, at, false);
+            if displaced.volume > 0. {
+                let weight = WATER_DENSITY * item.shape.ratio * displaced.volume * g;
+                body.apply_impulse_at_point(Vec3::Z * weight * dt, displaced.middle, false);
             }
-            let submerged = submerged / pushes.len() as f32;
+            let submerged = displaced.volume / hull.volume.max(1e-9);
             if let (Some(geometry), true) = (item.shape.geometry, submerged > 0.) {
                 let angular = !self.angular_drag_disabled.contains(&item.body);
                 let density = WATER_DENSITY * item.shape.ratio * submerged;

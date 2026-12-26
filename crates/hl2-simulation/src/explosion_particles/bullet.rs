@@ -30,6 +30,13 @@ pub const MANHACK_TRAIL: SmokeTrail = SmokeTrail {
     sizes: [8., 32.],
     gray: 0.4,
 };
+/// The APC's AddSmokeTrail (SDK).
+pub const CAR_TRAIL: SmokeTrail = SmokeTrail {
+    radius: 4.,
+    life: 5.,
+    sizes: [32., 64.],
+    gray: 0.7,
+};
 const CHUNKS: &str = "effects/blood";
 const FLECK_ANGULAR_SPRAY: f32 = 0.6;
 const FLECK_MIN_SPEED: f32 = 64.;

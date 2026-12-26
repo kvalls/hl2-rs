@@ -94,6 +94,8 @@ impl PhyscannonState {
         self.held = None;
         self.grab = None;
         self.holds_npc = false;
+        self.holds_ball = false;
+        self.dropped_ball = None;
         self.holding_effect = false;
         self.npc_events.clear();
         self.launches.clear();

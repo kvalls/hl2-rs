@@ -49,11 +49,14 @@ pub(super) fn load_second_base(
 
 /// The key of the material's extra texture: WorldVertexTransition's `$blendmodulatetexture`,
 /// which reshapes the vertex-alpha blend (`lightmappedgeneric_ps2_3_x.h` FANCY_BLENDING), a
-/// VertexLitGeneric `$selfillummask`, or VolumeClouds' outer texture.
+/// VertexLitGeneric `$selfillummask`, VolumeClouds' outer texture or a Core's colors.
 pub(super) fn aux_key(definition: &Definition) -> Option<&'static str> {
     let p = &definition.properties;
     if super::clouds::is(definition) {
         return Some(super::clouds::OUTER);
+    }
+    if let Some(key) = super::refract::core_color_key(definition) {
+        return Some(key);
     }
     if p.contains_key("$basetexture2") {
         return p

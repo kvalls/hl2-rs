@@ -37,7 +37,7 @@ const DOOR_IGNORES_USE: u32 = 32768;
 const BRUSH_IGNORES_USE: u32 = 2;
 
 /// The player's allies, who answer Use: CNPC_PlayerCompanion and CAI_PlayerAlly.
-const ALLIES: &[&str] = &[
+pub(crate) const ALLIES: &[&str] = &[
     "npc_citizen",
     "npc_alyx",
     "npc_barney",
@@ -137,6 +137,7 @@ pub struct UseTarget {
 /// The classes that can have FCAP_USE_IN_RADIUS.
 fn used_beside(class: &str) -> bool {
     buttons::is_button(class)
+        || crate::func_tank::CLASSES.contains(&class)
         || matches!(
             class,
             "func_door"
@@ -180,9 +181,10 @@ impl Scene {
             "prop_door_rotating" => when(flags & DOOR_IGNORES_USE == 0, Caps::NEAR),
             "item_ammo_crate" | crate::vehicles::AIRBOAT => Caps::NEAR,
             crate::entities::vehicles::CLASS => Caps::PRESS,
+            class if crate::func_tank::CLASSES.contains(&class) => Caps::NEAR,
             "func_brush" | "func_monitor" => when(flags & BRUSH_IGNORES_USE == 0, Caps::PRESS),
             // FCAP_DIRECTIONAL_USE: it takes the press, though no one drives it here.
-            "func_tracktrain" => Caps::PRESS,
+            "func_tracktrain" | crate::apc::CLASS => Caps::PRESS,
             "func_physbox" => when(flags & PHYSBOX_TELLS_USE != 0 || pickup(id), Caps::PRESS),
             class if crate::brush_solidity::is_breakable_prop(class) => {
                 when(flags & PROP_TELLS_USE != 0 || pickup(id), Caps::PRESS)

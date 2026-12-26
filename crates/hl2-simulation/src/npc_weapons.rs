@@ -14,6 +14,9 @@ use serde::Serialize;
 use source_assets::{keyvalues, vpk::Vfs};
 use std::collections::BTreeMap;
 
+mod shots;
+pub use shots::{shot_directions, MountedGun, NpcShot};
+
 /// npcevent.h weapon animation events.
 pub const EVENT_WEAPON_MELEE_HIT: i32 = 3001;
 pub const EVENT_WEAPON_SMG1: i32 = 3002;
@@ -703,6 +706,8 @@ pub struct ShotRegulator {
     pub in_rest: bool,
     weapon_burst: (u32, u32),
     weapon_rest: (f32, f32),
+    /// The bursts and rests a standoff keeps to (CAI_StandoffBehavior::OnUpdateShotRegulator).
+    held: Option<((u32, u32), (f32, f32))>,
     fire_rate: f32,
     seed: u64,
 }
@@ -722,6 +727,7 @@ impl ShotRegulator {
             in_rest: false,
             weapon_burst: (spec.min_burst, spec.max_burst),
             weapon_rest: (spec.min_rest, spec.max_rest),
+            held: None,
             fire_rate: spec.fire_rate,
             seed: seed | 1,
         };
@@ -732,6 +738,11 @@ impl ShotRegulator {
     /// OnUpdateShotRegulator; `enemy_distance` is WorldSpaceCenter to the enemy's
     /// WorldSpaceCenter (None without an enemy).
     pub fn on_update(&mut self, enemy_distance: Option<f32>) {
+        if let Some((shots, rest)) = self.held {
+            (self.min_burst, self.max_burst) = shots;
+            (self.min_rest, self.max_rest) = rest;
+            return;
+        }
         (self.min_burst, self.max_burst) = self.weapon_burst;
         (self.min_burst_interval, self.max_burst_interval) = (self.fire_rate, self.fire_rate);
         (self.min_rest, self.max_rest) = self.weapon_rest;
@@ -757,6 +768,15 @@ impl ShotRegulator {
             self.min_rest *= 0.6;
             self.max_rest *= 0.6;
         }
+    }
+    /// Bursts and rests to keep to instead of the weapon's; None gives those back.
+    pub fn hold(&mut self, ranges: Option<((u32, u32), (f32, f32))>) {
+        self.held = ranges;
+        self.on_update(None);
+    }
+    /// SetBurstShotsRemaining(1).
+    pub fn last_shot(&mut self) {
+        self.burst_remaining = 1;
     }
     fn unit(&mut self) -> f32 {
         self.seed ^= self.seed << 13;
@@ -845,50 +865,6 @@ pub fn vector_vectors(forward: Vec3) -> (Vec3, Vec3) {
     }
 }
 
-/// A FireBullets request from an NPC weapon, resolved by the host's bullet path.
-#[derive(Clone, Debug, Serialize)]
-pub struct NpcShot {
-    pub attacker: usize,
-    pub weapon: String,
-    pub origin: Vec3,
-    /// Pellet directions (spread already applied).
-    pub directions: Vec<Vec3>,
-    pub damage: f32,
-    pub ammo_type: String,
-    /// Tracer on this shot (every `tracer_freq` bullets).
-    pub tracer: bool,
-    /// An RPG launch (CMissile::Create along `directions[0]`) instead of bullets.
-    pub missile: bool,
-}
-
-/// GetActualShootTrajectory for a shot from `origin` at a target point (the enemy's
-/// LKP plus its noisy BodyTarget offset): the proficiency spread with the focus-scaled
-/// bias (GetSpreadBias: ai_spread_pattern_focus_time 0.8 s after the enemy became
-/// valid), then, for weapons whose FireBullets spreads again, one direction per pellet.
-pub fn shot_directions(
-    spec: &FireSpec,
-    proficiency: Proficiency,
-    origin: Vec3,
-    target: Vec3,
-    since_valid_enemy: f32,
-    uniform: &mut dyn FnMut() -> f32,
-) -> Vec<Vec3> {
-    let (scale, bias) = spec.proficiency[proficiency.index()];
-    let focus = (since_valid_enemy.max(0.) / 0.8).min(1.);
-    let aim = apply_spread(
-        target - origin,
-        vector_cone(spec.cone_degrees) * scale,
-        bias * focus,
-        uniform,
-    );
-    if spec.precalculated {
-        return vec![aim];
-    }
-    (0..spec.pellets)
-        .map(|_| apply_spread(aim, vector_cone(spec.cone_degrees), 1., uniform))
-        .collect()
-}
-
 /// What an operator's weapon animation event did.
 #[derive(Clone, Debug, PartialEq)]
 pub enum WeaponEvent {
@@ -967,6 +943,7 @@ impl NpcWeapon {
             ammo_type: definition.ammo_type.clone(),
             tracer: spec.tracer_freq > 0 && self.shots.is_multiple_of(spec.tracer_freq),
             missile,
+            gun: None,
         });
         WeaponEvent::Fired
     }

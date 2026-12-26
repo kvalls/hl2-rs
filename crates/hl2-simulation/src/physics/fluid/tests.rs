@@ -2,6 +2,7 @@ use super::*;
 use glam::Vec2;
 use modkit_core::World;
 use rapier3d::prelude::{ColliderBuilder, RigidBodyBuilder};
+use std::sync::Arc;
 
 /// A `half`-unit cube of `mass` kg whose centre starts at `z`, tilted by `roll` degrees.
 fn cube(physics: &mut Physics, mass: f32, half: f32, z: f32, roll: f32) -> RigidBodyHandle {
@@ -20,16 +21,18 @@ fn cube(physics: &mut Physics, mass: f32, half: f32, z: f32, roll: f32) -> Rigid
 
 /// Steps `seconds` with the water surface at z 0 (no floor: a body that sinks keeps sinking).
 fn float(physics: &mut Physics, handle: RigidBodyHandle, seconds: f32, density: Option<f32>) {
-    let shape = BodyShape::of(&physics.bodies[handle], &physics.colliders, density).unwrap();
+    let shape = BodyShape::of(&physics.bodies[handle], &physics.colliders, density)
+        .map(Arc::new)
+        .unwrap();
     for _ in 0..(seconds / 0.015) as usize {
         let z = physics.bodies[handle].translation().z / SCALE;
         let immersed = Immersed {
             body: handle,
             surface: 0.,
-            shape,
+            shape: shape.clone(),
         };
         if z < 64. {
-            physics.apply_fluids(&[immersed], 0.015);
+            physics.apply_fluids(std::slice::from_ref(&immersed), 0.015);
         }
         physics.tick(0.015);
     }
@@ -136,14 +139,16 @@ fn step_with_player_weight(
 ) -> (f32, Vec3) {
     let steps = (seconds / 0.015) as usize;
     let (mut height, mut lean) = (0., Vec3::ZERO);
-    let shape = BodyShape::of(&physics.bodies[handle], &physics.colliders, density).unwrap();
+    let shape = BodyShape::of(&physics.bodies[handle], &physics.colliders, density)
+        .map(Arc::new)
+        .unwrap();
     for step in 0..steps {
         let immersed = Immersed {
             body: handle,
             surface: 0.,
-            shape,
+            shape: shape.clone(),
         };
-        physics.apply_fluids(&[immersed], 0.015);
+        physics.apply_fluids(std::slice::from_ref(&immersed), 0.015);
         if let Some(offset) = feet_offset {
             let pos = physics.bodies[handle].translation() / SCALE;
             let feet = Vec3::new(offset.x, offset.y, pos.z + half_z);
@@ -188,18 +193,11 @@ fn floating_plank_tilts_toward_off_center_player_weight() {
     let mut physics = Physics::new(&World::default());
     let handle = plank(&mut physics, 40., Vec3::new(36., 24., 6.), 0.);
     step_with_player_weight(&mut physics, handle, 2., None, None, 6.);
-    step_with_player_weight(
-        &mut physics,
-        handle,
-        1.5,
-        Some(Vec2::new(26., 0.)),
-        None,
-        6.,
-    );
-    let plus_x_axis = physics.bodies[handle].rotation() * Vec3::X;
+    let off_center = Some(Vec2::new(26., 0.));
+    let (_, lean) = step_with_player_weight(&mut physics, handle, 1.5, off_center, None, 6.);
     assert!(
-        plus_x_axis.z < -0.05,
-        "expected +X edge to dip under player weight, rotation*X = {plus_x_axis}"
+        lean.x < -0.05,
+        "expected +X edge to dip under player weight, up in the plank's frame = {lean}"
     );
 }
 
@@ -276,6 +274,7 @@ fn metal_barrel_sinks_while_floating_metal_barrel_floats_and_held_body_is_skippe
         &buoyant_phys.colliders,
         Some(500.),
     )
+    .map(Arc::new)
     .unwrap();
     buoyant_phys.apply_fluids(
         &[Immersed {

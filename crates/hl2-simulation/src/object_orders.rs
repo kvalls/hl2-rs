@@ -3,7 +3,7 @@
 //! carries them out after the scene's tick (Source SDK server/props.cpp CPhysicsProp,
 //! server/physobj.cpp CPhysBox, server/triggers.cpp CTriggerTeleport).
 
-use crate::entities::Scene;
+use crate::entities::{brush_triggers::motion::Motion, Scene};
 use crate::gameplay::{Inventory, Weapon};
 use crate::physics::{motion::Hold, Physics};
 use glam::{Quat, Vec3};
@@ -20,6 +20,8 @@ pub enum Order {
     Stop(Hold),
     Wake,
     Sleep,
+    /// EnableDamageForces, DisableDamageForces: whether damage pushes it.
+    DamageForces(bool),
     /// ForceDrop: the player lets go of what they carry (ForceDropOfCarriedPhysObjects).
     Drop,
     /// CBaseEntity::Teleport; without a rotation it stays turned as it is.
@@ -34,6 +36,11 @@ pub enum Order {
     Push {
         velocity: Vec3,
         once: bool,
+    },
+    /// CTriggerVPhysicsMotion: how a field changes this tick's motion of what is awake in it.
+    Motion {
+        motion: Motion,
+        wake: bool,
     },
 }
 
@@ -69,6 +76,9 @@ impl Inventory {
                 Order::Stop(hold) => physics.disable_motion(id, hold),
                 Order::Wake => physics.rest_object(id, false),
                 Order::Sleep => physics.rest_object(id, true),
+                Order::DamageForces(on) => {
+                    physics.motion.damage_forces.insert(id, on);
+                }
                 Order::Drop => self.let_go_of(id, weapons, (world, scene), physics),
                 Order::Move { origin, rotation } => physics.teleport_object(id, origin, rotation),
                 Order::Device(input) => scene.device_input(world, physics, id, input),
@@ -76,6 +86,13 @@ impl Inventory {
                     let mass = physics.entity_mass(id).unwrap_or(100.).max(1.);
                     let share = if once { 1. } else { 100. * TICK / mass };
                     physics.add_entity_velocity(id, velocity * share, Vec3::ZERO);
+                }
+                Order::Motion { motion, wake } => {
+                    let held = self.physcannon.held == Some(id)
+                        || self.carry.as_ref().is_some_and(|grab| grab.entity == id);
+                    physics.move_in_field(id, wake, |velocity, turn| {
+                        motion.change(velocity, turn, held, TICK)
+                    });
                 }
             }
         }

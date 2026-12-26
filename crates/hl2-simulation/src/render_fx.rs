@@ -186,10 +186,51 @@ fn jitter(id: usize, time: f64) -> i32 {
     (x & 63) as i32 - 32
 }
 
-/// Active `renderfx` entries for the loaded map, indexed by entity id.
+/// The render color and alpha (`m_clrRender`) of an entity that took `Alpha` or `Color`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RenderColor {
+    pub rgb: [u8; 3],
+    alpha: u8,
+    /// `kRenderNormal`: ComputeFxBlend draws it opaque whatever its alpha.
+    opaque: bool,
+}
+
+impl RenderColor {
+    fn from_entity(e: &Entity) -> Self {
+        let rgb = e.get("rendercolor").and_then(modkit_core::parse_vec3);
+        Self {
+            rgb: rgb.map_or([255; 3], color_bytes),
+            alpha: byte(number(e, "renderamt", 255.)),
+            // A beam draws with its alpha in every mode.
+            opaque: number(e, "rendermode", 0.) as i32 == 0 && e.class() != "env_beam",
+        }
+    }
+}
+
+/// An integer input held to 0..=255.
+fn byte(value: f32) -> u8 {
+    value.clamp(0., 255.) as u8
+}
+
+fn color_bytes(color: glam::Vec3) -> [u8; 3] {
+    color.to_array().map(byte)
+}
+
+/// The first three numbers of a color input; a missing or malformed one is 0, as
+/// UTIL_StringToColor32 leaves it.
+pub(crate) fn input_color(value: &str) -> [u8; 3] {
+    let mut numbers = value.split_whitespace();
+    std::array::from_fn(|_| byte(numbers.next().and_then(|n| n.parse().ok()).unwrap_or(0.)))
+}
+
+/// Active `renderfx` entries for the loaded map, indexed by entity id, and the colors that
+/// inputs have changed. An entity no input reached has no color here.
 #[derive(Clone, Debug, Default)]
 pub struct RenderFxTable {
     entries: BTreeMap<usize, RenderFxEntry>,
+    colors: BTreeMap<usize, RenderColor>,
+    /// Entities whose first color input the host has not seen yet.
+    recolored: Vec<usize>,
     has_fade: bool,
     has_hologram: bool,
 }
@@ -197,6 +238,8 @@ pub struct RenderFxTable {
 impl RenderFxTable {
     pub fn spawn(&mut self, world: &World) {
         self.entries.clear();
+        self.colors.clear();
+        self.recolored.clear();
         self.has_fade = false;
         self.has_hologram = false;
         for (id, entity) in world.entities.iter().enumerate() {
@@ -228,8 +271,55 @@ impl RenderFxTable {
         }
     }
 
+    /// CBaseEntity's `Alpha` and `Color` inputs (Source SDK `game/server/baseentity.cpp`);
+    /// false for any other input.
+    pub fn input(&mut self, id: usize, e: &Entity, input: &str, value: &str) -> bool {
+        if !matches!(input, "alpha" | "color") {
+            return false;
+        }
+        let color = self.colors.entry(id).or_insert_with(|| {
+            self.recolored.push(id);
+            RenderColor::from_entity(e)
+        });
+        if input == "color" {
+            color.rgb = input_color(value);
+            return true;
+        }
+        color.alpha = byte(value.trim().parse().unwrap_or(0.));
+        if let Some(entry) = self.entries.get_mut(&id) {
+            entry.base_alpha = color.alpha;
+        }
+        true
+    }
+
+    /// The color inputs gave an entity; `None` when none reached it.
+    pub fn color(&self, id: usize) -> Option<RenderColor> {
+        self.colors.get(&id).copied()
+    }
+
+    pub fn has_colors(&self) -> bool {
+        !self.colors.is_empty()
+    }
+
+    /// Whether [`Self::take_recolored`] has anything to give.
+    pub fn has_recolored(&self) -> bool {
+        !self.recolored.is_empty()
+    }
+
+    /// Entities that took their first color input since the last call.
+    pub fn take_recolored(&mut self) -> Vec<usize> {
+        std::mem::take(&mut self.recolored)
+    }
+
+    /// Whether an input left the entity with nothing to draw.
+    pub fn faded_out(&self, id: usize) -> bool {
+        self.colors
+            .get(&id)
+            .is_some_and(|c| c.alpha == 0 && !c.opaque && !self.entries.contains_key(&id))
+    }
+
     pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
+        self.entries.is_empty() && self.colors.is_empty()
     }
 
     pub fn contains(&self, id: usize) -> bool {
@@ -245,8 +335,11 @@ impl RenderFxTable {
     }
 
     pub fn blend(&self, id: usize, time: f64, hologram_forward_dist: Option<f32>) -> Option<u8> {
-        let entry = self.entries.get(&id)?;
-        Some(entry.blend(id, time, hologram_forward_dist))
+        if let Some(entry) = self.entries.get(&id) {
+            return Some(entry.blend(id, time, hologram_forward_dist));
+        }
+        let color = self.colors.get(&id)?;
+        Some(if color.opaque { 255 } else { color.alpha })
     }
 }
 

@@ -15,7 +15,7 @@ use bevy::{
     },
 };
 use pipeline_state::{casts_depth, faces_culled, mod2x_blend, multiply_blend};
-pub(super) use upload::{UploadedTextures, upload_map_textures, upload_textures};
+pub(super) use upload::{UploadedTextures, frame_key, upload_map_textures, upload_textures};
 
 /// Fallback for materials without an envmap (never sampled; envmap_tint.w is 0). Held by a
 /// strong handle like the white fallback: a UUID handle does not keep the image alive, and
@@ -264,15 +264,16 @@ pub(crate) const MODULATE_1X_OUTPUT: f32 = 4.;
 /// `parameters.z` of a `Modulate` (`$mod2x 1`) material: 2x multiply toward grey by alpha.
 pub(crate) const MODULATE_2X_OUTPUT: f32 = 5.;
 
+/// `parameters.x`: the alpha under which a pixel is not drawn.
+pub(crate) fn alpha_cutoff(definition: &MaterialData, alpha: AlphaMode) -> f32 {
+    let opaque = matches!(alpha, AlphaMode::Opaque) || definition.modulate.is_shader();
+    let default = if opaque { 0. } else { 0.001 };
+    definition.alpha_cutoff.unwrap_or(default)
+}
+
 fn source_parameters(definition: &MaterialData, alpha: AlphaMode, has_iris: bool) -> Vec4 {
     Vec4::new(
-        definition.alpha_cutoff.unwrap_or(
-            if matches!(alpha, AlphaMode::Opaque) || definition.modulate.is_shader() {
-                0.
-            } else {
-                0.001
-            },
-        ),
+        alpha_cutoff(definition, alpha),
         f32::from(matches!(alpha, AlphaMode::Opaque) || definition.solid_alpha),
         // z: 1 additive output, 2 DecalModulate, 3 Refract, 4 Modulate 1x, 5 Modulate mod2x.
         match definition.modulate {
@@ -435,7 +436,7 @@ pub(crate) fn bind_aux(
         if material.parameters.w == BLEND_SECOND_BASE {
             material.aux = aux.clone();
             material.aux_params.x = 1.;
-        } else if definition.clouds {
+        } else if definition.clouds || definition.refract.is_some_and(|r| r.core.is_some()) {
             material.aux = aux.clone();
         } else if mode == Some(SelfIllumMode::Mask) {
             material.aux = aux.clone();
@@ -1232,6 +1233,7 @@ mod tests {
         let mut refract_faded = make(&MaterialData {
             refract: Some(crate::assets::refract::Refract {
                 aftershock: None,
+                core: None,
                 amount: 2.,
                 blur: false,
                 tinted: false,
@@ -1374,6 +1376,7 @@ mod tests {
             &MaterialData {
                 refract: Some(crate::assets::refract::Refract {
                     aftershock: None,
+                    core: None,
                     amount: 2.,
                     blur: true,
                     tinted: true,

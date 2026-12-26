@@ -287,7 +287,7 @@ impl Behavior for Policing {
     fn select_schedule(&mut self, npc: &mut AiNpc, ctx: &Context) -> String {
         self.select(npc, ctx).into()
     }
-    fn translate_schedule(&mut self, name: &str, _npc: &AiNpc, _ctx: &Context) -> String {
+    fn translate_schedule(&mut self, name: &str, _npc: &mut AiNpc, _ctx: &Context) -> String {
         name.to_owned()
     }
     fn custom_interrupts(&self, npc: &AiNpc) -> Conditions {
@@ -359,7 +359,7 @@ impl Behavior for Policing {
                 // at the same z toward a player 85 units away).
                 harass.z = ctx.origin.z;
                 if motor.path_to(harass, false) {
-                    motor.set_activity("ACT_WALK_ANGRY");
+                    motor.set_movement_activity("ACT_WALK_ANGRY");
                     TaskStatus::Complete
                 } else {
                     TaskStatus::Failed

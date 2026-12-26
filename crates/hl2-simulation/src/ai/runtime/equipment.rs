@@ -57,6 +57,11 @@ impl AiRuntime {
     }
 
     pub fn weapon_world_model(&self, id: usize) -> Option<String> {
+        // CFuncTank::StartControl holsters the gunner's weapon.
+        let gunner = self.actors.get(&id).and_then(|a| a.class.gunner());
+        if gunner.is_some_and(|g| g.mounted) {
+            return None;
+        }
         let class = &self
             .actors
             .get(&id)
@@ -156,7 +161,7 @@ impl AiRuntime {
                 weapon.is_some(),
                 id,
             ))),
-            None => AiClass::Metropolice(Box::new(Metropolice::new(flags, baton))),
+            None => AiClass::Metropolice(Box::new(Metropolice::of(e, flags, baton))),
         };
         Some(AiActor {
             npc,

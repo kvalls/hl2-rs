@@ -25,6 +25,7 @@ use bevy::{
 
 pub(crate) mod overlay;
 mod reflection;
+mod window;
 pub(crate) use reflection::{REFLECT_WORLD_LAYER, WATER_LAYER, WaterReflection, WaterSurface};
 
 #[derive(Clone, Debug, ShaderType)]
@@ -385,6 +386,7 @@ pub(crate) mod tests {
             layers: [Vec2::ZERO; 2],
             distortion: 0.05,
             reflect: 0.4,
+            swing: 0.5,
             density: 0.25,
             cheap: [1000., 2000.],
             refract: true,

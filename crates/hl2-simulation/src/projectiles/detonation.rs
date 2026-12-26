@@ -3,8 +3,8 @@
 //! call UTIL_ScreenShake(origin, 25, 150, 1 s, 750, SHAKE_START); env_explosion, explosive
 //! props and the RPG missile do not), explosion scorch decals, and leaving the world.
 use super::{
-    ball_hittable_entity, guide_ball, whiz_near_player, Attacker, Damage, Effect, EffectKind, Fuse,
-    Projectile, ProjectileHull, ProjectileKind, ProjectileSpawn, Projectiles, FRAG_BLIP, FRAG_WARN,
+    Attacker, Damage, Effect, EffectKind, Fuse, Projectile, ProjectileKind, ProjectileSpawn,
+    Projectiles, FRAG_BLIP, FRAG_WARN,
 };
 use crate::{
     entities::Scene,
@@ -427,7 +427,9 @@ pub(super) fn projectile_from(launch: ProjectileSpawn, id: u64) -> Projectile {
         grounded: false,
         owner: crate::projectiles::Attacker::Player,
         npc_dot: None,
+        ball: ball.then(|| super::balls::Ball::shot(launch.velocity.length())),
         bomb: None,
+        guidance: None,
         model_path: launch.model,
         path: launch.path,
         fly_speed: launch.speed,
@@ -442,110 +444,6 @@ pub(super) fn player_bounds(feet: Vec3, ducked: bool) -> (Vec3, Vec3) {
         feet - Vec3::new(16., 16., 0.),
         feet + Vec3::new(16., 16., if ducked { 36. } else { 72. }),
     )
-}
-
-/// The world-side inputs of one combine-ball tick.
-pub(super) struct BallTick<'a> {
-    pub world: &'a World,
-    pub physics: &'a mut Physics,
-    pub player_feet: Vec3,
-    pub dt: f32,
-}
-
-impl Projectiles {
-    /// One combine-ball tick (extracted from `tick`): elastic sweeps with
-    /// NPC dissolution hits, impact effects, guidance and whiz audio.
-    /// Returns false when the ball is spent.
-    pub(super) fn ball_tick(
-        &mut self,
-        projectile: &mut Projectile,
-        scene: &mut Scene,
-        ctx: BallTick<'_>,
-        damage: &mut Vec<Damage>,
-    ) -> bool {
-        let BallTick {
-            world,
-            physics,
-            player_feet,
-            dt,
-        } = ctx;
-        let mut remaining = dt;
-        let mut excluded = projectile.hit_entities.clone();
-        for attempt in 0..8 {
-            let end = projectile.position + projectile.velocity * remaining;
-            let Some(hit) = physics.projectile_sweep(
-                projectile.position,
-                end,
-                ProjectileHull::Sphere(projectile.radius),
-                &excluded,
-            ) else {
-                projectile.position = end;
-                break;
-            };
-            projectile.position = hit.position;
-            let entity = world.entities.get(hit.entity);
-            if let Some(entity) = entity.filter(|e| {
-                e.class().starts_with("npc_") && !projectile.hit_entities.contains(&hit.entity)
-            }) {
-                excluded.push(hit.entity);
-                if self.ball_hit_npc(projectile, entity, hit.entity, world, scene, damage) {
-                    return false;
-                }
-            }
-            physics.impulse(
-                hit.entity,
-                projectile.velocity.normalize_or_zero(),
-                projectile.mass * projectile.velocity.length() / 39.37,
-            );
-            // Elastic reflection preserves the reviewed desired speed.
-            // Full VPhysics post-collision velocity/materials are absent.
-            let normal = hit.normal.normalize_or_zero();
-            let reflected = projectile.velocity - 2. * projectile.velocity.dot(normal) * normal;
-            if reflected.length_squared() < 1e-6 {
-                self.ball_explosion(projectile, scene, false);
-                return false;
-            }
-            projectile.velocity = reflected.normalize() * projectile.velocity.length();
-            projectile.position += normal * 0.03125;
-            remaining *= 1. - hit.fraction.clamp(0., 1.);
-            // Movable props/characters return after OnHitEntity;
-            // world and non-damageable push brushes dispatch effects.
-            if !entity.is_some_and(ball_hittable_entity) {
-                self.effect(Effect {
-                    id: 0,
-                    magnitude: 0.,
-                    kind: EffectKind::BallImpact,
-                    position: projectile.position,
-                    normal,
-                    at: scene.time,
-                    radius: 16.,
-                });
-                scene.sounds.push("NPC_CombineBall.Impact".into());
-                if scene.time - projectile.last_bounce >= 0.25 {
-                    projectile.last_bounce = scene.time;
-                    self.diagnostics.ball_bounces += 1;
-                    guide_ball(projectile, world, scene, physics);
-                }
-            }
-            if remaining <= 1e-6 {
-                break;
-            }
-            if attempt == 7 {
-                self.diagnostics.collision_budget_exhaustions += 1;
-            }
-        }
-        // Whiz audio is not emitted every frame; one nearby pass has
-        // the native half-second sound throttle. Mixing is still 2D.
-        if scene.time >= projectile.next_whiz {
-            if whiz_near_player(projectile.position, projectile.velocity, player_feet) {
-                scene.sounds.push("NPC_CombineBall.WhizFlyby".into());
-                projectile.next_whiz = scene.time + 0.5;
-            } else {
-                projectile.next_whiz = scene.time + 0.03;
-            }
-        }
-        true
-    }
 }
 
 /// One frag-grenade tick (extracted from `tick`): fuse blips, then VPhysics
@@ -623,6 +521,13 @@ pub(super) fn frag_tick(
     (true, None)
 }
 
+/// CalculateExplosiveDamageForce (kg m/s): 4 units a second for 75 kg with each point of damage,
+/// 400 at most, up to 15 % more or less.
+fn blast_push(way: Vec3, damage: f32, roll: f32) -> Vec3 {
+    let force = (damage * 75. * 4.).min(75. * 400.) * (0.85 + 0.3 * roll);
+    way.normalize_or_zero() * force / 39.37
+}
+
 /// A grenade's detonation shake for the player standing at `player_feet`.
 pub(super) fn grenade_shake(scene: &mut Scene, origin: Vec3, player_feet: Vec3) {
     let now = scene.time;
@@ -675,7 +580,7 @@ pub(super) fn blast_entities(
         }
         let npc = entity.class().starts_with("npc_");
         let damageable = npc
-            || crate::brush_solidity::takes_damage(entity)
+            || crate::brush_solidity::takes_non_npc_damage(entity)
             || crate::brush_solidity::is_breakable_prop(entity.class());
         let fallback = || scene.blast_target(entity, id);
         let target = physics
@@ -693,7 +598,10 @@ pub(super) fn blast_entities(
                 continue;
             }
         }
-        physics.impulse(id, delta.normalize_or_zero(), amount);
+        let middle = physics.entity_world_bounds(id);
+        let middle = middle.map_or(target, |(mins, maxs)| (mins + maxs) * 0.5);
+        let roll = crate::fire::roll(id, scene.time, 11);
+        physics.damage_push(world, id, blast_push(middle - origin, amount, roll), None);
         if damageable
             && scene.passes_damage_filter(world, id, attacker, crate::player_damage::DMG_BLAST)
         {
@@ -1244,6 +1152,14 @@ pub(crate) mod tests {
         assert!(decals[0].hit.normal.z > 0.9);
     }
 
+    #[test]
+    fn a_blast_gives_75_kg_four_units_a_second_for_each_point_of_damage() {
+        let speed = |damage, roll| blast_push(Vec3::Y * 9., damage, roll).y * 39.37 / 75.;
+        assert!((speed(50., 0.5) - 200.).abs() < 0.01);
+        assert!((speed(500., 0.5) - 400.).abs() < 0.01);
+        assert!((speed(50., 0.) - 170.).abs() < 0.01);
+    }
+
     /// d1_canals_01a's barrels: one with damage, one for show (flags 1), one for its sound only.
     #[test]
     fn an_env_explosion_hurts_shows_and_sounds_as_its_flags_say() {
@@ -1283,5 +1199,32 @@ pub(crate) mod tests {
         assert_eq!(explode("0"), ((1, 1, 1), true));
         assert_eq!(explode("3"), ((0, 1, 1), false));
         assert_eq!(explode("69"), ((0, 0, 0), true));
+    }
+
+    /// One push, from the blast to the prop's middle: a box of 75 kg would fly at four units a
+    /// second for each point of damage it takes.
+    #[test]
+    fn a_blast_pushes_what_it_reaches_once() {
+        let mut world = crate::physics::tests::native_prop_world();
+        world.model_instances[0].kind = "prop_physics".into();
+        world.model_instances[0].entity = Some(0);
+        world.entities.push(Entity {
+            properties: vec![("classname".into(), "prop_physics".into())],
+        });
+        let (scene, mut physics) = (Scene::new(&world), Physics::new(&world));
+        let bounds = |physics: &Physics| physics.entity_world_bounds(0).unwrap();
+        let (mins, maxs) = bounds(&physics);
+        let middle = (mins + maxs) * 0.5;
+        let origin = middle - Vec3::X * 60.;
+        let reach = physics.entity_closest_point(0, origin).unwrap();
+        let amount = 100. * (1. - reach.distance(origin) / 250.);
+        let roll = crate::fire::roll(0, scene.time, 11);
+        let push = blast_push(middle - origin, amount, roll) * 39.37;
+        let blast = (origin, 100., 250., crate::projectiles::Attacker::Player);
+        blast_entities(blast, &world, &scene, &mut physics, &mut Vec::new());
+        let speed = push.x / physics.entity_mass(0).unwrap();
+        physics.tick(0.015);
+        let moved = (bounds(&physics).0 - mins).x / 0.015;
+        assert!((moved / speed - 1.).abs() < 0.1, "{moved} for {speed}");
     }
 }

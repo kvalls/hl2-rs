@@ -68,6 +68,15 @@ pub fn material_name(model: &str) -> String {
         .to_owned()
 }
 
+/// DrawSpriteModel's fscale: a size of nothing is the texture's own.
+fn drawn_scale(scale: f32) -> f32 {
+    if scale > 0. {
+        scale
+    } else {
+        1.
+    }
+}
+
 fn sprite_material(e: &Entity) -> Option<(String, u8, DrawVariant)> {
     let mode = number(e, "rendermode", 0.) as u8;
     let variant = match mode {
@@ -104,9 +113,7 @@ fn spawn_one(e: &Entity) -> Option<Sprite> {
     Some(Sprite {
         draw_key: variant.material_key(&material),
         material,
-        scale: Some(number(e, "scale", 1.))
-            .filter(|&s| s > 0.)
-            .unwrap_or(1.),
+        scale: drawn_scale(number(e, "scale", 1.)),
         mode,
         proxy: proxy_size(e),
         steady: number(e, "renderfx", 0.) as u8 == NO_DISSIPATION,
@@ -132,7 +139,7 @@ impl EnvSprites {
         }
     }
 
-    /// ShowSprite, HideSprite, ToggleSprite, Color and SetScale.
+    /// ShowSprite, HideSprite, ToggleSprite, Color, Alpha and SetScale.
     pub fn input(&mut self, id: usize, input: &str, value: &str) -> bool {
         let Some(sprite) = self.sprites.get_mut(&id) else {
             return false;
@@ -147,8 +154,10 @@ impl EnvSprites {
                 }
                 return true;
             }
+            // A sprite draws with the brightness it took from renderamt at spawn.
+            "alpha" => return true,
             "setscale" => {
-                sprite.scale = value.trim().parse().unwrap_or(0.);
+                sprite.scale = drawn_scale(value.trim().parse().unwrap_or(0.));
                 return true;
             }
             _ => return false,
@@ -360,6 +369,14 @@ mod tests {
             .find(|q| q.material == DrawVariant::Glow.material_key("sprites/flare1"))
             .expect("glow");
         assert!((glow.positions[2].y - glow.positions[0].y - 64.).abs() < 1e-3);
+        // SetScale, as d1_canals_08's gate sends it to its sprites.
+        for (scale, across) in [("0.1", 3.2), ("0", 32.)] {
+            assert!(sprites.input(1, "setscale", scale));
+            out.clear();
+            let visible = |p: Vec3, _, _| u8::from(p.z > 50.) as f32;
+            sprites.quads(view, (&fx, 0.), at, size, visible, &mut out);
+            assert!((out[0].positions[2].y - out[0].positions[0].y - across).abs() < 1e-4);
+        }
         out.clear();
         sprites.quads(
             view,

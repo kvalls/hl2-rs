@@ -6,6 +6,7 @@ use crate::{
 };
 use glam::Vec3;
 
+pub mod balls;
 pub mod chopper_bomb;
 pub mod detonation;
 pub use detonation::EnvExplosion;
@@ -13,6 +14,9 @@ mod effects;
 mod launcher;
 pub use effects::{DustMaterial, Effect, EffectKind};
 mod frag;
+#[cfg(test)]
+mod frag_replay;
+mod missiles;
 use frag::{frag_motion, frag_vphysics_update};
 use modkit_core::World;
 use serde::Serialize;
@@ -181,8 +185,12 @@ pub struct Projectile {
     /// The thrower/owner (m_hThrower, GetOwnerEntity): the player for `spawn`, the NPC for
     /// `spawn_npc`; the attacker of the projectile's damage.
     pub owner: Attacker,
+    /// What makes it a combine ball.
+    pub ball: Option<balls::Ball>,
     /// What a chopper's bomb keeps.
     pub bomb: Option<chopper_bomb::Bomb>,
+    /// How an APC's rocket finds its way.
+    pub guidance: Option<crate::apc::missile::Guidance>,
     /// That NPC's guiding laser dot (TASK_CIT_RPG_AUGER), set by the host each tick.
     pub npc_dot: Option<crate::weapon_rpg::LaserDot>,
     /// Model path override (path missiles).
@@ -291,7 +299,6 @@ pub struct Diagnostics {
     pub ball_collision_removals: u64,
     pub damage_events: u64,
     pub occluded_blast_targets: u64,
-    pub unsupported_damage_filters: u64,
     pub capacity_rejections: u64,
     pub invalid_launches: u64,
     pub out_of_world: u64,
@@ -330,13 +337,15 @@ pub struct Projectiles {
 }
 impl Projectiles {
     /// Whether this tick runs; it takes the tick's bullet impact effects first.
-    fn start_tick(&mut self, scene: &mut Scene, dt: f32) -> bool {
+    fn start_tick(&mut self, world: &World, scene: &mut Scene, dt: f32) -> bool {
         let runs = dt.is_finite() && dt > 0.;
         if runs {
             for effect in std::mem::take(&mut scene.impact_effects) {
                 self.effect(effect);
             }
             self.take_drops(scene);
+            self.take_rockets(scene);
+            self.serve_balls(world, scene);
         }
         runs
     }
@@ -472,7 +481,7 @@ impl Projectiles {
         player_ducked: bool,
         dt: f32,
     ) -> Vec<Damage> {
-        if !self.start_tick(scene, dt) {
+        if !self.start_tick(world, scene, dt) {
             return Vec::new();
         }
         self.effects
@@ -560,31 +569,9 @@ impl Projectiles {
                     }
                 }
                 ProjectileKind::RpgMissile => {
-                    // SeekThink follows only dots of the missile's own owner.
-                    let dot = if projectile.npc_owner().is_some() {
-                        projectile.npc_dot
-                    } else {
-                        self.laser_dot
-                    };
-                    if let crate::weapon_rpg::MissileOutcome::Explode =
-                        crate::weapon_rpg::missile_tick(
-                            &mut projectile,
-                            dot.as_ref(),
-                            scene,
-                            physics,
-                            dt,
-                        )
-                    {
-                        self.detonate_missile(
-                            &projectile,
-                            world,
-                            scene,
-                            physics,
-                            (player_feet, player_ducked),
-                            &mut damage,
-                        );
-                        alive = false;
-                    }
+                    let world = (world, &mut *scene, &mut *physics);
+                    let player = (player_feet, player_ducked);
+                    alive = self.tick_missile(&mut projectile, world, player, dt, &mut damage);
                 }
                 ProjectileKind::BugBait => {
                     if let Some(at) =
@@ -619,10 +606,10 @@ impl Projectiles {
                     alive = self.ball_tick(
                         &mut projectile,
                         scene,
-                        detonation::BallTick {
+                        balls::BallTick {
                             world,
                             physics,
-                            player_feet,
+                            player: (player_feet, player_ducked),
                             dt,
                         },
                         &mut damage,
@@ -648,64 +635,9 @@ impl Projectiles {
                 physics.remove_body(body);
             }
         }
-        self.active = survivors;
+        self.keep(survivors, scene);
         self.diagnostics.damage_events += damage.len() as u64;
         damage
-    }
-    fn ball_hit_npc(
-        &mut self,
-        projectile: &mut Projectile,
-        entity: &modkit_core::Entity,
-        id: usize,
-        world: &World,
-        scene: &mut Scene,
-        damage: &mut Vec<Damage>,
-    ) -> bool {
-        if entity.class() == "npc_strider" {
-            self.ball_explosion(projectile, scene, false);
-            return true;
-        }
-        let filtered = scene.passes_damage_filter(
-            world,
-            id,
-            projectile.owner,
-            crate::player_damage::DMG_DISSOLVE,
-        );
-        let passive =
-            scene.globals.is_on("gordon_precriminal") || scene.globals.is_on("citizens_passive");
-        if filtered && ball_dissolves(world, entity.class(), projectile.owner, passive) {
-            projectile.hit_entities.push(id);
-            damage.push(Damage {
-                target: DamageTarget::Entity(id),
-                amount: 0.,
-                kind: crate::player_damage::DMG_DISSOLVE,
-                dissolve: true,
-                direction: projectile.velocity.normalize_or_zero(),
-                origin: projectile.position,
-                attacker: projectile.owner,
-            });
-            projectile.struck_entity = true;
-            scene.sounds.push("NPC_CombineBall.KillImpact".into());
-        }
-        false
-    }
-    fn ball_explosion(&mut self, projectile: &Projectile, scene: &mut Scene, expired: bool) {
-        if expired {
-            self.diagnostics.ball_expirations += 1;
-        } else {
-            self.diagnostics.ball_collision_removals += 1;
-        }
-        self.effect(Effect {
-            id: 0,
-            magnitude: 0.,
-            kind: EffectKind::BallExplosion,
-            position: projectile.position,
-            normal: Vec3::Z,
-            at: scene.time,
-            radius: projectile.radius,
-        });
-        // Weapon balls expire with effects, not radial blast damage.
-        scene.sounds.push("NPC_CombineBall.Explosion".into());
     }
 }
 /// World::model_physics key of the frag model (skin 0).
@@ -717,136 +649,12 @@ pub fn quat_angles(rotation: glam::Quat) -> Vec3 {
     let (yaw, pitch, roll) = rotation.to_euler(glam::EulerRot::ZYX);
     Vec3::new(pitch, yaw, roll) * (180. / std::f32::consts::PI)
 }
-/// CPropCombineBall::IsAttractiveTarget for a player's ball: not striders, nor the
-/// player's allies (CLASS_PLAYER_ALLY / _VITAL); passive citizens still attract it.
-fn ball_attracted(class: &str, citizens_passive: bool) -> bool {
-    use crate::ai::relationships::{classify, Class};
-    class != "npc_strider"
-        && !matches!(
-            classify(class, citizens_passive),
-            Class::Player | Class::PlayerAlly | Class::PlayerAllyVital
-        )
-}
-/// CPropCombineBall::OnHitEntity for a player's ball: no hit on an NPC whose
-/// IRelationType toward the owner (the player) is D_LI; otherwise DissolveEntity, which
-/// refuses EFL_NO_DISSOLVE (set in Spawn by every citizen, Alyx, Barney, Breen, Eli,
-/// Kleiner, Mossman, the G-Man, scanners, manhacks, rollermines, turrets, gunships,
-/// antlion guards and bullseyes; SDK 2013 hl2/npc_*.cpp). The ball bounces either way.
-/// F4 per-spawn allegiance is not consulted here yet.
-/// CPropCombineBall::OnHitEntity's bShouldHit: the struck character's disposition toward
-/// the ball's owner is not D_LI (balls never dissolve the owner's friends).
-fn ball_dissolves(world: &World, class: &str, owner: Attacker, citizens_passive: bool) -> bool {
-    use crate::ai::relationships::{classify, Class, Disposition, Relationships};
-    const NO_DISSOLVE: &[&str] = &[
-        "npc_citizen",
-        "npc_alyx",
-        "npc_barney",
-        "npc_breen",
-        "npc_eli",
-        "npc_kleiner",
-        "npc_mossman",
-        "npc_gman",
-        "npc_fisherman",
-        "npc_cscanner",
-        "npc_clawscanner",
-        "npc_manhack",
-        "npc_rollermine",
-        "npc_turret_floor",
-        "npc_turret_ceiling",
-        "npc_turret_ground",
-        "npc_combinegunship",
-        "npc_antlionguard",
-        "npc_bullseye",
-        "npc_strider",
-    ];
-    if NO_DISSOLVE.contains(&class) {
-        return false;
-    }
-    let subject = classify(class, citizens_passive);
-    let owner = match owner {
-        Attacker::Player => Class::Player,
-        Attacker::Entity(id) => world
-            .entities
-            .get(id)
-            .map_or(Class::None, |e| classify(e.class(), citizens_passive)),
-        Attacker::None => Class::None,
-    };
-    subject == Class::None
-        || owner == Class::None
-        || Relationships::default().get(subject, owner).0 != Disposition::LI
-}
-fn ball_hittable_entity(entity: &modkit_core::Entity) -> bool {
-    let push = matches!(
-        entity.class(),
-        "func_door"
-            | "func_door_rotating"
-            | "func_movelinear"
-            | "func_rotating"
-            | "func_brush"
-            | "func_wall"
-            | "func_wall_toggle"
-            | "prop_door_rotating"
-    );
-    !push
-        || entity
-            .get("health")
-            .and_then(|value| value.parse::<f32>().ok())
-            .is_some_and(|health| health > 0.)
-}
-fn whiz_near_player(position: Vec3, velocity: Vec3, player_feet: Vec3) -> bool {
-    let delta = player_feet - position;
-    // Native WhizSoundThink uses a normalized target direction dotted with
-    // velocity, then distance to the next two Source ticks, not an origin sphere.
-    if delta.normalize_or_zero().dot(velocity) <= 0.5 {
-        return false;
-    }
-    let segment = velocity * 0.03;
-    let along = (delta.dot(segment) / segment.length_squared().max(1e-6)).clamp(0., 1.);
-    player_feet.distance(position + segment * along) < 200.
-}
-fn guide_ball(projectile: &mut Projectile, world: &World, scene: &Scene, physics: &Physics) {
-    let direction = projectile.velocity.normalize_or_zero();
-    let mut best = None;
-    for (id, entity) in world.entities.iter().enumerate() {
-        if !entity.class().starts_with("npc_")
-            || !ball_attracted(
-                entity.class(),
-                scene.globals.is_on("gordon_precriminal")
-                    || scene.globals.is_on("citizens_passive"),
-            )
-            || scene.states[id].killed
-            || !scene.states[id].visible
-        {
-            continue;
-        }
-        let target = scene.states[id].origin + Vec3::Z * 36.;
-        let delta = target - projectile.position;
-        let distance = delta.length();
-        let dot = direction.dot(delta.normalize_or_zero());
-        let attractive = if projectile.struck_entity {
-            distance <= 512. && dot > 0.
-        } else {
-            distance <= 2048. && dot > 0.966
-        };
-        if attractive
-            && physics
-                .projectile_ray(projectile.position, target, &[id])
-                .is_none()
-            && best.is_none_or(|(_, old)| distance < old)
-        {
-            best = Some((delta, distance));
-        }
-    }
-    if let Some((delta, _)) = best {
-        projectile.velocity = delta.normalize_or_zero() * projectile.velocity.length();
-    }
-}
 
 #[cfg(test)]
 mod tests {
     #[test]
     fn player_combine_balls_dissolve_enemies_and_bounce_off_no_dissolve_and_allies() {
-        use super::{ball_dissolves, Attacker};
+        use super::{balls::ball_dissolves, Attacker};
         let world = World {
             entities: vec![modkit_core::Entity {
                 properties: vec![("classname".into(), "npc_combine_s".into())],
@@ -1021,7 +829,9 @@ mod tests {
             body: None,
             grounded: false,
             owner: Attacker::Player,
+            ball: None,
             bomb: None,
+            guidance: None,
             npc_dot: None,
             model_path: None,
             path: Vec::new(),
@@ -1612,17 +1422,17 @@ mod tests {
     }
     #[test]
     fn whiz_sound_uses_forward_segment_distance_and_half_second_throttle() {
-        assert!(!whiz_near_player(
+        assert!(!balls::whiz_near_player(
             Vec3::ZERO,
             Vec3::X * 1000.,
             Vec3::X * 250.
         ));
-        assert!(whiz_near_player(
+        assert!(balls::whiz_near_player(
             Vec3::ZERO,
             Vec3::X * 1000.,
             Vec3::X * 220.
         ));
-        assert!(!whiz_near_player(
+        assert!(!balls::whiz_near_player(
             Vec3::ZERO,
             -Vec3::X * 1000.,
             Vec3::X * 100.
@@ -1663,10 +1473,8 @@ mod tests {
         );
         assert_eq!(projectiles.active[0].next_whiz, 0.53);
     }
-    #[test]
-    fn frag_prism_lands_on_its_side_and_rolls_about_its_long_axis() {
-        // A 12-sided prism like w_grenade.phy (synthetic copy; radius 1.808, 8.9 long),
-        // thrown upright like Fraggrenade_Create's vec3_angle lob onto a floor at z 64.
+    /// A 12-sided prism like w_grenade.phy (synthetic copy; radius 1.808, 8.9 long).
+    fn world_with_a_prism() -> World {
         let mut world = World::default();
         let mut vertices = Vec::new();
         for k in 0..12 {
@@ -1699,6 +1507,55 @@ mod tests {
                 ..Default::default()
             },
         );
+        world
+    }
+    #[test]
+    fn a_hard_throw_stays_on_this_side_of_a_thin_wall() {
+        let world = world_with_a_prism();
+        for spin in [0., 300., 600., -900.] {
+            let mut scene = Scene::new(&world);
+            let mut physics = Physics::new(&world);
+            let wall = ColliderBuilder::cuboid(8. / 39.37, 500. / 39.37, 500. / 39.37);
+            physics
+                .colliders
+                .insert(wall.translation(Vec3::new(208. / 39.37, 0., 0.)));
+            physics.tick(0.015);
+            let mut projectiles = Projectiles::default();
+            let spawn = ProjectileSpawn {
+                angles: Some(Vec3::ZERO),
+                angular_velocity: Vec3::new(600., spin, 0.),
+                ..ProjectileSpawn::basic(
+                    ProjectileKind::FragGrenade,
+                    Vec3::ZERO,
+                    Vec3::new(1200., 0., 120.),
+                    0.,
+                    Ballistics {
+                        damage: 125.,
+                        radius: 250.,
+                        mass: 0.,
+                        lifetime: 3.,
+                    },
+                )
+            };
+            projectiles.spawn(spawn, &mut scene);
+            let mut farthest = 0f32;
+            for tick in 0..60 {
+                scene.time = f64::from(tick) * 0.015;
+                let player = Vec3::splat(9999.);
+                projectiles.tick(&world, &mut scene, &mut physics, player, false, 0.015);
+                physics.tick(0.015);
+                farthest = farthest.max(projectiles.active[0].position.x);
+            }
+            // The wall is 200 to 216; turning, it may dip into it for a step.
+            let rest = projectiles.active[0].position.x;
+            assert!((190.0..208.).contains(&farthest), "{farthest}");
+            assert!(rest < 190., "{rest}");
+        }
+    }
+    #[test]
+    fn frag_prism_lands_on_its_side_and_rolls_about_its_long_axis() {
+        // Thrown upright like Fraggrenade_Create's vec3_angle lob onto a floor at z 64.
+        let world = world_with_a_prism();
         let mut scene = Scene::new(&world);
         let mut physics = Physics::new(&world);
         physics.colliders.insert(

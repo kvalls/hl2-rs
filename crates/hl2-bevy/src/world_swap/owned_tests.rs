@@ -526,7 +526,10 @@ fn the_outdoors_change_without_a_load() {
     };
     let fog = |l: &Live| {
         let fog = &l.game.scene.fog;
-        let samples = (fog.world_sample(Vec3::X, 0.), fog.sky_sample(Vec3::X));
+        let samples = (
+            fog.world_sample(Vec3::X, 0., true),
+            fog.sky_sample(Vec3::X, true),
+        );
         (fog.controllers.len(), samples)
     };
     let shadows = |l: &Live| hl2_simulation::shadows::ShadowControl::from_world(&l.game.world);

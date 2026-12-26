@@ -14,6 +14,8 @@ pub(crate) struct Body {
     pub wet: hl2_simulation::swimming::Wet,
     /// How fast his keys and the suit let him go.
     pace: hl2_simulation::suit_power::Pace,
+    /// He holds a mounted gun and has put his weapon away.
+    pub at_gun: bool,
 }
 
 impl Gameplay {
@@ -26,6 +28,7 @@ impl Gameplay {
         keys: bool,
     ) -> Input {
         let now = self.scene.time;
+        input.no_steps = !self.scene.player_steps_up();
         self.body.wet.before_move(player, &mut self.scene.sounds);
         let no_sprint = self.scene.globals.is_on("suit_no_sprint");
         let Some(power) = self.scene.flashlight.power() else {
@@ -129,6 +132,11 @@ impl Gameplay {
                 .or_else(|| (game.impacts).ground_property(&world, physics, &game.scene, at, 4.))
                 .map(|prop| game.impacts.step_surface(&prop))
         };
+        if self.scene.watches_ground(&world) {
+            let ground = || surface_at(self, player.feet).map(|s| s.material);
+            let ground = player.grounded.then(ground).flatten();
+            self.scene.player_stands_on(&world, ground);
+        }
         let mut steps = Vec::new();
         let mut footsteps = std::mem::take(&mut self.body.footsteps);
         let walked = || match before.water_surface().filter(|_| !before.on_ladder) {

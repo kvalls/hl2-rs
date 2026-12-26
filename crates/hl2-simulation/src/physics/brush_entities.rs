@@ -8,6 +8,7 @@ use modkit_core::World;
 use rapier3d::prelude::{ActiveHooks, ColliderBuilder};
 
 pub(super) mod pushers;
+mod strikes;
 
 impl Physics {
     /// One collider per brush of each solid brush entity, at its spawn pose. A brush with no

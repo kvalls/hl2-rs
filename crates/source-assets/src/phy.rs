@@ -494,6 +494,16 @@ pub fn ragdoll(entries: &[keyvalues::Entry]) -> Option<Ragdoll> {
     (ragdoll.solids.len() > 1 || !ragdoll.constraints.is_empty()).then_some(ragdoll)
 }
 
+/// The pieces a model's .phy lists, none without one.
+pub fn read_breaks(vfs: &crate::vpk::Vfs, model: &str) -> Vec<modkit_core::BreakModel> {
+    let phy = format!("{}.phy", model.trim_end_matches(".mdl"));
+    let data = vfs.read(&phy).ok().flatten();
+    let entries = data.and_then(|data| read_keyvalues(&data).ok());
+    entries
+        .map(|entries| break_models(&entries))
+        .unwrap_or_default()
+}
+
 /// CBreakParser (props_shared.cpp): the `break` blocks of the PHY KeyValues, in file
 /// order. Unknown keys (placement, multiplayer_break, velocity) are ignored.
 pub fn break_models(entries: &[keyvalues::Entry]) -> Vec<modkit_core::BreakModel> {

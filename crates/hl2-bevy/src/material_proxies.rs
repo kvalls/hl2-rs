@@ -11,11 +11,50 @@ pub struct TwoTextureDraw {
     pub base: Vec<Handle<Image>>,
     pub second: Vec<Handle<Image>>,
 }
+/// A single texture whose frame a `material_modify_control` sets, on this model.
+#[derive(Component)]
+pub struct ModifiedFrames {
+    pub model: usize,
+    pub material: String,
+    pub frames: Vec<Handle<Image>>,
+}
+/// The frame that the map has set for this material on this model.
+fn chosen<'a>(
+    game: &Gameplay,
+    (model, material): (usize, &str),
+    frames: &'a [Handle<Image>],
+) -> Option<&'a Handle<Image>> {
+    let frame = game.scene.parts.material_frames.of(model, material)?;
+    frames.get(frame).or(frames.last())
+}
+
+/// Shows the frames that the map has set.
+pub fn present_modified(
+    game: Res<Gameplay>,
+    draws: Query<(&ModifiedFrames, &MeshMaterial3d<SourceMaterial>)>,
+    mut materials: ResMut<Assets<SourceMaterial>>,
+) {
+    for (modified, handle) in &draws {
+        let Some(frame) = chosen(
+            &game,
+            (modified.model, &modified.material),
+            &modified.frames,
+        ) else {
+            continue;
+        };
+        let changed = materials.get(&handle.0).is_some_and(|m| m.base != *frame);
+        if changed && let Some(mut m) = materials.get_mut(&handle.0) {
+            m.base = frame.clone();
+        }
+    }
+}
+
 pub fn present(
     game: Res<Gameplay>,
     sim: Res<Simulation>,
     draws: Query<(
         &TwoTextureDraw,
+        &Name,
         &MeshMaterial3d<SourceMaterial>,
         &bevy::camera::visibility::ViewVisibility,
     )>,
@@ -26,7 +65,7 @@ pub fn present(
     let eye = glam::Vec3::from_array(sim.eye().to_array());
     let player_center = eye - glam::Vec3::Z * sim.player.eye_height
         + glam::Vec3::Z * if sim.player.crouched { 18. } else { 36. };
-    for (draw, handle, visibility) in &draws {
+    for (draw, name, handle, visibility) in &draws {
         let center = draw
             .entity
             .and_then(|id| game.scene.states.get(id))
@@ -36,6 +75,8 @@ pub fn present(
             game.scene.time as f32,
             [draw.base.len(), draw.second.len()],
         );
+        let set = (draw.entity).and_then(|id| chosen(&game, (id, name.as_str()), &draw.base));
+        let base = set.unwrap_or(&draw.base[frames[0]]);
         let (_, uv) = draw.scroll.sample([1.; 3], game.scene.time as f32);
         let secondary_uv = Mat3::from_cols(
             Vec3::new(uv[0][0], uv[1][0], 0.),
@@ -49,10 +90,10 @@ pub fn present(
         if visibility.get()
             && materials
                 .get(&handle.0)
-                .is_some_and(|m| m.base != draw.base[frames[0]] || m.iris != draw.second[frames[1]])
+                .is_some_and(|m| m.base != *base || m.iris != draw.second[frames[1]])
             && let Some(mut m) = materials.get_mut(&handle.0)
         {
-            m.base = draw.base[frames[0]].clone();
+            m.base = base.clone();
             m.iris = draw.second[frames[1]].clone();
         }
         slots.write(
@@ -104,15 +145,18 @@ pub struct FlipbookDraw {
     pub mask: bool,
 }
 
+/// A draw, the name of its material and the entity it belongs to.
+type NamedDraw<'a> = (Entity, &'a Name, Option<&'a crate::rendering::SourceEntity>);
+
 /// Tags new draws of flipbook materials. Every draw is named after its material, so one system
 /// covers map, late-loaded and template draws alike.
 pub fn tag_flipbooks(
     mut commands: Commands,
     cache: Option<Res<crate::rendering::model_cache::ModelCache>>,
-    draws: Query<(Entity, &Name), Added<MeshMaterial3d<SourceMaterial>>>,
+    draws: Query<NamedDraw, Added<MeshMaterial3d<SourceMaterial>>>,
 ) {
     let Some(cache) = cache else { return };
-    for (entity, name) in &draws {
+    for (entity, name, model) in &draws {
         let Some(definition) = cache.definitions.get(name.as_str()) else {
             continue;
         };
@@ -132,7 +176,16 @@ pub fn tag_flipbooks(
                     .cloned(),
             })
             .collect::<Option<Vec<_>>>();
-        if let Some(frames) = frames {
+        let Some(frames) = frames else { continue };
+        if flipbook.modified {
+            if let Some(model) = model {
+                commands.entity(entity).insert(ModifiedFrames {
+                    model: model.0,
+                    material: name.as_str().to_owned(),
+                    frames,
+                });
+            }
+        } else {
             commands.entity(entity).insert(FlipbookDraw {
                 rate: flipbook.rate,
                 frames,

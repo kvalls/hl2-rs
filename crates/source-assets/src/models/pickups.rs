@@ -53,6 +53,14 @@ pub fn charger_model(class: &str) -> Option<&'static str> {
     })
 }
 
+/// What the loader treats an entity's model as: a dropship's container moves with its ship.
+pub fn model_kind(class: &str) -> &str {
+    match class {
+        "prop_dropship_container" => "prop_dynamic",
+        class => class,
+    }
+}
+
 /// Default world models for `item_ammo_crate` by `AmmoType` keyvalue (0..=9; Source SDK
 /// `game/server/hl2/item_ammo.cpp`).
 pub fn ammo_crate_model(ammo_type: i32) -> &'static str {

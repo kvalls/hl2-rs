@@ -43,6 +43,7 @@ impl Scene {
         if due > self.time {
             return;
         }
+        let over = self.script_over(world, id);
         self.states[id].post_idle_done = None;
         let flags = number(self.ent(world, id), "spawnflags", 0.) as u32;
         if self.states[actor].script_post_idle == Some(id) {
@@ -60,6 +61,21 @@ impl Scene {
             }
         }
         self.fire(id, "OnPostIdleEndSequence", actor);
+        if over {
+            self.remove_entity(id);
+        }
+    }
+
+    /// `m_bInitiatedSelfDelete`: a script that is not repeatable is removed once its post idle has
+    /// played and does not loop, and from then on no input reaches it.
+    pub(super) fn script_over(&self, world: &World, id: usize) -> bool {
+        let flags = number(self.ent(world, id), "spawnflags", 0.) as u32;
+        let Some((due, actor)) = self.states[id].post_idle_done else {
+            return false;
+        };
+        let loops = flags & SF_SCRIPT_LOOP_IN_POST_IDLE != 0
+            && self.states[actor].script_post_idle == Some(id);
+        flags & SF_SCRIPT_REPEATABLE == 0 && !loops && due <= self.time
     }
 
     /// The script named by `m_iszNextScript`: the first entity of that name (Activate's lookup),

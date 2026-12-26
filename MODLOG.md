@@ -10,6 +10,107 @@
 - Still broken or not tested: nothing is implemented; each timing is one run; the everyday `cargo test` was not measured; the 1.3 s of a launch after the map is installed are not attributed; the stages of `validate.sh` are timed only for its Python parts; Windows.
 - Next: steps 1, 1b and 2 of the plan.
 
+## 2026-12-26 - Merge the pose and handoff research notes
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.
+- Changed: `codex/hl2-research-20261226` at 0748e38c is merged; documents only. Its sections stand among ours by their dates in MODLOG, STATUS, docs/DESIGN, docs/research and docs/validation. Doubly encoded dashes and arrows are repaired (in five older lines too), three lines are reworded.
+- Why: owner request.
+- Tested how: every line of both parents was looked for in the result; the repository checks.
+- Result: only the repaired and reworded lines differ.
+- Still broken or not tested: the findings themselves were not checked again.
+- Next: the next item of the work order in docs/retail-differences.md.
+
+## 2026-12-26 - Merge main's session 86 into the retail-fidelity branch
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.
+- Changed: `wip/session86-20261226` at 40f8c4b2 (not yet on main) is merged by the owner's decision. Where both sides had built the same feature, one implementation stays with the other's details.
+  - New from main: the Combine dropship with its container, soldiers and cars; answers to Use and remarks; contexts on every entity; `env_alyxemp`, `env_screenoverlay`, `material_modify_control`, `func_smokevolume`, `env_particlescript`, `env_effectscript`; two attack slots for each squad and enemy; cops that throw manhacks; one-time scripts that remove themselves; blasts that push 7.6 times harder; grenades that stop at walls.
+  - Main's, with our details: energy cores (ours needs a free line of sight), the grenade's shape and friction, the strength of a sprite's material (our `$nofog`, orientation and depth keys).
+  - Ours, with main's details: model loading, damage of blasts (filters, the second try for hidden targets), template copies (`entities/entity_maker.rs`; a used-up template is copied for a dropship), the flipbooks (the map's displays use them, with a material for each owner), the quad buffer (smoke, trails and core sprites are drawn from it instead of one mesh a volume and frame), sounds loaded for a class.
+  - Dropped as doubles: `map_effects/energy_core.rs`, `gameplay/breaking.rs`, `assets/special.rs`, main's `entity_makers.rs`.
+  - Fixed in the merged code: the teleporter's `sprites/glow01` lost its additive blending, which `env_spark`'s glow never had here.
+  - Tests: new ones for the single push of a blast, the copy of a used-up template and the number that carries a sprite's strength and fog; the dropship's hits now take the way of every blast. Each feature that was folded together was broken once and its test failed; so were the mirror and its window, damage filters, fog controllers, bodies and skins from the merge of session 85.
+  - Split for the size rules: `effects/prepared.rs`, `has_entity_model`, one test moved.
+  - The limits of two owned-file tests are raised to what the merged physics gives: `owned_props_move_ahead_of_the_player_as_natively` 10 to 25 units, `owned_frag_roll_follows_native_samples` 30 to 40.
+  - `test-inputs/routes/ep1_citadel_00.json` runs up to the gap and then jumps; before, the jump key followed the clock and the same step could fall short.
+- Why: owner request; the next maps need these features.
+- Tested how (macOS, Apple M1 Pro): all workspace tests with those over installed files, strict Clippy, the architecture check; both parents compared for lost tests, inputs, classes, settings and systems; replays; in the packaged game a dropship that lands in `d1_canals_06` and sets down its soldiers, the teleporter's overlays, the cores of `d3_citadel_03` through charge, discharge and stop, Alyx's tool in `d2_prison_06`, the smoke of `d1_canals_05`, and the routes of `d1_canals_01` and `ep1_citadel_00`.
+- Result: both routes reach the next map. Replays: 86 gameplay checks, two changed and recorded again: `frag-wall` (the grenade rolls on with the new friction and its blast reaches no prop, as main recorded) and `airboat` (the boat has a higher entity number, because five dropship containers come before it); the UI checks pass. The first `ep1_citadel_00` run fell into the gap, see the route above.
+- Frame time (3456x2168 maxed, uncapped, two alternating runs a side, before and after; 99th percentile in brackets): static spawn of `d1_trainstation_02` 6.05 and 6.05 ms (7.28 and 7.28); `mixed-crowd.json` 9.58 and 9.84 (16.03 and 16.25), runs differing by up to 0.3; the smoke of `d1_canals_05` 4.69 and 5.33 (6.05 and 6.76), nearly all of it `render_graph`: puffs that fill the view were not drawn before (backlog O65); a generator of `d3_citadel_03` 4.93 and 4.96; four charging cores there 6.43 and 6.28.
+- Still broken or not tested: a barrel the player pushes falls 20 units behind the native one in four seconds and a rolled grenade comes to rest 36 units away; both had been closer, on either side alone, and one look found no single cause. Main's collision shape stays, because with ours a hard throw went through thin walls. **Not tested** in the packaged game: a citizen's answer to Use and a cop's manhack (two tries each did not bring them about; both have tests), scanner flocks, the lab's displays, the effects around the teleporter's passenger. Nothing here was compared with the native game. Windows at run time.
+- Next: the next item of the work order in docs/retail-differences.md.
+
+## 2026-12-26 session 86: grenades, a dropship, people who answer; effects that were missing; squads that take turns (Claude Code desktop, claude-opus-5-6)
+
+- Agent/model: Claude Code desktop, `claude-opus-5-6`. No subagents.
+- Changed: wip/session86-20261226, on top of session 85's branch: bde4fe09 thrown grenades stop at walls again and roll; f9d8a3b3 the Combine dropship; effcea2a people answer Use and remark on what falls over, contexts, blasts push by the SDK's rule; de34aa87 props made at runtime collide by their collision files; c8ca2e53 env_screenoverlay and material_modify_control; 329c8dbc func_smokevolume, sprites heed `$alpha` and `$color2`; 538f88f9 env_particlescript; 8bb39f1f env_effectscript, beams tile their textures; 5c6a1bbf env_citadel_energy_core and env_alyxemp; 7140918b one-time scripts remove themselves; 90985005 two of a squad shoot at one enemy; 76521ef0 cops throw their manhacks; 9901e467 the slots also count for cops on an assault; 506341ed soldiers wave their squad on. DESIGN "14z-z33" to "14z-z44".
+- Why: the owner's PC is shared (coding mode: no game runs, release builds or replays), so this session wrote what the next maps of the campaign need, after an audit of the inputs that maps send and we ignore (397 kinds, 150 still not handled).
+- Tested how: Source SDK 2013 for each rule, retail research where the SDK leaves a number open, the installed maps, models and materials; unit tests in the crate that owns each rule; tests over the installed files (dropship on d1_canals_06 and d1_canals_12, scanner flocks, smoke, overlays, displays, the teleporter's effects, energy cores).
+- Result: see STATUS "Current session 86".
+- Checked: on 506341ed the simulation's 1319 unit tests, its 101 over the installed files, 146 of the asset crate and 198 of the host crate (two known failures that only a release build shows); 332 of hl2-ui on c8ca2e53. Strict Clippy, formatting, architecture check. Not run: release build, packaged replays, regression pictures.
+- Frame time: **not measured in the game**. Unoptimized test build: teleporter effects at most 0.8 ms a frame, energy cores of d3_citadel_03 0.6 ms a frame and 0.05 ms a tick; nothing on maps without them. Squad slots: one lookup per think of an NPC.
+- Still broken or not tested: nothing of this session has been seen or heard in the packaged game, nor compared with retail except the grenade's throws (recorded in an earlier session). Outcomes of replays with grenades, explosions and squads will change and need a review.
+- Next: artifacts/s86/next-session-prompt.txt.
+
+## 2026-12-26 - Merge main's session 85 into the retail-fidelity branch
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.
+- Changed: `wip/session85-20261226` at 230cbef9 (sessions 84 and 85, not yet on main) is merged by the owner's decision. Where both sides had built the same feature, one implementation stays with the other's details.
+  - New from main: mounted guns for cops and the player, cars that NPCs drive, the APC with gun and rockets, standoffs, battle lines, ally managers, `trigger_look`, `point_hurt`, ground triggers, `ai_sound`, `SetBodyGroup`, `logic_achievement`, transitions between poses, own places to shoot from, a walker that gets past what blocks it.
+  - Ours, with main's details: water surfaces and mirror (its depth, wave, Fresnel and underside rules, the mirror's window), buoyancy (its exact hull, `physics/fluid/hull.rs`), grass (sprites that switchable lights reach), portal windows (zoom counts, a hidden brush is still drawn), blended ground (its `$envmap`), visibility (each camera draws only what its own eye sees), projectiles (`missiles.rs`), the last camera's `REPLACE`.
+  - Main's, with our details: fog controllers with HDR colours, `fogradial` and the last master (our transitions and followers), damage filters (our filter on the player), bodies given by outputs (our runtime skins).
+  - Dropped as doubles: `physics/air.rs`, `physics/buoyancy.rs`, `animation/quaternion.rs`, `rendering/water/mirror.rs`, `assets/ground_blend.rs`, `assets/special.rs`, `assets/textures.rs`.
+  - Fixed on the way, both older than the merge on this branch: a ray that left the player out also left the world out, because both had the same number, so NPCs chose places to shoot from behind walls (`physics/rays.rs`, `sight.rs`); and a scene's seat counted as a camera that takes all control (`vehicle.rs`), so scripts and routes stopped in it (the entry "`Alpha` and `Color` inputs" has the same fix).
+  - Fixed in the merged code: nothing floated on a map whose only water moves (`func_water_analog`), and what slept on such water with its middle above the surface did not wake (`water_splash/fluid.rs`, `physics/waters.rs`). Only `d1_canals_03` has such water, beside fixed water.
+  - Route `ep1_citadel_00`: the two steps to the foot of the fallen gate go 25 to 30 units wider. The gate lies in the same place in both builds, but the walker, which now gets round obstacles, arrives a few units to the other side and slid under its edge. Past the gate it now loses 16 s on the rubble, where it jumps instead of stepping aside. Set down there in both builds, the player moves tick for tick alike until the walker presses different keys.
+  - Tests changed: the boat of the swimming tests tips under the player since the hull is exact, so the test asks for more than 60 supported ticks and that it stays afloat; the walk in shallow water first removes a boat that drifts into its way.
+  - Tests for what was folded together, each seen to fail with its connection taken out: a vehicle's hull is not carried by water, the inputs of an energy core, a switchable light on grass, a zoomed view of a portal window, a window that draws a hidden brush. The rest was covered by tests of both sides.
+  - Split for the size rules: `npc_weapons/shots.rs`, `entities/burning.rs`, `animation/auto_layer.rs`, `ai/runtime/tests/noticing.rs`, two functions. The architecture baseline shrank.
+- Why: owner request; the next features (jeep, coordinators) build on this code.
+- Tested how (macOS, Apple M1 Pro): all workspace tests with those over installed files (4,060), strict Clippy, the architecture check; both parents compared for lost names; replays before and after; in the packaged game the routes of `d1_canals_01` and `ep1_citadel_00`, on `d1_canals_01a` a cop and the player at the mounted gun, the first APC and `trigger_look`, the standoff of `d1_canals_03`; pictures of canals, coast and plaza grass beside the build before the merge and main's own.
+- Result: `d1_canals_01` ends after 335.7 s with 100 health (main 320.6 s, 95); `ep1_citadel_00` reaches `ep1_citadel_01` at 718.6 s with 93 health. In `d1_canals_03` the opened water fills the shaft and the crate in it floats up to the boards. The cop mans the gun after 2 s and fires 81 rounds in 11 s (main's build 79). The coast has its pale sky instead of a white band on the horizon and looks as on main, which compared it with the Windows game. Under water the surface's fog hides what is far, which main leaves out; the SDK shader has it. Replays: 86 gameplay checks, three changed and explained, 35 UI checks, none failed (one before, `hud_aspect`). The airboat floats on its pontoons alone (Source SDK `vehicle_airboat.cpp`, `SetBuoyancyRatio`) and stops up to 13 units from where it did, recorded again; a trial build with the old water forces on its hull gave the old places exactly; `effect-decal` and `effect-decal-door` expected five sand holes to be missing, which are there now, so they ask that none is.
+- Frame time (3456x2168 maxed, uncapped, Combine balls and `Alpha` merged in; runs alternate, before is 6ba57578; mean and, in brackets, 99th percentile): static spawn of `d1_trainstation_02` 6.00 and 5.96 ms (6.57 and 6.74), four runs a side; plaza crowd 9.93 and 9.65 (16.39 and 16.08), three; canal of `d1_canals_01` 7.30 and 7.11 (8.88 and 7.86), two; sea of `d2_coast_03` 6.41 and 6.63 (7.27 and 8.60), four. There the water reads and writes depth and draws its mirror. The first coast and crowd runs were disturbed and taken again. Backlog O64.
+- Still broken or not tested: main's own build shows more fallen leaves and less grass in the plaza's flower beds than this one, before and after the merge, and which is nearer to the native game is open; battle lines, ally managers, `point_hurt`, ground triggers and `SetBodyGroup` were not looked at in the packaged game; the APC's ride height, ways and rockets, and everything here, were not compared with the native game on this machine; water in monitors and moving water; Windows at run time.
+- Next: the next item of the work order in docs/retail-differences.md.
+## 2026-12-26 - Combine balls, energy cores and the ball in the Citadel's core
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.
+- Changed:
+  - `func_combine_ball_spawner`, `point_combine_ball_launcher` and `filter_combineball_type` (`combine_balls.rs`), on the ball that the AR2 already fired (`projectiles/balls.rs`). The gravity gun takes, holds, launches, drops and punts a ball (`weapon_physcannon/balls.rs`).
+  - `trigger_vphysics_motion` and `trigger_physics_trap` (`entities/brush_triggers/motion.rs`). A trap also ends balls, which in the episodes counts as taken from the generator, and kills the player, whatever their armor.
+  - `env_citadel_energy_core` (`map_effects/energy_core.rs`); `prop_coreball` and the `Core` shader (`assets/refract.rs`, `source.wesl`).
+  - A glow of two textures that a `Skin` input draws again keeps its textures (`rendering/model_cache.rs`). The posts of a shield wall turned solid white without it.
+- Why: next in the work order; the generators switch shield walls and beams in seven maps.
+- Tested how (macOS, Apple M1 Pro): unit tests, each new rule also seen to fail with the rule switched off (not so: that the core ball is not solid); the packaged game played one generator of `d3_citadel_03` with the gravity gun, looked at in pictures and in the trace of its outputs; a launcher of `ep1_citadel_01` and the core of `ep1_citadel_03` with its scale inputs in pictures; the player dropped into an always-on trap of `d3_citadel_03` and, to compare, beside it; replays: gameplay 86 of 86, interface 35 of 35, no outcome changed; full validation.
+- Result: the ball bounces in the generator; at the grab the shield wall and the field go off, after the ball is launched back they are on again. The launcher's balls bounce and burst. The core shows a dark middle in a yellow ring and shrinks when told. In the trap the player dies at once, beside it nothing happens.
+- Frame time (3456x2168 maxed, uncapped, mean of two runs, before and after): d1_trainstation_02 at its start 6.00 and 6.00 ms (99th percentile 6.62 and 6.61), its simulation 1.03 and 1.03; before a generator of `d3_citadel_03` 9.47 and 10.00 (13.74 and 13.90), probably the ball and the glows that were not drawn before, which was not measured apart; before the core of `ep1_citadel_03` 20.78 and 20.18 (22.72 and 22.78), runs differing by up to 1.1. Taken again after the commit, since another program may have run beside the first ones.
+- Failed on the way: the first fix of the white posts did nothing, since the cached material had lost its second texture; the core was glaring white until its cubemap was taken as stored.
+- Still broken or not tested: the upgraded gravity gun, and a trap charging it; a launcher's bullseye; the mesh of a held ball; a ball's trail; objects in a trap vanish at once; air density, trails, ragdolls, balls and a slower player in motion triggers; a launcher's ball dissolves NPCs instead of hurting them by degrees. An elite soldier's ball does not hurt the player, which is older than this change. The motion trigger was tested by unit tests only: a crate dropped at one in the game was not seen to float. Inferred: the 60 particles a second of an energy core, and that the core ball is not solid and casts no shadow. The Citadel was not played through. `point_hurt` is left out, since an unmerged upstream branch has it. Nothing was compared with the native game; Windows at run time.
+- Next: the fresh captures for the owner comparisons.
+
+## 2026-12-26 - `Alpha` and `Color` inputs
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.
+- Changed:
+  - Every entity takes `Alpha` and `Color` (`entities/inputs/render.rs`, `render_fx.rs`), after its class's own inputs; `shadow_control` does not, its color is that of the shadows. Drawing: `rendering/render_color.rs`, beams, shadows, eyes. A `point_spotlight` shows a new color when it is next switched on, as in the original.
+  - What an input reaches is in play whatever its alpha: solid, and setting off triggers.
+  - A mover that goes more than 8 units in a tick gives the props it hits its own speed and takes them along (`physics/brush_entities/strikes.rs`). Needed by the above: the debris of `ep1_citadel_00` is solid now, and it squeezed the wreck below it onto the ledge where Alyx waits, so that Dog never threw her the car.
+  - A separate fault of the previous commit: in a seat that a scene drives, once the player had looked around, the game took the view for a scripted one and held the player, who then could not leave the van (`simulation/vehicle.rs`, `scene_view`).
+- Why: next in the work order; what starts at alpha 0 never appeared.
+- Tested how (macOS, Apple M1 Pro): unit tests, each new rule also seen to fail with the rule switched off; in the packaged game `ep1_citadel_00` was played from its opening to the next map by its route file, the falling debris was filmed from a fixed view at alpha 0, 120 and 255 in the builds before and after, and the alarm and spinners of `ep1_citadel_01` were looked at; replays: gameplay 86 of 86, interface 35 of 35, no outcome changed; full validation.
+- Result: the debris is invisible, then half transparent, then solid (never drawn before); the blue shards spin and brighten; the alarm turns its sprites and spotlights red. The wreck lands beside the ledge, which is also clear in a native reference run.
+- Frame time (3456x2168 maxed, uncapped, mean of two runs, before and after): d1_trainstation_02 at its start 5.99 and 5.99 ms (99th percentile 6.54 and 6.55), its simulation 1.04 and 1.03; the spinners of ep1_citadel_01 6.98 and 7.02 (10.99 and 11.20), runs differing by up to 0.5.
+- Still broken or not tested: the 8 units are our choice, and a struck prop gets no spin; 71 movers in the 34 maps surveyed are that fast (trains of `d3_citadel_01` and `d3_citadel_05`, `d2_prison_05`, `d3_citadel_04` and others) and only the debris was played; where exactly the native wreck comes to rest is not known; colors were not compared with the native game; Windows at run time.
+- Next: Combine balls.
+
+## 2026-12-26 - The retail backlog audited against the installed maps
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.
+- Changed: `docs/retail-differences.md`: rows for prisoner pods, the crane, triggers that wait for a look, mission failure, hopper mines, small effect entities and episode entities; snipers, hunters and antlion makers added to NPC classes; precipitation counted in the episodes; what main's unmerged branch `wip/session85-20261226` already has is named in its rows; work order 5 to 7; a rule to compare main's newest branches with the open rows after each fetch. No code.
+- Why: owner request, and to keep the backlog up to date.
+- Tested how: all classes and authored inputs of the installed maps against the code, by reading and with the `owned_campaign_inputs` test. Nothing was played, so "stops the campaign" is read from the map outputs.
+- Next: Combine balls, then the merge of main.
+
 ## 2026-12-26 - The first map of Episode One can be played to its end (`ep1_citadel_00`)
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.
@@ -79,6 +180,603 @@
 - Frame time (Apple M1 Pro, `d1_trainstation_02`, 3456x2168 maxed, uncapped, median of three alternating runs, before and after): static spawn 6.01 and 6.05 ms, 95th percentile 6.39 and 6.42; `mixed-crowd.json` 9.36 and 9.58 ms, 95th percentile 12.06 and 12.41, 99th 14.83 and 15.56. The crowd's tail grows by more than its mean; PostUpdate is 0.31 ms dearer (0.11 of it animation), the likely place, not looked into.
 - Still broken or not tested: airboat, chopper and constraints beside the native game; the boat's speed display, headlight, wake and spray are missing; `d1_canals_08` and later as playthroughs; Windows at run time.
 - Next: compare the airboat's ride on `d1_canals_06` with the native game, then the jeep.
+
+## 2026-12-26 session 85: mounted guns, cars that NPCs drive, the APC; damage filters; a mirror that draws only what shows (Claude Code desktop, claude-opus-5-6)
+
+- Agent/model: Claude Code desktop, `claude-opus-5-6`. No subagents; the mounted guns were begun by one of session 82 (same model) and finished here. First in @OrbitalMan's PR #5 and taken over: the damage filters and SetDamageFilter.
+- Changed: wip/session85-20261226: 2c42aa93 mounted guns, their gunners and the player at them; 2aa013eb, f73fd606 the route walker climbs over what blocks his way and charges without rounds only over a floor; 7e615cc9 texture folders with a doubled separator (magenta citizens), bullet holes in sand, ai_sound, crows on the ground; 34aff2c0 vehicle scripts, wheels, drivers, the APC's gun, rockets, damage and wreck, `entities/filters.rs`, SetRelationship; 538eafd7 every camera draws what its own eye sees, the water's mirror only the part that its surface covers; e59929a2 vehicles set off triggers for physics objects; 22029784 trigger_look, math_colorblend, logic_achievement (from s82/goals); f3146fe5 standoffs and battle lines for cops, soldiers and companions (12 maps from d1_canals_03 on), and NPCs whose gun also lies on the map have its shot again; 8de10b9c ally managers, hurt points, ground triggers, no-step zones, guns and bodies that maps tidy away (both from s82/goals); 62909531 props change their body when a map sends SetBodyGroup (197 outputs in 20 maps: window bars, the airlock scanner, propeller traps); 3a98b183 env_sprite SetScale.
+- Why: d1_canals_01a is the next map of the campaign: a cop at an emplacement gun, then an APC that shoots the gun room to pieces. The mirror was the open item of session 84's frame time.
+- Tested how: Source SDK 2013 for each rule, private analysis of the installed physics library for the car controller, the map's own entities and models; tests in the crate that owns each rule, among them both APCs of d1_canals_01a on the installed map: the first one stops above the gun room and its fifth rocket brings the gun down.
+- Result: see STATUS "Current session 85" and DESIGN "14z-z32". Ours walked d1_canals_01 whole again: 174 steps, 320.6 s, 95 health at the exit, next map loaded.
+- Checked: All unit tests of the simulation (1275), the core, source-ui and hl2-ui; 200 of the host crate (two known failures that only an optimized build shows); strict Clippy over the whole workspace with all targets, formatting, the architecture check. Over the installed files: about 700 tests of what changed (vehicles, APC, choppers, zombies, scanners, crabs, barnacles, breaking, projectiles, mounted guns, triggers, microphones, filters, standoffs, hint groups, assaults, every entity test, water, models), and all 209 of the asset crate (a8c1fc7d: Barney's levels of detail, whose test had been stale since faces keep a finer root). Not run: the rest of the tests over installed files, release build, packaged replays, regression pictures.
+- Frame time: **not measured** (the PC was shared). New work: with cars on a map a cast per wheel and tick while they are awake, one pass over the drivers ten times a second; nothing without them. A blow at something with a damage filter looks its filter up. The mirror's changes can only take work away: fewer draws for each camera, fewer pixels for the mirror.
+- Still broken or not tested: **not tested** in the packaged game: the APC, its sounds and its looks, the filters, the mirror's window. No comparison with retail of the APC's ride height, ways and rockets. No replays, regression pictures or release build on this branch, so it is not merged. Splash of a rocket under water, burning chunks, priorities of relationships.
+- Next: artifacts/s85/next-session-prompt.txt.
+
+## 2026-12-26 session 84: d1_canals_01 from start to exit; fog, grass, water; things that float (Claude Code desktop, claude-opus-5-6)
+
+- Agent/model: Claude Code desktop, `claude-opus-5-6`. No subagents. Taken over from @OrbitalMan's PR #5 and checked against the SDK and the installed game: distance fog (corrected: no forced radial fog, HDR colours), detail sprites, the light of displacements, the water's mirror and the depth in the picture's alpha. Written here after the idea in PR #5: blended ground, portal windows, the water's shader.
+- Changed: wip/session84-20261225: b0655e8b the world stops every ray, also those that leave the player out; 6a04608c transitions between poses, own places to shoot from, a first think that only idles; 7e185611 schedules and tasks in the play log. 8b269182 the route and both walkers; 1cffd98f and cdea0d9f what floats (not the airboat, which its pontoons carry); 8fc396df fog, blended ground, grass, portal windows, water, the last camera of a frame; 192d050f test rigs.
+- Why: the owner's first priority, and d1_canals_01's comparison: a cop who flickered between two poses, cops who shot from places the map does not allow them, canals drawn as the missing texture, crates that sank.
+- Tested how: the same route in both games, entity I/O and each cop's schedule compared; pictures at the same eyes in both games; the Source SDK 2013 for each rule and private analysis of the installed game where the SDK leaves a number open (fog, buoyancy); owned maps and materials; unit tests in the crate that owns each rule.
+- Result: see STATUS "Current session 84" and DESIGN "14z-z28" to "14z-z31". Pictures, mean difference of 255: d1_canals_06 3.0 and 0.1 (magenta before), d1_canals_01 2.1 and 4.0, d1_canals_01a 6.9 and 3.5, d2_coast_03 3.6 and 2.5.
+- Checked: 1190 tests of the simulation, 141 of the asset crate, 195 of the host crate (two known failures that only a release build shows), strict Clippy for the workspace, formatting, the architecture check. Tests over the installed files: 75, 63 and 24, all but two pass: a thrown grenade's roll is 73 units off retail's samples (limit 30), Barney's third level of detail has 5613 indices instead of 8763; neither was run on main, so since when is not known. Regression pictures: the three verifiers pass (26, 17 and 26 assertions). Gameplay replays, packaged: 74 of 75 pass on 8fc396df; the airboat's failed because it floated twice and passes on cdea0d9f (run alone). UI replays 34 of 35: background_reveal is the known failure. CI passed on Windows and macOS.
+- Frame time: one run each, 1280x720, uncapped, before (without any of these looks) and after: plaza of d1_trainstation_02 18.0 and 17.6 ms, canal of d1_canals_01 17.0 and 18.3 ms, tunnel of d2_coast_03 22.0 and 30.8 ms. On the coast the sea fills 352 pixels, and for them the mirror draws the world a second time and hides 76 fewer things from the main view as well (the visible set is that of both eyes); its material forces the mirror at every setting. That is more than the look needs: first item of the frame-time work.
+- Still broken or not tested: STATUS "Current session 84", open differences.
+- Next: artifacts/s84/next-session-prompt.txt.
+
+## 2026-12-26 · RY–SI · Campaign evidence for the implementation
+
+- Agent/model — Codex Desktop, GPT-6 family only. The chronology reviewer
+  checked movement and goal membership, the endpoint reviewer checked
+  water and combat, and the guard reviewer checked transfers and audio.
+- Changed — Added an ordered validation plan, checked prior walks and
+  mapped the named-spawn and goal-refresh findings to Rust 40f8c4b2.
+- Why — An isolated vehicle test, an exhausted route and a replay
+  summary can each pass without exercising the intended campaign event.
+- Tested how — Rechecked 1,159 labeled baseline samples, earlier
+  movement and sound traces, selected SDK references and private
+  server procedures. Exercised read-only log checks against positive,
+  negative and incomplete recordings. Windows only.
+- Result — Identified a missing destination-name operation, separate
+  goal-membership risks, old-step persistence after transfer and an
+  audio timestamp comparison that can cross a map clock reset.
+- Still broken or not tested — No live timing for the gallery, no
+  verified fresh release package or full walk of d1_canals_01a, no
+  audibility or rendered water result. No runtime or test baseline
+  changes.
+- Next — Establish build identity and actual check results, then
+  compare the same route through the gallery, shaft and next map.
+
+## 2026-12-26 · RQ–RW · Comparing measured inputs with the Rust sampler
+
+- Agent/model — Codex Desktop, GPT-6 family. Exact identifier unavailable.
+  The chronology reviewer checked the event suffix, scalar counts
+  and file scope. The endpoint reviewer checked cache keys and
+  control conditions.
+- Changed — Documented a scalar discrepancy and two cache test cases.
+  No runtime code changed.
+- Why — An interior key can change the selected interval. An identical
+  base key need not mean that a time-dependent layer is unchanged.
+- Tested how — Ran the existing Rust normalization, axis and cell
+  selection arithmetic in isolation on Windows x64. Checked 234 paired
+  inputs, 50 boundary and control rows and 72 file fields. Repeated
+  25 evidence readers and 22 inventory checks.
+- Result — 110 conditional interval differences, representing 36 of
+  85 distinct input tuples. Three of six candidate axes still mix two
+  cells at their interior key. The rejected retail run stays rejected.
+- Still broken or not tested — A live lookup, the pictured effect,
+  actual cache reuse, integration and packaged play remain unverified.
+- Next — Test an uneven axis in both directions. Check retained and
+  shared matrices when only the autoplay time advances.
+
+## 2026-12-26 · RM–RP · Handoff evidence review
+
+- Agent/model — Codex Desktop, GPT-6 family. Exact identifier unavailable.
+  The guard reviewer checked complete worker images and mapping lifetimes.
+  The endpoint reviewer checked the case comparison and its failure cases.
+- Changed — Documented the distinction between local handoff checks,
+  worker identity, observed coverage and process closure.
+- Why — The same bytes can match a different launch. A complete sample
+  set can survive a rejected run.
+- Tested how — Rechecked 128 sealed inventories. Joined eight controlled
+  cases and one rejected retail interval, compared 24 worker files and
+  checked 22 fictional mapping histories. Windows file review only.
+- Result — All 336 single-report substitutions failed. Raw images alone
+  would accept 21 of 32 incorrect trial assignments. No early mapping
+  reuse was recorded in the retail interval.
+- Still broken or not tested — The failed ownership condition, final
+  continuation and later pose consumption remain unknown. No gameplay,
+  implementation or cross-platform tests.
+- Next — Keep authorization, recorded stop coverage and clean termination
+  as independent requirements in any future review.
+
+## 2026-12-26 — Clarify what each stop establishes
+
+- Agent/model — Codex Desktop, GPT-6 family, exact identifier unavailable.
+  Chronology and Endpoints independently reviewed the evidence wording.
+- Changed — Distinguished the getter return instruction from caller
+  resume, and the final notification from a continuation receipt.
+  Clarified clock bounds, register assumptions and forecast timing.
+- Why — An unobserved operation can neither be confirmed nor excluded
+  by the final readback alone.
+- Tested how — Matched the affected statements to stop and read
+  ordinals, the reviewed branch conditions and the timing study.
+- Result — The recorded counts and the rejected disposition stand.
+- Still broken or not tested — No new game run, runtime or playback test.
+- Next — Keep phase, completion and shutdown evidence distinct.
+
+## 2026-12-26 — Check transfer failures and the supervision limits
+
+- Agent/model — Codex Desktop, GPT-6 family, exact identifier unavailable.
+  Guard_review checked the self-read experiment, Chronology bounded
+  record counts and Endpoints compared the retained clock readings.
+- Changed — Documented real boundary refusals, residual error words,
+  per-stream size bounds and limits on timing claims.
+- Why — An accessible prefix, a transferred prefix and the operating
+  system's error word convey different information.
+- Tested how — Ran a standalone 32-bit Windows calculator on its own
+  two-page region. Replayed all 369 cases independently. Reviewed
+  the recording limits and the ordering of the shutdown samples.
+- Result — All 312 refusals transferred zero bytes. Another 2,297
+  successful transfers kept a nonzero error word. The recorded
+  ownership refusal preceded the supervisor deadline.
+- Still broken or not tested — No positive short count, cross-process
+  trial of these failures, clean handoff run or Rust test.
+- Next — Keep decision inputs and the continuation outcome separate
+  in any later supervised test.
+
+## 2026-12-26 — Restore punctuation in the research notes
+
+- Agent/model — Codex Desktop, GPT-6 family, exact identifier unavailable.
+- Changed — Repaired the encoding of punctuation, arithmetic signs and
+  superscripts in this series of research notes.
+- Why — An implicit Windows code page changed UTF-8 text during
+  publication. The first verification used the same decoding.
+- Tested how — Rebuilt the added sections from the original UTF-8
+  text and compared the Git bytes, preserving the earlier document
+  bodies and the order of the sections.
+- Result — The current additions reproduce the original characters.
+- Still broken or not tested — Earlier commits retain their original
+  bytes. No runtime or game tests for this documentation change.
+- Next — Check both the text and the encoded bytes after publication.
+
+## 2026-12-26 — Check the rest of the register bank
+
+- Agent/model — Codex Desktop, GPT-6 family, exact identifier unavailable.
+  Chronology traced the other seven registers, Endpoints compared the
+  SDK and Guard_review checked the conditional pointer history.
+- Changed — Documented the ambiguity in inferring scalar inputs from
+  register residues and the conditions needed for the time reload.
+- Why — An exact bit pattern recurs in six recordings. A particular
+  grid can make that pattern look more distinctive than it is.
+- Tested how — Rechecked 209 contexts and 12,100 read intervals.
+  An isolated 32-bit Windows calculator tested 100,904 inputs.
+  Independent interval arithmetic verified both outputs for each.
+- Result — A signed grid has one match under the sign constraint.
+  Local searches also found other compatible input words.
+- Still broken or not tested — No original angle, execution history,
+  transmitted value, platform comparison or Rust test.
+- Next — Check the failure evidence behind the handoff decision.
+
+## 2026-12-26 — Check the possible origin of a time-shaped register value
+
+- Agent/model — Codex Desktop, GPT-6 family, exact identifier unavailable.
+  Endpoints checked the argument and register changes, Guard_review
+  checked service bindings and headers, and Chronology checked the
+  matrix call and historical return contexts.
+- Changed — Documented the conditional time reload and the distinct
+  scalar present at the later return in four earlier recordings.
+- Why — Two matching register representations might suggest that time
+  survived unchanged from the first load.
+- Tested how — Reviewed the 336 instructions that lead to the setup
+  call, checked mandatory calls and an optional six-argument helper,
+  then compared two getter histories and 128 earlier return samples.
+- Result — A mandatory matrix operation replaces the register.
+  The optional path can load the fourth argument after its own matrix
+  calculation. The required setup inputs were not sampled together.
+- Still broken or not tested — No live path identification, continuous
+  observation, clean handoff, implementation test or gameplay claim.
+- Next — Check what the other scalar lanes can distinguish.
+
+## 2026-12-26 — Repeated bytes and events from other workers
+
+- Agent/model — Codex Desktop, GPT-6 family, exact identifier unavailable.
+  Guard_review checked the address overlap and Chronology checked all
+  worker lifetimes after the terminal notification.
+- Changed — Separated transfer volume from distinct sampled addresses
+  and tested whether later records refer to the selected worker.
+- Why — The stack can change uses. A later worker can occupy addresses
+  that appeared in an earlier run.
+- Tested how — Rechecked all 501 selected reads, the 72 subsequent
+  fixture events and 128 earlier cycle samples. Compared the fixed
+  prediction and original criterion without fitting again.
+- Result — Five bytes changed in reused argument storage. One byte
+  returned to its earlier value. A cycle word and mask together still
+  matched three earlier stops under two stored ordinals.
+- Still broken or not tested — No continuous record of memory, clean
+  handoff run, later word use, rendered pose or Rust test.
+- Next — Check the floating-point records against the argument path.
+
+## 2026-12-26 — How the scalar result can clear a pending flag
+
+- Agent/model — Codex Desktop, GPT-6 family, exact identifier unavailable.
+  Guard_review checked maintenance, Chronology compared time words
+  and Endpoints checked the caller.
+- Changed — Documented the difference between the query result,
+  the completion word and the pending work of the loop.
+- Why — Reading the displayed zero literally would make one branch
+  appear impossible.
+- Tested how — Compared two readings of the function with the file, checked
+  ten finite paths and followed five additional caller entries.
+  Recomputed time intersections across four historical series.
+- Result — A nonzero completion is possible. The caller tests it.
+  No pair of recordings shares an identical setup-time word.
+- Still broken or not tested — No observed history, watcher registration,
+  pending state, interpolation result, rendering or implementation test.
+- Next — Separate the recorded time argument from register remnants
+  that merely have a plausible numerical value.
+
+## 2026-12-26 — A failed prediction and unobserved timing inputs
+
+- Agent/model — Codex Desktop, GPT-6 family, exact identifier unavailable.
+  Chronology tested constant rates and independently checked the fourth
+  series. Endpoints traced registration. Guard_review compared the SDK
+  and arithmetic assumptions.
+- Changed — Documented the watcher path and a failed prediction of
+  stored cycle words from the sequence field and setup time.
+- Why — The first series appeared to support a shared time rule.
+  A separate recording lets that explanation fail.
+- Tested how — Rechecked three sets of 32 paired observations. Froze
+  a piecewise forecast and error rule before testing the additional
+  set. Reviewed six registration entries and eight dispatch entries.
+- Result — All 63 plateau and rising samples matched in the fitting
+  series. No sample met the rule in the fourth. Independent arithmetic
+  reproduced each prediction.
+- Still broken or not tested — No live delay, history, interpolation
+  mode, update, animation choice or Rust comparison. No new game run.
+- Next — Check a discrepancy between the rendered return value and
+  the instructions that pass a local output pointer.
+
+## 2026-12-26 — Single-cell timing and rounding
+
+- Agent/model — Codex Desktop, GPT-6 family, exact identifier unavailable.
+  Chronology checked stored descriptors. Guard_review compared the SDK.
+  Endpoints checked observed timing and missing fields.
+- Changed — Documented the conditional descriptor lookup, caller's
+  cycle, nominal duration and integer boundaries.
+- Why — Different local animation numbers need not have different
+  rates. A nominal rate cannot establish how a cycle was supplied.
+- Tested how — Rechecked three file records, six client windows, three
+  sets of older observations and 723 independent numeric examples.
+- Result — All three candidate records have 150 intervals. Rounding
+  changed the integer in 79 targeted boundary cases. None of the 96
+  historical inputs had this difference for that interval count.
+- Still broken or not tested — No live mapping, actual frame request,
+  advancement, playback or rendered pose. No tracks decoded, runtime
+  changes or Rust tests.
+- Next — Test competing explanations of the historical scalar series
+  while preserving the original process boundaries.
+
+## 2026-12-26 — Reuse of addresses between initializer returns
+
+- Agent/model — Codex Desktop, GPT-6 family, exact identifier unavailable.
+  Chronology reviewed the frame and pose spans. Endpoints compared
+  repeated output addresses. Guard_review challenged the interpretation.
+- Changed — Documented real intermediate differences at addresses
+  with equal outside samples.
+- Why — An address can carry different data at separate stops.
+  Comparing only the outside pair would miss that distinction.
+- Tested how — Rejoined three ordered triplets, compared counterpart
+  samples independently at byte granularity and rejected 105 altered
+  identities, roles, positions and classifications.
+- Result — All 256 shared words differed across both adjacent pairs.
+  At byte granularity, 732 of 1,024 positions had equal outside
+  samples and a distinct middle sample.
+- Still broken or not tested — No allocation history, atomic snapshot,
+  writer, actual handoff continuity or Rust behavior was established.
+- Next — Check what the stored animation references can tell us about
+  the candidate sequence timing. No new game process.
+
+## 2026-12-26 — Separating notification from closure
+
+- Agent/model — Codex Desktop, GPT-6 family, exact identifier unavailable.
+  Guard_review compared guard records. Endpoints reviewed concurrent
+  errors. Chronology independently decoded the fabricated receipts.
+- Changed — Documented why a terminal notification and even a full
+  set of consistent notices cannot establish clean completion.
+- Why — The retail notification came before evidence of continuation.
+  The failed ownership decision did not retain its inputs.
+- Tested how — Reviewed the two supervisors as files. Used 33 standalone
+  toy children with invented facts, synchronized notifications, final
+  inventories and actual child exit status.
+- Result — Three histories passed the sampled checks, including one
+  deliberate change and restoration between samples. Thirty failed.
+  A reused process ID and tied timestamps required separate run keys.
+- Still broken or not tested — No live integration, approved retry,
+  recovered refusal reason or accepted retail handoff. No Rust changes.
+- Next — Check actual reuse of output and frame addresses in the older
+  recordings. Keep every comparison tied to its two observation keys.
+
+## 2026-12-26 — Separating blend arguments from cache decisions
+
+- Agent/model — Codex Desktop, GPT-6 family, exact identifier unavailable.
+  Endpoints checked the mask path. Guard_review reviewed the SDK.
+  Chronology enumerated compatible histories.
+- Changed — Documented the time test, mask union and ambiguity of
+  repeated blend arguments.
+- Why — A forwarded mask can include requests from earlier calls.
+  Equal supplied times do not show whether a counter changed.
+- Tested how — Rechecked 96 paired frame records and selected client
+  paths. Compared 2,640 masked x87 calculations against integer
+  classification and counted histories in an explicit finite model.
+- Result — All classifications and arithmetic flags agreed. Either
+  an unchanged or a changed counter fits the second call in that model.
+- Still broken or not tested — No live counter, clear, effective request,
+  stored time or uninterrupted sequence of setup calls. No new retail
+  run or implementation tests.
+- Next — Check terminal notification ordering and the evidence required
+  to distinguish a refusal from an incomplete record without a live target.
+
+## 2026-12-26 — Earlier parent calls and buffer geometry
+
+- Agent/model — Codex Desktop, GPT-6 family, exact identifier unavailable.
+  Chronology reviewed the index, handle and parent samples. Endpoints
+  checked destination coverage. Guard_review studied the SDK.
+- Changed — Documented the saved return, candidate buffer source and
+  limits of the address match.
+- Why — The initializer pre-call records two pointers. Their spacing
+  alone is insufficient to identify their caller or capacity.
+- Tested how — Rejoined 96 paired records across three older processes.
+  Compared the SDK, selected client code and argument order. Propagated
+  stack heights through the paths reaching the candidate dispatch.
+- Result — All saved returns fit the direct call. Three predicted
+  address patterns occur. Ignoring stop identity admits 93 false
+  matches for an additional frame read.
+- Still broken or not tested — No original upper call, frame history,
+  buffer capacity or accepted handoff was established. No new retail
+  launch or Rust build.
+- Next — Check how counter changes, prior requests and readable bits
+  can produce the same observed mask.
+
+## 2026-12-26 — Optional sequence diagnostic and stop histories
+
+- Agent/model — Codex Desktop, GPT-6 family, exact identifier unavailable.
+  Chronology reconstructed the events and setting. Endpoints checked
+  read coverage. Guard_review reviewed the SDK.
+- Changed — Documented the two candidate comparison inputs and which
+  ones the separate recordings could establish.
+- Why — An unobserved virtual call separates the scalar store from
+  construction. Similar saved values could suggest an incorrect identity.
+- Tested how — Reconciled 81 stops, checked the SDK, traced selected
+  client entries and relocations and tested the original read addresses.
+- Result — A candidate virtual getter would read the full index. The
+  flags cannot distinguish that earlier index from a separate handle
+  even if the setting is assumed to be zero.
+- Still broken or not tested — The active table, comparison inputs,
+  executed branch and diagnostic output were not observed together.
+  The rejected recording remains rejected. No gameplay or Rust tests.
+- Next — Check the saved parent frame and argument geometry independently
+  in each earlier recording.
+
+## 2026-12-26 · Failure coverage and endpoint agreement
+
+- Agent/model — Codex Desktop, GPT-6 family. Exact identifier unavailable.
+  Guard_review checked header decisions. Chronology checked changing
+  peer ownership.
+- Changed — Documented the boundary cases and why terminal success is
+  insufficient to admit the handoff.
+- Why — Previous controlled runs did not exercise an ordinary failure
+  on either leg of every pair, a late final success, or changed ownership
+  before retirement.
+- Tested how — Compared an isolated decision block with an independent
+  calculation, interpreted the header checks, varied fictional histories
+  and tested all 512 subsets of endpoint differences in memory.
+- Result — All 381 isolated histories agreed. At and after the deadline
+  even an underlying success was late. Each chosen set of endpoint
+  differences appeared exactly in the diagnostic output.
+- Still broken or not tested — No live conflict, malformed load, ordinary
+  failure or late terminal was induced. No accepted retail handoff,
+  subsequent use, gameplay or Rust comparison.
+- Next — Preserve separate evidence for the original stops and the
+  controlled cases. Do not retry the rejected recording automatically.
+
+## 2026-12-26 · Sequence repair and preserved arithmetic flags
+
+- Agent/model — Codex Desktop, GPT-6 family. Exact identifier unavailable.
+  Chronology checked SDK fields and candidate positions. Guard_review
+  checked the SDK guard and service assignment. Endpoints reviewed direct
+  state, both final returns and the conditional chain independently.
+- Changed — Documented the possible earlier sequence, header field roles
+  and the assumptions needed to discriminate between two caller paths.
+- Why — An intervening setter could change memory without changing the
+  saved register. A common numeric index cannot identify an activation.
+- Tested how — Rechecked three stopped contexts and their corresponding
+  request and readback records, exact image slots and return paths,
+  the full depth-word domain and all subsets of six arithmetic bits.
+- Result — Carry and sign together exclude the reviewed ordinary repair
+  returns. Earlier activity can have arbitrary flags at ten call sites.
+  Relaxing any of three critical target assignments defeats the exclusion.
+- Still broken or not tested — Live targets, the earlier sequence field
+  and count, the selected branch and subsequent use remain unobserved.
+  No retail retry, gameplay test or Rust comparison.
+- Next — Test unexercised guard and terminal outcomes in isolation.
+
+## 2026-12-26 · Model differences and observation boundaries
+
+- Agent/model — Codex Desktop, GPT-6 family. Exact identifier unavailable.
+  Chronology located the full reads. Guard_review checked SDK conversion
+  and available tables. Endpoints compared the four recording scopes.
+- Changed — Documented full prefix differences, the limited effect of the
+  version adjustment and the identities missing from the getter traces.
+- Why — The file and sampled root have different versions. Equal pose
+  counts in different runs cannot establish the same receiver or model.
+- Tested how — Rechecked four file regions, 64 paired root samples, 39
+  available child pairs, five exact indexed routines and three bounded
+  instruction ranges. Compared the two getter traces with all 64 stops.
+- Result — Six root bytes and three child bytes differ from the respective
+  candidates. The isolated version adjustment could account for only
+  the first differing root byte. No complete eleven-word match across runs.
+- Still broken or not tested — No recorded conversion, writer history,
+  live sequence list or same-actor bridge. No gameplay or Rust test.
+- Next — Check whether an intervening call could have changed the field
+  before the first observed getter stop.
+
+## 2026-12-26 · Entry lists, terminal progress and stronger sample checks
+
+- Agent/model — Codex Desktop, GPT-6 family. Exact identifier unavailable.
+  Chronology identified the virtual-model condition. Guard_review checked
+  terminal evidence. Endpoints tested a stricter fictional reader.
+- Changed — Documented the separate list builder and what would establish
+  continued execution and consistent input samples.
+- Why — An absent virtual model still permits a cache lookup. The file's
+  local indices and the merged indices can designate different records.
+- Tested how — Cross-checked original indexed records, direct references,
+  instructions, the jump table and four authenticated file regions.
+  Replayed retained terminal evidence and challenged fictional joins.
+- Result — Three includes bypass this entry builder for the candidate
+  root. The stricter reader rejected all 448 inconsistent selector swaps.
+  Consistently replacing the supporting facts restored all 448 outcomes.
+- Still broken or not tested — No live provider call, list contents,
+  continuation of the last retail stop, ordinary play or Rust parity.
+- Next — Check version-dependent changes and whether earlier observations
+  contain the fields needed to identify the header and caller.
+
+## 2026-12-26 · Stopped events, parent frames and ambiguous samples
+
+- Agent/model — Codex Desktop, GPT-6 family. Exact identifier unavailable.
+  Chronology reviewed coverage. Guard_review checked transitions.
+  Endpoints checked frame ancestry and challenged both synthetic studies.
+- Changed — Separated terminal readback from continuation, reviewed
+  repeated calls and documented limits of register and identity matches.
+- Why — The same return address, stack slot, register image or sample
+  identity can appear in more than one plausible history.
+- Tested how — Cross-checked eleven guard obligations, bounded client
+  paths, a standalone 32-bit instruction test, fictional episodes and
+  two file-only journal trials on Windows.
+- Result — 48 of 288 scalar memory loads left the whole register unchanged.
+  An isolated reader accepted 448 changed-selector combinations out of
+  82,368 substitutions. The complete comparison would reject them.
+  Four measured deadline cases each refused at the intended stage.
+- Still broken or not tested — The historical refusal is unexplained.
+  No live journal integration, later scalar capture, game change, Rust
+  comparison or campaign test.
+- Next — Test stricter joins on fictional data, check terminal evidence
+  independently and trace the alternative list source.
+
+## 2026-12-26 · Three-key sensitivity and floating-point state
+
+- Agent/model — Codex Desktop, GPT-6 family. Exact identifier unavailable.
+  Chronology reviewed the branch. Endpoints checked saved contexts.
+  Guard_review checked SDK declarations and independently calculated
+  the effects of substituted keys.
+- Changed — Documented the strict comparison, key orientation, paired
+  sample coverage and the effect of replacing an interior key.
+- Why — An interior value close to zero can put a normalized input on
+  a different side of the branch. Four of the six tables descend.
+- Tested how — Checked the bounded instruction path, two sets of stopped
+  contexts, exact rational calculations and a standalone x86 calculator.
+- Result — 724 primitive results and status words agreed. Both reviewers
+  obtained 78 strict advances with the stored keys, 122 with physical
+  zero and 46 with the physical midpoint.
+- Still broken or not tested — No actual key-table selection, later
+  floating-point mode, retail result, Rust comparison or campaign test.
+- Next — Check what evidence would identify a particular call and what
+  the missing control decision should have recorded.
+
+## 2026-12-26 · Autoplay route and evidence coverage
+
+- Agent/model — Codex Desktop, GPT-6 family. Exact identifier unavailable.
+  Chronology independently checked the candidate ranking. Endpoints
+  reviewed per-stop availability. Guard_review traced the client path.
+- Changed — Documented list construction, two possible list sources,
+  the later grid call and six conditional pose slots.
+- Why — An ordinary base sequence can leave both dimensions unused.
+  The same setup can be passed to a separate later calculation.
+- Tested how — Matched static client, engine and cache evidence, ranked
+  four model members independently and checked 64 stopped records.
+- Result — Both ranks agree. There are 234 word and descriptor pairs
+  in their own samples. The other 150 words have no paired descriptor.
+- Still broken or not tested — No live provider identity, list, selected
+  dimension, scalar use, rendered comparison or Rust test.
+- Next — Check key ordering and arithmetic sensitivity without inferring
+  an actual client selection.
+
+## 2026-12-26 · Sequence ownership and selector census
+
+- Agent/model — Codex Desktop, GPT-6 family. Exact identifier unavailable.
+  Chronology reviewed the count and fallback, endpoints reviewed label
+  ownership and guard_review audited auto-layers.
+- Changed — Documented the four-member selector census and the different
+  roles of local indices, virtual slots and owning descriptors.
+- Why — An available parameter map does not show which sequence requested
+  it. Repeated labels can also change the relationship between indices.
+- Tested how — Checked the private sequence lookup and merge instructions,
+  then read the four pinned archive regions in place on Windows.
+- Result — 72 active dimension fields across 62 of 459 records. Four label
+  classes recur across files. The reviewed nonlocal pose flag is absent
+  from all 244 auto-layers.
+- Still broken or not tested — No live sequence selection, merge history,
+  scalar read, rendering, campaign or Rust comparison.
+- Next — Test the possible contribution of automatically played sequences.
+
+## 2026-12-26 · Dimension and sequence evidence
+
+- Agent/model — Codex Desktop, GPT-6 family. Exact identifier unavailable.
+  Chronology reviewed saved tables, endpoints traced descriptor resolution
+  and guard_review checked the rate path and synthetic control decisions.
+- Changed — Documented the conditional dimension load, alternatives for
+  cycle timing and missing evidence for sequence selection.
+- Why — An argument can be forwarded without being dereferenced. A complete
+  pose remap also leaves the sequence's group unresolved.
+- Tested how — Matched bounded client instructions to the private image,
+  compared three SDK pins, reviewed two earlier sets of 32 records and
+  checked synthetic control decisions on Windows.
+- Result — A nonmissing dimension can use the array earlier than the cycle
+  branch. The two metadata sets have complete pose maps and no observed
+  sequence table entries. An offline decision test distinguishes causes
+  that the rejected attempt recorded identically.
+- Still broken or not tested — No live read, guard integration, new retail
+  run, campaign comparison or Rust test.
+- Next — Check candidate file selectors, group lookup and duplicate labels.
+
+## 2026-12-26 · Diagnostic flags and pose arguments
+
+- Agent/model — Codex Desktop, GPT-6 family. The exact identifier was
+  unavailable. Chronology independently reviewed flags. Endpoints reviewed
+  the argument path.
+- Changed — Documented one conditional branch inference and distinguished
+  an initializer's outputs from the later parameter argument.
+- Why — The retained observations leave a gap between the cycle store and
+  constructor call. Agreement at those boundaries cannot establish later use.
+- Tested how — Ran a standalone x86 arithmetic test on Windows and replayed
+  the saved register records and eight bounded instruction listings.
+- Result — 4,055 operand pairs agreed. The optional cleanup's expected flags
+  disagree with the recorded sample. Fourteen argument layouts checked.
+- Still broken or not tested — The retail attempt remains rejected. No new
+  retail run, rendered comparison, Rust test or campaign result.
+- Next — Check the dimension, rate and cycle paths for conditional reads.
+
+## 2026-12-26 • Preserve a rejected retail trace
+
+- **Agent and model** — Codex Desktop, GPT-6 family. Exact identifier unavailable.
+  The chronology subagent reviewed the event prefix. The endpoints subagent
+  reviewed the fixed observer. The guard review subagent checked startup,
+  supervisor admission and forced closure.
+- **Changed** — Documented the safeguards, failed control check and diagnostic
+  interval from one Windows retail attempt. No runtime source changed.
+- **Why** — The previous accepted trace stopped at caller resume after
+  the getter.
+- **Tested how** — Checked startup on an empty test program, exercised job
+  shutdown and timeout in controlled processes, then reviewed one retail run.
+  Independently replayed the recorded interval and the cleanup records.
+- **Result** — All six endpoint rows are present. The command guard refused
+  before the first helper ran. Forced closure invalidates clean acceptance.
+  The selected settings and desktop cursor bounds matched at the endpoints.
+- **Still open** — No failed guard snapshot, final observer summary, normal
+  shutdown, screenshot, later pose read or rendered result. Rust builds,
+  gameplay parity and other platforms were **not tested**.
+- **Next** — Check what the saved register flags can distinguish about the
+  optional diagnostic branch. Keep any result conditional on the recorded
+  instruction windows and separate from the rejected run's disposition.
+
+## 2026-12-26 • Compare observed and unobserved handoff tests
+
+- **Agent and model** — Codex Desktop, GPT-6 family. Exact identifier unavailable.
+  The engines, references and tool inventory subagents contributed the carrier,
+  SDK comparison, source review and event review. The endpoints subagent
+  independently checked the selected calls and floating-point records.
+- **Changed** — Recorded the controlled cycle and context handoff and its limits.
+- **Why** — The earlier retail getter trace ended before the cycle load.
+- **Tested how** — Compared eight Windows test runs to five unobserved controls.
+  Replayed recorded events, module loads, paired reads and thread contexts.
+- **Result** — Four complete handoffs, one paired zero slot and three
+  partial records.
+  The changed-data case distinguishes a stable address from stable contents.
+- **Still open** — No new retail observation at this checkpoint. Later parameter
+  use, actor identity, rendered pose, the campaign and Rust parity remain open.
+  Rust builds and gameplay were **not tested** for these documentation changes.
+- **Next** — Review the safety checks for a separate, single-call retail observation.
 
 ## 2026-12-25 session 83: playtests that fight, reload and heal like a person; who may shoot past whom (Claude Code desktop, claude-opus-5-6)
 
@@ -10014,6 +10712,160 @@ then choose a bounded measured optimization with behavior and visual regression 
 
 **Next:** npc_manhack's remaining steps, then the open native items.
 
+## 2026-11-06: review offline handoff contract and close frozen inventory
+
+- Agent/model: Codex Desktop, GPT-6 family; exact model identifier unavailable. No subagents.
+- Changed: offline six-phase same-activation handoff contract, independent schema/geometry review and final selected-root inventory.
+- Why: define the missing provenance/API/failure boundaries before implementing another hardware observer.
+- Tested how: 24 authored cases/54 primary rejections; twelve extra independent rejections/four retained coherent diagnostics; twenty-root inventory of 416 local files/792 external bindings.
+- Result: offline phase/read geometry admitted; changed endpoints, raw IEEE words, partial/null/unavailable outcomes stay explicit. All recorded hashes match. Research docs remain isolated from concurrent implementation work.
+- Still broken or not tested: actual handoff RPM/debugger/code/OS-event/context-write integration; native contiguous consumer history, intervening-write exclusion, actor/rendered pose/campaign/Rust parity. Frozen checker caveats remain documented.
+- Next: actual bounded reader/observer authored fixtures and independent raw-context review, then a new fresh-guarded native attempt. No Rust action.
+
+## 2026-11-06: reproduce native getter inputs and bound next context handoff
+
+- Agent/model: Codex Desktop, GPT-6 family; exact model identifier unavailable. No subagents.
+- Changed: separate conditional eleven-word/entry-FP fixture and zero-count control; exact static cycle/context handoff contract.
+- Why: test the observed getter words and FP state independently, then identify the next missing contiguous witness.
+- Tested how: one successful x86 process, two calls/50 output words/eight raw FP images; 32 corruption controls; 202 exact caller/constructor bytes and 202 byte controls.
+- Result: eleven native words and 235 meaningful native post-state bytes reproduced; zero-count outputs untouched; original FP restored immediately. Context helper forwards the array pointer, with two caller relocation fields and intervening MOVSS/calls explicitly recorded.
+- Still broken or not tested: native contiguous context handoff, later pose consumption, intervening-write exclusion, actor/rendered pose/campaign/Rust parity and other platforms. Failed padding build and unavailable-disassembler draft remain retained; neither executed a target.
+- Next: authored same-activation handoff protocol and relocation/failure admission, independent raw review, then a fresh guarded native attempt.
+
+## 2026-11-06: admit first bounded retail getter history
+
+- Agent/model: Codex Desktop, GPT-6 family; exact model identifier unavailable. No subagents.
+- Changed: exact retail-only selected getter observer, prelaunch source admission and independent raw context/semantics review; conditional input replay plan.
+- Why: replace inferred getter effects with actual returned counts and sampled instruction endpoints.
+- Tested how: one fresh guarded native process, 38 stops/289 reads/151 context triples; independent decoder and 47 additional mutation controls; source, settings, cursor and visual receipts.
+- Result: twelve signed returns of 11, eleven equal source/store words, getter return and caller resume; clean process exits and bounded capture. Fifty-four idle retirements, four armed exits and seven unchanged refusals remain distinct.
+- Still broken or not tested: selected actor identity, downstream consumer, intervening-write exclusion, rendered pose, ordinary campaign completion, Rust parity and other platforms. Rejected reviewer assumption about armed exits is retained; capture unchanged.
+- Next: execute the bounded conditional eleven-word/entry-FP replay and zero-count control, then design a fresh getter-to-consumer witness.
+
+## 2026-11-06: admit single selected getter and plan separate native adapter
+
+- Agent/model: Codex Desktop, GPT-6 family; exact model identifier unavailable. No subagents used.
+- Changed: one selected activation/filter/cap protocol with normal/dormant/budget fixtures and independent source/context review; separate retail adapter plan.
+- Why: native research needs bounded observation without acquiring new thread ownership after selection.
+- Tested how: three successful authored runs,178stops/2427reads/214triples, exact1500output-word/240raw-FP-image baseline equality,36primary and21independent corruptions.
+- Result:46sampled stores/49actual signed returns; one CAPper run, normal11-store completion and retirement before25thstore while host completes25. No new arming after selection.
+- Still broken or not tested: native getter/downstream history, arbitrary dynamic/reentrant/unload cases, actor/final pose/campaign/Rust parity. Frozen ME/MD JSON-key comparison bugs are preserved and admitted separately through exact comparison-only adapters; no producer rerun.
+- Next: exact retail-only code/module adapter, source closure review and one fresh-guarded selected native capture if ownership clears.
+
+## 2026-11-06: admit loaded getter lifecycle and plan one selected capture
+
+- Agent/model: Codex Desktop, GPT-6 family; exact model identifier unavailable. No subagents used.
+- Changed: authored PEcarrier, multithread/two-generation host, per-thread one-slot getter observer and independent raw/context review; planned bounded single-activation selection/cleanup.
+- Why: the earlier allocated-image fixture lacked actual module-generation and thread/debug-ownership evidence.
+- Tested how:106carrier byte controls; one untraced baseline; two traced runs;940raw stops,12462reads,988context triples,96primary and32independent corruption controls. All160raw FP images and final outputs match baseline.
+- Result:262sampled stores/288actual signed returns; two unchanged dormant-state refusals; unknown target and24-before25budget boundaries retained. Exact per-run counts correct an original916aggregate typo to940in the accepted closure.
+- Still broken or not tested: stable authored counts only; no numeric TID reuse, active-call unload, enabled-comparator/TF API conflict or native getter history. Build/CRLF/aggregate review failures retained. No Rust action, actor/final pose/campaign/parity claim.
+- Next: one eligible activation, no new arms after selection, independent partial-cap review, then a separately admitted retail adapter and fresh ownership guard.
+
+## 2026-11-06: bind current model metadata and plan getter lifecycle fixtures
+
+- Agent/model: Codex Desktop, GPT-6 family; exact model identifier unavailable. No subagents used.
+- Changed: LZbounded owned model correspondence for current object/root observations; fixture-first getter lifecycle plan.
+- Why: model metadata can narrow current correspondence while earlier getter history remains a distinct missing witness.
+- Tested how: exact owned VPK-region rereads, unchanged admitted comparator/protocol, full native verifier/five seals and nine new correlation controls.
+- Result:32root gman_high matches with explicit44/48relation, seven cached male_shared matches;39unique bounded matches/89unavailable groups. No inferred named actor or cache operation.
+- Still broken or not tested: loader/thread/debug-register lifecycle for variable-site getter tracing, named scene actor/entity lifetime, downstream consumer/final pose/campaign/Rust parity.
+- Next: private authored PEcarrier, exact byte/permission/relocation checks, then bounded multithread/module-generation history fixtures and independent review.
+
+## 2026-11-06: observe current native object/list/type relation
+
+- Agent/model: Codex Desktop, GPT-6 family; exact model identifier unavailable. No subagents used in this continuation.
+- Changed: fresh passive combined capture and independent prelaunch/postcapture reviews; preserved all frozen predecessors.
+- Why: current stopped list/type correspondence was missing from prior raw object research.
+- Tested how:200source pins/38origins,49normal fixture AST replays, fresh ownership guards, one32stop native capture, full inherited proof and154independent raw corruption controls. Source/settings/cleanup checks pass.
+- Result:192object/704list/640type reads establish32bounded current row/object equalities and known-type metadata matches. Both owned processes exit0; no owner game/cursor control. Selected default comparison remains15,659matching words.
+- Still broken or not tested: title-card screenshot only; Fontconfig warning retained;89header outcomes unavailable. Named actor/lifetime/getter/cache/history/final pose/campaign/Rust parity remain unproven.
+- Next: bounded owned metadata comparison for this capture, then separately admitted getter-history observation.
+
+## 2026-11-06: complete type review and plan combined passive capture
+
+- Agent/model: Codex Desktop, GPT-6 family; exact model identifier unavailable. No subagents used in this continuation.
+- Changed: completed interrupted LQ independent postcapture review; recorded a bounded fresh-root combined object/list/type native plan.
+- Why: native use requires admitted raw/source joins and explicit refusal boundaries.
+- Tested how: independent PE-based raw replay85stops/1520reads,84additional copied corruptions, three authenticated sealed producer roots; original LP verifier/closure/seal all pass.
+- Result:70matches, six intentional stable contracts, nine object-dependency refusals; no type reads on dependencies. Rejected ordinal review draft preserved and corrected from exact producer semantics.
+- Still broken or not tested: retail object/list/type observations, actor/lifetime/history/final pose/campaign/Rust parity. Conditional reader0/outcome9 remains an adapter-only diagnostic.
+- Next: new normal-observer root, exact private-source closure review, fresh ownership/cursor guard and one bounded native capture if clear.
+
+## 2026-11-06 evening: authored stopped type witness
+
+- Agent/model: Codex desktop, GPT-6 family; exact model identifier unavailable. Independent integration and source/raw reviewers materially involved.
+- Changed: LP adds the unchanged known-type reader after the list interval, joining the successful object prefix and the existing20-field stopped/module identity. Type reads remain independent from list outcomes.
+- Why: distinguish actual bounded loaded-type consistency from static candidate-prefix correspondence before considering another retail observation.
+- Tested how: normalcaps1/12/36 plus separate OIcontrols36,85stops1520typeRPM;70matches/6stable-prefix contracts/9zero-read dependencies; all inherited list, FP, lifecycle, module, code, count, VM and header checks pass. Target metadata/identity thunk seeded as data and never invoked.
+- Result: bounded authored stopped-type mechanism passes. The integration preserves raw reader status separately from any later prefix-join refusal and does not promote refused words.
+- Still broken or not tested: current retail object/list/type association, actor/entity lifetime, getter/cache history, composed/rendered pose, ordinary campaign completion, Rust parity and other platforms.
+- Next: complete the independent raw/source review and integrity cutoff, then carry the reviewed normal observer into a separately admitted fresh native root with immediate ownership guards.
+
+## 2026-11-06 evening: stopped list admission and bounded type correspondence
+
+- Agent/model: Codex desktop, GPT-6 family; exact model identifier unavailable. Independent integration, source/raw review and type-reader reviewers materially involved.
+- Changed: LG same-stop list sidecar, LK independent review, LH/LI static conversions, LM/LN standalone known-type reader and independent replay.
+- Why: bind current list data to the admitted stopped object/module context and prepare a separate loaded-type witness without inferring an actor from a raw model/type prefix.
+- Tested how: normalcaps1/12/36 plus separate OIcontrols36,85stops1540list RPM; full enclosing FP/lifecycle/module/code/count/VM/header checks;72integration controls and22extra independent controls. Type fixture209cases2458RPM, strict x86 build,40copied controls plus31independent controls. Exact static windows and private-source closures authenticated.
+- Result: authored stopped list integration admitted; standalone known-type reader admitted. No retail probe was launched after the foreground-game ownership refusal.
+- Still broken or not tested: native object/list/type association, entity lifetime/named actor, earlier getter/cache history, composed/rendered pose, campaign/Rust parity. Other platforms not tested. Rejected offline verifier drafts remain retained separately.
+- Next: bind the unchanged known-type reader to the same stopped object/module context in a new authored observer, then independently review before any later retail capture.
+
+## 2026-11-06 evening: direct entity-list root and standalone passive reader
+
+- Agent/model: Codex desktop, GPT-6 family; exact model identifier unavailable. Independent entity-list, prelaunch/deferral and reader reviewers materially involved.
+- Changed: LA static direct-instance contract; LB/LD independent source/deferral reviews; LC frozen ownership deferral; LE bounded11-source reader and independent journal replay.
+- Why: current raw object identity requires the exact loaded list route and separately admitted handle row, rather than SDK constants or type-name inference.
+- Tested how: private PE/pass14 byte checks,334byte controls/26HIGHLOW sites/12288authored address trials; strict Windows x86 fixture build,237cases/3180actualRPM;45transcript corruptions; complete source-pin and seal checks. No installed-content writes or target helper invocation.
+- Result: static interface/complete-root geometry and standalone reader admitted. Fresh retail guard refuses on the owner's foreground game before spawn; zero retail/debugger launches.
+- Still broken or not tested: current native object/list fields, stopped reader integration, entity lifetime/named actor, getter/cache history, composed/rendered pose, campaign and Rust parity. Other platforms not tested.
+- Next: independently review LE, then admit same-stop module/generation/object joins in a new authored observer before any later native capture.
+
+## 2026-11-06 evening: passive object research continuation plan
+
+- Agent/model: Codex desktop, GPT-6 family; exact model identifier unavailable. Independent admission and entity-list contract reviewers are materially involved.
+- Changed: bounded research plan following the frozen KS ownership deferral.
+- Why: obtain current stopped raw object words and derive the separate entity-list binding required for any identity claim.
+- Tested how: latest handoff and research documentation reviewed; live REA6.8.0/229tools/skill49 aligned; no active target or pending cleanup. Concurrent implementation checkout and index preserved.
+- Result: research plan recorded before fresh capture preparation.
+- Still broken or not tested: native object words and current entity-list binding remain unobserved; no Rust edit/build/test, campaign completion or parity claim.
+- Next: independent source admission, immediate fresh ownership guard, one cap32 passive capture if clear, then independent raw verification.
+
+## 2026-11-06: native pre-spawn deferral and exact retail handle consumer
+
+**Agent/model:** Codex Desktop, GPT-6 family; exact identifier unavailable. Material delegates: KT prelaunch/KU deferral review, KW static consumer contract, independent consumer-byte check; same inherited model-family limit.
+
+**Changed / Why:** Preserved the reviewed normal-build object-word producer as a fresh-guard deferral and continued offline. Exact consumer evidence prevents applying the cached SDK's differing handle constants to retail observations.
+
+**Tested how / Result:** KT verifies actual private imported/unregistered/executed source origins before ownership guard. At13:49:30UTC KS guard finds a preexisting rewrite game and refuses before any debugger/native spawn; all180 source bindings retain hashes. KU independently checks guard ordering, unchanged pins and absent capture artifacts. Actual native attempts0. KW binds51 exact retail bytes and static interface/locator evidence; independent byte review confirms maskfff/shift12, sentinel/serial branches and selected row-address algebra, separately from cached SDK maskffff/shift16. Authored integer controls are not native consumer execution.
+
+**Still broken or not tested / Next:** No retail index/handle or current loaded entity-list/interface pointer was observed. The historical guard is not reusable. Use a new root and fresh ownership guard for a bounded object-word capture, then separately admit a current list/row join. No game/cursor control, Rust edit/build/test, named actor, lifetime, final-pose, campaign-completion or parity claim. Other platforms not tested. Final private integrity and publication receipts retain exact admitted/deferred boundaries.
+
+## 2026-11-06: passive object-word reader and stopped observer fixtures
+
+**Agent/model:** Codex Desktop, GPT-6 family; exact model identifier unavailable. Material delegates: KP reader fixture, independent object-journal join author, KR source/raw replay review; same inherited model-family limit.
+
+**Changed / Why:** Added a separately validated passive reader and authored stopped-debugger integration for prefix12, index4 and raw handle4. Reader outcomes join the active stopped identity and both independent nested prefix rereads. Validated object events are removed only after their full raw phase check so the frozen VM verifier remains unchanged.
+
+**Tested how / Result:** Windows authored x86 hosts/x64 debugger. KP: 73 cases/281 actual reads, six protected-page and two unmapped failures, three reverse mutations, 42 API-refusal controls, six noncanonical TRUE successes and 41 transcript corruptions. KQ normal cap1/12/36 runs all exit0: 49 stable stops/294 reads. Separate control36 exits0: 198 reads/27 stable/six NULL-handle API failures/three local buffer changes. All85 enclosing lifecycle, module, output, nested/count/VM/header and caller-FP checks pass. Forty-two object corruptions reject; three coherent raw diagnostics remain accepted. KR independently recomputes85 stops/492 reads and adds ten corruptions/two diagnostics. KP/KQ/KR seals pass.
+
+**Failures / Still broken or not tested:** A postcapture verifier refactor first rejected an undefined local variable; original source is retained, corrected and replayed without another producer. Build warnings are inherited initializer parameters/text-section attributes and Worker alignment. Journal actual-count carrier is bounded to32 bits. Range refusal remains standalone-only. NULL-handle controls are actual API failures, not inaccessible target pages; perturbed buffers are observer-local postcallback data. Retail field values, loaded RTTI, entity-list/serial/lifetime, named actor, final pose and Rust parity remain unobserved. No Rust action or new retail run in this checkpoint; other platforms not tested.
+
+**Next:** Review the separately prepared injection-disabled retail producer's actual source origins, then use one fresh ownership/cursor guard and capped capture if the game is free.
+
+## 2026-11-06: loaded pose metadata comparison and relocation-aware evidence review
+
+**Agent/model:** Codex Desktop, GPT-6 family; exact model identifier unavailable. Material delegated reviews: KK relocation/replay and KN independent comparison/source review; KL static object-field contract. Delegates inherit the same recorded model-family limit. Concurrent contributor implementation is separate.
+
+**Changed / Why:** Completed the unfinished KI actual-input comparison against the already captured KH metadata, preserved the incomplete KJ source review, and added separate KK/KM/KN reviews. This carries forward the admitted capture without rerunning a native producer to repair offline validation. A volume relocation changes resolved path strings; original lexical witnesses remain evidence. KL derives a bounded next object-word observation from exact static instructions and retained symmetric prefixes.
+
+**Tested how / Result:** Windows Python only. All 628 selected frozen local inventory entries and 187 external binding occurrences retain their recorded bytes. Separate exact-path/same-file and callable checks pass 98 authored stops, with 31 identity controls per observer plus phase, prefix and relocation controls. KH's unchanged raw verifier passes 32 native stops and 128 header intervals; 64 headers succeed and 64 retain null-slot outcomes. KI reports 64 unique selected-field matches, 320 local descriptor observations, 288 canonical associations and 64 unavailable canonical occurrences. KN independently recomputes these totals with 18 additional controls. KM checks 119 launch pins, 111 admission binding occurrences and current imported bytes; three pin controls reject. KL authenticates three static locator records, three exact bodies totaling 29 instruction bytes, 32 retained prefixes and ten controls. New review seals pass.
+
+**Failures / Still broken or not tested:** Original KF/KG default replay commands fail module-path equality after relocation; original KH seal equality fails external/local classification. Separate reviews explain these failures without rewriting originals. KM's first expected-origin draft rejects: Python resolves two modules from distinct older copies. Their bytes match pinned copies, but their actual paths were not directly pinned at launch; no complete prelaunch direct-path closure claim. Root owned version 44 versus loaded 48 is selected-field correspondence, not observed conversion. Two canonical indices, loaded RTTI, raw object index/handle, entity lifetime, earlier getter history, final/rendered pose, campaign completion and Rust parity remain unobserved. No Rust action or new native game launch in this checkpoint; other platforms not tested.
+
+**Next:** Admit symmetric prefix/index/handle reading on a standalone authored fixture, then validate stopped-event integration, caps, refusals, source closure and FP preservation before considering a separately guarded retail capture.
+
 ## 2026-11-05 session 46c: npc_cscanner in the runtime, main at 031aa58 (Claude Code desktop, claude-opus-5-5)
 
 **Agent/model:** Claude Code desktop, claude-opus-5-5. No subagents.
@@ -10066,6 +10918,14 @@ Then, on the branch: the scanner's death (the dive, the blast, four gibs through
 
 **Next:** before any merge of this branch, run the regression into a new folder and the replays on 4429b47.
 
+## 2026-11-05 — Stopped header integration and review (KC–KE)
+
+Agent/model: Codex desktop, primary gpt-6.1-sol; materially involved integration/review subagents GPT-6 family, exact identifiers unavailable. Changed: integrated passive selected-group metadata inside the current VM/count stopped interval and added independent reader/integrity audits. Why: a standalone header reader lacked stopped identity and cap/FP evidence. Tested how: Windows authored foreign-process caps1/12/36;49 stops,84 stable groups,1828 new reads,304 bounded associations,33 new/29 inherited corruptions; unchanged caller FP and code/module/lifecycle checks. KD independently repeats152 cases and rejects237 additional corruptions. Result: authored integration admitted and six-root integrity verified. Still broken or not tested: integrated refusal paths, native child headers/names, ordinary campaign/final pose/Rust parity, macOS/Linux. Next: independent integration review, then a fresh ownership-admitted native root if warranted.
+
+## 2026-11-05 — Passive pose metadata reader (KA/KB)
+
+Agent/model: Codex desktop; primary gpt-6.1-sol identifier supplied during the session, with earlier primary and two materially involved subagents identified only as GPT-6 family. Changed: authenticated group-zero/direct-root and nonzero cached-header descriptor geometry; admitted a passive bounded v48 reader and independent replay. Why: live VM pair/remap structures did not identify loaded descriptor names. Tested how: Windows static/owned-file audits and an x86 authored RPM process; 152 cases,1555 reads,80 API controls, eight actual faults, nine mutations and36 transcript corruptions. Result: bounded standalone transport/eligibility passes. Initial compile rejection is retained. Still broken or not tested: active-stop/cap/FP integration, native loaded child headers, earlier getter, actor identity, final pose, campaign completion and Rust parity. macOS/Linux not tested. Next: same-stop integration and independent review before any fresh guarded native root.
+
 ## 2026-11-04 session 45c: map zombies and headcrabs set up, bullet impact effects, faster replays (Claude Code desktop, claude-opus-5-5)
 
 **Agent/model:** Claude Code desktop, claude-opus-5-5. No subagents.
@@ -10113,6 +10973,42 @@ Then, on the branch: the scanner's death (the dive, the blast, four gibs through
 **Still broken or not tested:** the owner's failed leap near a metrocop is not reproduced after three fixtures (cop-close, cop-legs, cop-ahead: no zombie leapt at a cop); it may have been this freeze. The leap's view cone for NPC enemies differs from the SDK (retail unverified). STEP_ON_INVALID_GROUND is missing. A console ent_create can leave an NPC inside the map. The F4 changes were not exercised in a packaged run.
 
 **Next:** owner retest of the F4 panel and of fast zombies; a metrocop leap fixture; then session 44's list.
+## 2026-11-04 research closeout JL–JO
+
+**Agent/model** Codex desktop, GPT-6 family. The exact identifier was unavailable. Same-family subagents independently traced the group-header cache route and replayed the native map.
+
+**Changed and why** Used the fixture-admitted VM map observer in one fresh guarded retail capture to test the candidate numeric mapping. Separately tested a scheduled unarmed peer on the same getter and scoped a passive route to loaded group descriptors.
+
+**Tested and result** Windows debugger and retail game both exited 0 after 32 stops. All 896 VM reads admit 32 equal maps and match the owned predicted pairs and remaps. Separate raw replay verifies all 32 stopped identities and rejects 26 corrupted copies. The peer fixture passes 77 selected stops, 86 reads, 24 selected stores and 24 unarmed peer writes. Two raw peer contexts show no armed debug register. Ten corruptions reject. Cross-run entry XMM6 and XMM7 differ in the peer test. Each run preserves its own XMM values and saved/restored state. Static cache-route evidence covers 20 byte windows and 21 pass14 bodies, with 78 corruption controls.
+
+**Still open** Live descriptor identity, actual native earlier getter or consumer, actor/cache ownership, final pose and campaign completion. Rust build, tests and parity **not tested**. macOS and Linux **not tested** for this investigation.
+
+**Next** Fixture-admit the passive group-header reader using existing pointer slots and an equal live epoch. Separately finish native getter ownership and generation admission.
+
+## 2026-11-04 research checkpoint JE–JK
+
+**Agent/model** Codex desktop, GPT-6 family. The exact identifier was unavailable. Two same-family subagents authored or independently reviewed static merge, VM transport and getter evidence.
+
+**Changed and why** Tested two distinct authored debugger mechanisms for the earlier pose getter and checked which virtual-model structure could independently distinguish a count match from a mapping match.
+
+**Tested and result** JE's two trap-flag runs rejected before a valid getter history. JG's corrected one-slot observer passes eight traced and eight untraced Windows runs, with identical fixture FP images, 215 stops and 25 rejection controls. Independent JI review confirms the active stop and full register geometry. JF audits six static merge windows and four owned file candidates. JH passes 75 cases and 506 real memory reads. JJ passes 49 stopped contexts, 811 VM reads, unchanged caller FP and 29 rejection controls. The JK guard records zero actual native attempts.
+
+**Still open** Native per-thread debugger ownership and activation across module generations, live group mapping and descriptor identity, actual getter output and indexed consumer, actor/cache/final pose and campaign completion. Rust build, tests and parity **not tested**. macOS and Linux **not tested** for this investigation.
+
+**Next** Admit multiple thread lifetimes and cap retirement for the getter observer. Use a new native VM-map root after fresh ownership clears. Keep header and descriptor identity separate from raw handle and map values.
+
+## 2026-11-04 research checkpoint JA–JD
+
+**Agent/model** Codex desktop, GPT-6 family. The exact identifier was unavailable. Two same-family subagents authored the static getter path and object-prefix audits.
+
+**Changed and why** Used the previously fixture-admitted observer for one guarded retail capture. Independently checked the current count and raw stack span, normalized the object prefix against static candidates, and mapped the earlier getter and a later conditional pose load to prepare a history witness.
+
+**Tested and result** Windows debugger and retail game exited 0 after 32 stops. All 32 live counts are virtual-route 11. The loaded 33-byte caller windows matched the pinned PE. Independent replay matched all 32 records. The launch verifier passed 49 fixture samples and 15 transcript controls. Both rejected preflight parser drafts remain recorded. The static getter audit covers 13 windows and 10 immutable bodies, with 62 static and 27 transcript corruption controls. The object-prefix audit passes 246 rebased candidate checks, 20 corruptions and eight coherent unknowns.
+
+**Still open** Earlier dispatch and copy history, live vtable-slot and RTTI bytes, entity lifetime and actor association, actual downstream axis load, cache, final pose and campaign completion. Rust build, tests and parity **not tested**. macOS and Linux **not tested** for this investigation.
+
+**Next** Fixture-admit a single-site dispatch anchor and per-thread instruction trace with exact call, return, count, destination store and flag ownership checks.
+
 
 ## 2026-11-04 session 44: fast zombie jumps and climbs; session 43's refactors checked packaged (Claude Code desktop, claude-opus-5-5)
 

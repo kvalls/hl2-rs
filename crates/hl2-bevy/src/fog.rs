@@ -1,10 +1,10 @@
 //! Per-camera `DistanceFog` driver for world (`env_fog_controller`), 3D skybox (`sky_camera`),
-//! and monitor (`point_camera`) views.
+//! monitor (`point_camera`) and scene-camera (the intro) views.
 
 use crate::rendering::water::overlay;
 use crate::{
-    FlyCamera, bevy_to_source, gameplay::Gameplay, monitors::MonitorCamera,
-    rendering::water::WaterSurface, sky::SkyCamera,
+    FlyCamera, bevy_to_source, gameplay::Gameplay, intro_view::IntroCamera,
+    monitors::MonitorCamera, rendering::water::WaterSurface, sky::SkyCamera,
 };
 use bevy::ecs::{
     query::{With, Without},
@@ -33,6 +33,17 @@ type MonitorFogQuery<'w, 's> = Query<
     's,
     &'static mut DistanceFog,
     (With<MonitorCamera>, Without<FlyCamera>, Without<SkyCamera>),
+>;
+type IntroFogQuery<'w, 's> = Query<
+    'w,
+    's,
+    &'static mut DistanceFog,
+    (
+        With<IntroCamera>,
+        Without<FlyCamera>,
+        Without<SkyCamera>,
+        Without<MonitorCamera>,
+    ),
 >;
 
 /// Returns a `DistanceFog` with zero density so the view shader computes zero fog.
@@ -65,15 +76,12 @@ fn to_distance_fog(resolved: Option<&ResolvedFog>) -> DistanceFog {
     }
 }
 
-/// The map's fog as a view looking along `forward` (Source axes) sees it.
-pub(crate) fn of_world(game: &Gameplay, forward: glam::Vec3) -> DistanceFog {
+/// The map's fog as a view looking along `forward` (Source axes) sees it; `hdr`: with the
+/// colours the map keeps for HDR.
+pub(crate) fn of_world(game: &Gameplay, forward: glam::Vec3, hdr: bool) -> DistanceFog {
     let forward = bevy::math::Vec3::from_array(forward.to_array());
-    to_distance_fog(
-        game.scene
-            .fog
-            .world_sample(forward, game.scene.time)
-            .as_ref(),
-    )
+    let fog = &game.scene.fog;
+    to_distance_fog(fog.world_sample(forward, game.scene.time, hdr).as_ref())
 }
 
 pub(crate) fn fog_eq(a: &DistanceFog, b: &DistanceFog) -> bool {
@@ -107,29 +115,26 @@ fn nearest_above_water(
 
 fn resolve_fly_fog(
     world_fog: Option<&ResolvedFog>,
-    liquid: Option<crate::assets::water::Water>,
+    liquid: Option<(crate::assets::water::Water, f32)>,
     above_water: Option<WaterSurface>,
 ) -> DistanceFog {
-    if let Some(water) = liquid {
+    if let Some((water, height)) = liquid {
         let [r, g, b] = water.fog;
         let [start, end] = water.fog_range;
         return DistanceFog {
             color: Color::linear_rgb(r, g, b),
-            // directional_light_color.r > 0.5 marks submerged water fog in source_fog.wesl.
-            directional_light_color: Color::linear_rgba(1., 0., 0., 0.),
+            // An eye in the water, and how high that reaches (source_fog.wesl).
+            directional_light_color: Color::linear_rgba(1., height, 0., 0.),
             falloff: FogFalloff::Linear { start, end },
             ..disabled_fog()
         };
     }
     let mut fog = to_distance_fog(world_fog);
     if let Some(surface) = above_water {
-        // directional_light_color.r < -0.5 passes active above-water plane height and fog range.
-        fog.directional_light_color = Color::linear_rgba(
-            -1.,
-            surface.max.z,
-            surface.spec.fog_range[0],
-            surface.spec.fog_range[1],
-        );
+        // An eye over a surface: its height and how fast things get lost under it.
+        let [start, end] = surface.spec.fog_range;
+        let lost = 1. / (end - start).max(1.);
+        fog.directional_light_color = Color::linear_rgba(-1., surface.max.z, lost, 0.);
     }
     fog
 }
@@ -158,7 +163,12 @@ pub(crate) fn present(
     monitors: Option<Res<crate::monitors::Monitors>>,
     layers: Option<Res<crate::sky::Sky>>,
     water_surfaces: Query<&WaterSurface>,
-    (mut fly, mut sky, mut monitor): (FlyCameraQuery, SkyFogQuery, MonitorFogQuery),
+    (mut fly, mut sky, mut monitor, mut intro): (
+        FlyCameraQuery,
+        SkyFogQuery,
+        MonitorFogQuery,
+        IntroFogQuery,
+    ),
 ) {
     let Ok((fly_transform, fly_fog, mut fly_projection)) = fly.single_mut() else {
         return;
@@ -168,13 +178,17 @@ pub(crate) fn present(
     let fog_enable = console.as_ref().is_none_or(|c| c.source.fog_enable);
     let sky_fog_enable = fog_enable && console.as_ref().is_none_or(|c| c.source.fog_enableskybox);
 
+    let hdr = console
+        .as_ref()
+        .is_none_or(|c| c.source.config.video.hdr.is_hdr());
+    let (fog, time) = (&game.scene.fog, game.scene.time);
     let world_fog = fog_enable
-        .then(|| game.scene.fog.world_sample(forward_source, game.scene.time))
+        .then(|| fog.world_sample(forward_source, time, hdr))
         .flatten();
     let volume = layers.as_deref().and_then(|s| s.submerged(eye_source));
     let warp = overlays
         .as_ref()
-        .and_then(|o| o.at(volume?.overlay?, game.scene.time));
+        .and_then(|o| o.at(volume?.0.overlay?, game.scene.time));
     for (entity, current, final_view) in &views {
         let desired = warp.as_ref().filter(|_| final_view);
         if desired != current {
@@ -185,7 +199,7 @@ pub(crate) fn present(
             }
         }
     }
-    let liquid = volume.filter(|w| fog_enable && w.fog_enable);
+    let liquid = volume.filter(|(water, _)| fog_enable && water.fog_enable);
     let above_water = (fog_enable && liquid.is_none())
         .then(|| nearest_above_water(eye_source, water_surfaces.iter().copied()))
         .flatten();
@@ -201,10 +215,13 @@ pub(crate) fn present(
     }
 
     let sky_fog = sky_fog_enable
-        .then(|| game.scene.fog.sky_sample(forward_source))
+        .then(|| fog.sky_sample(forward_source, hdr))
         .flatten();
     for camera_fog in &mut sky {
         sync_fog(camera_fog, to_distance_fog(sky_fog.as_ref()));
+    }
+    for camera_fog in &mut intro {
+        sync_fog(camera_fog, to_distance_fog(world_fog.as_ref()));
     }
 
     let monitor_fog = fog_enable
@@ -297,8 +314,9 @@ mod tests {
     fn water_fog_marks_submerged_and_above_water_plane_in_directional_light_color() {
         let mut spec = crate::rendering::water::tests::sample_spec(true);
         spec.fog_range = [4., 180.];
-        let submerged = resolve_fly_fog(None, Some(spec), None);
-        assert_eq!(submerged.directional_light_color.to_linear().red, 1.);
+        let submerged = resolve_fly_fog(None, Some((spec, -96.)), None);
+        let encoded = submerged.directional_light_color.to_linear();
+        assert_eq!([encoded.red, encoded.green], [1., -96.]);
 
         let surface = WaterSurface {
             spec,
@@ -312,8 +330,8 @@ mod tests {
         );
         let encoded = above.directional_light_color.to_linear();
         assert_eq!(
-            [encoded.red, encoded.green, encoded.blue, encoded.alpha],
-            [-1., -96., 4., 180.]
+            [encoded.red, encoded.green, encoded.blue],
+            [-1., -96., 1. / 176.]
         );
 
         let disabled_surface = WaterSurface {
@@ -337,7 +355,8 @@ fn owned_underwater_fog() {
     let map = crate::assets::load(&root, "hl2", "d1_canals_03").unwrap();
     let view = crate::sky::Sky::new(map.bsp, None, None, map.volume_fog);
     let eye = glam::Vec3::new(-946., -800., -1176.);
-    let volume = view.submerged(eye).unwrap();
+    let (volume, surface) = view.submerged(eye).unwrap();
+    assert!((-1176. ..=-1048.).contains(&surface), "{surface}");
     assert!(volume.overlay.is_none());
     assert!(volume.fog_range[1] > volume.fog_range[0]);
     assert!(view.submerged(eye.with_z(-1048.)).is_none());
@@ -350,7 +369,11 @@ fn owned_underwater_overlay() {
     let map = crate::assets::load(&root, "hl2", "d2_coast_03").unwrap();
     let view = crate::sky::Sky::new(map.bsp, None, None, map.volume_fog);
     let eye = glam::Vec3::new(0., -5888., -36.);
-    let volume = view.submerged(eye).expect("under the coast surface");
+    let (volume, surface) = view.submerged(eye).expect("under the coast surface");
+    assert!((-36. ..=48.).contains(&surface), "{surface}");
+    // The view fills with the look of the surface's underside: darker, and from 256 behind the eye.
+    assert_eq!(volume.fog_range, [-256., 512.]);
+    assert!(volume.fog[2] < 0.01, "{:?}", volume.fog);
     let warp = &map.water.overlays[volume.overlay.expect("bottom material overlay")];
     assert!(warp.effect.blur);
     assert_eq!(warp.effect.amount, 0.04);

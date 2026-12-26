@@ -6,6 +6,7 @@
 
 use super::super::{AiRuntime, Disposition, PLAYER};
 use crate::ai::relationships::{classify, Class};
+use crate::entities::glob;
 use modkit_core::World;
 
 /// One `who disposition [priority]` entry.
@@ -45,9 +46,7 @@ impl AiRuntime {
                 .iter()
                 .enumerate()
                 .filter(|(id, e)| {
-                    *id != subject
-                        && e.get("targetname")
-                            .is_some_and(|n| n.eq_ignore_ascii_case(who))
+                    *id != subject && e.get("targetname").is_some_and(|n| glob(who, n))
                 })
                 .map(|(id, _)| id)
                 .collect();

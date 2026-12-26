@@ -199,6 +199,12 @@ fn layout_level_picmip(
         smaller_mips: mip_count - 1 - mip,
     })
 }
+/// Whether a texture tiles across and along: TEXTUREFLAGS_CLAMPS and TEXTUREFLAGS_CLAMPT keep it
+/// from that.
+pub fn repeats(data: &[u8]) -> [bool; 2] {
+    let flags = u32le(data, 20).unwrap_or(u32::MAX);
+    [flags & 4 == 0, flags & 8 == 0]
+}
 pub fn decode(data: &[u8], max_dimension: usize) -> Result<Image> {
     decode_picmip(data, max_dimension, 0)
 }
@@ -814,6 +820,11 @@ mod tests {
         // picmip 2 on texture with IGNORE_PICMIP should remain at full (4, 2)
         let img_ignored = decode_picmip(&d_ignored, 512, 2).unwrap();
         assert_eq!((img_ignored.width, img_ignored.height), (4, 2));
+
+        assert_eq!(repeats(&d_ignored), [true; 2]);
+        d_ignored[20] |= 4;
+        assert_eq!(repeats(&d_ignored), [false, true]);
+        assert_eq!(repeats(&[]), [false; 2]);
     }
     #[test]
     fn a_texture_keeps_its_authored_lower_levels() {

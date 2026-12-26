@@ -4,6 +4,7 @@ use super::line_of_fire::Spared;
 use super::runtime::push::Spots;
 use super::schedule::{Goal, Motor, MoveStatus};
 use super::senses::SightWorld;
+use super::standoff::{behind, Tactics};
 use crate::{
     ai_hull::HullType,
     attention::Target,
@@ -53,6 +54,8 @@ pub struct SceneMotor<'a> {
     pub weapon_activity: Option<(String, f32)>,
     /// The path tolerance of the running schedule.
     pub tolerance: Tolerance,
+    /// The battle lines, low cover and posture of a standoff.
+    pub tactics: Tactics,
     /// Where a companion steps out of the player's way.
     pub step_aside: &'a mut Spots,
     /// Diagnostics: refused move requests by reason.
@@ -85,6 +88,8 @@ pub struct ActivityRules {
     pub walk_only: bool,
     /// CNPC_Manhack with its blades active: idling, walking and running are all its flight.
     pub flies: bool,
+    /// CAI_FuncTankBehavior at its gun: whatever he does, he holds it.
+    pub mans_gun: bool,
 }
 /// CNPC_Manhack::IsFlyingActivity.
 const FLYING: [&str; 4] = ["ACT_FLY", "ACT_IDLE", "ACT_RUN", "ACT_WALK"];
@@ -102,9 +107,12 @@ impl SceneMotor<'_> {
     /// weapon's acttable, kept only when the model has the result.
     fn translate_activity(&self, activity: &str) -> String {
         let weapon = self.weapon.as_deref().unwrap_or("");
+        let activity = self.low_activity(weapon, activity).unwrap_or(activity);
         // CNPC_Combine::NPC_TranslateActivity: nothing changes the activity while it
         // burns (ACT_COMBINE_BUGBAIT).
-        let activity = if self.rules.combine && self.on_fire {
+        let activity = if self.rules.mans_gun {
+            "ACT_IDLE_MANNEDGUN"
+        } else if self.rules.combine && self.on_fire {
             "ACT_COMBINE_BUGBAIT"
         } else if self.rules.flies && FLYING.contains(&activity) {
             "ACT_FLY"
@@ -136,6 +144,13 @@ impl SceneMotor<'_> {
             .filter(|t| self.scene.actor_has_activity(self.world, self.entity, t));
         self.walk_or_run(translated.unwrap_or(activity)).to_owned()
     }
+    /// What a standoff's posture makes of `activity`, when the model has it with this weapon.
+    fn low_activity(&self, weapon: &str, activity: &str) -> Option<&'static str> {
+        let has = |name: &str| (self.scene).actor_has_activity(self.world, self.entity, name);
+        let low = self.tactics.posture.translate(activity)?;
+        let armed = crate::npc_weapons::translate(weapon, low);
+        (has(low) || armed.is_some_and(has)).then_some(low)
+    }
     /// TranslateActivity's last resort: a model with no walk runs, and one with no run walks. A
     /// scanner has only ACT_RUN, so its hover's ACT_WALK plays the inspect sequences.
     fn walk_or_run<'a>(&self, activity: &'a str) -> &'a str {
@@ -151,6 +166,26 @@ impl SceneMotor<'_> {
             activity
         }
     }
+    /// MaintainActivity as the think begins: a transition that has played makes way for what it
+    /// leads to; whoever has just caught fire goes on with his burning walk, run or idle.
+    pub fn maintain_activity(&mut self, ignited: Option<&str>) {
+        if let Some(activity) = self.scene.ai_maintain_activity(self.world, self.entity) {
+            self.begins(activity);
+        }
+        if let Some(activity) = ignited.filter(|a| ["ACT_WALK", "ACT_RUN", "ACT_IDLE"].contains(a))
+        {
+            self.set_activity(activity);
+        }
+    }
+    /// `activity` plays, or a transition to it does, in which the NPC does not move
+    /// (CAI_Navigator::Move: ACT_TRANSITION has no speed).
+    fn begins(&mut self, activity: String) {
+        let left = self.scene.transition_left(self.entity);
+        self.controller.hold(self.entity, left);
+        if left.is_none() {
+            self.weapon_follows(activity);
+        }
+    }
     /// Weapon_SetActivity(weapon activity, SequenceDuration) after a sequence change.
     fn weapon_follows(&mut self, activity: String) {
         if self.weapon.is_some() {
@@ -161,23 +196,26 @@ impl SceneMotor<'_> {
 }
 impl Motor for SceneMotor<'_> {
     fn set_activity(&mut self, activity: &str) {
-        let activity = self.translate_activity(activity);
-        if self
-            .scene
-            .ai_set_activity(self.world, self.entity, &activity)
-        {
-            self.weapon_follows(activity);
-        }
+        self.try_set_activity(activity);
     }
     fn try_set_activity(&mut self, activity: &str) -> bool {
         let activity = self.translate_activity(activity);
-        let ok = self
-            .scene
-            .ai_set_activity(self.world, self.entity, &activity);
+        let ok = (self.scene).ai_set_ideal_activity(self.world, self.entity, &activity);
         if ok {
-            self.weapon_follows(activity);
+            self.begins(activity);
         }
         ok
+    }
+    /// CAI_Navigator::MoveNormal's SetActivity(GetMovementActivity()): a walk needs no transition,
+    /// waits for one that plays, and shows only where there is a way to go.
+    fn set_movement_activity(&mut self, activity: &str) {
+        if !matches!(self.movement(), MoveStatus::Moving) {
+            return;
+        }
+        let activity = self.translate_activity(activity);
+        if (self.scene).ai_set_movement_activity(self.world, self.entity, &activity) {
+            self.weapon_follows(activity);
+        }
     }
     fn auto_movement(&mut self, finish: bool) -> bool {
         self.scene.ai_auto_movement(self.world, self.entity, finish)
@@ -194,7 +232,7 @@ impl Motor for SceneMotor<'_> {
             .scene
             .ai_reselect_activity(self.world, self.entity, &activity)
         {
-            self.weapon_follows(activity);
+            self.begins(activity);
         }
     }
     fn activity_finished(&self) -> bool {
@@ -292,20 +330,45 @@ impl Motor for SceneMotor<'_> {
     /// FindCoverNode with CAI_BaseNPC::IsCoverPosition (the threat's eye cannot see the
     /// node's eye point: feet + the standing eye offset, MASK_BLOCKLOS ignoring this NPC).
     fn find_cover(&mut self, threat: Vec3, threat_eye: Vec3, min: f32, max: f32) -> Option<Vec3> {
+        let origin = self.scene.states[self.entity].origin;
+        self.find_cover_near(origin, (threat, threat_eye), min, max)
+    }
+    /// A low cover hint has to hide only a crouched NPC's eyes; IsValidCover keeps an NPC to its
+    /// hint group, and behind its battle lines.
+    fn find_cover_near(
+        &mut self,
+        near: Vec3,
+        (threat, threat_eye): (Vec3, Vec3),
+        min: f32,
+        max: f32,
+    ) -> Option<Vec3> {
         let sight = PhysicsSight {
             physics: self.physics,
             world: self.world,
         };
-        let me = self.entity;
-        let origin = self.scene.states[me].origin;
+        let (me, tactics) = (self.entity, &self.tactics);
         self.controller
-            .find_cover_node(origin, threat, min, max, |feet| {
-                !sight.visible(threat_eye, feet + Vec3::Z * EYE_HEIGHT, &[me])
+            .find_cover_node((me, near), threat, min, max, |feet| {
+                let eye = if tactics.covers_low(feet) {
+                    CROUCHED_EYE_HEIGHT
+                } else {
+                    EYE_HEIGHT
+                };
+                behind(&tactics.fronts, feet)
+                    && !sight.visible(threat_eye, feet + Vec3::Z * eye, &[me])
             })
+    }
+    fn set_tactics(&mut self, tactics: &Tactics) {
+        self.tactics = tactics.clone();
     }
     /// FindLateralLos, else FindLosNode, with TestShootPosition (WeaponLOSCondition from
     /// there to the threat's eye).
-    fn find_los(&mut self, threat: Vec3, threat_eye: Vec3, min: f32, max: f32) -> Option<Vec3> {
+    fn find_los(
+        &mut self,
+        (threat, threat_eye): (Vec3, Vec3),
+        (min, max): (f32, f32),
+        here: bool,
+    ) -> Option<Vec3> {
         let sight = PhysicsSight {
             physics: self.physics,
             world: self.world,
@@ -314,9 +377,11 @@ impl Motor for SceneMotor<'_> {
         let enemy = self.enemy.unwrap_or(me);
         let state = &self.scene.states[me];
         let (origin, forward) = (state.origin, state.rotation * Vec3::X);
+        // IsValidShootPosition: behind the battle lines too.
+        let fronts = &self.tactics.fronts;
         let shoots = |feet: Vec3| {
             let shot = (self.spared).in_the_way(&sight, (me, feet), (enemy, threat_eye));
-            shot.is_none()
+            shot.is_none() && behind(fronts, feet)
         };
         let sees = |feet| sight.visible(threat_eye, feet + Vec3::Z * EYE_HEIGHT, &[me, enemy]);
         let excluded = [me];
@@ -326,12 +391,13 @@ impl Motor for SceneMotor<'_> {
             ..Default::default()
         };
         let fits = |feet: Vec3| sees(feet) && shoots(feet);
-        let beside =
-            (self.controller).find_lateral_los(self.physics, me, (origin, forward), query, fits);
+        let place = (origin, forward);
+        let beside = (self.controller).find_lateral_los(self.physics, me, place, here, query, fits);
+
         let in_range = |place: &Vec3| (min..max).contains(&place.distance(threat_eye));
         beside
             .filter(in_range)
-            .or_else(|| (self.controller).find_los_node(origin, threat, min, max, shoots))
+            .or_else(|| (self.controller).find_los_node((me, origin), threat, min, max, shoots))
     }
     /// FindBackAwayPos from the NPC's feet, its own body excluded.
     fn find_backaway(&mut self, threat: Vec3) -> Option<Vec3> {
@@ -436,13 +502,23 @@ pub fn flight_trace(
     hull: Hull,
     id: usize,
 ) -> HullTrace {
+    flight_trace_past(physics, (from, to), hull, &[id])
+}
+
+/// The same past several entities.
+pub fn flight_trace_past(
+    physics: &Physics,
+    (from, to): (Vec3, Vec3),
+    hull: Hull,
+    past: &[usize],
+) -> HullTrace {
     physics.npc_trace_hull(
         from,
         to,
         hull,
         Query {
             contents_mask: NPC_SOLID_MASK & !CONTENTS_MONSTER,
-            excluded_entities: &[id],
+            excluded_entities: past,
             ..Default::default()
         },
     )
@@ -473,6 +549,8 @@ pub struct PhysicsPlacement<'a> {
 }
 /// The humanoids' standing eye offset and m_HackedGunPos height (units above the feet).
 pub const EYE_HEIGHT: f32 = 64.;
+/// GetCrouchEyeOffset.
+const CROUCHED_EYE_HEIGHT: f32 = 40.;
 pub const GUN_HEIGHT: f32 = 55.;
 const HUMAN_MINS: Vec3 = Vec3::new(-13., -13., 0.);
 const HUMAN_MAXS: Vec3 = Vec3::new(13., 13., 72.);

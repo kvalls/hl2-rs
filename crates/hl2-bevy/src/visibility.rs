@@ -1,10 +1,16 @@
 //! Conservative Source PVS rejection, after current animated bounds and transforms.
 use bevy::{
-    camera::{primitives::Aabb, visibility::RenderLayers},
+    camera::{
+        primitives::Aabb,
+        visibility::{RenderLayers, VisibilitySystems, VisibleEntities},
+    },
     prelude::*,
 };
 use source_assets::visibility::{PvsRow, VisibilityIndex};
 use std::{collections::BTreeMap, sync::Arc};
+
+/// More different places to see from than this at once are not told apart: all is drawn.
+const MOST_EYES: usize = 32;
 
 /// The last PVS test of one draw. `clusters` lists the leaf clusters its padded bounds touch,
 /// filled on the first view change while the bounds stay put, so later view changes cost only
@@ -14,7 +20,8 @@ struct Tested {
     epoch: u64,
     center: glam::Vec3,
     extent: glam::Vec3,
-    culled: bool,
+    /// Which of the frame's eyes see it, a bit for each.
+    seen: u32,
     listed: bool,
     clusters: Vec<i16>,
 }
@@ -25,13 +32,19 @@ pub struct PvsEye(pub glam::Vec3);
 #[derive(Component, Default)]
 pub struct PvsDraw {
     pub culled: bool,
+    /// Which of the frame's eyes see it, a bit for each.
+    seen: u32,
     tested: Option<Tested>,
 }
 #[derive(Resource)]
 pub struct SourceVisibility {
     index: Option<VisibilityIndex>,
     rows: BTreeMap<i16, Option<Arc<PvsRow>>>,
+    /// What is seen from each different place, and the cameras with the bit of theirs.
     views: Vec<Arc<PvsRow>>,
+    eyes: Vec<(Entity, u32)>,
+    /// Draws that a camera left to another one's eye.
+    kept_apart: usize,
     stack: Vec<i32>,
     error: Option<String>,
     checked: usize,
@@ -57,6 +70,8 @@ impl SourceVisibility {
             index,
             rows: BTreeMap::new(),
             views: vec![],
+            eyes: vec![],
+            kept_apart: 0,
             stack: vec![],
             error,
             checked: 0,
@@ -190,7 +205,7 @@ impl SourceVisibility {
     }
 
     pub fn report(&self) -> serde_json::Value {
-        serde_json::json!({"enabled":!self.disabled,"index_available":self.index.is_some(),"view_clusters":self.clusters,"cached_rows":self.rows.len(),"checked_draws":self.checked,"culled_draws":self.culled,"reused_bounds_tests":self.reused,"listed_bounds_tests":self.listed,"error":self.error,"policy":"current animated bounds; union of active world/monitor views, fail open without valid PVS; sky/viewmodels excluded; area portals and occluders remain incomplete"})
+        serde_json::json!({"enabled":!self.disabled,"index_available":self.index.is_some(),"view_clusters":self.clusters,"cached_rows":self.rows.len(),"checked_draws":self.checked,"culled_draws":self.culled,"draws_kept_apart":self.kept_apart,"reused_bounds_tests":self.reused,"listed_bounds_tests":self.listed,"error":self.error,"policy":"current animated bounds; every active world, mirror and monitor view draws what its own eye sees, fail open without valid PVS; sky/viewmodels excluded; area portals and occluders remain incomplete"})
     }
 }
 
@@ -211,13 +226,13 @@ fn touches(open: &[modkit_core::OpenedRegion], (center, extent): (glam::Vec3, gl
         .any(|r| r.overlaps(center - extent, center + extent))
 }
 
-/// Whether a draw with bounds `center ± extent` (Source units) is outside every view row.
+/// Which view rows see a draw with bounds `center ± extent` (Source units), a bit for each.
 fn test_draw(
     tested: &mut Option<Tested>,
     (center, extent): (glam::Vec3, glam::Vec3),
     (index, views, epoch): (&VisibilityIndex, &[Arc<PvsRow>], u64),
     stack: &mut Vec<i32>,
-) -> anyhow::Result<(bool, Answer)> {
+) -> anyhow::Result<(u32, Answer)> {
     // Keep coplanar surfaces and compensate float basis/bounds rounding.
     let padding = glam::Vec3::splat(1. / 32.);
     let (mins, maxs) = (center - extent - padding, center + extent + padding);
@@ -232,29 +247,26 @@ fn test_draw(
             index.bounds_clusters(mins, maxs, stack, &mut last.clusters)?;
             last.listed = true;
         }
-        let visible = views
-            .iter()
-            .any(|row| last.clusters.iter().any(|&c| row.contains(c)));
-        last.culled = !visible;
+        last.seen = 0;
+        for (at, row) in views.iter().enumerate() {
+            let found = last.clusters.iter().any(|&c| row.contains(c));
+            last.seen |= u32::from(found) << at;
+        }
         Answer::Listed
     } else {
-        let mut visible = false;
-        for row in views {
-            if index.bounds_visible(mins, maxs, row, stack)? {
-                visible = true;
-                break;
-            }
+        last.seen = 0;
+        for (at, row) in views.iter().enumerate() {
+            last.seen |= u32::from(index.bounds_visible(mins, maxs, row, stack)?) << at;
         }
         last.listed = false;
-        last.culled = !visible;
         Answer::Walked
     };
     last.epoch = epoch;
     last.center = center;
     last.extent = extent;
-    let culled = last.culled;
+    let seen = last.seen;
     *tested = Some(last);
-    Ok((culled, answer))
+    Ok((seen, answer))
 }
 type DrawItem = (
     &'static mut PvsDraw,
@@ -263,16 +275,42 @@ type DrawItem = (
     &'static Aabb,
     Option<&'static crate::rendering::SourceEntity>,
     Option<&'static crate::rendering::NpcWeaponDraw>,
+    Has<crate::rendering::portal_windows::PortalWindowDraw>,
 );
+/// Whether the game itself hides a draw. A window draws its brush whether that is shown or not.
+fn hidden(
+    game: &crate::gameplay::Gameplay,
+    owner: usize,
+    weapon: Option<&crate::rendering::NpcWeaponDraw>,
+    window: bool,
+) -> bool {
+    if window {
+        return game.scene.states.get(owner).is_none_or(|s| s.killed);
+    }
+    crate::rendering::draw_hidden(game, owner, weapon)
+}
+type ViewItem = (
+    Entity,
+    &'static Camera,
+    &'static GlobalTransform,
+    Option<&'static RenderLayers>,
+    Option<&'static PvsEye>,
+);
+
+/// Decides what is drawn after the bounds are known, and by which camera once Bevy has listed what
+/// is in front of each.
+pub fn add_systems(app: &mut App) {
+    let before = present
+        .after(VisibilitySystems::CalculateBounds)
+        .before(VisibilitySystems::VisibilityPropagate);
+    let after = keep_apart.after(VisibilitySystems::CheckVisibility);
+    app.add_systems(PostUpdate, (before, after));
+}
+
 pub fn present(
     mut visibility: ResMut<SourceVisibility>,
     game: Res<crate::gameplay::Gameplay>,
-    cameras: Query<(
-        &Camera,
-        &GlobalTransform,
-        Option<&RenderLayers>,
-        Option<&PvsEye>,
-    )>,
+    cameras: Query<ViewItem>,
     mut draws: Query<DrawItem>,
     (performance, warmup): (
         Option<Res<crate::performance::Performance>>,
@@ -284,16 +322,24 @@ pub fn present(
     let world_layers = RenderLayers::layer(0).with(5);
     let mut rows = std::mem::take(&mut visibility.views);
     rows.clear();
+    visibility.eyes.clear();
     // The variant warm-up draws every map draw behind the loading cover (`warm_world_variants`).
     let mut unrestricted =
         visibility.disabled || visibility.index.is_none() || warmup.is_some_and(|w| w.active());
     if !unrestricted {
-        for (camera, transform, layers, eye) in &cameras {
+        for (view, camera, transform, layers, eye) in &cameras {
             let Some(at) = view_point(camera, transform, layers, eye, &world_layers) else {
                 continue;
             };
             match visibility.row(at) {
-                Ok(Some(row)) => rows.push(row),
+                Ok(Some(row)) => {
+                    let known = rows.iter().position(|known| Arc::ptr_eq(known, &row));
+                    let at = known.unwrap_or(rows.len());
+                    if known.is_none() {
+                        rows.push(row);
+                    }
+                    visibility.eyes.push((view, 1 << (at % MOST_EYES)));
+                }
                 // A camera in solid (noclip) sees everything. A view that borrows a point's PVS
                 // (the water reflection uses the water's leaf, SDK viewrender.cpp DrawSetup with
                 // the visible fog volume leaf) adds nothing when that point misses every leaf.
@@ -305,7 +351,7 @@ pub fn present(
             }
         }
     }
-    if rows.is_empty() {
+    if rows.is_empty() || rows.len() > MOST_EYES {
         unrestricted = true;
     }
     if visibility.clusters != previous_clusters || unrestricted != visibility.unrestricted {
@@ -313,13 +359,12 @@ pub fn present(
     }
     visibility.unrestricted = unrestricted;
     let state = &mut *visibility;
-    for (mut pvs, mut draw, transform, aabb, owner, weapon) in &mut draws {
-        let scene_hidden =
-            owner.is_some_and(|owner| crate::rendering::draw_hidden(&game, owner.0, weapon));
+    for (mut pvs, mut draw, transform, aabb, owner, weapon, window) in &mut draws {
+        let scene_hidden = owner.is_some_and(|owner| hidden(&game, owner.0, weapon, window));
         state.checked += 1;
         let bounds = source_bounds(transform, aabb);
-        let culled = if unrestricted || scene_hidden || touches(&state.open, bounds) {
-            false
+        let seen = if unrestricted || scene_hidden || touches(&state.open, bounds) {
+            u32::MAX
         } else {
             let index = state
                 .index
@@ -331,17 +376,19 @@ pub fn present(
                 (index, &rows, state.view_epoch),
                 &mut state.stack,
             ) {
-                Ok((culled, answer)) => {
+                Ok((seen, answer)) => {
                     state.reused += usize::from(answer == Answer::Reused);
                     state.listed += usize::from(answer == Answer::Listed);
-                    culled
+                    seen
                 }
                 Err(error) => {
                     state.error = Some(format!("{error:#}"));
-                    false
+                    u32::MAX
                 }
             }
         };
+        let culled = seen == 0;
+        pvs.bypass_change_detection().seen = seen;
         if pvs.culled != culled {
             pvs.culled = culled;
         }
@@ -356,6 +403,32 @@ pub fn present(
         }
     }
     state.views = rows;
+}
+
+/// A camera that looks from elsewhere (the water's mirror, a monitor) draws nothing that only
+/// another one's eye sees, as every view of Source has a list of its own.
+fn keep_apart(
+    mut visibility: ResMut<SourceVisibility>,
+    draws: Query<&PvsDraw>,
+    mut cameras: Query<&mut VisibleEntities>,
+    performance: Option<Res<crate::performance::Performance>>,
+) {
+    let visibility = &mut *visibility;
+    visibility.kept_apart = 0;
+    if visibility.unrestricted || visibility.views.len() < 2 {
+        return;
+    }
+    let _timing = crate::performance::scope(performance.as_deref(), "source_pvs_views");
+    for &(camera, eye) in &visibility.eyes {
+        let Ok(mut visible) = cameras.get_mut(camera) else {
+            continue;
+        };
+        for drawn in visible.entities.values_mut() {
+            let before = drawn.len();
+            drawn.retain(|&draw| draws.get(draw).map_or(true, |draw| draw.seen & eye != 0));
+            visibility.kept_apart += before - drawn.len();
+        }
+    }
 }
 
 /// The point (Source units) whose PVS an active world view sees: its `PvsEye`, else its camera
@@ -476,6 +549,41 @@ mod tests {
         assert_eq!(visibility.prepare_view(solid, glam::Vec3::X), None);
     }
 
+    #[test]
+    fn a_window_draws_its_brush_though_the_map_hides_it() {
+        let key = |k: &str, v: &str| (k.to_owned(), v.to_owned());
+        let brush = modkit_core::Entity {
+            properties: vec![key("classname", "func_brush"), key("StartDisabled", "1")],
+        };
+        let mut app = App::new();
+        app.insert_resource(crate::gameplay::Gameplay::synthetic(modkit_core::World {
+            entities: vec![brush],
+            ..default()
+        }));
+        app.insert_resource(SourceVisibility::new(Ok(tree(0)), false));
+        let at = GlobalTransform::from_translation(Vec3::X * 100.);
+        app.world_mut()
+            .spawn((Camera::default(), at, RenderLayers::layer(0)));
+        let bounds = Aabb {
+            center: default(),
+            half_extents: Vec3::ONE.into(),
+        };
+        let place = GlobalTransform::from_translation(Vec3::X * 10.);
+        let draw = || (PvsDraw::default(), Visibility::Inherited, place, bounds);
+        let plain = app
+            .world_mut()
+            .spawn((draw(), crate::rendering::SourceEntity(0)))
+            .id();
+        let window = crate::rendering::portal_windows::PortalWindowDraw(0);
+        let window = app
+            .world_mut()
+            .spawn((draw(), crate::rendering::SourceEntity(0), window))
+            .id();
+        app.world_mut().run_system_once(present).unwrap();
+        let seen = |id| *app.world().get::<Visibility>(id).unwrap();
+        assert_eq!(seen(plain), Visibility::Hidden);
+        assert_eq!(seen(window), Visibility::Inherited);
+    }
     #[test]
     fn active_view_union_uses_current_bounds_preserves_script_visibility_and_fails_open() {
         let mut app = App::new();
@@ -626,5 +734,48 @@ mod tests {
         assert!(!vis.camera_cluster_stable(-glam::Vec3::X * 100.));
         assert!(vis.point_visible(glam::Vec3::X * 10.));
         assert!(!vis.point_visible(-glam::Vec3::X * 10.));
+    }
+
+    #[test]
+    fn each_camera_draws_what_its_own_eye_sees() {
+        let mut app = App::new();
+        app.insert_resource(crate::gameplay::Gameplay::synthetic(default()))
+            .insert_resource(SourceVisibility::new(Ok(tree(0)), false));
+        let world = app.world_mut();
+        let box_at = |x: f32| {
+            (
+                PvsDraw::default(),
+                Visibility::Inherited,
+                GlobalTransform::from_translation(Vec3::X * x),
+                Aabb {
+                    center: default(),
+                    half_extents: Vec3::ONE.into(),
+                },
+            )
+        };
+        let (front, back) = (
+            world.spawn(box_at(10.)).id(),
+            world.spawn(box_at(-10.)).id(),
+        );
+        let other = world.spawn_empty().id();
+        // Bevy found all of them in front of both cameras. One has its eye elsewhere.
+        let class = std::any::TypeId::of::<Mesh3d>();
+        let mut all = VisibleEntities::default();
+        all.get_mut(class).extend([front, back, other]);
+        let at = GlobalTransform::from_translation(Vec3::X * 100.);
+        let main = world.spawn((Camera::default(), at, all.clone())).id();
+        let mirror =
+            (world.spawn((Camera::default(), at, all, PvsEye(glam::Vec3::X * -100.)))).id();
+        world.run_system_once(present).unwrap();
+        world.run_system_once(keep_apart).unwrap();
+        let drawn = |camera| {
+            app.world()
+                .get::<VisibleEntities>(camera)
+                .unwrap()
+                .get(class)
+        };
+        assert_eq!(drawn(main), [front, other]);
+        assert_eq!(drawn(mirror), [back, other]);
+        assert_eq!(app.world().resource::<SourceVisibility>().kept_apart, 2);
     }
 }

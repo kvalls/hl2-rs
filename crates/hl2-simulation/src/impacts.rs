@@ -123,7 +123,7 @@ pub struct Impacts {
 fn decal_materials() -> Vec<String> {
     ["metal", "wood", "glass", "sand", "concrete"]
         .into_iter()
-        .flat_map(|family| (1..=5).map(move |i| format!("decals/{family}/shot{i}")))
+        .flat_map(|family| (0..5).map(move |n| npc::bullet_hole(family, n)))
         .chain([crate::weapon_bugbait::SPLAT_DECAL.to_string()])
         .chain(crate::ai::manhack::body::CUT_DECALS.map(String::from))
         .chain(
@@ -593,7 +593,7 @@ impl Impacts {
             "N" => "sand",
             _ => "concrete",
         };
-        let material = format!("decals/{family}/shot{}", self.created % 5 + 1);
+        let material = npc::bullet_hole(family, self.created);
         // AddDecalToStaticProp: a static prop takes the decal on its drawn mesh along the shot.
         let moved = (direction.filter(|_| physics.static_surfaceprop(&hit).is_some()))
             .and_then(|d| crate::static_prop_decals::on_mesh(world, &hit, d));
@@ -1077,9 +1077,9 @@ mod tests {
             .world("d1_trainstation_02")
             .unwrap();
         let mut impacts = Impacts::new(&vfs, &world);
-        // 20 bullet decals, bug bait splash, Flesh(5+5), beersplashmodel, Blood/YellowBlood(12+12),
-        // ManhackCut(3+3), Scorch(2+2), SmallScorch(3+3) = 112 decals.
-        assert_eq!(impacts.textures.len(), 112, "{:?}", impacts.errors);
+        // 24 bullet decals (four of them in sand), bug bait splash, Flesh(5+5), beersplashmodel, Blood/YellowBlood(12+12),
+        // ManhackCut(3+3), Scorch(2+2), SmallScorch(3+3) = 116 decals.
+        assert_eq!(impacts.textures.len(), 116, "{:?}", impacts.errors);
         let scorch = &impacts.textures["decals/scorch1_subrect"];
         assert!((f32::from(scorch.image.width) * scorch.scale - 128.0).abs() < 1e-3);
         assert!(scorch.translucent);
@@ -1103,8 +1103,8 @@ mod tests {
         ] {
             assert!(!impacts.textures[blood].translucent, "{blood}");
         }
-        assert_eq!(impacts.errors.len(), 5);
-        assert!(impacts.errors.keys().all(|k| k.starts_with("decals/sand/")));
+        assert_eq!(impacts.errors.len(), 0);
+        assert!(impacts.textures.contains_key("decals/sand/shot4_subrect"));
         let sounds = impacts.required_sound_requests();
         for cue in ["Flesh.ImpactHard", "Flesh.ImpactSoft"] {
             assert!(sounds.iter().any(|s| s.name == cue), "{cue}");

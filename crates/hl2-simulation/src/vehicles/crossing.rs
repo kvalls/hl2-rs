@@ -57,7 +57,7 @@ impl Scene {
         self.bring_template_child(id);
         let motion = crossing.motion;
         physics.set_entity(id, motion.origin, motion.rotation, true);
-        vehicle.ready = physics.set_up_vehicle(id, &vehicle.script.body, airboat::GRAVITY);
+        vehicle.ready = physics.set_up_vehicle(id, &vehicle.script.params.body, airboat::GRAVITY);
         physics.place_vehicle(id, &motion);
         let state = &mut self.states[id];
         (state.origin, state.rotation) = (motion.origin, motion.rotation);

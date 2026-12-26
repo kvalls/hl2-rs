@@ -3,13 +3,32 @@
 use super::{vector, SCALE};
 use glam::Vec3;
 use modkit_core::ConvexPiece;
-use rapier3d::prelude::{MassProperties, Pose, SharedShape};
+use rapier3d::prelude::{MassProperties, SharedShape};
 
+/// One compiled convex piece's hull; None for a degenerate piece.
+pub(super) fn piece_shape(piece: &ConvexPiece) -> Option<SharedShape> {
+    let vertices = &piece.vertices;
+    if vertices.len() < 4 || !vertices.iter().all(|point| point.is_finite()) {
+        return None;
+    }
+    SharedShape::convex_hull(&vertices.iter().map(|p| vector(*p)).collect::<Vec<_>>())
+}
+
+/// The sides of what stands for a round body.
+const ROUND_SIDES: usize = 32;
+/// One compiled piece of a body made at runtime. Props collide as their files say, like the map's
+/// own: retail's barrels slide ahead of the player so (a round one creeps).
+pub(super) fn runtime_piece(piece: &ConvexPiece, prop: bool) -> Option<SharedShape> {
+    let round = (!prop).then(|| round_prism(&piece.vertices)).flatten();
+    round.or_else(|| piece_shape(piece))
+}
 /// A hull that is a prism of at least 10 equal-radius sides about the model z axis (the
-/// frag's w_grenade.phy: 12 sides, radius 1.808) as a smooth Rapier cylinder plus its
-/// local offset/rotation onto the model z axis. Keeping the cylinder un-compounded lets
-/// Rapier 0.36's CCD sweep it (a compound whose children have no ToiProxy skips CCD).
-pub(super) fn prism_cylinder(vertices: &[Vec3]) -> Option<(Pose, SharedShape)> {
+/// frag's w_grenade.phy: 12 sides, radius 1.808) with more sides. Native IVP rolls such a hull
+/// along the floor with little loss (lob/roll samples: ~150 u/s held for most of a second); with
+/// its own 12 it loses energy on every edge impact. No Rapier cylinder: its contacts with large
+/// brushes lean by up to 9 degrees, and inside a compound the sweep of fast bodies leaves it out
+/// (hard throws flew through walls).
+fn round_prism(vertices: &[Vec3]) -> Option<SharedShape> {
     let rim: Vec<_> = vertices
         .iter()
         .filter(|v| v.truncate().length() > 0.5)
@@ -30,52 +49,11 @@ pub(super) fn prism_cylinder(vertices: &[Vec3]) -> Option<(Pose, SharedShape)> {
     if high - low < radius {
         return None;
     }
-    // Rapier cylinders run along their local y; turn that onto the model z axis.
-    Some((
-        Pose::new(
-            Vec3::new(0., 0., (low + high) * 0.5 * SCALE),
-            Vec3::new(std::f32::consts::FRAC_PI_2, 0., 0.),
-        ),
-        SharedShape::cylinder((high - low) * 0.5 * SCALE, radius * SCALE),
-    ))
-}
-
-/// A solid's collider shapes with their local poses: each compiled piece as a
-/// prism cylinder or hull, or the bounds cuboid when there are no usable pieces.
-pub(super) fn solid_shapes(
-    pieces: Option<&[ConvexPiece]>,
-    half_extents: Vec3,
-) -> Vec<(Pose, SharedShape)> {
-    pieces
-        .and_then(|pieces| {
-            pieces
-                .iter()
-                .map(|piece| {
-                    prism_cylinder(&piece.vertices)
-                        .or_else(|| piece_shape(piece).map(|s| (Pose::IDENTITY, s)))
-                })
-                .collect::<Option<Vec<_>>>()
-        })
-        .filter(|shapes| !shapes.is_empty())
-        .unwrap_or_else(|| {
-            vec![(
-                Pose::IDENTITY,
-                SharedShape::cuboid(
-                    half_extents.x * SCALE,
-                    half_extents.y * SCALE,
-                    half_extents.z * SCALE,
-                ),
-            )]
-        })
-}
-
-/// One compiled convex piece's hull; None for a degenerate piece.
-pub(super) fn piece_shape(piece: &ConvexPiece) -> Option<SharedShape> {
-    let vertices = &piece.vertices;
-    if vertices.len() < 4 || !vertices.iter().all(|point| point.is_finite()) {
-        return None;
-    }
-    SharedShape::convex_hull(&vertices.iter().map(|p| vector(*p)).collect::<Vec<_>>())
+    let rim = |k: usize| {
+        let turn = k as f32 * std::f32::consts::TAU / ROUND_SIDES as f32;
+        [low, high].map(|z| Vec3::new(radius * turn.cos(), radius * turn.sin(), z) * SCALE)
+    };
+    SharedShape::convex_hull(&(0..ROUND_SIDES).flat_map(rim).collect::<Vec<_>>())
 }
 
 /// A solid's mass properties. VPhysics takes the mass center and the inertia per kilogram

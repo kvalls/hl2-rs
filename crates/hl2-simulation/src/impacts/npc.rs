@@ -23,6 +23,15 @@ pub(super) const SURFACES: [&str; 8] = [
     "strider",
     "gunship",
 ];
+/// The `n`th bullet hole of a family of `scripts/decals_subrect.txt`: "Impact.Sand" has only four,
+/// and only as subrects.
+pub(super) fn bullet_hole(family: &str, n: usize) -> String {
+    match family {
+        "sand" => format!("decals/sand/shot{}_subrect", n % 4 + 1),
+        _ => format!("decals/{family}/shot{}", n % 5 + 1),
+    }
+}
+
 /// Owned scripts/decals_subrect.txt: Impact.Metal, Impact.Concrete, Impact.AlienFlesh,
 /// Impact.Antlion and Impact.BloodyFlesh.
 pub(super) const METAL_DECALS: [&str; 5] = [

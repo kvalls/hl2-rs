@@ -164,6 +164,10 @@ impl Enemies {
     pub fn last_time_seen(&self, enemy: Option<usize>) -> f64 {
         self.find(enemy).map_or(INVALID_TIME, |m| m.time_last_seen)
     }
+    /// ClearMemory of one enemy.
+    pub fn forget(&mut self, enemy: Option<usize>) {
+        self.memories.remove(&enemy);
+    }
     pub fn mark_eluded(&mut self, enemy: Option<usize>) {
         if let Some(m) = self.memories.get_mut(&enemy) {
             m.eluded = true;

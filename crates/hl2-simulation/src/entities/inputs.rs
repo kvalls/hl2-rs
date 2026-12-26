@@ -19,6 +19,7 @@ mod logic;
 mod map_effects;
 mod objects;
 mod player;
+mod render;
 mod scenes;
 mod spawners;
 mod trains;
@@ -69,6 +70,9 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("func_tracktrain", trains::tracktrain),
     ("func_rotating", trains::rotating),
     ("func_train", trains::func_train),
+    ("func_tank", |scene, d| {
+        scene.tank_input(d.world, d.id, d.input, &d.pending.parameter)
+    }),
     ("path_track", trains::path_track),
     ("path_corner", trains::path_corner),
     ("point_teleport", trains::point_teleport),
@@ -102,6 +106,11 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("logic_compare", logic::compare),
     ("math_counter", logic::counter),
     ("math_remap", logic::remap),
+    ("point_hurt", super::hurt_points::input),
+    ("game_weapon_manager", super::litter::input),
+    ("game_ragdoll_manager", super::litter::input),
+    ("math_colorblend", logic::color_blend),
+    ("logic_achievement", logic::achievement),
     ("trigger_changelevel", triggers::changelevel),
     ("logic_choreographed_scene", scenes::choreographed_scene),
     ("scripted_sequence", scenes::scripted_sequence),
@@ -112,6 +121,8 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("env_entity_maker", spawners::entity_maker),
     ("env_headcrabcanister", spawners::canister),
     ("npc_launcher", spawners::launcher),
+    (crate::combine_balls::SPAWNER, spawners::combine_balls),
+    (crate::combine_balls::LAUNCHER, spawners::combine_balls),
     ("CAI_BaseNPC", scenes::npc),
     ("point_viewcontrol", env::viewcontrol),
     (super::vehicles::CLASS, super::vehicles::input),
@@ -127,6 +138,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("ambient_generic", env::ambient_generic),
     ("npc_combine_camera", env::combine_camera),
     ("npc_helicopter", aircraft::helicopter),
+    ("npc_combinedropship", aircraft::dropship),
     ("point_spotlight", env::point_spotlight),
     ("env_shake", env::shake),
     ("script_intro", env::script_intro),
@@ -135,6 +147,8 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("env_hudhint", env::hud_hint),
     ("game_text", env::game_text),
     ("env_starfield", env::starfield),
+    ("env_screenoverlay", super::screen_overlay::input),
+    ("material_modify_control", super::material_control::input),
     ("point_commentary_node", env::commentary_node),
     ("light", lights::light),
     ("light_spot", lights::light),
@@ -159,8 +173,18 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("env_lightglow", |scene, d| {
         scene.lightglows.input(d.id, d.input, &d.pending.parameter)
     }),
+    ("ai_sound", super::noises::ai_sound),
     (crate::vehicles::AIRBOAT, |scene, d| {
         scene.vehicle_input(d.world, d.id, d.input, d.value != 0.)
+    }),
+    (crate::apc::CLASS, |scene, d| {
+        scene.car_input(d.world, d.id, (d.input, &d.pending.parameter))
+    }),
+    ("npc_vehicledriver", |scene, d| {
+        scene.driver_input(d.id, d.input, &d.pending.parameter)
+    }),
+    (crate::apc::DRIVER_CLASS, |scene, d| {
+        scene.driver_input(d.id, d.input, &d.pending.parameter)
     }),
     ("func_vehicleclip", |scene, d| {
         scene.vehicle_clip_input(d.id, d.input)
@@ -172,9 +196,13 @@ const HANDLERS: &[(&str, Handler)] = &[
     (crate::placed_systems::CLASS, |scene, d| {
         scene.placed_system_input(d.world, d.id, d.input)
     }),
-    (crate::scalable_props::CLASS, |scene, d| {
-        scene.scalable_prop_input(d.id, d.input, &d.pending.parameter)
-    }),
+    (crate::scalable_props::CLASS, map_effects::scale_prop),
+    (crate::scalable_props::CORE_BALL, map_effects::scale_prop),
+    ("func_smokevolume", map_effects::smoke_volume),
+    ("env_particlescript", map_effects::particle_script),
+    ("env_effectscript", map_effects::particle_script),
+    ("env_citadel_energy_core", map_effects::energy_core),
+    ("env_alyxemp", map_effects::energy_core),
     ("item_suitcharger", |scene, d| {
         scene.charger_input(d.world, d.id, d.input, d.value)
     }),
@@ -182,6 +210,8 @@ const HANDLERS: &[(&str, Handler)] = &[
         scene.resupply_input(d.id, d.input)
     }),
 ];
+
+pub(super) use render::hidden_by_render;
 
 pub(super) use lights::{follow_lights, spawn_lights, use_styles};
 
@@ -193,11 +223,17 @@ pub(super) fn handler(class: &str) -> Option<Handler> {
         .map(|&(_, handler)| handler)
 }
 
-/// Derived NPCs also inherit the base inputs, including classes with their own handler.
+/// The inputs of the entity's class, and the contexts that every entity can have. Derived NPCs
+/// also inherit the base inputs, including classes with their own handler.
 pub(super) fn dispatch(scene: &mut Scene, d: &Delivery) -> bool {
+    if matches!(d.input, "addcontext" | "removecontext" | "clearcontext") {
+        scene.context_input(d.world, d.id, d.input, &d.pending.parameter);
+        return true;
+    }
     handler(d.class).is_some_and(|handle| handle(scene, d))
         || (crate::npc_makers::is_npc_class(d.class)
             && handler("CAI_BaseNPC").is_some_and(|handle| handle(scene, d)))
+        || render::input(scene, d)
 }
 
 /// The local player uses a sentinel id rather than an entry in map entity storage.

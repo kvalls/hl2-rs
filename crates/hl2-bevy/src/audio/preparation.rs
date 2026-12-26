@@ -77,6 +77,9 @@ impl PreparedAudio {
                 .chain(hl2_simulation::impact_damage::SOUNDS.iter().copied())
                 .map(str::to_owned),
         );
+        cues.extend(game.scene.vehicles.cars.sound_names().map(str::to_owned));
+        let episodic = game.scene.combine_balls.episodic;
+        cues.extend(hl2_simulation::combine_balls::sounds(episodic).map(str::to_owned));
         cues.extend(world_cues(&game.world));
         let mut paths = BTreeSet::new();
         let mut looped: BTreeSet<String> = ambient

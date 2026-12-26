@@ -206,6 +206,8 @@ impl AiRuntime {
         let members = squad.members.clone();
         let remaining = squad.num_members();
         if let Some(actor) = self.actors.get_mut(&id) {
+            actor.npc.slots.vacate();
+            actor.npc.slots.report(Some(squad), (id, None));
             actor.squad = None;
             if death || actor.squad_name.as_deref() == Some(name) {
                 actor.squad_name = None;

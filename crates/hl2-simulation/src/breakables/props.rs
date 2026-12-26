@@ -49,9 +49,14 @@ impl Inventory {
 }
 
 impl Scene {
-    /// OnTakeDamage of what does without health: a button is pushed, and the player's crowbar
-    /// opens an ammo crate. False for everything else.
+    /// OnTakeDamage of what does without our health: a button is pushed, the player's crowbar
+    /// opens an ammo crate, an APC and a dropship's container keep their own. False for everything
+    /// else.
     fn answers_hit(&mut self, world: &World, id: usize, damage: &Damage) -> bool {
+        let (parts, now) = (&mut self.parts, self.time);
+        if parts.dropships.struck(id, damage, now) || parts.apcs.struck(id, damage, now) {
+            return true;
+        }
         if !self.is_ammo_crate(id) {
             return self.hit_button(world, id, damage.attacker.activator());
         }

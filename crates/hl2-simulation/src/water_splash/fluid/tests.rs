@@ -159,11 +159,11 @@ fn a_falling_box_splashes_once_at_the_surface_and_ragdoll_parts_never() {
     assert!(!splash.ripple_only && !splash.slime);
     assert_eq!(scene.env_splashes.fluid.splashes, 1);
     let immersed = &scene.env_splashes.fluid.immersed;
-    assert!(matches!(immersed[..], [i] if i.body == handle && i.surface.abs() < 0.1));
+    assert!(matches!(&immersed[..], [i] if i.body == handle && i.surface.abs() < 0.1));
     assert!(
-        (immersed[0].shape.volume - 0.537).abs() < 0.01,
+        (immersed[0].shape.hull.volume - 0.537).abs() < 0.01,
         "hull volume {}",
-        immersed[0].shape.volume
+        immersed[0].shape.hull.volume
     );
     assert_eq!(scene.sounds.len(), 1);
     move_down(&mut physics, handle, -40.);

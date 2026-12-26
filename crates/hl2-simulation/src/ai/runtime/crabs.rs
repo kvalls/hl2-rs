@@ -6,8 +6,8 @@ use super::super::headcrab::Headcrab;
 use super::super::metropolice::CopRequest;
 use super::super::schedule::Context;
 use super::{
-    center_z, headcrab, overlaps, zombie, AiClass, AiRuntime, MeleeHit, NpcState, PlayerHit,
-    PlayerState, PLAYER,
+    center_z, headcrab, navlinks::overlaps, zombie, AiClass, AiRuntime, MeleeHit, NpcState,
+    PlayerHit, PlayerState, PLAYER,
 };
 use crate::entities::Scene;
 use crate::physics::Physics;
@@ -383,6 +383,14 @@ impl AiRuntime {
             } else if landed {
                 crab.leap_touch = false;
             }
+        }
+    }
+    /// CBaseHeadcrab::Leap: off the ground (MoveOrigin(0, 0, 1) with headroom) with the velocity;
+    /// step_falls carries it and its LeapTouch.
+    pub(super) fn leap(&mut self, scene: &mut Scene, id: usize, velocity: Vec3) {
+        scene.states[id].origin.z += 1.;
+        if let Some(actor) = self.actors.get_mut(&id) {
+            actor.fall = Some((velocity, scene.time));
         }
     }
     /// CNPC_BaseZombie::BecomeTorso's AI part on the torso entity that replaces the

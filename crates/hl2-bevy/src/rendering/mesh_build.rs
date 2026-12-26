@@ -446,6 +446,7 @@ fn resolve_draw_material(
         modulation.to_array().map(f32::to_bits),
         ((lit && shared_lit_key.is_none())
             || definition.two_texture.is_some()
+            || definition.flipbook.as_ref().is_some_and(|f| f.modified)
             || portal_window.is_some()
             || render_fx.is_some())
         .then(|| owner.clone()),

@@ -166,24 +166,33 @@ pub(crate) fn insert_material_components(draw: &mut EntityCommands, cx: &Materia
         .two_texture
         .as_ref()
         .zip(cx.two_textures.get(cx.name));
-    if let Some((textures, (base, second))) = two_texture {
-        let center = cx
-            .owner
-            .entity()
-            .and_then(|id| cx.world.entities[id].get("model"))
-            .and_then(|model| model.strip_prefix('*'))
-            .and_then(|id| id.parse::<usize>().ok())
-            .and_then(|id| cx.world.brush_models.iter().find(|m| m.id == id))
-            .map_or(glam::Vec3::ZERO, |model| (model.mins + model.maxs) * 0.5);
-        draw.insert(crate::material_proxies::TwoTextureDraw {
-            entity: cx.owner.entity(),
-            center,
-            frames: textures.frames.clone(),
-            scroll: textures.scroll.clone(),
-            base: base.clone(),
-            second: second.clone(),
-        });
+    if let Some((textures, frames)) = two_texture {
+        let entity = cx.owner.entity();
+        insert_two_textures(draw, (cx.world, entity), textures, frames.clone());
     }
+}
+
+/// What the proxies of an UnlitTwoTexture material run on.
+pub(crate) fn insert_two_textures(
+    draw: &mut EntityCommands,
+    (world, entity): (&modkit_core::World, Option<usize>),
+    textures: &crate::assets::TwoTexture,
+    (base, second): (Vec<Handle<Image>>, Vec<Handle<Image>>),
+) {
+    let center = entity
+        .and_then(|id| world.entities[id].get("model"))
+        .and_then(|model| model.strip_prefix('*'))
+        .and_then(|id| id.parse::<usize>().ok())
+        .and_then(|id| world.brush_models.iter().find(|m| m.id == id))
+        .map_or(glam::Vec3::ZERO, |model| (model.mins + model.maxs) * 0.5);
+    draw.insert(crate::material_proxies::TwoTextureDraw {
+        entity,
+        center,
+        frames: textures.frames.clone(),
+        scroll: textures.scroll.clone(),
+        base,
+        second,
+    });
 }
 
 pub(crate) fn insert_map_draw_components(

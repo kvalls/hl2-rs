@@ -161,13 +161,13 @@ fn the_schedules_parse_and_standing_idle_is_patrolling() {
         assert!(schedules.0.contains_key(*name), "{name}");
     }
     let mut s = Scanner::default();
-    let idle = npc(NpcState::Idle, &[]);
+    let mut idle = npc(NpcState::Idle, &[]);
     let ctx = Context::default();
     assert_eq!(
-        s.translate_schedule("SCHED_IDLE_STAND", &idle, &ctx),
+        s.translate_schedule("SCHED_IDLE_STAND", &mut idle, &ctx),
         PATROL
     );
-    assert_eq!(s.translate_schedule(CHASE, &idle, &ctx), CHASE);
+    assert_eq!(s.translate_schedule(CHASE, &mut idle, &ctx), CHASE);
 }
 
 #[test]

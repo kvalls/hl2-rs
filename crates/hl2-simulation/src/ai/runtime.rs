@@ -6,8 +6,6 @@
 //! scripted_sequence or a choreographed scene are NPC_STATE_SCRIPT and the AI leaves
 //! them alone. Simplified from the SDK: every NPC thinks every 0.1 s (no PVS/efficiency
 //! throttling, no think staggering). Each class's own layer is in `class`.
-use super::assault;
-use super::bird;
 use super::conditions::{
     clear_range_complaints, COND_CAN_MELEE_ATTACK1, COND_CAN_RANGE_ATTACK1, COND_ENEMY_DEAD,
     COND_ENEMY_OCCLUDED, COND_ENEMY_UNREACHABLE, COND_ENEMY_WENT_NULL, COND_HEAVY_DAMAGE,
@@ -26,6 +24,7 @@ use super::schedule::{self, AiNpc, Behavior, Context, Schedules};
 use super::senses::{self, SightWorld, SoundEnt, Viewer};
 use super::state::NpcState;
 use super::zombie::{self, Zombie};
+use super::{assault, bird};
 use crate::{
     entities::Scene,
     npc::{Controller, GoalKey},
@@ -40,6 +39,8 @@ use source_assets::vpk::Vfs;
 use std::collections::BTreeMap;
 mod actbusy_host;
 mod aim;
+mod answers;
+mod apcs;
 mod awake;
 use actbusy_host::HintSearch;
 mod barnacles;
@@ -50,16 +51,17 @@ mod context;
 mod crabs;
 mod decisions;
 mod diagnostics;
+mod dropships;
 mod equipment;
 mod events;
 mod gather;
 mod goal_inputs;
+mod gunners;
 mod helicopters;
 mod manhacks;
 mod navlinks;
 pub(super) mod push;
 use gather::EnemyChoice;
-use navlinks::overlaps;
 pub use toss::{vec_check_throw, vec_check_toss};
 mod requests;
 mod scanners;
@@ -469,6 +471,8 @@ pub struct AiRuntime {
     escorts: goal_inputs::escort::Goals,
     #[serde(skip)]
     scripted: goal_inputs::scripted::ScriptedSchedules,
+    #[serde(skip)]
+    map_goals: goal_inputs::MapGoals,
     /// F4 per-spawn allegiance toward the player of any NPC (AI or not): its side in
     /// NPC-vs-NPC fights (DESIGN 14n step 1).
     pub allegiances: BTreeMap<usize, Disposition>,
@@ -717,15 +721,14 @@ impl AiRuntime {
             held_weapons,
             was_enabled: false,
             sound_wait: BTreeMap::new(),
-            ally: vfs
-                .map(super::ally_speech::AllySpeech::load)
-                .unwrap_or_default(),
+            ally: super::ally_speech::AllySpeech::load(vfs, world),
             combine_question: 0,
             rally_locks: BTreeMap::new(),
             assault_used: BTreeMap::new(),
             goals_started: false,
             escorts: Default::default(),
             scripted: Default::default(),
+            map_goals: Default::default(),
             allegiances: BTreeMap::new(),
             npc_ids: None,
             relationship_overrides: BTreeMap::new(),
@@ -824,11 +827,11 @@ impl AiRuntime {
         player: PlayerState,
     ) {
         let _span = crate::profile_span!("npc_ai", actors = self.actors.len());
-        self.take_damage_reports(world, scene, player);
+        self.take_reports(world, scene, physics, player);
         if let Some(value) = self.stunstick_damage {
             super::metropolice::STUNSTICK_DAMAGE.with(|d| d.set(value));
         }
-        self.play_delayed_sounds(scene);
+        self.exchange_sounds(scene);
         self.map_inputs(world, scene, controller, player);
         self.think_script_conditions(world, scene, physics, player);
         // PhysicsStep's gravity runs whether or not the NPC thinks (ai_disable).
@@ -1194,6 +1197,7 @@ impl AiRuntime {
         } else if low_clip {
             actor.npc.conditions.set(COND_LOW_PRIMARY_AMMO);
         }
+        let reach = gunners::begin_think(actor);
         // The class's view of the player and its relationship toward him.
         let class_hates_player = match &mut actor.class {
             AiClass::Metropolice(cop) => {
@@ -1242,7 +1246,7 @@ impl AiRuntime {
         };
         // A cop keeps the player as its enemy for the rest of a chase.
         let chasing = actor.class.cop().is_some_and(|cop| cop.chase_until > now);
-        if actor.npc.state == NpcState::Script || actor.npc.state == NpcState::None {
+        if actor.npc.state == NpcState::Script {
             actor.npc.set_state(NpcState::Idle);
         }
         if player_visible {
@@ -1336,7 +1340,9 @@ impl AiRuntime {
         // EHANDLE that went NULL.
         {
             let relation = |e: usize| -> super::enemy_choice::Relation {
-                if e == PLAYER {
+                if reach.as_ref().is_some_and(|reach| !reach.contains(&e)) {
+                    None
+                } else if e == PLAYER {
                     // FL_NOTARGET (noclip here) and IsAlive; the policing chase keeps him.
                     (!player.noclip && !player.dead).then_some((
                         if hates || chasing {
@@ -1844,17 +1850,7 @@ impl AiRuntime {
             let fov = enemy_fovs.iter().find(|(id, _)| *id == e).map(|f| f.1);
             enemy_sees_me(id, e, fov, scene, player)
         });
-        if let AiClass::Metropolice(cop) = &mut actor.class {
-            cop.gather_conditions(&mut actor.npc, &ctx);
-        }
-        // CNPC_Combine::PrescheduleThink: COND_COMBINE_ON_FIRE while IsOnFire.
-        if matches!(&actor.class, AiClass::Humanoid(h) if h.kind == humanoid::Kind::Combine) {
-            if scene.fires.burning(id) {
-                actor.npc.conditions.set(humanoid::COND_COMBINE_ON_FIRE);
-            } else {
-                actor.npc.conditions.clear(humanoid::COND_COMBINE_ON_FIRE);
-            }
-        }
+        gather::class_conditions(actor, &self.squads, &ctx, scene.fires.burning(id));
         let dt = (now - actor.last_think).clamp(0., 0.2) as f32;
         actor.last_think = now;
         if dt > 0. {
@@ -2012,14 +2008,11 @@ impl AiRuntime {
             enemy: actor.npc.enemy,
             weapon_activity: None,
             tolerance: Default::default(),
+            tactics: actor.class.tactics(),
             step_aside: &mut self.pushes.spots,
             blocked_moves: &mut self.diagnostics.blocked_moves,
         };
-        let burning = ["ACT_WALK", "ACT_RUN", "ACT_IDLE"];
-        if ignited && burning.contains(&actor.npc.activity.as_str()) {
-            let activity = actor.npc.activity.clone();
-            schedule::Motor::set_activity(&mut motor, &activity);
-        }
+        motor.maintain_activity(ignited.then_some(actor.npc.activity.as_str()));
         actor.npc.maintain(
             &self.schedules,
             actor.class.behavior_mut(),
@@ -2040,6 +2033,8 @@ impl AiRuntime {
         }
         let (defs, schedules) = (&self.weapon_defs, &self.schedules);
         gather::move_and_shoot(actor, &mut motor, schedules, defs, &ctx, id);
+        let squad = (actor.squad.as_ref()).and_then(|name| self.squads.get_mut(name));
+        actor.npc.slots.report(squad, (id, actor.npc.enemy));
         // The idle activity is translated again when the angry-idle inputs change
         // (MaintainActivity re-translates the ideal ACT_IDLE).
         if idle_angry != actor.idle_angry {
@@ -2062,16 +2057,11 @@ impl AiRuntime {
         }
         actor.goal = move_goal;
         self.diagnostics.thinks += 1;
-        // Assault point outputs (OnArrival, OnAssaultClear; activator = this NPC).
-        let mut unlock = false;
         if let Some(assault) = actor.class.assault_mut().as_mut() {
-            for (entity, output) in std::mem::take(&mut assault.outputs) {
-                goal_inputs::hint_groups::fire_assault_output(world, scene, (entity, output), id);
+            goal_inputs::hint_groups::fire_outputs((world, scene, controller), assault, id);
+            if std::mem::take(&mut assault.unlock) {
+                self.rally_locks.retain(|_, holder| *holder != id);
             }
-            unlock = std::mem::take(&mut assault.unlock);
-        }
-        if unlock {
-            self.rally_locks.retain(|_, holder| *holder != id);
         }
         // Policing outputs on the goal entity.
         if let Some(policing) = actor.class.cop_mut().and_then(|c| c.policing.as_mut()) {
@@ -2083,6 +2073,7 @@ impl AiRuntime {
         if let Some(busy) = actor.class.actbusy_mut() {
             actbusy_host::settle(busy, id, &mut self.hint_locks, scene);
         }
+        self.gunner_orders(id, world, scene, physics, player);
         self.post_movement(id, world, scene, player);
         self.apply_requests(id, world, scene, physics, player);
     }

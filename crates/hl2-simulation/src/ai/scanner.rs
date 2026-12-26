@@ -762,7 +762,7 @@ impl Behavior for Scanner {
             Plan::FollowHover => FOLLOW_HOVER.into(),
         }
     }
-    fn translate_schedule(&mut self, name: &str, _npc: &AiNpc, _ctx: &Context) -> String {
+    fn translate_schedule(&mut self, name: &str, _npc: &mut AiNpc, _ctx: &Context) -> String {
         match name {
             "SCHED_IDLE_STAND" => PATROL.into(),
             other => other.into(),

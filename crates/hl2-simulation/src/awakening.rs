@@ -27,6 +27,7 @@ fn tells(entity: &Entity) -> bool {
 /// A physics step with what drives the vehicles; the props it wakes tell.
 pub fn physics_step(world: &World, scene: &mut Scene, physics: &mut Physics, dt: f32) {
     scene.drive_vehicles(world, physics, dt);
+    scene.haul_loads(physics);
     physics.tick(dt);
     scene.crash_vehicles(world, physics);
     let mut asleep = std::mem::take(&mut scene.aftermath.asleep);

@@ -451,7 +451,7 @@ fn sweep(brush: &Brush, start: Vec3, end: Vec3, body: &ActorHull) -> Trace {
 }
 
 /// A collider's pose after its pusher's move.
-fn moved_pose(push: Option<&Push>, at: &Pose) -> Pose {
+pub(super) fn moved_pose(push: Option<&Push>, at: &Pose) -> Pose {
     let Some(push) = push else {
         return *at;
     };

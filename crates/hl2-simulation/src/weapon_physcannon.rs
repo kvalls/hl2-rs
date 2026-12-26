@@ -4,6 +4,7 @@
 //! ragdolls and other NPC grabs are out of scope. SDK behavior; VPhysics' shadow controller
 //! lives in vphysics.dll (not in the SDK), so the hold uses a velocity-to-target
 //! approximation ("native fit needed").
+mod balls;
 mod glow;
 mod npc;
 pub use npc::{NpcPhysgun, PhysgunNpc, DROP_SPEED};
@@ -83,6 +84,13 @@ pub struct PhyscannonState {
     pub glow: glow::Glow,
     /// The held thing is an NPC its AI flies, and what it is still to be told.
     pub holds_npc: bool,
+    /// The held thing is a combine ball, and one that a holster dropped.
+    pub holds_ball: bool,
+    #[serde(skip)]
+    dropped_ball: Option<(usize, Vec3)>,
+    /// Where the player looks, from the latest frame.
+    #[serde(skip)]
+    aim: Vec3,
     #[serde(skip)]
     npc_events: Vec<(usize, NpcPhysgun)>,
     /// Launch/punt effect positions this frame (EFFECT_LAUNCH), host-drawn.
@@ -132,6 +140,11 @@ pub fn can_pickup(physics: &Physics, id: usize) -> bool {
         return false;
     }
     body_mass(physics, id).is_some_and(|m| m > 0. && m <= MAX_MASS)
+}
+
+/// Whether the gun takes hold of it: a body, an NPC its AI flies or a combine ball.
+fn takes(physics: &Physics, scene: &Scene, id: usize) -> bool {
+    can_pickup(physics, id) || npc::holdable(scene, id) || balls::listed(scene, id).is_some()
 }
 
 impl Inventory {
@@ -194,6 +207,11 @@ impl Inventory {
     ) {
         self.physcannon.launches.clear();
         scene.npc_physgun.append(&mut self.physcannon.npc_events);
+        self.physcannon.aim = forward;
+        if let Some((id, way)) = self.physcannon.dropped_ball.take() {
+            let order = crate::combine_balls::Order::Drop(way);
+            scene.combine_balls.orders.push((id, order));
+        }
         if self.active != "weapon_physcannon" || self.health <= 0. {
             return;
         }
@@ -279,14 +297,21 @@ impl Inventory {
     }
     /// FindObjectTrace: a line to TraceLength x 4, then a 4-unit hull when it hit no
     /// entity. Returns (entity or world, fraction of the 1000 units, end).
-    fn find_trace(physics: &Physics, eye: Vec3, forward: Vec3) -> Option<(usize, f32, Vec3)> {
+    fn find_trace(
+        physics: &Physics,
+        scene: &Scene,
+        eye: Vec3,
+        forward: Vec3,
+    ) -> Option<(usize, f32, Vec3)> {
         let length = TRACE_LENGTH * 4.;
         let line = physics.pick_ray(eye, forward, length);
+        let line = balls::before(scene, (eye, forward), (length, 0.), line);
         let hit = match line {
             Some(hit) if hit.entity != usize::MAX => Some(hit),
-            _ => physics
-                .pick_hull(eye, forward, length, Vec3::splat(4.))
-                .or(line),
+            _ => {
+                let hull = physics.pick_hull(eye, forward, length, Vec3::splat(4.));
+                balls::before(scene, (eye, forward), (length, 4.), hull).or(line)
+            }
         }?;
         Some((
             hit.entity,
@@ -307,8 +332,8 @@ impl Inventory {
         if s.check_suppress > time || s.held.is_some() {
             return;
         }
-        if let Some((entity, fraction, _)) = Self::find_trace(physics, eye, forward) {
-            let pickable = can_pickup(physics, entity) || npc::holdable(scene, entity);
+        if let Some((entity, fraction, _)) = Self::find_trace(physics, scene, eye, forward) {
+            let pickable = takes(physics, scene, entity);
             if fraction * TRACE_LENGTH * 4. <= TRACE_LENGTH && pickable {
                 s.change_state = ElementChange::None;
                 s.change_state = ElementChange::Open;
@@ -333,16 +358,17 @@ impl Inventory {
             .chain(physics.waiting())
             .filter(|&id| can_pickup(physics, id))
             .filter_map(|id| center(physics, id).map(|c| (id, c)));
-        for (id, c) in bodies.chain(npc::cone_candidates(scene)) {
+        let others = npc::cone_candidates(scene).chain(balls::cone_candidates(scene));
+        for (id, c) in bodies.chain(others) {
             let los = c - eye;
             let distance = los.length();
             if distance >= nearest || los.normalize_or_zero().dot(forward) <= CONE {
                 continue;
             }
-            if physics
-                .pick_ray(eye, los / distance.max(1e-6), distance + 1.)
-                .is_some_and(|hit| hit.entity == id)
-            {
+            let way = los / distance.max(1e-6);
+            let hit = physics.pick_ray(eye, way, distance + 1.);
+            let hit = balls::before(scene, (eye, way), (distance + 1., 0.), hit);
+            if hit.is_some_and(|hit| hit.entity == id) {
                 nearest = distance;
                 best = Some(id);
             }
@@ -379,10 +405,10 @@ impl Inventory {
         }
         // Every pickup attempt ends in DoEffect(EFFECT_HOLDING), found or not.
         self.physcannon.holding_effect = true;
-        let pickable = |id: &usize| can_pickup(physics, *id) || npc::holdable(scene, *id);
+        let pickable = |id: &usize| takes(physics, scene, *id);
         // FindObject takes the root of what it hits (GetRootMoveParent): a gate's parts are brushes
         // that hang on it.
-        let trace = Self::find_trace(physics, eye, forward)
+        let trace = Self::find_trace(physics, scene, eye, forward)
             .map(|(id, fraction, at)| (scene.root_of(id), fraction, at));
         let (mut entity, mut attach, mut pull) = (None, false, false);
         if let Some((id, fraction, _)) =
@@ -419,7 +445,11 @@ impl Inventory {
         } else {
             // Pull: ApplyForceCenter(pullDir x 4000, scaled by (mass + 0.5) / 50 under
             // 50 kg), an impulse in kg in/s.
-            if let Some(npc) = npc::listed(scene, id) {
+            if let Some(ball) = balls::listed(scene, id) {
+                let speed = npc::pull_speed(eye - ball.position, crate::projectiles::balls::MASS);
+                let order = crate::combine_balls::Order::Push(speed);
+                scene.combine_balls.orders.push((id, order));
+            } else if let Some(npc) = npc::listed(scene, id) {
                 let toward = eye - scene.states[id].origin;
                 let speed = npc::pull_speed(toward, npc.mass);
                 scene.npc_physgun.push((id, NpcPhysgun::Push(speed)));
@@ -451,7 +481,9 @@ impl Inventory {
         forward: Vec3,
     ) {
         let time = scene.time;
-        if npc::holdable(scene, id) {
+        if balls::listed(scene, id).is_some() {
+            self.attach_ball(scene, id, forward);
+        } else if npc::holdable(scene, id) {
             self.attach_npc(scene, id, forward);
         } else {
             let Some(mut grab) = GrabController::attach(physics, id, forward, false, None) else {
@@ -494,7 +526,12 @@ impl Inventory {
             return false;
         };
         let grab = self.physcannon.grab.take();
-        if self.physcannon.holds_npc {
+        if self.physcannon.holds_ball {
+            self.physcannon.holds_ball = false;
+            if !launched {
+                self.drop_ball(Some(&mut *scene), id);
+            }
+        } else if self.physcannon.holds_npc {
             // A launch tells the NPC its speed itself.
             if !launched {
                 self.release_npc(Some(&mut *scene), id, None);
@@ -534,6 +571,10 @@ impl Inventory {
         scene: &mut Scene,
         view: crate::grab::HoldView,
     ) -> bool {
+        if self.physcannon.holds_ball {
+            let grab = self.physcannon.grab.as_mut();
+            return grab.is_some_and(|grab| balls::hold(grab, physics, scene, view));
+        }
         if self.physcannon.holds_npc {
             return self.hold_npc(physics, scene, view);
         }
@@ -580,17 +621,24 @@ impl Inventory {
         let hit = physics
             .pick_hull(eye, forward, TRACE_LENGTH, Vec3::splat(8.))
             .filter(|h| h.entity != usize::MAX && physics.object_body(h.entity).is_some())
-            .or_else(|| physics.pick_ray(eye, forward, TRACE_LENGTH))
+            .or_else(|| physics.pick_ray(eye, forward, TRACE_LENGTH));
+        let hit = balls::before(scene, (eye, forward), (TRACE_LENGTH, 8.), hit)
             .filter(|h| h.entity != usize::MAX);
         let Some(hit) = hit else {
             self.dry_fire(scene, weapon, world, time);
             return;
         };
         let id = hit.entity;
+        let ball = balls::listed(scene, id).is_some();
         // The punt is a blow of no damage, then Physgun_OnPhysGunPickup(PUNTED_BY_CANNON).
-        crate::gameplay::hits::wake_on_damage(world, scene, physics, id);
-        physics.physgun_pickup(id);
-        if let Some(handle) = physics.dynamic.get(&id).copied() {
+        if !ball {
+            crate::gameplay::hits::wake_on_damage(world, scene, physics, id);
+            physics.physgun_pickup(id);
+        }
+        if ball {
+            balls::punt(scene, id, forward);
+            self.punt_recoil();
+        } else if let Some(handle) = physics.dynamic.get(&id).copied() {
             // PuntVPhysics (single-object props: ratio 1).
             let mass = body_mass(physics, id).unwrap_or(1.);
             let (dv, offset) = punt_impulse(forward, mass);
@@ -677,7 +725,9 @@ impl Inventory {
         (eye, forward, feet): (Vec3, Vec3, Vec3),
     ) {
         let time = scene.time;
-        let held_center = if self.physcannon.holds_npc {
+        let held_center = if self.physcannon.holds_ball {
+            balls::listed(scene, id).map_or(eye, |ball| ball.position)
+        } else if self.physcannon.holds_npc {
             scene.states.get(id).map_or(eye, |s| s.origin)
         } else {
             center(physics, id).unwrap_or(eye)
@@ -687,7 +737,10 @@ impl Inventory {
             return;
         }
         let mass = self.physcannon.grab.as_ref().map_or(1., |g| g.saved_mass);
-        if self.physcannon.holds_npc {
+        if self.physcannon.holds_ball {
+            self.detach(physics, scene, weapon, world, false, true);
+            balls::launch(scene, id, forward);
+        } else if self.physcannon.holds_npc {
             self.detach(physics, scene, weapon, world, false, true);
             let launch = npc::launch_velocity(forward, mass);
             self.release_npc(Some(&mut *scene), id, Some(launch));
@@ -778,6 +831,9 @@ impl Inventory {
         let held = self.physcannon.held.take();
         if let Some(id) = held.filter(|_| self.physcannon.holds_npc) {
             self.release_npc(None, id, None);
+        }
+        if let Some(id) = held.filter(|_| self.physcannon.holds_ball) {
+            self.drop_ball(None, id);
         }
         self.physcannon.grab = None;
         self.deferred_sounds

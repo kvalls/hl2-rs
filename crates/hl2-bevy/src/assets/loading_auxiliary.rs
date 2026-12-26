@@ -22,11 +22,13 @@ pub(super) fn load(
 ) -> Result<Auxiliary> {
     let started = Instant::now();
     cancel.check()?;
-    let hud = hl2_ui::hud::WeaponHud::load(vfs, canvas)?;
+    let mut hud = hl2_ui::hud::WeaponHud::load(vfs, canvas)?;
+    let entities = world.entities.iter();
+    let overlays = entities.flat_map(hl2_simulation::entities::screen_overlay::materials);
+    let mut errors = hud.load_screen_overlays(vfs, overlays);
     let hud_ms = started.elapsed().as_secs_f64() * 1000.;
     cancel.check()?;
     let started = Instant::now();
-    let mut errors = Vec::new();
     let faces = faces::load(vfs, world, &mut errors);
     let faces_ms = started.elapsed().as_secs_f64() * 1000.;
     cancel.check()?;

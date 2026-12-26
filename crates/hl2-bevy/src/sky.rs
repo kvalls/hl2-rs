@@ -57,14 +57,14 @@ impl Sky {
     pub fn draws_2d(&self) -> bool {
         self.visible.background_visible() && !self.faces.is_null()
     }
-    pub(crate) fn submerged(&self, eye: glam::Vec3) -> Option<crate::assets::water::Water> {
+    /// The look of the water an eye is in, and the height of its surface.
+    pub(crate) fn submerged(&self, eye: glam::Vec3) -> Option<(crate::assets::water::Water, f32)> {
         if self.volume_fog.is_empty() {
             return None;
         }
-        self.volume_fog
-            .get(self.bsp.water_volume(eye)?)
-            .copied()
-            .flatten()
+        let volume = self.bsp.water_volume(eye)?;
+        let look = self.volume_fog.get(volume).copied().flatten()?;
+        Some((look, self.bsp.water_height(volume)?))
     }
     pub fn new(
         bsp: Bsp,

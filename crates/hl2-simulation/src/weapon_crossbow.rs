@@ -87,6 +87,14 @@ impl FovRamp {
         let start = self.start as f32;
         start + (fov - start) * modkit_core::animation::simple_spline(t)
     }
+    /// CBasePlayer::GetFOVDistanceAdjustFactor: how much nearer a zoomed view brings what fades
+    /// with distance.
+    pub fn distance_factor(&self, time: f64) -> f32 {
+        if self.default_fov < 0.001 {
+            return 1.;
+        }
+        self.get(time) / self.default_fov
+    }
     /// SetFOV(requester, FOV, zoomRate) with iZoomStart 0: the start is the current
     /// GetFOV truncated to the integer m_iFOVStart.
     pub fn set(&mut self, target: i32, rate: f32, time: f64) {
@@ -476,8 +484,8 @@ pub(crate) fn bolt_tick(
         }
         // CalculateMeleeDamageForce(0.7): damage x ImpulseScale(75, 4) x 0.7 kg in/s, also
         // the death force of an NPC the bolt kills (on the struck solid).
-        physics.impulse(hit.entity, direction, bolt.damage * 300. * 0.7 / 39.37);
         let force = direction * bolt.damage * 300. * 0.7;
+        physics.damage_push(world, hit.entity, force / 39.37, None);
         note_npc_force(world, scene, hit.entity, (force, contact.position));
         sound(scene, "Weapon_Crossbow.BoltHitBody", bolt.position);
         // The bolt that went through pins the ragdoll to the wall behind (the host's

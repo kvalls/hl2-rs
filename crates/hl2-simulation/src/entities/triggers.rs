@@ -102,27 +102,28 @@ impl Scene {
         if !passes || !alive {
             return false;
         }
-        if player {
-            self.player_damage
-                .push(crate::player_damage::DamageInfo::new(
-                    amount,
-                    kind,
-                    self.states[id].origin,
-                ));
-            self.fire(id, "OnHurtPlayer", usize::MAX);
-        } else {
-            self.entity_damage.push(crate::projectiles::Damage {
-                target: crate::projectiles::DamageTarget::Entity(target),
-                amount,
-                kind,
-                dissolve: false,
-                direction: Vec3::ZERO,
-                origin: self.states[id].origin,
-                attacker: crate::projectiles::Attacker::None,
-            });
-            self.fire(id, "OnHurt", target);
-        }
+        self.damage_from(id, target, amount, kind);
+        self.fire(id, if player { "OnHurtPlayer" } else { "OnHurt" }, target);
         true
+    }
+
+    /// TakeDamage from an entity that is no attacker: a trigger_hurt, a point_hurt.
+    pub(super) fn damage_from(&mut self, id: usize, target: usize, amount: f32, kind: u32) {
+        let origin = self.states[id].origin;
+        if target == PLAYER {
+            let damage = crate::player_damage::DamageInfo::new(amount, kind, origin);
+            self.player_damage.push(damage);
+            return;
+        }
+        self.entity_damage.push(crate::projectiles::Damage {
+            target: crate::projectiles::DamageTarget::Entity(target),
+            amount,
+            kind,
+            dissolve: false,
+            direction: Vec3::ZERO,
+            origin,
+            attacker: crate::projectiles::Attacker::None,
+        });
     }
 
     pub(super) fn player_inside(&self, world: &World, id: usize, feet: Vec3) -> bool {
@@ -147,6 +148,11 @@ impl Scene {
         let local = state.rotation.inverse() * (center - state.origin);
         let dist = (local - local.clamp(model.mins, model.maxs)).length();
         self.geiger.notify(dist * 3.);
+    }
+
+    /// The player's feet from the latest tick.
+    pub(crate) fn player_feet(&self) -> Vec3 {
+        self.player_feet
     }
 
     /// A box (center, half extents) overlapping the entity's brush model.
