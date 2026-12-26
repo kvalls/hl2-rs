@@ -20,6 +20,7 @@ const LEAST_VOLUME: f32 = 5. * SCALE * SCALE * SCALE;
 #[derive(Default)]
 pub(super) struct Floating {
     densities: BTreeMap<String, f32>,
+    /// None: water does nothing to it.
     hulls: HashMap<RigidBodyHandle, Option<Hull>>,
 }
 
@@ -49,6 +50,11 @@ impl Floating {
                 .collect(),
             hulls: HashMap::new(),
         }
+    }
+
+    /// Water leaves this body alone from now on.
+    pub(super) fn sinks(&mut self, body: RigidBodyHandle) {
+        self.hulls.insert(body, None);
     }
 
     fn density(&self, liquid: Liquid) -> f32 {
@@ -243,6 +249,11 @@ mod tests {
             physics.bodies[body].center_of_mass().z / SCALE < -20.,
             "iron"
         );
+        // A boat that carries itself.
+        let (mut physics, body) = drop_box(500., 20., 0.);
+        physics.floating.sinks(body);
+        (0..200).for_each(|_| physics.tick(0.015));
+        assert!(physics.bodies[body].center_of_mass().z / SCALE < -20.);
     }
 
     #[test]

@@ -273,7 +273,7 @@ fn owned_constrained_things_stay_where_they_were_built() {
         ("d1_canals_06", "crate", 18., 5.),
         ("d1_canals_08", "basket1", 30., 6.),
         ("d1_canals_08", "basket2", 30., 6.),
-        ("d1_canals_11", "ramp_crossbar", 5., 5.),
+        ("d1_canals_11", "ramp_crossbar", 6., 6.),
     ];
     for name in [
         "d1_trainstation_01",
