@@ -36,6 +36,11 @@ class BriefTests(unittest.TestCase):
         self.assertNotIn("test a", text)
         self.assertTrue(text.endswith("FAILED (exit 101), 1 tests passed, 1 failed, 0 ignored, 1 s, log.txt"))
 
+    def test_the_times_stand_before_the_totals(self):
+        text = brief.brief("Times: early 1 s\n" + GOOD + "Times: tests 3 s\n=== done ===\n", 0, 3.2, "log.txt")
+        self.assertEqual(text.splitlines()[0], "Times: tests 3 s")
+        self.assertEqual(len(text.splitlines()), 2)
+
     def test_compiler_errors_and_warnings_are_shown(self):
         text = "   Compiling a\nerror[E0308]: mismatched types\n --> a.rs:1:2\n\nwarning: unused\n --> b.rs:1:1\n"
         self.assertEqual(brief.problems(text.splitlines()),

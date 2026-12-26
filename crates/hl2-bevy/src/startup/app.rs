@@ -4,11 +4,11 @@ use bevy::{
     prelude::{App, Startup, Update},
 };
 
-pub(crate) fn make_app(background: bool, profile: bool) -> App {
+pub(crate) fn make_app(options: &crate::Options) -> App {
     let mut app = App::new();
-    if background {
+    if options.background {
         app.add_plugins(bevy::app::ScheduleRunnerPlugin::run_loop(
-            crate::performance::background_interval(profile),
+            crate::performance::background_interval(options.profile, options.max_fps),
         ));
     }
     app.add_systems(

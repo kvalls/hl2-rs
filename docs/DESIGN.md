@@ -4966,7 +4966,7 @@ no flags; a non-zero value below 30 is raised to 30 while `sv_cheats` is 0) and
 `engine_no_focus_sleep` (50 ms a frame while the window is unfocused; archived in
 `cfg/config.cfg`).
 
-Design (`hl2-bevy` `frame_pacing.rs`, windowed runs; headless runs keep the old sleep):
+Design (`hl2-bevy` `frame_pacing.rs`, windowed runs; headless runs wait in their own loop, `performance/pacing.rs`):
 - The cvars live in `hl2-ui` `console::frame_rate`; `--max-fps` overrides `fps_max`;
   `--uncapped` drops it. Neither is saved.
 - The wait happens in the winit runner: `WinitSettings` `UpdateMode::Reactive { wait }` with
@@ -6059,56 +6059,52 @@ the second sequence of `$dualsequence` materials, `$depthblend`, and `Refract` m
 
 ## Faster checks and replays without less coverage (2026-12-26)
 
-Goal: the same assertions in less machine time. Nothing below removes an assertion.
+Goal (owner, 2026-12-26): the whole validation, checks and replays together, ends in about two minutes.
+Each check still fails when the behavior it guards breaks. A check that fails for a random shift and not for
+a defect is rewritten or loosened (owner, 2026-12-26).
 
-**Where the time goes** (macOS, Apple M1 Pro, 16 GB, three games at once). A full suite is 121 checks
-in about 180 launches: 998 game-seconds, 334 s of wall time (147 gameplay, 187 interface, run
-one after the other). Nine single launches ran beside the start of the gameplay group, so its share is
-somewhat high; the shader checks include compiling after a shader change. The ranking stands without both.
-Three games are always busy, so a step is worth the game-seconds it removes; the order of the checks and the longest check no longer matter.
+**Where the time goes** (macOS, Apple M1 Pro, 16 GB, three games at once, the code after the merge of
+main's session 86; single runs, nothing else running). The replay suite is 121 checks in 180 launches.
+A game-second is one second of one running game; with three at once, two minutes hold about 360 of them.
 
-| Part | Game-seconds |
-| --- | ---: |
-| 75 gameplay fixtures (57 on `d1_trainstation_02`, 13 on `_01`, 4 on `_04`, 1 on `d1_canals_06`) | 352 |
-| Four checks that edit a shader and launch again (`viewmodel_motion_blur`, `flashlight_viewmodel`, `flashlight_shadows`, `lamp_emission`) | 216 |
-| Menu, campaign and chapter navigation (8 checks) | 105 |
-| Launches that end after a number of frames (`bg_compare`, `captions`, `chapter_quit`) | 62 |
-| Options and menu dialogs (6 checks) | 57 |
-| `video_keep`: two waits of a 15 s countdown in real time | 50 |
-| HUD (3 checks) | 39 |
-| The rest | 117 |
+| Full suite | Wall time | Game-seconds | Failed |
+| --- | ---: | ---: | --- |
+| Before (each group alone, one after the other) | 367 s | 1,096 | `test_manhacks` |
+| Steps 1, 1b, 2, first run (both groups in one pool) | 277 s | 822 | `test_manhacks` |
+| The same with step 13, two runs | 294 and 272 s | 874 and 809 | none |
 
-A gameplay launch costs 2.9 s before its first tick and about 2 ms a tick (fit over 75 launches). The
-map itself loads in 0.7 s of that. At `--timescale 8` the clock allows 1.9 ms a tick, so the ticks are
-paced, not computed. Alone on the machine a launch of two ticks takes 2.4 s: 0.3 s to the
-renderer, 0.7 s for the map, under 0.1 s for the picture and 0.1 s to quit. The other 1.3 s, after the
-map is installed, is not attributed yet.
+In the last two runs all 75 fixtures also equalled their expected files by the old exact comparison, so the
+speed of 16 did not need the looser one.
+
+The dearest checks now, in game-seconds: `flashlight_viewmodel` 66, `viewmodel_motion_blur` 51 to 68, `video_keep` 51,
+`flashlight_shadows` 24 to 55, `options` 27, `hud_aspect` 26, `chapter_selection` 22, `chapter_menu` 21,
+`test_manhacks` 20.
+
+A launch alone takes 2.2 s for two ticks. Of these 1.4 s pass between the first frame and the start of play.
+Of the busy samples of all threads in most of that time, 57 % compile shaders from their WESL sources, which every launch
+does again; 13 % prepare meshes, 7 % upload textures (one profile). How much of the 1.4 s that costs is not measured, since
+threads work side by side. 180 launches are 400 game-seconds, more than the whole goal. The first launch of a new
+executable took 14 s, probably because the system compiles its pipelines once and keeps them.
+
+The rest of the validation, when every crate of the workspace is compiled again: release build 88 s, test build 110 s,
+Clippy 29 s, everyday tests 35 s (22 s of them `hl2-map-extensions`, 8 s `hl2-simulation`). **So a change low in the
+crate tree cannot be validated in two minutes, whatever the replays take.** The goal is measured from finished builds;
+building is step 14.
 
 **Findings**
 
-1. *The background loop never runs faster than 60 frames a second.* `performance/pacing.rs`
-   `background_interval` waits 1/60 s a frame unless `--profile` is given. The suite passes
-   `--uncapped --max-fps 240`, which can only slow that loop down further. Each frame at
-   `--timescale 4` therefore also covers four times the game time that `replays.py` says it does.
-   Measured with `--profile`, which removes the wait, and the cap at 240: six interface checks took 86
-   game-seconds before and 48 after (`bg_compare` 30 to 14 s, `captions` 19 to 8, `chapter_quit` 15 to
-   9); eight gameplay fixtures stayed at 44 and 42. All 14 checks passed both ways.
-2. *Shaders compile once per change and variant.* The first launches after a shader change take 15 to
-   25 s longer than the same launch later (`canals_lamp` 22.6 s, then 3.0 s). That the time is
-   compilation is inferred from this pattern, not measured. Three games started together compile the
-   same shaders three times.
+1. *The background loop never ran faster than 60 frames a second.* `background_interval` waited 1/60 s a frame
+   unless `--profile` was given; the suite's `--max-fps 240` could only slow it down further. Fixed by step 1.
+2. *Shaders are compiled again by every launch* (above), and by the system once for each build or edited shader.
 3. *Six fixtures are one scene.* `face-security-1805`, `-2100`, `-2130`, `-2245` and
    `gestures-security-1805`, `-2245` have the same first four steps; only the camera and the tick of
    the last step differ.
-4. *Installed-file tests build the same map again and again.* With the ignored tests included,
-   `hl2-map-extensions` takes 227 s and `hl2-bevy` 91 s of a run whose other crates take 19 s together.
-   Building the extended `d1_trainstation_02` takes about 25 s, possibly with
-   games running beside it. Three tests do it, and
-   a fourth builds it three times with a style. `owned_station_digest` only prints and asserts nothing.
+4. *Installed-file tests build the same map again and again.* Building the extended `d1_trainstation_02` takes
+   about 25 s. Three ignored tests do it, and a fourth builds it three times with a style.
+   `owned_station_digest` only prints and asserts nothing.
 5. *Nothing remembers a pass.* The same package, fixture and expected file run again in every session.
-6. *Gameplay runs at 16 times as well as at 8.* `soundscapes` alone takes 5.1 s instead of 7.7. Twenty
-   fixtures and checks, the long and the delicate ones among them, passed once at `TIMESCALE=16` with
-   their expected files unchanged.
+6. *Expected outcomes were recorded again 624 times*, 313 times for nothing but the map-wide I/O counters. The looser
+   comparison of step 13 would have asked for about 344.
 
 **Rules for grouping**
 
@@ -6121,43 +6117,47 @@ map is installed, is not attributed yet.
   times slower with three games, because a load holds two maps for some seconds.
 - A group reports each of its parts by name, and `ONLY=<part>` still works.
 
-**Steps**, each its own commit. "Saves" is game-seconds of 998; a third of it is wall time.
-Only the saving of step 1 is measured; the others are estimates, and they overlap (1 with 6 and 7, 1b with 3
-and 12), so they do not add up.
+**Steps**, each its own commit. "Saves" is game-seconds of the 840 that remain (the mean of the two runs). Except for 1 and 1b they are
+estimates, and those for launches overlap.
 
 | # | Step | Saves | Risk | Accepted when |
 | --- | --- | --- | --- | --- |
-| 1 | `background_interval` follows `--max-fps` when it is given; 60 stays the default. | 39 measured on six checks | Checks that count frames cover less game time: `captions` needs its speech, `chapter_quit` its save | Full suite passes twice with no expected file changed |
-| 1b | `TIMESCALE` 16 by default for gameplay fixtures | about 38 (0.9 ms a tick, 42,582 ticks) | Checks that depend on worker timing | All 75 fixtures pass twice at 16 with expected files unchanged; one that does not keeps 8, with the reason |
+| 1 | `background_interval` follows `--max-fps` when it is given; 60 stays the default | with 1b about 255, measured | Checks that count frames cover less game time | Full suite passes twice with no expected file changed |
+| 1b | `TIMESCALE` 16 by default for gameplay fixtures | see 1 | Checks that depend on worker timing or on ticks a frame | The same. A check that does not pass keeps 8, or is rewritten with the reason (`test_manhacks`, step 13) |
 | 2 | Print the time of each stage of `validate.sh`, and launches and game-seconds of the suite; keep the last runs | 0 | None | The report names the five dearest items |
-| 3 | One run of the security scene with its six cameras: labels at 1213, 1410, 1430 and 1507; the close-ups become camera steps with a capture each | about 30 | A camera step may change whom NPCs look at. A capture in mid-run is new for the suite | Samples equal the six expected files; if a camera changes them, keep two runs (close-up and wide) |
+| 3 | One run of the security scene with its six cameras: labels at 1213, 1410, 1430 and 1507; the close-ups become camera steps with a capture each | about 20 | A camera step may change whom NPCs look at. A capture in mid-run is new for the suite | Samples equal the six expected files; if a camera changes them, keep two runs (close-up and wide) |
 | 4 | `video_keep`: the countdown runs on the scripted clock in scripted runs | about 40 | The countdown is wall time on purpose in play | Unit test for both clocks; timeout still reverts, OK still keeps |
-| 5 | Shader controls: a test-only uniform or variant picks "control" inside one launch, on a paused frame, instead of an edited file and a second launch | about 100 warm, more after a shader change | A switch in the shipped shader could cost frame time; it must be compiled out | Each control still fails when its effect is removed; main pass time unchanged. Try `flashlight_viewmodel` off real time here: it waits out about 43 s, because the weapon sway was timed by frames |
-| 6 | One launch per dialog family: `options` (14 launches), `options_status` (3), `background_fov` (4 to 2), `hud_aspect` (6 to 2), `power_hud` (`on` is a prefix of `recharged`) | about 60 | State leaks from one dialog to the next | Every label asserted as before; each part also passes alone |
-| 7 | `bg_compare`, `captions`, `chapter_quit` end when the state they assert is there, with the frame count as the limit | what step 1 leaves of 62 | A state seen too early | Each still fails with its feature off |
-| 8 | Compile the shaders once: the first launch of a new package runs alone, the others start after it | about 30 after a shader change, 0 otherwise | Serial time when nothing changed | Two suites after a shader edit, with and without |
+| 5 | Shader controls (`flashlight_viewmodel`, `viewmodel_motion_blur`, `flashlight_shadows`, `lamp_emission`): a test-only variant picks "control" inside one launch, on a paused frame, instead of an edited file and a second launch, and off real time where the check allows | about 140 | A switch in the shipped shader could cost frame time; it must be compiled out | Each control still fails when its effect is removed; main pass time unchanged |
+| 6 | One launch per dialog family: `options` (14 launches), `options_status` (3), `background_fov` (4 to 2), `hud_aspect` (6 to 2), `power_hud` (`on` is a prefix of `recharged`), `chapter_menu` and `chapter_selection` | about 90 | State leaks from one dialog to the next | Every label asserted as before; each part also passes alone |
+| 7 | `bg_compare`, `captions`, `chapter_quit` end when the state they assert is there, with the frame count as the limit | up to 15 | A state seen too early | Each still fails with its feature off |
+| 8 | The first launch of a new package runs alone, the others start after it | none when nothing changed; about 20 after a build | Serial time | Two suites after a shader edit, with and without |
 | 9 | Remember passes: key of executable, assets, profile, fixture, expected file, check code and installation build. `FRESH=1` ignores it. Only passes are kept, never of real-time checks | up to all of an unchanged repeat | A stale key hides a failure | Changing any one input runs the check again (unit test each) |
-| 10 | `CHANGED=1` picks the checks for the changed paths (shader: captures; `hl2-ui`: ui group; `npc/`: NPC fixtures); an unknown path picks all | about 80 % of a run while working | A check left out | The full suite stays the gate before a commit; count what it finds that `CHANGED` missed |
-| 11 | Rust: share the extended station and the loaded station maps through one `LazyLock` per crate; assert the digest or make it a tool; no doc tests for crates without any; drop the plugin selection that Clippy already checks, if it is the same build. First time the tests `validate.sh` runs: `every_lamp_and_link_works_with_the_listed_defaults` is not ignored and took over 60 s in the run with all tests | no replay time; about 25 s of all cores for each build of the station not repeated | A shared fixture that a test changes | Shared data is read-only; same number of tests |
-| 12 | Same-map restart: rebuild the simulation, keep the map's graphics (see below) | up to about 150 of the 352 | New engine code | The spike's go or no-go |
+| 10 | `CHANGED=1` picks the checks for the changed paths (shader: captures; `hl2-ui`: interface group; `npc/`: NPC fixtures); an unknown path picks all | most of a run while working | A check left out | The full suite stays the gate before a commit; count what it finds that `CHANGED` missed |
+| 11 | Rust: split the slow tests of `hl2-map-extensions` (`every_lamp_and_link_works_with_the_listed_defaults` first), so that they fill all cores; share the extended station and the loaded station maps through one `LazyLock` per crate; assert the digest or make it a tool; no doc tests for crates without any; drop the plugin selection that Clippy already checks, if it is the same build | about 15 s of the everyday tests | A shared fixture that a test changes | Shared data is read-only; no assertion lost |
+| 12 | Shorter launches: load shaders already put together from their WESL parts, without changing Bevy | unknown; at most 0.8 s of each launch, 100 with 125 launches | A stale file draws an old shader | A spike first: measure the wall time it saves. Then: key is the text of all sources and the definitions; pictures equal; a launch at least 0.5 s shorter |
+| 12b | Same-map restart: rebuild the simulation, keep the map's graphics (see below) | up to about 100 | New engine code | The spike's go or no-go |
+| 13 | Checks that fail for shifts that are no defect. Four map-wide I/O counters are compared within two events or a fifth and gesture layers as some or none, both exact in the fixtures about them. `test_manhacks`: its later steps come 60 ticks later, because it looked 125 ticks after a step whose effect takes 133; a rebel may have left before the first look; who the rebels aim at in one tick is no longer asked, because the kill is credited to them. By that tick they had their enemy in 3 of 3 runs at 8 times and in 2 of 7 at 16 | 0; about 45 % of the re-recordings | A lost event stays unseen | Unit tests: lost and doubled events and lost gestures still fail; the check fails when another kills the boss, nobody walks or one rebel stays |
+| 14 | Builds: checks, Clippy and tests side by side with the replays once the release build is done; measure which crates a usual change compiles | not measured | Compiling slows the games beside it | Whole validation timed after a change in `hl2-bevy` and one in `hl2-simulation` |
+
+**Way to two minutes.** 840 game-seconds, less 3 (20), 4 (40), 5 (140), 6 (90) and 7 (15), are about 535, or 180 s, in
+about 125 launches. **The rest depends on the two engine steps, and neither is proven:** at their upper bounds
+12 gives about 145 s and 12b about 110 s. A run after a
+small change is well below the goal with 9 and 10, which skip what cannot have changed.
 
 Process per test (nextest) is not proposed: it would undo the sharing of step 11.
 
-**Step 12, the grouping by map, is a spike with an end.** It keeps the loaded map, meshes, textures and
-pipelines and replaces only what the simulation owns. First find where the
-1.3 s after the install go: if they can be cut directly, every launch gains and this step is not needed.
+**Step 12b is a spike with an end.** It keeps the loaded map, meshes, textures and
+pipelines and replaces only what the simulation owns.
 One session at most, on ten `d1_trainstation_02` fixtures.
 Go: the ten match their expected files unchanged, in any order and with three games at once, in at most
 half the time. No-go: any fixture depends on what ran before it. It would also serve death and `restart`
 in play, which reload the whole map today.
 
-**Order.** 1, 1b and 2 first: they are small and change every other number. Then 3, 4, 11, 9, 5, 6, 7, 10, 8.
-12 only after a new measurement and the owner's yes.
+**Order.** 1, 1b, 2 and 13 first. Then 5, 6 and 4 (the most time for no engine work), 12 (gains with every launch), 3, 11, 7, 9, 10,
+14, 8. 12b only after a new measurement and the owner's yes.
 
-**Not tested:** none of the steps is implemented. The everyday `cargo test`, without the ignored tests, was
-not measured. Windows, where the background loop is the same code,
-was not timed. The timings are single runs. The stages of `validate.sh` were not timed one by one, apart from the Python ones:
-architecture 5 s, helper tests 11 s, replay coordinates under 1 s.
+**Not tested:** Windows, where the background loop is the same code. Steps 3 to 12b and 14 are not implemented.
+The timings are single runs, apart from the two of the last row.
 
 ## `Alpha` and `Color` inputs (2026-12-26)
 

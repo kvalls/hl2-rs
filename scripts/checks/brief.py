@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run a check and print only what matters: what failed, or one line with the totals.
+"""Run a check and print only what matters: what failed, where the time went and the totals.
 
     python3 scripts/checks/brief.py cargo test --locked -p hl2-map-extensions
     python3 scripts/checks/brief.py bash scripts/checks/validate.sh
@@ -24,6 +24,8 @@ START = re.compile(r"^(error(\[E\d+\])?:|warning: (?!.*generated \d+ warning)|th
                    r"---- .* stdout ----|FAIL(ED|:)|ERROR:|Traceback |Error:|Diff in )|\.\.\. FAILED$|\bFAILED\b.*:")
 RESULT = re.compile(r"^test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored")
 PYTHON = re.compile(r"^Ran (\d+) tests? in ")
+# The line in which a check says where its time went.
+TIMES = "Times: "
 
 
 def problems(lines: list[str]) -> list[str]:
@@ -59,6 +61,7 @@ def brief(output: str, code: int, seconds: float, log: str) -> str:
         shown = lines[-20:]
     if len(shown) > MOST:
         shown = shown[:MOST] + [f"... {len(shown) - MOST} more lines in the log"]
+    shown += [line for line in lines if line.startswith(TIMES)][-1:]
     last = [("ok" if code == 0 else f"FAILED (exit {code})"), totals(lines), f"{seconds:.0f} s", log]
     return "\n".join([*shown, ", ".join(part for part in last if part)])
 

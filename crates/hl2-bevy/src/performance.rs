@@ -72,7 +72,7 @@ impl Performance {
             .lock()
             .expect("GPU profiling state")
             .as_ref()
-            .map(|_| background_interval(true).as_secs_f64() * 1000.)
+            .map(|_| background_interval(true, None).as_secs_f64() * 1000.)
             .into();
         output["gpu_completion"] =
             serde_json::to_value(&*self.1.lock().expect("GPU profiling state"))

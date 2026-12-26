@@ -3485,11 +3485,14 @@ suite reads row by row). Each check gets its own settings file (`HL2RS_SETTINGS`
 UI and gameplay checks run side by side and `bin/hl2-config.json` (and a game running from `bin/`)
 is never touched. `JOBS` checks run at once, longest first by the previous run's durations
 (`artifacts/replays/durations.json`); checks that edit the staged game's shaders each run their own copy of it. Gameplay replays run
-with `--timescale` (`TIMESCALE`, default 8): the same 15 ms ticks, eight times faster than real time.
+with `--timescale` (`TIMESCALE`, default 16): the same 15 ms ticks, up to 16 times faster than real time.
 Other launches run `--uncapped --max-fps 240 --timescale 4` (`UI_TIMESCALE`, default 4): frames about
 four times as fast, each covering the game time of a 60 fps frame, capped so a fast game never
 starves the one beside it. Checks marked `real_time` (countdowns, frame-timed blur, sway and HUD
 sampling) never fast-forward; mark a new check that measures real time the same way.
+The line `Times:` before the last gives the launches, the seconds they took together and the dearest
+checks; `artifacts/replays/timings.json` keeps every launch of the last ten runs. `validate.sh` ends
+with the seconds of each stage in the same way, and `brief.py` shows both.
 Environment instead of arguments: `ONLY="console movement"` runs those checks, `GROUP=ui` or
 `GROUP=gameplay` one group, `JOBS=4` four checks at once (without `JOBS`: one game per 3 CPU cores
 and per 4 GB of memory beyond 4 GB for the system, three on a 10-core 16 GB Mac, where all checks

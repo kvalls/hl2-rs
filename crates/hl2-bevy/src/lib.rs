@@ -336,7 +336,7 @@ pub fn run(application: extensions::Application) -> Result<()> {
     let status = Status::default();
     let asset_root = startup::resolve_asset_root()?;
     let default_plugins = launch::default_plugins(&options, &asset_root);
-    let mut app = startup::make_app(options.background, options.profile);
+    let mut app = startup::make_app(&options);
     if let Some(path) = &options.audio_trace {
         app.insert_resource(audio::AudioTrace::create(path)?);
     }
@@ -373,9 +373,7 @@ pub fn run(application: extensions::Application) -> Result<()> {
         options.timescale
     };
     launch::apply_timescale(&mut app, speed);
-    if options.background {
-        launch::limit_frame_rate(&mut app, options.max_fps);
-    } else {
+    if !options.background {
         app.add_plugins(frame_pacing::FramePacingPlugin);
     }
     launch::add_video_systems(&mut app);

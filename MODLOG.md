@@ -1,5 +1,21 @@
 # MODLOG
 
+## 2026-12-26 - Faster replays, and checks that fail only for defects
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.
+- Changed: steps 1, 1b, 2 and 13 of docs/DESIGN.md "Faster checks and replays without less coverage".
+  - Background runs follow `--max-fps`: their loop waited 1/60 s a frame whatever the cap said (`performance/pacing.rs`). `launch::limit_frame_rate`, which could only slow it further, is gone.
+  - Gameplay replays run 16 times faster than real time instead of 8 (`TIMESCALE`).
+  - `replays.py` and `validate.sh` end with a line `Times:`, `brief.py` shows it, and `artifacts/replays/timings.json` keeps every launch of the last ten runs (`timings.py`).
+  - Map-wide I/O counters and gesture layers are compared loosely, except in the fixtures about them.
+  - `test_manhacks`: later steps 60 ticks later, one rebel seen walking is enough, and the enemy of the rebels in one tick is not asked.
+  - The plan is written again for the owner's goal of two minutes, with measurements of the merged code.
+- Why: owner requests: the whole validation in about two minutes, and no checks that fail for random shifts.
+- Tested how (macOS, Apple M1 Pro): the full suite before, once before the last changes to `test_manhacks` and twice at the end; `test_manhacks` six times at 16 and three times at 8 before its script moved, six times at 16 after; the check on saved reports with three faults put in; unit tests; `scripts/checks/validate.sh`.
+- Result: 367 s before, 294 and 272 s after, 121 of 121 checks both times and no expected file changed; the 75 fixtures also equal them by the old exact rules. `test_manhacks` failed in the run before and in the first one after: the first time a rebel had left before the first look, the second time the rebels had no enemy yet, which 16 times speed makes frequent (5 of 7 runs; 0 of 3 at 8).
+- Still broken or not tested: the goal is not reached, and builds come on top (release 88 s, tests 110 s when every crate of the workspace compiles). Windows. Steps 3 to 12b and 14 are not implemented.
+- Next: steps 5, 6 and 4 of the plan, then the spike of step 12.
+
 ## 2026-12-26 - Plan faster checks and replays
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.

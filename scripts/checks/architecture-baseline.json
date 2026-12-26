@@ -134,7 +134,7 @@
    109
   ],
   "crates/hl2-bevy/src/lib.rs::run": [
-   109
+   107
   ],
   "crates/hl2-bevy/src/options.rs::parse_flag": [
    102
@@ -274,11 +274,11 @@
  },
  "min_tests": {
   "hl2-advanced-options": 62,
-  "hl2-bevy": 530,
+  "hl2-bevy": 533,
   "hl2-debug": 205,
   "hl2-map-edit": 41,
   "hl2-map-extensions": 290,
-  "hl2-simulation": 1777,
+  "hl2-simulation": 1778,
   "hl2-ui": 398,
   "modkit-core": 130,
   "source-assets": 200,
