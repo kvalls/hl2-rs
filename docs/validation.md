@@ -1,5 +1,37 @@
 # Local validation — 2026-10-05
 
+## What an event record can prove (2026-12-26)
+
+In all eight authored runs the last selected stop was followed by the
+same worker's exit and a matching post-call receiver result. Together
+these support later progress. Only four reached the final pre-call
+stop. The checked loop and ending support continuation of the process
+exit event by inference. No explicit return record exists for either
+continuation. The rejected retail trace lacks the later worker and
+ending evidence. Its final readback proves no subsequent execution.
+
+A fictional decision table separated selected continuation, subsequent
+progress, peer retirement, process-exit continuation and normal closure.
+It rejected 112 altered cases. A separate replay rejected 13 changes
+to retained evidence. An armed thread exit ends a lifetime without
+demonstrating restoration of its debug state.
+
+The stricter fictional sample test checked all distinct addresses,
+overlapping bytes at each instant, the selector and mapping explanation,
+and earlier visits. It rejected 14,480 changes, including 448 selector
+swaps and 2,016 omitted visits. It allowed 864 address reuses across
+different instants. The additional evidence was authored from the same
+examples. Replacing it coherently could reproduce all 448 projected
+outcomes. Independent provenance is still needed.
+
+The list check verified ten instruction records and three direct reference
+queries against the image. A computed jump lacked direct destinations in
+the decoder. The relocated six-entry table supplied the dispatch evidence.
+A second comparison covered 119 instruction starts and 24 table bytes.
+It rejected 262 changed bytes and 28 altered analysis records. A separate
+condition review rejected 130 changes. One missing indexed initializer
+was checked directly against the image.
+
 ## Separating guard evidence from shutdown (2026-12-26)
 
 A review of eleven obligations rejected 106 altered checks. It compared

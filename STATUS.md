@@ -1,5 +1,21 @@
 # STATUS
 
+## Two possible list sources (2026-12-26 OKâ€“ON)
+
+The separate cache entry has a population path for a header without
+includes. With the four selected file headers unchanged, the root would
+skip that path. The first included file considered on its own has six
+qualifying local indices, 355â€“360. The composed model's conditional
+virtual indices are 360â€“365. Neither list has been seen in use.
+
+All eight controlled trials support later worker progress even though
+they lack explicit continuation receipts. The rejected retail trace
+lacks that later evidence too. Its final stopped point remains the limit.
+
+Next check which header and activation identities were actually retained,
+and whether the root file's older version could affect the comparison.
+No further retail attempt or implementation change.
+
 ## Which observations identify a call? (2026-12-26 OBâ€“OJ)
 
 The rejected run ends with local readback and a capture signal. That

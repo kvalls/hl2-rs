@@ -1,5 +1,18 @@
 # Design
 
+## Relating file headers to earlier observations (2026-12-26)
+
+Check the selected header load and version adjustment, including the
+stores that can precede list selection. Compare the SDK with bounded
+image evidence and the four authenticated file regions. Keep explicit
+stores separate from effects of intervening calls and callbacks.
+
+Index only the relevant reads in the existing observations. Test
+whether the include count, handle, vector fields and actor associations
+are available at the same stop. Treat an absent field as unknown and a
+matching value in another run as a separate sample. Document what would
+still be needed for a contiguous handoff. No new target observation.
+
 ## Checking alternative lists and incomplete histories (2026-12-26)
 
 Follow only the previously identified list provider and direct references

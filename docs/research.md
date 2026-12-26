@@ -1,5 +1,38 @@
 # Sources and native research
 
+## When the list comes from a cache entry (2026-12-26)
+
+The virtual-model query first checks the integer through the parent
+of a console variable. Static constructor arguments and type information
+identify `mod_test_not_available` with default text `0`. Nonzero
+bypasses this query. The default does not establish a registered value
+in a running process. A null result can lead to the separate cache entry.
+An existing virtual model with zero entries stays on the vector route.
+
+The same counting and copying routines have another pair of direct
+callers. On the examined header-loading route, a nonzero include count
+skips both calls. With no includes, a zero first count skips replacement.
+Neither skip clears an old entry in the examined span. This does not
+establish that any entry had old contents.
+
+With a nonzero first count the helper stores that count before obtaining
+storage for two bytes per index. The caller reads the entry again and
+passes the current pointer and the saved count to the copying routine.
+The next call does not receive a corrected size from the copy result.
+Stability of the entry, header and flags is an assumption throughout.
+
+| Candidate file in order | Includes | Local sequences | Local indices with the flag |
+|---|---:|---:|---|
+| Root | 3 | 7 | None |
+| First include | 0 | 361 | 355â€“360 |
+| Second include | 0 | 28 | None |
+| Third include | 0 | 63 | None |
+
+The second row describes a file considered on its own. If the root
+lookup returns no virtual model, there is no evidence that the first
+included file's list becomes the root entry's list. The merged slots
+360â€“365 still depend on the separate construction and ordering assumptions.
+
 ## Identifying an activation across shared calls (2026-12-26)
 
 Two grid routes share the same two immediate return sites, one per

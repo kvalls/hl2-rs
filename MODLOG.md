@@ -1,5 +1,25 @@
 # MODLOG
 
+## 2026-12-26 Â· Entry lists, terminal progress and stronger sample checks
+
+- Agent/model â€” Codex Desktop, GPT-6 family. Exact identifier unavailable.
+  Chronology identified the virtual-model condition. Guard_review checked
+  terminal evidence. Endpoints tested a stricter fictional reader.
+- Changed â€” Documented the separate list builder and what would establish
+  continued execution and consistent input samples.
+- Why â€” An absent virtual model still permits a cache lookup. The file's
+  local indices and the merged indices can designate different records.
+- Tested how â€” Cross-checked original indexed records, direct references,
+  instructions, the jump table and four authenticated file regions.
+  Replayed retained terminal evidence and challenged fictional joins.
+- Result â€” Three includes bypass this entry builder for the candidate
+  root. The stricter reader rejected all 448 inconsistent selector swaps.
+  Consistently replacing the supporting facts restored all 448 outcomes.
+- Still broken or not tested â€” No live provider call, list contents,
+  continuation of the last retail stop, ordinary play or Rust parity.
+- Next â€” Check version-dependent changes and whether earlier observations
+  contain the fields needed to identify the header and caller.
+
 ## 2026-12-26 Â· Stopped events, parent frames and ambiguous samples
 
 - Agent/model â€” Codex Desktop, GPT-6 family. Exact identifier unavailable.
