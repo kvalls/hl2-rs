@@ -27,6 +27,7 @@ pub mod sounds;
 pub mod surfaceprops;
 pub mod titles;
 pub mod vehicle_models;
+pub mod vehicle_script;
 pub mod vhv;
 pub mod visibility;
 pub mod vox;

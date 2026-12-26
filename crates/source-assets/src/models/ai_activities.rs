@@ -86,6 +86,7 @@ pub fn class_ai_activities(class: &str) -> &'static [&'static str] {
         "npc_zombie" | "npc_zombie_torso" => ZOMBIE_AI_ACTIVITIES,
         "prop_door_rotating" => &["ACT_DOOR_OPEN", "ACT_DOOR_LOCKED"],
         "prop_vehicle_airboat" => crate::vehicle_models::AIRBOAT_SEQUENCES,
+        "prop_vehicle_apc" => &["idle"],
         "npc_headcrab_black" | "npc_headcrab_poison" => &["ACT_BLACKHEADCRAB_RUN_PANIC"],
         "npc_poisonzombie" => &["ACT_ZOMBIE_POISON_THREAT"],
         "item_healthcharger" | "item_suitcharger" => &["emptyclick"],
@@ -134,6 +135,8 @@ pub fn class_ai_activities(class: &str) -> &'static [&'static str] {
 /// the weapons they carry (SMG1, AR2, shotgun, pistol, RPG, Alyx gun, crowbar, the citizen
 /// package and suitcase; a test in hl2-simulation keeps this in sync with its SDK acttables).
 pub const HUMANOID_AI_ACTIVITIES: &[&str] = &[
+    // At a mounted gun (ai_behavior_functank.cpp).
+    "ACT_IDLE_MANNEDGUN",
     // Down a rope (ai_behavior_rappel.cpp).
     "ACT_RAPPEL_LOOP",
     "ACT_IDLE_ANGRY",
@@ -288,6 +291,8 @@ fn ordered_sequence(output: &str) -> Option<&str> {
 /// their stunstick/pistol/SMG1 acttable translations.
 /// (DESIGN 14w adds the pistol, SMG1 and stunstick acttable results.)
 pub const METROPOLICE_AI_ACTIVITIES: &[&str] = &[
+    // At a mounted gun (ai_behavior_functank.cpp).
+    "ACT_IDLE_MANNEDGUN",
     // Down a rope (ai_behavior_rappel.cpp).
     "ACT_RAPPEL_LOOP",
     "ACT_PUSH_PLAYER",

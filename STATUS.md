@@ -1,5 +1,13 @@
 # STATUS
 
+Main's session 85 is merged (2026-12-26), before it reached main. Cops and the player use mounted guns,
+the APC drives its path and fires rockets, cops hold standoffs, triggers wait for a look, and the coast has the
+Windows game's fog colours. Water, grass and visibility stay this branch's, with main's rules on top. Two older
+faults are gone: NPCs saw through walls when they chose a place to shoot from, and a route stopped in a scene's
+seat. Run `bin/hl2-bevy --mute --map d1_canals_01 --route test-inputs/routes/d1_canals_01.json --speed 8`.
+The native game side by side and Windows at run time are **not tested**. See MODLOG "Merge main's session 85 into the
+retail-fidelity branch".
+
 The first map of Episode One can be played to its end (2026-12-26). `ep1_citadel_00` runs from its opening
 to the level change without help: Alyx's climb, the gate, Dog and the gunship, the van ride and the way
 out. Run `bin/hl2-bevy --mute --map ep1_citadel_00 --route test-inputs/routes/ep1_citadel_00.json --speed 8`.
@@ -4604,6 +4612,51 @@ Main validation: five setup/control tests pass; workspace checks pass with **459
 
 Checkpoint: 2026-10-16 session 21 (native canals pistol comparison: metrocop pistol regulator, assault behavior, aiscripted_schedule, player hitboxes; on wip/npc-ai-20261014, not on main); 2026-10-16 session 20 (F4 overlay redesign, AI on by default + ai_disable, citizen heads, DX-level VMT blocks, RPG launch flash, grate fences/gates, combine ball rules; on wip/npc-ai-20261014, not on main); 2026-10-15 session 19 (template makers, StartNPC, NPC health/hitboxes/sneak attacks, NPC weapons in hands, muzzle flashes/tracers, stunstick glow; on wip/npc-ai-20261014, not on main); 2026-10-15 session 18 (terminal-cop policing like native; DESIGN 14w NPC weapons: equip, weapon-model events, pistol fire/reload; on wip/npc-ai-20261014, not on main); 2026-10-14 session 17 (explosions break props, explosive barrels, arsenal + physics merged to main with deferred leftovers, step 14 next); 2026-10-14 session 16 (prop data, chunk gibs, displacement and clip collision, world hinges); 2026-10-13 session 15 (stacked-prop margin, prop CCD frame drop, gibs, NPC studio decals, hinges, debris props; branch head after b0dc562 + debris); session 14 (frag pickup, stuck-on-props fix, NPC hull boxes, prop drag fractions, VPhysics contact margin, prop impact damage/break sound; branch head 5e170d0+docs); session 13 (frag rigid body default); 2026-10-12 session 12 (Claude Code desktop, claude-opus-5-5): cloud arsenal + physics branches validated and fixed locally on `wip/cloud-physics-20261010` (not merged); 2026-10-10 session 11 (arsenal WIP); main unchanged since session 10 (dedeb19 README).
 
+## Current session 85 (2026-12-26)
+
+Branch wip/session85-20261226 off main (session 84, d021b5ee). Merged into the retail-fidelity branch on 2026-12-26 (top of this file); not on main then: from 06:18 UTC the PC was shared with another project (owner), so no game runs, release builds, replays or pictures since; bin/ is session 84's build.
+
+**d1_canals_01 once more, whole:** 174 steps in 320.6 s, 95 health at the exit, next map loaded. A drum in a doorway no longer stops the walker: he steps aside, then jumps over it.
+
+**For d1_canals_01a** (DESIGN "14z-z32"):
+
+- Mounted guns: the cop goes to the emplacement gun, fires at the citizens and at the player; the player takes it with Use.
+- Cars that NPCs drive: scripts, wheels, engine sounds, drivers on path_corners and path_tracks.
+- The APC: gun, rockets that home in, damage by blasts only, smoke, chunks, wreck. On the installed map (in a test) the first one drives over its ramp, stops above the gun room and brings the gun down with five rockets; the second one drives its tracks. The APCs of d1_canals_06 drive theirs to the end, those of _07, _10, _11 and _12 stand where the maps put them (tests over the installed maps).
+- Vehicles set off triggers for physics objects: one of them sends an APC's driver of d1_canals_06 away.
+- Damage filters are asked for every blow. Until now a blast spared whatever had one, a bullet hit it all the same.
+- SetRelationship, ai_sound, crows that walk to where they peck; triggers that wait for the player's look, color blends.
+- Standoffs with battle lines; ally managers, hurt points, ground triggers, no-step zones, guns and bodies that maps tidy away; props that change their body (SetBodyGroup).
+
+**Looks:** citizens of group02 are no longer magenta (a doubled path separator); bullet holes in sand; every camera draws what its own eye sees; the water's mirror draws only the part of its picture that the surface covers.
+
+**Checked:** All unit tests of the simulation (1275), the core, source-ui and hl2-ui; 200 of the host crate (two known failures that only an optimized build shows); strict Clippy over the whole workspace with all targets, formatting, the architecture check. Over the installed files: about 700 tests of what changed (vehicles, APC, choppers, zombies, scanners, crabs, barnacles, breaking, projectiles, mounted guns, triggers, microphones, filters, standoffs, hint groups, assaults, every entity test, water, models), and all 209 of the asset crate (a8c1fc7d: Barney's levels of detail, whose test had been stale since faces keep a finer root). Not run: the rest of the tests over installed files, release build, packaged replays, regression pictures.
+
+**Open:** everything above since 06:18 UTC is **not tested** in the packaged game. The route of d1_canals_01a is drafted, not walked: how a player gets past the barricade at y 5504 to 5632 is not known yet. Retail comparison of the APC's ride height, ways and rockets. A rolled grenade follows retail's samples within 7 units until it lands at 0.84 s, then leans over and curves left (151 units off at 2.25 s) where retail's rolls straight on; this test failed in session 84 already. Session 84's open differences stand.
+
+## Current session 84 (2026-12-26)
+
+Branch wip/session84-20261225 off main (session 83, e50e9920). JOBS=3. @OrbitalMan's PR #5 had the fog, the grass, the light on displacements, portal windows and water; it had no transitions between poses.
+
+**d1_canals_01 is played from start to exit in both games** (route of 174 steps, no "set" step):
+
+- Ours: the exit after 357 s with 100 health, never below 57; cops, chargers and crates on the way as a person would. Retail: in two runs that overlap (steps 0 to 115, and 111 to the exit), alive; in one piece he falls off the barrel stairs in the fight.
+- Entity I/O of the second half: the same but for the random scanners and the train, which starts late in a run that begins half way. The scene in the boxcar runs to within 0.05 s.
+- The third cop of the barrel scene flickered between running and standing; he shoots, chases and turns like retail's since the transitions. The second one's charge down the stairs is a matter of who thinks first: retail 22.88 s after the start of the scene, ours half a second later, when the straight way is blocked and his hint group allows no other.
+- Without a round left, both walkers go after the enemy a step names even if the step leads elsewhere; one run died swinging the crowbar at the foot of the stairs.
+
+**Changed** (DESIGN "14z-z28" to "14z-z31"):
+
+- Rays that leave the player out no longer pass the world; transitions between poses (the models' own graphs), places to shoot from by hint group, a first think that only idles.
+- Distance fog of the world, the 3D sky and monitors; ground blended from two textures; grass; light on steep displacements; windows that open and close a view with distance.
+- **Water** where canals showed the missing texture: waves, depth, a mirror of the world and the sky, the view under it.
+- **What floats:** bodies in water were heavier than it; now they lie as deep as their material does and rise with it.
+- The last camera of a frame replaces the picture instead of blending it by alpha.
+
+**Checked:** 1190 tests of the simulation, 141 of the asset crate, 195 of the host crate (two known failures that only a release build shows), strict Clippy for the workspace, formatting, the architecture check. Tests over the installed files: 75, 63 and 24, all but two pass: a thrown grenade's roll is 73 units off retail's samples (limit 30), Barney's third level of detail has 5613 indices instead of 8763; neither was run on main, so since when is not known. Regression pictures: the three verifiers pass (26, 17 and 26 assertions). Gameplay replays, packaged: 74 of 75 pass on 8fc396df; the airboat's failed because it floated twice and passes on cdea0d9f (run alone). UI replays 34 of 35: background_reveal is the known failure. CI passed on Windows and macOS.
+
+**Open differences:** an NPC whose idle schedule fails over and over looks for nobody (m_bSkippedChooseEnemy); follow and assault behaviors do not limit where he may shoot from; NPCs made at the same time think at the same time. Looks: cattails (2432 models), `$detail`, normal maps of the world's light, cheap water at a distance, smoke, glass and decals seen through water, splashes. A Vortigaunt fills the suit in 8.0 s (retail 10.6 s, from a different charge; not tested directly).
+
 ## Current session 83 (2026-12-25)
 
 Branch wip/session83-20261225 off main (session 82, f0e7cb89). JOBS=3. PR #5 (@OrbitalMan, head 033c5a68) had neither the line of fire nor the transition animations.
@@ -5472,16 +5525,21 @@ Claude Code desktop, `claude-opus-5-5`. No subagents. New branch `wip/session35-
 
 ### Open bugs and issues for future branches (consolidated 2026-10-28, owner request)
 
-Session 83 (details in "Current session 83"; the open lists of sessions 79 to 82 stand in their own sections):
-- d1_canals_01 has not been walked to its exit by the walkers that fight; their last rules (without a round he walks on, 800 units at most) were not run in either game.
-- Transition animations between standing, aiming and cover are missing (DESIGN "14z-z27" has the plan).
-- Two cops start their schedules on OnFoundPlayer more often in retail; one assault point fires OnArrival only in ours.
-- A companion who hits an NPC does not fire its OnDamagedByPlayerSquad.
-- The frame time of the new line of fire was not measured.
+Session 85 (details in "Current session 85"):
+- Tested in the packaged game after the merge into the retail-fidelity branch (top of this file): a mounted gun, the first APC, `trigger_look`, a standoff, the mirror's window, frame times. Not tested there: damage filters, battle lines, ally managers.
+- APC: a rocket under water has no splash, chunks and pieces do not burn; ride height, ways and rockets were not compared with retail. SetRelationship has no priorities.
+- Cars for the player (jeep) are not built; `vehicles/wheels.rs` is meant for them.
+
+Session 84 (details in "Current session 84"; the open lists of sessions 79 to 83 stand in their own sections):
+- Frame time: the mirror of far water cost up to 9 ms on open maps in session 84; since session 85 it draws only what the surface covers and each camera only what its own eye sees (backlog O64).
+- Water: no cheap water at a distance, no splashes; smoke, glass and decals are missing behind it; moving water (d1_canals_03) and water in monitors were not looked at.
+- What floats: the shape of the drag is ours, not the library's; the airboat's own ratio is not read.
+- Looks still missing: cattails, `$detail` textures, normal maps of the world's light.
+- Two cops start their schedules on OnFoundPlayer more often in retail; one assault point fires OnArrival only in ours (session 83).
+- A companion who hits an NPC does not fire its OnDamagedByPlayerSquad (session 83).
 
 Session 78 (details in "Current session 78"):
 - Decals: the color of blood is matched for a frame of gamma 0.3, not exact elsewhere (DESIGN "14z-z12"); a static prop's marks follow the world rule, so their v is upside down.
-- `$detail` textures are missing (PR #5 has them).
 - The pacer's lip sync was not compared with native sound by sound; the passengers' light next to another NPC was not compared.
 - Seen, not looked into: d2_coast_01 has no fog and no detail grass, its water is magenta and some displacement slopes are dark; the halo of d1_town_02's start lamp is missing.
 

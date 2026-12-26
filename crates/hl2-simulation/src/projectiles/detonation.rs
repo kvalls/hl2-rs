@@ -428,6 +428,7 @@ pub(super) fn projectile_from(launch: ProjectileSpawn, id: u64) -> Projectile {
         owner: crate::projectiles::Attacker::Player,
         npc_dot: None,
         bomb: None,
+        guidance: None,
         model_path: launch.model,
         path: launch.path,
         fly_speed: launch.speed,
@@ -675,7 +676,7 @@ pub(super) fn blast_entities(
         }
         let npc = entity.class().starts_with("npc_");
         let damageable = npc
-            || crate::brush_solidity::takes_damage(entity)
+            || crate::brush_solidity::takes_non_npc_damage(entity)
             || crate::brush_solidity::is_breakable_prop(entity.class());
         let fallback = || scene.blast_target(entity, id);
         let target = physics

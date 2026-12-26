@@ -213,8 +213,13 @@ impl AiRuntime {
 }
 
 impl AiRuntime {
-    /// WeaponSoundRealtime's later sounds whose delay has run go to the scene.
-    pub(super) fn play_delayed_sounds(&mut self, scene: &mut Scene) {
+    /// WeaponSoundRealtime's later sounds whose delay has run go to the scene, and what
+    /// `ai_sound` entities make goes to the NPCs' ears.
+    pub(super) fn exchange_sounds(&mut self, scene: &mut Scene) {
+        for noise in std::mem::take(&mut scene.noises) {
+            let (volume, duration) = (noise.volume, noise.duration);
+            self.insert_sound(noise.kind, noise.at, volume, duration, scene.time);
+        }
         if self.delayed_sounds.is_empty() {
             return;
         }
@@ -254,6 +259,7 @@ mod tests {
             autoplay: vec![],
             attachments: vec![],
             activities: Default::default(),
+            nodes: Default::default(),
             hitboxes: vec![],
             bone_surfaces: vec![],
         };

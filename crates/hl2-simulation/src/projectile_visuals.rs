@@ -396,6 +396,10 @@ impl ProjectileVisuals {
         }
         self.draw_env_spark_glows(axes, time);
     }
+    /// The particle systems' materials: SpriteCard, which distance fog leaves alone.
+    pub fn particle_materials(&self) -> std::collections::BTreeSet<String> {
+        self.pcf_library.materials().into_iter().collect()
+    }
     pub fn new(vfs: &Vfs) -> Self {
         Self::for_map(vfs, &Default::default())
     }

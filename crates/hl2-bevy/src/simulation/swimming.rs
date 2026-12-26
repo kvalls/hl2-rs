@@ -52,6 +52,7 @@ fn board_canal_prop(
     assert_eq!(depth(sim), level);
     let mut supported = 0;
     let mut sunk_under_weight = false;
+    let mut lowest = f32::INFINITY;
     for i in 0..150 {
         sim.input = Input {
             yaw: sim.yaw,
@@ -77,6 +78,8 @@ fn board_canal_prop(
                 })
         {
             supported += 1;
+            let under = hit_id.and_then(|id| prop_pos(&sim.physics, id));
+            lowest = lowest.min(under.map_or(lowest, |at| at.z));
             if let Some(id) = hit_id
                 && prop_pos(&sim.physics, id).is_some_and(|o| o.z < start_prop.z - 8.)
             {
@@ -96,8 +99,8 @@ fn board_canal_prop(
         );
     } else {
         assert!(
-            sim.player.feet.z > -135.,
-            "{model} should carry the player: {:?}",
+            supported > 60 && lowest > -135.,
+            "{model} should stay afloat under the player: {lowest}, {:?}",
             sim.player
         );
     }
@@ -348,6 +351,11 @@ fn canals_shallow_and_bottom_walking_has_no_stalls_or_hitches() {
     let (mut map, mut sim) = load_canals_01_sim(Vec3::new(650., 0., -50.));
     let game = &mut map.gameplay;
     sim.set_fly(false);
+
+    // The boat drifts to where the walks along the bank begin.
+    let boat = find_entity_by_model_and_name(&game.world, "boat001b.mdl", None, None);
+    let boat = sim.physics.dynamic[&boat];
+    sim.physics.remove_body(boat);
 
     // 1. Deep underwater canal bed walking (level 3) at level, -15 deg, and +5 deg pitch.
     for pitch_deg in [0_f32, -15_f32, 5_f32] {

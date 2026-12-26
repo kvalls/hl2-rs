@@ -137,7 +137,10 @@ pub(super) fn materials(
 ) -> (BTreeMap<String, Handle<EffectMaterial>>, BTreeSet<String>) {
     let mut handles = BTreeMap::new();
     let mut additive = BTreeSet::new();
+    // Particle systems draw with SpriteCard, which has no fog.
+    let particles = prepared.sprites.particle_materials();
     for (name, sprite) in &prepared.sprites.sprites {
+        let fogless = sprite.no_fog || particles.contains(name);
         let texture = images.add(rendering::image(
             sprite.image.width,
             sprite.image.height,
@@ -167,7 +170,7 @@ pub(super) fn materials(
                 _ => 0.001,
             },
             // 1: opaque; -1: no fog.
-            f32::from(i8::from(sprite.kind == 0) - i8::from(sprite.no_fog)),
+            f32::from(i8::from(sprite.kind == 0) - i8::from(fogless)),
             1.,
             shading(name),
         );

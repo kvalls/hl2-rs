@@ -85,12 +85,20 @@ impl super::Physics {
         self.waters.moving_surface(point)
     }
 
-    /// Water that rises lifts what sleeps in it.
+    pub(crate) fn has_moving_water(&self) -> bool {
+        !self.waters.moving.is_empty()
+    }
+
+    /// Water that rises lifts what sleeps in it, and what floats sinks with it.
     pub(super) fn wake_in_moving_water(&mut self) {
         for handle in self.dynamic.values() {
             let body = self.bodies.get_mut(*handle).filter(|b| b.is_sleeping());
             if let Some(body) = body {
-                let at = body.translation() / super::SCALE;
+                let boxes = body.colliders().iter();
+                let bottom = boxes
+                    .filter_map(|c| Some(self.colliders.get(*c)?.compute_aabb().mins.z))
+                    .fold(body.translation().z, f32::min);
+                let at = body.translation().with_z(bottom) / super::SCALE;
                 if self.waters.moving_surface(at).is_some() {
                     body.wake_up(true);
                 }
@@ -169,5 +177,49 @@ mod tests {
         assert!(physics.colliders.is_empty());
         physics.set_entity(0, Vec3::ZERO, Quat::IDENTITY, false);
         assert_eq!(physics.liquid(Vec3::ZERO), None);
+    }
+
+    /// A box of 20 units and 20 kg in the pool, asleep, its middle at the surface.
+    fn sleeping_box(physics: &mut Physics, density: f32) -> rapier3d::prelude::RigidBodyHandle {
+        use rapier3d::prelude::{ColliderBuilder, RigidBodyBuilder};
+        let body = physics.bodies.insert(RigidBodyBuilder::dynamic());
+        let half = 10. * crate::physics::SCALE;
+        let collider = ColliderBuilder::cuboid(half, half, half).mass(20.);
+        let bodies = &mut physics.bodies;
+        (physics.colliders).insert_with_parent(collider, body, bodies);
+        physics.dynamic.insert(1, body);
+        physics.fluids.densities.insert(body, density);
+        physics.tick(0.015);
+        physics.bodies[body].sleep();
+        body
+    }
+
+    #[test]
+    fn what_sleeps_on_moving_water_goes_with_it_as_deep_as_its_material() {
+        for density in [250., 500., 800.] {
+            let world = pool();
+            let mut scene = Scene::new(&world);
+            let mut physics = Physics::new(&world);
+            let body = sleeping_box(&mut physics, density);
+            let mut run = |scene: &mut Scene, input: &str| {
+                scene.send_named("water", input, "", 0.);
+                for _ in 0..2500 {
+                    scene.tick(&world, Vec3::ZERO, 0.015);
+                    let state = &scene.states[0];
+                    physics.set_entity(0, state.origin, state.rotation, state.collides());
+                    physics.apply_fluids(&scene.env_splashes.fluid.immersed, 0.015);
+                    physics.tick(0.015);
+                    scene.fluid_splashes(&mut physics);
+                }
+                let at = physics.bodies[body].center_of_mass().z / crate::physics::SCALE;
+                physics.bodies[body].sleep();
+                at
+            };
+            // Its middle is this much over the surface, which goes from 0 to 420 and back.
+            let over = 10. - 20. * density / 1000.;
+            let (high, low) = (run(&mut scene, "Open"), run(&mut scene, "Close"));
+            assert!((high - 420. - over).abs() < 2., "{density}: {high}");
+            assert!((low - over).abs() < 2., "{density}: {low}");
+        }
     }
 }

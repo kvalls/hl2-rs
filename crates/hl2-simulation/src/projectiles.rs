@@ -13,6 +13,7 @@ mod effects;
 mod launcher;
 pub use effects::{DustMaterial, Effect, EffectKind};
 mod frag;
+mod missiles;
 use frag::{frag_motion, frag_vphysics_update};
 use modkit_core::World;
 use serde::Serialize;
@@ -183,6 +184,8 @@ pub struct Projectile {
     pub owner: Attacker,
     /// What a chopper's bomb keeps.
     pub bomb: Option<chopper_bomb::Bomb>,
+    /// How an APC's rocket finds its way.
+    pub guidance: Option<crate::apc::missile::Guidance>,
     /// That NPC's guiding laser dot (TASK_CIT_RPG_AUGER), set by the host each tick.
     pub npc_dot: Option<crate::weapon_rpg::LaserDot>,
     /// Model path override (path missiles).
@@ -291,7 +294,6 @@ pub struct Diagnostics {
     pub ball_collision_removals: u64,
     pub damage_events: u64,
     pub occluded_blast_targets: u64,
-    pub unsupported_damage_filters: u64,
     pub capacity_rejections: u64,
     pub invalid_launches: u64,
     pub out_of_world: u64,
@@ -337,6 +339,7 @@ impl Projectiles {
                 self.effect(effect);
             }
             self.take_drops(scene);
+            self.take_rockets(scene);
         }
         runs
     }
@@ -560,31 +563,9 @@ impl Projectiles {
                     }
                 }
                 ProjectileKind::RpgMissile => {
-                    // SeekThink follows only dots of the missile's own owner.
-                    let dot = if projectile.npc_owner().is_some() {
-                        projectile.npc_dot
-                    } else {
-                        self.laser_dot
-                    };
-                    if let crate::weapon_rpg::MissileOutcome::Explode =
-                        crate::weapon_rpg::missile_tick(
-                            &mut projectile,
-                            dot.as_ref(),
-                            scene,
-                            physics,
-                            dt,
-                        )
-                    {
-                        self.detonate_missile(
-                            &projectile,
-                            world,
-                            scene,
-                            physics,
-                            (player_feet, player_ducked),
-                            &mut damage,
-                        );
-                        alive = false;
-                    }
+                    let world = (world, &mut *scene, &mut *physics);
+                    let player = (player_feet, player_ducked);
+                    alive = self.tick_missile(&mut projectile, world, player, dt, &mut damage);
                 }
                 ProjectileKind::BugBait => {
                     if let Some(at) =
@@ -1022,6 +1003,7 @@ mod tests {
             grounded: false,
             owner: Attacker::Player,
             bomb: None,
+            guidance: None,
             npc_dot: None,
             model_path: None,
             path: Vec::new(),

@@ -115,64 +115,6 @@ pub fn studio_submodels(data: &[u8]) -> Result<Vec<Vec<StudioSubmodel>>> {
         })
         .collect()
 }
-/// An entity's starting body value: the `body` keyvalue (m_nBody), then the class's
-/// Spawn bodygroups. Zombies wear their headcrab (CZombie/CFastZombie/CNPC_PoisonZombie
-/// Load the body variants of instances whose class changes bodygroups at runtime
-/// (RUNTIME_BODYGROUPS) into `model_assets` with their body part table, at map load so the
-/// frame systems never read models.
-fn append_runtime_body_variants(world: &mut World, vfs: &Vfs, report: &mut ModelReport) {
-    runtime_skins::append(world, vfs, report);
-    let mut wanted = Vec::new();
-    for instance in &world.model_instances {
-        let Some(class) = instance
-            .entity
-            .and_then(|id| world.entities.get(id))
-            .map(|e| e.class())
-        else {
-            continue;
-        };
-        let Some((_, groups)) = RUNTIME_BODYGROUPS.iter().find(|(c, _)| *c == class) else {
-            continue;
-        };
-        wanted.push((instance.clone(), *groups));
-    }
-    for (instance, groups) in wanted {
-        let path = instance.model.to_lowercase();
-        if !world.model_body_parts.contains_key(&path) {
-            let parts = match vfs.read(&path).ok().flatten().map(|d| body_parts(&d)) {
-                Some(Ok(parts)) => parts,
-                _ => {
-                    report
-                        .errors
-                        .push(format!("{path}: no body parts for runtime bodygroups"));
-                    continue;
-                }
-            };
-            world.model_body_parts.insert(
-                path.clone(),
-                parts.iter().map(|p| (p.models, p.base)).collect(),
-            );
-        }
-        let parts = world.model_body_parts[&path].clone();
-        for body in body_variants(&parts, instance.body, groups) {
-            let variant = ModelInstance {
-                body,
-                ..instance.clone()
-            };
-            let key = variant.asset_key();
-            if world.model_assets.contains_key(&key) {
-                continue;
-            }
-            match read_model_body(vfs, &path, instance.skin, body) {
-                Ok(mut surfaces) => {
-                    modkit_core::look::dress(&instance.look, &mut surfaces);
-                    world.model_assets.insert(key, surfaces);
-                }
-                Err(e) => report.errors.push(format!("{key}: {e:#}")),
-            }
-        }
-    }
-}
 /// The submodel a body value selects in each body part (::GetBodygroup).
 pub fn body_selection(parts: &[BodyPart], body: i32) -> Vec<usize> {
     parts
@@ -321,7 +263,8 @@ mod bodygroups;
 mod chunks;
 mod collision;
 pub use bodygroups::{
-    body_value, body_variants, entity_body, set_body_value, set_bodygroup, RUNTIME_BODYGROUPS,
+    body_value, body_variants, entity_body, set_body_value, set_bodygroup, GivenBodies,
+    RUNTIME_BODYGROUPS,
 };
 pub use chunks::{
     brush_break_sound, brush_chunk_set, brush_material, has_prop_data, ragdoll_gibs, shoot_model,
@@ -413,6 +356,7 @@ fn append_entity_models(world: &mut World, vfs: &Vfs) {
                     | "prop_ragdoll"
                     | "prop_scalable"
                     | "prop_vehicle_airboat"
+                    | "prop_vehicle_apc"
                     | "raggib"
                     | "prop_vehicle_choreo_generic"
             )
@@ -593,6 +537,12 @@ fn read_placed(
     cache
 }
 
+/// The skins and bodies that instances can switch to while the game runs.
+fn append_runtime_looks(world: &mut World, vfs: &Vfs, report: &mut ModelReport) {
+    runtime_skins::append(world, vfs, report);
+    bodygroups::append_variants(world, vfs, report);
+}
+
 pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> ModelReport {
     let mut physics_report = (0usize, Vec::new());
     let prop_data = vfs
@@ -746,7 +696,7 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
     if !world.removed_static_props.is_empty() {
         static_props::drop_removed(world);
     }
-    append_runtime_body_variants(world, vfs, &mut report);
+    append_runtime_looks(world, vfs, &mut report);
     report.physics_solids_loaded = physics_report.0;
     report.surface_materials_loaded = world.surface_materials.len();
     report.collision_warnings.extend(physics_report.1);
@@ -783,10 +733,19 @@ pub fn append_break_physics(world: &mut World, vfs: &Vfs) -> Vec<String> {
 /// events drive NPC firing, DESIGN 14w), with every activity's sequence, keyed like
 /// instances (`model#0`). Returns the models that failed to load.
 pub fn append_rigs(world: &mut World, vfs: &Vfs, models: &[String]) -> Vec<String> {
+    let plays_everything = |rig: &modkit_core::animation::Rig| {
+        let plays = |name: &String| {
+            rig.sequences
+                .iter()
+                .any(|s| s.activity.eq_ignore_ascii_case(name))
+        };
+        rig.activities.iter().all(plays)
+    };
     let mut failed = Vec::new();
     for model in models {
         let key = format!("{}#0", model.to_lowercase());
-        if world.rigs.contains_key(&key) {
+        // A weapon the map places came with its idle only: NPCs could not fire theirs.
+        if world.rigs.get(&key).is_some_and(plays_everything) {
             continue;
         }
         let loaded = crate::animation::load(vfs, model, &Default::default()).and_then(|first| {
@@ -958,6 +917,32 @@ mod tests {
         );
     }
 
+    /// A pistol lying on the map must not leave the cops' pistols without their shot.
+    #[test]
+    #[ignore = "reads the installed game (HL2_ROOT)"]
+    fn a_placed_gun_still_has_the_animations_npcs_fire_it_with() {
+        let game = crate::install::discover().unwrap();
+        let vfs = Vfs::mount(&game).unwrap();
+        let placed = [("classname", "weapon_pistol"), ("origin", "0 0 0")];
+        let mut world = World {
+            entities: vec![modkit_core::Entity {
+                properties: placed.map(|(k, v)| (k.into(), v.into())).into(),
+            }],
+            ..Default::default()
+        };
+        append_models(&mut world, &vfs);
+        let model = "models/weapons/w_pistol.mdl";
+        let key = format!("{model}#0");
+        assert_eq!(
+            world.rigs[&key].sequences.len(),
+            1,
+            "lying there it is idle"
+        );
+        assert!(append_rigs(&mut world, &vfs, &[model.to_owned()]).is_empty());
+        let rig = &world.rigs[&key];
+        let shot = (rig.sequences.iter()).find(|s| s.activity == "ACT_RANGE_ATTACK_PISTOL");
+        assert!(!rig.clips[&shot.unwrap().name].events.is_empty());
+    }
     #[test]
     #[ignore = "reads the installed game (HL2_ROOT)"]
     fn weapon_solids_match_their_idle_pose_not_the_bind_mesh() {

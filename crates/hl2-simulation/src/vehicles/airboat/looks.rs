@@ -53,9 +53,7 @@ impl Looks {
     /// The model's pose parameters these drive.
     pub fn apply(&self, rig: &Rig, params: &mut [f32]) {
         for (name, value) in self.values() {
-            if let Some(i) = rig.pose_parameter(name) {
-                params[i] = rig.pose_parameters[i].normalize(value);
-            }
+            rig.set_pose(params, name, value);
         }
     }
 

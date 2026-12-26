@@ -145,6 +145,10 @@ pub trait Motor {
         self.set_activity(activity);
         true
     }
+    /// The walk or run of the way just found (SetMovementActivity).
+    fn set_movement_activity(&mut self, activity: &str) {
+        self.set_activity(activity);
+    }
     /// Advance origin and yaw by authored root motion on the active sequence (`AutoMovement`).
     fn auto_movement(&mut self, _finish: bool) -> bool {
         false
@@ -185,9 +189,22 @@ pub trait Motor {
     ) -> Option<Vec3> {
         None
     }
+    /// The same from `near` instead of the NPC's own place; `threat` with its eye.
+    fn find_cover_near(
+        &mut self,
+        _near: Vec3,
+        _threat: (Vec3, Vec3),
+        _min: f32,
+        _max: f32,
+    ) -> Option<Vec3> {
+        None
+    }
+    /// What the searches from now on respect, and the posture the activities take.
+    fn set_tactics(&mut self, _tactics: &super::standoff::Tactics) {}
     /// CAI_TacticalServices::FindLos(threat, threat eye, min, max): a graph node in range
-    /// of the threat from which the weapon sees the threat's eye.
-    fn find_los(&mut self, _threat: Vec3, _threat_eye: Vec3, _min: f32, _max: f32) -> Option<Vec3> {
+    /// of the threat from which the weapon sees the threat's eye, or a place beside the NPC, or
+    /// (`here`) its own.
+    fn find_los(&mut self, _: (Vec3, Vec3), _range: (f32, f32), _here: bool) -> Option<Vec3> {
         None
     }
     /// CAI_TacticalServices::FindBackAwayPos(threat): where to back away to.
@@ -226,6 +243,10 @@ pub trait Behavior {
     }
     /// BuildScheduleTestBits: class interrupts added to the current schedule's.
     fn custom_interrupts(&self, _npc: &AiNpc) -> Conditions {
+        Conditions::default()
+    }
+    /// BuildScheduleTestBits: what does not interrupt the current schedule after all.
+    fn ignored_interrupts(&self, _npc: &AiNpc) -> Conditions {
         Conditions::default()
     }
     fn select_fail_schedule(&mut self, npc: &AiNpc, _failed: &str) -> String {
@@ -279,6 +300,8 @@ pub struct AiNpc {
     pub schedule: Option<String>,
     pub task: usize,
     task_started: bool,
+    /// GetTimeScheduleStarted() == curtime: the schedule began in this think.
+    schedule_begins: bool,
     pub fail_schedule: Option<String>,
     #[serde(skip)]
     pub(super) ignored: Ignored,
@@ -340,10 +363,10 @@ fn enemy_center_distance(ctx: &Context) -> Option<f32> {
 const MAX_TASKS_PER_THINK: usize = 8;
 
 impl AiNpc {
+    /// NPCInit: it is to idle, and has no state until it first thinks.
     pub fn new(entity: usize) -> Self {
         Self {
             entity,
-            state: NpcState::Idle,
             ideal_state: NpcState::Idle,
             ..Default::default()
         }
@@ -397,8 +420,12 @@ impl AiNpc {
                 && position.distance(u.location) <= UNREACHABLE_DIST_TOLERANCE
         })
     }
-    /// SetSchedule from outside the selection (scripted schedules).
+    /// SetSchedule from outside the selection (scripted schedules). One that has not thought yet
+    /// gets its state with it, or its first think would select another (ScheduledMoveToGoalEntity).
     pub fn force_schedule(&mut self, name: &str) {
+        if self.state == NpcState::None {
+            self.state = self.ideal_state;
+        }
         self.set_schedule(name.into());
     }
     /// ACT_IDLE as the ideal activity: CAI_BaseNPC::SetTurnActivity when a face task
@@ -461,6 +488,7 @@ impl AiNpc {
         self.schedule = Some(name);
         self.task = 0;
         self.task_started = false;
+        self.schedule_begins = true;
         self.fail_schedule = None;
         self.path_tolerance = None;
         self.ignored = Ignored::default();
@@ -481,16 +509,18 @@ impl AiNpc {
         motor: &mut dyn Motor,
     ) {
         self.hold_ignored();
+        self.schedule_begins = false;
         for _ in 0..MAX_TASKS_PER_THINK {
             let current = self.schedule.as_ref().and_then(|n| schedules.0.get(n));
             let failed = self.conditions.has(COND_TASK_FAILED);
             let custom = behavior.custom_interrupts(self);
+            let ignored = behavior.ignored_interrupts(self);
             let resting = self
                 .shot_regulator
                 .as_ref()
                 .is_some_and(|r| r.is_in_rest_interval(ctx.now));
             let valid = current.is_some_and(|s| {
-                let mut interrupts = s.interrupts.union(custom);
+                let mut interrupts = s.interrupts.union(custom).without(ignored);
                 // CAI_BaseHumanoid::BuildScheduleTestBits: COND_CAN_RANGE_ATTACK1 does not
                 // interrupt while the shot regulator rests.
                 if resting {
@@ -758,7 +788,7 @@ impl AiNpc {
                 _ => Failed,
             },
             "TASK_GET_PATH_TO_ENEMY_LOS" | "TASK_GET_PATH_TO_ENEMY_LKP_LOS" => {
-                paths::enemy_los(ctx, motor)
+                self.path_to_line_of_fire(ctx, motor)
             }
             "TASK_GET_PATH_TO_ENEMY_LKP" => self.path_to_enemy_lkp(ctx, motor),
             "TASK_FIND_COVER_FROM_ENEMY" | "TASK_FIND_COVER_FROM_ORIGIN" => {
@@ -767,7 +797,7 @@ impl AiNpc {
             "TASK_FIND_COVER_FROM_BEST_SOUND" => paths::cover_from_sound(ctx, motor),
             "TASK_RUN_PATH_TIMED" => {
                 self.activity = "ACT_RUN".into();
-                motor.set_activity("ACT_RUN");
+                motor.set_movement_activity("ACT_RUN");
                 self.wait_until = ctx.now + f64::from(arg.number());
                 Running
             }
@@ -775,18 +805,10 @@ impl AiNpc {
                 self.wait_until = ctx.now + f64::from(ctx.random * arg.number());
                 self.run_task(behavior, task, arg, ctx, motor)
             }
-            "TASK_GET_PATH_TO_TARGET" => match ctx.target {
-                Some(p) if motor.path_to(p, true) => Complete,
-                _ => Failed,
-            },
-            "TASK_GET_PATH_TO_LASTPOSITION" => match self.last_position {
-                Some(p) if motor.path_to(p, true) => Complete,
-                _ => Failed,
-            },
-            "TASK_GET_PATH_TO_BESTSOUND" => match ctx.best_sound {
-                Some(p) if motor.path_to(p, false) => Complete,
-                _ => Failed,
-            },
+            "TASK_GET_PATH_TO_TARGET" => paths::to(ctx.target, true, motor),
+            "TASK_GET_PATH_TO_LASTPOSITION" => paths::to(self.last_position, true, motor),
+            "TASK_GET_PATH_TO_SAVEPOSITION" => paths::to(self.save_position, false, motor),
+            "TASK_GET_PATH_TO_BESTSOUND" => paths::to(ctx.best_sound, false, motor),
             "TASK_RUN_PATH"
             | "TASK_WALK_PATH"
             | "TASK_RUN_PATH_FLEE"
@@ -800,7 +822,7 @@ impl AiNpc {
                 // "Cover is void once I move."
                 self.memory.remove(MEMORY_INCOVER);
                 self.activity = activity.into();
-                motor.set_activity(activity);
+                motor.set_movement_activity(activity);
                 Complete
             }
             "TASK_WAIT_FOR_MOVEMENT"
@@ -987,8 +1009,15 @@ pub(crate) mod tests {
         pub tolerance: Tolerance,
         /// The tolerance of each path_to.
         pub walks: Vec<Tolerance>,
+        /// What a search for a line of fire finds, and whether its own place would have done.
+        pub line_of_fire: Option<Vec3>,
+        pub own_place: Vec<bool>,
     }
     impl Motor for FakeMotor {
+        fn find_los(&mut self, _: (Vec3, Vec3), _: (f32, f32), here: bool) -> Option<Vec3> {
+            self.own_place.push(here);
+            self.line_of_fire
+        }
         fn set_activity(&mut self, activity: &str) {
             self.activity = activity.into();
             self.activities.push(activity.into());
@@ -1031,6 +1060,46 @@ pub(crate) mod tests {
     }
     struct Base;
     impl Behavior for Base {}
+
+    /// Its own place is one to shoot from as the schedule begins, later only while it sees him.
+    #[test]
+    fn an_npc_that_lost_its_enemy_does_not_stay_to_shoot_from_where_it_stands() {
+        struct Shoot;
+        impl Behavior for Shoot {
+            fn select_schedule(&mut self, _: &mut AiNpc, _: &Context) -> String {
+                "SCHED_LINE".into()
+            }
+        }
+        for (before, sees, stays) in [
+            ("", false, true),
+            ("TASK_WAIT 1", false, false),
+            ("TASK_WAIT 1", true, true),
+        ] {
+            let text = format!(
+                "Tasks {before} TASK_GET_PATH_TO_ENEMY_LKP_LOS 0 TASK_WAIT_INDEFINITE 0 Interrupts"
+            );
+            let line = Schedule::parse("SCHED_LINE", &text).unwrap();
+            let schedules = Schedules([("SCHED_LINE".to_owned(), line)].into());
+            let mut npc = AiNpc::new(1);
+            let mut motor = FakeMotor {
+                line_of_fire: Some(Vec3::Y),
+                ..Default::default()
+            };
+            for now in [0., 2.] {
+                let ctx = Context {
+                    now,
+                    enemy: Some((7, Vec3::X * 500.)),
+                    ..Default::default()
+                };
+                npc.maintain(&schedules, &mut Shoot, &ctx, &mut motor);
+                if sees {
+                    npc.conditions.set(COND_SEE_ENEMY);
+                }
+            }
+            assert_eq!(motor.own_place, [stays], "{before} {sees}");
+            assert_eq!(motor.path, Some(Vec3::Y));
+        }
+    }
 
     #[test]
     fn a_schedules_tolerance_is_its_paths_and_ends_with_it() {

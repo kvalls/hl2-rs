@@ -1,9 +1,10 @@
-//! Worldspawn detail atlas and static batches for upright grass and weeds.
+//! Worldspawn detail atlas and static batches for upright grass and weeds. The sprites that
+//! switchable lights reach (`style_count`) are lit as if those lights were on.
 use anyhow::Context;
 use bevy::{
     asset::{Asset, Assets, Handle, RenderAssetUsages},
     camera::{primitives::Aabb, visibility::VisibilityRange},
-    ecs::{schedule::IntoScheduleConfigs, system::Commands},
+    ecs::{entity::Entity, schedule::IntoScheduleConfigs, system::Commands},
     image::Image,
     light::NotShadowCaster,
     math::{Vec2, Vec3, Vec4},
@@ -58,10 +59,9 @@ impl PreparedDetails {
         let mut leaves = BTreeMap::<u16, Leaf>::new();
         for (index, instance) in details.instances.iter().enumerate() {
             if let Some(sprite) = upright_sprite(&details, instance) {
-                leaves
-                    .entry(instance.leaf)
-                    .or_default()
-                    .add(sprite, instance, index % 2 == 0);
+                let color = sprite_color(&details, instance);
+                let leaf = leaves.entry(instance.leaf).or_default();
+                leaf.add(sprite, instance, color, index % 2 == 0);
                 prepared.report.sprites += 1;
             } else {
                 prepared.report.unsupported += 1;
@@ -116,15 +116,10 @@ fn upright_sprite<'a>(
     details: &'a DetailProps,
     instance: &DetailInstance,
 ) -> Option<&'a DetailSprite> {
-    if instance.kind != 1
-        || instance.orientation != 2
-        || instance.style_count != 0
-        || instance.sway != 0
-        || instance.scale <= 0.
-    {
-        return None;
-    }
-    details.sprites.get(usize::from(instance.index))
+    // `cl_detail_max_sway` is 0, so a sprite that may sway stands still like the others.
+    let upright = instance.kind == 1 && instance.orientation == 2 && instance.scale > 0.;
+    let sprite = details.sprites.get(usize::from(instance.index));
+    sprite.filter(|_| upright)
 }
 
 fn read_atlas(vfs: &Vfs, material: &str, picmip: i32) -> anyhow::Result<Vec<vtf::Image>> {
@@ -161,13 +156,27 @@ impl Material for DetailMaterial {
     }
 }
 
-/// TexLightToLinear, engine LinearToGamma and byte quantization, then the vertex shader's
-/// GammaToLinear: the linear color the fast-sprite path draws with.
-fn fast_sprite_color(rgbexp: [u8; 4]) -> [f32; 3] {
-    let exponent = rgbexp[3] as i8;
-    let scale = 2f32.powi(i32::from(exponent)) / 255.;
-    [0, 1, 2].map(|i| {
-        let linear = f32::from(rgbexp[i]) * scale;
+/// The light on a sprite: the map's own and that of every switchable light in reach, taken as on.
+fn sprite_color(details: &DetailProps, instance: &DetailInstance) -> [f32; 3] {
+    let styles = match details.styles_hdr.is_empty() {
+        true => &details.styles_ldr,
+        false => &details.styles_hdr,
+    };
+    let own = styles.iter().skip(instance.style_first as usize);
+    let lights = own.take(instance.style_count.into()).map(|s| s.lighting);
+    drawn_color(lights.fold(linear_light(instance.lighting), |sum, light| {
+        sum + linear_light(light)
+    }))
+}
+/// TexLightToLinear: three bytes and their shared exponent.
+fn linear_light(rgbexp: [u8; 4]) -> glam::Vec3 {
+    let scale = 2f32.powi(i32::from(rgbexp[3] as i8)) / 255.;
+    glam::Vec3::from_array([0, 1, 2].map(|i| f32::from(rgbexp[i]) * scale))
+}
+/// The engine's LinearToGamma and byte quantization, then the vertex shader's GammaToLinear: the
+/// linear color a sprite is drawn with.
+fn drawn_color(linear: glam::Vec3) -> [f32; 3] {
+    linear.to_array().map(|linear| {
         let gamma = linear.max(0.).powf(1. / 2.2).min(1.);
         ((gamma * 255.).round() / 255.).powf(2.2)
     })
@@ -211,9 +220,14 @@ struct Leaf {
 }
 
 impl Leaf {
-    fn add(&mut self, sprite: &DetailSprite, instance: &DetailInstance, mirror: bool) {
+    fn add(
+        &mut self,
+        sprite: &DetailSprite,
+        instance: &DetailInstance,
+        [r, g, b]: [f32; 3],
+        mirror: bool,
+    ) {
         let origin = crate::coords::source_to_bevy(Vec3::from_array(instance.origin.to_array()));
-        let [r, g, b] = fast_sprite_color(instance.lighting);
         let corners = sprite_corners(sprite, instance.scale, mirror);
         let mut radius: f32 = 0.;
         let mut low: f32 = 0.;
@@ -295,10 +309,11 @@ pub(crate) fn plugin(app: &mut bevy::app::App) {
 /// It only compares the boxes while they stay the same.
 fn clear_bare_ground(
     game: Option<Res<crate::gameplay::Gameplay>>,
-    batches: Query<(&Mesh3d, &Transform, &mut Visibility), With<DetailBatch>>,
+    batches: Query<(Entity, &Mesh3d, &Transform, &mut Visibility), With<DetailBatch>>,
     new: Query<(), Added<DetailBatch>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut last: Local<Vec<[glam::Vec3; 2]>>,
+    mut commands: Commands,
 ) {
     let Some(game) = game else {
         return;
@@ -308,7 +323,7 @@ fn clear_bare_ground(
         return;
     }
     last.clone_from(bare);
-    for (mesh, place, mut visible) in batches {
+    for (batch, mesh, place, mut visible) in batches {
         let Some(VertexAttributeValues::Float32x3(positions)) = meshes
             .get(&mesh.0)
             .and_then(|m| m.attribute(Mesh::ATTRIBUTE_POSITION))
@@ -316,11 +331,18 @@ fn clear_bare_ground(
             continue;
         };
         let left = quads(positions, place.translation, bare);
-        // A mesh without triangles is not drawn at all.
-        visible.set_if_neq(match left.is_empty() {
-            true => Visibility::Hidden,
-            false => Visibility::Inherited,
-        });
+        // A mesh without triangles is not drawn at all, wherever it is seen from.
+        if left.is_empty() {
+            visible.set_if_neq(Visibility::Hidden);
+            commands
+                .entity(batch)
+                .remove::<crate::visibility::PvsDraw>();
+        } else {
+            visible.set_if_neq(Visibility::Inherited);
+            commands
+                .entity(batch)
+                .insert_if_new(crate::visibility::PvsDraw::default());
+        }
         let shown = meshes.get(&mesh.0).and_then(Mesh::indices);
         if left.is_empty() || matches!(shown, Some(Indices::U32(shown)) if *shown == left) {
             continue;
@@ -371,6 +393,7 @@ pub(crate) fn install(
                 batch.bounds,
                 VisibilityRange::abrupt(0., batch.cutoff),
                 NotShadowCaster,
+                crate::visibility::PvsDraw::default(),
             ));
         }
     });
@@ -438,13 +461,14 @@ mod tests {
     #[test]
     fn fast_lighting_round_trips_through_gamma_bytes() {
         // 128 * 2^0 / 255 is about 0.502 linear; the byte round trip keeps it within 1%.
-        let c = fast_sprite_color([128, 0, 255, 0]);
+        let light = |rgbexp| drawn_color(linear_light(rgbexp));
+        let c = light([128, 0, 255, 0]);
         assert!((c[0] - 128. / 255.).abs() < 0.01);
         assert_eq!(c[1], 0.);
         assert_eq!(c[2], 1.);
         // Overbright light clamps at the gamma byte.
-        assert_eq!(fast_sprite_color([255, 255, 255, 2])[0], 1.);
+        assert_eq!(light([255, 255, 255, 2])[0], 1.);
         // A negative exponent darkens.
-        assert!(fast_sprite_color([200, 200, 200, (-2i8) as u8])[0] < 0.2);
+        assert!(light([200, 200, 200, (-2i8) as u8])[0] < 0.2);
     }
 }

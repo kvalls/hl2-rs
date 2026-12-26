@@ -93,9 +93,7 @@ impl Pose {
             "flex_vert",
         ];
         for (name, value) in names.into_iter().zip(self.values()) {
-            if let Some(i) = rig.pose_parameter(name) {
-                params[i] = rig.pose_parameters[i].normalize(value);
-            }
+            rig.set_pose(params, name, value);
         }
     }
 }

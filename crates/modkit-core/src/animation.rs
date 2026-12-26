@@ -2,12 +2,15 @@
 use glam::{Mat4, Quat, Vec3};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+mod auto_layer;
+pub use auto_layer::AutoLayer;
 mod mixing;
 use mixing::{blend_bones, interpolate, slerp_bones_of, wanted};
 pub use mixing::{
     quaternion_align, quaternion_ma, quaternion_mult, quaternion_scale, quaternion_sm,
     simple_spline, slerp_bones, Bones,
 };
+mod nodes;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Weights {
     pub bones: [u8; 3],
@@ -190,56 +193,6 @@ pub struct Faceposer {
 impl Faceposer {
     pub fn is_gesture(&self) -> bool {
         self.kind.eq_ignore_ascii_case("gesture")
-    }
-}
-/// Child sequence accumulated after its parent, ramped by the parent cycle.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct AutoLayer {
-    pub sequence: String,
-    pub pose: i16,
-    pub flags: u32,
-    pub start: f32,
-    pub peak: f32,
-    pub tail: f32,
-    pub end: f32,
-}
-impl AutoLayer {
-    /// SDK AddSequenceLayers child (cycle, weight) for a parent cycle; `None` skips it.
-    pub fn sample(&self, cycle: f32, weight: f32) -> Result<Option<(f32, f32)>, PoseError> {
-        if self.flags & autolayer_flags::POSE != 0 {
-            return Err(PoseError::Unsupported("pose-parameter autolayer"));
-        }
-        if self.start == self.end {
-            return Ok(Some((cycle, weight)));
-        }
-        if cycle < self.start || cycle >= self.end {
-            return Ok(None);
-        }
-        let mut s = 1.;
-        if cycle < self.peak && self.start != self.peak {
-            s = (cycle - self.start) / (self.peak - self.start);
-        } else if cycle > self.tail && self.end != self.tail {
-            s = (self.end - cycle) / (self.end - self.tail);
-        }
-        if self.flags & autolayer_flags::SPLINE != 0 {
-            s = simple_spline(s);
-        }
-        let weight = if self.flags & autolayer_flags::XFADE != 0 && cycle > self.tail {
-            (s * weight) / (1. - weight + s * weight)
-        } else if self.flags & autolayer_flags::NOBLEND != 0 {
-            s
-        } else {
-            weight * s
-        };
-        // An all-NaN ramp (retail female_shared.mdl layer_walk_p_aiming) passes every
-        // SDK comparison above at full weight, and the SDK hands the NaN child cycle to
-        // AccumulatePose; what retail then does is not established, so the child is
-        // skipped here (open question, STATUS).
-        let child_cycle = (cycle - self.start) / (self.end - self.start);
-        if !child_cycle.is_finite() || !weight.is_finite() {
-            return Ok(None);
-        }
-        Ok(Some((child_cycle, weight)))
     }
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -581,6 +534,9 @@ pub struct Sequence {
     /// The sequence's bounding box (`mstudioseqdesc_t` bbmin, bbmax), model space.
     #[serde(default)]
     pub bounds: (Vec3, Vec3),
+    /// The nodes (`Rig::node`) it begins and ends on.
+    #[serde(default)]
+    pub nodes: (u16, u16),
 }
 impl Sequence {
     /// A sequence without bounds.
@@ -591,6 +547,7 @@ impl Sequence {
             weight,
             order,
             bounds: Default::default(),
+            nodes: (0, 0),
         }
     }
 }
@@ -604,6 +561,9 @@ pub struct Rig {
     pub clips: BTreeMap<String, Clip>,
     #[serde(default)]
     pub sequences: Vec<Sequence>,
+    /// Names of the poses its sequences begin and end on (`nodes`).
+    #[serde(default)]
+    pub nodes: Vec<String>,
     pub warnings: Vec<String>,
     /// Model pose parameters merged by name across included models.
     #[serde(default)]
@@ -786,6 +746,12 @@ impl Rig {
         self.pose_parameters
             .iter()
             .position(|p| p.name.eq_ignore_ascii_case(name))
+    }
+    /// SetPoseParameter: writes an authored value over the normalized one, if the model has it.
+    pub fn set_pose(&self, params: &mut [f32], name: &str, value: f32) {
+        if let Some(i) = self.pose_parameter(name) {
+            params[i] = self.pose_parameters[i].normalize(value);
+        }
     }
     /// CalcAutoplaySequences: each autoplay sequence at real-time cycle, weight one.
     pub fn accumulate_autoplay(

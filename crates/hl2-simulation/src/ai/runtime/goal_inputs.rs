@@ -9,11 +9,21 @@ use glam::Vec3;
 use modkit_core::World;
 use std::collections::BTreeMap;
 mod actbusy_queue;
+mod ally_managers;
+mod enemy_memory;
 pub(super) mod escort;
 pub(super) mod hint_groups;
 pub(super) mod scripted;
-pub(super) use actbusy_queue::ActBusyGoals;
 mod set_relationship;
+mod standoffs;
+pub(super) use actbusy_queue::ActBusyGoals;
+
+/// What the map's goal entities keep: standoffs with their battle lines, and ally managers.
+#[derive(Clone, Debug, Default)]
+pub(super) struct MapGoals {
+    standoffs: standoffs::Standoffs,
+    ally_managers: ally_managers::AllyManagers,
+}
 
 /// The pairs each active ai_relationship applied.
 #[derive(Clone, Debug, Default)]
@@ -45,7 +55,10 @@ impl AiRuntime {
             }
             if matches!(
                 e.class(),
-                "ai_goal_assault" | "ai_goal_actbusy" | "ai_goal_actbusy_queue"
+                "ai_goal_assault"
+                    | "ai_goal_actbusy"
+                    | "ai_goal_actbusy_queue"
+                    | "ai_goal_standoff"
             ) {
                 scene
                     .ai_inputs
@@ -86,7 +99,10 @@ impl AiRuntime {
         self.refresh_relationships(world, scene);
         for (target, input, parameter, activator) in std::mem::take(&mut scene.ai_inputs) {
             let class = world.entities.get(target).map_or("", |e| e.class());
-            // CAI_BaseNPC's input: before the class branches that take all of their class's inputs.
+            // CAI_BaseNPC's inputs: before the class branches that take all of their class's inputs.
+            if self.memory_input(world, scene, target, (&input, &parameter, player_feet)) {
+                continue;
+            }
             if input == "setrelationship" {
                 self.set_relationship(world, target, &parameter);
                 continue;
@@ -103,25 +119,16 @@ impl AiRuntime {
                 self.assault_goal_input(world, scene, target, &input);
                 continue;
             }
-            if class == "npc_barnacle" {
-                self.barnacle_input(target, &input, parameter.trim().parse().unwrap_or(0.));
+            if matches!(class, "ai_goal_standoff" | "ai_battle_line") {
+                self.standoff_input(world, scene, target, (&input, &parameter));
                 continue;
             }
-            if class == "npc_combine_camera" {
-                self.camera_input(world, scene, target, &input);
+            if class == "ai_ally_manager" {
+                let message = (input.as_str(), parameter.as_str());
+                self.ally_manager_input(world, scene, target, message, player_feet);
                 continue;
             }
-            if class == "npc_cscanner" {
-                let message = (input.as_str(), parameter.as_str(), activator);
-                self.scanner_input(world, scene.time, target, message);
-                continue;
-            }
-            if crate::ai::bird::Kind::for_class(class).is_some() {
-                self.bird_input(target, &parameter);
-                continue;
-            }
-            if class == "npc_manhack" {
-                self.manhack_input(target, &input);
+            if self.creature_input(world, scene, target, (&input, &parameter, activator)) {
                 continue;
             }
             if class == "aiscripted_schedule" {
@@ -177,6 +184,8 @@ impl AiRuntime {
             }
         }
         self.think_actbusy_queues(world, scene);
+        self.think_standoffs(world, scene, player_feet);
+        self.think_ally_managers(world, scene, player_feet);
         self.think_path_walks(world, scene, controller);
     }
 
@@ -187,6 +196,32 @@ impl AiRuntime {
                 cop.set_baton_state(&mut actor.npc, on);
             }
         }
+    }
+
+    /// The inputs of the classes that take theirs whole; false: `target` is none of them.
+    fn creature_input(
+        &mut self,
+        world: &World,
+        scene: &mut Scene,
+        target: usize,
+        (input, parameter, activator): (&str, &str, usize),
+    ) -> bool {
+        let class = world.entities.get(target).map_or("", |e| e.class());
+        match class {
+            "npc_barnacle" => {
+                self.barnacle_input(target, input, parameter.trim().parse().unwrap_or(0.));
+            }
+            "npc_combine_camera" => self.camera_input(world, scene, target, input),
+            "npc_cscanner" => {
+                self.scanner_input(world, scene.time, target, (input, parameter, activator));
+            }
+            "npc_manhack" => self.manhack_input(target, input),
+            _ if crate::ai::bird::Kind::for_class(class).is_some() => {
+                self.bird_input(target, parameter);
+            }
+            _ => return false,
+        }
+        true
     }
 
     /// SetPoliceGoal: the cop polices the named ai_goal_police (CAI_PolicingBehavior::Enable
@@ -341,7 +376,7 @@ impl AiRuntime {
 
     /// CAI_GoalEntity actors: the NPCs whose targetname (SearchType 0) or classname
     /// (SearchType 1) matches the goal's "actor" keyvalue.
-    fn goal_actors(&self, world: &World, goal: usize) -> Vec<usize> {
+    pub(super) fn goal_actors(&self, world: &World, goal: usize) -> Vec<usize> {
         let Some(e) = world.entities.get(goal) else {
             return Vec::new();
         };

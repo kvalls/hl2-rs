@@ -30,6 +30,7 @@ import package::shaders::source_fog as scene_fog;
 import bevy_pbr::render::{
     forward_io::VertexOutput,
     mesh_view_bindings as vb,
+    view_transformations::position_world_to_view,
 };
 struct Params {
     fog: vec4<f32>,
@@ -57,13 +58,21 @@ struct Params {
 @group(constants::MATERIAL_BIND_GROUP) @binding(8) var reflection_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(9) var reflection_sampler: sampler;
 
-// The normal map, or the frame trunc(rate * time) mod count of an animated one.
-fn normal_texel(uv: vec2<f32>, time: f32) -> vec3<f32> {
+// The normal map, or the frame trunc(rate * time) mod count of an animated one; w is how strong
+// the wave is.
+fn normal_texel(uv: vec2<f32>, time: f32) -> vec4<f32> {
     if params.anim.y < 1.5 {
-        return textureSample(normal_texture, normal_sampler, uv).rgb;
+        return textureSample(normal_texture, normal_sampler, uv);
     }
     let layer = i32(floor(max(time * params.anim.x, 0.0)) % params.anim.y);
-    return textureSample(frame_textures, frame_sampler, uv, layer).rgb;
+    return textureSample(frame_textures, frame_sampler, uv, layer);
+}
+
+// The scene behind the surface; its alpha is how deep under it a place lies
+// (source_fog.wesl `water_depth_alpha`).
+fn behind(uv: vec2<f32>) -> vec4<f32> {
+    let inside = clamp(uv, vec2(0.001), vec2(0.999));
+    return textureSampleLevel(vb::view_transmission_texture, vb::view_transmission_sampler, inside, 0.0);
 }
 
 @fragment
@@ -89,7 +98,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let uv2 = 0.45 * in.uv.yx + time * params.range.zw;
         texel = (texel + normal_texel(uv1, time) + normal_texel(uv2, time)) / 3.0;
     }
-    let bump = texel * 2.0 - 1.0;
+    let bump = texel.xyz * 2.0 - 1.0;
     let side = select(-1.0, 1.0, dot(g, e) >= 0.0);
     let n = normalize(t * bump.x + b * bump.y + g * max(bump.z, 0.05)) * side;
     let r = reflect(-e, n);
@@ -105,9 +114,23 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let ramp = clamp((dist - params.range.x) / max(params.range.y - params.range.x, 1.0), 0.0, 1.0);
     let cheap_alpha = clamp(f + ramp, 0.0, 1.0);
     let screen = (in.position.xy - vb::view.viewport.xy) / vb::view.viewport.zw;
+    // Shallow water bends little, a shore nothing; from below every place counts as deep.
+    let fogs = params.fog_range.w > 0.5;
+    let range = max(params.fog_range.y - params.fog_range.x, 1.0);
+    let has_depth = above_water && scene_fog::has_water_depth_plane(p.y);
+    var depth = 1.0;
+    @if(SOURCE_WATER_REFRACT) {
+        if has_depth {
+            depth = behind(screen).a;
+        } else if above_water && fogs {
+            // Not the view's plane, so its depth is not known: 48 units.
+            depth = clamp(48.0 / max(e.y, 0.1) / range, 0.0, 1.0);
+        }
+    }
+    let shift = bump.xy * texel.w * depth;
     // The planar reflection at the mirrored screen position, shifted by the normal map.
     let planar_uv = clamp(
-        vec2(screen.x, 1.0 - screen.y) + bump.xy * min(params.reflect.w, 0.2),
+        vec2(screen.x, 1.0 - screen.y) + shift * params.reflect.w,
         vec2(0.001),
         vec2(0.999),
     );
@@ -115,25 +138,21 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         * params.reflect.rgb;
     let mirrored = params.anim.w > 0.5;
     @if(SOURCE_WATER_REFRACT) {
-        let uv = clamp(screen + bump.xy * params.refract.w, vec2(0.001), vec2(0.999));
-        var behind = textureSampleLevel(vb::view_transmission_texture, vb::view_transmission_sampler, uv, 0.0);
-        var color = behind.rgb * params.refract.rgb;
+        var bent = behind(screen + shift * params.refract.w);
+        // What stands out of the water is not behind it.
+        if has_depth && bent.a <= 0.0 { bent = behind(screen); }
+        var color = bent.rgb * params.refract.rgb;
         var reflect_f = f;
-        if above_water {
-            var water_fog = 0.0;
-            if scene_fog::has_water_depth_plane(p.y) {
-                if behind.a < 0.025 {
-                    behind = textureSampleLevel(vb::view_transmission_texture, vb::view_transmission_sampler, screen, 0.0);
-                    color = behind.rgb * params.refract.rgb;
-                }
-                water_fog = clamp((behind.a - 0.05) / 0.95, 0.0, 1.0);
+        if fogs {
+            if above_water {
+                // The scene behind is drawn in the water's fog, and the surface adds its own.
+                let hidden = select(depth, bent.a, has_depth);
+                let deep = clamp(hidden - 0.05, 0.0, 1.0);
+                color = mix(mix(bent.rgb, fog, hidden) * params.refract.rgb, fog, deep);
+                reflect_f *= clamp(deep * 20.0, 0.0, 1.0);
             } else {
-                let water_dist = 48.0 / max(e.y, 0.1);
-                water_fog = clamp((water_dist - params.fog_range.x) / max(params.fog_range.y - params.fog_range.x, 1.0), 0.0, 1.0);
-            }
-            if params.fog_range.w > 0.5 {
-                color = scene_fog::blend_water_fog(color, fog, water_fog);
-                reflect_f *= clamp(water_fog * 20.0, 0.0, 1.0);
+                let way = -position_world_to_view(p).z;
+                color = mix(color, fog, clamp((way - params.fog_range.x) / range, 0.0, 1.0));
             }
         }
         var lit = color;

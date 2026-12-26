@@ -40,7 +40,12 @@ fn is_vphysics_class(class: &str) -> bool {
         || class.starts_with("item_")
         || matches!(
             class,
-            "physics_prop" | "func_physbox" | "func_physbox_multiplayer" | "prop_ragdoll"
+            "physics_prop"
+                | "func_physbox"
+                | "func_physbox_multiplayer"
+                | "prop_ragdoll"
+                | crate::vehicles::AIRBOAT
+                | crate::apc::CLASS
         )
 }
 
@@ -71,6 +76,7 @@ fn rules(e: &Entity) -> Rules<'_> {
             | "trigger_remove"
             | "trigger_weapon_strip"
             | "trigger_waterydeath"
+            | "trigger_look"
     );
     let flags = number(e, "spawnflags", 1.) as u32;
     Rules {
@@ -130,6 +136,8 @@ impl Scene {
             "trigger_weapon_strip" => {
                 self.trigger_weapon_strip(world, id, &delta.entered, &delta.left)
             }
+            "trigger_look" => self.trigger_look(world, id),
+            "trigger_playermovement" => self.trigger_playermovement(world, id),
             "trigger_waterydeath" => {
                 // Also when it was just turned off: the leeches fall silent.
                 self.trigger_waterydeath(world, id)
@@ -152,6 +160,12 @@ impl Scene {
         {
             self.send(id, "ChangeLevel", "");
         }
+    }
+
+    /// CBaseTrigger::IsTouching the player.
+    pub(crate) fn player_touches(&self, trigger: usize) -> bool {
+        let state = self.states.get(trigger).filter(|s| !s.killed);
+        state.is_some_and(|s| s.touchers.contains(&PLAYER))
     }
 
     fn refresh_candidates(&mut self, world: &World) {

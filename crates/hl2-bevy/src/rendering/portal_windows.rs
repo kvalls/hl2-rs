@@ -152,7 +152,10 @@ pub(crate) fn present_portal_windows(
         &MeshMaterial3d<SourceMaterial>,
         &mut Visibility,
     )>,
-    mut materials: ResMut<Assets<SourceMaterial>>,
+    (game, mut materials): (
+        Res<crate::gameplay::Gameplay>,
+        ResMut<Assets<SourceMaterial>>,
+    ),
 ) {
     let Some(portal_windows) = portal_windows.filter(|w| !w.is_empty()) else {
         return;
@@ -176,6 +179,8 @@ pub(crate) fn present_portal_windows(
     if eyes.is_empty() {
         return;
     }
+    // GetFOVDistanceAdjustFactor: a zoomed view brings it nearer.
+    let zoom = game.inventory.fov.distance_factor(game.scene.time);
     for (&PortalWindowDraw(id), MeshMaterial3d(handle), mut visibility) in &mut draws {
         if *visibility == Visibility::Hidden {
             continue;
@@ -187,7 +192,7 @@ pub(crate) fn present_portal_windows(
             .iter()
             .map(|&eye| window.distance(eye))
             .fold(f32::INFINITY, f32::min);
-        let alpha = window.alpha(dist);
+        let alpha = window.alpha(dist * zoom);
         if alpha <= 0.001 {
             *visibility = Visibility::Hidden;
         } else if materials

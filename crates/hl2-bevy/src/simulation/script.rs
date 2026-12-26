@@ -264,6 +264,10 @@ impl super::Simulation {
             let eye = feet + glam::Vec3::Z * hl2_simulation::ai::host::EYE_HEIGHT;
             !near.iter().any(|[_, head]| clear(eye, head))
         };
+        let floor = |feet: glam::Vec3| {
+            let above = feet + glam::Vec3::Z * 24.;
+            (self.physics.ground_ray(above, glam::Vec3::NEG_Z, 72.)).is_some()
+        };
         let hands = route.tick(&super::route::Seen {
             time: game.scene.time,
             feet: self.player.feet,
@@ -274,6 +278,7 @@ impl super::Simulation {
             place_of: &|name| self.place_of(game, name),
             foes: &foes,
             hidden: &hidden,
+            floor: &floor,
             arms: self.arms(game),
         });
         let command = hands.zip(route.step()).map(|(hands, (at, step))| {
@@ -307,8 +312,9 @@ impl super::Simulation {
                 side: hands.side,
                 jump: step.jump && starts
                     || step.rise
+                    || hands.jump
                     || step.hop && (game.scene.time * 3.).fract() < 0.5,
-                crouch: step.crouch,
+                crouch: step.crouch || hands.crouch,
                 sprint: step.sprint,
                 slow: step.slow,
                 up: false,

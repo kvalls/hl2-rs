@@ -19,6 +19,7 @@ use glam::{Mat3, Vec3};
 use rapier3d::parry::bounding_volume::Aabb;
 use rapier3d::prelude::{RigidBody, RigidBodyHandle};
 use std::collections::HashMap;
+use std::sync::Arc;
 
 /// FLUID_TIME_MAX: how long an object's first fluid touch is remembered.
 const FLUID_TIME_MAX: f64 = 2.;
@@ -44,7 +45,7 @@ pub struct FluidTouches {
 }
 
 /// What is known of one awake object.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 struct Tracked {
     /// Whether it touches water; the first sight only records it, so objects that start
     /// in water (spawned there, or woken there) do not splash.
@@ -56,7 +57,7 @@ struct Tracked {
     /// it enters: a water volume's surface is flat.
     surface: Option<(f32, bool)>,
     /// Its shape, worked out once.
-    shape: Option<Option<BodyShape>>,
+    shape: Option<Option<Arc<BodyShape>>>,
 }
 
 /// What the guard remembers a touch by: the entity, so one key for a whole ragdoll.
@@ -193,7 +194,7 @@ impl crate::entities::Scene {
     pub fn fluid_splashes(&mut self, physics: &mut Physics) {
         let touches = &mut self.env_splashes.fluid;
         touches.immersed.clear();
-        if self.trains.water.brushes().is_empty() {
+        if self.trains.water.brushes().is_empty() && !physics.has_moving_water() {
             return;
         }
         let time = self.time;
@@ -222,9 +223,10 @@ impl crate::entities::Scene {
     ) {
         let touches = &mut self.env_splashes.fluid;
         let tracked = touches.bodies.entry(handle).or_default();
-        let Some(shape) = *tracked
+        let Some(shape) = tracked
             .shape
-            .get_or_insert_with(|| BodyShape::of(body, &physics.colliders, density))
+            .get_or_insert_with(|| BodyShape::of(body, &physics.colliders, density).map(Arc::new))
+            .clone()
         else {
             return;
         };

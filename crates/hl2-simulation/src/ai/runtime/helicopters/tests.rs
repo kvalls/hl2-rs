@@ -1,5 +1,6 @@
 use super::super::super::attack_helicopter::{EXPLODE, ROTORS};
 use super::*;
+use crate::ai::relationships::Disposition;
 use crate::npc::Controller;
 use modkit_core::Entity;
 
@@ -251,7 +252,6 @@ fn owned_model_turns_its_gun_where_it_aims() {
             world: &r.world,
             physics: &r.physics,
             player: r.player,
-            precriminal: false,
         };
         let model = stage.mounts(&h, &r.scene, 0);
         let bare = World::default();

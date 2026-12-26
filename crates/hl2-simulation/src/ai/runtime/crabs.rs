@@ -6,8 +6,8 @@ use super::super::headcrab::Headcrab;
 use super::super::metropolice::CopRequest;
 use super::super::schedule::Context;
 use super::{
-    center_z, headcrab, overlaps, zombie, AiClass, AiRuntime, MeleeHit, NpcState, PlayerHit,
-    PlayerState, PLAYER,
+    center_z, headcrab, navlinks::overlaps, zombie, AiClass, AiRuntime, MeleeHit, NpcState,
+    PlayerHit, PlayerState, PLAYER,
 };
 use crate::entities::Scene;
 use crate::physics::Physics;

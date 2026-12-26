@@ -14,6 +14,9 @@
 //! - **Which surface:** one per frame, the nearest reflecting top surface below the eye that is
 //!   in view and in the PVS. Other water keeps its cubemap. With none in sight both cameras are
 //!   off, so nothing is paid.
+//! - **How much of it:** the part of the picture that the surfaces on that plane cover, and as far
+//!   beside it as their waves bend it ([`Window`]).
+use super::window::Window;
 use crate::assets::water::Water;
 use bevy::{
     camera::{
@@ -79,6 +82,8 @@ pub(crate) struct ReflectionSkyCamera;
 /// Present on maps whose water can reflect (the reflection cameras exist): what they drew.
 #[derive(Resource, Default)]
 pub(crate) struct WaterReflection {
+    /// Pixels along a side of the target.
+    size: u32,
     /// The last frame's reflected plane (Source z) and whether entities showed in it.
     plane: Option<(f32, bool)>,
     /// Frames with a planar reflection, and those of them with entities.
@@ -123,21 +128,25 @@ pub(crate) fn clip_plane(camera: &Transform, clip: f32) -> Option<Vec4> {
 /// A projection that keeps the main view's aspect whatever the square target's shape; the
 /// reflection is stretched back by the screen-space lookup.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct ReflectionProjection(pub PerspectiveProjection);
+pub(crate) struct ReflectionProjection {
+    pub lens: PerspectiveProjection,
+    /// Puts the drawn part of the picture into the viewport that has its size.
+    pub part: Mat4,
+}
 
 impl CameraProjection for ReflectionProjection {
     fn get_clip_from_view(&self) -> Mat4 {
-        self.0.get_clip_from_view()
+        self.part * self.lens.get_clip_from_view()
     }
     fn get_clip_from_view_for_sub(&self, sub_view: &SubCameraView) -> Mat4 {
-        self.0.get_clip_from_view_for_sub(sub_view)
+        self.part * self.lens.get_clip_from_view_for_sub(sub_view)
     }
     fn update(&mut self, _width: f32, _height: f32) {}
     fn far(&self) -> f32 {
-        self.0.far()
+        self.lens.far()
     }
     fn get_frustum_corners(&self, z_near: f32, z_far: f32) -> [Vec3A; 8] {
-        self.0.get_frustum_corners(z_near, z_far)
+        self.lens.get_frustum_corners(z_near, z_far)
     }
 }
 
@@ -186,7 +195,7 @@ pub(crate) fn spawn(world: &mut World, picmip: i32) -> Handle<Image> {
         ReflectionCamera,
         crate::visibility::PvsEye(glam::Vec3::ZERO),
     ));
-    world.insert_resource(WaterReflection::default());
+    world.insert_resource(WaterReflection { size, ..default() });
     target
 }
 
@@ -217,6 +226,27 @@ pub(crate) fn in_frustum(frustum: &Frustum, min: glam::Vec3, max: glam::Vec3) ->
     let (a, b) = (to_bevy(min), to_bevy(max));
     let aabb = Aabb::from_min_max(a.min(b), a.max(b));
     frustum.intersects_obb(&aabb, &bevy::math::Affine3A::IDENTITY, true, false)
+}
+
+/// The part of the picture that these surfaces show, seen through `clip_from_world`; None: they
+/// are out of sight.
+fn part_shown(
+    surfaces: impl Iterator<Item = WaterSurface>,
+    clip_from_world: Mat4,
+    size: u32,
+) -> Option<Window> {
+    let shown = surfaces.filter_map(|s| {
+        let corner = |x, y| crate::source_to_bevy(Vec3::new(x, y, s.max.z));
+        let corners = [
+            corner(s.min.x, s.min.y),
+            corner(s.max.x, s.min.y),
+            corner(s.max.x, s.max.y),
+            corner(s.min.x, s.max.y),
+        ];
+        let bend = s.spec.reflect * s.spec.swing;
+        Window::of(corners, clip_from_world, bend, size)
+    });
+    shown.reduce(Window::join)
 }
 
 type SkyFaces<'w, 's> =
@@ -266,6 +296,8 @@ struct Plan {
     entities: bool,
     pvs: glam::Vec3,
     sky: bool,
+    window: Window,
+    size: u32,
 }
 
 /// Per frame, after the fog and sky: picks the reflected surface, turns the planar lookup on
@@ -309,10 +341,22 @@ pub(crate) fn present(
             })
         })
         .flatten();
+    let shows = |surface: &WaterSurface, z: f32| {
+        (surface.max.z - z).abs() < SAME_PLANE && mode(&surface.spec, detail).reflect
+    };
+    let size = reflection.size;
+    let picked = picked.and_then(|(z, entities, pvs)| {
+        let clip = projection.get_clip_from_view() * eye_tf.to_matrix().inverse();
+        let on_plane = surfaces.iter().map(|(s, _)| *s).filter(|s| shows(s, z));
+        let window = if warming {
+            Some(Window::whole(size))
+        } else {
+            part_shown(on_plane, clip, size)
+        };
+        Some((z, entities, pvs, window?))
+    });
     for (surface, handle) in &surfaces {
-        let on = picked.is_some_and(|(z, ..)| {
-            (surface.max.z - z).abs() < SAME_PLANE && mode(&surface.spec, detail).reflect
-        });
+        let on = picked.is_some_and(|(z, ..)| shows(surface, z));
         if materials
             .get(&handle.0)
             .is_some_and(|m| (m.params.anim.w > 0.5) != on)
@@ -321,7 +365,7 @@ pub(crate) fn present(
             material.params.anim.w = f32::from(u8::from(on));
         }
     }
-    let plane = picked.map(|(z, entities, _)| (z, entities));
+    let plane = picked.map(|(z, entities, ..)| (z, entities));
     if reflection.plane != plane {
         reflection.plane = plane;
     }
@@ -329,11 +373,13 @@ pub(crate) fn present(
         reflection.frames += 1;
         reflection.entity_frames += u64::from(entities);
     }
-    let plan = picked.map(|(z, entities, pvs)| Plan {
+    let plan = picked.map(|(z, entities, pvs, window)| Plan {
         height: z,
         entities,
         pvs,
         sky: sky.draws_2d(),
+        window,
+        size,
     });
     let face = faces.iter().next().map_or(Vec3::ZERO, |f| f.translation);
     aim(plan.as_ref(), (eye_tf, projection, fog), face, &mut cameras);
@@ -364,9 +410,12 @@ fn aim(
         let Projection::Custom(custom) = projection.as_mut() else {
             continue;
         };
-        let Some(ReflectionProjection(lens)) = custom.get_mut::<ReflectionProjection>() else {
+        let Some(ReflectionProjection { lens, part }) = custom.get_mut::<ReflectionProjection>()
+        else {
             continue;
         };
+        camera.viewport = Some(plan.window.viewport());
+        *part = plan.window.enlarge(plan.size);
         lens.fov = main.fov;
         lens.aspect_ratio = main.aspect_ratio;
         lens.near = main.near;

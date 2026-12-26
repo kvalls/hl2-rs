@@ -1052,13 +1052,6 @@ mod tests {
             rigs: BTreeMap::from([(
                 key.clone(),
                 Rig {
-                    view_bounds: Default::default(),
-                    pose_parameters: Vec::new(),
-                    autoplay: Vec::new(),
-                    attachments: Vec::new(),
-                    activities: Default::default(),
-                    hitboxes: Vec::new(),
-                    bone_surfaces: Vec::new(),
                     bones: vec![Bone {
                         name: "root".into(),
                         parent: None,
@@ -1089,6 +1082,7 @@ mod tests {
                     )]),
                     warnings: vec![],
                     sequences: vec![],
+                    ..default()
                 },
             )]),
             ..default()

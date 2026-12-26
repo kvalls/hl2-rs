@@ -386,6 +386,7 @@ mod tests {
             autoplay: vec![],
             attachments: vec![],
             activities: Default::default(),
+            nodes: Default::default(),
             hitboxes: vec![],
             bone_surfaces: vec![],
         };

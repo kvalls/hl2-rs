@@ -68,13 +68,20 @@ pub(super) fn window_imposter(definition: &Definition) -> bool {
     definition.shader.eq_ignore_ascii_case("windowimposter")
 }
 
+/// Brushes and ground (Source SDK `worldvertextransition.cpp` shares `lightmappedgeneric`'s code).
+fn lit_by_maps(definition: &Definition) -> bool {
+    ["lightmappedgeneric", "worldvertextransition"]
+        .iter()
+        .any(|shader| definition.shader.eq_ignore_ascii_case(shader))
+}
+
 /// The plain, preferred and fallback paths of a material's own `$envmap` cube (HDR prefers
 /// the `.hdr.vtf` variant); `None` for `env_cubemap` and shaders without a baked cube.
 pub(super) fn envmap_candidates(
     definition: &Definition,
     hdr: bool,
 ) -> Result<Option<(String, String, String)>> {
-    if !definition.shader.eq_ignore_ascii_case("lightmappedgeneric")
+    if !lit_by_maps(definition)
         && !definition.shader.eq_ignore_ascii_case("water")
         && !definition.shader.eq_ignore_ascii_case("refract")
         && !window_imposter(definition)
@@ -97,7 +104,7 @@ pub(super) fn envmap_candidates(
     Ok(Some((plain, preferred, fallback)))
 }
 
-/// The envmap flags `source.wesl` reads from `envmap_saturation.w`: 1 base alpha masks the
+/// The flags `source.wesl` reads from `envmap_saturation.w`: 1 base alpha masks the
 /// reflection, 2 an RGB `$envmapmask`, 4 its alpha, 8 a bump map in its place, 16 a
 /// `WindowImposter` (only the cubemap along the view ray is drawn), 32 `$nofog`.
 pub(crate) fn shader_flags(material: &super::MaterialData) -> f32 {
@@ -120,7 +127,7 @@ pub(crate) fn shader_flags(material: &super::MaterialData) -> f32 {
 /// Unpatched brush materials can request the same nearby sample as studio models.
 pub(super) fn reflects_sample(definition: &Definition) -> bool {
     (definition.shader.eq_ignore_ascii_case("vertexlitgeneric")
-        || definition.shader.eq_ignore_ascii_case("lightmappedgeneric")
+        || lit_by_maps(definition)
         || definition.shader.eq_ignore_ascii_case("water")
         || definition.shader.eq_ignore_ascii_case("refract"))
         && definition

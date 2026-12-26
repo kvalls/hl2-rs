@@ -1,5 +1,10 @@
 //! World fog (`env_fog_controller`) and 3D-skybox fog (`sky_camera`) state and evaluation
-//! (Source SDK `game/server/fogcontroller.cpp`, `game/server/SkyCamera.cpp`, `game/client/viewrender.cpp`).
+//! (Source SDK `game/server/fogcontroller.cpp`, `game/server/SkyCamera.cpp`,
+//! `game/client/viewrender.cpp`). From @OrbitalMan's PR #5.
+//!
+//! The installed game differs from the SDK in two ways: with HDR it takes `fogcolor_hdr` and
+//! `fogcolor2_hdr` where a map gives them another value than black, and its distances are measured
+//! from the eye only where the map says `fogradial`, not on every official map.
 
 use glam::Vec3;
 use modkit_core::{parse_vec3, Entity, World};
@@ -26,6 +31,8 @@ struct FogParams {
     radial: bool,
     color_primary: [u8; 3],
     color_secondary: [u8; 3],
+    /// What HDR uses in their place.
+    color_hdr: [Option<[u8; 3]>; 2],
     dir_primary: Vec3,
     start: f32,
     end: f32,
@@ -102,13 +109,27 @@ pub fn parse_color_bytes(raw: &str, default: [u8; 3]) -> [u8; 3] {
     }
 }
 
+impl FogParams {
+    /// The two colours a view uses: the map's HDR ones where it has them and HDR is on.
+    fn colors(&self, hdr: bool) -> [[u8; 3]; 2] {
+        let [primary, secondary] = self.color_hdr.map(|color| color.filter(|_| hdr));
+        [
+            primary.unwrap_or(self.color_primary),
+            secondary.unwrap_or(self.color_secondary),
+        ]
+    }
+}
+
 fn parse_fog_params(entity: &Entity) -> FogParams {
-    let color_primary = entity
-        .get("fogcolor")
-        .map_or([255; 3], |raw| parse_color_bytes(raw, [255; 3]));
-    let color_secondary = entity
-        .get("fogcolor2")
-        .map_or([255; 3], |raw| parse_color_bytes(raw, [255; 3]));
+    let color = |key: &str| {
+        entity
+            .get(key)
+            .map_or([255; 3], |raw| parse_color_bytes(raw, [255; 3]))
+    };
+    let hdr = |key: &str| {
+        let color = parse_color_bytes(entity.get(key)?, [0; 3]);
+        (color != [0; 3]).then_some(color)
+    };
     let use_angles = flag_or(entity, "use_angles", false);
     let dir_primary = if use_angles {
         let angles = entity
@@ -122,10 +143,10 @@ fn parse_fog_params(entity: &Entity) -> FogParams {
     FogParams {
         enable: flag_or(entity, "fogenable", false),
         blend: flag_or(entity, "fogblend", false),
-        // HL2 retail official maps force radial fog unless explicitly authored off (`fogcontroller.cpp:375`).
-        radial: flag_or(entity, "fogradial", true),
-        color_primary,
-        color_secondary,
+        radial: flag_or(entity, "fogradial", false),
+        color_primary: color("fogcolor"),
+        color_secondary: color("fogcolor2"),
+        color_hdr: [hdr("fogcolor_hdr"), hdr("fogcolor2_hdr")],
         dir_primary: dir_primary.normalize_or_zero(),
         start: number_or(entity, "fogstart", 500.),
         end: number_or(entity, "fogend", 2000.),
@@ -179,6 +200,7 @@ impl FogParams {
     fn follow(&mut self, old: Self, new: Self) -> u8 {
         take(&mut self.enable, old.enable, new.enable);
         take(&mut self.blend, old.blend, new.blend);
+        take(&mut self.color_hdr, old.color_hdr, new.color_hdr);
         take(&mut self.radial, old.radial, new.radial);
         take(&mut self.dir_primary, old.dir_primary, new.dir_primary);
         take(&mut self.max_density, old.max_density, new.max_density);
@@ -314,10 +336,11 @@ impl FogState {
         }
     }
 
+    /// The last master, else the first (`CFogSystem::LevelInitPostEntity`).
     fn default_controller_index(controllers: &[FogController]) -> Option<usize> {
         controllers
             .iter()
-            .position(|c| c.master)
+            .rposition(|c| c.master)
             .or_else(|| (!controllers.is_empty()).then_some(0))
     }
 
@@ -351,13 +374,12 @@ impl FogState {
     }
 
     /// Resolves world fog parameters for `forward_source` (Source coordinates) at `time`.
-    pub fn world_sample(&self, forward_source: Vec3, time: f64) -> Option<ResolvedFog> {
+    pub fn world_sample(&self, forward_source: Vec3, time: f64, hdr: bool) -> Option<ResolvedFog> {
         let controller = self.active.and_then(|idx| self.controllers.get(idx))?;
         if !controller.params.enable {
             return None;
         }
-        let mut primary = controller.params.color_primary;
-        let mut secondary = controller.params.color_secondary;
+        let [mut primary, mut secondary] = controller.params.colors(hdr);
         let mut start = controller.params.start;
         let mut end = controller.params.end;
         let tr = &controller.transition;
@@ -400,15 +422,16 @@ impl FogState {
     }
 
     /// Resolves 3D-skybox fog parameters scaled into sky-camera space (`viewrender.cpp:4822-4829`).
-    pub fn sky_sample(&self, forward_source: Vec3) -> Option<ResolvedFog> {
+    pub fn sky_sample(&self, forward_source: Vec3, hdr: bool) -> Option<ResolvedFog> {
         let sky = self.sky.as_ref()?;
         if !sky.params.enable {
             return None;
         }
         let inv_scale = if sky.scale > 0. { 1. / sky.scale } else { 1. };
+        let [primary, secondary] = sky.params.colors(hdr);
         let color_srgb = blend_bytes_to_srgb(
-            sky.params.color_primary,
-            sky.params.color_secondary,
+            primary,
+            secondary,
             sky.params.dir_primary,
             sky.params.blend,
             forward_source,
@@ -552,18 +575,19 @@ mod tests {
         let fog = FogState::new(&world);
         assert_eq!(fog.active, Some(1));
         // angles 0 90 0 -> forward +Y -> dir_primary -Y
-        let aligned = fog.world_sample(Vec3::NEG_Y, 0.).unwrap();
+        let aligned = fog.world_sample(Vec3::NEG_Y, 0., true).unwrap();
         assert_eq!(aligned.color_srgb, [200. / 255., 100. / 255., 0.]);
         assert_eq!(aligned.start, 512.);
         assert_eq!(aligned.end, 20000.);
         assert!((aligned.max_density - 0.8).abs() < 1e-6);
         assert_eq!(aligned.farz, Some(4096.));
-        assert!(aligned.radial);
+        // Only a map that says so has its distances measured from the eye.
+        assert!(!aligned.radial);
 
-        let opposite = fog.world_sample(Vec3::Y, 0.).unwrap();
+        let opposite = fog.world_sample(Vec3::Y, 0., true).unwrap();
         assert_eq!(opposite.color_srgb, [0., 100. / 255., 200. / 255.]);
 
-        let perp = fog.world_sample(Vec3::X, 0.).unwrap();
+        let perp = fog.world_sample(Vec3::X, 0., true).unwrap();
         assert!((perp.color_srgb[0] - 100. / 255.).abs() < 1e-5);
         assert!((perp.color_srgb[2] - 100. / 255.).abs() < 1e-5);
     }
@@ -586,12 +610,40 @@ mod tests {
             ..Default::default()
         };
         let ep1_fog = FogState::new(&ep1);
-        let prim = ep1_fog.sky_sample(Vec3::X).unwrap();
+        let prim = ep1_fog.sky_sample(Vec3::X, true).unwrap();
         assert!((prim.start - 625.).abs() < 1e-4);
         assert!((prim.end - 6250.).abs() < 1e-4);
         assert!((prim.color_srgb[0] - 222. / 255.).abs() < 1e-5);
-        let sec = ep1_fog.sky_sample(Vec3::NEG_X).unwrap();
+        let sec = ep1_fog.sky_sample(Vec3::NEG_X, true).unwrap();
         assert!((sec.color_srgb[0] - 72. / 255.).abs() < 1e-5);
+    }
+
+    #[test]
+    fn hdr_takes_the_colours_a_map_gives_it_and_black_is_none() {
+        // d2_coast_05's controller: an HDR colour, but none for the other direction.
+        let world = World {
+            entities: vec![entity(&[
+                ("classname", "env_fog_controller"),
+                ("fogenable", "1"),
+                ("fogblend", "1"),
+                ("fogradial", "1"),
+                ("fogdir", "1 0 0"),
+                ("fogcolor", "189 202 201"),
+                ("fogcolor2", "104 119 130"),
+                ("fogcolor_hdr", "136 143 148"),
+                ("fogcolor2_hdr", "0 0 0"),
+            ])],
+            ..Default::default()
+        };
+        let fog = FogState::new(&world);
+        let color = |forward, hdr| {
+            let sample = fog.world_sample(forward, 0., hdr).unwrap();
+            assert!(sample.radial);
+            sample.color_srgb.map(|c| (c * 255.).round())
+        };
+        assert_eq!(color(Vec3::X, true), [136., 143., 148.]);
+        assert_eq!(color(Vec3::X, false), [189., 202., 201.]);
+        assert_eq!(color(Vec3::NEG_X, true), [104., 119., 130.]);
     }
 
     #[test]
@@ -620,7 +672,7 @@ mod tests {
             ..Default::default()
         };
         let mut scene = Scene::new(&world);
-        assert!(scene.fog.world_sample(Vec3::X, 0.).is_some());
+        assert!(scene.fog.world_sample(Vec3::X, 0., true).is_some());
 
         assert!(scene.send_named("fog_a", "SetColorLerpTo", "200 100 50", 0.));
         assert!(scene.send_named("fog_a", "SetStartDistLerpTo", "300", 0.));
@@ -628,19 +680,19 @@ mod tests {
         assert!(scene.send_named("fog_a", "StartFogTransition", "", 0.));
         scene.tick(&world, Vec3::ZERO, 0.015);
         scene.tick(&world, Vec3::ZERO, 1.0);
-        let mid = scene.fog.world_sample(Vec3::X, scene.time).unwrap();
+        let mid = scene.fog.world_sample(Vec3::X, scene.time, true).unwrap();
         assert!((mid.start - 200.).abs() < 1.);
         assert!((mid.end - 2000.).abs() < 5.);
         assert!((mid.color_srgb[0] - 100. / 255.).abs() < 0.02);
 
         scene.tick(&world, Vec3::ZERO, 1.1);
-        let done = scene.fog.world_sample(Vec3::X, scene.time).unwrap();
+        let done = scene.fog.world_sample(Vec3::X, scene.time, true).unwrap();
         assert!((done.start - 300.).abs() < 1e-4);
         assert!((done.end - 3000.).abs() < 1e-4);
 
         assert!(scene.send_named("!player", "SetFogController", "fog_b", 0.));
         scene.tick(&world, Vec3::ZERO, 0.015);
-        assert!(scene.fog.world_sample(Vec3::X, scene.time).is_none());
+        assert!(scene.fog.world_sample(Vec3::X, scene.time, true).is_none());
 
         assert!(scene.send_named("fog_b", "TurnOn", "", 0.));
         assert!(scene.send_named("fog_b", "SetColor", "10 20 30", 0.));
@@ -651,7 +703,7 @@ mod tests {
         assert!(scene.send_named("fog_b", "SetFarZ", "8192", 0.));
         assert!(scene.send_named("fog_b", "SetRadial", "0", 0.));
         scene.tick(&world, Vec3::ZERO, 0.015);
-        let b = scene.fog.world_sample(Vec3::X, scene.time).unwrap();
+        let b = scene.fog.world_sample(Vec3::X, scene.time, true).unwrap();
         assert_eq!(b.start, 10.);
         assert_eq!(b.end, 20.);
         assert!((b.max_density - 0.5).abs() < 1e-6);
@@ -697,17 +749,17 @@ mod tests {
             state.follow(world, id, &before);
         };
         change(&mut world, &mut state, 1, fog("b", "255 0 0", "50"));
-        let half = state.world_sample(Vec3::X, 1.).unwrap();
+        let half = state.world_sample(Vec3::X, 1., true).unwrap();
         assert_eq!(half.color_srgb, [1., 0., 0.], "the map's, at once");
         assert_eq!((half.start, half.end), (7., 70.), "still on its way");
         change(&mut world, &mut state, 2, sky("320"));
-        assert_eq!(state.sky_sample(Vec3::X).unwrap().end, 20.);
+        assert_eq!(state.sky_sample(Vec3::X, true).unwrap().end, 20.);
         // One that goes leaves the choice as it is, unless it was the one in use.
         state.remove(0);
-        assert_eq!(state.world_sample(Vec3::X, 1.).unwrap().start, 7.);
+        assert_eq!(state.world_sample(Vec3::X, 1., true).unwrap().start, 7.);
         state.remove(1);
-        assert_eq!(state.world_sample(Vec3::X, 1.), None);
+        assert_eq!(state.world_sample(Vec3::X, 1., true), None);
         state.spawn_one(&world, 0);
-        assert_eq!(state.world_sample(Vec3::X, 1.).unwrap().end, 1000.);
+        assert_eq!(state.world_sample(Vec3::X, 1., true).unwrap().end, 1000.);
     }
 }

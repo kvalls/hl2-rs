@@ -359,7 +359,7 @@ impl Behavior for Policing {
                 // at the same z toward a player 85 units away).
                 harass.z = ctx.origin.z;
                 if motor.path_to(harass, false) {
-                    motor.set_activity("ACT_WALK_ANGRY");
+                    motor.set_movement_activity("ACT_WALK_ANGRY");
                     TaskStatus::Complete
                 } else {
                     TaskStatus::Failed

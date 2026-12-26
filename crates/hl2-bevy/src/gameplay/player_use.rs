@@ -26,7 +26,7 @@ impl Action {
 impl Gameplay {
     /// The +USE carry (CPlayerPickupController::Init) and a vehicle holster the weapon.
     pub fn weapon_away(&self) -> bool {
-        self.inventory.carrying() || self.scene.in_vehicle()
+        self.inventory.carrying() || self.scene.in_vehicle() || self.body.at_gun
     }
 
     /// What glows and sparks on the weapon in hand; one that is put away takes it along.
@@ -65,7 +65,8 @@ impl Gameplay {
         player: &Player,
         (eye, direction, fly): (Vec3, Vec3, bool),
     ) {
-        if player.dead || self.scene.use_from_seat() {
+        // A gun he holds is let go of (PlayerUse's first rule).
+        if player.dead || self.scene.use_from_seat() || self.scene.leave_tank() {
             return;
         }
         // What is carried is let go of first.

@@ -158,6 +158,7 @@ pub(super) fn add_video_systems(app: &mut App) {
 pub(super) fn add_presentation_systems(app: &mut App) {
     rendering::drawing::install_previous_transforms(app);
     app.init_resource::<rendering::actor_poses::ActorPoses>();
+    visibility::add_systems(app);
     app.add_systems(
         RunFixedMainLoop,
         campaign::poll
@@ -232,8 +233,7 @@ pub(super) fn add_presentation_systems(app: &mut App) {
         ),
     );
     add_runtime_entity_systems(app);
-    app.add_plugins(rendering::detail_props::plugin);
-    app.add_plugins(material_slots::plugin);
+    app.add_plugins((rendering::detail_props::plugin, material_slots::plugin));
     app.add_systems(Startup, setup)
         .add_systems(
             PostUpdate,
@@ -242,8 +242,6 @@ pub(super) fn add_presentation_systems(app: &mut App) {
                 .before(TransformSystems::Propagate)
                 .run_if(crate::isolation::run_audio),
         )
-        .add_systems(Last, effects::observe.before(monitor::monitor))
-        .add_systems(Last, audio::observe.before(monitor::monitor))
         .add_systems(
             Update,
             (
@@ -251,9 +249,20 @@ pub(super) fn add_presentation_systems(app: &mut App) {
                 console_host::drain_log,
                 console_host::apply_cursor_hint,
             ),
-        )
-        .add_systems(Last, monitor::monitor)
-        .add_systems(Last, video::skip_covered_outputs);
+        );
+    add_closing_systems(app);
+}
+
+/// What looks at the finished frame.
+fn add_closing_systems(app: &mut App) {
+    app.add_systems(
+        Last,
+        (
+            (effects::observe, audio::observe).before(monitor::monitor),
+            monitor::monitor,
+            video::skip_covered_outputs,
+        ),
+    );
 }
 
 /// Swaps of the map's content and live edits to it, then the draws that follow them.
@@ -340,12 +349,6 @@ fn add_runtime_entity_systems(app: &mut App) {
             .after(rendering::present_entities)
             .before(TransformSystems::Propagate)
             .run_if(crate::isolation::run_eyes),
-    )
-    .add_systems(
-        PostUpdate,
-        visibility::present
-            .after(bevy::camera::visibility::VisibilitySystems::CalculateBounds)
-            .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),
     )
     .add_systems(
         PostUpdate,

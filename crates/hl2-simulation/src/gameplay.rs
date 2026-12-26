@@ -2013,7 +2013,7 @@ pub fn npc_fire_bullets(
     out: &mut NpcBullets,
 ) {
     for &direction in &shot.directions {
-        let hit = physics.bullet_ray(shot.origin, direction, MAX_TRACE_LENGTH, &[shot.attacker]);
+        let hit = physics.bullet_ray(shot.origin, direction, MAX_TRACE_LENGTH, &shot.passes());
         let world_distance = hit
             .as_ref()
             .map_or(MAX_TRACE_LENGTH, |h| (h.position - shot.origin).length());
@@ -2052,7 +2052,7 @@ pub fn npc_fire_bullets(
             bleed_traces(
                 physics,
                 world,
-                &[shot.attacker],
+                &shot.passes(),
                 point,
                 direction,
                 shot.damage,
@@ -2069,11 +2069,7 @@ pub fn npc_fire_bullets(
             shot.origin + direction * world_distance.min(8192.),
         );
         if let Some(hit) = hit {
-            if world
-                .entities
-                .get(hit.entity)
-                .is_some_and(|e| e.class().starts_with("npc_"))
-            {
+            if hits::by_an_npc(world, shot, hit.entity) {
                 out.npc_hits.push((hit.entity, shot.attacker));
             }
             if shot.weapon == "weapon_ar2" {
@@ -2090,11 +2086,7 @@ pub fn npc_fire_bullets(
                 &hit,
                 direction,
                 false,
-                HitSource {
-                    player: false,
-                    npc: Some(shot.attacker),
-                    origin: shot.origin,
-                },
+                HitSource::of(shot),
                 uniform,
                 &mut out.blood,
             );
@@ -2104,12 +2096,12 @@ pub fn npc_fire_bullets(
 /// The tracer of an NPC shot that draws one: (shooter, start, end, AR2 beam).
 fn npc_tracer(out: &mut NpcBullets, shot: &crate::npc_weapons::NpcShot, end: Vec3) {
     if shot.tracer {
-        let ar2 = shot.weapon == "weapon_ar2";
-        out.tracers.push((shot.attacker, shot.origin, end, ar2));
+        out.tracers
+            .push((shot.attacker, shot.origin, end, shot.ar2_tracer()));
     }
 }
 /// Ray (unit direction) against an axis-aligned box: the entry distance.
-fn ray_box(origin: Vec3, direction: Vec3, min: Vec3, max: Vec3) -> Option<f32> {
+pub(crate) fn ray_box(origin: Vec3, direction: Vec3, min: Vec3, max: Vec3) -> Option<f32> {
     let (mut near, mut far) = (0f32, f32::MAX);
     for axis in 0..3 {
         if direction[axis].abs() < 1e-8 {

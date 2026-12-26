@@ -681,6 +681,7 @@ impl Gameplay {
     ) {
         self.tick_actions(physics, player, eye, direction, fly);
         self.scene.follow_objects(physics);
+        self.scene.parts.looks.view = (eye, direction);
         timed(performance, "sim_scene", || {
             (self.scene).clear_the_way(&self.world, physics, player, TICK);
             self.scene.tick(&self.world, player.feet, TICK);
@@ -709,21 +710,7 @@ impl Gameplay {
             physics.refresh_entity_queries()
         });
         // NPC stage: the AI thinks (when enabled) before the movement controller tick.
-        for _ in 0..std::mem::take(&mut self.commander_presses) {
-            self.ai.queue_commander_press(self.scene.time);
-        }
-        let ai_player = self.ai_player_state(player, fly, direction);
-        timed(performance, "sim_ai", || {
-            self.ai.tick(
-                &self.world,
-                &mut self.scene,
-                &mut self.npcs,
-                physics,
-                &[],
-                ai_player,
-            );
-        });
-        self.scene.npc_knows_player = self.ai.npcs_knowing_player();
+        self.think_npcs(physics, player, (eye, direction), fly, performance);
         self.throw_crabs(physics);
         // Zombie swats (AE_ZOMBIE_SWATITEM -> IPhysicsObject::AddVelocity).
         for (object, velocity, angular) in std::mem::take(&mut self.ai.prop_swats) {

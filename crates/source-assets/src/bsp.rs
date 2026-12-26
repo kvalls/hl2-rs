@@ -218,8 +218,13 @@ impl Bsp {
     pub fn water_volume(&self, point: Vec3) -> Option<usize> {
         let leaf = crate::visibility::leaf(&self.lumps, self.lump_versions[10], point).ok()?;
         let id = usize::try_from(i16le(leaf, 28).ok()?).ok()?;
-        let data = self.lump(36).get(id * 12..id * 12 + 12)?;
-        (point.z <= f32le(data, 0).ok()?).then_some(id)
+        (point.z <= self.water_height(id)?).then_some(id)
+    }
+
+    /// The height of a water volume's surface.
+    pub fn water_height(&self, volume: usize) -> Option<f32> {
+        let data = self.lump(36).get(volume * 12..volume * 12 + 12)?;
+        f32le(data, 0).ok()
     }
 
     /// LUMP_LEAFWATERDATA stores a surface texinfo index per water volume.
@@ -1034,6 +1039,7 @@ mod tests {
             let mut bsp = sky_test_bsp(version);
             bsp.lumps[36] = vec![0; 12];
             assert_eq!(bsp.water_volume(Vec3::X), Some(0));
+            assert_eq!((bsp.water_height(0), bsp.water_height(1)), (Some(0.), None));
             assert_eq!(bsp.water_volume(Vec3::X + Vec3::Z), None);
             for id in [-1i16, 1] {
                 bsp.lumps[10][28..30].copy_from_slice(&id.to_le_bytes());

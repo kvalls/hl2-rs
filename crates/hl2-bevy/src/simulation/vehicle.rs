@@ -23,6 +23,18 @@ pub(crate) struct Seat {
     facing: (f32, f32),
 }
 
+/// What the player sees from a scene's seat. It becomes the simulation's view control, and he
+/// stays in control under it: he looks round and gets out.
+pub(super) fn scene_view(origin: Vec3, angles: Vec3) -> View {
+    View {
+        origin,
+        pitch: angles.x,
+        yaw: angles.y,
+        roll: angles.z,
+        freeze_player: false,
+    }
+}
+
 impl Simulation {
     /// The player's tick in a vehicle; false while he is in none and moves himself.
     pub(super) fn ride_vehicle(&mut self, game: &mut Gameplay) -> bool {
@@ -63,13 +75,7 @@ impl Simulation {
                 }
                 self.set_eye(eye);
                 self.vehicle = Some(Seat {
-                    view: Some(View {
-                        origin: eye,
-                        pitch: angles.x,
-                        yaw: angles.y,
-                        roll: angles.z,
-                        freeze_player: true,
-                    }),
+                    view: Some(scene_view(eye, angles)),
                     fov,
                     facing: (self.yaw, self.pitch),
                 });

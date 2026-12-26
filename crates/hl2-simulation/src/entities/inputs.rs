@@ -69,6 +69,9 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("func_tracktrain", trains::tracktrain),
     ("func_rotating", trains::rotating),
     ("func_train", trains::func_train),
+    ("func_tank", |scene, d| {
+        scene.tank_input(d.world, d.id, d.input, &d.pending.parameter)
+    }),
     ("path_track", trains::path_track),
     ("path_corner", trains::path_corner),
     ("point_teleport", trains::point_teleport),
@@ -102,6 +105,11 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("logic_compare", logic::compare),
     ("math_counter", logic::counter),
     ("math_remap", logic::remap),
+    ("point_hurt", super::hurt_points::input),
+    ("game_weapon_manager", super::litter::input),
+    ("game_ragdoll_manager", super::litter::input),
+    ("math_colorblend", logic::color_blend),
+    ("logic_achievement", logic::achievement),
     ("trigger_changelevel", triggers::changelevel),
     ("logic_choreographed_scene", scenes::choreographed_scene),
     ("scripted_sequence", scenes::scripted_sequence),
@@ -159,8 +167,18 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("env_lightglow", |scene, d| {
         scene.lightglows.input(d.id, d.input, &d.pending.parameter)
     }),
+    ("ai_sound", super::noises::ai_sound),
     (crate::vehicles::AIRBOAT, |scene, d| {
         scene.vehicle_input(d.world, d.id, d.input, d.value != 0.)
+    }),
+    (crate::apc::CLASS, |scene, d| {
+        scene.car_input(d.world, d.id, (d.input, &d.pending.parameter))
+    }),
+    ("npc_vehicledriver", |scene, d| {
+        scene.driver_input(d.id, d.input, &d.pending.parameter)
+    }),
+    (crate::apc::DRIVER_CLASS, |scene, d| {
+        scene.driver_input(d.id, d.input, &d.pending.parameter)
     }),
     ("func_vehicleclip", |scene, d| {
         scene.vehicle_clip_input(d.id, d.input)

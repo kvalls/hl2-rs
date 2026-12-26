@@ -2183,7 +2183,7 @@ Steps, each committed on its own:
    entity (studio-model entities without `disableshadows`, bounds as `C_BaseAnimating::GetRenderBounds`: the
    model's view box or hull with the current sequence's box), rewritten in place when its caster moved by a
    quarter shadow texel; a `ShadowMaterial` (multiply blend, the 5-tap coverage blur, colour gamma-to-linear
-   from `shadow_control`, no fog term as the world has none yet) drawn with other translucent geometry; the
+   from `shadow_control`, the fog fades it out: 14z-z29) drawn with other translucent geometry; the
    blob picture from the installed `decals/simpleshadow`.
 3. Medium: the engine's per-frame flow. Shadows in view (frustum and PVS) are ranked by screen area; the 32
    largest get a fragment of the 1024-texel page (`CTextureAllocator`: blocks of 16 to 256 texels, an LRU
@@ -3753,9 +3753,8 @@ in ours he shot through his mate's back.
 - `AiRuntime::spared` collects bodies and squadmates once per think of an armed NPC; `SceneMotor` asks the
   same rule for places.
 
-Next step, not begun: transition animations. In retail a cop who draws up to shoot plays `standtoshootpistol` before
-`pistolangryidle2` and `shoottostandpistol` afterwards; ours jumps from pose to pose. What the SDK and the installed
-models say:
+Transition animations (built, see 14z-z28). In retail a cop who draws up to shoot plays `standtoshootpistol` before
+`pistolangryidle2`; ours jumped from pose to pose. What the SDK and the installed models say:
 
 - A sequence names the node it begins on and the one it ends on (mstudioseqdesc_t +112, +116, flags +120); the model has a
   node table with names (studiohdr 248, 252, 256). Included models' nodes are merged by name, and then the graph's answer
@@ -3772,6 +3771,111 @@ models say:
   wait for it; `Controller::set_playback` holds the walker as it does for a fast headcrab's pause.
 - Retail's times to compare with (d1_canals_01, both cops appear at 117.49 s): cop 1 standtoshootpistol 117.77, ready at
   118.29, shots 118.92, 120.28, 121.44; cop 2 standtoshootpistol 117.63, beside his mate at 119.62, shot 119.73.
+
+14z-z28. Transitions as built, places to shoot from, the first think (2026-12-26)
+
+Transitions: `Rig::node` and `Rig::transition` (modkit-core) hold the graph, `source-assets` reads it and loads the
+linking sequences with those they link, `entities/transitions.rs` plays them, `npc/holding.rs` keeps the walker where
+he is meanwhile.
+
+- A task's activity (SetIdealActivity) goes through a transition. A walk or a run (CAI_Navigator::MoveNormal's
+  SetActivity) goes straight and waits for a transition that plays, so a cop never lowers his pistol before he runs;
+  retail shows the same: `run_hold_pistol`, `standtoshootpistol` (0.42 or 0.52 s), then the shot or the angry idle.
+- After a walk the pose follows the walk's sequence, not the one before it.
+
+The third cop of the barrel scene on d1_canals_01 flickered between two poses ten times a second and never came down his
+stairs. Four causes, all of them general:
+
+- Rays: the world's colliders carry the number the player has (who has no collider of his own), so a ray that left the
+  player out also left every wall out. All searches for a line of fire, the weapon's own line of sight, zombies' and
+  scanners' looks at the player went through walls. `physics/rays.rs::meets`: the world is never left out.
+- Hint groups: an NPC names his with `hintgroup`, a hint with `Group` (`ai_initutils.cpp`; 1538 hints in the installed
+  maps, none with another key). Ours looked for `hintgroup` on both, so no NPC had hints of his own, and the 69 with
+  `hintlimiting` had no node to walk over at all.
+- Valid places (CAI_BaseNPC::IsValidShootPosition, IsValidCover): who is in a hint group shoots and hides only at that
+  group's hints and does not step aside. His own place will do only if he sees the enemy or as the schedule begins
+  (FindLateralLos). A node found to shoot from is locked for a second, as one to hide at is.
+- First think: a new NPC has no state (NPC_STATE_NONE), so his first think gathers no conditions and only begins his
+  idling; he finds his enemy at the second, a tenth of a second later (retail: `pistolidle1` 218.72, reaction 218.82).
+
+Not built: GatherConditions a second time in the think in which a schedule ends that takes no new enemy
+(m_bSkippedChooseEnemy); an NPC whose idle schedule fails over and over looks for nobody. The places of the follow and
+assault behaviors (near the leader, near the cue) are not limited either.
+
+14z-z29. Distance fog, blended ground, grass and portal windows (2026-12-26)
+
+Both branches had built these; the merge of 2026-12-26 keeps one of each. The code is the one of the retail-fidelity branch, with what main's side knew better about the installed game.
+
+- **Fog, facts of the installed game** (build 19307283, private analysis; the SDK differs in the first two). The level's controller is the first `env_fog_controller`, replaced by each later one with spawnflag 1. Distance is measured from the eye only where the map says `fogradial 1`; otherwise along the view direction (the SDK turns radial fog on for all official maps, the installed server does not). With HDR on, `fogcolor_hdr` and `fogcolor2_hdr` take the place of the colours where they are not black (the coast maps set them). `fogblend` mixes the two colours by 0.5 (d . forward) + 0.5. The shader fogs with the colour in linear light times the tonemap scale: here the fog comes before the camera's exposure. No campaign map uses `foglerptime`.
+- **Fog, as drawn.** `hl2-simulation/src/fog.rs` holds the controllers, their inputs, `SetFogController` and a sky camera's own fog; `hl2-bevy/src/fog.rs` gives every camera its `DistanceFog` and far plane; `shaders/source_fog.wesl` has the one formula: factor = min(density, (distance - start) / (end - start)), squared. What adds light fades to black, mod2x decals to grey, `$nofog` and the 2D sky stay, a shadow fades by (1 - fog)^4. Particle systems and `$nofog` sprites take none. The last controller that claims to be the master wins, and `fogradial` is off unless the map sets it. Water fog is under "14z-z30". Not built: cutting single pixels at `farz` (whole draws beyond it are left out).
+- **Blended ground.** A displacement vertex's alpha is the share of `$basetexture2` in a `WorldVertexTransition` (`assets.rs`, the second base of `source.wesl`); both textures lie at the first one's coordinates. 74 materials in 55 maps. Its cubemap reflection is drawn too (`assets/envmap_select.rs`). Not built: `$blendmodulatetexture` (one material) and the normals of `$bumpmap2`.
+- **Grass.** `source-assets/src/details.rs` reads the map's detail props, `rendering/detail_props.rs` makes one mesh a leaf of the upright sprites, which the vertex shader turns to whoever looks; they fade between 800 and 1200 units and are culled with their leaf. 432193 sprites in the campaign, all upright; those that switchable lights reach are lit as if the lights were on. Not drawn: the 2432 cattail models of d1_canals_06 to 13 and d2_coast_04.
+
+- **Light on displacements.** Their lightmap runs over the grid from corner to corner (`source-assets/src/lighting.rs`), it is not found by projecting the raised point on the flat face (Source SDK `utils/vbsp/disp_vbsp.cpp`, `CalcLuxelCoords`): steep coast slopes were black.
+- **Portal windows** (`func_areaportalwindow`; Source SDK `func_areaportalwindow.cpp`, `c_func_areaportalwindow.cpp`). The window draws its target's brush itself, whatever that brush's own render mode and amount and whether it is shown, and lets it fade from `FadeStartDist` to `FadeDist` of the eye, scaled by the field of view; `TranslucencyLimit` is the least. 223 windows in 28 maps. Fully clear windows are not drawn at all. `rendering/portal_windows.rs`. Not built: closing the area behind a window that is opaque.
+
+Validation: unit tests of each part, owned-file tests (the banks of d1_canals_01a, d1_trainstation_02's sprites), still pictures at the same eye in both games, frame time with and without.
+
+14z-z30. Surfaces of water (2026-12-26)
+
+One implementation since the merge of 2026-12-26: the surfaces, cubemaps, detail settings and reflection cameras of "Water reflections and the Water detail setting" below, with the depth and wave rules that main's session 85 took from the SDK (Source SDK `materialsystem/stdshaders/water.cpp`, `water_ps2x_helper.h`, `common_ps_fxc.h`, `game/client/viewrender.cpp`).
+
+- **What a surface shows.** What lies behind it, moved by the waves and mixed with `$fogcolor` by how much water is in the way; over it the mirrored scene, by the fifth power of one minus the cosine of the angle of view, faded in where the water is deeper than a twentieth of `$fogend`. Waves: `$normalmap` frame by frame, scrolled by its `TextureScroll`, with `$scroll1` and `$scroll2` twice more and coarser. Their strength is the picture's own alpha and the depth, so a shore has none.
+- **Depth.** The scene's shader writes into the alpha of all that is solid how much of it the water in front hides (`source_fog.wesl`, `water_depth_alpha`): the part of the way to the eye that is water, times that way, over `$fogend - $fogstart`. The water's height and that range travel in the unused sun colour of the camera's `DistanceFog`; without water in sight the alpha stays 1. One plane a frame, the nearest in sight, as in Source. The water is drawn after everything solid and reads the picture so far.
+- **Mirror.** Two cameras (the 2D sky; the world, clipped two units under the surface) draw from the eye's mirror image, with the main view's lens (`rendering/water/reflection.rs`). They draw only the part of the picture that the surfaces in sight cover (`rendering/water/window.rs`), each camera draws only what its own eye can see (`visibility.rs::keep_apart`), and both rest while no water is in sight.
+- **Under water** the view fills with the colour and range of the surface's underside (`$abovewater 0`), and that surface bends what is above it and hides it by its own fog with the distance to the surface (`water_ps2x_helper.h`). The SDK draws what is above with the world's fog first; ours has none there. It is the camera that is in the water, not the player.
+- The last camera of a frame replaces the picture (`video/outputs.rs`), so the depth in its alpha never shows.
+- Cost: MODLOG "Merge main's session 85 into the retail-fidelity branch", and O64 in docs/optimization-backlog.md.
+- Not built: decals, smoke and glass seen through water, the flashlight in the mirror, water on moving brushes mirrored at more than one height.
+
+Validation, on main's side before the merge: unit tests of the mirror's place and clip plane, an owned-file test of the canal's material, pictures at the same eyes in both games (mean difference of 255: d1_canals_06 3.0 and 0.1, d1_canals_01 4.8 with the crowbar in retail's picture and 4.4, d1_canals_01a 8.5, 3.5 and 5.3 from under the surface). Not tested: moving water (d1_canals_03), water in monitors, the settings "Simple" and "Reflect all".
+
+14z-z31. What floats (2026-12-26)
+
+`hl2-simulation/src/physics/fluid.rs` and `fluid/hull.rs`, facts of the installed physics library (private analysis; the SDK has only its interface):
+
+- Water pushes a body up at the middle of what its hull displaces, with that water's weight times the body's ratio: mass over volume (at least 5 cubic inches), over the density of its material (`surfaceproperties`). Its own weight cancels out, so a crate lies as deep as wood does, full or empty.
+- The hull is cut at the surface triangle by triangle; seen from a point on the surface the cut itself holds no volume, so the sum over the rest is exact.
+- Drag: the library's factors (0.01, which vbsp writes for every water, against a surface; 0.05 along it), half the density, area and speed squared. How the library adds them up is not traced: the shape is ours, and so is the drag (see "Water buoyancy and drag" below).
+- Only bodies that are awake and touch water cost anything; when a `func_water_analog` moves, what sleeps in it wakes. The player's own body is left out, as is everything a game controls. The airboat and the APC are not carried (`SetBuoyancyRatio( 0 )`, `FluidState::uncarried`).
+- A narrow boat tips under a player who stands off its middle; the box of cells used before held it up too well.
+- Not built: currents.
+
+Validation: unit tests (a box of 500 and 800 kg per cubic metre and one of iron, rising water), the canal of d1_canals_01 beside retail.
+
+14z-z32. Mounted guns, cars that NPCs drive, the APC, damage filters (2026-12-26)
+
+d1_canals_01a needs them: a cop at an emplacement gun, then an APC that shoots the gun room to pieces. Rules from the Source SDK (`server/vehicle_base.cpp`, `server/npc_vehicledriver.cpp`, `server/hl2/vehicle_apc.cpp`, `npc_apcdriver.cpp`, `weapon_rpg.cpp`, `func_tank.cpp`, `server/filters.cpp`); the car controller's from the installed physics library (private analysis, own code).
+
+**Mounted guns** (`func_tank`, `func_tank/{fire,hands}.rs`, `ai/runtime/gunners.rs`): the map's rates, ranges and spread; an NPC goes to the gun, mans it and leaves it; the player takes it with Use from its control volume, his weapon away and his view on the barrel. Rocket and mortar tanks are missing.
+
+**A car** is four layers, each of them testable alone:
+
+- `source_assets::vehicle_script`: the vehicle's script (body, axles, engine, steering, sounds), from the owned files.
+- `vehicles/wheels.rs`: the controller. Steering by speed, engine, gears, boost, brakes. IVP's solver of real wheels is closed, so the suspension and the tires are ours: every wheel is a ball on a spring along the body's axis, and the friction of all tires is solved together, once per tick before the bodies move. `physics/vehicles/wheel_casts.rs` asks the world what a wheel stands on; a wheel meets `func_vehicleclip` like the body does.
+- `vehicles/driver.rs`: who drives. A marker runs ahead of the car on a curve through the `path_corner`s or `path_track`s; from it come the wanted speed and direction, and from them throttle, brake and steering, ten times a second.
+- `vehicles/driven.rs`: map, script and model together: templates, the driver's and the car's inputs, wheels in the model's pose, `engine_sounds.rs`. A parked car sleeps; only gas wakes it. Vehicles are physics objects for the maps' triggers.
+
+**The APC** (`apc.rs`, `apc/missile.rs`, `apc/yard.rs`, the shooting in `ai/runtime/apcs.rs`): only with a driver does it shoot. The gun fires bursts of the AR2's rounds within 1250 units and its cone; beyond, up to 5500 units, salvos of five rockets, one every 1.5 s, that home in on the driver's enemy or on an `info_apc_missile_hint` that has him in its box. Only blasts and the airboat's gun hurt it; every quarter of its health throws a chunk and smokes for five seconds; the last blow ends in five fireballs, four last rockets and the pieces of its wreck.
+
+- The driver looks for enemies as every NPC does, through `helicopters/seeker.rs`, which the hunter-chopper uses too.
+- Rockets are projectiles (`projectiles/missiles.rs`): they fly by their own guidance, meet the player as well as the world, and can be shot down by the airboat's gun.
+
+**Filters** (`entities/filters.rs`, after @OrbitalMan's PR #5): one judge for triggers, microphones and damage: by name, by class, by kind of damage, several together. `refuse_damage` asks it for every blow, so a blast no longer spares whatever has a filter. `SetDamageFilter` changes it while the map runs; `SetRelationship` (`goal_inputs/set_relationship.rs`) makes one NPC hate or like others.
+
+**Triggers.** `entities/look_triggers.rs`: trigger_look counts how long the player inside it looks at its target (the host tells the scene his view each tick) and fires, or times out.
+
+**Standoffs.** `ai/standoff.rs` is CAI_StandoffBehavior (ai_goal_standoff): cops, soldiers and companions shoot in bursts of the goal's aggressiveness, take cover in between, crouch behind a low cover hint, stand up for an enemy they lost and give up after a while. `ai/runtime/standoffs.rs` holds the map's goals and battle lines (ai_battle_line, and the player's own line for his followers) and tells each think its fronts. The order of hosted behaviors is the SDK's: act-busy, assault, standoff, mounted gun; whoever takes over ends the later ones. Places to shoot from and to hide at come from session 84's hint groups with the fronts as a further condition (`Motor::set_tactics`). Not built: sentences, lateral cover in a standoff, node locks.
+
+**Guns the map places.** A weapon lying on a map used to bring its model with the idle sequence only, and NPCs of that map then had no shot to play; `append_rigs` loads such a model again with all its sequences.
+
+**Small map entities.** `goal_inputs/ally_managers.rs` (ai_ally_manager), `entities/hurt_points.rs` (point_hurt), `ground_triggers.rs` (env_player_surface_trigger, told the ground by the host only on maps that have one), `no_steps.rs` (trigger_playermovement: `Input::no_steps`), `litter.rs` (game_weapon_manager, game_ragdoll_manager).
+
+**Bodies.** SetBodyGroup writes m_nBody as a whole into `Scene::bodies`. `source_assets::models::GivenBodies` reads from a map's outputs which bodies its entities can get, so the loader has their meshes and materials with the map; the host's body swap draws them.
+
+Not built: the splash of a rocket under water, burning chunks and pieces, priorities of relationships, a driver who leaves, cars the player drives (jeep: `wheels.rs` is meant for it).
+
+Validation: unit tests of each layer; the wheel code alone in a crate of its own; owned-file tests on d1_canals_01a: both APCs from their templates along their ways, the first one stops above the gun room, kills the bullseye with its fifth rocket, and the gun and its shield go; the APCs of d1_canals_06 drive their tracks, the parked ones of the later canals stand still. Not tested: any of it in the packaged game, the ride beside retail's.
 
 ## Paused: private decompilation coverage (passes01-14 record)
 
@@ -4993,7 +5097,7 @@ Retail (Source SDK `game/shared/physics_shared.cpp`, `game/server/physics.cpp`, 
 Plan:
 1. The after-step touch pass (`water_splash::fluid`) lists awake bodies in water, ragdoll parts included, with the flat surface height traced on entry. It keeps one record per body: inside, last traced centre, surface and cached shape.
 2. `physics::fluid` runs before the next step:
-   - buoyancy `ρ · V_cell · submerged · g · dt` at each cell of a 3×3×3 grid of the body's box, over the hull volume;
+   - buoyancy at the middle of what the hull displaces ("14z-z31"; until 2026-12-26 a 3×3×3 grid of the body's box);
    - vertical drag with the full water density;
    - the drag controller with density × submerged fraction, using the hull's projected areas, because brush solids store zero drag fractions.
 3. Entries that pass the 0.5 s guard get FluidStartTouch's damping, using the retail drag bases.

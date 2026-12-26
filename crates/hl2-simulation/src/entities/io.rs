@@ -202,7 +202,9 @@ impl Scene {
             self.use_button(world, id, usize::MAX);
         } else if entity.class() == super::vehicles::CLASS {
             self.send(id, "Use", "");
-        } else if !self.vehicles.board(id) {
+        } else if crate::func_tank::CLASSES.contains(&entity.class()) {
+            self.use_tank(world, id);
+        } else if !self.vehicles.board(id) && !self.try_car(id) {
             self.tell_use(world, id);
             if is_breakable_prop(entity.class()) || entity.class().starts_with("npc_") {
                 return true;
@@ -324,28 +326,17 @@ impl Scene {
         let e = self.ent(world, id);
         // Inputs every entity takes.
         match input {
-            // CBaseEntity::InputAddOutput, keyvalue form ("key value"): KeyValue on the
-            // entity. Stored as an override that keyvalue readers consult first (only
-            // impact damage's physdamagescale reads it so far); the output-connection
+            // CBaseEntity::InputAddOutput, keyvalue form ("key value"). The output-connection
             // form ("Output target:input:param:delay:times") is not supported.
             "addoutput" if !p.parameter.contains(':') => {
-                let mut parts = p.parameter.trim().splitn(2, char::is_whitespace);
-                match (parts.next(), parts.next()) {
-                    (Some(key), Some(v)) if !key.is_empty() => {
-                        self.keyvalue_overrides
-                            .insert((id, key.to_lowercase()), v.trim().to_string());
-                    }
-                    _ => self.unsupported_input(class, "AddOutput:malformed"),
+                match p.parameter.trim().split_once(char::is_whitespace) {
+                    Some((key, value)) => self.set_keyvalue(id, key, value),
+                    None => self.unsupported_input(class, "AddOutput:malformed"),
                 }
             }
+            "setdamagefilter" => self.set_keyvalue(id, "damagefilter", &p.parameter),
             "setlightingorigin" | "setlightingoriginhack" => {
                 crate::lighting_origins::input(self, world, id, input, &p.parameter);
-            }
-            "setdamagefilter" => {
-                self.keyvalue_overrides.insert(
-                    (id, "damagefilter".to_string()),
-                    p.parameter.trim().to_string(),
-                );
             }
             // Removal takes the children along in either case (UpdateOnRemove).
             "kill" | "killhierarchy" => self.remove_entity(id),
@@ -358,8 +349,9 @@ impl Scene {
                 self.states[id].enabled = !self.states[id].enabled;
             }
             "toggle" => self.set_enabled(e, id, !self.states[id].enabled),
-            "turnon" => self.states[id].visible = true,
-            "turnoff" => self.states[id].visible = false,
+            "turnon" | "turnoff" => self.states[id].visible = input == "turnon",
+            // CBaseAnimating writes m_nBody itself, not one group of it.
+            "setbodygroup" => _ = self.bodies.insert(id, value as i32),
             "setparent" => {
                 let mut lookup = p.clone();
                 lookup.target = p.parameter.clone();
@@ -379,8 +371,7 @@ impl Scene {
                 }
             }
             "clearparent" => self.states[id].parent = None,
-            "lock" => self.states[id].locked = true,
-            "unlock" => self.states[id].locked = false,
+            "lock" | "unlock" => self.states[id].locked = input == "lock",
             "firetimer" => self.fire(id, "OnTimer", p.activator),
             // InputSetHealth lowers health through TakeDamage(DMG_GENERIC): to zero or
             // below, the NPC dies like any other damage (Event_Killed, ragdoll).
@@ -460,6 +451,11 @@ impl Scene {
     }
 
     pub(crate) fn fire_value(&mut self, id: usize, name: &str, value: f32, activator: usize) {
+        self.fire_text(id, name, &value.to_string(), activator);
+    }
+
+    /// An output that carries a value: connections without a parameter of their own pass it on.
+    pub(crate) fn fire_text(&mut self, id: usize, name: &str, value: &str, activator: usize) {
         let before = self.sequence;
         self.fire(id, name, activator);
         for p in self
@@ -467,7 +463,7 @@ impl Scene {
             .iter_mut()
             .filter(|p| p.sequence > before && p.parameter.is_empty())
         {
-            p.parameter = value.to_string();
+            p.parameter = value.into();
         }
     }
 
@@ -550,6 +546,14 @@ impl Scene {
 }
 
 impl Scene {
+    /// KeyValue on an entity at runtime: an override that the readers of keys ask first (the
+    /// physdamagescale of impacts and damage filters do so far).
+    fn set_keyvalue(&mut self, id: usize, key: &str, value: &str) {
+        let key = (id, key.to_lowercase());
+        self.keyvalue_overrides
+            .insert(key, value.trim().to_string());
+    }
+
     /// One delivered entity input (a think is not one).
     fn count_input(&mut self, p: &Pending) {
         if !is_think(p) {
@@ -566,8 +570,14 @@ fn is_think(p: &Pending) -> bool {
 
 /// Whether an input belongs to the AI runtime (`Scene::ai_inputs`).
 fn is_ai_input(class: &str, input: &str) -> bool {
-    // CAI_BaseNPC's input, taken by every NPC class.
-    if matches!(input, "setrelationship" | "wake") && class.starts_with("npc_") {
+    // CAI_BaseNPC's inputs, taken by every NPC class.
+    let everybodys = [
+        "forgetentity",
+        "updateenemymemory",
+        "setrelationship",
+        "wake",
+    ];
+    if class.starts_with("npc_") && everybodys.contains(&input) {
         return true;
     }
     match class {
@@ -599,6 +609,12 @@ fn is_ai_input(class: &str, input: &str) -> bool {
             input,
             "activate" | "deactivate" | "beginassault" | "updateactors"
         ),
+        "ai_goal_standoff" => matches!(
+            input,
+            "activate" | "deactivate" | "setaggressiveness" | "updateactors"
+        ),
+        "ai_battle_line" => matches!(input, "activate" | "deactivate"),
+        "ai_ally_manager" => matches!(input, "replenish" | "setmaxallies" | "setmaxmedics"),
         "aiscripted_schedule" => matches!(input, "startschedule" | "stopschedule"),
         "ai_goal_actbusy" => matches!(
             input,
