@@ -2458,10 +2458,11 @@ Branch wip/session85-20261226 off main (session 84, d021b5ee). **Not merged:** f
 - Vehicles set off triggers for physics objects: one of them sends an APC's driver of d1_canals_06 away.
 - Damage filters are asked for every blow. Until now a blast spared whatever had one, a bullet hit it all the same.
 - SetRelationship, ai_sound, crows that walk to where they peck; triggers that wait for the player's look, color blends.
+- Standoffs with battle lines; ally managers, hurt points, ground triggers, no-step zones, guns and bodies that maps tidy away; props that change their body (SetBodyGroup).
 
 **Looks:** citizens of group02 are no longer magenta (a doubled path separator); bullet holes in sand; every camera draws what its own eye sees; the water's mirror draws only the part of its picture that the surface covers.
 
-**Checked:** 1254 tests of the simulation, 200 of the host crate (two known failures that only a release build shows), strict Clippy for the simulation, the asset, core and host crates with all targets, formatting, the architecture check. Over the installed files: 400 tests of what changed (vehicles, APC, choppers, zombies, scanners, crabs, barnacles, breaking, projectiles, mounted guns, triggers, microphones, filters, water, models), all pass. Not run: the rest of the tests over installed files, release build, packaged replays, regression pictures.
+**Checked:** All unit tests of the simulation (1275), the core, source-ui and hl2-ui; 200 of the host crate (two known failures that only an optimized build shows); strict Clippy over the whole workspace with all targets, formatting, the architecture check. Over the installed files: about 700 tests of what changed (vehicles, APC, choppers, zombies, scanners, crabs, barnacles, breaking, projectiles, mounted guns, triggers, microphones, filters, standoffs, hint groups, assaults, every entity test, water, models); one fails, as before this session (the LOD levels of Barney's model). Not run: the rest of the tests over installed files, release build, packaged replays, regression pictures.
 
 **Open:** everything above since 06:18 UTC is **not tested** in the packaged game. The route of d1_canals_01a is drafted, not walked: how a player gets past the barricade at y 5504 to 5632 is not known yet. Retail comparison of the APC's ride height, ways and rockets. Session 84's open differences stand.
 

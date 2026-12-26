@@ -2690,6 +2690,14 @@ d1_canals_01a needs them: a cop at an emplacement gun, then an APC that shoots t
 
 **Triggers.** `entities/look_triggers.rs`: trigger_look counts how long the player inside it looks at its target (the host tells the scene his view each tick) and fires, or times out.
 
+**Standoffs.** `ai/standoff.rs` is CAI_StandoffBehavior (ai_goal_standoff): cops, soldiers and companions shoot in bursts of the goal's aggressiveness, take cover in between, crouch behind a low cover hint, stand up for an enemy they lost and give up after a while. `ai/runtime/standoffs.rs` holds the map's goals and battle lines (ai_battle_line, and the player's own line for his followers) and tells each think its fronts. The order of hosted behaviors is the SDK's: act-busy, assault, standoff, mounted gun; whoever takes over ends the later ones. Places to shoot from and to hide at come from session 84's hint groups with the fronts as a further condition (`Motor::set_tactics`). Not built: sentences, lateral cover in a standoff, node locks.
+
+**Guns the map places.** A weapon lying on a map used to bring its model with the idle sequence only, and NPCs of that map then had no shot to play; `append_rigs` loads such a model again with all its sequences.
+
+**Small map entities.** `goal_inputs/ally_managers.rs` (ai_ally_manager), `entities/hurt_points.rs` (point_hurt), `ground_triggers.rs` (env_player_surface_trigger, told the ground by the host only on maps that have one), `no_steps.rs` (trigger_playermovement: `Input::no_steps`), `litter.rs` (game_weapon_manager, game_ragdoll_manager).
+
+**Bodies.** SetBodyGroup writes m_nBody as a whole into `Scene::bodies`. `source_assets::models::GivenBodies` reads from a map's outputs which bodies its entities can get, so the loader has their meshes and materials with the map; the host's body swap draws them.
+
 Not built: the splash of a rocket under water, burning chunks and pieces, priorities of relationships, a driver who leaves, cars the player drives (jeep: `wheels.rs` is meant for it).
 
 Validation: unit tests of each layer; the wheel code alone in a crate of its own; owned-file tests on d1_canals_01a: both APCs from their templates along their ways, the first one stops above the gun room, kills the bullseye with its fifth rocket, and the gun and its shield go; the APCs of d1_canals_06 drive their tracks, the parked ones of the later canals stand still. Not tested: any of it in the packaged game, the ride beside retail's.
