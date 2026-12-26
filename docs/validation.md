@@ -1,5 +1,39 @@
 # Local validation — 2026-10-05
 
+## Rechecking handoff identity and scope (RM–RP)
+
+An inventory through RL checked 128 evidence sets with 1,440 local
+entries and 4,808 external references. Resolving repeated paths gave
+2,139 distinct files. This is an integrity check. Semantic review
+remains separate.
+
+For the eight authored traces, 332 of 340 stops are selected. Across
+36 phases, 139 calls returned 3,904 bytes in total, including one
+deliberate zero-byte failure. Forty-one of 43 applicable comparisons
+agree. The two expected differences are the changed pose samples at
+publication and before the initializer. The nine later events per
+fixture include a worker exit. There is no direct sample of the next
+selected instruction.
+
+The retail comparison separately checked both copies of 13 samples
+against their events, addresses, read kinds, sizes, results and bytes.
+All 26 calls succeeded and returned 744 bytes in total. The nine
+shared comparisons and the separate thirteen prefix checks use
+different lists. The replay refused 1,232 changes to rows and diagnostic
+lists. The retained retail interval still fails process acceptance.
+
+Replacing one case in one of six fixture reports while holding the
+others fixed failed all 336 checks. Coordinated replacement was not
+tested. Full worker-file comparisons covered 49,152 byte positions.
+Of the 25,632 additional positions beyond previous checks, 25,408
+were zero. Unused and reserved bytes do not establish register semantics.
+
+A separate replay of 22 fictional startup histories distinguished the
+adapter from the stricter address check in the independent review.
+Two histories with a fresh reuse of a retired, unclassified address
+would fail that stricter check. Neither occurred in the recording.
+Eighty altered records were refused. No new retail trial was made.
+
 ## Self-read boundaries, ceilings and the two clocks (2026-12-26)
 
 The Windows test made 5,062 calls. Of the 4,750 exact successes,

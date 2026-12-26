@@ -1,5 +1,26 @@
 # MODLOG
 
+## 2026-12-26 · RM–RP · Handoff evidence review
+
+- Agent/model — Codex Desktop, GPT-6 family. Exact identifier unavailable.
+  The guard reviewer checked complete worker images and mapping lifetimes.
+  The endpoint reviewer checked the case comparison and its failure cases.
+- Changed — Documented the distinction between local handoff checks,
+  worker identity, observed coverage and process closure.
+- Why — The same bytes can match a different launch. A complete sample
+  set can survive a rejected run.
+- Tested how — Rechecked 128 sealed inventories. Joined eight controlled
+  cases and one rejected retail interval, compared 24 worker files and
+  checked 22 fictional mapping histories. Windows file review only.
+- Result — All 336 single-report substitutions failed. Raw images alone
+  would accept 21 of 32 incorrect trial assignments. No early mapping
+  reuse was recorded in the retail interval.
+- Still broken or not tested — The failed ownership condition, final
+  continuation and later pose consumption remain unknown. No gameplay,
+  implementation or cross-platform tests.
+- Next — Keep authorization, recorded stop coverage and clean termination
+  as independent requirements in any future review.
+
 ## 2026-12-26 — Clarify what each stop establishes
 
 - Agent/model — Codex Desktop, GPT-6 family, exact identifier unavailable.

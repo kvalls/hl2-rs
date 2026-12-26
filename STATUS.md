@@ -1,5 +1,24 @@
 # STATUS
 
+## Getter handoff review (2026-12-26 RM–RP)
+
+**Eight controlled traces verified. The one new retail run was rejected.**
+Four fixtures reached all six handoff stops. The others cover a zero
+slot, an observation cap, a deadline and a deliberate read fault.
+All eight ended normally.
+
+Retail events 473–478 reached the instruction before the initializer.
+All nine applicable comparisons agree, including both sampled pose
+comparisons. The ownership guard refused before the screenshot helper.
+The failing snapshot is missing. Both owned processes were closed
+forcibly and the job drained. We cannot tell whether the last stopped
+instruction resumed or the initializer ran. The earlier admitted retail
+trace still ends at caller resume after the getter.
+
+Preserve that boundary. Any future observation needs separate
+authorization, fresh guard evidence, independent review and a record
+of the final continuation outcome. No Rust or campaign result follows.
+
 ## Real boundary failures produced zero transferred bytes (2026-12-26 RI–RL)
 
 On this Windows machine, all 312 failed requests in a standalone

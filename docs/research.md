@@ -1,5 +1,31 @@
 # Sources and native research
 
+## Which evidence belongs to a run? (RM–RP)
+
+The eight controlled cases share five untraced reference runs. For each
+traced launch, the filtered, selected and unarmed workers all agree with
+their assigned reference files. Only the selected worker contributes the
+handoff chain. The 39 files contain just four distinct byte strings.
+Twenty-one of 32 incorrect assignments also match all three workers.
+The recorded launch bindings rule out all 32. Exact byte equality alone
+cannot identify the reference, prove observation was transparent or
+supply a missing stop.
+
+For the nine traces including the rejected retail interval, eleven
+unordered pairs share a phase count. Ten pairs match on calls and
+bytes. Three share a terminal reason and event number. None share the
+complete selected identity in this data. These overlapping counts
+illustrate why even identical terminal summaries need independent
+process, thread, lifetime, generation and activation evidence.
+
+An early mapping address also has a lifetime. Before the second
+startup exception an unclassified mapping can unload and a fresh one
+can reuse the address. An active duplicate is refused. Unloading
+a classified origin is fatal. All 16 recorded early starts in the
+retail interval were distinct. None recorded a matching retirement.
+The later client reload at a reused address belongs to a separate
+generation record outside this startup registration window.
+
 ## What an accessible prefix can establish (2026-12-26)
 
 A standalone test allocated two pages in its own address space and
