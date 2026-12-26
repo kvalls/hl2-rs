@@ -139,7 +139,7 @@
   "crates/hl2-simulation/src/ai/runtime.rs": 2187,
   "crates/hl2-simulation/src/gameplay.rs": 2671,
   "crates/hl2-simulation/src/physics.rs": 2159,
-  "crates/hl2-simulation/src/projectiles.rs": 1079,
+  "crates/hl2-simulation/src/projectiles.rs": 1048,
   "crates/hl2-ui/src/gameui/options.rs": 2519,
   "crates/hl2-ui/src/hud.rs": 1150,
   "crates/source-ui/src/widgets.rs": 2176
@@ -187,9 +187,6 @@
   "crates/hl2-bevy/src/ui_system.rs::update_ui": [
    219
   ],
-  "crates/hl2-bevy/src/visibility.rs::present": [
-   115
-  ],
   "crates/hl2-simulation/src/ai/enemy_choice.rs::best_enemy": [
    103
   ],
@@ -209,7 +206,7 @@
    268
   ],
   "crates/hl2-simulation/src/ai/schedule.rs::start_generic_task": [
-   247
+   239
   ],
   "crates/hl2-simulation/src/ai/spawn.rs::parse": [
    101
@@ -218,7 +215,7 @@
    336
   ],
   "crates/hl2-simulation/src/entities/io.rs::deliver": [
-   150
+   145
   ],
   "crates/hl2-simulation/src/explosion_particles.rs::draw": [
    120
@@ -269,10 +266,10 @@
    198
   ],
   "crates/hl2-simulation/src/projectiles.rs::spawn": [
-   114
+   109
   ],
   "crates/hl2-simulation/src/projectiles.rs::tick": [
-   346
+   307
   ],
   "crates/hl2-simulation/src/ragdolls.rs::impacts": [
    126

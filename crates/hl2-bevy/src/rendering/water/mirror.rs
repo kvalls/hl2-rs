@@ -1,6 +1,7 @@
 //! What water mirrors: the sky and the world from the eye's mirror image under the surface, clipped
 //! there, in a picture of its own (Source SDK `game/client/viewrender.cpp`, the above-water
-//! reflection view). From @OrbitalMan's PR #5.
+//! reflection view). From @OrbitalMan's PR #5; only the part the surface can need is drawn.
+use super::window::Window;
 use bevy::{
     camera::{
         CameraOutputMode, CameraProjection, RenderTarget, SubCameraView, visibility::RenderLayers,
@@ -19,7 +20,7 @@ use bevy::{
 /// World brushes are on this layer too: the only one that most water mirrors.
 pub(crate) const WORLD_LAYER: usize = 6;
 /// `_rt_WaterReflection` (SDK `baseclientrendertargets.cpp`).
-const SIZE: u32 = 1024;
+pub(super) const SIZE: u32 = 1024;
 /// It shows what lies above the surface less this (SDK `CBaseWorldView::PushView`).
 const CLIP_FUDGE: f32 = 2.;
 
@@ -34,6 +35,8 @@ pub(super) struct Plan {
     /// The surface's height, and the place on it nearest to the eye.
     pub height: f32,
     pub near: Vec3,
+    /// The part of the picture that it needs.
+    pub window: Window,
     pub entities: bool,
     /// The 2D sky shows.
     pub sky: bool,
@@ -62,23 +65,27 @@ fn clip_plane(camera: &Transform, clip: f32) -> Option<Vec4> {
     (below < 0.).then(|| (camera.rotation.inverse() * Vec3::Y).extend(below))
 }
 
-/// The main view's lens whatever the shape of the picture, which the look-up stretches back.
+/// The main view's lens whatever the shape of the picture, which the look-up stretches back; it
+/// looks through the window only.
 #[derive(Clone, Debug, Default)]
-struct Lens(PerspectiveProjection);
+struct Lens {
+    whole: PerspectiveProjection,
+    part: Mat4,
+}
 
 impl CameraProjection for Lens {
     fn get_clip_from_view(&self) -> Mat4 {
-        self.0.get_clip_from_view()
+        self.part * self.whole.get_clip_from_view()
     }
     fn get_clip_from_view_for_sub(&self, sub_view: &SubCameraView) -> Mat4 {
-        self.0.get_clip_from_view_for_sub(sub_view)
+        self.part * self.whole.get_clip_from_view_for_sub(sub_view)
     }
     fn update(&mut self, _width: f32, _height: f32) {}
     fn far(&self) -> f32 {
-        self.0.far()
+        self.whole.far()
     }
     fn get_frustum_corners(&self, z_near: f32, z_far: f32) -> [Vec3A; 8] {
-        self.0.get_frustum_corners(z_near, z_far)
+        self.whole.get_frustum_corners(z_near, z_far)
     }
 }
 
@@ -153,9 +160,11 @@ pub(super) fn aim(
         let Projection::Custom(custom) = &mut *projection else {
             continue;
         };
-        let Some(Lens(own)) = custom.get_mut::<Lens>() else {
+        let Some(Lens { whole: own, part }) = custom.get_mut::<Lens>() else {
             continue;
         };
+        camera.viewport = Some(plan.window.viewport());
+        *part = plan.window.enlarge(SIZE);
         *own = PerspectiveProjection {
             near_clip_plane: PerspectiveProjection::default().near_clip_plane,
             ..lens.clone()

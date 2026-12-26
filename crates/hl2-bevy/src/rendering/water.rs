@@ -9,6 +9,7 @@ use crate::{
     visibility::PvsDraw,
 };
 use bevy::{
+    camera::CameraProjection,
     camera::{primitives::Aabb, primitives::Frustum},
     light::NotShadowCaster,
     pbr::{
@@ -31,6 +32,7 @@ use modkit_core::movement::CollisionWorld;
 use std::{collections::HashMap, sync::Arc};
 
 pub(crate) mod mirror;
+mod window;
 
 /// Water is on a layer of its own, which its mirror's camera does not see.
 pub(crate) const LAYER: usize = 7;
@@ -200,6 +202,7 @@ struct Surface<'a> {
     water: &'a Water,
     height: f32,
     near: Vec3,
+    corners: [Vec3; 4],
     seen: bool,
 }
 
@@ -253,9 +256,11 @@ fn present(
         .map(|(WaterDraw(water), bounds, place, pvs)| {
             let center = place.transform_point(bounds.center.into());
             let half = Vec3::from(bounds.half_extents);
+            let corner = |x: f32, z: f32| center + half * Vec3::new(x, 1., z);
             Surface {
                 water,
                 height: center.y + half.y,
+                corners: [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)].map(|(x, z)| corner(x, z)),
                 near: at.translation.clamp(center - half, center + half),
                 seen: !pvs.culled && frustum.intersects_obb(bounds, &place.affine(), true, false),
             }
@@ -287,13 +292,18 @@ fn present(
     let plan = nearest
         .filter(|s| !under && s.water.mirrors)
         .filter(|s| s.water.always || detail != WaterDetail::Simple)
-        .map(|surface| mirror::Plan {
-            height: surface.height,
-            near: surface.near,
-            entities: surface.water.entities || detail == WaterDetail::All,
-            sky: skies
-                .iter()
-                .any(|(sky, camera)| sky.is_2d() && camera.is_active),
+        .and_then(|surface| {
+            let clip = lens.get_clip_from_view() * at.to_matrix().inverse();
+            let bend = surface.water.bends[1] * surface.water.swing;
+            Some(mirror::Plan {
+                height: surface.height,
+                near: surface.near,
+                window: window::Window::of(surface.corners, clip, bend, mirror::SIZE)?,
+                entities: surface.water.entities || detail == WaterDetail::All,
+                sky: skies
+                    .iter()
+                    .any(|(sky, camera)| sky.is_2d() && camera.is_active),
+            })
         });
     mirror::aim(plan.as_ref(), (at, lens, &scene_fog), &mut mirrors);
 }

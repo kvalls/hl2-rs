@@ -149,6 +149,7 @@ pub(super) fn add_video_systems(app: &mut App) {
 }
 
 pub(super) fn add_presentation_systems(app: &mut App) {
+    visibility::add_systems(app);
     app.add_systems(
         RunFixedMainLoop,
         campaign::poll
@@ -220,12 +221,6 @@ pub(super) fn add_presentation_systems(app: &mut App) {
         eyes::present
             .after(rendering::present_entities)
             .before(TransformSystems::Propagate),
-    )
-    .add_systems(
-        PostUpdate,
-        visibility::present
-            .after(bevy::camera::visibility::VisibilitySystems::CalculateBounds)
-            .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),
     )
     .add_systems(Startup, setup)
     .add_systems(

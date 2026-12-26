@@ -20,6 +20,8 @@ pub struct Water {
     /// `$refractamount` and `$reflectamount`: how far waves bend what lies behind the surface and
     /// what it mirrors.
     pub bends: [f32; 2],
+    /// The steepest wave: the most of those that a place is bent by.
+    pub swing: f32,
     pub reflect_tint: Vec3,
     /// It can mirror the scene (`$reflecttexture`, no `$forcecheap`); does so at every setting
     /// (`$forceexpensive`); shows entities in it at every setting (`$reflectentities`).
@@ -34,6 +36,17 @@ pub struct Water {
 fn number(proxy: &Entry, key: &str, default: f32) -> f32 {
     let text = proxy.get(key).and_then(Entry::text);
     text.and_then(|v| v.trim().parse().ok()).unwrap_or(default)
+}
+
+/// How far the normal of the steepest wave leans, by its height map's opacity.
+fn swing(waves: &TextureFrames) -> f32 {
+    let tops = waves.iter().filter_map(|mips| mips.first());
+    let texels = tops.flat_map(|top| top.rgba.as_chunks::<4>().0);
+    let lean = |texel: &[u8; 4]| {
+        let away = texel[0].abs_diff(128).max(texel[1].abs_diff(128));
+        u32::from(away) * u32::from(texel[3])
+    };
+    texels.map(lean).max().unwrap_or(0) as f32 / (127.5 * 255.)
 }
 
 pub(super) fn load(definition: &Definition, textures: &mut Textures) -> Result<Water> {
@@ -63,8 +76,10 @@ pub(super) fn load(definition: &Definition, textures: &mut Textures) -> Result<W
         .map_or(0., |frames| number(frames, "animatedTextureFrameRate", 15.));
     let set = |key: &str, default: f32| scalar(p, key, default).map(|v| v != 0.);
     let end = scalar(p, "$fogend", 0.)?;
+    let waves = textures.frames(definition, "$normalmap", rate > 0.)?.1;
     Ok(Water {
-        waves: textures.frames(definition, "$normalmap", rate > 0.)?.1,
+        swing: swing(&waves),
+        waves,
         rate,
         flow,
         layers: if p.contains_key("$scroll1") {
@@ -108,6 +123,8 @@ mod tests {
         assert!(water.mirrors && water.always && !water.beneath);
         assert_eq!(water.range, [0., 330.]);
         assert!(water.waves.len() > 1 && water.rate > 0., "its waves run");
+        println!("the steepest wave {}, bends {:?}", water.swing, water.bends);
+        assert!(water.swing > 0. && water.swing <= 1.01);
         assert!((water.color.x - (40f32 / 255.).powf(2.2)).abs() < 1e-5);
     }
 }

@@ -73,10 +73,8 @@ impl Gameplay {
         let uses = |action: &super::Action| matches!(action, super::Action::Use);
         let pressed = actions.iter().any(uses);
         let seated = self.scene.vehicles.occupied();
-        if seated {
-            if pressed {
-                self.scene.vehicles.use_from_seat();
-            }
+        if seated && pressed {
+            self.scene.vehicles.use_from_seat();
         }
         // HIDEHUD_WEAPONSELECTION: neither here nor at a mounted gun does he choose a weapon.
         if seated || self.body.at_gun {
