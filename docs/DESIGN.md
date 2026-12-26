@@ -1,5 +1,25 @@
 # Design
 
+## Test the handoff from pose parameters to the animation context (2026-12-26)
+
+The previous trace ended when the getter returned. Follow the same call through
+the cycle load and store, the call that builds the context, its return and the
+next initializer call. Use a separate 32-bit test program. Keep the two relocated
+caller operands and the constructor under byte checks. Mark the allocator and
+any substitutes for virtual or diagnostic calls as test code.
+
+Record the original thread, module generation, frame, wrapper, pose buffer and
+arguments at each stop. Check both memory samples against the recorded address,
+requested and returned lengths, success flag and error. Retain the raw floating
+point state. Check which bytes change across the scalar load and store without
+requiring other calls to preserve volatile registers.
+
+Test a successful allocation, a null result, interrupted observation, changed
+data and unavailable memory. Compare unobserved and observed runs. Independently
+check event order, raw contexts, relocation, read results and cleanup before
+considering any new retail observation. A published pointer alone cannot show
+that a later operation read a pose word. Leave runtime code unchanged.
+
 ## Offline handoff contract limits (2026-11-06 MM–MN)
 
 Six authored stopped-record phases bind one opaque activation token, exact EIP/EBP/ESP/register geometry and derived paired-read addresses. Complete endpoint records retain changed source snapshots, pose values, constructor arguments, context fields and publication pointers as diagnostics; they never reconstruct a missing witness. Null allocation, partial frontiers and unavailable reads remain separate outcomes. The contract performs no arithmetic or normalization on cycle/pose words and does not infer 24 meaningful getter outputs from a 96-byte span.
