@@ -128,6 +128,8 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("env_hudhint", env::hud_hint),
     ("game_text", env::game_text),
     ("env_starfield", env::starfield),
+    ("env_screenoverlay", super::screen_overlay::input),
+    ("material_modify_control", super::material_control::input),
     ("point_commentary_node", env::commentary_node),
     ("light", lights::light),
     ("light_spot", lights::light),

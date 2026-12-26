@@ -101,6 +101,7 @@ pub(super) fn strip_pixels(material: &mut MaterialData) {
     material.envmap = None;
     material.envmap_mask = None;
     material.two_texture = None;
+    material.modified_frames = None;
 }
 
 #[cfg(test)]

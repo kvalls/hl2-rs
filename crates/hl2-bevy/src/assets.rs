@@ -156,6 +156,8 @@ pub struct MaterialData {
     /// $selfillum with $selfillumtint: diffuse = lerp(diffuse, tint * albedo, base alpha).
     pub self_illum: Option<[f32; 3]>,
     pub two_texture: Option<TwoTexture>,
+    /// The frames of `$basetexture` that a `material_modify_control` chooses from.
+    pub modified_frames: Option<TextureFrames>,
     /// A surface of water: drawn by `rendering::water` instead.
     pub water: Option<Arc<water::Water>>,
 }
@@ -166,6 +168,15 @@ impl MaterialData {
     pub fn base_key(&self) -> Option<(String, bool)> {
         let path = self.base_path.as_ref()?;
         Some((color_key(path, !self.modulate), !self.modulate))
+    }
+    /// The pictures of several frames, with their files: `$basetexture`'s and `$texture2`'s.
+    pub fn frame_textures(&self) -> Option<[Option<(&str, &TextureFrames)>; 2]> {
+        let two = self.two_texture.as_ref();
+        let base = two
+            .map(|t| &t.base_frames)
+            .or(self.modified_frames.as_ref())?;
+        let second = two.map(|t| (t.second_path.as_str(), &t.second_frames));
+        Some([Some((self.base_path.as_deref()?, base)), second])
     }
     pub fn iris_key(&self) -> Option<String> {
         self.iris_path.as_ref().map(|path| color_key(path, true))
@@ -221,6 +232,7 @@ impl Default for MaterialData {
             envmap_bump: false,
             self_illum: None,
             two_texture: None,
+            modified_frames: None,
             water: None,
         }
     }
@@ -788,6 +800,8 @@ fn load_material(
     check("envmap: ", envmap);
     let iris = special::iris(&definition, &mut material, &mut textures);
     check("iris: ", iris);
+    let frames = special::modified_frames(&definition, &mut material, &mut textures);
+    check("frames: ", frames);
     material
 }
 

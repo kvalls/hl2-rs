@@ -1,5 +1,6 @@
 //! What some NPCs move beside their animation: the parts of machines, over their models' pose
-//! parameters, and a vortigaunt's charges; and what the triggers the player looks from know.
+//! parameters, and a vortigaunt's charges; what the triggers the player looks from know, and what
+//! the map shows over his view and on its models.
 
 use std::collections::BTreeMap;
 
@@ -25,6 +26,10 @@ pub struct MovingParts {
     pub cars: BTreeMap<usize, crate::vehicles::driven::CarLooks>,
     /// The trigger_looks the player stands in, and his view.
     pub looks: super::look_triggers::Looks,
+    /// What lies over the player's whole view.
+    pub overlays: super::screen_overlay::ScreenOverlays,
+    /// Pictures on models that the map turns to another frame.
+    pub material_frames: super::material_control::MaterialFrames,
     /// What the triggers of the ground know of it.
     pub(super) grounds: super::ground_triggers::Grounds,
     pub(super) hurt_points: super::hurt_points::HurtPoints,

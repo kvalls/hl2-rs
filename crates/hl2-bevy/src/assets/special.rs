@@ -62,7 +62,8 @@ pub(super) fn two_textures(
         &definition.proxies,
         &definition.properties,
     )?;
-    let (path, base_frames) = textures.frames(definition, "$basetexture", frames.active())?;
+    let every = frames.active() || is_modified(definition);
+    let (path, base_frames) = textures.frames(definition, "$basetexture", every)?;
     let (second_path, second_frames) = textures.frames(definition, "$texture2", frames.active())?;
     let top = base_frames.first().and_then(|chain| chain.first());
     material.base = top.map(|top| Arc::new(top.clone()));
@@ -78,6 +79,25 @@ pub(super) fn two_textures(
     Ok(())
 }
 
+/// Whether a `material_modify_control` may set what the material shows.
+fn is_modified(definition: &Definition) -> bool {
+    let mut proxies = definition.proxies.iter();
+    proxies.any(|p| p.key.eq_ignore_ascii_case("MaterialModify"))
+}
+
+/// Every frame of a picture that the map may turn to another one.
+pub(super) fn modified_frames(
+    definition: &Definition,
+    material: &mut MaterialData,
+    textures: &mut Textures,
+) -> Result<()> {
+    if is_modified(definition) {
+        let (_, frames) = textures.frames(definition, "$basetexture", true)?;
+        material.modified_frames = Some(frames).filter(|frames| frames.len() > 1);
+    }
+    Ok(())
+}
+
 /// The iris of an `Eyes` material.
 pub(super) fn iris(
     definition: &Definition,
@@ -90,4 +110,38 @@ pub(super) fn iris(
         material.iris = Some(image);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    #[test]
+    #[ignore = "requires an owned installed Half-Life 2 copy"]
+    fn owned_displays_that_the_map_turns_have_all_their_pictures() {
+        let root = source_assets::install::discover().unwrap();
+        let vfs = source_assets::vpk::Vfs::mount_game(&root, "hl2").unwrap();
+        let (mut cache, mut frames, mut bytes) = (BTreeMap::new(), BTreeMap::new(), 0);
+        let mut errors = Vec::new();
+        for (name, count) in [("eyescanner_disp", 4), ("miniteleport_disp", 2)] {
+            let name = format!("models/props_lab/{name}");
+            let quality = (0, true);
+            let (cache, frames, bytes) = (&mut cache, &mut frames, &mut bytes);
+            let material = super::super::load_material(
+                &vfs,
+                &name,
+                cache,
+                frames,
+                bytes,
+                &mut errors,
+                quality,
+            );
+            let [base, second] = material.frame_textures().expect("frames");
+            assert_eq!(base.unwrap().1.len(), count, "{name}");
+            // Only the scanner lays a second picture over the first.
+            assert_eq!(second.is_some(), count == 4, "{name}");
+        }
+        assert!(errors.is_empty(), "{errors:?}");
+    }
 }

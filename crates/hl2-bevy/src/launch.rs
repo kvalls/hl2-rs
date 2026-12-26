@@ -169,7 +169,10 @@ pub(super) fn add_presentation_systems(app: &mut App) {
             monitors::present,
             monitors::present_materials,
             eyes::attention_pvs,
-            material_proxies::present,
+            (
+                material_proxies::present,
+                material_proxies::present_modified,
+            ),
             canvas_renderer::present.after(flashlight::update),
             tonemap::update,
         )

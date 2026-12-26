@@ -2742,6 +2742,13 @@ Checked against the Source SDK 2013 and the installed rules, scenes and maps; th
 
 Source SDK 2013 and the installed maps; the server's strings name the key. Not compared with retail in the game: how far barrels and crates fly is **not tested** there, and replays with explosions may change.
 
+14z-z37. What the map lays over the view and changes on its models (2026-12-26)
+
+- `env_screenoverlay` (`entities/screen_overlay.rs`): StartOverlays, StopOverlays, SwitchOverlay; each material for its time, the last until it is stopped; a second overlay waits for the first to be stopped, as in the client. The picture (`hud/overlays/materials.rs`) lies over the 3D view after the fade and before the HUD, added to it, in the frames and the `$color` of its material and scaled by the exposure. The three of the teleporter (61 frames each) are read with the map. Differences: drawn after bloom, where Source draws it before; `Modulate` materials (the binoculars of d2_coast_03) are not drawn.
+- `material_modify_control` (`entities/material_control.rs`): SetMaterialVar on `$frame`, the only variable the campaign sets; all frames of a MaterialModify picture are loaded, and the parent's draws show the one that is set (the eye scanner and the small teleporter in Kleiner's lab, also in d3_c17_01).
+
+Source SDK 2013 and the installed maps and materials. **Not seen in the game yet.** Cost: nothing without the entities; else one lookup per such draw and frame, and one more quad while an overlay shows.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.

@@ -748,7 +748,7 @@ pub fn spawn_map_filtered(
         .materials
         .iter()
         .filter_map(|(name, m)| {
-            let textures = m.two_texture.as_ref()?;
+            let textures = m.frame_textures()?;
             let mut upload = |path: &str, frames: &crate::assets::TextureFrames| {
                 frames
                     .iter()
@@ -761,9 +761,8 @@ pub fn spawn_map_filtered(
                     })
                     .collect::<Vec<_>>()
             };
-            let base = upload(m.base_path.as_deref()?, &textures.base_frames);
-            let second = upload(&textures.second_path, &textures.second_frames);
-            Some((name.clone(), (base, second)))
+            let mut all = |t: Option<_>| t.map_or(vec![], |(path, frames)| upload(path, frames));
+            Some((name.clone(), textures.map(&mut all)))
         })
         .collect();
     let envmaps: BTreeMap<_, _> = loaded
@@ -956,9 +955,9 @@ pub fn spawn_map_filtered(
                     (&white, &black_cube, &flashlight),
                 );
                 material.tint *= modulation;
-                if let Some((base, second)) = two_textures.get(&name) {
+                if let Some([base, two]) = two_textures.get(&name).filter(|t| !t[1].is_empty()) {
                     material.base = base[0].clone();
-                    material.iris = second[0].clone();
+                    material.iris = two[0].clone();
                     // SDK SetModulationPixelShaderDynamicState_LinearColorSpace: $color times
                     // the entity's color modulation (rendercolor, e.g. the dim vol_light
                     // shafts), then GammaToLinear per channel. The shader returns alpha 1.

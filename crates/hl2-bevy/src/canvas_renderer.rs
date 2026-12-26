@@ -306,6 +306,7 @@ type HudResources<'w> = (
     ResMut<'w, crate::simulation::Simulation>,
     Res<'w, crate::Status>,
     Option<Res<'w, crate::performance::Performance>>,
+    Res<'w, crate::tonemap::Tonemap>,
 );
 
 #[allow(clippy::too_many_arguments)]
@@ -313,7 +314,7 @@ pub fn present(
     mut commands: Commands,
     mut hud: ResMut<Hud>,
     mut game: ResMut<crate::gameplay::Gameplay>,
-    (mut ui, clock, mut sim, status, performance): HudResources,
+    (mut ui, clock, mut sim, status, performance, tonemap): HudResources,
     windows: Query<&Window, With<PrimaryWindow>>,
     video_viewport: Option<Res<crate::video::VideoViewport>>,
     (mut images, mut materials, mut meshes): HudAssets,
@@ -351,6 +352,9 @@ pub fn present(
     }
     hud.source
         .draw_fade(time, game.scene.intro.script.frame(time).map(|f| f.fade));
+    let overlay = (game.scene.parts.overlays).material(&game.world.entities, time);
+    hud.source
+        .draw_screen_overlay(overlay, time, tonemap.scale());
     hud.source.draw_credits(time, &game.scene.intro);
     hud.source.draw_messages(time, &game.scene.intro.messages);
     // While GameUI is up in a level (pause menu, console, dialogs) the engine hides the client's

@@ -13,7 +13,7 @@ use bevy::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(crate) type TwoTextures = BTreeMap<String, (Vec<Handle<Image>>, Vec<Handle<Image>>)>;
+pub(crate) type TwoTextures = BTreeMap<String, [Vec<Handle<Image>>; 2]>;
 
 pub(crate) struct MapDrawContext<'a> {
     pub owner: &'a Owner,
@@ -35,6 +35,13 @@ fn insert_entity_draw(
     meshes: &mut Assets<Mesh>,
 ) {
     draw.insert(SourceEntity(id));
+    if let Some([frames, _]) = cx.two_textures.get(cx.name) {
+        draw.insert(crate::material_proxies::ModifiedFrames {
+            model: id,
+            material: cx.name.to_owned(),
+            frames: frames.clone(),
+        });
+    }
     let eye = cx
         .world
         .model_instances
@@ -126,7 +133,7 @@ pub(crate) fn insert_map_draw_components(
         .two_texture
         .as_ref()
         .zip(cx.two_textures.get(cx.name));
-    if let Some((textures, (base, second))) = two_texture {
+    if let Some((textures, [base, second])) = two_texture {
         let center = cx
             .owner
             .entity()
