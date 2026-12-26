@@ -1,5 +1,25 @@
 # MODLOG
 
+## 2026-12-26 Â· Dimension and sequence evidence
+
+- Agent/model â€” Codex Desktop, GPT-6 family. Exact identifier unavailable.
+  Chronology reviewed saved tables, endpoints traced descriptor resolution
+  and guard_review checked the rate path and synthetic control decisions.
+- Changed â€” Documented the conditional dimension load, alternatives for
+  cycle timing and missing evidence for sequence selection.
+- Why â€” An argument can be forwarded without being dereferenced. A complete
+  pose remap also leaves the sequence's group unresolved.
+- Tested how â€” Matched bounded client instructions to the private image,
+  compared three SDK pins, reviewed two earlier sets of 32 records and
+  checked synthetic control decisions on Windows.
+- Result â€” A nonmissing dimension can use the array earlier than the cycle
+  branch. The two metadata sets have complete pose maps and no observed
+  sequence table entries. An offline decision test distinguishes causes
+  that the rejected attempt recorded identically.
+- Still broken or not tested â€” No live read, guard integration, new retail
+  run, campaign comparison or Rust test.
+- Next â€” Check candidate file selectors, group lookup and duplicate labels.
+
 ## 2026-12-26 Â· Diagnostic flags and pose arguments
 
 - Agent/model â€” Codex Desktop, GPT-6 family. The exact identifier was

@@ -1,5 +1,19 @@
 # STATUS
 
+## Where a borrowed pose word could be read (2026-12-26 NFâ€“NK)
+
+The direct pose calculation calls a dimension helper twice before choosing
+how to time the sequence. A missing parameter yields two zero outputs. A
+mapped parameter can reach an indexed word load after descriptor lookup.
+The earlier accepted model captures do not identify a selected dimension
+or a completed read. They also lack the virtual sequence mapping needed
+to interpret the saved sequence candidate.
+
+The retail handoff attempt remains rejected. An offline test now separates
+the command checks whose combined failure lost the reason. No live guard
+was replaced. Next, bound the possibilities in the four previously
+identified model files and check how sequence identities could be shared.
+
 ## Diagnostic path and later pose arguments (2026-12-26 NCâ€“NE)
 
 The rejected trace contains a useful arithmetic clue. Under ordinary control

@@ -1,5 +1,43 @@
 # Sources and native research
 
+## From a dimension selector to a possible array read (2026-12-26)
+
+The direct calculation passes the borrowed array as the second argument
+to two dimension calls, for axes zero and one. They precede the timing
+decision. The sequence can fall back to zero on a signed upper-bound check.
+There is no independent lower-bound check at that site.
+
+For each dimension the helper takes a local selector from the sequence
+descriptor. With a virtual model the mapper uses the sequence's group
+and that group's local-to-global pose table. An input of âˆ’1 bypasses the
+table. Without a virtual model the selected mapper returns its input.
+The current SDK adds local bounds checks. All three source revisions
+also check group and remap membership in the virtual path. These explicit
+checks are absent from the bounded retail mapper. Earlier validation
+remains a separate question.
+
+| Condition | Operations in the selected code |
+|---|---|
+| Mapped dimension is âˆ’1 | Write two zeros and return before loading the pose pointer |
+| Other mapped dimension | Resolve a descriptor, read its loop field, then load one indexed scalar from the pose array |
+| Real-time flag set | Rate calculation takes priority and can request both dimensions again |
+| Real-time flag clear and cycle driven by a pose | Map a separate selector and take zero for âˆ’1 or the indexed word otherwise |
+| Neither flag set | Bypass that direct cycle load |
+
+A zero loop value can skip later adjustment. It does not guard the preceding
+scalar load. Descriptor resolution can use a canonical pair from a different
+group. In seven earlier samples, a cached child alias had a loop of 360
+while the root descriptor for the shared slot had a loop of zero. Selecting
+the alias by name could therefore give a different interpretation.
+
+Two sets of 32 earlier initializer-return samples contain four complete
+group remaps over eleven slots. Three groups share slot zero. One group
+has a remap even though no canonical pose pair belongs to it. A saved
+object field contained one in every sample. The caller reloads that field
+later. Neither its future value nor a mapping from that candidate to a
+local sequence is established. These records are separate from the
+rejected handoff attempt.
+
 ## What the flags and stack arguments can distinguish (2026-12-26)
 
 A rejected observation retained arithmetic flags immediately before a

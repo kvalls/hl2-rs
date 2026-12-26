@@ -1,5 +1,37 @@
 # Local validation — 2026-10-05
 
+## Checking alternative consumers and missing table coverage (2026-12-26)
+
+| Windows check | Coverage | Rejected alterations |
+|---|---|---:|
+| Direct path, dimension and mapper | 333 instruction starts in 1,065 bytes, 132 operand checks, 17 calls | 846 |
+| Optional rate route | 353 starts in 1,071 bytes, 20 calls and 18 selected branches | 445 |
+| Descriptor resolution | Five exact procedure records and 376 instructions | 15 |
+| SDK field and call comparison | Twelve spans per revision, three revisions | 42 |
+| Existing metadata review | Two sets of 32 stops from different processes | 29 |
+
+These scopes overlap. No instruction or control totals are combined.
+The bounded direct graph checks eight alternatives after setup, two
+dimension outcomes up to a load or early return, and three mapper returns.
+It assumes ordinary returns from calls. The SDK layout check uses desktop
+fields, a 212-byte sequence and a 20-byte pose descriptor.
+
+Of 8,836 saved read records, none intersected an available sequence
+descriptor table, the virtual sequence vector header or the group
+sequence remap headers in its own sample. Only the root and some first
+child headers were available. Missing cache slots do not mean an absent
+sequence or a skipped read.
+
+### Recording a refused control decision
+
+A synthetic data test separated twelve prerequisites and checks. Of 4,096
+Boolean combinations only the all-positive case with a matching receipt
+advanced to further checks. Another 204 input variations and 105 recording
+or replay failures were refused. Two different synthetic failures produce
+the same old error. This cannot identify the original failure. The test
+has no action interface and exercises neither live providers nor durable
+storage.
+
 ## Testing conditional branch evidence (2026-12-26)
 
 Compare the carry, parity, auxiliary carry, zero, sign and overflow flags

@@ -1,5 +1,19 @@
 # Design
 
+## Bounding local sequence candidates (2026-12-26)
+
+Limit the file review to the previously matched root and three direct
+includes. Verify each archive region, descriptor span, relative back
+reference, dimension and selector. Check layer selectors separately.
+Use the earlier pose maps only under an explicit correspondence assumption.
+Count local records separately from distinct labels and virtual indices.
+
+Trace the sequence count, fallback and merge decisions in the selected
+private images. Check which entry supplies the replacement flag and when
+a new label can take an index. Keep candidate file order, conditional
+virtual order and a future observed mapping separate. No runtime change
+or new retail observation is part of this work.
+
 ## Conditional pose consumers (2026-12-26)
 
 Follow only the previously identified direct calculation and its dimension,
