@@ -1,5 +1,19 @@
 # Design
 
+## Comparing sampled times with sampled cycles (2026-12-26)
+
+Compare the paired frame time and object field within each earlier
+series. Test the nominal rate and a single free slope with explicit
+rounding and wrap assumptions. Distinguish an unrestricted mathematical
+fit from a plausible inference about the running client.
+
+Early inspection suggests a plateau, a near-linear middle and a
+curved end. Treat any fitted breakpoints as exploratory. Compare the
+SDK registration and interpolation rules with selected client evidence
+before assigning any mechanism. Report mismatches and avoid using
+a reused sample as an independent prediction. No external capture,
+track access or change to the game.
+
 ## Timing behind the first three sequence alternatives (2026-12-26)
 
 Follow only the three previously identified single-cell references.

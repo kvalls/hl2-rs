@@ -1,5 +1,25 @@
 # MODLOG
 
+## 2026-12-26 â€” Single-cell timing and rounding
+
+- Agent/model â€” Codex Desktop, GPT-6 family, exact identifier unavailable.
+  Chronology checked stored descriptors. Guard_review compared the SDK.
+  Endpoints checked observed timing and missing fields.
+- Changed â€” Documented the conditional descriptor lookup, caller's
+  cycle, nominal duration and integer boundaries.
+- Why â€” Different local animation numbers need not have different
+  rates. A nominal rate cannot establish how a cycle was supplied.
+- Tested how â€” Rechecked three file records, six client windows, three
+  sets of older observations and 723 independent numeric examples.
+- Result â€” All three candidate records have 150 intervals. Rounding
+  changed the integer in 79 targeted boundary cases. None of the 96
+  historical inputs had this difference for that interval count.
+- Still broken or not tested â€” No live mapping, actual frame request,
+  advancement, playback or rendered pose. No tracks decoded, runtime
+  changes or Rust tests.
+- Next â€” Test competing explanations of the historical scalar series
+  while preserving the original process boundaries.
+
 ## 2026-12-26 â€” Reuse of addresses between initializer returns
 
 - Agent/model â€” Codex Desktop, GPT-6 family, exact identifier unavailable.

@@ -1,5 +1,33 @@
 # Local validation — 2026-10-05
 
+## Frame arithmetic and timing coverage (2026-12-26)
+
+All 96 earlier records contain the root count of 14 and the offset
+of the local animation table. No same-stop sample reaches a candidate
+cell, frame count or rate field. In the two runs with stored sequence
+one, the initial cycle stays constant through seven and eight stops
+respectively. In the run with stored sequence zero it is unchanged
+through stop eight, rises to stop 26 and then decreases six times as
+the supplied time increases.
+
+Six static windows covering 1,338 bytes supported the descriptor and
+frame paths. The review rejected 176 altered instructions, constants
+or relocation records. A separate 32-bit calculator tested numeric
+inputs alone. Exact rational predictions agreed with the calculated
+words and masked status in all 723 cases on Windows.
+
+| Inputs | Cases | Result |
+|---|---:|---|
+| Earlier cycle words with 150 hypothetical intervals | 96 | No changed integer from product rounding |
+| Internal boundaries and their binary32 neighbors | 447 | 79 integers differed from truncating the exact product |
+| Other counts, rates and scales | 180 | Five reciprocal results differed from rounding the exact span directly |
+
+For example, the binary32 word 0x3ca3d70a lies just below 0.02.
+Multiplication by 150 rounds to exactly three before truncation.
+Truncating the unrounded product would instead give two. These cases
+do not establish that the calculator's inputs were used together
+by the client.
+
 ## Three observations per virtual address (2026-12-26)
 
 The comparison covers only the first three initializer returns from

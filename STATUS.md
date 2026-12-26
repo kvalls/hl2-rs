@@ -1,5 +1,19 @@
 # STATUS
 
+## What the candidate timing can explain (2026-12-26 QDâ€“QH)
+
+The first three single-cell alternatives refer to different local
+animation records. Each stores 151 frames and 30 frames per second.
+At unit playback the nominal span is five seconds. This common
+metadata cannot identify a live sequence.
+
+The earlier 96 stops include the root table count and offset. They
+lack the animation descriptors, virtual mapping and local copy of
+the cycle. The rejected handoff has a matching scalar in two places
+but lacks the setup time and current sequence sample. Keep the
+recordings separate. Check whether a constant rate can even explain
+the paired times and object values in each earlier process.
+
 ## Equal endpoint words can hide observed differences (2026-12-26 QAâ€“QC)
 
 In three older recordings, 176 of 256 shared word addresses returned

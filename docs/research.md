@@ -1,5 +1,30 @@
 # Sources and native research
 
+## One cell can have a rate without advancing its cycle (2026-12-26)
+
+The first three stored root sequences each have one cell. Their
+references select different local animation records. All three of
+those records have 151 frames at 30 frames per second with no
+section frames. The SDK's older-version adjustment for nonzero
+section frames does not apply to these records. At unit rate the
+150 adjacent intervals span five seconds.
+
+Without a virtual model the candidate lookup uses the local number.
+With one, the sequence owner selects a group. Its animation map gives
+a global number, whose group and local index select a descriptor.
+A local range fallback can select index zero. That does not make an
+empty table valid or validate an earlier virtual access. The ordinary
+single-cell path can check a descriptor flag before reading the cell
+again. Neither lookup establishes the later value.
+
+For the proposed looping-only alternatives, the pose calculation
+can use the caller's cycle. The loop flag permits normalization. It
+does not advance the argument. On the reviewed paths, the first
+frame calculation multiplies by the decremented count, rounds to
+binary32, truncates and calculates a fraction. The integer is passed
+by address. The later value and any delivered frame remain unknown.
+The separate rate path uses positive weights and counts above one.
+
 ## The same address can serve different roles (2026-12-26)
 
 At the first and third initializer returns in each of three recordings,
