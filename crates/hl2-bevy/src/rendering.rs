@@ -56,6 +56,8 @@ pub(crate) use portal_windows::present_portal_windows;
 pub(crate) use retune::retune_draws;
 pub(crate) mod render_fx;
 pub(crate) use render_fx::present_render_fx;
+mod render_color;
+pub(crate) use render_color::adopt_render_colors;
 pub(crate) mod main_pass;
 pub(crate) mod ropes;
 pub(crate) mod runtime;

@@ -322,6 +322,13 @@ impl Scene {
         }
         mode != 0 && number(e, "renderfx", 0.) as i32 == 0 && number(e, "renderamt", 255.) <= 0.
     }
+    /// Classes whose StartDisabled also hides them.
+    pub(super) fn hides_when_disabled(class: &str) -> bool {
+        matches!(
+            class,
+            "func_brush" | "func_monitor" | "prop_dynamic" | "prop_dynamic_override"
+        )
+    }
     /// The spawn state of one entity (map load and runtime spawns share this).
     pub(super) fn initial_state(world: &World, e: &Entity, diagnostics: &mut Diagnostics) -> State {
         let base_rotation =
@@ -344,10 +351,7 @@ impl Scene {
             // CDynamicProp::Spawn adds EF_NODRAW for StartDisabled.
             visible: !Self::hidden_by_render_mode(e)
                 && e.get(crate::ai::spawn::POOL_KEY).is_none()
-                && (!matches!(
-                    e.class(),
-                    "func_brush" | "func_monitor" | "prop_dynamic" | "prop_dynamic_override"
-                ) || enabled),
+                && (enabled || !Self::hides_when_disabled(e.class())),
             enabled,
             killed: false,
             animation: initial_animation(e),

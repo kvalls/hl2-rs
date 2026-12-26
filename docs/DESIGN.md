@@ -5403,3 +5403,19 @@ the second sequence of `$dualsequence` materials, `$depthblend`, and `Refract` m
 - **Control in a seat.** `held()` is no control at all (menu level, paused spawn hold, a camera that takes
   it); `frozen()` adds a scene's seat, where the player's own move stops but looking round and getting
   out do not. Routes and scripts stop for the first only.
+
+## `Alpha` and `Color` inputs (2026-12-26)
+
+- **Who takes them.** The last fallback of the input dispatch (`entities/inputs/render.rs`), as CBaseEntity
+  has them: a class with its own handling comes first (`env_beam`, `env_sprite`, `point_spotlight`,
+  `env_lightglow`). `shadow_control` refuses `Color`: that is the color of the shadows.
+- **What is stored.** `RenderFxTable` keeps a color only for entities an input has reached. The host reads
+  the ones that changed (`rendering/render_color.rs`) and gives such an entity a material of its own the
+  first time, since map draws share theirs. Entities no input reaches cost nothing per frame.
+- **Alpha and solidity.** An authored alpha of 0 hides an entity and takes it out of collision here. From its
+  first input on, the alpha is the draw's matter alone and the entity is in play, solid included, as in the
+  original at any alpha. Render mode 0 draws opaque whatever the alpha (`ComputeFxBlend`).
+- **Fast movers strike** (`physics/brush_entities/strikes.rs`). Movers are colliders placed anew each tick
+  and have no velocity, so a prop they hit was only pressed out the shortest way. A mover that goes more
+  than 8 units in a tick now sweeps its step, gives the prop its speed along the hit and takes it along.
+  The limit is ours; the prop gets no spin from the hit. Slower movers press as before.

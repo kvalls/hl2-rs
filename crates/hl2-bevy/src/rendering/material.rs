@@ -264,15 +264,16 @@ pub(crate) const MODULATE_1X_OUTPUT: f32 = 4.;
 /// `parameters.z` of a `Modulate` (`$mod2x 1`) material: 2x multiply toward grey by alpha.
 pub(crate) const MODULATE_2X_OUTPUT: f32 = 5.;
 
+/// `parameters.x`: the alpha under which a pixel is not drawn.
+pub(crate) fn alpha_cutoff(definition: &MaterialData, alpha: AlphaMode) -> f32 {
+    let opaque = matches!(alpha, AlphaMode::Opaque) || definition.modulate.is_shader();
+    let default = if opaque { 0. } else { 0.001 };
+    definition.alpha_cutoff.unwrap_or(default)
+}
+
 fn source_parameters(definition: &MaterialData, alpha: AlphaMode, has_iris: bool) -> Vec4 {
     Vec4::new(
-        definition.alpha_cutoff.unwrap_or(
-            if matches!(alpha, AlphaMode::Opaque) || definition.modulate.is_shader() {
-                0.
-            } else {
-                0.001
-            },
-        ),
+        alpha_cutoff(definition, alpha),
         f32::from(matches!(alpha, AlphaMode::Opaque) || definition.solid_alpha),
         // z: 1 additive output, 2 DecalModulate, 3 Refract, 4 Modulate 1x, 5 Modulate mod2x.
         match definition.modulate {

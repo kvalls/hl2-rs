@@ -1,5 +1,20 @@
 # MODLOG
 
+## 2026-12-26 - `Alpha` and `Color` inputs
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.
+- Changed:
+  - Every entity takes `Alpha` and `Color` (`entities/inputs/render.rs`, `render_fx.rs`), after its class's own inputs; `shadow_control` does not, its color is that of the shadows. Drawing: `rendering/render_color.rs`, beams, shadows, eyes. A `point_spotlight` shows a new color when it is next switched on, as in the original.
+  - What an input reaches is in play whatever its alpha: solid, and setting off triggers.
+  - A mover that goes more than 8 units in a tick gives the props it hits its own speed and takes them along (`physics/brush_entities/strikes.rs`). Needed by the above: the debris of `ep1_citadel_00` is solid now, and it squeezed the wreck below it onto the ledge where Alyx waits, so that Dog never threw her the car.
+  - A separate fault of the previous commit: in a seat that a scene drives, once the player had looked around, the game took the view for a scripted one and held the player, who then could not leave the van (`simulation/vehicle.rs`, `scene_view`).
+- Why: next in the work order; what starts at alpha 0 never appeared.
+- Tested how (macOS, Apple M1 Pro): unit tests, each new rule also seen to fail with the rule switched off; in the packaged game `ep1_citadel_00` was played from its opening to the next map by its route file, the falling debris was filmed from a fixed view at alpha 0, 120 and 255 in the builds before and after, and the alarm and spinners of `ep1_citadel_01` were looked at; replays: gameplay 86 of 86, interface 35 of 35, no outcome changed; full validation.
+- Result: the debris is invisible, then half transparent, then solid (never drawn before); the blue shards spin and brighten; the alarm turns its sprites and spotlights red. The wreck lands beside the ledge, which is also clear in a native reference run.
+- Frame time (3456x2168 maxed, uncapped, mean of two runs, before and after): d1_trainstation_02 at its start 5.99 and 5.99 ms (99th percentile 6.54 and 6.55), its simulation 1.04 and 1.03; the spinners of ep1_citadel_01 6.98 and 7.02 (10.99 and 11.20), runs differing by up to 0.5.
+- Still broken or not tested: the 8 units are our choice, and a struck prop gets no spin; 71 movers in the 34 maps surveyed are that fast (trains of `d3_citadel_01` and `d3_citadel_05`, `d2_prison_05`, `d3_citadel_04` and others) and only the debris was played; where exactly the native wreck comes to rest is not known; colors were not compared with the native game; Windows at run time.
+- Next: Combine balls.
+
 ## 2026-12-26 - The first map of Episode One can be played to its end (`ep1_citadel_00`)
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.

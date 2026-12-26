@@ -19,6 +19,7 @@ mod logic;
 mod map_effects;
 mod objects;
 mod player;
+mod render;
 mod scenes;
 mod spawners;
 mod trains;
@@ -183,6 +184,8 @@ const HANDLERS: &[(&str, Handler)] = &[
     }),
 ];
 
+pub(super) use render::hidden_by_render;
+
 pub(super) use lights::{follow_lights, spawn_lights, use_styles};
 
 /// The handler of `class`'s own inputs, if it has any.
@@ -198,6 +201,7 @@ pub(super) fn dispatch(scene: &mut Scene, d: &Delivery) -> bool {
     handler(d.class).is_some_and(|handle| handle(scene, d))
         || (crate::npc_makers::is_npc_class(d.class)
             && handler("CAI_BaseNPC").is_some_and(|handle| handle(scene, d)))
+        || render::input(scene, d)
 }
 
 /// The local player uses a sentinel id rather than an entry in map entity storage.

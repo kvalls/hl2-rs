@@ -1,9 +1,16 @@
 # STATUS
 
+Entities take `Alpha` and `Color` (2026-12-26). What starts at alpha 0 can appear: the falling debris of
+`ep1_citadel_00`, the blue shards of `rot_spinners` in `ep1_citadel_01`. The alarm there turns red. What
+appears is solid, so a fast mover now throws the props it hits instead of squeezing them aside. Run
+`cargo test --locked -p hl2-simulation --lib -- render_tests pushers`. The player can also leave the van
+of `ep1_citadel_00` again after looking around in it. Colors were not compared with the native game;
+Windows is **not tested**. See MODLOG "`Alpha` and `Color` inputs".
+
 The first map of Episode One can be played to its end (2026-12-26). `ep1_citadel_00` runs from its opening
 to the level change without help: Alyx's climb, the gate, Dog and the gunship, the van ride and the way
 out. Run `bin/hl2-bevy --mute --map ep1_citadel_00 --route test-inputs/routes/ep1_citadel_00.json --speed 8`.
-The debris that starts invisible still never shows (`Alpha` input). The native game side by side and
+The debris that starts invisible fades in since the `Alpha` input works. The native game side by side and
 Windows are **not tested**. See MODLOG "The first map of Episode One can be played to its end".
 
 Main is merged again (2026-12-26). Sessions 82b and 83 of main and this branch are one tree: the
@@ -335,7 +342,7 @@ prefixes, draft preservation and binding commands. Physical keys and Windows
 
 **Fixed (2026-12-25):** a held weapon turned walls and props black on maps with fogged water below the eye (`d1_canals_01`, `d2_coast_01`). The viewmodel camera's copy into the game frame was alpha-blended; it now replaces the frame (`video/outputs.rs`, unit test). Captures with the crowbar, flashlight on and off, are right on both maps and `d1_trainstation_02`. Canals outdoors with a weapon takes 9.21 ms (10.35 with the flashlight), over budget. A live window and Windows are **not tested**.
 
-Chosen next (2026-12-26): the `Alpha` and `Color` inputs, then Combine balls. Then the fresh captures for the
+Chosen next (2026-12-26): Combine balls (the `Alpha` and `Color` inputs are done). Then the fresh captures for the
 [owner comparisons](docs/retail-differences.md#human-playtest-queue) and the first airboat. The
 full orders are in [retail differences](docs/retail-differences.md#selecting-work) and the
 [optimization backlog](docs/optimization-backlog.md#work-order-by-dependency), whose first stage (O56) is done; stage 2 is the new baseline.

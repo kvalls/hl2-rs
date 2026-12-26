@@ -132,7 +132,7 @@ impl EnvSprites {
         }
     }
 
-    /// ShowSprite, HideSprite, ToggleSprite, Color and SetScale.
+    /// ShowSprite, HideSprite, ToggleSprite, Color, Alpha and SetScale.
     pub fn input(&mut self, id: usize, input: &str, value: &str) -> bool {
         let Some(sprite) = self.sprites.get_mut(&id) else {
             return false;
@@ -147,6 +147,8 @@ impl EnvSprites {
                 }
                 return true;
             }
+            // A sprite draws with the brightness it took from renderamt at spawn.
+            "alpha" => return true,
             "setscale" => {
                 sprite.scale = value.trim().parse().unwrap_or(0.);
                 return true;

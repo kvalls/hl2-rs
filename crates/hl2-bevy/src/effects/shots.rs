@@ -37,9 +37,7 @@ pub(super) fn shot_effects(
     source.beams.extend(beams.filter(|b| seen.in_pvs(b.entity)));
     // Lit point_spotlights, in the view's PVS like the scanners' beams (attention_pvs).
     let lamps = game.scene.spotlights.beams(&game.world, physics);
-    source
-        .beams
-        .extend(lamps.copied().filter(|b| seen.in_pvs(b.entity)));
+    source.beams.extend(lamps.filter(|b| seen.in_pvs(b.entity)));
     let mut random = || next_random(rng);
     for (serial, at, effect) in &game.shot_effects {
         if *serial <= *shot_serial {

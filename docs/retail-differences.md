@@ -44,7 +44,7 @@ exists, where it is and roughly how it looks.
 |---|---|---|
 | 1 | ~~Portal vortex over the Citadel~~ | Done 2026-12-26. |
 | 2 | ~~Episode One, end of `ep1_citadel_00`~~ | Done 2026-12-26: it can be played to `ep1_citadel_01`. |
-| 2b | `Alpha` and `Color` inputs | Let one `func_brush` that starts at alpha 0 appear (`brush_BigDebris_impact_1` of `ep1_citadel_00`), then one `env_sprite` change its color. |
+| 2b | ~~`Alpha` and `Color` inputs~~ | Done 2026-12-26. |
 | 3 | Combine balls, with the rest of Combine effects | Spawn, hold and grab the balls of one `d3_citadel_03` generator and check that its shield wall goes off and on. |
 | 4 | Foot IK | Read the IK rules of the walk and idle sequences of the human models. |
 | 5 | NPC classes without AI | Take the floor turret first: it stands still, and 49 are in 11 maps. |
@@ -190,7 +190,7 @@ Updated 2026-12-25. Every open or partial row was re-read against the code and i
 | Ally and AI coordinators | P1 | gap | **Ready**. City 17 follow and lead movement work in a controlled replay. Standoffs are in 15 maps, speech filters in 15, ally managers in 10, battle lines in 7. Full formations, speech timing, standoff, battle lines, the ally manager and speech filter remain open (`logic_compare` came with session 80). |
 | NPC scripting state | P2 | gap | Added 2026-12-17. Sleep and speech gates are implemented. The remaining interactions have no current optimization dependency. |
 | Episode One, end of `ep1_citadel_00` | P1 | stale | Fixed 2026-12-26: played to the level change by the walk of `test-inputs/routes/ep1_citadel_00.json`. |
-| `Alpha` and `Color` inputs | P1 | gap | Added 2026-12-26. **Ready**. No entity takes them: brushes that start at alpha 0 never appear (falling debris of `ep1_citadel_00`, `rot_spinners` and the alarm of `ep1_citadel_01`), and sprites, light glows and spotlights keep the color they start with (both Citadel chapters, `d1_eli_01`, `d1_trainstation_01`, `d3_breen_01`, `d3_c17_10a` and others). |
+| `Alpha` and `Color` inputs | P1 | done | Added and done 2026-12-26 (MODLOG "`Alpha` and `Color` inputs"). Every entity takes them but `shadow_control`, whose inputs are the row "Shadow inputs". The debris of `ep1_citadel_00` fades in, `rot_spinners` and the red alarm of `ep1_citadel_01` show. Not compared with the native game, apart from where one wreck comes to rest. |
 | NPC classes without AI | P1 | gap | Added 2026-12-25. **Ready**. The hunter-chopper flies and fights since 2026-12-26. Antlions, striders, gunships, dropships, turrets, rollermines and stalkers only stand there. |
 | Breakable brushes, breakable props | P2 | minor | Inputs, damage, contact and impacts work; damage to `prop_dynamic` and touch by NPCs remain. |
 | Dynamic lights on the world | P3 | minor | `light_dynamic` without a cone works; muzzle flashes, explosions and cone ends do not light the world. |

@@ -1215,8 +1215,10 @@ mod tests {
         let mut sim = Simulation::new(&World::default(), glam::Vec3::Z, 0., 0., false, vec![]);
         assert!(!sim.frozen() && !sim.held());
         let mut seat = vehicle::Seat::default();
-        seat.view = Some(Default::default());
+        seat.view = Some(vehicle::scene_view(glam::Vec3::Z, glam::Vec3::ZERO));
         sim.vehicle = Some(seat);
+        sim.refresh_scripted_view(&crate::gameplay::Gameplay::synthetic(World::default()));
+        assert!(sim.view_control.is_some(), "he sees from the seat");
         assert!(sim.frozen() && !sim.held());
         sim.background_level = true;
         assert!(sim.held(), "a menu level holds him wherever he sits");

@@ -356,8 +356,10 @@ fn add_runtime_entity_systems(app: &mut App) {
         PostUpdate,
         (
             rendering::present_portal_windows,
+            rendering::adopt_render_colors,
             rendering::present_render_fx,
         )
+            .chain()
             .after(visibility::present)
             .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),
     );

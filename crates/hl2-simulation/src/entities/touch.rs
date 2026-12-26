@@ -196,9 +196,10 @@ impl Scene {
 
     /// Whether an entity is in the map to be touched: also one that only its render mode or
     /// alpha hides, like the falling debris of ep1_citadel_00 that breaks the ledge.
-    fn stands(&self, world: &World, n: usize) -> bool {
+    pub(super) fn stands(&self, world: &World, n: usize) -> bool {
         let state = &self.states[n];
-        state.visible || state.enabled && Self::hidden_by_render_mode(self.ent(world, n))
+        state.visible
+            || state.enabled && super::inputs::hidden_by_render(self, n, self.ent(world, n))
     }
 
     /// Whether `other` still overlaps trigger `id`: the player's hull at the feet, an NPC's

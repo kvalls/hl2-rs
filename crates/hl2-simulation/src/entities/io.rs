@@ -416,7 +416,7 @@ impl Scene {
         let class = e.class();
         self.states[id].enabled = enabled;
         if matches!(class, "func_brush" | "func_monitor") {
-            self.states[id].visible = enabled && !Scene::hidden_by_render_mode(e);
+            self.states[id].visible = enabled && !inputs::hidden_by_render(self, id, e);
         }
         if enabled {
             self.states[id].timer_at = self.time
