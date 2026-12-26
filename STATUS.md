@@ -1,5 +1,19 @@
 # STATUS
 
+## Interior keys affect conditional decisions (2026-12-26 NVâ€“NZ)
+
+In 234 conditional comparisons, substituting zero for the file's middle
+key changes 102 strict decisions. Substituting the average of the outer
+keys changes 110. Two independent calculations agree. These inputs pair
+earlier stopped words and descriptors with separately identified candidate
+key tables. No later scalar calculation or live sequence selection was
+captured. The other 150 words have no paired descriptor and are excluded.
+
+The earlier retail handoff attempt remains rejected. Keep the current
+guard refusal intact. Check how a future recording could distinguish
+which condition failed and which activation supplied a later scalar.
+No new retail run or runtime change.
+
 ## A later opportunity for pose reads (2026-12-26 NPâ€“NU)
 
 Two independent file calculations predict six autoplay candidates in

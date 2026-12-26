@@ -1,5 +1,33 @@
 # Local validation — 2026-10-05
 
+## Numerical controls for the candidate interval (2026-12-26)
+
+All 64 earlier initializer-return stops have MXCSR 0x1fbf. The rounding
+mode is nearest with ties to even. Exceptions are masked, gradual underflow
+is enabled and subnormal inputs are preserved. All six sticky flags are
+set. Their origin is unknown. A matching mode at a later calculation was
+not observed. No later scalar-site sample appeared in 112 retirement
+records.
+
+A standalone 32-bit test started each operation with the same control
+bits and clear status flags. The 724 distinct inputs comprised 177 adds,
+189 subtractions, 181 multiplications and 177 divisions. Exact rational
+rounding agreed with the output bits and flags for 361 exact and 363
+inexact results. The reviewer rejected 3,620 altered fields. An independent
+calculation agreed on every strict decision for the stored, zero and
+midpoint cases. In the zero substitution, 60 exact ratios below one
+rounded to equality. The strict comparison did not change for them.
+
+A separate set of 102 synthetic inputs tested the nearest representable
+boundary and eight neighbors on each side per axis. Four rounded ratios
+equaled one. None equaled one in exact arithmetic. No strict outcome
+changed in this limited set. The test does not bound arbitrary inputs
+or reproduce any observed native scalar calculation.
+
+The SDK comparison rejected 34 perturbations. The branch review rejected
+1,020 and the saved-context review rejected 32. The scope of these checks
+is independent of the earlier retail failure.
+
 ## Comparing autoplay predictions with retained inputs (2026-12-26)
 
 The client review checked the callback boundaries, list and descriptor

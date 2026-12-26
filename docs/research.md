@@ -1,5 +1,41 @@
 # Sources and native research
 
+## Reading the middle key in the stored direction (2026-12-26)
+
+A selected three-key axis has two signed intervals. Four candidate tables
+descend and two rise. The code compares the first interval's quotient
+with one. An ordered result strictly greater than one can advance to the
+second interval. Equality stays on the first. A completed unordered
+comparison can also bypass advancement. Earlier loop adjustment has
+a different test that skips adjustment on ordered equality with zero.
+
+The six candidate middle keys are small, nonzero and strictly interior.
+None equals the average of the outer keys. The candidate outer endpoints
+agree with the matching recorded descriptor words after allowing for
+orientation. The middle values come exclusively from the files. There
+was no observation of a loaded key table during consumption.
+
+| Middle value used | Strict advances | Gains against stored | Losses against stored |
+|---|---:|---:|---:|
+| Stored candidate | 78 | 0 | 0 |
+| Physical zero | 122 | 73 | 29 |
+| Mean of outer endpoints | 46 | 39 | 71 |
+
+These are separate comparisons on 39 complete samples of six slots.
+A gain and a loss both change the decision, even if they cancel in the
+total. There is no inference about visible motion or a chosen animation.
+
+### Provider names and actual arguments
+
+The SDK declarations support the distinction between the model-info
+provider taking a header and the cache taking a handle. Under the
+examined desktop declaration order, the two method positions agree
+with the selected indirect calls. The source interface alone does not
+supply the engine implementation. The active count and copy operations
+are on the raw header. A similarly named pair on the wrapper is inside
+a disabled block. The source comparison covered 51 selected spans at
+each of three revisions.
+
 ## A second route through autoplay (2026-12-26)
 
 After the initial accumulation, six intervening calls precede the autoplay

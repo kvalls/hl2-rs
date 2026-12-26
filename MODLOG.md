@@ -1,5 +1,25 @@
 # MODLOG
 
+## 2026-12-26 Â· Three-key sensitivity and floating-point state
+
+- Agent/model â€” Codex Desktop, GPT-6 family. Exact identifier unavailable.
+  Chronology reviewed the branch. Endpoints checked saved contexts.
+  Guard_review checked SDK declarations and independently calculated
+  the effects of substituted keys.
+- Changed â€” Documented the strict comparison, key orientation, paired
+  sample coverage and the effect of replacing an interior key.
+- Why â€” An interior value close to zero can put a normalized input on
+  a different side of the branch. Four of the six tables descend.
+- Tested how â€” Checked the bounded instruction path, two sets of stopped
+  contexts, exact rational calculations and a standalone x86 calculator.
+- Result â€” 724 primitive results and status words agreed. Both reviewers
+  obtained 78 strict advances with the stored keys, 122 with physical
+  zero and 46 with the physical midpoint.
+- Still broken or not tested â€” No actual key-table selection, later
+  floating-point mode, retail result, Rust comparison or campaign test.
+- Next â€” Check what evidence would identify a particular call and what
+  the missing control decision should have recorded.
+
 ## 2026-12-26 Â· Autoplay route and evidence coverage
 
 - Agent/model â€” Codex Desktop, GPT-6 family. Exact identifier unavailable.

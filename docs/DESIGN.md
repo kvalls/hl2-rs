@@ -1,5 +1,21 @@
 # Design
 
+## Distinguishing an observed call from a plausible route (2026-12-26)
+
+Audit which ownership, read, timing and cleanup checks were exercised
+in a controlled program, in the rejected trace or only inspected in source.
+Test a file-only decision journal on synthetic data. A record must identify
+the attempt and stage, preserve the first failing or unknown check and
+distinguish skipped checks. Check incomplete writes, changed data, reused
+records and expiry. A complete journal is only one prerequisite.
+
+For a possible later scalar sample, trace caller returns, frame origins
+and the selected invocation independently of the numeric value. Retain
+alternative routes that share the same instruction. Test whether a
+record with missing or inconsistent evidence can be mistaken for an
+observed read. Use existing data and authored test records only. Do not
+change the live observer or start another game for these reviews.
+
 ## Interpreting three-key inputs (2026-12-26)
 
 Check arithmetic controls at the recorded stops and distinguish them
