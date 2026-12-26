@@ -4,7 +4,8 @@ import os
 import unittest
 from unittest.mock import patch
 
-from replays import campaign_witnesses, check_passerby_progress, console_map_witnesses, Failure, Run, selected
+from replays import (campaign_witnesses, check_passerby_progress, console_map_witnesses, EXACT, EXPECTED,
+                     Failure, outcome_differences, Run, selected)
 
 
 class PasserbyProgress(unittest.TestCase):
@@ -29,6 +30,36 @@ class PasserbyProgress(unittest.TestCase):
             ):
                 with self.subTest(change=change), patch.dict(last[0], change), self.assertRaises(Failure):
                     check_passerby_progress(run)
+
+
+class Outcomes(unittest.TestCase):
+    BASE = {"io": {"inputs_delivered": 100, "outputs_fired": 4, "door_completions": 2}, "ray": 985, "gesture_layers": 3, "hits": 2}
+
+    def changed(self, **fields) -> list:
+        return outcome_differences({"s": self.BASE}, {"s": {**self.BASE, **fields}}, set())
+
+    def test_what_other_entities_shift_is_no_difference(self):
+        self.assertEqual(self.changed(io={"inputs_delivered": 118, "outputs_fired": 6, "door_completions": 2},
+                                      gesture_layers=1), [])
+
+    def test_lost_events_targets_and_gestures_are(self):
+        events = self.BASE["io"]
+        for fields in ({"io": {}}, {"io": {**events, "inputs_delivered": 70}}, {"io": {**events, "outputs_fired": 8}},
+                       {"io": {**events, "door_completions": 1}}, {"io": {**events, "scenes_loaded": 1}},
+                       {"ray": 984}, {"gesture_layers": 0}, {"hits": 1}):
+            with self.subTest(fields):
+                self.assertEqual(len(self.changed(**fields)), 1)
+
+
+    def test_a_fixture_keeps_its_subject_exact(self):
+        for key, value in (("io", {**self.BASE["io"], "outputs_fired": 5}), ("gesture_layers", 2)):
+            with self.subTest(key):
+                self.assertEqual(self.changed(**{key: value}), [])
+                got = {"s": {**self.BASE, key: value}}
+                self.assertEqual(len(outcome_differences({"s": self.BASE}, got, set(), {key})), 1)
+
+    def test_every_exact_fixture_exists(self):
+        self.assertEqual({name for name in EXACT if not (EXPECTED / f"{name}.json").exists()}, set())
 
 
 class ReplaySelection(unittest.TestCase):

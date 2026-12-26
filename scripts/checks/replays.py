@@ -55,7 +55,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 import timings
 from images import pixel_changes, pixel_mask, png_rgb
-from typing import Callable, Optional
+from typing import Callable, Iterable, Optional
 
 REPO = Path(__file__).resolve().parents[2]
 OUT = REPO / "artifacts" / "replays"
@@ -2145,8 +2145,9 @@ EXPECTED = REPO / "test-inputs" / "expected"
 # "field.counter" leaves out one counter of a field and keeps the rest.
 UNSTABLE = {
     # One run of 28 gave two boxes of SMG rounds instead of three, probably because a resupply looks
-    # for the player in the PVS of the last drawn frame (check_airboat asks for two).
-    "bevy-airboat": {"reserve"},
+    # for the player in the PVS of the last drawn frame (check_airboat asks for two). The boat's
+    # number, which the ray gives, depends on what was made in play before it.
+    "bevy-airboat": {"reserve", "ray"},
     # Where gibs land, and so when they fade and what the aim ray meets, varies between runs; the
     # gib rules are checked instead (check_pallet_gibs_fade, gibs_add_up).
     "bevy-monitors-kleiner-scene": {"gibs.removed"},
@@ -2156,6 +2157,28 @@ UNSTABLE = {
 }
 FEET_TOLERANCE = 1.0  # units
 TIME_TOLERANCE = 1e-3  # seconds
+# Counted over the whole map, so every entity that starts to work moves them: they are only asked
+# to stay within two events or a fifth, and never to vanish. Every other counter stays exact.
+MAP_WIDE = {"inputs_delivered", "outputs_fired", "scenes_loaded", "scene_events_started"}
+# Fixtures whose subject is a field that is compared loosely elsewhere.
+EXACT = {
+    **{name: {"io"} for name in ("bevy-door-inputs", "bevy-door-swing", "bevy-glass",
+                                 "bevy-tictactoe-use-spins-block", "bevy-use-deny")},
+    **{name: {"gesture_layers"} for name in ("bevy-gestures-security-1805", "bevy-gestures-security-2245",
+                                             "bevy-gestures-timeline")},
+}
+
+
+def same_outcome(key: str, a, b) -> bool:
+    """Whether the value `b` of an outcome field means the same to the check as the expected `a`."""
+    if a == b:
+        return True
+    if key == "io":
+        return a.keys() == b.keys() and all(
+            near(n, b[k], max(2, 0.2 * n) if k in MAP_WIDE else 0) for k, n in a.items())
+    if key == "gesture_layers":  # Everyone on the map counts, each on their own random clock.
+        return bool(a) == bool(b)
+    return key == "feet" and near(a, b, FEET_TOLERANCE) or key == "time" and near(a, b, TIME_TOLERANCE)
 
 
 def outcome(sample: dict) -> dict:
@@ -2183,7 +2206,7 @@ def outcome(sample: dict) -> dict:
     }
 
 
-def outcome_differences(want: dict, got: dict, unstable: set) -> list[str]:
+def outcome_differences(want: dict, got: dict, unstable: set, exact: Iterable[str] = ()) -> list[str]:
     differences = []
     for label in sorted(want.keys() | got.keys()):
         if label not in got or label not in want:
@@ -2194,9 +2217,7 @@ def outcome_differences(want: dict, got: dict, unstable: set) -> list[str]:
             dropped = {u.split(".", 1)[1] for u in unstable if u.startswith(f"{key}.")}
             if dropped and isinstance(a, dict) and isinstance(b, dict):
                 a, b = ({k: v for k, v in d.items() if k not in dropped} for d in (a, b))
-            if key in unstable or a == b:
-                continue
-            if key == "feet" and near(a, b, FEET_TOLERANCE) or key == "time" and near(a, b, TIME_TOLERANCE):
+            if key in unstable or a == b or key not in exact and same_outcome(key, a, b):
                 continue
             differences.append(f"{label}.{key}: expected {a!r}, got {b!r}")
     return differences
@@ -2218,7 +2239,7 @@ def check_outcomes(fixture: str, run: Run) -> None:
         return
     holds("expected outcomes recorded", path.exists(), "record them with UPDATE_EXPECTED=1")
     differences = outcome_differences(json.loads(path.read_text(encoding="utf-8")), got,
-                                      UNSTABLE.get(fixture, set()))
+                                      UNSTABLE.get(fixture, set()), EXACT.get(fixture, ()))
     for line in differences:
         print(f"  {line}")
     holds("outcomes as expected", not differences, f"{len(differences)} differences: {differences[:3]}")

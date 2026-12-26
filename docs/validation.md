@@ -3524,7 +3524,10 @@ three layers:
    cancel and tail).
 3. Expected outcomes: each labelled sample's I/O counters, inventory, active scenes, gesture and
    look targets, projectile, gib and impact counters, the player's feet (within 1 unit), state and
-   clock, console mode and forward ray, compared with `test-inputs/expected/<fixture>.json`. Fields
+   clock, console mode and forward ray, compared with `test-inputs/expected/<fixture>.json`. What
+   everything on the map shifts together is compared loosely (`same_outcome`): the four `MAP_WIDE` I/O
+   counters within two events or a fifth, gesture layers only as some or none, except in the
+   fixtures about them (`EXACT`). Fields
    that vary between runs of the same build are left out for three pallet fixtures, and
    `occluded_blast_targets` everywhere; `field.counter` leaves out one counter (`gibs.removed` in
    `pallet-gibs-fade` and `monitors-kleiner-scene`: tick-exact gib removal shifts with frame
