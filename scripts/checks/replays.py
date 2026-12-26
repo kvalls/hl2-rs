@@ -2138,8 +2138,8 @@ EXPECTED = REPO / "test-inputs" / "expected"
 # Fields that differ between two runs of the same build, by fixture (left out of the comparison).
 # "field.counter" leaves out one counter of a field and keeps the rest.
 UNSTABLE = {
-    # A resupply looks for the player in the PVS of the last drawn frame, so one box of SMG rounds
-    # more or less is a matter of frame timing (check_airboat asks for two).
+    # One run of 28 gave two boxes of SMG rounds instead of three, probably because a resupply looks
+    # for the player in the PVS of the last drawn frame (check_airboat asks for two).
     "bevy-airboat": {"reserve"},
     # Where gibs land, and so when they fade and what the aim ray meets, varies between runs; the
     # gib rules are checked instead (check_pallet_gibs_fade, gibs_add_up).

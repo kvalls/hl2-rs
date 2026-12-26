@@ -2,9 +2,9 @@
 
 Main is merged again (2026-12-26). Sessions 82b and 83 of main and this branch are one tree: the
 airboat drives, the hunter-chopper flies and fights, constraints break, and playtests fight and heal,
-next to this branch's window panes, buttons, crates, buoyancy and held Use. The route files of
-`d1_trainstation_02` and `d1_trainstation_05` play to their end; the walker of `d1_canals_01` gets as
-far as main's does. Run `bin/hl2-bevy --mute --map d1_canals_06 --movement-script
+next to this branch's window panes, buttons, crates, buoyancy and held Use. The walker does every step of
+`d1_trainstation_02`, walks `d1_trainstation_05` as before the merge (steps 12 and 47 are given up in both)
+and gets on `d1_canals_01` about as far as main's, where he dies in the fights. Run `bin/hl2-bevy --mute --map d1_canals_06 --movement-script
 test-inputs/bevy-airboat.json` for the boat. The native game side by side and Windows at run time are
 **not tested**. See MODLOG "Merge main (sessions 82b and 83) into the retail-fidelity branch".
 
