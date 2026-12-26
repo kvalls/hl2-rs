@@ -1,5 +1,911 @@
 # Sources and native research
 
+## Gallery names and delayed membership (SD, SF, SG)
+
+The selected template-maker path and destination helper in the reviewed
+server image agree with Source SDK game/server/monstermaker.cpp and
+game/server/baseentity.h on a conditional name assignment. A nonzero
+destination token reaches the child name field before the destination
+output helper. The zero case bypasses that write. The availability update
+follows the call. Output delivery time is a separate question.
+
+The retained d1_canals_01a data contain eleven destinations with eight
+distinct requested names. The eight names match active assault goals.
+Two names also appear as magnet targets and two as scripted actor targets.
+Two names recur across destinations. Always correlate the actual child
+identity. Rust's npc_makers.rs at 40f8c4b2 reports nonempty RenameNPC as
+unsupported on this path and continues to the output and reuse steps.
+
+The selected server goal families share a creation listener. It can
+reschedule a membership refresh for current time plus 0.1 seconds,
+converted to a tick. Additional creation can move the deadline. The
+membership update distinguishes new, retained and lost members. See
+Source SDK game/server/ai_goalentity.cpp. No actual callback time or
+selected gallery actor was observed.
+
+Rust can find appended actors when queried. The reviewed standoff
+path polls for changes to live IDs, which need not detect a name change
+on an existing ID. Assault handles explicit updates differently from a
+retained membership set. Separate activation, late creation, reuse of a
+held template and a newly allocated copy. Track memberships even after
+the previous behavior ends. This also matters to busy goals and queues.
+
+## What the Rust scalar test changes (RT–RW)
+
+In the reviewed Rust source, the model reader retains group size and
+range endpoints. The scalar sampler divides the range evenly. All
+72 active fields in the four bounded model members have explicit keys.
+Of these, 48 are uniform and 24 are uneven. The latter include all six
+candidate autoplay axes and both axes of nine additional records.
+The sequence endpoints agree with the outer keys in all 72 cases.
+Checking endpoints alone will miss every uneven interior in this set.
+
+For a three-cell axis, one possible test uses invented keys of minus
+one, one quarter and one. Linear interpolation at zero lies 0.8 of
+the way along the first interval. In reverse order it lies 0.2 of the
+way along the second. The existing uniform calculation picks the
+middle cell alone in both directions. Uniform controls with zero as
+their interior key should retain that middle selection.
+
+The base clip and autoplay also need separate tests. In the reviewed
+rendering path a one-frame or finished nonlooping base can have a
+constant key while a time-dependent autoplay layer changes. Test one
+retained draw twice, then two actors with the same model and distinct
+times in one update. Compare fresh matrices with cached matrices.
+Other invalidations can mask the effect. This is a source-level risk,
+not a demonstrated rendering fault. The three historical 151-frame
+looping alternatives do not exhibit that constant-key condition.
+
+## Which evidence belongs to a run? (RM–RP)
+
+The eight controlled cases share five untraced reference runs. For each
+traced launch, the filtered, selected and unarmed workers all agree with
+their assigned reference files. Only the selected worker contributes the
+handoff chain. The 39 files contain just four distinct byte strings.
+Twenty-one of 32 incorrect assignments also match all three workers.
+The recorded launch bindings rule out all 32. Exact byte equality alone
+cannot identify the reference, prove observation was transparent or
+supply a missing stop.
+
+For the nine traces including the rejected retail interval, eleven
+unordered pairs share a phase count. Ten pairs match on calls and
+bytes. Three share a terminal reason and event number. None share the
+complete selected identity in this data. These overlapping counts
+illustrate why even identical terminal summaries need independent
+process, thread, lifetime, generation and activation evidence.
+
+An early mapping address also has a lifetime. Before the second
+startup exception an unclassified mapping can unload and a fresh one
+can reuse the address. An active duplicate is refused. Unloading
+a classified origin is fatal. All 16 recorded early starts in the
+retail interval were distinct. None recorded a matching retirement.
+The later client reload at a reused address belongs to a separate
+generation record outside this startup registration window.
+
+## What an accessible prefix can establish (2026-12-26)
+
+A standalone test allocated two pages in its own address space and
+made the second inaccessible. The requests included a fully readable
+region, a start in the inaccessible page and several lengths across
+the boundary. The last case included a 96-byte request with the first
+95 bytes readable. Every failed request left the destination sentinel
+unchanged and reported zero bytes with error 299.
+
+A separate synthetic example presents a plausible slot value in a
+partially supplied buffer. Accepting that example by inspecting the
+value would lose the refusal. Only a successful status and exact byte
+count admit each sample. Both admitted samples must then agree.
+
+The timing evidence also has distinct boundaries. Equal readings
+bracket five event-loop checks in the handoff. Assuming a nondecreasing
+clock, each check must share their recorded tick. The last check is
+still before the unrecorded continuation outcome. No clock reading
+connects that outcome to a later instruction.
+
+## Why one signed grid match does not identify an angle (2026-12-26)
+
+All 209 saved XMM1 through XMM7 images agree across two getter
+histories and four initializer-return series. Under a candidate
+matrix path with positive zeros for the first and third components
+and ordinary rounding, the second sine must match a particular word.
+The cosine sign must be clear. Flipping that sign disagrees with
+three register images, including signs of zero.
+
+The SDK's server proxy uses an unsigned turn grid with 65,536 steps.
+Its default property asks for 13 bits. These are separate stages.
+The client can interpolate, transform or normalize angles before
+asking for render angles. That path supplies no reason to assume
+one signed or unsigned grid at the final calculation.
+
+A separate conditional argument concerns the 128 later return samples.
+Suppose setup and return belong to the same activation on the same
+object. If only the reviewed pointer assignments can occur from the
+first test through both return samples, a nonzero pointer requires
+the optional helper. Either reuse or a new assignment can fit. If
+even those assignments are excluded, only reuse fits. The recorded
+reads do not establish pointer continuity or the comparison operand.
+The two getter records cannot inherit these conditions by association.
+
+## The earlier time load cannot be the whole explanation (2026-12-26)
+
+In each getter recording the low scalar in XMM0 represents a number
+above seven. Its exact extended-precision expansion is present in
+slot seven of the empty x87 stack. The first copied parameter replaces
+that residual. An empty tag gives no active operand or provenance.
+
+One candidate setup path loads the time argument into XMM0 for a cache
+update. Nine later calls are required on that path before the final
+virtual dispatch. The matrix calculation necessarily writes XMM0.
+When the trigonometric operations complete normally in range with
+valid storage, its final scalar is a product of two cosines bounded
+in magnitude by one. A later comparison can preserve or replace that
+product. Neither operation explains a time value surviving unchanged
+from the cache update.
+
+There is a second possibility. When the optional context is used,
+the caller stages the time through x87 as the fourth stack argument.
+Every ordinary return from the helper follows a scalar reload from
+that slot, after its own matrix calculation. The following service has
+a file binding that simply returns. An alternate binding permits calls
+that can change the register. No sampled dispatch identifies either
+binding. Two later load and pop pairs on the short path could also
+account for the x87 residual.
+
+Four earlier recordings put the model's inverse kinematics chain
+count at four and show a nonzero candidate context pointer in all
+128 return samples. An existing pointer can bypass the count test.
+A positive count alone does not ensure a successful new allocation.
+Neither earlier setup state nor a common object across recordings
+has been established.
+
+## What survives between the last two samples (2026-12-26)
+
+The repeated reads at constructor return and just before the initializer
+agree on a four-byte slot, a sixteen-byte context and 96 bytes of pose
+storage. Those account for all 116 shared data addresses. The eight
+additional bytes at the last stop hold two output pointers. The pointed-to
+buffers were never sampled in this interval.
+
+The same eight addresses had already held constructor arguments. Five
+bytes differ between those uses. One byte takes the same value at the
+earlier getter return and final stop, with a different value in between.
+The shared stack addresses alone would obscure this change.
+
+Matching the cycle value across independent recordings also loses
+information. The same word appears at 23 of 128 earlier stops. Adding
+the same mask leaves the first stop in each of three recordings, one
+with stored ordinal zero and two with one. Neither field identifies
+a common actor or activation.
+
+## A two-result history query (2026-12-26)
+
+The scalar helper passes a pointer to a zeroed word in its own frame.
+It also passes a separate buffer for the selected indices and fraction.
+Two paths in the query can write one through that pointer. Its own
+success byte controls whether processing continues. At the end the
+helper reloads the full word. A short wrapper preserves that result.
+
+For example, consider one scalar sample at time 1, a supplied time of
+1.25 and a delay of 0.125. With valid separate storage and the debug
+option clear, the target lies after the sample. Both selected indices
+identify the same entry. The query writes one and succeeds. There is
+no second entry for extrapolation. The copy uses the same endpoint,
+and maintenance cannot shorten a one-entry history. The caller can
+return one. Moving the sample to 1.25 allows successful lookup with
+zero completion.
+
+A candidate loop calls the watcher and tests all 32 result bits.
+Nonzero clears the entry's two-byte pending flag. Zero leaves it in
+place and forces the accumulated result to zero. A later successful
+entry cannot undo that zero within the loop. Separate decisions cover
+time reversal, list removal, a change in cycle and the outer method's
+return. The analysis assumes ordinary calls and stable tables. It
+does not identify a live watcher or its state.
+
+## Why a sequence number and time are insufficient here (2026-12-26)
+
+A candidate construction path pairs the cycle field with a scalar
+watcher. It selects flags 1 or 9 from an earlier byte before a later
+clear. A clear after registration cannot establish which flags were
+used. The SDK's client-side animation mode can exclude the watcher
+from automatic interpolation. Later relevance and registration
+changes matter too.
+
+The file's candidate time entry takes a separate delay from the
+watcher. The query subtracts that delay before selecting history
+entries. With two suitable times it can calculate a fraction capped
+at two. Another older entry, sufficient spacing and a mode check
+can select a curved calculation. A separate path can copy a value
+or use linear interpolation.
+
+For close endpoints, one linear arm uses two complementary weighted
+products. Another multiplies the difference before adding the base.
+Those operations can round differently. The SDK's curved mode can
+produce a declining segment from increasing inputs. Its possible
+overshoot does not show that the observed decline used that mode.
+
+The three fitting series do not supply a history buffer. The fourth
+shows why assigning one from the ordinal and time alone would be
+unreliable. Its first eight values differ from the forecast even
+though the ordinal was supported and the time was in range.
+
+## One cell can have a rate without advancing its cycle (2026-12-26)
+
+The first three stored root sequences each have one cell. Their
+references select different local animation records. All three of
+those records have 151 frames at 30 frames per second with no
+section frames. The SDK's older-version adjustment for nonzero
+section frames does not apply to these records. At unit rate the
+150 adjacent intervals span five seconds.
+
+Without a virtual model the candidate lookup uses the local number.
+With one, the sequence owner selects a group. Its animation map gives
+a global number, whose group and local index select a descriptor.
+A local range fallback can select index zero. That does not make an
+empty table valid or validate an earlier virtual access. The ordinary
+single-cell path can check a descriptor flag before reading the cell
+again. Neither lookup establishes the later value.
+
+For the proposed looping-only alternatives, the pose calculation
+can use the caller's cycle. The loop flag permits normalization. It
+does not advance the argument. On the reviewed paths, the first
+frame calculation multiplies by the decremented count, rounds to
+binary32, truncates and calculates a fraction. The integer is passed
+by address. The later value and any delivered frame remain unknown.
+The separate rate path uses positive weights and counts above one.
+
+## The same address can serve different roles (2026-12-26)
+
+At the first and third initializer returns in each of three recordings,
+the frame and output arguments use the same addresses. At the second
+return the stack is deeper. Its sampled quaternion range covers the
+outside stops' frame, pose area and part of their quaternion range.
+
+Within each process, the first and third reads agree at 176 shared
+word addresses in total. A recorded value between them differs in
+every case. This includes 24 positions in the eleven-word pose
+prefix across the three processes. These are comparisons of bytes
+in different roles. They do not show that an active pose array was
+changed and restored within its lifetime.
+
+If individual byte samples faithfully represent ordered states,
+a distinct middle byte between equal outside bytes requires a change
+in what was visible during each interval. Mapping changes can also
+alter the bytes seen at a virtual address. The data cannot establish
+a physical page, a specific write, an uninterrupted allocation or a
+count of independent operations.
+
+## Interpreting a failed ownership check (2026-12-26)
+
+The older getter supervisor checked for one matching game process
+and a live handle. It recorded successful helper returns. The more
+recent guard also checks the foreground snapshot, desktop and clip,
+additional game identities, job ownership, image and window details.
+The older success cannot establish that the newer checks would pass.
+
+In the rejected run a combined ownership test failed before either
+helper. Its first part can short-circuit the child check. The failing
+snapshot was never recorded. Neither earlier clean samples nor a later
+foreground observation supply that missing evidence.
+
+A background failure reported after the first eligibility check can
+escape the foreground's initial error-list test. The watcher in this
+run closed with an empty failure list. Under the reviewed append-only
+behavior this excludes a completed ordinary error report. It does
+not exclude an unsampled conflict. No cause was assigned.
+
+A terminal notice can precede the result of continuing the event.
+A separate result for the same event, evidence of later progress,
+a recorded control decision, peer retirement and final closure answer
+different questions. None can be supplied retrospectively by a test.
+
+## What a blend mask includes (2026-12-26)
+
+On the candidate setup path, a request of minus one takes a stored
+mask. Either of two expansion conditions would set bits outside both
+observed masks. The effective request participates in a readability
+test before a later union with previous and readable bits. Provided
+the forwarded value is unchanged, 0x400 requires an effective 0x400.
+The later 0x600 permits 0x200, 0x400 or 0x600. Neither uniquely
+identifies the original request.
+
+The candidate primary table points to a getter returning the maximum
+finite binary32. This agrees with the SDK default for the candidate
+class. The equal-counter path bypasses the time test and rotation.
+After a counter mismatch the test compares the virtual return with
+the **stored** setup time. For a finite stored time that return clears
+readable and writable masks and stores the incoming time. A positive
+infinity or masked unordered comparison skips the clear. Both mismatch
+paths rotate the accumulated mask and reset it. These conclusions
+require the candidate dispatch and ordinary floating-point execution.
+
+A recorded time belongs to a blend argument. It does not sample the
+earlier comparison operand. A mask update can precede a failure or
+a cache hit. Neither a count of blends nor a count of distinct argument
+times measures cache invalidations.
+
+## Following the saved parent of the base blend (2026-12-26)
+
+Let B be the frame pointer in the base blend. In three older recordings
+the saved parent is B + 0xec. The saved return in the next word is
+client offset 0xbea79. The immediately preceding call in the backing
+file directly targets the base blend. The parent preserves its original
+argument anchor in a separate register, aligns the stack and forwards
+model, positions, quaternions, time and mask. On return it tests a
+header field. This order fits the SDK flex override. The saved return
+does not show that the later test executed.
+
+One more level up is conditional. A candidate setup routine uses the
+adjusted interface, recovers the primary receiver and calls through
+a slot pointing to that override in the file. With ordinary cleanup,
+the setup frame supplies two local addresses 0x800 apart. The parent
+rounds down to a 16-byte boundary before building its frame. That
+rounding discards information about the original argument positions.
+A second saved frame link and return would help distinguish callers.
+
+The three earlier recordings and the failed handoff have different
+evidence. The latter supplies neither parent link nor destination
+bytes. At strides of 16 for quaternions and 12 for positions, 128
+entries fit before the two complete ranges intersect. Entry 129
+of the quaternion array would overlap the first position and the
+first word of the second. No write is implied by that geometric test.
+
+## Sequence diagnostics between the scalar store and construction (2026-12-26)
+
+The setting reference belongs to `r_sequence_debug`. The client
+declaration supplies an empty default string and zero flags. It follows
+a parent pointer to the integer used for comparison. An empty default
+does not determine the live integer. The recorded register pointing to
+the declaration at two earlier stops does not supply the parent's value.
+
+The SDK comparison with `IClientNetworkable::entindex()` fits the
+candidate file layout. Two initialization blocks install the same
+three interface tables. Their type locators describe offsets 0, 4 and 8.
+A successful creation path passes two arguments to a routine that
+stores the first dword at object offset 0x50 before another call.
+There is no proof that the value survives every later operation.
+
+With the third table still installed, the call through offset 0x24
+on the adjusted receiver would read offset 0x48 from that receiver.
+This is the same full word at object offset 0x50. There is no masking
+or handle conversion in the four-byte candidate getter.
+
+On equality the caller prepares a sequence diagnostic. A separate
+floating-point comparison can suppress formatting. Even reaching
+that helper would not establish a visible message. Both paths lead
+to the constructor under ordinary returns.
+
+## Completion, comparison and admission (2026-12-26)
+
+A complete set of rows means the endpoint reader reached the initializer
+pre-call. The nine comparisons answer separate questions. They cover
+two cycle relations, constructor arguments, two sets of published fields,
+two pose-region comparisons, pointer stability and output arguments.
+
+An offline experiment changed both legs of a pair together and followed
+the new pointer where required. It exercised the original plus 511
+altered histories. All remained structurally complete. Each reported
+exactly the chosen set of differing relations. A separate controlled
+recording already demonstrates two unequal pose comparisons in a
+complete record. No alteration was made to any saved observation.
+
+The same word changed consistently at resume, publication and pre-call
+can leave all nine relations true. The earlier getter comparison then
+finds a changed prefix or tail word. Only eleven positions correspond
+to copied parameters. The thirteen others are raw storage. Matching
+output arguments at two stops also cannot establish their external
+identity.
+
+The two output arguments at the initializer pre-call reuse the last
+eight bytes of the earlier constructor argument area. Both words changed
+roles and values at the two stops. Later stack contents cannot recover
+the earlier argument values. No completed record in this study certifies
+use of the pointed-to words.
+
+## A setter can intervene before the getter (2026-12-26)
+
+The signed guard compares a saved sequence against the sequence count.
+If the first value is smaller, it checks the field again for minus one.
+Otherwise it requests zero through a virtual setter. A second read equal
+to minus one also requests zero. A stable two with a count at most two
+would therefore request zero. A zero count would still leave no valid
+sequence. The pose count of eleven cannot stand in for the sequence count.
+
+The examined setter can write the requested value, invalidate animation
+state and enter a secondary update. Its early equality returns would
+leave zero set. The longer path ends through a service. A factory call
+can supply the model cache to the client cell used here. The guard checks
+a neighboring cell. An existing nonzero value there skips the assignment.
+The slot order fits the SDK lock pair, but does not prove a live provider.
+
+The proposed final service path reaches two ordinary returns. One clears
+carry. The other decrements a value after comparing it with one. Only
+an original zero gives carry on this arm, and decrementing zero sets
+sign. The observed getter dispatches have carry set and sign clear.
+
+The calculation depends on the receiver's setter, the final service
+method and the second section method resolving as proposed. None was
+sampled live. With those assumptions, ordinary execution and the proposed
+paths exhaustive, the direct route would require a signed count above
+two. Even then the second field read is not unique. Values two and four
+would both fit the comparison. No current field value follows solely
+from the saved register.
+
+### File-based alternatives
+
+In the candidate model considered separately, the first three fresh
+virtual positions retain their local positions. Each has one blend cell,
+two absent selectors, no pose-driven cycle and no layers. The looping
+flag is common to all three. Their local animation references differ.
+This is a statement about immediate eligibility, independent of which
+model or sequence the getter traces actually used.
+
+The SDK also separates the earlier header differences. The root's flag
+changes fit bump mapping and converted flex deltas. The first include
+has only the latter flag change. The two other shared words fit distinct
+activity and event indexing versions. Both have reset and propagation
+paths. The root's low halfword fits a cache handle in implementation-
+specific storage. No writer has been identified from these samples.
+
+## Comparing all available header bytes (2026-12-26)
+
+The two earlier initializer-return runs contained 32 stops each. Their
+root samples agree over all 408 bytes. The cached first include was
+available at all 32 stops of one run and seven of the other. Those
+39 samples agree over 308 bytes. The comparison used the complete
+observed spans, including the version and runtime fields.
+
+| Sample | Different byte offsets against file candidate, decimal | Equal bytes |
+|---|---|---:|
+| Root | 4, 152, 153, 196, 200, 344 | 402 of 408 |
+| First cached include | 153, 196, 200 | 305 of 308 |
+
+The root's version is 48 in memory and 44 in the file. The native
+adjustment and the SDK helper independently support a narrow explanation
+for this one difference. Under the original file predicates, the routine
+would clear 84 already-zero bytes in fourteen local animation records
+and store version 48. Only the lowest version byte would change. None of
+those stores overlaps the selected include fields, sequence records or
+pose descriptors. The three included files already have version 48.
+
+The surrounding preparation path is different. It writes the low half
+of a handle, zero extended to a full word, into its input. It can call
+several other routines before returning the candidate header. One
+copy-like routine has a decoder warning. An indirect callback is possible.
+No full preparation history follows from the narrower adjustment check.
+
+At all 64 earlier stops the root count was three, the include offset
+337552 and the low handle 249. This handle agrees with the separate
+group-zero observation. The child's own handle was outside its observed
+prefix. No available read intersects the local animation or sequence
+descriptor tables. No read establishes the six flags in memory.
+
+### Why these observations cannot label the getter
+
+The two getter traces expose a receiver table associated in the backing
+image with `C_AI_BaseNPC`. Neither supplies live type information,
+the model bytes, an entity row or an autoplay position. The eleven
+pose words have six to nine matching slots in each comparison against
+the earlier stops. Slots six and seven differ throughout. In the rejected
+run the mask agrees with the first stop of each earlier recording and
+the two buffer offsets agree with the second. Combining them would
+create a record no single stop supplied.
+
+## When the list comes from a cache entry (2026-12-26)
+
+The virtual-model query first checks the integer through the parent
+of a console variable. Static constructor arguments and type information
+identify `mod_test_not_available` with default text `0`. Nonzero
+bypasses this query. The default does not establish a registered value
+in a running process. A null result can lead to the separate cache entry.
+An existing virtual model with zero entries stays on the vector route.
+
+The same counting and copying routines have another pair of direct
+callers. On the examined header-loading route, a nonzero include count
+skips both calls. With no includes, a zero first count skips replacement.
+Neither skip clears an old entry in the examined span. This does not
+establish that any entry had old contents.
+
+With a nonzero first count the helper stores that count before obtaining
+storage for two bytes per index. The caller reads the entry again and
+passes the current pointer and the saved count to the copying routine.
+The next call does not receive a corrected size from the copy result.
+Stability of the entry, header and flags is an assumption throughout.
+
+| Candidate file in order | Includes | Local sequences | Local indices with the flag |
+|---|---:|---:|---|
+| Root | 3 | 7 | None |
+| First include | 0 | 361 | 355–360 |
+| Second include | 0 | 28 | None |
+| Third include | 0 | 63 | None |
+
+The second row describes a file considered on its own. If the root
+lookup returns no virtual model, there is no evidence that the first
+included file's list becomes the root entry's list. The merged slots
+360–365 still depend on the separate construction and ordering assumptions.
+
+## Identifying an activation across shared calls (2026-12-26)
+
+Two grid routes share the same two immediate return sites, one per
+dimension. Their parent returns differ. The direct grid comes back to
+the autoplay loop. The other returns to a rate calculation inside an
+accumulation. Direct calls from the pose calculation to a dimension
+helper also have their own returns.
+
+Primary and transition accumulations can share the setup address and
+the inner return. The next wrapper return distinguishes these two
+routes. A qualifying transition may repeat before autoplay. Its row
+and queue position matter. Later frames and output storage reuse some
+of the same stack addresses. A word found there after reuse cannot
+reconstruct the earlier caller. These are static alternatives. The
+actual transition count, caller chain and actor were not observed.
+
+### A register can stay unchanged
+
+In a standalone test, a scalar memory load copied the low word and
+cleared the upper three. A register transfer preserved the destination's
+upper words. In 96 of 288 cases both forms gave the same result. In 144
+memory loads the low word stayed the same, including 48 in which the
+whole register stayed the same. Equality is compatible with a load,
+a transfer or no operation. Proving a particular read requires evidence
+of the instruction, source and activation.
+
+### Why a plausible join is insufficient
+
+Two fictional dimension paths used the same 288 numeric cases. The
+second active dimension is a control. The six file candidates lack that
+second selector. Among the 576 examples, four different identity tuples
+each recur 144 times. An independent reviewer interchanged earlier rows
+within each group while holding the numeric case and later samples fixed.
+The isolated reader accepted 448 changes to the selector. In 40 cases
+this lost compatibility with a direct mapping and in 40 it gained it.
+The full test also compares against the generated alternatives and
+would reject these edits. No change was found in the sealed examples.
+
+The reader also admitted different values for a single address and a
+missing distinct address masked by an extra word. A count alone cannot
+verify the address set. Earlier passes through the same sites were
+omitted in 504 alternatives. The sample order thus describes selected
+visits and cannot establish a complete event history.
+
+## Reading the middle key in the stored direction (2026-12-26)
+
+A selected three-key axis has two signed intervals. Four candidate tables
+descend and two rise. The code compares the first interval's quotient
+with one. An ordered result strictly greater than one can advance to the
+second interval. Equality stays on the first. A completed unordered
+comparison can also bypass advancement. Earlier loop adjustment has
+a different test that skips adjustment on ordered equality with zero.
+
+The six candidate middle keys are small, nonzero and strictly interior.
+None equals the average of the outer keys. The candidate outer endpoints
+agree with the matching recorded descriptor words after allowing for
+orientation. The middle values come exclusively from the files. There
+was no observation of a loaded key table during consumption.
+
+| Middle value used | Strict advances | Gains against stored | Losses against stored |
+|---|---:|---:|---:|
+| Stored candidate | 78 | 0 | 0 |
+| Physical zero | 122 | 73 | 29 |
+| Mean of outer endpoints | 46 | 39 | 71 |
+
+These are separate comparisons on 39 complete samples of six slots.
+A gain and a loss both change the decision, even if they cancel in the
+total. There is no inference about visible motion or a chosen animation.
+
+### Provider names and actual arguments
+
+The SDK declarations support the distinction between the model-info
+provider taking a header and the cache taking a handle. Under the
+examined desktop declaration order, the two method positions agree
+with the selected indirect calls. The source interface alone does not
+supply the engine implementation. The active count and copy operations
+are on the raw header. A similarly named pair on the wrapper is inside
+a disabled block. The source comparison covered 51 selected spans at
+each of three revisions.
+
+## A second route through autoplay (2026-12-26)
+
+After the initial accumulation, six intervening calls precede the autoplay
+wrapper. The wrapper reloads the setup pointer. A positive signed list
+count allows the client to read an unsigned 16-bit sequence index. It
+looks up a descriptor and checks its autoplay flag again. When that gate
+passes, the client can request both dimensions in a grid calculation
+before another accumulation call. Here the client calculates a rate
+inline. It does not require the separate real-time timing flag.
+
+The static interface chain passes through the model information service.
+The engine substitutes a 16-bit header handle for the header argument
+and transfers control to the cache, preserving the output argument. A
+first reading left this argument list unresolved. The instruction
+and stack evidence supplies the missing distinction.
+
+| Cache result | Pointer and count on the selected path |
+|---|---|
+| Invalid handle sentinel | Clear a supplied output and return zero |
+| Virtual model available | Publish the vector pointer for a nonzero count and a supplied output. Read the count again for return |
+| Virtual model unavailable | Use the separate cache entry's list pointer and count, assuming a valid entry |
+
+An empty virtual list does not by itself select the last path. The virtual
+list update first counts flagged descriptors, sizes storage and then
+performs a second bounded scan to copy 16-bit indices. It does not use
+the second scan's result to revise the recorded size at this site.
+Matching counts need not mean matching membership.
+
+### A conditional file prediction
+
+Assume a fresh empty model, all four groups in the observed file order,
+successful resolution, stable fields and no later owner changes. The
+cumulative distinct label counts are 7, 366, 391 and 454. Only the first
+include contains autoplay records. Its local indices 355–360 have unique
+labels and become candidate virtual indices 360–365. Each has one active
+axis, three keys, no auto-layer and a different potential pose slot from
+3 through 8. Four key tables descend and two rise. None has an exactly
+zero middle key. The observed records do not supply a live sequence
+table, list, or later call with which to test this prediction.
+
+## Sequence ownership and candidate coverage (2026-12-26)
+
+A virtual model has its own sequence count, separate from the local header
+and from the number of pose parameters. A virtual lookup can resolve a
+group, then reload the sequence table to obtain its local index. On the
+core's upper-bound fallback the code assigns through the supplied descriptor
+pointer. The assignment covers 53 words, including 15 floating-point
+load and store pairs. The source and destination may coincide. No change
+to a live descriptor has been observed.
+
+On a successful fresh append the empty root starts in local sequence
+order. A later label match tests the override flag of the **current
+owner's descriptor**. If it is set, the incoming record can take ownership
+without changing the slot. Lookup registration follows the group loop.
+Duplicate new keys within one group need separate treatment. A cached
+virtual model can skip fresh construction entirely.
+
+| Stored group | Local records | No active axis | One axis | Two axes | Real time |
+|---|---:|---:|---:|---:|---:|
+| Root | 7 | 6 | 1 | 0 | 0 |
+| First include | 361 | 301 | 50 | 10 | 1 |
+| Second include | 28 | 27 | 1 | 0 | 1 |
+| Third include | 63 | 63 | 0 | 0 | 17 |
+| Total | 459 | 397 | 52 | 10 | 19 |
+
+All nineteen real-time records have both selectors missing. Every raw
+cycle field equals zero, yet none enables pose-driven cycle timing.
+Under the earlier group-map correspondence, the 72 active fields
+refer to slots zero through eight. This says nothing about other ways
+of reaching slots nine and ten.
+
+The files contain 454 distinct labels. Four classes cross groups and
+none repeats within a group. No stored record sets the override flag.
+Taking the first record per class leaves 71 active dimensions. Root local
+one has none. Root local five has one. The local counts, conditional
+ownership and a later live selection are three separate observations
+to verify.
+
+## From a dimension selector to a possible array read (2026-12-26)
+
+The direct calculation passes the borrowed array as the second argument
+to two dimension calls, for axes zero and one. They precede the timing
+decision. The sequence can fall back to zero on a signed upper-bound check.
+There is no independent lower-bound check at that site.
+
+For each dimension the helper takes a local selector from the sequence
+descriptor. With a virtual model the mapper uses the sequence's group
+and that group's local-to-global pose table. An input of −1 bypasses the
+table. Without a virtual model the selected mapper returns its input.
+The current SDK adds local bounds checks. All three source revisions
+also check group and remap membership in the virtual path. These explicit
+checks are absent from the bounded retail mapper. Earlier validation
+remains a separate question.
+
+| Condition | Operations in the selected code |
+|---|---|
+| Mapped dimension is −1 | Write two zeros and return before loading the pose pointer |
+| Other mapped dimension | Resolve a descriptor, read its loop field, then load one indexed scalar from the pose array |
+| Real-time flag set | Rate calculation takes priority and can request both dimensions again |
+| Real-time flag clear and cycle driven by a pose | Map a separate selector and take zero for −1 or the indexed word otherwise |
+| Neither flag set | Bypass that direct cycle load |
+
+A zero loop value can skip later adjustment. It does not guard the preceding
+scalar load. Descriptor resolution can use a canonical pair from a different
+group. In seven earlier samples, a cached child alias had a loop of 360
+while the root descriptor for the shared slot had a loop of zero. Selecting
+the alias by name could therefore give a different interpretation.
+
+Two sets of 32 earlier initializer-return samples contain four complete
+group remaps over eleven slots. Three groups share slot zero. One group
+has a remap even though no canonical pose pair belongs to it. A saved
+object field contained one in every sample. The caller reloads that field
+later. Neither its future value nor a mapping from that candidate to a
+local sequence is established. These records are separate from the
+rejected handoff attempt.
+
+## What the flags and stack arguments can distinguish (2026-12-26)
+
+A rejected observation retained arithmetic flags immediately before a
+constructor call. Two paths can reach that site. On one, an unequal
+comparison sets the flags. On the other, the caller discards 32 bytes of
+arguments after a diagnostic. The intervening address calculations and
+pushes leave those arithmetic flags alone. Assuming ordinary returns, a
+stable frame and unchanged instructions, the stack adjustment cannot
+produce the observed flags. The unequal comparison can. Neither branch
+was directly observed.
+
+The comparison's left operand on that path is zero. The sign and overflow
+flags restrict the right operand to positive signed words. An auxiliary
+borrow excludes a zero low nibble. Even parity of the negated low byte
+leaves 120 possible low bytes. Each occurs 2²³ times. That leaves
+1,006,632,960 bit patterns before any application-specific constraints.
+This cannot identify the virtual return.
+
+The default setup wrapper uses its receiver to supply a model and mask
+along with two caller outputs. A later accumulator can pass the borrowed
+pose pointer as its seventh argument to an optional callback and to the
+direct pose calculation. Those are separate reads of the context field.
+The latter call uses temporary outputs. A false result can bypass local
+blending and still reach nonlocal layers.
+
+One such layer path uses the borrowed pointer and a mapped index in a
+scalar multiplication. It requires a positive layer count, a nonlocal
+record, passage through an earlier comparison, pose-based timing and a
+mapping other than the missing-index sentinel. Recursion alone cannot
+establish this read. No valid index, observed value or completed call
+follows from static reachability.
+
+## Diagnostic interval from an incomplete retail run (2026-12-26)
+
+**The retail attempt failed clean acceptance.** The observer flushed the
+last marker. In the reviewed code this precedes the call to continue
+the event. The records establish neither that call's outcome nor
+subsequent progress.
+
+Within the retained interval, one lifetime and one module generation account
+for 43 consecutive stops. The getter's count helper returned eleven at each
+of twelve checks. The eleven sampled source words agree with their destination
+samples and with the prefix at caller resume. Thirteen remaining words agree
+at the two sampled endpoints. They have no established parameter meaning.
+
+At the scalar load, the low word of XMM0 changed. Its upper 96 bits were
+already zero. The object and stack samples agree with the new low word.
+The constructor arguments and the later four-field samples agree on a
+wrapper, mask, borrowed array address and zero callback. The same nonzero
+context address appears at return and immediately before the initializer
+call. The two output addresses agree with the earlier samples.
+
+These are relations between retained samples. Neither a read by a later
+consumer nor continuous equality between stops follows. Four source words
+differ from the earlier successful getter run. The two records come from
+separate processes and have no established actor correspondence.
+
+## What the animation context borrows (2026-12-26)
+
+The client path in Source SDK `game/client/c_baseanimating.cpp` calls the
+getter before sampling cycle and constructing the bone setup context.
+Source SDK `public/bone_setup.cpp` stores a pointer to the caller's parameter
+array. The default initializer takes the header, mask and two output arrays.
+Accumulation is a separate possible consumer. The SDK server follows a
+different path. The source names remain interpretations of the retail code.
+
+Across three SDK revisions, 33 of 34 selected spans matched after line-ending
+normalization. A local shared-index check in Source SDK `public/studio.cpp`
+changed. It can affect later evaluation of an invalid index. The selected
+getter and handoff spans agreed.
+
+A separate test program exercised five short instruction windows with
+substitutes for the allocator, virtual call, diagnostics and receiver.
+In four calls the sampled context held the header wrapper, mask, array
+address and zero callback. Both original output addresses reached the call
+site. The changed-data test preserved that arrangement while the first
+parameter differed from its value at caller resume. The last selected
+stop precedes the initializer call. The samples cannot show a later
+parameter read or rule out writes between stops.
+
+## Handoff provenance fixture remains offline (2026-11-06 MM–MN)
+
+Twenty-four authored examples cover twelve raw cycle patterns, partial frontiers, null allocation, unavailable/symmetrically changed reads and coherent endpoint changes. Fifty-four primary and twelve independent malformed controls reject. Independent review confirms six exact static phase sites and all 24 paired-read records. Four additional coherent changes remain diagnostics; opaque masks and coherent fictional TID renaming remain admissible authored examples. No actual RPM/debugger/OS-event/code proof is supplied, so no contiguous native handoff or pose-word consumption follows.
+
+The final inventory matches twenty selected frozen roots without rerunning producers or admitting rejected results. Original lexical evidence paths, checker corrections and prior ownership deferrals retain their scope. Native getter history, conditional FP replay, static context forwarding and offline provenance examples remain distinct evidence categories.
+
+## Conditional replay agrees with sampled native FP state (2026-11-06 MJ)
+
+Under the independently extracted native getter-entry state, the exact retail getter/count/dispatch windows in an authored carrier reproduce the eleven finite normal source words. The meaningful 235-byte post-state matches both retained native post-store and caller-resume states. Relative to the seed, only retained empty ST7 payload bytes at offsets 149–153 change. The zero-count control preserves all meaningful bytes and untouched outputs. Raw FX512 images remain retained, with reserved bytes excluded under the established explicit ranges. This does not make the fixture a replay of the full retail caller or identify the actor.
+
+The separate static handoff review confirms a pointer publication boundary rather than a pose-array copy. Intervening virtual/optional logging calls and MOVSS prevent extending getter-only FP equality or no-write claims across that path. Relocation examples are static conditional transformations, not loaded observations. The native contiguous getter-to-context handoff and later accumulation remain open.
+
+## Native getter samples admitted (2026-11-06 MG–MI)
+
+The first independently admitted selected retail history contains twelve actual signed count returns of 11 and eleven equal pre-FLD/post-FSTP float-word samples, then getter return and caller resume. The selector's eligibility snapshot remains separate from returned EAX. All 38 stopped FP images retain CW 027f, SW 4037, MXCSR 1fbf, empty tags and unchanged eight-XMM bytes. The final sampled output prefix agrees; tail endpoint equality does not exclude intervening writes.
+
+Only the exact 106 retail dispatch/getter/count bytes are admitted by the retail adapter. Authored carrier setup, epilogue and alternate-target machinery are excluded. The separate prelaunch review replays all 178 authored records and accepts a coherent changed-count transcript only as a conditional parser diagnostic. The actual native capture has no forced fixture configuration. MI independently reviews raw contexts, lifetimes and instruction semantics and rejects 47 additional mutations. Unchanged raw DR6 refusals and armed thread exits are retained as explicit ownership outcomes. No named actor, model correspondence for this selected object, downstream consumer, rendered pose or campaign/Rust parity is inferred.
+
+## Selected getter evidence remains authored (2026-11-06 ME–MF)
+
+The first exact candidate with stable current virtual count11is selected, while actual EAX count returns remain independent evidence. Three authored runs cover normal completion, dormant-state refusal and24-store budget retirement before a25thwrite. Their178stops/214context triples preserve saved ownership and stop new arming after selection. Full output/FP baselines remain equal. No claim of retail getter execution is made yet.
+
+MFexplicitly preserves two checker issues: the former alternate is now refused because the selected protocol accepts only the exact getter; and frozen ME/MD direct report comparisons lack integer-key JSON normalization. A separate adapter changes exactly one comparison per checker, compares every recomputed field and passes full suites. Original source, reports and captures remain unchanged. These are offline admission issues, not failed/native captures or relaxed target evidence.
+
+## Authored loaded getter history boundaries (2026-11-06 MA–MD)
+
+The exact retail getter/count/dispatch windows now execute in an authored PEcarrier with actual file/path/load generation evidence. Two same-base generations and22thread lifetimes per run are separately keyed. One execution slot moves through the actual indirect target entry, signed count returns, pre-FLD, post-FSTP, getter RET and caller resume; TF is never set and no target-memory write is used. Unknown targets are refused before arming their raw addresses.
+
+Independent raw admission yields940stops/12462reads/988context triples,262sampled stores and288signed returns. Every requested/actual non-debug DWORD is preserved except the explicit WOW64 reserved EFlags bit1 relation. Two actual dormant comparators are refused unchanged; selected-module idle retirements restore saved debug state. Current fixtures have stable per-call counts, no numeric TID reuse and no active-call unload. Foreign-event/activation occurrences are668normal/324controls, not992unique OS events or proof excluding concurrent writes.
+
+This remains authored fragment execution, not full retail caller/history, entity/actor identity, a later pose load, final/rendered pose, campaign completion or Rust parity. The single selected activation and its cap cleanup remain separate work. Original916aggregate is retained and explicitly corrected by the accepted940closure.
+
+## Current native object/list/type evidence (2026-11-06 LW–LY)
+
+One freshly guarded normal-build capture reaches32client initializer-return stops. Independent raw object and list interpreters plus the separate PE-based type interpreter reproduce192object/704list/640type reads. Current raw handle1b3301h selects entry301h and serial1b3h; the bounded row points to the independently observed object at every stop. The current three-prefix/COL/type-name/primary-slot/thunk bytes match C_AI_BaseNPC metadata. Returned hierarchy pointers are compared at bounded expected addresses and are not followed.
+
+LW's80local entries/214bindings and LY's separate4/24seal preserve source, raw records, screenshot and cleanup.154additional corruption controls reject. Coherent pointer disagreement remains a valid list diagnostic; full module proof rejects nongeometry header alteration accepted by size-only extraction. These controls are copied diagnostics, not actual native mutations.
+
+Actual current index equals masked entry in these samples; this is not a general index/handle identity rule. There is no named scene actor, entity lifetime, earlier getter/cache history, conversion execution, hierarchy walk, final/rendered pose, campaign completion or Rust parity claim. The screenshot is title-card context only and the startup Fontconfig error remains.
+
+## Same-stop list and static conversion boundaries (2026-11-06 LG–LN)
+
+LG appends an authored RW/nonexecuting zero-fill section to the fixture DLL while preserving all original section bytes and exact initializer401. The host supplies list/RTTI/consumer data; copied creator/consumer bytes are never executed. Full36 selects33distinct nonsentinel entries and three sentinels. Every LI read joins through its capture record to the20-field stopped identity, successful OI handle and loaded module size/generation. Nine OI refusals in the separate control capture produce dependency refusal with zero list reads. These are authored foreign-process fixtures, not current retail list initialization or row membership.
+
+Static LH/LI show that the selected handle wrappers first dispatch lookupslot8, then null-check and dispatch networkable slot10h or entity slot18h. The retained candidate primary entity/base slots18h/1ch both target exact identity thunk10074960. Current loaded candidate slots/code and conversion execution remain unobserved. The indexed wrapper checks signed negative input but has no upper bound/serial check and cannot replace bounded handle reads. SDK method names remain inferred correspondence.
+
+LM's bounded type reader admits exact current-metadata consistency in authored fixtures only. A valid larger caller extent is a coherent input diagnostic, not an observed module header. The original false-corruption check remains rejected and pinned; a separate corrected admission preserves captures and source pins. No named actor, entity lifetime, getter/cache history, composed/rendered pose, campaign completion or Rust parity follows from these results.
+
+## Direct entity-list root and bounded read contract (2026-11-06 LA–LE)
+
+Exact retail bytes and relocation sites establish interface I=M+4bf344 and complete instance B=M+4af330 for admitted client base M. The factory is a six-byte direct-address return, not a mutable pointer-slot load. Constructor writes and paired COLs independently agree on subobject displacement10014. Current initialized instance bytes remain unobserved; both instance addresses are in zero-filled writable data. The selected array has4096rows/16bytes, with pointer/serial8 at B+4+16*(handle&fff). Cached SDK handle constants remain inapplicable to this exact retail consumer.
+
+LE's authored self-process result covers237cases/3180actual reads; it admits creator6, two current vptrs, two COL cells, two COL20records, type-name24, slot8target4, consumer51 and row8, then exact reverse rereads.22real stage faults,11reverse mutations,176injected callback API outcomes and45offline corruptions pass. Nonzero BOOL is not restricted to1. Stable mismatch/null/disagreement are explicit diagnostics. This reader has not yet run in the retail game or an integrated stopped event. LC's sole ownership check refused before spawn on the foreground owner game, and independent LD confirms no capture occurred.
+
+## Retail capture deferral and exact handle-consumer boundary (2026-11-06 KS–KW)
+
+The separately reviewed normal-build retail producer is deferred before spawn. At 13:49:30 UTC its fresh guard found a preexisting hl2-bevy process and refused before settings snapshots, launch pins, command construction or debugger/game spawn. Cursor was unconfined. All 180 prelaunch source bindings remain unchanged; independent KU control-flow and absent-artifact checks confirm zero actual native attempts and no retail object-word observation. The existing game and cursor received no control. This root is frozen; another capture requires a new root and fresh guard.
+
+Offline KW binds the selected CClientEntityList consumer to 51 exact retail instruction bytes and static interface/locator evidence. It rejects raw handle ffffffff, uses entry mask fff and unsigned serial shift 12, compares the row serial, then returns the current raw row pointer or zero. The cached SDK constants instead use mask ffff and shift 16; preserve that difference. For the selected complete-list/interface displacement, row pointer and serial are at complete base+4+16*entry and base+8+16*entry. These are static relationships and authored arithmetic, not current loaded list/handle observations or lifetime proof.
+
+Next use a fresh-root passive object-word capture only after ownership clears. Any later entity-list join first needs a byte-bound current loaded list/interface pointer, module-generation and same-stop reader admission. Sentinel, serial mismatch, null pointer and pointer disagreement remain explicit outcomes. No target lookup/cache helper may fill a missing witness. Named actor/entity lifetime, earlier getter history, loaded RTTI, composed/rendered pose, ordinary campaign completion and Rust parity remain open; first_map_finished:false.
+
+## Passive raw object words: authored admission (2026-11-06)
+
+The admitted reader performs six symmetric reads around the three selected fields and calls no target function. Authored integrated observations preserve negative/sentinel raw index and handle values without inventing semantic validity or handle-bit decoding. A separate control build demonstrates actual invalid-HANDLE API refusal and local reverse-buffer disagreement while the enclosing nested/model snapshots remain valid. Those controls establish observer branches; they are not retail source-memory failures or races. The normal build and a future native root retain a separate admission boundary.
+
+## Current loaded pose metadata and object-field boundary (2026-11-06)
+
+The earlier KH capture, now independently compared offline, retains 32 current initializer-return snapshots. Group 0 directly reads the root gman_high.mdl header and its move_yaw descriptor. Group 1 passively reads an existing Humans\male_shared.mdl cached header with nine local descriptors: move_yaw, aim_yaw, aim_pitch, body_yaw, spine_yaw, neck_trans, head_yaw, head_pitch and head_roll. The current canonical map uses root local 0 and group-1 locals 1–8. Group-1 local 0 is an alias candidate under the observed map; this is not an earlier getter-use observation. Null group-2/3 slots are unavailable, including the two canonical group-3 entries.
+
+Across the four pinned owned candidates, every available group has exactly one selected-field correspondence: magic/checksum, all 64 header-name bytes, declared length, local pose count/table offset, complete local descriptor words and exact bounded raw names. The 32 root comparisons explicitly allow only owned v44 versus loaded v48; the other 32 matches are equal v48. This establishes bounded current metadata correspondence, not full loaded-file identity or execution of conversion.
+
+The retained symmetric object-prefix words also map relative to the admitted image to three static vtable/locator candidates whose raw class name is C_AI_BaseNPC. Exact retail setter/getter instructions locate a raw handle word at outer object+ach. An exact secondary-interface getter and caller adjustment locate a current index candidate at outer object+50h. SDK interface names are correspondence inferences; the loaded RTTI/slots and raw index/handle values have not been read. Do not decode handle bits or infer a named actor from the model/class. A future passive reader must retain raw values and the same stopped identity.
+
+Relocation and imported-source caveats are independent of these data boundaries. Historical path witnesses are preserved; two currently imported parser copies have pinned-byte equivalence without direct prelaunch path pins. No actor/entity lifetime, cache lifetime, earlier getter consumption, composed/rendered pose, campaign completion or Rust parity is established.
+
+## Authored stopped metadata and independent review (2026-11-05 KC–KE)
+
+KC admits49 actual stopped fixture contexts/84 selected groups with1828 passive metadata reads and304 range-checked global/local descriptor associations. This uses authored headers around retained exact initializer/wrapper/caller fragments; it does not observe loaded native child models. Integrated outcomes are all stable. Refusal coverage remains KB standalone evidence. KD independently parses and recomputes all152 raw reader cases, with237 added corruption controls and no material C/Python disagreement. Its initial control draft expected a semantic instability result where strict trailing-row exhaustion rejected first; only the audit expectation changed. KE freezes six roots and verifies all local/external hashes without altering earlier inventories.
+
+## Passive pose metadata geometry and transport (2026-11-05 KA/KB)
+
+Exact retail geometry confirms that a VM pair selecting group zero indexes the root directly, bypassing cache slot zero. Nonzero groups resolve a separate header before applying the local20-byte descriptor index. A descriptor's signed first word is relative to that descriptor. Negative deltas can be valid; a zero count does not consume its unused table offset.
+
+The standalone Windows reader validates IDST/version48, a0x134-byte prefix, signed logical length/count/table bounds and bounded NUL spans. Explicit budgets are64 MiB,64 poses,16 groups and128 name bytes; these may refuse valid larger inputs and are not retail limits. It preserves raw name bytes and flags/start/end/loop words, including empty/non-ASCII names and unusual IEEE values. Nonzero groups require neutral mutex words and equal saved/live epoch before reading an existing slot. Successful reads reverse the same original address plan. Equal endpoints do not establish lifetime or exclude ABA changes. Actual loaded descriptors and their global-index assignment require independent VM/group/current-model joins.
+
+## Retail virtual pose map and descriptor boundary (2026-11-04)
+
+All 32 accepted retail stops show canonical pairs `(0,0)`, `(1,1)` through `(1,8)`, then `(3,0)` and `(3,1)`. The four local-to-global vectors are `[0]`, `[0,1,2,3,4,5,6,7,8]`, `[0]` and `[9,10]`. This matches the owned candidate structure, including the two duplicate aliases into global slot zero. The raw group-handle words are present. The loaded descriptor names and their exact ranges and loop fields remain unresolved.
+
+The exact client group-header helper tests a saved wrapper epoch against a live counter before using the cached header-pointer vector. Stale or absent slots can take mutation and fallback paths. The datacache resolution also traverses a separate generation-checked resource handle before reaching data. The capture sampled wrapper metadata without reading its epoch or vector targets. Observing existing slots under a validated live epoch gives a smaller next witness than invoking a cache accessor.
+
+## Owned virtual-pose mapping and raw live witnesses (2026-11-04)
+
+The pinned retail datacache path appends or aliases each model group's local descriptors against the prior groups. JF independently predicts 11 canonical pairs from four owned model files with local counts 1, 9, 1 and 2. Reordering groups or omitting one duplicate-only include can preserve the count. The first `move_yaw` descriptor retains its flags and loop fields in the candidate, while matching later descriptors contribute the endpoint merge. Both gesture descriptors preserve their authored reversed endpoints. Candidate ordering and names remain separate from the live count.
+
+The current-map reader bounds the VM pair and group vectors, group handle word and each local-to-global remap. It re-reads the same addresses in reverse. A stable raw handle, pair or index records a current value. Loaded studio-header and descriptor association require their own witness. The integration is fixture-admitted and the native attempt deferred before spawn.
+
+## Current poseparameter state and earlier getter boundary (2026-11-04)
+
+JA's 32 guarded Windows startup samples observe the same active virtual-model count of 11 at the initializer return. The current loaded header for `gman_high.mdl` has one local poseparameter and three direct includes. JB independently recovers both count words, the wrapper prefix, frame, context and full 96-byte stack span from the stopped reads. The first 11 words have 352 positive-normal float32 encodings and 31 distinct tuples. The trailing 13 words have 22 distinct raw tuples, including encodings that would represent subnormals or signed zeros under float32 interpretation. The later count labels a measured span. It cannot establish the earlier getter's writes or which words downstream code used.
+
+JD normalizes the three raw object prefix words against the same client generation. The primary word maps to client RVA `0x37119c`, a unique exact static `C_AI_BaseNPC` candidate. All three static locators share the type and hierarchy and give offsets 0, 4 and 8. The primary table's static slot at `0x371410` names the candidate getter. The loaded slot, RTTI and earlier dynamic dispatch were outside the recorded ranges. An object address and a static type candidate supply no entity handle, lifetime or named actor.
+
+JC binds the earlier indirect call at preferred address `0x100a9bdb`, its return at `0x100a9be1` and the candidate `0x100a46d0`. The first signed count is returned at `0x100a46e8`. The loop reloads it at `0x100a4705` after each x87 store. The bounded later base path may remap an axis and load one float32 word at `0x1009a9dc`. The no-index branch skips that load. These are exact static paths with authored shape controls. The dynamic earlier copy, any live axis load, full pose and actor/frame association remain open.
+
 ## Current-count observer integrated (2026-11-03 HH)
 
 The current-count reader is now admitted inside the authored nested observer with shared stopped identity andindependent model-prefix agreement.49samples cover full/partial caps, current local/virtual count routes andunchanged caller FP. This closes the integration prerequisite only. Actual native nested/current count, earlier getter consumption, loaded vptr/dispatch, actor/entity/cache ownership andcomplete pose/campaign/Rust parity remain unobserved. No further native attempt follows the owner-game deferral in this window.

@@ -1,5 +1,275 @@
 # Design
 
+## Campaign validation across systems (RY–SI)
+
+Keep a run's input identity, package identity and observed results
+together. Compare a release package only after the executable and
+asset manifest have both been checked. Run the existing picture and
+replay groups before interpreting a new walk. Isolate the first changed
+label before changing any expectation.
+
+The next exercise spans movement, spawning, goals, squad coordination,
+mounted weapons, vehicle damage, water, sound and map transfer. Align
+events inside each map and carry the transition as an explicit boundary.
+Pair actors by lifetime and entity identity before using names. Distinguish
+request, dispatch, visible effect and later state. A scheduled output or
+an advanced route index alone cannot establish the player received the
+intended result. Treat absent samples and truncated records explicitly.
+
+## Comparing sampled times with sampled cycles (2026-12-26)
+
+Compare the paired frame time and object field within each earlier
+series. Test the nominal rate and a single free slope with explicit
+rounding and wrap assumptions. Distinguish an unrestricted mathematical
+fit from a plausible inference about the running client.
+
+Early inspection suggests a plateau, a near-linear middle and a
+curved end. Treat any fitted breakpoints as exploratory. Compare the
+SDK registration and interpolation rules with selected client evidence
+before assigning any mechanism. Report mismatches and avoid using
+a reused sample as an independent prediction. No external capture,
+track access or change to the game.
+
+## Timing behind the first three sequence alternatives (2026-12-26)
+
+Follow only the three previously identified single-cell references.
+Check how the local animation table and virtual group map could resolve
+them. Read descriptive fields from the authenticated candidate regions
+and compare the selected SDK and client timing paths. Distinguish frame
+count, rate, duration and a caller-supplied cycle. Test one-frame and
+invalid cases separately. Check exactly which fields the earlier
+recordings could supply. Do not decode animation tracks, recreate
+content or infer a live selection from the file candidate.
+
+## Physical address reuse across stops (2026-12-26)
+
+Compare the first three initializer returns in each earlier recording.
+For any shared address, retain both stop keys, the byte range, the
+meaning of the buffer at each stop and both observed values. Separate
+the eleven pose words from the unclassified tail. Check which earlier
+unselected output positions were later sampled under another mask.
+
+Compare actual same-address differences with what a statically matched
+frame or buffer offset would predict. A changed value bounds a difference
+between observations. It cannot identify a writer. Equal endpoints
+cannot exclude intervening changes. Never fill gaps using another stop.
+
+## Checking the gap between a terminal stop and shutdown (2026-12-26)
+
+Review which notifications were possible before the terminal event's
+continuation result and which facts the control check could lose.
+Compare the older and current guard predicates using only their
+recorded inputs. Keep missing observations unknown.
+
+Use an inert producer and an isolated reader to test a separate
+continuation receipt, partial or duplicate records, reordered evidence,
+a refused decision and a failure after an apparently positive record.
+No control action may result from these tests. They have no game,
+debugger, input or desktop integration. Check closure independently
+of every intermediate decision.
+
+## When setup reuses or clears readable bones (2026-12-26)
+
+Trace the counter comparison, time source and mask decisions leading
+to the candidate call. Keep the requested, accumulated, previous,
+readable and forwarded bits distinct. Compare the selected client
+slot and SDK default. Test the floating-point decision separately with
+finite and exceptional values. Use explicit state assumptions to count
+possible histories and show how unobserved calls could change them.
+Repeated times or masks are insufficient to establish frame boundaries.
+Keep all checks offline.
+
+## Parent frames and output addresses (2026-12-26)
+
+Start from the earlier recorded initializer returns. Follow each saved
+frame and return address as far as the sampled memory allows. Bind
+a proposed parent to the exact call, its argument order, alignment
+and frame delta. Compare that evidence with the SDK's output buffer
+allocation and the caller's own mask and time sources. Keep the
+original argument anchor distinct from any aligned frame pointer.
+
+Separately test which output ranges could overlap each other or the
+published inputs in the rejected pre-call. State count, stride, range
+and non-wrapping assumptions. Check whether any recorded samples
+actually cover the destinations. A matching address difference alone
+cannot identify a caller, model or completed write. No new retail
+observation, change to runtime code or assumption of continuous history.
+
+## Residual handoff failures under fabricated inputs (2026-12-26)
+
+Check the decisions for invalid header geometry, changing peer ownership,
+ordinary pair failures and late outcomes. Where possible exercise isolated
+predicates from the reviewed recorder with fixed data and a synthetic
+clock. Compare results with an independent expectation for each sample,
+including errors on either leg, unequal successful samples, the last
+admissible tick and the first late tick.
+
+Keep this work separate from capture and control. No process access,
+game input or new retail run is needed. Distinguish a decision reached
+on invented data from one reached in a controlled process or in retail.
+Check whether a locally successful terminal record alone could admit
+a changed handoff.
+
+## Checking the unobserved precursor (2026-12-26)
+
+Follow only the sequence test before the getter, the selected table's
+possible repair call and the last operations on the ordinary return
+paths. Compare the SDK role, stored image, retained flags and any
+unchanged registers. Verify all indirect associations separately.
+A backing-file slot cannot stand in for a live dispatch. Identify
+which outcomes depend on ordinary control flow and which fields were
+never observed. Keep the two getter processes separate. No target
+execution or gameplay changes.
+
+## Relating file headers to earlier observations (2026-12-26)
+
+Check the selected header load and version adjustment, including the
+stores that can precede list selection. Compare the SDK with bounded
+image evidence and the four authenticated file regions. Keep explicit
+stores separate from effects of intervening calls and callbacks.
+
+Index only the relevant reads in the existing observations. Test
+whether the include count, handle, vector fields and actor associations
+are available at the same stop. Treat an absent field as unknown and a
+matching value in another run as a separate sample. Document what would
+still be needed for a contiguous handoff. No new target observation.
+
+## Checking alternative lists and incomplete histories (2026-12-26)
+
+Follow only the previously identified list provider and direct references
+to its two scan helpers. Check whether a separate entry is written, the
+conditions for the write and what can be inferred when the virtual model
+is absent. Compare exact stored records with bounded instruction evidence.
+Separate the caller's eligibility from the contents of a live cache.
+
+Use the existing records to distinguish terminal readback, continuation,
+later progress, retirement and clean shutdown. In a separate fictional
+study, test actual selector and mapping witnesses, distinct addresses,
+simultaneous values and coverage of repeated visits. Include a coherent
+alternative to show where consistency still falls short of identity.
+No fresh retail launch or game change is part of these checks.
+
+## Distinguishing an observed call from a plausible route (2026-12-26)
+
+Audit which ownership, read, timing and cleanup checks were exercised
+in a controlled program, in the rejected trace or only inspected in source.
+Test a file-only decision journal on synthetic data. A record must identify
+the attempt and stage, preserve the first failing or unknown check and
+distinguish skipped checks. Check incomplete writes, changed data, reused
+records and expiry. A complete journal is only one prerequisite.
+
+For a possible later scalar sample, trace caller returns, frame origins
+and the selected invocation independently of the numeric value. Retain
+alternative routes that share the same instruction. Test whether a
+record with missing or inconsistent evidence can be mistaken for an
+observed read. Use existing data and authored test records only. Do not
+change the live observer or start another game for these reviews.
+
+## Interpreting three-key inputs (2026-12-26)
+
+Check arithmetic controls at the recorded stops and distinguish them
+from the controls a later consumer would need. For the six candidate
+axes, preserve authored ordering and an interior key that may differ
+slightly from zero. Compare exact arithmetic with independent scalar
+rounding tests near the interior boundary. Keep all file inputs conditional.
+Do not fill missing per-stop descriptors or claim a later selected value.
+
+Cross-check the source names and declaration order for the two provider
+interfaces separately from the pinned image and from any actual runtime
+connection.
+
+## Automatically played sequence candidates (2026-12-26)
+
+Check the bounded list update after included headers are processed.
+Separate the number of matching sequences, allocated list size, copied
+indices and the list a client might obtain later. Verify the element
+width and the conditions for the two scans to agree.
+
+Independently count candidates under the successful fresh-append
+assumption. Trace the later client call, intervening operations and
+repeated flag checks. Identify which data would be needed to distinguish
+a later possible read from the initial root sequence's missing selectors.
+Keep the entire study offline.
+
+## Bounding local sequence candidates (2026-12-26)
+
+Limit the file review to the previously matched root and three direct
+includes. Verify each archive region, descriptor span, relative back
+reference, dimension and selector. Check layer selectors separately.
+Use the earlier pose maps only under an explicit correspondence assumption.
+Count local records separately from distinct labels and virtual indices.
+
+Trace the sequence count, fallback and merge decisions in the selected
+private images. Check which entry supplies the replacement flag and when
+a new label can take an index. Keep candidate file order, conditional
+virtual order and a future observed mapping separate. No runtime change
+or new retail observation is part of this work.
+
+## Conditional pose consumers (2026-12-26)
+
+Follow only the previously identified direct calculation and its dimension,
+mapping and rate calls. Match each selected instruction to the pinned image.
+Test argument order, index provenance, missing-index behavior and priority
+among timing flags. Separate a forwarded pointer from a load through that
+pointer. Track calls whose internals remain outside the checked intervals.
+
+Compare the inputs those instructions need with the fields available in
+the earlier bounded model records. Keep missing group, sequence and index
+data explicit. Do not combine independent processes into a synthetic live
+observation. This review requires no game launch or runtime changes.
+
+## Offline checks after an incomplete handoff (2026-12-26)
+
+Compare the flags recorded at the constructor call site with the last
+flag-setting instruction on each possible path. Test the arithmetic
+independently on controlled inputs, including examples where both paths
+could leave the same flags. Check the constructor's return against the
+nonzero and null publication cases. Keep compatibility with a path distinct
+from observing its calls or identifying a virtual target.
+
+For the next consumer, follow the bounded static argument route from the
+initializer through the later accumulation wrapper. Separate output buffers,
+the borrowed parameter pointer, optional callbacks and an actual indexed
+word read. Use only already identified code regions and source anchors.
+No new retail execution or runtime implementation is part of these checks.
+
+## Conditions for a single retail handoff observation (2026-12-26)
+
+Use the existing guarded launch with a private write location. Admit only the
+reviewed executable and client identities. Verify the loaded extent before
+address arithmetic and compare each relocated instruction window. Distinguish
+the two initial loader exceptions by origin, thread, order and chance. Stop on
+ambiguous ownership, an interrupted selection or an active unload. Check the
+current debug state before retiring idle ownership. Keep thread exits separate.
+
+Bound journal writes during recording. Measure the deadline through the final
+read and retain the result of that read even if the endpoint arrived late.
+Distinguish a refused range, failed or short transfer, inconsistent pair and
+null publication. Validate these cases offline. Check settings, cursor bounds
+and the actual exit of both owned processes independently of the capture result.
+Defer on a pre-existing game or control conflict. A complete trace can answer
+only for the selected activation through the initializer call site.
+
+## Test the handoff from pose parameters to the animation context (2026-12-26)
+
+The previous trace ended at caller resume after the getter. In a separate
+32-bit test program, follow the cycle load and store, context construction
+and return, and the next initializer call site. Keep the two relocated
+caller operands and the constructor under byte checks. Mark the allocator and
+any substitutes for virtual or diagnostic calls as test code.
+
+Record the original thread, module generation, frame, wrapper, pose buffer and
+arguments at each stop. Check both memory samples against the recorded address,
+requested and returned lengths, success flag and error. Retain the raw floating
+point state. Check which bytes change across the scalar load and store without
+requiring other calls to preserve volatile registers.
+
+Test a successful allocation, a null result, interrupted observation, changed
+data and unavailable memory. Compare unobserved and observed runs. Independently
+check event order, raw contexts, relocation, read results and cleanup before
+considering any new retail observation. A published pointer alone cannot show
+that a later operation read a pose word. Leave runtime code unchanged.
+
 ## NPC movement and replay timing (2026-12-24)
 
 Resolve the movement style before drawing a sequence. Keep the draw local to
@@ -1149,6 +1419,186 @@ packaged sensitivity runs at station02 indoor spawn are complete; existing PVS/G
 matter, while resolution/partition changes are within variation. Methods, rejected Low trials
 and limits are recorded in docs/performance-research.md. No new optimized build or matched
 RTX 3070/native result is established.
+## Offline handoff contract limits (2026-11-06 MM–MN)
+
+Six authored stopped-record phases bind one opaque activation token, exact EIP/EBP/ESP/register geometry and derived paired-read addresses. Complete endpoint records retain changed source snapshots, pose values, constructor arguments, context fields and publication pointers as diagnostics; they never reconstruct a missing witness. Null allocation, partial frontiers and unavailable reads remain separate outcomes. The contract performs no arithmetic or normalization on cycle/pose words and does not infer 24 meaningful getter outputs from a 96-byte span.
+
+This is a schema/provenance fixture only. Before native use, implement an actual bounded reader with Win32 BOOL/count/error retention and integrate phases into the admitted selected hardware observer. Authenticate relocation-aware code, active OS exceptions, owned PID/TID/lifetime/generation and full non-debug context preservation at every debugger write. Preserve application changes to XMM0/FP across MOVSS/diagnostic paths, selected-only cap/cleanup and no new ownership after selection. Independently replay authored captures before any fresh retail guard. Coherent metadata in fictional records is not an OS identity proof.
+
+## Next bounded same-activation handoff protocol (2026-11-06 MK)
+
+Keep the selected PID/TID/lifetime/module-generation/object/frame/model-wrapper token through getter return, cycle load/store and context publication. The exact caller loads object+7c0h at RVA a9be9, stores XMM0's low word at frame-4 at a9bf1, calls the context constructor at a9c47 and resumes at a9c4c. The constructor receives the model wrapper, mask, frame-74h pose pointer and literal zero callback; ECX addresses the context-handle slot at frame+8. Its success publishes a 16-byte allocation; failure publishes null. The initializer wrapper is called later at a9c56. Pointer forwarding is distinct from pose-word consumption.
+
+Future loaded-code proof covers caller122 with HIGHLOW fields a9be2/a9c2e rebased to the actual module, plus constructor80. Preserve raw API results and symmetric frame/context/pose endpoint reads. Observe the actual post-load XMM0 and post-store stack word; legacy memory MOVSS clears XMM0's upper 96 bits, so whole-XMM equality across program execution is not the debugger-preservation rule. Optional logging performs x87 operations. Unknown calls, allocation failure, deadline and partial frontiers remain explicit outcomes. Endpoint agreement does not exclude intervening writes. First admit authored protocol/relocation/failure fixtures and independent raw replay; any retail execution requires a new root and fresh ownership/cursor guards.
+
+## Conditional getter input replay plan (2026-11-06 MJ)
+
+MG–MI establish a bounded native getter history independently of earlier initializer captures. Reuse the sealed authored carrier's exact retail getter/count/dispatch windows in one separate x86 fixture. Supply only MI's extracted eleven source words and captured getter-entry 512-byte FP state. Validate masked FP controls before executing. Record before/after raw FP images and immediately restore the fixture's original state; include a zero-count case with untouched output. Keep output sentinels and stack equality checks.
+
+Compare all output words, all eight XMM registers, and the established 235 meaningful FXSAVE bytes for seed/restoration. Retain all 512 raw bytes and explicitly report reserved/address-field differences rather than silently normalizing them. Compare the conditional post-state with the independently extracted native post-store and caller-resume states, reporting any differences. Authenticate sealed carrier/input dependencies and executable/source pins before and after launch. This conditional fixture cannot identify the native actor, prove ordinary campaign behavior, establish a downstream initializer consumer or substitute for a new guarded native observation. Do not rerun the retail target for this fixture.
+
+## Selected retail getter adapter plan (2026-11-06 MG)
+
+ME–MF independently admit one selected activation and partial-cap cleanup. Create a separate normal-build retail adapter rather than running the authored-carrier observer unchanged. Its loaded target is the exact owned client module/file/path with SizeOfImage598000. Retain only the exact106retail dispatch/getter/count bytes in runtime code proof; omit authored prelude/epilogue/alternate and carrier relocation checks. Bind all private source/build/static inputs before launch and independently review exact transforms.
+
+At the retail pre-CALL anchor, select the first exact getter candidate whose symmetrically observed existing virtual count is11. This is eligibility only; retain every actual signed EAX return, sampled pre-FLD word, post-FSTP word and final getter/caller return separately. Unknown target, ineligible count/model, preexisting debug state, stop budget and24-before25frontier remain explicit outcomes. Never invoke a target lookup/getter/cache helper to fill a missing witness.
+
+After selection acquire no new thread/module debug ownership. Already armed peers self-retire at their own stops, end by observed thread exit or restore saved state at separately captured idle module retirement. Bind full non-debug context preservation, current module generation/code and complete terminal partitions. Do not claim arbitrary active-call unload safety or numeric TID reuse from these fixtures.
+
+Use a new native root, immediate ownership/cursor guards and the existing owned-process/window/settings/source cleanup discipline. Target one selected activation, at most24sampled stores/100selected stops, bounded debugger/parent deadlines. A cap screenshot is context only. Independently replay raw capture, source imports and cleanup before admitting any native history. This does not identify a named actor, establish a later pose consumer, exclude intervening writes or prove final pose/campaign/Rust parity. No Rust work is included.
+
+## One selected getter activation and cleanup plan (2026-11-06 ME)
+
+MA–MD admit exact getter fragments inside an authored loaded module, per-thread creation lifetimes, same-address module generations, active exception/frame/return joins and saved debug-state restoration. The accepted MC closure corrects its original aggregate arithmetic to940stops; original per-run records remain unchanged.
+
+Next fixture-admit a single selected activation. At the pre-CALL anchor, symmetrically read the current wrapper and existing virtual count word. Eligibility requires the exact bounded candidate getter and an observed virtual count11. This is a selection predicate, not evidence of a later returned count: retain every actual signed return independently, including change, signed exit and the24-store budget. No getter/cache helper may be called by the observer.
+
+Select only the first eligible thread/lifetime/activation. Other already armed threads retire at their own stopped anchors; once selected, new threads and later module loads acquire no new debug controls. After the selected terminal, retain complete own-state cleanup through self-retirement, exit or separately recorded idle module retirement. Do not mutate foreign unowned contexts to enforce the cap. Preserve explicit unknown-target, ineligible, cap-skip, dependency and transport outcomes and all raw records.
+
+Exercise normal and dormant-state control builds against the same frozen multithread/two-generation host and untraced outputs/FP images. Independently review raw phases, selected filter/source/actual-count distinction, single-capture uniqueness, complete terminal partitions and source closure before retail preparation. A future native adapter needs exact retail module/header/code selection rather than authored carrier fragments, a new root and fresh immediate ownership/cursor guards. This does not establish a downstream consumer or absence of intervening writes.
+
+## Getter-history lifecycle admission plan (2026-11-06 MA onward)
+
+The current stopped row/type/model relation is admitted separately. Earlier JG/JI/JM fixtures establish a one-slot getter chain and one scheduled unarmed peer; they do not establish real module identity/generation, general thread lifetimes or preservation of meaningful preexisting debug state. Do not use those fixtures for retail history without closing these boundaries.
+
+First create an authored x86 PE DLL carrier containing the exact independently pinned dispatch/getter/count windows at their retail-relative addresses and clearly separate authored setup/epilogue/alternate code. Verify PE section permissions, relocation sites, entrypoint and every exact fragment before any fixture execution. This adds an actual loader/file/path/generation identity to the former private allocated image. Keep all bytes and tools private.
+
+Then admit one bounded activation with per-thread lifetime state, exact module load/unload evidence, symmetric source/code reads and complete pre/request/readback contexts. Claim a thread only with a clean debug-register state; preserve and explicitly decline meaningful dormant/enabled comparator state instead of overwriting it. Use one execution slot, never trap-flag stepping or process-memory writes. Bind each active first-chance stop to PID/TID/lifetime/generation, expected site, original frame/object/wrapper/return and a monotonically advancing activation.
+
+Exercise normal and signed/null/alternate/budget paths, multiple worker lifetimes, a foreign unarmed peer and at least two actual module generations. Preserve full FP/output comparisons with untraced authored baselines. At cap, retire the currently stopped thread directly; other armed threads self-retire at their own stops, exit or separately recorded generation retirement. Unknown target/code/context and deadline paths require explicit bounded refusal/cleanup outcomes. Do not claim arbitrary active-call unload safety from idle retirement tests.
+
+A separate raw/source review must precede any later retail preparation. A future retail run still requires its own new root and fresh immediate ownership/cursor guards. Observing a getter store is separate from proving a later pose consumer or absence of intervening writes. No Rust work is included.
+
+## Native stopped identity disposition (2026-11-06 LW–LY)
+
+The passive fixed-return observer now admits current object prefix/index/handle, current complete-list/interface metadata, pointer/serial row and known-type metadata at one stopped20-key/module-generation identity. List status0 alone does not prove object equality; the raw equality word is checked separately. The native capture has32such equalities, while an independent coherent diagnostic preserves status0/equality0.
+
+Type matching is independent of list lookup outcome. Size-only loaded-header extraction must remain composed with the full native module-file/code/header proof: an independent nongeometry corruption passes extraction and fails that full proof. Keep the original complete TI/LI phase gates before exact-label filtering.
+
+Next consume only this admitted frozen capture for bounded owned header/descriptor correspondence and current object/model association. Preserve unavailable cached groups and the explicit root-v44/loaded-v48 relation. A later getter-history observer needs separately admitted variable-site debug-register ownership, per-activation/lifetime/module retirement, foreign-event handling and explicit unsafe-target refusal; current endpoint equality cannot supply that history. No target helper invocation or Rust implementation is included.
+
+## Combined stopped object/list/type continuation plan (2026-11-06 LW)
+
+LQ completes the independent postcapture LP review before another native preparation. Preserve the frozen producer and rejected review draft. Separate full raw type-phase admission from the later inherited parsers; size-only module extraction remains dependent on full current module-file/code/generation proof.
+
+Prepare a new passive native root selecting the admitted normal LP observer, with fixture injection disabled. Join object prefix/index/handle, bounded entity-list rows and known-type metadata at the same stopped20-field identity. Strictly admit complete TI and LI phases before filtering their exact known labels for unchanged OI/count/VM/header checks. Preserve transport, changed, contract, sentinel, mismatch, null, pointer-disagreement, dependency and prefix-disagreement outcomes; a successful type witness does not depend on list success.
+
+Authenticate exact source transforms, actual registered/unregistered/executed private verifier origins, reader/build identities and static code inputs before launch. Independently review this closure. Only an immediate fresh ownership/cursor guard can authorize one cap32 fixed initializer-RET native capture. Defer before spawn if another game is present or the cursor is confined. Do not reuse frozen LC or its guard, invoke target factory/lookup/conversion/cache helpers, or control an owner game.
+
+After any capture, independently verify raw records, active phases, current module generation/code, caller FP, source/settings pins and owned cleanup. Current row/type correspondence does not establish lifetime, named actor/scene identity, prior getter/cache history, composed/rendered pose, campaign completion or Rust parity. No Rust implementation belongs to this plan.
+
+## Authored stopped-type disposition (2026-11-06 LP)
+
+The type witness depends on successful object-sidecar evidence, not on the list lookup outcome. A list sentinel therefore does not suppress type reads. Type prefix must agree with both independently admitted object/nested prefix witnesses at the same stopped identity/module generation. OI refusal yields explicit dependency8 and zero type reads/derived words. Reader contract refusal remains separate from transport refusal and change.
+
+A successful raw reader followed by prefix-join disagreement uses outer outcome9 while retaining raw reader status0; the ten promoted type words are zeroed. Preserve both status layers in raw admission. This endpoint agreement does not prove conversion execution, intervening-write history, entity lifetime or a named actor. The current hierarchy pointer remains a pointer observation, not a hierarchy walk. A later retail run must retain the full module proof, source closure, active event phases and cleanup rather than substituting a size-only or static-type check.
+
+## Known-type stopped integration plan (2026-11-06 LM–LN)
+
+LG admits the list reader using the complete current module-file/code proof together with loaded header size/generation and the successful object-sidecar raw handle. A SizeOfImage-only parser is not a replacement for the full module proof. Refused object observations produce explicit dependency refusal with zero list reads/words; sentinel list outcomes produce no route witness. Stable row equality is a bounded stopped relation, not lifetime or lookup history.
+
+LM separately admits ten symmetric known-type sources: current object prefix12; three locator cells; three COL20records with offsets0/4/8; exact type-name19; two primary conversion slots18h/1ch; identity thunk3. Returned metadata pointers are compared at derived bounded addresses and never followed. The hierarchy pointer does not establish a loaded hierarchy walk. Valid caller extent changes can leave all requests/results unchanged and are coherent inputs, not corruptions. A future observer must supply the actual admitted current module extent/generation.
+
+Next integrate the unchanged reader after the list interval and before VM evidence in a new authored fixture. Join current prefix to the independently observed object-sidecar and nested prefixes plus the same20 stopped identity fields/module generation. An object dependency refusal must not promote words. List sentinel/mismatch/null/disagreement do not by themselves invalidate an independent type witness. Strictly admit complete type phases before filtering only known labels for inherited parsers. Preserve full/partial caps, caller FP, module/code and cleanup checks; seed metadata/thunk as data without invoking them. Retail use needs another fresh-root source review and immediate ownership guard.
+
+## Entity-list reader disposition and stopped integration plan (2026-11-06 LA–LE)
+
+The exact retail creator returns a direct static subobject: interface=modulebase+4bf344, complete=modulebase+4af330. Current pointer admission needs the separately observed creator immediate, primary/interface vptrs, both locator cells/COLs, exact type name, selected slot target and consumer51bytes. All read addresses derive from the admitted module base; target-returned pointers are compared rather than followed. Static initialized-layout correspondence remains separate from current initialized data.
+
+LE requests11bounded sources forward and reverse. Raw handle ffffffff exits without a row or route witness; other handles use the retail maskfff/shift12. Stable serial mismatch precedes null; supplied-object equality is a separate raw diagnostic and does not override a mismatch. Refused/changed/invalid-contract results expose no complete target words. Contract validation follows symmetric reads, so a refused contract may still have performed bounded row reads. Module base/extent are caller inputs, not a module-generation proof.
+
+Next integrate the unchanged reader into a new authored stopped observer. Bind every outcome and raw request to the existing20-field stopped identity, admitted loaded-module generation/size, stable object-sidecar handle and raw object. Strictly admit its event interval before filtering only its known labels for inherited parsers. Validate normal full/partial caps, sentinel/mismatch/null/disagreement cases, raw transport failures, source closure and caller-FP/lifecycle cleanup. Seed fixture layout as data only; never invoke copied creator/consumer bytes. Retail use still requires a separate root, reviewed normal observer and immediate ownership guard.
+
+## Passive object continuation plan (2026-11-06 evening)
+
+Resume the frozen KS deferral using a separate capture root. Reuse the admitted normal KQ observer and unchanged KP reader; reproduce the reviewed source transforms and authenticate actual registered, unregistered and executed private-source edges before launch. An independent reviewer checks that admission separately. A fresh process/cursor guard immediately precedes any owned retail launch; defer if another game owns the desktop.
+
+At the exact client initializer return, cap observations at32. Join raw object prefix, signed index word and raw handle rereads to the same stopped thread/lifetime/module generation and independent nested prefix. Preserve transport refusal and changed outcomes. Independently replay raw records, active event phases, selected default comparisons, source pins, module/code proofs, settings and cleanup before admitting any retail result.
+
+Separately derive the exact current entity-list/interface pointer route from retail bytes. Fixture-admit bounded symmetric pointer/serial row reads before native integration. Use the retail maskfff/shift12 rather than cached SDK constants. Raw object index and masked handle entry are independent observations. Never call target lookup/cache helpers. Current raw words do not establish named actor identity, entity lifetime, earlier getter history, cache lifetime, composed/rendered pose, campaign completion or Rust parity. No Rust work is included.
+
+## Handle-consumer continuation disposition (2026-11-06 KS–KW)
+
+The separately reviewed normal-build retail producer is deferred before spawn. At 13:49:30 UTC its fresh guard found a preexisting hl2-bevy process and refused before settings snapshots, launch pins, command construction or debugger/game spawn. Cursor was unconfined. All 180 prelaunch source bindings remain unchanged; independent KU control-flow and absent-artifact checks confirm zero actual native attempts and no retail object-word observation. The existing game and cursor received no control. This root is frozen; another capture requires a new root and fresh guard.
+
+Offline KW binds the selected CClientEntityList consumer to 51 exact retail instruction bytes and static interface/locator evidence. It rejects raw handle ffffffff, uses entry mask fff and unsigned serial shift 12, compares the row serial, then returns the current raw row pointer or zero. The cached SDK constants instead use mask ffff and shift 16; preserve that difference. For the selected complete-list/interface displacement, row pointer and serial are at complete base+4+16*entry and base+8+16*entry. These are static relationships and authored arithmetic, not current loaded list/handle observations or lifetime proof.
+
+Next use a fresh-root passive object-word capture only after ownership clears. Any later entity-list join first needs a byte-bound current loaded list/interface pointer, module-generation and same-stop reader admission. Sentinel, serial mismatch, null pointer and pointer disagreement remain explicit outcomes. No target lookup/cache helper may fill a missing witness. Named actor/entity lifetime, earlier getter history, loaded RTTI, composed/rendered pose, ordinary campaign completion and Rust parity remain open; first_map_finished:false.
+
+## Object-sidecar fixture disposition (2026-11-06 KP–KR)
+
+The standalone reader and stopped integration are admitted separately. KQ's normal and fixture-control builds share the unchanged reader; controls are compile-time only and absent from the normal build. Read outcomes retain raw BOOL/count/error, bounded payload length and complete stopped identity. A changed or refused snapshot never exposes complete target words. The initial transported prefix must match both nested prefix witnesses; stable reverse prefix must match too.
+
+OI phase admission runs on the original complete event stream before filtering exactly the three validated labels for the inherited VM parser. Missing, moved or foreign object events reject. Future native source admission records actual registered module origins plus unregistered importlib and executed source prefixes, not sys.modules alone. Stable index/handle words remain raw observations until an entity-list/lifetime contract is separately proved.
+
+## Loaded metadata admission disposition (2026-11-06)
+
+The active-phase and root-prefix omissions in the frozen original KC verifier remain documented. KF's independent supplement and KG's foreign-process refusal integration admit those joins; KK separately replays their original callables after authenticating the one recorded junction and exact lexical module witnesses. A path-resolution failure does not justify generic path normalization or regenerated historical seals.
+
+KH's unchanged raw verifier admits the current stopped headers, and KI/KN independently establish bounded correspondence for the two available groups. Candidate selection compares every available group with all four candidates; expected map order does not force a match. Preserve raw descriptor/name bytes, the narrow root-v44/loaded-v48 relation and unavailable groups.
+
+KM's source review is postcapture. Two actual imported paths were absent from direct launch pins even though their bytes equal pinned copies. Future producer admission must bind the actual resolved imported modules and their source bytes before ownership guards and launch. Current byte equivalence must not be presented as a retrospective direct-path receipt. Continue through the separate passive object-word plan; named actor identity still needs entity-list/lifetime and scene correspondence.
+
+## Passive object-word sidecar plan (2026-11-06)
+
+The retained 12-byte object prefixes map, relative to the admitted client image, to three static vtable candidates whose locator records name C_AI_BaseNPC. This is static correspondence; the loaded locator/vtable bytes and entity identity remain unobserved. Exact setter/getter instructions locate a raw handle word at outer object+ach; an exact secondary-interface getter and caller adjustment locate a current index candidate at outer object+50h. Preserve these as raw words without serial/index bit decoding.
+
+First validate a standalone passive reader on an authored x86 fixture: read prefix12, index4 and handle4, then reread in reverse. Admit overflow/null refusals, actual inaccessible pages, each reverse mutation and independent API BOOL/byte-count/error controls. Raw signed or sentinel values remain diagnostics, not presumed actor identities.
+
+Then integrate that unchanged reader into a new authored x64 debugger/x86 fixture observer. Bind each outcome to the same 20 stopped identity fields, same active phase and independently admitted symmetric nested prefix. Exercise full and partial caps, three worker lifetimes, module generations, caller FP preservation and explicit refusal outcomes. Do not invoke any target function or cache helper. Stop after two unsuccessful real attempts at one approach and retain failures.
+
+A later retail run requires a separate root, reviewed source closure including actual imported module origins, a fresh ownership/cursor guard immediately before spawn, unchanged selected installation/source pins and owned-process cleanup. Target one bounded d1_trainstation_01 startup at the fixed initializer RET, capped at 32 samples and the admitted debugger deadline. Stable current raw words would still leave entity-list/generation binding, named actor/scene correspondence, earlier getter history, composed/rendered pose, campaign completion and Rust parity open.
+
+## Relocated evidence and metadata continuation plan (2026-11-06)
+
+Preserve the frozen header captures and source pins. Audit relocation-sensitive path checks independently: retain each original lexical path, require the explicitly recorded junction and same-file identity, and authenticate every manifest entry and external binding. A current seal-script path-classification failure is distinct from changed captured bytes; do not silently regenerate an earlier seal or claim that failing replay passed.
+
+Reconstruct the unfinished postcapture source review and compare only admitted loaded header fields, complete observed local descriptors and raw names with all four pinned owned candidates. Preserve direct-root versus existing-cache routes, unavailable groups, ambiguous candidates and the explicit owned-v44/loaded-v48 relation. The historical native capture must not be rerun to repair offline checks.
+
+After these admissions, derive a bounded passive object-identity sidecar from exact caller bytes and independently validated fixture geometry. New native work requires a separate root, fresh ownership guard and admission of its reader and stopped-event joins. Current metadata cannot establish earlier getter history, object/entity lifetime, composed or rendered pose, ordinary campaign completion or Rust parity. No Rust action is part of this plan.
+
+## Passive-header continuation plan (2026-11-05 KF onward)
+
+Independently bind each header begin/end pair to the currently active stopped VM interval. The earlier verifier's globally ordered header list is insufficient: moving a complete pair to another capture interval can preserve that list. Preserve the original capture and verifier; add an independently validated strict phase witness with moved, missing, duplicated, foreign-event and wrong-outcome controls. Source placement and raw event admission remain separate evidence.
+
+Extend authored foreign-process coverage with explicit stale, locked, null, unsupported-version and read/bounds refusals while preserving the enclosing model/count snapshot, caller FP and cap/lifecycle proof. Group-zero root-direct reads must ignore irrelevant cache state. Review these admissions before preparing a new passive native root. A fresh ownership guard remains necessary for that run. Retain all unavailable outcomes and prohibit cache-helper invocation.
+
+## Passive header integration disposition (2026-11-05 KC)
+
+Authored full and partial caps admit selected-group metadata within the current VM/count interval. Each header identity carries the same20 active stopped fields plus eight expected reader inputs, outcome and read count. Independent parsing joins full wrapper48 to model rereads and VM36/group handle2/map16 to the VM journal. Successful associations require the selected local index to fit the separately observed local descriptor count. Refusals remain outcomes rather than invented descriptor identities; integrated refusal-path behavior is not tested.
+
+Before native use, independently review these joins and create a separate root with a fresh ownership guard and immutable input pins. Retain group-zero root-direct versus nonzero epoch-admitted cache routes. A successful native read would establish current stopped metadata only. Getter consumption history and actor/entity/rendered-pose association require separate witnesses.
+
+## Passive pose-header integration plan (2026-11-05)
+
+Continue JQ with independently authenticated descriptor geometry and a bounded Windows reader. Keep virtual group zero on the direct-root route; read nonzero existing cache slots only after neutral mutex, bounded vector and equal saved/live epoch checks. Validate v48 header prefixes, signed logical lengths, counted descriptor tables and descriptor-relative NUL spans; preserve raw names and IEEE words. Observer budgets may refuse valid larger inputs.
+
+Admit actual inaccessible pages, changing memory, API BOOL/count/error controls and an independent replay before integration. Join every selected group to the same active stopped identity, current wrapper/model, VM fields and group records. Require full and partial caps, caller FP preservation, module generations and cleanup in authored fixtures. A subsequent native root requires independent review and a fresh ownership guard. Cached header snapshots establish current metadata only; earlier getter history, actor identity and composed/rendered pose remain separate questions.
+
+## Existing header slot eligibility (2026-11-04 JQ)
+
+The standalone fixture admits only pointer slot eligibility. It requires the independently supplied wrapper root and VM, neutral mutex words, bounded vector count and equal saved/live epochs. Re-read the pointer vector, epoch and wrapper in reverse at the same addresses. Retain null slots as unavailable. Before integrating with the stopped observer, fixture-admit bounded header, descriptor and name reads, and bind the VM/group identity and complete outcome to the actual active event.
+
+## Passive loaded descriptor witness (2026-11-04)
+
+Current native pair/remap equality is established for 32 stops. Read the wrapper and its existing group-header vector only after the cache epoch saved in the wrapper agrees with the independently read live epoch. Re-read both symmetrically within the admitted stop. Preserve stale, absent, null, locked and out-of-range cases as separate outcomes. Bound group count, header ranges, local descriptor table and relative strings before reading. Match descriptor names and raw words against owned candidates only after verifying the loaded pointers and their headers. Exercise epoch and pointer changes plus read failures in a fixture before another native capture.
+
+The static cache chain distinguishes the 16-bit model dictionary handle from the 32-bit resource handle and the header pointer. Cache accessor calls can touch, frame-lock, load, or fall back, so the passive reader must avoid invoking them. A future observation of the engine's ordinary group-header return needs an independently admitted same-call stack, group and loaded code witness.
+
+The separate peer fixture deliberately suspends the selected fixture thread while an unarmed peer executes the same mapped getter. This proves one scheduled overlap. Broader thread lifetimes, module generations and debug-register ownership need separate admission before native getter observation.
+
+## Getter and VM reader integration boundaries (2026-11-04)
+
+Stop the rejected per-thread trap-flag approach. The authored one-slot hardware route independently validates the active exception, dispatch return, each count and store boundary, and retirement for one selected fixture thread. Before retail use, validate module identity and generation, debug-register ownership, peer and recycled thread events, invalid or alternate target admission, exact loaded bytes at the active boundary and cleanup across multiple lifetimes. Track a bounded chain of selected addresses and preserve a partial outcome at the observer cap.
+
+The VM map sidecar is admitted inside the existing stopped count and model interval. Its pair count must match the separately read current count. It preserves raw mapping diagnostics and may refuse unsafe ranges without invalidating the independently admitted count. Any future retail capture requires fresh ownership. Resolve group headers and descriptors with a separate passive witness before attributing raw maps to named loaded descriptors.
+
+## Earlier getter history witness (2026-11-04)
+
+The later initializer return yields a stable current count of 11 on the virtual route in the captured startup. Establish the earlier writer separately. Start with an authored x86 caller that reproduces the retail call and stack geometry. Use one hardware breakpoint at the indirect call and request per-thread instruction stepping after validating the active event. Bind the executed target to the slot read, actual call return, outer frame, object, wrapper, thread lifetime and module generation. Preserve the original flag contract and retire the observer state on bounded or alternate paths.
+
+At the candidate getter, witness each signed count return and the raw input before FLD and immediate output after FSTP. Keep the actual getter's dynamic count checks. Treat 24 words as an observer budget. If a 25th store is pending, leave the loop intact and classify the history as incomplete. Require a fixture with local and virtual count routes, alternate dispatch, signed exits, and a budget path before considering further retail use. Independently verify the sequence, stack, context, FP preservation and cleanup. Any later indexed load requires its own same-activation chain and no intervening writes may be inferred from equal endpoints.
+
 
 ## Current-count integration disposition (2026-11-03 HH)
 
