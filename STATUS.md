@@ -2444,6 +2444,21 @@ Main validation: five setup/control tests pass; workspace checks pass with **459
 
 Checkpoint: 2026-10-16 session 21 (native canals pistol comparison: metrocop pistol regulator, assault behavior, aiscripted_schedule, player hitboxes; on wip/npc-ai-20261014, not on main); 2026-10-16 session 20 (F4 overlay redesign, AI on by default + ai_disable, citizen heads, DX-level VMT blocks, RPG launch flash, grate fences/gates, combine ball rules; on wip/npc-ai-20261014, not on main); 2026-10-15 session 19 (template makers, StartNPC, NPC health/hitboxes/sneak attacks, NPC weapons in hands, muzzle flashes/tracers, stunstick glow; on wip/npc-ai-20261014, not on main); 2026-10-15 session 18 (terminal-cop policing like native; DESIGN 14w NPC weapons: equip, weapon-model events, pistol fire/reload; on wip/npc-ai-20261014, not on main); 2026-10-14 session 17 (explosions break props, explosive barrels, arsenal + physics merged to main with deferred leftovers, step 14 next); 2026-10-14 session 16 (prop data, chunk gibs, displacement and clip collision, world hinges); 2026-10-13 session 15 (stacked-prop margin, prop CCD frame drop, gibs, NPC studio decals, hinges, debris props; branch head after b0dc562 + debris); session 14 (frag pickup, stuck-on-props fix, NPC hull boxes, prop drag fractions, VPhysics contact margin, prop impact damage/break sound; branch head 5e170d0+docs); session 13 (frag rigid body default); 2026-10-12 session 12 (Claude Code desktop, claude-opus-5-5): cloud arsenal + physics branches validated and fixed locally on `wip/cloud-physics-20261010` (not merged); 2026-10-10 session 11 (arsenal WIP); main unchanged since session 10 (dedeb19 README).
 
+## Current session 86 (2026-12-26)
+
+Branch wip/session86-20261226 on top of session 85's. **Neither is merged:** the PC is shared with another project (coding mode, owner), so no game runs, release builds, replays or pictures; bin/ is session 84's build. **Nothing below has been seen in the packaged game.**
+
+- **Grenades** (DESIGN "14z-z34" and before): hard throws went through walls (the physics library sweeps no cylinder inside a compound shape). They stop, bounce and roll again; all five of retail's recorded throws are followed within their bounds.
+- **The Combine dropship** lands, lets its soldiers or cops out, carries and drops an APC (d1_canals_06, d1_canals_12 in tests).
+- **People** answer the player's Use and remark on what falls over (contexts, InterjectResponse, scenes of the speaker's own). Blasts push objects by the SDK's rule, 7.6 times harder than before.
+- **Scripts:** a scripted_sequence that is not repeatable is gone once it is done; triggers that fired twice played it again.
+- **Squads:** two of a squad shoot at one enemy. Cops take turns every 2 to 6 s and one charges at a time; soldiers without a place to shoot from throw a grenade or wait in cover, and meet a new enemy as a squad; citizens stand off; fast headcrabs leap two at a time.
+- **Effects:** the teleporter's overlay and what circles its passenger, the lab's displays, smoke that fills a brush (33 maps), scanner flocks round the Citadel, the Citadel's energy cores, the tool that opens locks. Dust of bullets was 3.7 times too dense (the material's `$alpha`), and beams longer than 100 units smeared their texture.
+
+**Checked:** MODLOG "session 86".
+
+**Open:** everything above in the packaged game; frame times; the review of changed replays (grenades, explosions, squads). Soldiers' hand signs, the citizens' rocket launcher slots, the slots for deploying manhacks. Inputs that maps send and we ignore: 150 kinds, among them the prisoner pod (d3_breen_01, d3_citadel_01), the antlion template maker, Dog's game of catch (d1_eli_02), readiness of companions, autosaves.
+
 ## Current session 85 (2026-12-26)
 
 Branch wip/session85-20261226 off main (session 84, d021b5ee). **Not merged:** from 06:18 UTC the PC was shared with another project (owner), so no game runs, release builds, replays or pictures since; bin/ is session 84's build.
@@ -2464,7 +2479,7 @@ Branch wip/session85-20261226 off main (session 84, d021b5ee). **Not merged:** f
 
 **Checked:** All unit tests of the simulation (1275), the core, source-ui and hl2-ui; 200 of the host crate (two known failures that only an optimized build shows); strict Clippy over the whole workspace with all targets, formatting, the architecture check. Over the installed files: about 700 tests of what changed (vehicles, APC, choppers, zombies, scanners, crabs, barnacles, breaking, projectiles, mounted guns, triggers, microphones, filters, standoffs, hint groups, assaults, every entity test, water, models), and all 209 of the asset crate (a8c1fc7d: Barney's levels of detail, whose test had been stale since faces keep a finer root). Not run: the rest of the tests over installed files, release build, packaged replays, regression pictures.
 
-**Open:** everything above since 06:18 UTC is **not tested** in the packaged game. The route of d1_canals_01a is drafted, not walked: how a player gets past the barricade at y 5504 to 5632 is not known yet. Retail comparison of the APC's ride height, ways and rockets. A rolled grenade follows retail's samples within 7 units until it lands at 0.84 s, then leans over and curves left (151 units off at 2.25 s) where retail's rolls straight on; this test failed in session 84 already. Session 84's open differences stand.
+**Open:** everything above since 06:18 UTC is **not tested** in the packaged game. The route of d1_canals_01a is drafted, not walked: how a player gets past the barricade at y 5504 to 5632 is not known yet. Retail comparison of the APC's ride height, ways and rockets. The rolled grenade is fixed in session 86. Session 84's open differences stand.
 
 ## Current session 84 (2026-12-26)
 
@@ -2604,8 +2619,7 @@ Branch wip/session80-20261224 off main (session 79). JOBS=3. PR #5 (@OrbitalMan,
 **Open differences found by the playtests** (the list of session 79 stays, without its Combine cameras and used prop doors).
 
 - A camera's eye glow adds about seven times less light than retail's at the same size; two attempts, cause not found.
-- d1_trainstation_04: gunships (npc_combinegunship), APC drivers (npc_vehicledriver) and breakable windows (PR #5) are missing. Gun cops have no squad shooting slots, manhacks or bursts.
-- A prop_dynamic without bone followers still collides with its picture's triangles.
+- d1_trainstation_04: gunships (npc_combinegunship), APC drivers (npc_vehicledriver) and breakable windows (PR #5) are missing. Gun cops do not deploy manhacks.
 - d1_trainstation_05: Barney does not open the suit's case (func_button Press), keypads and lamps keep their first skin, the charger gives nothing, steam jets do not change: all of it is in PR #5. Nobody has SetBodyGroup (Kleiner holds no clipboard); material_modify_control does nothing.
 - d1_trainstation_05: a player who stands in an NPC's way stops its walk (Alyx, 112 s); whether retail's Alyx walks round him is not tested.
 
@@ -2635,7 +2649,6 @@ Branch wip/session79-20261224 off wip/session78-20261223 (d981964e). JOBS=3 (own
 - Inputs without an effect: npc_citizen AddContext and ClearContext (response rules), StartScripting and StopScripting (PR #5 has them), npc_combine_camera SetTargetEntity and SetAngry, func_occluder Deactivate, logic_achievement FireEvent, point_viewcontrol's moveto, a scene's generic event AI_AIM.
 - The strider and the dropship of d1_trainstation_02 are not there (npc_strider is not implemented).
 - d1_trainstation_03's windows are magenta (dev_windowportal, WindowImposter); PR #5 has the shader and func_areaportalwindow's fade.
-- One-time scripts do not remove themselves.
 - The street's APC in d1_trainstation_03 does not drive (npc_vehicledriver is not implemented).
 - d1_trainstation_03's raid: fleeing_citizen_1 stops at (-3904, -4476) and cowers, retail's runs on to (-4002, -4135); npc_flr2_citizen4 stood idle after the bed while a spent trigger fired twice (fixed in 2a7ddef5, not looked at again).
 - A used prop door starts to move 0.2 s after its handle in retail (AE_DOOR_OPEN in the door's open sequence), here at once.
@@ -3356,6 +3369,10 @@ Claude Code desktop, `claude-opus-5-5`. No subagents. New branch `wip/session35-
 - Tests: hl2-simulation 371 (new: settle timing and impact reset; a landed ragdoll rests and an impact wakes it, a forced sleep holds), strict Clippy and fmt clean; hl2-bevy: only the two known release-only should_panic image tests fail (PR #2's, since session 32). Owned suite (HL2_ROOT, --ignored): 63 pass, 0 fail (artifacts/s35/owned-suite.log). Regression artifacts/s35-regression: movement 26/26, weapons 17/17, attention 26/26; finals vs s34-regression: Breen slate 9 px (max 5), the rest identical.
 
 ### Open bugs and issues for future branches (consolidated 2026-10-28, owner request)
+
+Session 86 (details in "Current session 86"):
+- Nothing of it was seen in the packaged game: grenades, the dropship, answers, overlays, smoke, flocks, energy cores, squads that take turns. Replays with grenades, explosions or squads will end differently and need a review.
+- Soldiers give no hand signs; citizens with rocket launchers do not take turns.
 
 Session 85 (details in "Current session 85"):
 - Not tested in the packaged game: mounted guns after the merge, the APC, damage filters, the mirror's window, each camera's own set of draws. No frame times.

@@ -133,10 +133,10 @@
  ],
  "files": {
   "crates/hl2-bevy/src/gameplay.rs": 1483,
-  "crates/hl2-bevy/src/rendering.rs": 1317,
+  "crates/hl2-bevy/src/rendering.rs": 1316,
   "crates/hl2-bevy/src/video.rs": 1022,
   "crates/hl2-simulation/src/ai/default_schedules.rs": 1247,
-  "crates/hl2-simulation/src/ai/runtime.rs": 2186,
+  "crates/hl2-simulation/src/ai/runtime.rs": 2177,
   "crates/hl2-simulation/src/gameplay.rs": 2671,
   "crates/hl2-simulation/src/physics.rs": 2122,
   "crates/hl2-simulation/src/projectiles.rs": 1048,
@@ -154,11 +154,8 @@
   "crates/hl2-bevy/src/campaign.rs::poll": [
    107
   ],
-  "crates/hl2-bevy/src/effects.rs::install": [
-   104
-  ],
   "crates/hl2-bevy/src/effects.rs::present": [
-   128
+   124
   ],
   "crates/hl2-bevy/src/effects.rs::viewmodel_quads": [
    193
@@ -194,7 +191,7 @@
    108
   ],
   "crates/hl2-simulation/src/ai/runtime.rs::think": [
-   1067
+   1059
   ],
   "crates/hl2-simulation/src/ai/runtime.rs::tick": [
    236
@@ -212,7 +209,7 @@
    101
   ],
   "crates/hl2-simulation/src/entities/choreography.rs::tick_choreography": [
-   336
+   316
   ],
   "crates/hl2-simulation/src/entities/io.rs::deliver": [
    145
@@ -263,7 +260,7 @@
    102
   ],
   "crates/hl2-simulation/src/projectile_visuals.rs::frame": [
-   198
+   196
   ],
   "crates/hl2-simulation/src/projectiles.rs::spawn": [
    109
