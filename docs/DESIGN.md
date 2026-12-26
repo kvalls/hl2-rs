@@ -2649,11 +2649,24 @@ Every canal showed the missing-texture checker. The mirror and the idea of the d
 - **What a surface shows.** What lies behind it, moved by the waves and mixed with `$fogcolor` by how much water is in the way; over it the mirrored scene, by the fifth power of one minus the cosine of the angle of view, faded in where the water is deeper than a twentieth of `$fogend`. Waves: `$normalmap` frame by frame, scrolled by its `TextureScroll`, with `$scroll1` and `$scroll2` twice more and coarser. Their strength is the picture's own alpha and the depth, so a shore has none.
 - **Depth.** The scene's shader writes into the alpha of all that is solid how much of it the water in front hides (`source_fog.wesl`, `water_depth`): the part of the way to the eye that is water, times that way, over `$fogend - $fogstart`. The water's height, that range and the waves' clock travel in the unused sun colour of the camera's `DistanceFog`; without water in sight the alpha stays 1. One plane a frame, the nearest in sight, as in Source. The water is drawn after everything solid and reads the picture so far.
 - **Mirror.** Two cameras (the 2D sky; the world, clipped two units under the surface) draw into a picture of 1024 by 1024 from the eye's mirror image, with the main view's lens. Only brushes of the world unless the material says `$reflectentities` or the option is "Reflect all"; "Simple reflections" leaves out what has no `$forceexpensive`. What is potentially visible from the water's surface counts for the mirror, not its eye, which is in the ground. Both cameras rest while no water is in sight.
-- **Under water** the view fills with the colour and range of the surface's underside (`$abovewater 0`), and that surface bends what is above it.
+- **Under water** the view fills with the colour and range of the surface's underside (`$abovewater 0`), and that surface bends what is above it, which the water's fog leaves alone (the SDK draws it first, with the world's fog; ours has none there). It is the camera that is in the water, not the player.
 - Water is on a render layer of its own (7), the mirrored brushes on another (6). The last camera of a frame replaces the picture now; it blended by alpha, which nobody noticed while every alpha was 1.
+- Cost, 1280x720: 1.3 ms on d1_canals_01, 8.8 ms on d2_coast_03, where the sea is a strip of 352 pixels. Two causes to remove: the visible set (`visibility.rs`) is the union of both eyes for every view, and the mirror is drawn whole however little of it shows. The SDK's PC branch keeps the mirror at any distance (`viewrender.cpp`, DetermineWaterRenderInfo), its console branch drops it past `water_lod_control`'s end distance.
 - Not built: cheap water at a distance (`$cheapwaterstartdistance`), decals, smoke and glass seen through water, the overlay under water, flashlight in the mirror, water on moving brushes mirrored at more than one height.
 
-Validation: unit tests of the mirror's place and clip plane, an owned-file test of the canal's material, pictures at the same eyes in both games (mean difference of 255: d1_canals_06 3.0 and 0.1, d1_canals_01 2.1 and 4.0, d1_canals_01a 6.9 and 3.5, d1_canals_05 3.9), frame time with and without.
+Validation: unit tests of the mirror's place and clip plane, an owned-file test of the canal's material, pictures at the same eyes in both games (mean difference of 255: d1_canals_06 3.0 and 0.1, d1_canals_01 4.8 with the crowbar in retail's picture and 4.4, d1_canals_01a 8.5, 3.5 and 5.3 from under the surface). Not tested: moving water (d1_canals_03), water in monitors, the settings "Simple" and "Reflect all".
+
+14z-z31. What floats (2026-12-26)
+
+Crates and pallets sank in every canal. `hl2-simulation/src/physics/buoyancy.rs`, facts of the installed physics library (private analysis; the SDK has only its interface):
+
+- Water pushes a body up at the middle of what its hull displaces, with that water's weight times the body's ratio: mass over volume (at least 5 cubic inches), over the density of its material (`surfaceproperties`). Its own weight cancels out, so a crate lies as deep as wood does, full or empty.
+- The hull is cut at the surface triangle by triangle; seen from a point on the surface the cut itself holds no volume, so the sum over the rest is exact.
+- Drag: the library's factors (0.01, which vbsp writes for every water, against a surface; 0.05 along it), half the density, area and speed squared. How the library adds them up is not traced: the shape is ours.
+- Only bodies that are awake and touch water cost anything; when a `func_water_analog` moves, what sleeps in it wakes. The player's own body is left out, as is everything a game controls.
+- Not built: currents, splashes and their sounds, `SetBuoyancyRatio` for the airboat.
+
+Validation: unit tests (a box of 500 and 800 kg per cubic metre and one of iron, rising water), the canal of d1_canals_01 beside retail.
 
 ## Paused: private decompilation coverage (passes01-14 record)
 

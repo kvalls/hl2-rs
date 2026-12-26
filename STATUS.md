@@ -2444,6 +2444,29 @@ Main validation: five setup/control tests pass; workspace checks pass with **459
 
 Checkpoint: 2026-10-16 session 21 (native canals pistol comparison: metrocop pistol regulator, assault behavior, aiscripted_schedule, player hitboxes; on wip/npc-ai-20261014, not on main); 2026-10-16 session 20 (F4 overlay redesign, AI on by default + ai_disable, citizen heads, DX-level VMT blocks, RPG launch flash, grate fences/gates, combine ball rules; on wip/npc-ai-20261014, not on main); 2026-10-15 session 19 (template makers, StartNPC, NPC health/hitboxes/sneak attacks, NPC weapons in hands, muzzle flashes/tracers, stunstick glow; on wip/npc-ai-20261014, not on main); 2026-10-15 session 18 (terminal-cop policing like native; DESIGN 14w NPC weapons: equip, weapon-model events, pistol fire/reload; on wip/npc-ai-20261014, not on main); 2026-10-14 session 17 (explosions break props, explosive barrels, arsenal + physics merged to main with deferred leftovers, step 14 next); 2026-10-14 session 16 (prop data, chunk gibs, displacement and clip collision, world hinges); 2026-10-13 session 15 (stacked-prop margin, prop CCD frame drop, gibs, NPC studio decals, hinges, debris props; branch head after b0dc562 + debris); session 14 (frag pickup, stuck-on-props fix, NPC hull boxes, prop drag fractions, VPhysics contact margin, prop impact damage/break sound; branch head 5e170d0+docs); session 13 (frag rigid body default); 2026-10-12 session 12 (Claude Code desktop, claude-opus-5-5): cloud arsenal + physics branches validated and fixed locally on `wip/cloud-physics-20261010` (not merged); 2026-10-10 session 11 (arsenal WIP); main unchanged since session 10 (dedeb19 README).
 
+## Current session 84 (2026-12-26)
+
+Branch wip/session84-20261225 off main (session 83, e50e9920). JOBS=3. @OrbitalMan's PR #5 had the fog, the grass, the light on displacements, portal windows and water; it had no transitions between poses.
+
+**d1_canals_01 is played from start to exit in both games** (route of 174 steps, no "set" step):
+
+- Ours: the exit after 357 s with 100 health, never below 57; cops, chargers and crates on the way as a person would. Retail: in two runs that overlap (steps 0 to 115, and 111 to the exit), alive; in one piece he falls off the barrel stairs in the fight.
+- Entity I/O of the second half: the same but for the random scanners and the train, which starts late in a run that begins half way. The scene in the boxcar runs to within 0.05 s.
+- The third cop of the barrel scene flickered between running and standing; he shoots, chases and turns like retail's since the transitions. The second one's charge down the stairs is a matter of who thinks first: retail 22.88 s after the start of the scene, ours half a second later, when the straight way is blocked and his hint group allows no other.
+- Without a round left, both walkers go after the enemy a step names even if the step leads elsewhere; one run died swinging the crowbar at the foot of the stairs.
+
+**Changed** (DESIGN "14z-z28" to "14z-z31"):
+
+- Rays that leave the player out no longer pass the world; transitions between poses (the models' own graphs), places to shoot from by hint group, a first think that only idles.
+- Distance fog of the world, the 3D sky and monitors; ground blended from two textures; grass; light on steep displacements; windows that open and close a view with distance.
+- **Water** where canals showed the missing texture: waves, depth, a mirror of the world and the sky, the view under it.
+- **What floats:** bodies in water were heavier than it; now they lie as deep as their material does and rise with it.
+- The last camera of a frame replaces the picture instead of blending it by alpha.
+
+**Checked:** 1190 tests of the simulation, 141 of the asset crate, 195 of the host crate (two known failures that only a release build shows), strict Clippy for the workspace, formatting, the architecture check. Tests over the installed files: 75, 63 and 24, all but two pass: a thrown grenade's roll is 73 units off retail's samples (limit 30), Barney's third level of detail has 5613 indices instead of 8763; neither was run on main, so since when is not known. Regression pictures: the three verifiers pass (26, 17 and 26 assertions). Gameplay replays, packaged: 74 of 75 pass on 8fc396df; the airboat's failed because it floated twice and passes on cdea0d9f (run alone). UI replays were still running at the handoff; their result is not in here.
+
+**Open differences:** an NPC whose idle schedule fails over and over looks for nobody (m_bSkippedChooseEnemy); follow and assault behaviors do not limit where he may shoot from; NPCs made at the same time think at the same time. Looks: cattails (2432 models), `$detail`, normal maps of the world's light, cheap water at a distance, smoke, glass and decals seen through water, splashes. A Vortigaunt fills the suit in 8.0 s (retail 10.6 s, from a different charge; not tested directly).
+
 ## Current session 83 (2026-12-25)
 
 Branch wip/session83-20261225 off main (session 82, f0e7cb89). JOBS=3. PR #5 (@OrbitalMan, head 033c5a68) had neither the line of fire nor the transition animations.
@@ -3312,16 +3335,16 @@ Claude Code desktop, `claude-opus-5-5`. No subagents. New branch `wip/session35-
 
 ### Open bugs and issues for future branches (consolidated 2026-10-28, owner request)
 
-Session 83 (details in "Current session 83"; the open lists of sessions 79 to 82 stand in their own sections):
-- d1_canals_01 has not been walked to its exit by the walkers that fight; their last rules (without a round he walks on, 800 units at most) were not run in either game.
-- Transition animations between standing, aiming and cover are missing (DESIGN "14z-z27" has the plan).
-- Two cops start their schedules on OnFoundPlayer more often in retail; one assault point fires OnArrival only in ours.
-- A companion who hits an NPC does not fire its OnDamagedByPlayerSquad.
-- The frame time of the new line of fire was not measured.
+Session 84 (details in "Current session 84"; the open lists of sessions 79 to 83 stand in their own sections):
+- Frame time: the mirror of far water costs up to 9 ms on open maps (d2_coast_03 22.0 to 30.8 ms, 1280x720): it is drawn whole for a few pixels, and what only the mirrored eye sees is drawn for the main view too.
+- Water: no cheap water at a distance, no splashes; smoke, glass and decals are missing behind it; moving water (d1_canals_03) and water in monitors were not looked at.
+- What floats: the shape of the drag is ours, not the library's; the airboat's own ratio is not read.
+- Looks still missing: cattails, `$detail` textures, normal maps of the world's light.
+- Two cops start their schedules on OnFoundPlayer more often in retail; one assault point fires OnArrival only in ours (session 83).
+- A companion who hits an NPC does not fire its OnDamagedByPlayerSquad (session 83).
 
 Session 78 (details in "Current session 78"):
 - Decals: the color of blood is matched for a frame of gamma 0.3, not exact elsewhere (DESIGN "14z-z12"); a static prop's marks follow the world rule, so their v is upside down.
-- `$detail` textures are missing (PR #5 has them).
 - The pacer's lip sync was not compared with native sound by sound; the passengers' light next to another NPC was not compared.
 - Seen, not looked into: d2_coast_01 has no fog and no detail grass, its water is magenta and some displacement slopes are dark; the halo of d1_town_02's start lamp is missing.
 

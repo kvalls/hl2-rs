@@ -1,5 +1,17 @@
 # MODLOG
 
+## 2026-12-26 session 84: d1_canals_01 from start to exit; fog, grass, water; things that float (Claude Code desktop, claude-opus-5-6)
+
+- Agent/model: Claude Code desktop, `claude-opus-5-6`. No subagents. Taken over from @OrbitalMan's PR #5 and checked against the SDK and the installed game: distance fog (corrected: no forced radial fog, HDR colours), detail sprites, the light of displacements, the water's mirror and the depth in the picture's alpha. Written here after the idea in PR #5: blended ground, portal windows, the water's shader.
+- Changed: wip/session84-20261225: b0655e8b the world stops every ray, also those that leave the player out; 6a04608c transitions between poses, own places to shoot from, a first think that only idles; 7e185611 schedules and tasks in the play log. 8b269182 the route and both walkers; 1cffd98f and cdea0d9f what floats (not the airboat, which its pontoons carry); 8fc396df fog, blended ground, grass, portal windows, water, the last camera of a frame; 192d050f test rigs.
+- Why: the owner's first priority, and d1_canals_01's comparison: a cop who flickered between two poses, cops who shot from places the map does not allow them, canals drawn as the missing texture, crates that sank.
+- Tested how: the same route in both games, entity I/O and each cop's schedule compared; pictures at the same eyes in both games; the Source SDK 2013 for each rule and private analysis of the installed game where the SDK leaves a number open (fog, buoyancy); owned maps and materials; unit tests in the crate that owns each rule.
+- Result: see STATUS "Current session 84" and DESIGN "14z-z28" to "14z-z31". Pictures, mean difference of 255: d1_canals_06 3.0 and 0.1 (magenta before), d1_canals_01 2.1 and 4.0, d1_canals_01a 6.9 and 3.5, d2_coast_03 3.6 and 2.5.
+- Checked: 1190 tests of the simulation, 141 of the asset crate, 195 of the host crate (two known failures that only a release build shows), strict Clippy for the workspace, formatting, the architecture check. Tests over the installed files: 75, 63 and 24, all but two pass: a thrown grenade's roll is 73 units off retail's samples (limit 30), Barney's third level of detail has 5613 indices instead of 8763; neither was run on main, so since when is not known. Regression pictures: the three verifiers pass (26, 17 and 26 assertions). Gameplay replays, packaged: 74 of 75 pass on 8fc396df; the airboat's failed because it floated twice and passes on cdea0d9f (run alone). UI replays were still running at the handoff; their result is not in here.
+- Frame time: one run each, 1280x720, uncapped, before (without any of these looks) and after: plaza of d1_trainstation_02 18.0 and 17.6 ms, canal of d1_canals_01 17.0 and 18.3 ms, tunnel of d2_coast_03 22.0 and 30.8 ms. On the coast the sea fills 352 pixels, and for them the mirror draws the world a second time and hides 76 fewer things from the main view as well (the visible set is that of both eyes); its material forces the mirror at every setting. That is more than the look needs: first item of the frame-time work.
+- Still broken or not tested: STATUS "Current session 84", open differences.
+- Next: artifacts/s84/next-session-prompt.txt.
+
 ## 2026-12-25 session 83: playtests that fight, reload and heal like a person; who may shoot past whom (Claude Code desktop, claude-opus-5-6)
 
 - Agent/model: Claude Code desktop, `claude-opus-5-6`. No subagents.
