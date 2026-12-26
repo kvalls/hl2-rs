@@ -1,5 +1,49 @@
 # Sources and native research
 
+## Comparing all available header bytes (2026-12-26)
+
+The two earlier initializer-return runs contained 32 stops each. Their
+root samples agree over all 408 bytes. The cached first include was
+available at all 32 stops of one run and seven of the other. Those
+39 samples agree over 308 bytes. The comparison used the complete
+observed spans, including the version and runtime fields.
+
+| Sample | Different byte offsets against file candidate, decimal | Equal bytes |
+|---|---|---:|
+| Root | 4, 152, 153, 196, 200, 344 | 402 of 408 |
+| First cached include | 153, 196, 200 | 305 of 308 |
+
+The root's version is 48 in memory and 44 in the file. The native
+adjustment and the SDK helper independently support a narrow explanation
+for this one difference. Under the original file predicates, the routine
+would clear 84 already-zero bytes in fourteen local animation records
+and store version 48. Only the lowest version byte would change. None of
+those stores overlaps the selected include fields, sequence records or
+pose descriptors. The three included files already have version 48.
+
+The surrounding preparation path is different. It writes the low half
+of a handle, zero extended to a full word, into its input. It can call
+several other routines before returning the candidate header. One
+copy-like routine has a decoder warning. An indirect callback is possible.
+No full preparation history follows from the narrower adjustment check.
+
+At all 64 earlier stops the root count was three, the include offset
+337552 and the low handle 249. This handle agrees with the separate
+group-zero observation. The child's own handle was outside its observed
+prefix. No available read intersects the local animation or sequence
+descriptor tables. No read establishes the six flags in memory.
+
+### Why these observations cannot label the getter
+
+The two getter traces expose a receiver table associated in the backing
+image with `C_AI_BaseNPC`. Neither supplies live type information,
+the model bytes, an entity row or an autoplay position. The eleven
+pose words have six to nine matching slots in each comparison against
+the earlier stops. Slots six and seven differ throughout. In the rejected
+run the mask agrees with the first stop of each earlier recording and
+the two buffer offsets agree with the second. Combining them would
+create a record no single stop supplied.
+
 ## When the list comes from a cache entry (2026-12-26)
 
 The virtual-model query first checks the integer through the parent

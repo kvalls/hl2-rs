@@ -1,5 +1,25 @@
 # MODLOG
 
+## 2026-12-26 Â· Model differences and observation boundaries
+
+- Agent/model â€” Codex Desktop, GPT-6 family. Exact identifier unavailable.
+  Chronology located the full reads. Guard_review checked SDK conversion
+  and available tables. Endpoints compared the four recording scopes.
+- Changed â€” Documented full prefix differences, the limited effect of the
+  version adjustment and the identities missing from the getter traces.
+- Why â€” The file and sampled root have different versions. Equal pose
+  counts in different runs cannot establish the same receiver or model.
+- Tested how â€” Rechecked four file regions, 64 paired root samples, 39
+  available child pairs, five exact indexed routines and three bounded
+  instruction ranges. Compared the two getter traces with all 64 stops.
+- Result â€” Six root bytes and three child bytes differ from the respective
+  candidates. The isolated version adjustment could account for only
+  the first differing root byte. No complete eleven-word match across runs.
+- Still broken or not tested â€” No recorded conversion, writer history,
+  live sequence list or same-actor bridge. No gameplay or Rust test.
+- Next â€” Check whether an intervening call could have changed the field
+  before the first observed getter stop.
+
 ## 2026-12-26 Â· Entry lists, terminal progress and stronger sample checks
 
 - Agent/model â€” Codex Desktop, GPT-6 family. Exact identifier unavailable.

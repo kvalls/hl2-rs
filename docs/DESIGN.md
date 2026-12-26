@@ -1,5 +1,16 @@
 # Design
 
+## Checking the unobserved precursor (2026-12-26)
+
+Follow only the sequence test before the getter, the selected table's
+possible repair call and the last operations on the ordinary return
+paths. Compare the SDK role, stored image, retained flags and any
+unchanged registers. Verify all indirect associations separately.
+A backing-file slot cannot stand in for a live dispatch. Identify
+which outcomes depend on ordinary control flow and which fields were
+never observed. Keep the two getter processes separate. No target
+execution or gameplay changes.
+
 ## Relating file headers to earlier observations (2026-12-26)
 
 Check the selected header load and version adjustment, including the

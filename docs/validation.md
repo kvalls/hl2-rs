@@ -1,5 +1,28 @@
 # Local validation — 2026-10-05
 
+## Completeness of the header comparison (2026-12-26)
+
+The read-coverage review checked 8,836 same-stop intervals in the two
+earlier runs and 812 intervals in the two getter observations. There
+were 128 full root observations in 64 pairs. The 308-byte reads stop
+28 bytes before the include count. Missing cached children stayed
+unavailable at 25 stops. No getter read reached its root header.
+The sampled virtual pose count of eleven is distinct from the missing
+autoplay list size.
+
+The header comparison rejected an edit to each byte of either distinct
+observed span and either corresponding file span, 1,432 changes. It also
+rejected 14 truncated, misplaced or incorrectly equal comparisons.
+An edit just beyond each sampled span was intentionally invisible to
+that comparison. Complete archive regions are verified separately.
+
+The version study checked 249 instruction starts and seven relocations.
+It rejected 396 changed instruction bytes and 109 changed file assumptions.
+Twenty-eight changes in the gap between two stores did not affect the
+tested conditions. These are conditional paths through static evidence.
+They do not demonstrate execution. Independent coverage, SDK and
+activation checks rejected 52, 47 and 51 altered cases respectively.
+
 ## What an event record can prove (2026-12-26)
 
 In all eight authored runs the last selected stop was followed by the

@@ -1,5 +1,23 @@
 # STATUS
 
+## What the recordings actually identify (2026-12-26 OOâ€“OS)
+
+All 64 earlier initializer-return stops retain a root include count of
+three and a low handle of 249. The evidence comes from paired 408-byte
+model reads. The shorter header reads end before both fields. No retained
+observation supplies the autoplay list pointer or count.
+
+The two separate getter traces share a primary table association and a
+pose count with those earlier stops. Neither sampled the model header,
+an object-list row or the sequence field. All 128 comparisons differ in
+at least two of the eleven pose words. Do not assign the earlier model,
+actor or sequence to either getter trace.
+
+At both getter dispatches a saved register holds two. Earlier initializer
+recordings read one directly from the sequence field. Check what happens
+between the possible earlier register load and the observed dispatch.
+The rejected retail run remains closed. No gameplay or Rust change.
+
 ## Two possible list sources (2026-12-26 OKâ€“ON)
 
 The separate cache entry has a population path for a header without
