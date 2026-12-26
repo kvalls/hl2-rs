@@ -11,5 +11,5 @@ pub(super) fn beam(scene: &mut Scene, d: &Delivery) -> bool {
 
 /// ShowSprite, HideSprite, ToggleSprite.
 pub(super) fn sprite(scene: &mut Scene, d: &Delivery) -> bool {
-    scene.sprites.input(d.id, d.input)
+    scene.sprites.input(d.id, d.input, d.value)
 }

@@ -47,6 +47,15 @@ pub fn material_name(model: &str) -> String {
         .to_owned()
 }
 
+/// DrawSpriteModel's fscale: a size of nothing is the texture's own.
+fn drawn_scale(scale: f32) -> f32 {
+    if scale > 0. {
+        scale
+    } else {
+        1.
+    }
+}
+
 fn spawn_one(e: &Entity) -> Option<Sprite> {
     let mode = number(e, "rendermode", 0.) as u8;
     if !matches!(mode, GLOW | ADD | WORLD_GLOW) {
@@ -58,9 +67,7 @@ fn spawn_one(e: &Entity) -> Option<Sprite> {
     let named = e.get("targetname").is_some_and(|n| !n.is_empty());
     Some(Sprite {
         material: material_name(e.get("model").filter(|m| !m.is_empty())?),
-        scale: Some(number(e, "scale", 1.))
-            .filter(|&s| s > 0.)
-            .unwrap_or(1.),
+        scale: drawn_scale(number(e, "scale", 1.)),
         mode,
         steady: number(e, "renderfx", 0.) as u8 == NO_DISSIPATION,
         color: (rgb / 255. * alpha).to_array(),
@@ -77,17 +84,18 @@ impl EnvSprites {
             .collect();
     }
 
-    /// ShowSprite, HideSprite, ToggleSprite.
-    pub fn input(&mut self, id: usize, input: &str) -> bool {
+    /// ShowSprite, HideSprite, ToggleSprite, and SetScale (m_flSpriteScale; it takes no time).
+    pub fn input(&mut self, id: usize, input: &str, value: f32) -> bool {
         let Some(sprite) = self.sprites.get_mut(&id) else {
             return false;
         };
-        sprite.on = match input {
-            "showsprite" => true,
-            "hidesprite" => false,
-            "togglesprite" => !sprite.on,
+        match input {
+            "showsprite" => sprite.on = true,
+            "hidesprite" => sprite.on = false,
+            "togglesprite" => sprite.on = !sprite.on,
+            "setscale" => sprite.scale = drawn_scale(value),
             _ => return false,
-        };
+        }
         true
     }
 
@@ -194,7 +202,7 @@ mod tests {
         assert_eq!(out[0].material, "sprites/light_glow03");
         assert_eq!(out[0].color, [128, 128, 128, 255]);
         assert!((out[0].positions[2].y - out[0].positions[0].y - 32.).abs() < 1e-4);
-        assert!(sprites.input(0, "showsprite"));
+        assert!(sprites.input(0, "showsprite", 0.));
         out.clear();
         sprites.quads(view, at, size, |_| true, &mut out);
         // The glow at 400 units is twice its texture size, without depth test.
@@ -203,6 +211,13 @@ mod tests {
             .find(|q| q.material.ends_with(GLOW_SUFFIX))
             .expect("glow");
         assert!((glow.positions[2].y - glow.positions[0].y - 64.).abs() < 1e-3);
+        // SetScale, as d1_canals_08's gate sends it to its sprites.
+        for (scale, across) in [(0.1, 3.2), (0., 32.)] {
+            assert!(sprites.input(1, "setscale", scale));
+            out.clear();
+            sprites.quads(view, at, size, |p| p.z > 50., &mut out);
+            assert!((out[0].positions[2].y - out[0].positions[0].y - across).abs() < 1e-4);
+        }
         out.clear();
         sprites.quads(view, at, size, |p| p.z > 50., &mut out);
         assert_eq!(out.len(), 1);
