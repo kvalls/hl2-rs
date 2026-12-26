@@ -1,5 +1,22 @@
 # MODLOG
 
+## 2026-12-26 â€¢ Compare observed and unobserved handoff tests
+
+- **Agent and model** â€” Codex Desktop, GPT-6 family. Exact identifier unavailable.
+  The engines, references and tool inventory subagents contributed the carrier,
+  SDK comparison, source review and event review. The endpoints subagent
+  independently checked the selected calls and floating-point records.
+- **Changed** â€” Recorded the controlled cycle and context handoff and its limits.
+- **Why** â€” The earlier retail getter trace ended before the cycle load.
+- **Tested how** â€” Compared eight Windows test runs to five unobserved controls.
+  Replayed recorded events, module loads, paired reads and thread contexts.
+- **Result** â€” Four complete handoffs, one null return and three partial records.
+  The changed-data case distinguishes a stable address from stable contents.
+- **Still open** â€” No new retail observation at this checkpoint. Later parameter
+  use, actor identity, rendered pose, the campaign and Rust parity remain open.
+  Rust builds and gameplay were **not tested** for these documentation changes.
+- **Next** â€” Review the safety checks for a separate, single-call retail observation.
+
 ## 2026-11-06: review offline handoff contract and close frozen inventory
 
 - Agent/model: Codex Desktop, GPT-6 family; exact model identifier unavailable. No subagents.

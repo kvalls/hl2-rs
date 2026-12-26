@@ -1,5 +1,23 @@
 # STATUS
 
+## Cycle and context handoff in controlled tests (2026-12-26 MPâ€“MT, MW)
+
+Four of eight recorded 32-bit test calls reached the initializer call site.
+One returned a null context and three ended earlier by design. Each selected
+getter produced eleven matching source and destination samples. The mutation
+test changed the first pose word while preserving the address. A published
+address alone cannot establish what a later consumer reads.
+
+The first observer rejected a third module load before selection. The accepted
+review tracks each actual load interval, including short-lived loads and reuse
+of a base address. A separate reviewer error expected an increment too early.
+The recorded post-store stop precedes that instruction.
+
+The last retail trace still ends at getter return. Require fresh process and
+cursor checks, independent source review, bounded recording, loader origin
+checks, ownership checks before restoration and verified child exit before a
+new retail result can be accepted. Runtime code is unchanged.
+
 ## Offline handoff contract and integrity closeout (2026-11-06 MM–MO)
 
 The six-phase authored handoff protocol passes 24 cases and rejects 54 malformed records. Independent review checks all six phase sites and 24 read records, rejects twelve extra malformed cases and retains four coherent endpoint/argument/publication changes as diagnostics. Masks and cycle words remain raw; successful reads retain nonzero LastError separately from BOOL/count/data. Partial frontiers, null allocation and unavailable/changed reads remain explicit. A coherent renamed fictional thread is a new authored example, not native identity. This protocol has no actual RPM, debugger, OS-event/module proof or context-write integration; no new native handoff or consumer is admitted.

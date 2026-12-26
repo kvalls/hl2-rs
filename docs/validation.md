@@ -1,5 +1,43 @@
 # Local validation — 2026-10-05
 
+## Controlled animation handoff replay (2026-12-26)
+
+The Windows test recorded 570 events, 340 stops, 402 context triples and
+10,789 reads. Of the stops, 332 belong to the eight selected calls. The
+remaining eight are earlier filtered calls. All twelve signed count returns
+in each selected call were 11. Each call copied eleven sampled words.
+
+| Test | Last recorded point | Calls |
+|---|---|---:|
+| Ordinary, same base, changed data, diagnostics | Initializer call site | 4 |
+| Null allocation | Constructor return | 1 |
+| Early cap | Cycle store | 1 |
+| Deadline and deliberate failed probe | Cycle load | 2 |
+
+The 36 recorded phases contain 138 successful paired-read members totaling
+3,904 bytes. Each retained a nonzero last-error value. A separate deliberate
+probe failed with zero bytes transferred. It did not test failure of an
+ordinary endpoint read. Each complete call had 13 pairs totaling 744 bytes.
+
+All eight load stops show the expected cycle in the low word of XMM0 and
+zero in the upper 96 bits. Six store stops show the same register and matching
+stack samples. In the diagnostic test, the payload of an empty x87 register
+changed before construction. Its tag remained empty.
+
+To check the result, replay the events in order, identify each thread by
+creation and each module by its load interval, then join each stop and
+read to its activation. Compare both relocated caller operands and all
+sampled windows. Check the two members of each pair independently before
+comparing values. Compare seeded and final floating-point images to the
+corresponding unobserved control. The endpoint replay rejected 363 altered
+records. A separate event review rejected 468 changes. An independent
+endpoint review rejected 860 changes. These suites overlap.
+
+The first launch stopped at event 20 before selection. Eight later runs
+recorded 23 load intervals across 16 logical loads. Seven extra intervals
+ended before selection. All 39 ownership acquisitions had matching
+retirements. No retail run or other platform was tested in this experiment.
+
 ## Offline protocol and final frozen inventory checks (2026-11-06 MM–MO)
 
 MM: 24 authored cases, 54 malformed-record rejections. MN: independent six-phase/24-read geometry, twelve extra rejections, four retained changed-endpoint diagnostics and three additional positive authored examples; complete original suite replays read-only. Actual ReadProcessMemory, debug events, loaded code and hardware-context integration are not tested by this protocol. MM seals 4 files/5 bindings; MN 3/6.

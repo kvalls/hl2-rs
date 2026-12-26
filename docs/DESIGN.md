@@ -1,5 +1,22 @@
 # Design
 
+## Conditions for a single retail handoff observation (2026-12-26)
+
+Use the existing guarded launch with a private write location. Admit only the
+reviewed executable and client identities. Verify the loaded extent before
+address arithmetic and compare each relocated instruction window. Distinguish
+the two initial loader exceptions by origin, thread, order and chance. Stop on
+ambiguous ownership, an interrupted selection or an active unload. Check the
+current debug state before retiring idle ownership. Keep thread exits separate.
+
+Bound journal writes during recording. Measure the deadline through the final
+read and retain the result of that read even if the endpoint arrived late.
+Distinguish a refused range, failed or short transfer, inconsistent pair and
+null publication. Validate these cases offline. Check settings, cursor bounds
+and the actual exit of both owned processes independently of the capture result.
+Defer on a pre-existing game or control conflict. A complete trace can answer
+only for the selected activation through the initializer call site.
+
 ## Test the handoff from pose parameters to the animation context (2026-12-26)
 
 The previous trace ended when the getter returned. Follow the same call through

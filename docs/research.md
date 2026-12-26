@@ -1,5 +1,28 @@
 # Sources and native research
 
+## What the animation context borrows (2026-12-26)
+
+The client path in Source SDK `game/client/c_baseanimating.cpp` calls the
+getter before sampling cycle and constructing the bone setup context.
+Source SDK `public/bone_setup.cpp` stores a pointer to the caller's parameter
+array. The default initializer takes the header, mask and two output arrays.
+Accumulation is a separate possible consumer. The SDK server follows a
+different path. The source names remain interpretations of the retail code.
+
+Across three SDK revisions, 33 of 34 selected spans matched after line-ending
+normalization. A local shared-index check in Source SDK `public/studio.cpp`
+changed. It can affect later evaluation of an invalid index. The selected
+getter and handoff spans agreed.
+
+A separate test program exercised five short instruction windows with
+substitutes for the allocator, virtual call, diagnostics and receiver.
+In four calls the sampled context held the header wrapper, mask, array
+address and zero callback. Both original output addresses reached the call
+site. The changed-data test preserved that arrangement while the first
+parameter differed from its value at getter return. The observer stops
+before the initializer executes. The records cannot show a later parameter
+read or rule out writes between samples.
+
 ## Handoff provenance fixture remains offline (2026-11-06 MM–MN)
 
 Twenty-four authored examples cover twelve raw cycle patterns, partial frontiers, null allocation, unavailable/symmetrically changed reads and coherent endpoint changes. Fifty-four primary and twelve independent malformed controls reject. Independent review confirms six exact static phase sites and all 24 paired-read records. Four additional coherent changes remain diagnostics; opaque masks and coherent fictional TID renaming remain admissible authored examples. No actual RPM/debugger/OS-event/code proof is supplied, so no contiguous native handoff or pose-word consumption follows.
