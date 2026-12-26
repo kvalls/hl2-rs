@@ -1,5 +1,25 @@
 # STATUS
 
+## Destination startup and gun-room evidence (2026-12-26)
+
+**Compare the first seconds after a real transfer.** In the recorded
+01a startup, retail prints eight tone-map actions and Rust four.
+The Rust startup paths checked at 40f8c4b2 and PR #5 at 2367450c omit
+OnMapTransition. All 25 transition actions across six sampled maps
+also occur on spawn on their respective entities. No unique action
+was lost in those lists. Repetition and order still require tests.
+
+Two archived Rust traces also print a SetHealth input targeting the
+train bullseye. It has both the non-solid and no-damage flags. Keep the
+APC's separately filtered target damageable. The traces establish no
+health or kill-count outcome.
+
+The later Rust archive records the assigned cop reaching the gun and
+the model activating one tick after the gunner clip. Both player and
+NPC control can request that animation. Look for the player-specific
+damage setting, accepted shots and release separately. A current
+packaged walk and a matched retail comparison remain unverified.
+
 ## Cross-system findings for implementation review (2026-12-26)
 
 **A carried deadline can postpone drowning.** An isolated Rust test

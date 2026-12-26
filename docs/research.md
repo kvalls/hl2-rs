@@ -1,5 +1,44 @@
 # Sources and native research
 
+## Destination startup and target eligibility (ST–SY)
+
+**Startup reason.** The selected retail dispatcher and Source SDK
+game/server/logicauto.cpp fire the applicable load output before
+OnMapSpawn for each eligible logic_auto. A global-state condition can
+prevent the firing. The SDK's connection insertion reverses authored
+order within a list. A delayed input can outlive its caller.
+
+At 40f8c4b2 and the reviewed PR #5 revision 2367450c the selected
+startup path emits OnMapSpawn and optionally OnNewGame afterwards.
+The transition case lacks its own dispatch. Tests also expect the
+current new-game order. Check the original actions, their emission
+and delivery independently. A later entity insertion and an ordinary
+destination load have different preconditions.
+
+Across d1_canals_01, 01a, 02, 03, 05 and 06, the inspected 20
+logic_auto entities have 44 spawn, 25 transition and seven new-game
+connections. Each transition connection has an equal spawn connection
+on that entity, including delay and use count. Each map also has
+a new-game ForceSpawn separate from those lists. In 01a this can
+release the suit, pistol and crowbar. In 02 one suit name matches
+a suit and nine physics props. In 06 the new-game template includes
+a boat. Substituting new-game dispatch for transition risks activating
+those sources.
+
+**Bullseyes.** The negated train trigger filter excludes a named cop.
+It permits the train bullseye by name. Its non-solid and no-damage
+flags are independent controls in Source SDK game/server/hl2/npc_bullseye.cpp.
+An NPC identity alone cannot settle touch eligibility. The gun-room
+APC target has the non-solid flag and a separate damage filter. Test
+contact and damage even when both targets have the same class.
+
+**Save descriptors.** In the selected server player data map the air,
+pain and time-based damage stamps are saved time fields. The SDK
+ordinarily subtracts a save base and adds a restore base for those
+fields. Zero, sentinel and near-zero cases have separate handling.
+Counters use different storage. Selection, spawn and later updates
+can change the result during a real crossing.
+
 ## Damage, deployment and light in the selected retail paths (SJ–SQ)
 
 ### Squad damage

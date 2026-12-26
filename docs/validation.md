@@ -1,5 +1,44 @@
 # Local validation — 2026-10-05
 
+## Five transfers and a gun-room control (ST–SY)
+
+For hl2, match the source and destination trigger pair and the named
+landmark at both ends. Compare the eye immediately around installation
+before subsequent movement or view updates. Use the same positions
+for a sign check on a carried vehicle. The following differences come
+from the inspected map records, in map units.
+
+| Canals transfer | Landmark | Destination minus source |
+| --- | --- | --- |
+| 01 to 01a | canals_trans_0101a | 0, 0, 0 |
+| 01a to 02 | canals_trans_01a02 | 9104, −11632, −544 |
+| 02 to 03 | canals_trans_0203 | 1208, 1788, −16 |
+| 03 to 05 | trans_canals_03_05 | 7120, 6720, 768 |
+| 05 to 06 | canals_05_06 | 17152, 11392, 256 |
+
+A zero displacement hides a missing transform. The next pair exercises
+all three signs and magnitudes. Compare arrivals on foot, driving and
+from a direct load. Track actual boat count, seat, velocity and identity.
+Test a transition-only counter, unequal same-time settings and a delayed
+caller separately from repeated equal writes.
+
+In historical 01a destination traces use the train-car helicopter
+spawn output as the local time origin. Preserve separate clock segments.
+In the next four seconds the selected retail and later Rust intervals
+have 17 output occurrences in common. Four counts differ by one
+additional retail setting each. The fifth difference is a Rust-only
+train-trigger action. Check its recipient's health and the player's
+hit and kill counters before crediting combat.
+
+All three selected archives log the named gunner input at +1.20 s.
+The earlier Rust log also reports that input unimplemented. In the
+later Rust log the gunner clip begins at scene 2.115 s and the model
+activates at 2.130 s. In the installed map both types of controller
+can request that animation. Only the player gain also requests
+SetDamage(10), with SetDamage(20) on release. Check the output and
+the actual controlling entity, then verify firing and damage. An
+activation picture cannot certify the player's use of the gun.
+
 ## Regression cases across systems (SJ–SS)
 
 ### Transfer and view

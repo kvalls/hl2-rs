@@ -1,5 +1,24 @@
 # MODLOG
 
+## 2026-12-26 · ST–SY · Destination events and campaign continuity
+
+- Agent/model — Codex Desktop, GPT-6 family only. The guard reviewer
+  checked server clock descriptors, the endpoint reviewer checked
+  bullseye eligibility, and the chronology reviewer checked map startup.
+- Changed — Added map-start, trigger, control and landmark checks.
+- Why — An input can be logged even if the requested behavior never
+  ran. A direct load can create supplies absent on a transfer.
+- Tested how — Separated clock segments in four historical I/O files,
+  checked two actor histories, compared six installed map files, and
+  checked selected server, SDK and Rust paths.
+- Result — Found a missing load-specific dispatch, different orders
+  within connection lists and a train target worth checking before
+  gallery combat. Confirmed five reciprocal landmark pairs.
+- Still broken or not tested — Live controller, target damage, carried
+  items, vehicle arrival and actual retail clock restoration remain open.
+- Next — Test startup reason with unequal actions. Verify the true
+  transfer and direct-load cases independently.
+
 ## 2026-12-26 · SJ–SS · Clocks, damage, troop exits and sprite light
 
 - Agent/model — Codex Desktop, GPT-6 family only. The chronology reviewer
