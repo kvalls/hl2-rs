@@ -6,6 +6,7 @@ mod material;
 mod model_reading;
 mod playing;
 mod shots;
+mod smoke;
 mod sprite_modes;
 use crate::{assets::LoadedMap, gameplay::Gameplay, rendering, simulation::Simulation};
 use bevy::{
@@ -16,7 +17,9 @@ use bevy::{
     render::render_resource::{AsBindGroup, PrimitiveTopology},
 };
 pub use gibs::{gib_models, present_gibs};
-use hl2_simulation::{projectile_visuals::ProjectileVisuals, projectiles::ProjectileKind};
+use hl2_simulation::{
+    map_effects::smoke_volume, projectile_visuals::ProjectileVisuals, projectiles::ProjectileKind,
+};
 pub(crate) use model_reading::read_effect_model_lod;
 use modkit_core::Surface;
 use source_assets::vpk::Vfs;
@@ -66,8 +69,12 @@ impl PreparedEffects {
                 Err(e) => model_errors.push(format!("{key}: {e:#}")),
             }
         }
+        let mut sprites = ProjectileVisuals::new(vfs);
+        for name in smoke_volume::materials(world) {
+            sprites.add_sprite(vfs, &name);
+        }
         Self {
-            sprites: ProjectileVisuals::new(vfs),
+            sprites,
             models: loaded,
             model_errors,
         }
@@ -81,6 +88,8 @@ pub struct EffectMaterial {
     #[sampler(1)]
     texture: Handle<Image>,
     #[uniform(2)]
+    /// The alpha test's bound; the alpha's factor, or 2 where the texture's does not count; the
+    /// colour's factor; how it is shaded ([`shading`], 1 and 2 for marks).
     parameters: Vec4,
     kind: usize,
     /// kRenderGlow: no depth test or write.
@@ -166,6 +175,7 @@ pub struct Effects {
     source: ProjectileVisuals,
     materials: BTreeMap<String, Handle<EffectMaterial>>,
     quads: Vec<QuadDraw>,
+    smoke: smoke::Smoke,
     marks: BTreeMap<usize, (Entity, Handle<Mesh>)>,
     grenade_meshes: BTreeMap<String, Vec<ModelPart>>,
     /// Gib draws by gib id: entity, its own material (lighting and fade alpha) and the
@@ -228,7 +238,7 @@ fn decal_material(texture: Handle<Image>, translucent: bool) -> EffectMaterial {
     let (kind, scale) = if translucent { (2, 1.) } else { (4, 2.) };
     EffectMaterial {
         texture,
-        parameters: Vec4::new(0.001, 0., scale, scale),
+        parameters: Vec4::new(0.001, 1., scale, scale),
         kind,
         ignore_z: false,
         fogged: true,
@@ -262,8 +272,8 @@ pub fn install(
                         hl2_simulation::projectile_visuals::KIND_ALPHA_ADD => -1.,
                         _ => 0.001,
                     },
-                    f32::from(sprite.kind == 0),
-                    1.,
+                    if sprite.kind == 0 { 2. } else { sprite.opacity },
+                    sprite.brightness,
                     shading(name),
                 ),
                 kind: sprite.kind,
@@ -343,6 +353,7 @@ pub fn adopt(source: ProjectileVisuals, commands: &mut Commands) {
         let mut e = world.resource_mut::<Effects>();
         e.source = source;
         e.quads.clear();
+        e.smoke = Default::default();
         e.viewmodel_quads.clear();
         e.marks.clear();
         e.grenades.clear();
@@ -374,6 +385,26 @@ fn mesh(
     mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
     mesh.insert_indices(Indices::U32(indices));
     mesh
+}
+/// Smoke puffs as one mesh.
+fn sheets_mesh(sheets: &[smoke_volume::Sheet]) -> Mesh {
+    let bevy = |p: &glam::Vec3| crate::source_to_bevy(Vec3::from_array(p.to_array())).to_array();
+    let color = |s: &smoke_volume::Sheet| [s.color.map(|c| f32::from(c) / 255.); 4];
+    mesh(
+        sheets
+            .iter()
+            .flat_map(|s| s.positions.iter().map(bevy))
+            .collect(),
+        sheets
+            .iter()
+            .flat_map(|_| smoke_volume::Sheet::UV)
+            .collect(),
+        sheets.iter().flat_map(color).collect(),
+        (0..sheets.len() as u32)
+            .flat_map(|s| [0, 1, 2, 0, 2, 3].map(|corner| s * 4 + corner))
+            .collect(),
+        true,
+    )
 }
 fn quad_mesh(quad: &hl2_simulation::projectile_visuals::Quad) -> Mesh {
     mesh(
@@ -441,6 +472,25 @@ fn draw_pool(
             cmd.insert(Visibility::Hidden);
         }
     }
+}
+/// This frame's sprites, beams and smoke in the world.
+fn draw_scene(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    effects: &mut Effects,
+    (game, sim, direction): (&Gameplay, &Simulation, glam::Vec3),
+) {
+    frame_quads::of_scene(game, sim, effects, direction);
+    effects.draws = effects.source.quads.len();
+    let quads = std::mem::take(&mut effects.source.quads);
+    let Effects {
+        materials,
+        quads: pool,
+        ..
+    } = effects;
+    draw_pool(commands, meshes, pool, &quads, materials, None);
+    effects.source.quads = quads;
+    smoke::present(game, sim, effects, direction, (commands, meshes));
 }
 /// The active viewmodel's posed rig (same clip choice as rendering::animate) and the
 /// SDK viewmodel sprites/beams as viewmodel-space quads.
@@ -679,16 +729,12 @@ pub fn present(
         !sim.world_running(),
         &sim.physics,
     );
-    frame_quads::of_scene(&game, &sim, &mut effects, direction);
-    effects.draws = effects.source.quads.len();
-    let quads = std::mem::take(&mut effects.source.quads);
-    let Effects {
-        materials,
-        quads: pool,
-        ..
-    } = &mut *effects;
-    draw_pool(&mut commands, &mut meshes, pool, &quads, materials, None);
-    effects.source.quads = quads;
+    draw_scene(
+        &mut commands,
+        &mut meshes,
+        &mut effects,
+        (&game, &sim, direction),
+    );
     // Sprites and beams on the viewmodel (CSprite/CBeam viewmodel attachments).
     let aspect = crate::video::frame_aspect(frame.as_deref());
     let viewmodel = viewmodel_quads(&game, &mut effects, &sim, aspect);

@@ -9,7 +9,7 @@ use crate::{
 };
 use anyhow::{Context, Result};
 use glam::Vec3;
-use source_assets::{vpk::Vfs, vtf};
+use source_assets::{keyvalues, vmt_vars, vpk::Vfs, vtf};
 use std::collections::{BTreeMap, HashMap};
 pub(crate) mod eyes;
 pub const SPRITES: &[&str] = &[
@@ -47,6 +47,24 @@ pub const SPRITES: &[&str] = &[
 pub struct Sprite {
     pub image: std::sync::Arc<vtf::Image>,
     pub kind: usize,
+    /// The material's `$alpha`, and its `$color2` (all in use are grey).
+    pub opacity: f32,
+    pub brightness: f32,
+}
+/// `$alpha` and `$color2` of a sprite's material, with the conditions of its keys
+/// (`srgb?$alpha`).
+fn modulation(vfs: &Vfs, material: &str) -> Option<(f32, f32)> {
+    let text = vfs.read(&format!("materials/{material}.vmt")).ok()??;
+    let root = keyvalues::parse(&keyvalues::decode_text(&text).ok()?).ok()?;
+    let properties = vmt_vars::material_properties(root.first()?.children(), true);
+    let first = |key: &str| {
+        let value = properties.get(key)?.trim_start_matches(['[', '{', ' ']);
+        value.split_whitespace().next()?.parse::<f32>().ok()
+    };
+    Some((
+        first("$alpha").unwrap_or(1.),
+        first("$color2").unwrap_or(1.),
+    ))
 }
 /// Material-name suffix of kRenderGlow draws: "No Z buffer checks" (const.h); the host
 /// draws them without depth testing.
@@ -135,8 +153,11 @@ pub fn load_sprite_sized(vfs: &Vfs, material: &str, max_dimension: usize) -> Res
         .read(&format!("materials/{}.vtf", base.trim_end_matches(".vtf")))?
         .context("projectile sprite texture missing")?;
     let image = vtf::decode(&data, max_dimension)?;
+    let (opacity, brightness) = modulation(vfs, material).unwrap_or((1., 1.));
     Ok(Sprite {
         image: std::sync::Arc::new(image),
+        opacity,
+        brightness,
         // Entity render modes, not the VMTs, make these additive: the frag's
         // redglow1 is kRenderGlow and its bluelaser1 trail kRenderTransAdd.
         kind: if matches!(
@@ -446,6 +467,20 @@ impl ProjectileVisuals {
     pub fn particle_materials(&self) -> std::collections::BTreeSet<String> {
         self.pcf_library.materials().into_iter().collect()
     }
+    /// Loads a material that is not loaded yet, or notes what is wrong with it.
+    pub fn add_sprite(&mut self, vfs: &Vfs, name: &str) {
+        if self.sprites.contains_key(name) {
+            return;
+        }
+        match load_sprite(vfs, name) {
+            Ok(sprite) => {
+                self.sprites.insert(name.into(), sprite);
+            }
+            Err(error) => {
+                self.errors.insert(name.into(), format!("{error:#}"));
+            }
+        }
+    }
     pub fn new(vfs: &Vfs) -> Self {
         let mut result = Self::empty();
         let (library, errors) = crate::pcf_runtime::load(vfs);
@@ -483,14 +518,7 @@ impl ProjectileVisuals {
             .chain(crate::map_effects::MATERIALS)
             .collect::<std::collections::BTreeSet<_>>()
         {
-            match load_sprite(vfs, name) {
-                Ok(sprite) => {
-                    result.sprites.insert((*name).into(), sprite);
-                }
-                Err(error) => {
-                    result.errors.insert((*name).into(), format!("{error:#}"));
-                }
-            }
+            result.add_sprite(vfs, name);
         }
         match vfs
             .read(crate::projectiles::FRAG_MODEL)

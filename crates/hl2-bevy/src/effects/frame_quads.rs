@@ -28,7 +28,7 @@ pub(super) fn xorshift(rng: &mut u64) -> f32 {
 
 /// The view map effects face: script_intro's camera view when it shows one (the HL1 room is
 /// only seen through it), else the player's view.
-fn effect_view(
+pub(super) fn effect_view(
     game: &Gameplay,
     (eye, direction): ([f32; 3], glam::Vec3),
 ) -> (glam::Vec3, glam::Vec3) {

@@ -114,7 +114,7 @@ pub(super) fn iris(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::super::load_material;
     use std::collections::BTreeMap;
 
     #[test]
@@ -128,15 +128,7 @@ mod tests {
             let name = format!("models/props_lab/{name}");
             let quality = (0, true);
             let (cache, frames, bytes) = (&mut cache, &mut frames, &mut bytes);
-            let material = super::super::load_material(
-                &vfs,
-                &name,
-                cache,
-                frames,
-                bytes,
-                &mut errors,
-                quality,
-            );
+            let material = load_material(&vfs, &name, cache, frames, bytes, &mut errors, quality);
             let [base, second] = material.frame_textures().expect("frames");
             assert_eq!(base.unwrap().1.len(), count, "{name}");
             // Only the scanner lays a second picture over the first.

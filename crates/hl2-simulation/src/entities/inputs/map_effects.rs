@@ -15,3 +15,8 @@ pub(super) fn flare(scene: &mut Scene, d: &Delivery) -> bool {
     let flares = &mut scene.map_effects.flares;
     flares.input((d.id, d.input, d.value), now, &mut scene.sounds)
 }
+
+/// func_smokevolume's three settings.
+pub(super) fn smoke_volume(scene: &mut Scene, d: &Delivery) -> bool {
+    scene.map_effects.smoke.input(d.id, d.input, d.value)
+}

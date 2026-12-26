@@ -12,13 +12,12 @@ mod static_decals;
 mod textures;
 pub(crate) mod water;
 pub(crate) mod work;
+use anyhow::{Context, Result, bail};
+use modkit_core::World;
 #[cfg(test)]
 use names::rendered_material_names;
 pub(crate) use names::visible_entity;
-use static_decals::add_static_decals;
-mod vmt_vars;
-use anyhow::{Context, Result, bail};
-use modkit_core::World;
+use source_assets::vmt_vars::{direct_properties, material_properties};
 use source_assets::{
     bsp::Bsp,
     keyvalues::{self, Entry, Value},
@@ -27,8 +26,8 @@ use source_assets::{
     vpk::{self, Vfs},
     vtf::{self, Image},
 };
+use static_decals::add_static_decals;
 use std::{collections::BTreeMap, path::Path, sync::Arc};
-use vmt_vars::{direct_properties, material_properties};
 
 const MAX_TEXTURE_DIMENSION: usize = 2048;
 const MAX_TEXTURE_BYTES: usize = 64 * 1024 * 1024;

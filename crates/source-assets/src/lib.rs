@@ -27,6 +27,7 @@ pub mod titles;
 pub mod vehicle_models;
 pub mod vehicle_script;
 pub mod visibility;
+pub mod vmt_vars;
 pub mod vox;
 pub mod vpk;
 pub mod vtf;

@@ -21,7 +21,7 @@ fn mod2x_factor(texel: vec3<f32>) -> vec3<f32> {
 @fragment
 fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     var color = textureSample(effect_texture, effect_sampler, mesh.uv);
-    color.a = select(color.a, 1.0, parameters.y > 0.5);
+    color.a = select(color.a * parameters.y, 1.0, parameters.y > 1.5);
     // DecalModulate (w = 2): alpha test GREATER 0, mod2x of the frame (2 x texture, blended
     // DST_COLOR x SRC + SRC_COLOR x DST, so half the multiplier is returned: the 8-bit target
     // clamps the output to 1 before blending) with TONEMAP_SCALE_NONE. The lit frame is the

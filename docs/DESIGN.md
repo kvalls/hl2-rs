@@ -2749,6 +2749,14 @@ Source SDK 2013 and the installed maps; the server's strings name the key. Not c
 
 Source SDK 2013 and the installed maps and materials. **Not seen in the game yet.** Cost: nothing without the entities; else one lookup per such draw and frame, and one more quad while an overlay shows.
 
+14z-z38. Smoke that fills a brush, and how strong a material's smoke is (2026-12-26)
+
+- `func_smokevolume` stands in 33 campaign maps (three of the station, the canals, Ravenholm, the coast, City 17, the citadel) and was not drawn. `map_effects/smoke_volume.rs`: a lattice of puffs `ParticleSpacingDistance` apart, none in the solid, each with the light of its place and thinned by the cube of its distance to solid things within 100 units; neighbours change places on a cosine within `spacing / (MovementSpeed + 0.1)` seconds; colour between the two colours times the light, or plus it (emissive); nothing within 10 units of the eye, all of it from 30. SetDensity (over `DensityRampSpeed`), SetRotationSpeed, SetMovementSpeed.
+- Placing costs six traces a puff: sixteen a frame, so a map's first second holds them all (0.7 ms a frame while it lasts; nothing at loading). Then 0.12 ms a frame in the lab's map with 415 puffs, the most but for the citadel's 604. One mesh a volume (`effects/smoke.rs`), made anew each frame because all puffs move and face the view; no mesh for a volume without density or behind the eye.
+- `load_sprite` honours `$alpha` and `$color2` with the conditions of their keys (`srgb?$alpha`, `vmt_vars`, now in source-assets). `particle/particle_smokegrenade` has `.27`: the dust of bullets, env_dustpuff and env_ar2explosion was drawn 3.7 times too dense.
+
+Source SDK 2013 (func_smokevolume.cpp, c_func_smokevolume.cpp, particle_util.h) and the installed maps and materials. **Not seen in the game yet, not compared with retail.** Differences: no `$depthblend` (particle_noisesphere's soft edges at walls), a volume does not move with a parent, the light is the ambient cube's mean.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.

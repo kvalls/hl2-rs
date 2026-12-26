@@ -1,11 +1,11 @@
 //! Material variables as the retail material system evaluates them: key conditionals
 //! (`test?$var`) and DX-level blocks, for a DX9 renderer in an HDR or LDR frame.
-use source_assets::keyvalues::{Entry, Value};
+use crate::keyvalues::{Entry, Value};
 use std::collections::BTreeMap;
 
 /// Direct material vars, with retail MaterialSystem key conditionals (`test?$var`, optional
 /// `!`): a key whose test fails is skipped, and a passing one replaces the plain value.
-pub(crate) fn direct_properties(entries: &[Entry], hdr: bool) -> BTreeMap<String, String> {
+pub fn direct_properties(entries: &[Entry], hdr: bool) -> BTreeMap<String, String> {
     let mut properties = BTreeMap::new();
     let mut conditional = Vec::new();
     for entry in entries {
@@ -67,7 +67,7 @@ fn dx_level_block(key: &str) -> Option<bool> {
     })
 }
 /// Direct material vars plus the DX-level blocks that apply (their vars win).
-pub(crate) fn material_properties(entries: &[Entry], hdr: bool) -> BTreeMap<String, String> {
+pub fn material_properties(entries: &[Entry], hdr: bool) -> BTreeMap<String, String> {
     let mut properties = direct_properties(entries, hdr);
     for entry in entries {
         if matches!(entry.value, Value::Block(_)) && dx_level_block(&entry.key) == Some(true) {
@@ -80,7 +80,7 @@ pub(crate) fn material_properties(entries: &[Entry], hdr: bool) -> BTreeMap<Stri
 #[cfg(test)]
 mod tests {
     use super::*;
-    use source_assets::keyvalues;
+    use crate::keyvalues;
     #[test]
     fn dx_level_blocks_apply_like_a_dx95_renderer() {
         assert_eq!(dx_level_block(">=dx90_20b"), Some(true));
