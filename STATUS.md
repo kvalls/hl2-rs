@@ -2452,7 +2452,7 @@ Branch wip/session86-20261226 on top of session 85's. **Neither is merged:** the
 - **The Combine dropship** lands, lets its soldiers or cops out, carries and drops an APC (d1_canals_06, d1_canals_12 in tests).
 - **People** answer the player's Use and remark on what falls over (contexts, InterjectResponse, scenes of the speaker's own). Blasts push objects by the SDK's rule, 7.6 times harder than before.
 - **Scripts:** a scripted_sequence that is not repeatable is gone once it is done; triggers that fired twice played it again.
-- **Squads:** two of a squad shoot at one enemy. Cops take turns every 2 to 6 s and one charges at a time; soldiers without a place to shoot from throw a grenade or wait in cover, and meet a new enemy as a squad; citizens stand off; fast headcrabs leap two at a time.
+- **Squads:** two of a squad shoot at one enemy. Cops take turns every 2 to 6 s and one charges at a time; on an assault or a standoff those without a place keep aiming; soldiers without a place to shoot from throw a grenade or wait in cover, and meet a new enemy as a squad; citizens stand off; fast headcrabs leap two at a time.
 - **Cops throw their manhacks** (d1_canals_03, 08 and 13), one of a squad at a time; it falls until its engine starts and hunts with the squad.
 - **Effects:** the teleporter's overlay and what circles its passenger, the lab's displays, smoke that fills a brush (33 maps), scanner flocks round the Citadel, the Citadel's energy cores, the tool that opens locks. Dust of bullets was 3.7 times too dense (the material's `$alpha`), and beams longer than 100 units smeared their texture.
 
