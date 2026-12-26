@@ -21,6 +21,8 @@ impl Humanoid {
         let schedule = match standoff::turn(&mut self.standoff, npc, ctx.now) {
             Some(schedule) => {
                 self.gunner.stop(ctx.now);
+                // Only cops have words for it.
+                self.standoff.as_mut()?.sentences.clear();
                 schedule
             }
             None => self.gunner.turn(npc, ctx)?,

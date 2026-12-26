@@ -2,8 +2,8 @@
 //! ai_goal_standoff makes its actors fight from cover. They shoot in bursts, take cover in
 //! between (crouched behind a low cover hint), stand up to look for an enemy they lost, and stay
 //! behind the battle lines (ai_battle_line, the player they follow). The runtime resolves the map
-//! entities and hands each think's facts over. SDK behavior; retail not compared. Not modeled: the
-//! sentences, lateral cover, node locks and a soldier's own shot regulator.
+//! entities and hands each think's facts over. SDK behavior; retail not compared. Not modeled:
+//! lateral cover and crouched walks and runs.
 use super::conditions::{
     Conditions, COND_CAN_MELEE_ATTACK1, COND_CAN_RANGE_ATTACK1, COND_ENEMY_OCCLUDED,
     COND_LIGHT_DAMAGE, COND_LOW_PRIMARY_AMMO, COND_NEW_ENEMY, COND_NO_PRIMARY_AMMO,
@@ -221,6 +221,10 @@ pub struct Standoff {
     leader_mark: Option<Vec3>,
     /// COND_ABANDON_TIME_EXPIRED.
     pub enemy_lost: bool,
+    /// What a metrocop says about it (CNPC_MetroPolice::SpeakStandoffSentence); the others say
+    /// nothing.
+    #[serde(skip)]
+    pub sentences: Vec<&'static str>,
     #[serde(skip)]
     pub facts: Facts,
     seed: u64,
@@ -242,6 +246,7 @@ impl Standoff {
             change_cover_at: 0.,
             leader_mark: None,
             enemy_lost: false,
+            sentences: Vec::new(),
             facts: Facts::default(),
             seed: seed | 1,
         };
@@ -269,6 +274,12 @@ impl Standoff {
         }
         if self.params.reaction == Reaction::MoveImmediate {
             self.take_cover = true;
+        }
+    }
+    /// SetActive(false): the goal ended or the enemy is lost.
+    pub fn stop(&mut self) {
+        if std::mem::take(&mut self.active) && self.running {
+            self.sentences.push("METROPOLICE_SO_END");
         }
     }
     /// CanSelectSchedule: in combat with a weapon; an NPC that cannot crouch behind low cover
@@ -306,11 +317,15 @@ impl Standoff {
         let c = npc.conditions;
         // SelectScheduleUpdateWeapon.
         if c.has(COND_NO_PRIMARY_AMMO) || c.has(COND_LOW_PRIMARY_AMMO) {
-            return Some(if self.params.cover_on_reload {
-                "SCHED_HIDE_AND_RELOAD"
+            if !self.params.cover_on_reload {
+                return Some("SCHED_RELOAD");
+            }
+            self.sentences.push(if c.has(COND_NO_PRIMARY_AMMO) {
+                "METROPOLICE_COVER_NO_AMMO"
             } else {
-                "SCHED_RELOAD"
+                "METROPOLICE_COVER_LOW_AMMO"
             });
+            return Some("SCHED_HIDE_AND_RELOAD");
         }
         let on_the_move = self.facts.resting;
         let resting = |npc: &AiNpc| {
@@ -329,6 +344,7 @@ impl Standoff {
         }
         // SelectScheduleCheckCover.
         if std::mem::take(&mut self.take_cover) && npc.enemy.is_some() {
+            self.sentences.push("METROPOLICE_SO_FORCE_COVER");
             return Some("SCHED_TAKE_COVER_FROM_ENEMY");
         }
         if resting(npc) {

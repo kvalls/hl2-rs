@@ -118,6 +118,7 @@ mod tests {
             jump_factor: 1.,
         },
         leash: None,
+        no_steps: false,
     };
 
     #[test]

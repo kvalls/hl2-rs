@@ -113,18 +113,30 @@ fn prop_door_start(e: &Entity, flags: u32) -> (f32, f32) {
     };
     (degrees.to_radians(), open)
 }
+/// How the outputs of some classes start, which is neither On nor Out: PlayerOn and PlayerOff,
+/// SpawnAlly0 and SpawnMedicAlly.
+const OTHER_OUTPUTS: [(&str, &str); 4] = [
+    ("momentary_rot_button", "Position"),
+    ("prop_vehicle_", "PlayerO"),
+    ("ai_ally_manager", "Spawn"),
+    ("point_velocitysensor", "Velocity"),
+];
 /// The entity's outputs; malformed ones are counted.
 fn entity_outputs(e: &Entity, diagnostics: &mut Diagnostics) -> Vec<super::Output> {
     let mut outputs = Vec::new();
+    let other = |key: &str| {
+        let starts =
+            |start: &str| (key.get(..start.len())).is_some_and(|k| k.eq_ignore_ascii_case(start));
+        let own = |(class, start): &(&str, &str)| e.class().starts_with(class) && starts(start);
+        OTHER_OUTPUTS.iter().any(own)
+    };
     for (k, v) in &e.properties {
-        let position = k.eq_ignore_ascii_case("Position") && e.class() == "momentary_rot_button";
-        let vehicle = k.starts_with("PlayerO") && e.class() == crate::vehicles::AIRBOAT;
         // A scanner's OnlyInspectPlayers is no output.
         let named = |start: &str| {
             let rest = k.strip_prefix(start);
             rest.is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_lowercase()))
         };
-        if named("On") || named("Out") || position || vehicle {
+        if named("On") || named("Out") || other(k) {
             match output(k, v) {
                 Some(o) => outputs.push(o),
                 None => diagnostics.malformed_outputs += 1,

@@ -96,26 +96,31 @@ impl Scene {
         if !passes || !alive {
             return false;
         }
-        if player {
+        self.damage_from(id, target, amount, kind);
+        self.fire(id, if player { "OnHurtPlayer" } else { "OnHurt" }, target);
+        true
+    }
+
+    /// TakeDamage from an entity that is no attacker: a trigger_hurt, a point_hurt.
+    pub(super) fn damage_from(&mut self, id: usize, target: usize, amount: f32, kind: u32) {
+        let origin = self.states[id].origin;
+        if target == PLAYER {
             self.player_damage.push(crate::player_damage::DamageInfo {
                 amount,
                 kind,
-                inflictor: self.states[id].origin,
+                inflictor: origin,
             });
-            self.fire(id, "OnHurtPlayer", usize::MAX);
-        } else {
-            self.entity_damage.push(crate::projectiles::Damage {
-                target: crate::projectiles::DamageTarget::Entity(target),
-                amount,
-                kind,
-                dissolve: false,
-                direction: Vec3::ZERO,
-                origin: self.states[id].origin,
-                attacker: crate::projectiles::Attacker::None,
-            });
-            self.fire(id, "OnHurt", target);
+            return;
         }
-        true
+        self.entity_damage.push(crate::projectiles::Damage {
+            target: crate::projectiles::DamageTarget::Entity(target),
+            amount,
+            kind,
+            dissolve: false,
+            direction: Vec3::ZERO,
+            origin,
+            attacker: crate::projectiles::Attacker::None,
+        });
     }
 
     /// CTriggerTeleport::Touch: whoever touches it goes to its `target`, or as far from there as

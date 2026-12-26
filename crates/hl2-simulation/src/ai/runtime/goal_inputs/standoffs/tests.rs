@@ -1,5 +1,5 @@
-use super::super::PlayerState;
 use super::*;
+use crate::ai::runtime::PlayerState;
 use crate::npc::Controller;
 use crate::physics::Physics;
 use modkit_core::animation::{Rig, Sequence};
@@ -162,7 +162,7 @@ fn a_line_that_moves_away_is_a_new_constraint() {
     let mut t = Test::new(world());
     t.input(GOAL, "activate");
     t.input(LINE, "activate");
-    let mark = |t: &Test| t.ai.standoffs.lines[&LINE].mark;
+    let mark = |t: &Test| t.ai.map_goals.standoffs.lines[&LINE].mark;
     t.scene.states[LINE].origin.y = 50.;
     t.run(0.2);
     assert_eq!(mark(&t).y, 0.);
@@ -391,4 +391,43 @@ fn owned_generator_room_cops_fight_from_their_groups_hints() {
         assert!(bursts.len() > 3, "{times:?}");
         assert!(bursts.iter().all(|&shots| shots <= 6), "{bursts:?}");
     }
+}
+
+/// The last cops of d1_canals_03 have two low barriers: who hides there crouches, and stands up
+/// for his shots.
+#[test]
+#[ignore = "requires an installed owned HL2 copy"]
+fn owned_last_cops_of_the_canal_crouch_behind_their_barriers() {
+    let cops = [
+        "underground_npc_mc_droppers03",
+        "underground_npc_mc_droppers04",
+    ];
+    let mut t = owned_map("d1_canals_03", &cops, Vec3::new(100., -780., -950.));
+    let ids = cops.map(|name| t.named(name));
+    for (id, x) in ids.into_iter().zip([250., 40.]) {
+        t.scene.states[id].origin = Vec3::new(x, -1380., -930.);
+    }
+    let goal = t.named("end_cops_standoff");
+    let start = (goal, "activate".to_owned(), String::new(), usize::MAX);
+    (t.scene.ai_inputs).push(start);
+    let mut last = [(); 2].map(|()| String::new());
+    t.play(30., |t| {
+        t.ai.shots.clear();
+        for (cop, &id) in ids.iter().enumerate() {
+            let (actor, state) = (&t.ai.actors[&id], &t.scene.states[id]);
+            let s = actor.class.standoff();
+            let line = format!(
+                "{} {:?} {} {:?} low={}",
+                actor.npc.schedule.as_deref().unwrap_or("-"),
+                actor.npc.state,
+                state.animation,
+                s.map(|s| s.posture),
+                s.is_some_and(|s| s.low_hint),
+            );
+            if line != last[cop] {
+                println!("{:.2} cop{cop} {line} at {:.0}", t.scene.time, state.origin);
+                last[cop] = line;
+            }
+        }
+    });
 }

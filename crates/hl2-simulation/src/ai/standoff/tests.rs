@@ -115,9 +115,13 @@ fn cover_comes_first_then_the_fight() {
     let mut npc = fighter();
     let mut s = standoff(2, &[]);
     assert_eq!(s.select(&mut npc, 1.), Some("SCHED_TAKE_COVER_FROM_ENEMY"));
+    assert_eq!(s.sentences, ["METROPOLICE_SO_FORCE_COVER"]);
     assert_eq!(s.select(&mut npc, 2.), None);
     npc.conditions.set(COND_LOW_PRIMARY_AMMO);
     assert_eq!(s.select(&mut npc, 3.), Some("SCHED_HIDE_AND_RELOAD"));
+    assert_eq!(s.sentences.pop(), Some("METROPOLICE_COVER_LOW_AMMO"));
+    s.stop();
+    assert_eq!(s.sentences.pop(), Some("METROPOLICE_SO_END"));
     let mut bold = standoff(4, &[]);
     assert_eq!(bold.select(&mut npc, 3.), Some("SCHED_RELOAD"));
 }

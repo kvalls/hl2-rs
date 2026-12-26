@@ -23,6 +23,12 @@ pub struct MovingParts {
     pub cars: BTreeMap<usize, crate::vehicles::driven::CarLooks>,
     /// The trigger_looks the player stands in, and his view.
     pub looks: super::look_triggers::Looks,
+    /// What the triggers of the ground know of it.
+    pub(super) grounds: super::ground_triggers::Grounds,
+    pub(super) hurt_points: super::hurt_points::HurtPoints,
+    /// The trigger_playermovements that keep him from climbing steps.
+    pub(super) no_steps: std::collections::BTreeSet<usize>,
+    pub(super) litter: super::litter::Litter,
     /// The vortigaunts that charge a suit.
     pub(super) charging: super::charging::Charging,
 }

@@ -19,16 +19,20 @@ mod door_use;
 mod facing_queue;
 mod filters;
 mod giving_way;
+mod ground_triggers;
+mod hurt_points;
 mod idles;
 mod inputs;
 mod io;
 mod io_trace;
+mod litter;
 mod look_triggers;
 pub use io_trace::IoTrace;
 mod microphones;
 pub use microphones::Speaker;
 mod movers;
 mod next_script;
+mod no_steps;
 pub mod noises;
 mod parenting;
 mod parts;
@@ -815,6 +819,8 @@ impl Scene {
         self.follow_parents(world);
         self.think_effects();
         self.tick_chargers(world);
+        self.think_hurt_points(world);
+        self.think_litter(world);
         for _ in 0..2048 {
             let Some(index) = self
                 .queue

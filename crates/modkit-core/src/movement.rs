@@ -70,6 +70,8 @@ pub struct Input {
     pub surface: GroundSurface,
     /// The move constraint that holds the player (CBasePlayer::ActivateMovementConstraint).
     pub leash: Option<Leash>,
+    /// m_bAllowAutoMovement is off: no step is climbed, and no crouch ends on the ground.
+    pub no_steps: bool,
 }
 /// The player's hull around his feet: VEC_HULL_MIN, VEC_HULL_MAX and VEC_DUCK_HULL_MAX.
 pub const HULL_MINS: Vec3 = Vec3::new(-16., -16., 0.);
@@ -104,6 +106,9 @@ pub struct Player {
     pub stuck: bool,
     /// m_outStepHeight: how far StepMove raised the feet this step.
     pub step_height: f32,
+    /// `Input::no_steps` of this tick.
+    #[serde(skip)]
+    no_steps: bool,
     /// m_StuckLast: the next stuck-table index (0 when not stuck).
     stuck_last: usize,
     /// m_flStuckCheckTime (server slot), in simulated seconds.
@@ -178,6 +183,7 @@ impl Player {
             base_velocity: Vec3::ZERO,
             stuck: false,
             step_height: 0.,
+            no_steps: false,
             stuck_last: 0,
             stuck_check_time: f64::NEG_INFINITY,
             water: 0,
@@ -337,7 +343,7 @@ impl Player {
         // Classify the existing hull before changing it. New players and hosts
         // which reposition the player cannot rely on the previous ground flag.
         self.touch_ground(world);
-        self.duck(input.crouch, self.grounded, world, dt);
+        self.duck_as_asked(&input, world, dt);
         self.touch_ground(world);
         if self.grounded {
             self.velocity.z = 0.;
@@ -442,6 +448,12 @@ impl Player {
             }
         }
     }
+    /// Duck by the crouch key; without auto movement whoever is down on the ground stays down.
+    fn duck_as_asked(&mut self, input: &Input, world: &impl CollisionWorld, dt: f32) {
+        self.no_steps = input.no_steps;
+        let stays = input.no_steps && self.grounded && self.crouched && !self.legs.moving;
+        self.duck(input.crouch || stays, self.grounded, world, dt);
+    }
     /// WalkMove, AirMove: along the ground or through the air, and on the ground up a step.
     fn step_move(&mut self, world: &impl CollisionWorld, dt: f32) {
         let (mins, maxs) = (HULL_MINS, self.hull_maxs());
@@ -453,6 +465,7 @@ impl Player {
         self.feet = flat;
         self.velocity = flat_velocity;
         if self.grounded
+            && !self.no_steps
             && (flat - before).truncate().length_squared() + 0.01
                 < (old_velocity * dt).truncate().length_squared()
         {
@@ -613,6 +626,30 @@ mod tests {
         assert!((p.feet - start).length() < 0.1);
         assert_eq!(p.eye_height, 14.);
         assert!(!p.crouched);
+    }
+    #[test]
+    fn without_auto_movement_he_climbs_no_step_and_stays_down() {
+        let mut world = floor();
+        let step = Brush::cuboid(Vec3::new(40., -99., 0.), Vec3::new(3000., 99., 16.), 1);
+        world.brushes.push(step);
+        let after = |no_steps: bool, crouch_for: usize| {
+            let mut p = Player::new(Vec3::Z * 64.);
+            for tick in 0..120 {
+                let input = Input {
+                    forward: 1.,
+                    crouch: tick < crouch_for,
+                    no_steps,
+                    ..Input::default()
+                };
+                p.step(input, &world, 0.015);
+            }
+            p
+        };
+        assert!(after(false, 0).feet.z > 15.);
+        let held = after(true, 0);
+        assert!(held.feet.z < 1. && held.feet.x < 25., "{}", held.feet);
+        assert!(!after(false, 50).crouched);
+        assert!(after(true, 50).crouched, "he stands up only off the ground");
     }
     fn floor() -> World {
         World {

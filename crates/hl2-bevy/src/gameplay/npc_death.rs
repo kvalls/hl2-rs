@@ -143,6 +143,8 @@ impl Gameplay {
         } else {
             self.weapons.get(&class).map_or(0, |w| w.default_clip)
         };
+        let full = self.weapons.get(&class).map_or(clip, |w| w.magazine);
+        let clip = (self.scene).dropped_clip(&self.world, &class, (clip, full));
         let id = self.world.entities.len();
         let entity = modkit_core::Entity {
             properties: [
@@ -173,6 +175,7 @@ impl Gameplay {
         let Ok(id) = self.insert_entity(entity, Some(instance), physics) else {
             return;
         };
+        self.scene.gun_dropped(id);
         // FallInit: COLLISION_GROUP_WEAPON (the player and NPCs pass over it).
         physics.set_weapon_group(id);
         let speed = 64. + (npc.wrapping_mul(2_654_435_761) % 65) as f32;

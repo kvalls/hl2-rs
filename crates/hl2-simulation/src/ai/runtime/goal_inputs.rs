@@ -9,11 +9,20 @@ use glam::Vec3;
 use modkit_core::World;
 use std::collections::BTreeMap;
 mod actbusy_queue;
+mod ally_managers;
 mod enemy_memory;
 pub(super) mod hint_groups;
 pub(super) mod scripted;
 mod set_relationship;
+mod standoffs;
 pub(super) use actbusy_queue::ActBusyGoals;
+
+/// What the map's goal entities keep: standoffs with their battle lines, and ally managers.
+#[derive(Clone, Debug, Default)]
+pub(super) struct MapGoals {
+    standoffs: standoffs::Standoffs,
+    ally_managers: ally_managers::AllyManagers,
+}
 
 /// The pairs each active ai_relationship applied.
 #[derive(Clone, Debug, Default)]
@@ -98,6 +107,11 @@ impl AiRuntime {
                 self.standoff_input(world, scene, target, (&input, &parameter));
                 continue;
             }
+            if class == "ai_ally_manager" {
+                let message = (input.as_str(), parameter.as_str());
+                self.ally_manager_input(world, scene, target, message, player_feet);
+                continue;
+            }
             if self.creature_input(world, scene, target, (&input, &parameter, activator)) {
                 continue;
             }
@@ -163,6 +177,7 @@ impl AiRuntime {
         }
         self.think_actbusy_queues(world, scene);
         self.think_standoffs(world, scene, player_feet);
+        self.think_ally_managers(world, scene, player_feet);
         self.think_path_walks(world, scene, controller);
     }
 

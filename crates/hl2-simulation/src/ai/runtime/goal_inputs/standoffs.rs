@@ -1,11 +1,11 @@
 //! ai_goal_standoff and ai_battle_line (SDK 2013 ai_behavior_standoff.cpp, ai_goalentity.cpp):
 //! which NPCs a goal makes stand off, which lines hold for whom, and what each of them knows at
 //! its think.
-use super::super::relationships::{classify, Disposition};
-use super::super::standoff::{
+use super::{AiRuntime, Disposition, PLAYER};
+use crate::ai::relationships::classify;
+use crate::ai::standoff::{
     Facts, Front, Params, Standoff, Tactics, HINT_TACTICAL_COVER_LOW, PLAYER_LINE_AHEAD,
 };
-use super::{AiRuntime, PLAYER};
 use crate::entities::{glob, number, Scene};
 use glam::Vec3;
 use modkit_core::World;
@@ -91,8 +91,8 @@ impl AiRuntime {
         target: usize,
         (input, parameter): (&str, &str),
     ) {
-        self.standoffs.read(world);
-        if let Some(line) = self.standoffs.lines.get_mut(&target) {
+        self.map_goals.standoffs.read(world);
+        if let Some(line) = self.map_goals.standoffs.lines.get_mut(&target) {
             let on = input == "activate";
             if line.active != on {
                 line.active = on;
@@ -100,7 +100,7 @@ impl AiRuntime {
             }
             return;
         }
-        let Some(goal) = self.standoffs.goals.get_mut(&target) else {
+        let Some(goal) = self.map_goals.standoffs.goals.get_mut(&target) else {
             return;
         };
         match input {
@@ -129,7 +129,7 @@ impl AiRuntime {
 
     /// CAI_GoalEntity::InputDeactivate after UpdateActors: nobody stands off for it any more.
     fn end_standoff_goal(&mut self, world: &World, goal: usize, now: f64) {
-        let Some(g) = self.standoffs.goals.get_mut(&goal) else {
+        let Some(g) = self.map_goals.standoffs.goals.get_mut(&goal) else {
             return;
         };
         g.active = false;
@@ -145,7 +145,13 @@ impl AiRuntime {
         let named: BTreeSet<usize> = (self.goal_actors(world, goal).into_iter())
             .filter(|&id| alive(scene, id))
             .collect();
-        let Some(g) = self.standoffs.goals.get_mut(&goal).filter(|g| g.active) else {
+        let Some(g) = self
+            .map_goals
+            .standoffs
+            .goals
+            .get_mut(&goal)
+            .filter(|g| g.active)
+        else {
             return;
         };
         let params = Params::of(&world.entities[goal], g.aggressiveness);
@@ -179,7 +185,10 @@ impl AiRuntime {
             None if active == Some(true) => hosted.insert(Standoff::new(goal, params, now, seed)),
             None => return,
         };
-        standoff.active = active.unwrap_or(standoff.active);
+        match active {
+            Some(false) => standoff.stop(),
+            _ => standoff.active |= active.is_some(),
+        }
         (standoff.goal, standoff.params) = (goal, params);
         standoff.constraints_changed(now);
         if standoff.running {
@@ -198,7 +207,7 @@ impl AiRuntime {
     /// CAI_BattleLine::NotifyChangeTacticalConstraints.
     fn line_changed(&mut self, world: &World, scene: &Scene, line: usize) {
         self.find_line_actors(world, scene, line);
-        let Some(l) = self.standoffs.lines.get_mut(&line) else {
+        let Some(l) = self.map_goals.standoffs.lines.get_mut(&line) else {
             return;
         };
         l.mark = scene.states[line].origin;
@@ -223,7 +232,7 @@ impl AiRuntime {
                     || squad.is_some_and(|s| s.eq_ignore_ascii_case(&name)))
         });
         let affected = affected.map(|(&id, _)| id).collect();
-        if let Some(line) = self.standoffs.lines.get_mut(&line) {
+        if let Some(line) = self.map_goals.standoffs.lines.get_mut(&line) {
             line.actors = affected;
         }
     }
@@ -231,15 +240,15 @@ impl AiRuntime {
     /// Before the thinks of a tick: goals find NPCs that appeared, and every NPC in a standoff
     /// that thinks now learns where its lines are.
     pub(super) fn think_standoffs(&mut self, world: &World, scene: &Scene, player: Vec3) {
-        self.standoffs.read(world);
-        if self.standoffs.goals.is_empty() {
+        self.map_goals.standoffs.read(world);
+        if self.map_goals.standoffs.goals.is_empty() {
             return;
         }
-        if scene.time >= self.standoffs.next_look {
-            self.standoffs.next_look = scene.time + REFRESH;
+        if scene.time >= self.map_goals.standoffs.next_look {
+            self.map_goals.standoffs.next_look = scene.time + REFRESH;
             self.look_for_standoff_actors(world, scene);
         }
-        let due = |a: &super::AiActor| {
+        let due = |a: &crate::ai::runtime::AiActor| {
             scene.time + 1e-9 >= a.next_think && a.class.standoff().is_some_and(|s| s.active)
         };
         let due: Vec<usize> = (self.actors.iter())
@@ -254,41 +263,62 @@ impl AiRuntime {
 
     fn look_for_standoff_actors(&mut self, world: &World, scene: &Scene) {
         let killed = |id: usize| scene.states.get(id).is_none_or(|s| s.killed);
-        let gone: Vec<usize> = (self.standoffs.goals.iter())
+        let gone: Vec<usize> = (self.map_goals.standoffs.goals.iter())
             .filter(|&(&id, goal)| goal.active && killed(id))
             .map(|(&id, _)| id)
             .collect();
         for goal in gone {
             self.end_standoff_goal(world, goal, scene.time);
         }
-        for line in self.standoffs.lines.keys().copied().collect::<Vec<_>>() {
-            let l = &self.standoffs.lines[&line];
+        for line in self
+            .map_goals
+            .standoffs
+            .lines
+            .keys()
+            .copied()
+            .collect::<Vec<_>>()
+        {
+            let l = &self.map_goals.standoffs.lines[&line];
             let moved = (scene.states[line].origin - l.mark).truncate().length();
             if l.active && (moved > LINE_MOVED || killed(line)) {
                 self.line_changed(world, scene, line);
                 if killed(line) {
-                    self.standoffs.lines.remove(&line);
+                    self.map_goals.standoffs.lines.remove(&line);
                 }
             }
         }
         let present = (self.actors.keys().copied()).filter(|&id| alive(scene, id));
         if present
             .clone()
-            .eq(self.standoffs.population.iter().copied())
+            .eq(self.map_goals.standoffs.population.iter().copied())
         {
             return;
         }
-        self.standoffs.population = present.collect();
-        for goal in self.standoffs.goals.keys().copied().collect::<Vec<_>>() {
+        self.map_goals.standoffs.population = present.collect();
+        for goal in self
+            .map_goals
+            .standoffs
+            .goals
+            .keys()
+            .copied()
+            .collect::<Vec<_>>()
+        {
             self.update_standoff_actors(world, scene, goal);
         }
-        for line in self.standoffs.lines.keys().copied().collect::<Vec<_>>() {
+        for line in self
+            .map_goals
+            .standoffs
+            .lines
+            .keys()
+            .copied()
+            .collect::<Vec<_>>()
+        {
             self.find_line_actors(world, scene, line);
         }
     }
 
     /// IRelationType(player) == D_LI: the player leads this NPC.
-    fn follows_player(&self, world: &World, scene: &Scene, id: usize) -> bool {
+    pub(super) fn follows_player(&self, world: &World, scene: &Scene, id: usize) -> bool {
         let precriminal = scene.globals.is_on("gordon_precriminal");
         let told = (self.actors[&id].player_disposition)
             .or_else(|| self.relationship_overrides.get(&(id, PLAYER)).copied());
@@ -325,7 +355,7 @@ impl AiRuntime {
                 fronts.push(Front { point, ahead });
             }
         }
-        let lines = &self.standoffs.lines;
+        let lines = &self.map_goals.standoffs.lines;
         let mine = lines
             .iter()
             .filter(|(_, l)| l.active && l.actors.contains(&id));
@@ -351,7 +381,7 @@ impl AiRuntime {
             resting,
             tactics: Tactics {
                 fronts,
-                low_cover: self.standoffs.low_cover.clone(),
+                low_cover: self.map_goals.standoffs.low_cover.clone(),
                 ..Default::default()
             },
         };
@@ -386,7 +416,9 @@ impl AiRuntime {
         for mate in mates {
             let actor = self.actors.get_mut(&mate);
             if let Some(Some(standoff)) = actor.and_then(|a| a.class.standoff_mut()) {
-                standoff.active &= standoff.goal != goal;
+                if standoff.goal == goal {
+                    standoff.stop();
+                }
             }
         }
     }

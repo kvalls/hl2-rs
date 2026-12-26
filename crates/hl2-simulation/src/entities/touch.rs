@@ -106,6 +106,7 @@ impl Scene {
             "trigger_push" if enabled => self.trigger_push(world, id),
             "trigger_remove" if enabled => self.trigger_remove(id),
             "trigger_look" => self.trigger_look(world, id),
+            "trigger_playermovement" => self.trigger_playermovement(world, id),
             // Also when it was just turned off: the leeches fall silent.
             "trigger_waterydeath" => self.trigger_waterydeath(world, id),
             _ => {}

@@ -579,6 +579,12 @@ impl Metropolice {
         if self.running_behavior || self.actbusy.running || self.running_assault {
             self.end_later_behaviors(npc, ctx);
         }
+        // SpeakSentence: a cop says nothing of the kind about a player he only watches.
+        let said = (self.standoff.as_mut()).map(|s| std::mem::take(&mut s.sentences));
+        if self.player_is_criminal() {
+            let said = said.into_iter().flatten().map(CopRequest::Sentence);
+            self.requests.extend(said);
+        }
         if was_assault && !self.running_assault {
             if let Some(assault) = &mut self.assault {
                 assault.end_selection();

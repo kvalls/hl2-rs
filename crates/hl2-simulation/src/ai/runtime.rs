@@ -65,7 +65,6 @@ mod script_conditions;
 mod setup;
 mod speech;
 mod squads;
-mod standoffs;
 mod toss;
 mod zombies;
 use context::{center_z, eye_z};
@@ -499,7 +498,7 @@ pub struct AiRuntime {
     #[serde(skip)]
     scripted: goal_inputs::scripted::ScriptedSchedules,
     #[serde(skip)]
-    standoffs: standoffs::Standoffs,
+    map_goals: goal_inputs::MapGoals,
     /// F4 per-spawn allegiance toward the player of any NPC (AI or not): its side in
     /// NPC-vs-NPC fights (DESIGN 14n step 1).
     pub allegiances: BTreeMap<usize, Disposition>,
@@ -753,7 +752,7 @@ impl AiRuntime {
             assault_used: BTreeMap::new(),
             goals_started: false,
             scripted: Default::default(),
-            standoffs: Default::default(),
+            map_goals: Default::default(),
             allegiances: BTreeMap::new(),
             npc_ids: None,
             relationship_overrides: BTreeMap::new(),

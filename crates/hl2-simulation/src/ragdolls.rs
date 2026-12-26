@@ -511,9 +511,10 @@ impl Ragdolls {
     }
     /// CRagdollLRURetirement::Update as retail runs it for HL2 (client.dll FUN_101aa3a0
     /// takes the SDK's non-episodic branch while hl2_episodic is 0): beyond
-    /// g_ragdoll_maxcount, the oldest ragdoll outside the view (CullBox; the view-cluster
-    /// PVS test is not modeled) starts fading, one per update; else the oldest ones fade
-    /// until the count fits. Fading ones lose 600 alpha per second and are released at 0.
+    /// g_ragdoll_maxcount, or the map's own limit, the oldest ragdoll outside the view
+    /// (CullBox; the view-cluster PVS test is not modeled) starts fading, one per update; else
+    /// the oldest ones fade until the count fits. Fading ones lose 600 alpha per second and
+    /// are released at 0.
     pub fn retire(
         &mut self,
         scene: &mut Scene,
@@ -529,7 +530,8 @@ impl Ragdolls {
             .map(|(&id, r)| (r.serial, id))
             .collect();
         lru.sort_unstable();
-        if lru.len() > MAX_RAGDOLLS {
+        let most = scene.most_bodies().unwrap_or(MAX_RAGDOLLS);
+        if lru.len() > most {
             // A wide frustum test on the root solid (the 4:3 fov 75 view is ~91 degrees
             // across at 16:9), padded by the body's reach.
             let outside = |id: usize| {
@@ -539,10 +541,7 @@ impl Ragdolls {
             };
             let start = match lru.iter().find(|(_, id)| outside(*id)) {
                 Some(&(_, id)) => vec![id],
-                None => lru[..lru.len() - MAX_RAGDOLLS]
-                    .iter()
-                    .map(|(_, id)| *id)
-                    .collect(),
+                None => lru[..lru.len() - most].iter().map(|(_, id)| *id).collect(),
             };
             for id in start {
                 if let Some(r) = self.active.get_mut(&id) {
