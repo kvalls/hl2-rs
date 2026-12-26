@@ -1,5 +1,28 @@
 # Local validation — 2026-10-05
 
+## Testing conditional branch evidence (2026-12-26)
+
+Compare the carry, parity, auxiliary carry, zero, sign and overflow flags
+for addition and comparison. Exclude auxiliary carry for a zero test
+because its value is undefined. Check the recorded request and readback
+with the same masks. The retained pre-call sample has masked value 0x95.
+The stack adjustment would give zero. The sampled return flags agree
+with the zero test for each recorded publication, including a controlled
+null result.
+
+A standalone 32-bit arithmetic test agreed on 4,055 pairs and rejected
+20,275 altered outputs. Thirty changes to return flags were detected.
+A separate review across 42 stops rejected 256 changes. In the controlled
+runs the diagnostic and three skip cases had identical pre-call arithmetic
+flags despite different diagnostic counters. A compatible sample alone
+does not identify the path taken.
+
+The argument review covered 688 listing rows in eight bounded spans,
+28 calls, 20 control transfers, 14 argument layouts and 33 selected SDK
+spans across three revisions. It rejected 86 perturbations. It relied on
+earlier authenticated listings. These are Windows file checks. No target
+process was running as part of either replay.
+
 ## Replaying a rejected retail handoff (2026-12-26)
 
 Two prelaunch checks were clear. The control check after capture failed.

@@ -1,5 +1,22 @@
 # MODLOG
 
+## 2026-12-26 Â· Diagnostic flags and pose arguments
+
+- Agent/model â€” Codex Desktop, GPT-6 family. The exact identifier was
+  unavailable. Chronology independently reviewed flags. Endpoints reviewed
+  the argument path.
+- Changed â€” Documented one conditional branch inference and distinguished
+  an initializer's outputs from the later parameter argument.
+- Why â€” The retained observations leave a gap between the cycle store and
+  constructor call. Agreement at those boundaries cannot establish later use.
+- Tested how â€” Ran a standalone x86 arithmetic test on Windows and replayed
+  the saved register records and eight bounded instruction listings.
+- Result â€” 4,055 operand pairs agreed. The optional cleanup's expected flags
+  disagree with the recorded sample. Fourteen argument layouts checked.
+- Still broken or not tested â€” The retail attempt remains rejected. No new
+  retail run, rendered comparison, Rust test or campaign result.
+- Next â€” Check the dimension, rate and cycle paths for conditional reads.
+
 ## 2026-12-26 â€¢ Preserve a rejected retail trace
 
 - **Agent and model** â€” Codex Desktop, GPT-6 family. Exact identifier unavailable.

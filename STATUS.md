@@ -1,5 +1,18 @@
 # STATUS
 
+## Diagnostic path and later pose arguments (2026-12-26 NCâ€“NE)
+
+The rejected trace contains a useful arithmetic clue. Under ordinary control
+flow, the saved flags favor the path that skips an optional diagnostic. The
+virtual return value is unresolved. The last accepted native observation still
+ends at the getter.
+
+The default initializer takes the model, two outputs and a mask. A later
+accumulation call can forward the pose array to a callback and to the core.
+The separate nonlocal layer route contains a conditional indexed read.
+None of those later reads was witnessed in this attempt. Next, check when
+the core's own dimension and timing paths could use an array element.
+
 ## Retail handoff attempt rejected after capture (2026-12-26 MUâ€“NB)
 
 The observer reached the initializer call site. The supervisor then refused

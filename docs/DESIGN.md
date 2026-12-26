@@ -1,5 +1,18 @@
 # Design
 
+## Conditional pose consumers (2026-12-26)
+
+Follow only the previously identified direct calculation and its dimension,
+mapping and rate calls. Match each selected instruction to the pinned image.
+Test argument order, index provenance, missing-index behavior and priority
+among timing flags. Separate a forwarded pointer from a load through that
+pointer. Track calls whose internals remain outside the checked intervals.
+
+Compare the inputs those instructions need with the fields available in
+the earlier bounded model records. Keep missing group, sequence and index
+data explicit. Do not combine independent processes into a synthetic live
+observation. This review requires no game launch or runtime changes.
+
 ## Offline checks after an incomplete handoff (2026-12-26)
 
 Compare the flags recorded at the constructor call site with the last

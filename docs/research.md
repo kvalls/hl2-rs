@@ -1,5 +1,37 @@
 # Sources and native research
 
+## What the flags and stack arguments can distinguish (2026-12-26)
+
+A rejected observation retained arithmetic flags immediately before a
+constructor call. Two paths can reach that site. On one, an unequal
+comparison sets the flags. On the other, the caller discards 32 bytes of
+arguments after a diagnostic. The intervening address calculations and
+pushes leave those arithmetic flags alone. Assuming ordinary returns, a
+stable frame and unchanged instructions, the stack adjustment cannot
+produce the observed flags. The unequal comparison can. Neither branch
+was directly observed.
+
+The comparison's left operand on that path is zero. The sign and overflow
+flags restrict the right operand to positive signed words. An auxiliary
+borrow excludes a zero low nibble. Even parity of the negated low byte
+leaves 120 possible low bytes. Each occurs 2Â²Â³ times. That leaves
+1,006,632,960 bit patterns before any application-specific constraints.
+This cannot identify the virtual return.
+
+The default setup wrapper uses its receiver to supply a model and mask
+along with two caller outputs. A later accumulator can pass the borrowed
+pose pointer as its seventh argument to an optional callback and to the
+direct pose calculation. Those are separate reads of the context field.
+The latter call uses temporary outputs. A false result can bypass local
+blending and still reach nonlocal layers.
+
+One such layer path uses the borrowed pointer and a mapped index in a
+scalar multiplication. It requires a positive layer count, a nonlocal
+record, passage through an earlier comparison, pose-based timing and a
+mapping other than the missing-index sentinel. Recursion alone cannot
+establish this read. No valid index, observed value or completed call
+follows from static reachability.
+
 ## Diagnostic interval from an incomplete retail run (2026-12-26)
 
 **The retail attempt failed clean acceptance.** The observer flushed the
