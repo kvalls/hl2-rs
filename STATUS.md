@@ -2446,7 +2446,9 @@ Checkpoint: 2026-10-16 session 21 (native canals pistol comparison: metrocop pis
 
 ## Current session 86 (2026-12-26)
 
-Branch wip/session86-20261226 on top of session 85's. **Neither is merged:** the PC is shared with another project (coding mode, owner), so no game runs, release builds, replays or pictures; bin/ is session 84's build. **Nothing below has been seen in the packaged game.**
+Branch wip/session86-20261226 on top of session 85's. **Neither is merged:** the PC was shared with another project (coding mode, owner), so no game runs, release builds, replays or pictures; bin/ is session 84's build. **Nothing below has been seen in the packaged game.** Normal mode again from session 87 on (owner): release build, replays and pictures first, then d1_canals_01a in both games.
+
+**Playtests** (rules: docs/playtests.md): d1_trainstation_01, 02, 03, 05, 06 and d1_canals_01 are played from start to exit in both games; d1_trainstation_04 to its end, with gaps (below). **Next: d1_canals_01a.** Its barricade is passable after all: over the rubble at x 768 from y 5520 to 5696 (found in our physics; not walked in a game yet).
 
 - **Grenades** (DESIGN "14z-z34" and before): hard throws went through walls (the physics library sweeps no cylinder inside a compound shape). They stop, bounce and roll again; all five of retail's recorded throws are followed within their bounds.
 - **The Combine dropship** lands, lets its soldiers or cops out, carries and drops an APC (d1_canals_06, d1_canals_12 in tests).
