@@ -208,7 +208,18 @@ impl Impacts {
         world.background_camera.is_none() || self.sky_index.is_some()
     }
 
+    /// The trees over the map's triangles take as long as the rest, so another core builds them.
     pub fn new(vfs: &Vfs, world: &World) -> Self {
+        std::thread::scope(|scope| {
+            let indexes = scope.spawn(|| surface_index::SurfaceIndex::of_world(world));
+            let mut result = Self::without_indexes(vfs, world);
+            (result.world_index, result.sky_index) = indexes
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+            result
+        })
+    }
+    fn without_indexes(vfs: &Vfs, world: &World) -> Self {
         let mut properties = BTreeMap::new();
         if let Ok(Some(manifest)) = vfs.read("scripts/surfaceproperties_manifest.txt") {
             if let Ok(entries) = keyvalues::parse(&String::from_utf8_lossy(&manifest)) {
@@ -238,10 +249,6 @@ impl Impacts {
                 .map(|s| s.surfaceprop.clone())
                 .chain(world.model_surfaceprops.values().cloned())
                 .collect(),
-            world_index: Some(surface_index::SurfaceIndex::new(&world.surfaces)),
-            sky_index: (world.background_camera.is_some()
-                && world.entities.iter().any(|e| e.class() == "env_sun"))
-            .then(|| surface_index::SurfaceIndex::layer(&world.surfaces, true)),
             ..Default::default()
         };
         for surface in world

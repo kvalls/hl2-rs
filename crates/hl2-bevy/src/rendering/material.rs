@@ -682,6 +682,7 @@ impl bevy::pbr::Material for SourceMaterial {
                 depth.depth_write_enabled = Some(false);
                 depth.depth_compare = Some(bevy::render::render_resource::CompareFunction::Never);
             }
+            crate::rendering::shader_variants::tag(descriptor);
             return Ok(());
         }
         if key.bind_group_data.writes_depth
@@ -731,6 +732,7 @@ impl bevy::pbr::Material for SourceMaterial {
                 }
             }
         }
+        crate::rendering::shader_variants::tag(descriptor);
         Ok(())
     }
 }

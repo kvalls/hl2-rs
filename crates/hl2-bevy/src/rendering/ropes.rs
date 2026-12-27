@@ -101,6 +101,7 @@ impl Material for RopeMaterial {
         _key: MaterialPipelineKey<Self>,
     ) -> std::result::Result<(), SpecializedMeshPipelineError> {
         descriptor.primitive.cull_mode = None;
+        crate::rendering::shader_variants::tag(descriptor);
         Ok(())
     }
 }

@@ -83,6 +83,7 @@ impl Material for ShadowMaterial {
         {
             target.blend = Some(multiply);
         }
+        crate::rendering::shader_variants::tag(descriptor);
         Ok(())
     }
 }

@@ -22,6 +22,25 @@ pub fn playback_speed(pitch: f32) -> f32 {
     pitch.trunc().clamp(1., 255.) / 100.
 }
 
+/// The output frames `range`, whose four neighbours all lie within `samples`.
+fn resample_interior<const CHANNELS: usize>(
+    samples: &[f32],
+    ratio: f64,
+    range: std::ops::Range<usize>,
+    out: &mut Vec<f32>,
+) {
+    let (frames, _) = samples.as_chunks::<CHANNELS>();
+    out.extend(range.flat_map(|i| {
+        let position = i as f64 * ratio;
+        let base = position as usize;
+        let t = (position - base as f64) as f32;
+        let win: &[[f32; CHANNELS]; 4] = frames[base - 1..base + 3].try_into().expect("four");
+        std::array::from_fn::<f32, CHANNELS, _>(|c| {
+            catmull_rom(win[0][c], win[1][c], win[2][c], win[3][c], t)
+        })
+    }));
+}
+
 /// Resample interleaved samples with Catmull-Rom interpolation (each channel separately).
 pub fn resample(samples: &[f32], channels: usize, from: u32, to: u32) -> Vec<f32> {
     let frames = samples.len() / channels;
@@ -58,26 +77,16 @@ pub fn resample(samples: &[f32], channels: usize, from: u32, to: u32) -> Vec<f32
         i += 1;
     }
     let interior_limit = frames.saturating_sub(2) as f64;
-    while i < out_frames {
-        let position = i as f64 * ratio;
-        let floor = position.floor();
-        if floor >= interior_limit {
-            break;
-        }
-        let base = floor as usize;
-        let t = (position - floor) as f32;
-        let win = &samples[(base - 1) * channels..(base + 3) * channels];
-        for channel in 0..channels {
-            out.push(catmull_rom(
-                win[channel],
-                win[channels + channel],
-                win[2 * channels + channel],
-                win[3 * channels + channel],
-                t,
-            ));
-        }
-        i += 1;
+    let mut end = i.max((interior_limit / ratio) as usize).min(out_frames);
+    while end > i && ((end - 1) as f64 * ratio).floor() >= interior_limit {
+        end -= 1;
     }
+    match channels {
+        1 => resample_interior::<1>(samples, ratio, i..end, &mut out),
+        2 => resample_interior::<2>(samples, ratio, i..end, &mut out),
+        _ => end = i,
+    }
+    i = end;
     while i < out_frames {
         let position = i as f64 * ratio;
         let floor = position.floor();
@@ -193,8 +202,10 @@ pub fn wav_bytes(pcm: &[f32], channels: u16) -> Result<Vec<u8>> {
     wav.extend_from_slice(&16u16.to_le_bytes());
     wav.extend_from_slice(b"data");
     wav.extend_from_slice(&bytes.to_le_bytes());
-    for sample in pcm {
-        wav.extend_from_slice(&((sample.clamp(-1., 1.) * 32767.).round() as i16).to_le_bytes());
+    let header = wav.len();
+    wav.resize(header + pcm.len() * 2, 0);
+    for (bytes, sample) in wav[header..].as_chunks_mut::<2>().0.iter_mut().zip(pcm) {
+        *bytes = ((sample.clamp(-1., 1.) * 32767.).round() as i16).to_le_bytes();
     }
     Ok(wav)
 }

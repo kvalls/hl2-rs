@@ -312,6 +312,34 @@ fn compressed_to_wav(
     Ok(cursor.into_inner())
 }
 
+/// The samples of a plain 8- or 16-bit PCM wave (nearly every installed sound), straight from its
+/// bytes: `hound` reads them one at a time. `None` for any other layout, which `hound` reads.
+fn plain_pcm(data: &[u8], start: usize, count: usize, bits: u16) -> Result<Option<Vec<f32>>> {
+    if data.get(12..16) != Some(b"fmt ") || wav_u16(data, 20)? != 1 {
+        return Ok(None);
+    }
+    let bytes = |size: usize| {
+        let end = count
+            .checked_mul(size)
+            .and_then(|len| start.checked_add(len));
+        end.and_then(|end| data.get(start..end))
+            .context("truncated WAV data")
+    };
+    Ok(match bits {
+        8 => Some(
+            (bytes(1)?.iter())
+                .map(|&b| (f32::from(b) - 128.) * (1. / 128.))
+                .collect(),
+        ),
+        16 => Some(
+            (bytes(2)?.as_chunks::<2>().0.iter())
+                .map(|&b| f32::from(i16::from_le_bytes(b)) * (1. / 32768.))
+                .collect(),
+        ),
+        _ => None,
+    })
+}
+
 fn decode_wav_pcm(data: &[u8]) -> Result<(u16, u32, Vec<f32>, AudioSummary)> {
     let mut wav = hound::WavReader::new(Cursor::new(data))?;
     let spec = wav.spec();
@@ -319,8 +347,8 @@ fn decode_wav_pcm(data: &[u8]) -> Result<(u16, u32, Vec<f32>, AudioSummary)> {
         bail!("unsupported audio channel count or sample rate");
     }
     let frames = wav.duration();
-    let cap = (wav.len() as usize).min(data.len());
-    let mut samples = Vec::with_capacity(cap);
+    let count = wav.len() as usize;
+    let mut samples = Vec::new();
     match (spec.sample_format, spec.bits_per_sample) {
         (hound::SampleFormat::Float, 32) => {
             for sample in wav.samples::<f32>() {
@@ -332,9 +360,14 @@ fn decode_wav_pcm(data: &[u8]) -> Result<(u16, u32, Vec<f32>, AudioSummary)> {
             }
         }
         (hound::SampleFormat::Int, bits @ 1..=32) => {
-            let scale = 1. / (1u64 << (bits - 1)) as f32;
-            for sample in wav.samples::<i32>() {
-                samples.push(sample? as f32 * scale);
+            let start = wav.into_inner().position() as usize;
+            if let Some(plain) = plain_pcm(data, start, count, bits)? {
+                samples = plain;
+            } else {
+                let scale = 1. / (1u64 << (bits - 1)) as f32;
+                for sample in hound::WavReader::new(Cursor::new(data))?.samples::<i32>() {
+                    samples.push(sample? as f32 * scale);
+                }
             }
         }
         _ => bail!("unsupported WAV sample format"),
@@ -467,6 +500,37 @@ mod tests {
         assert_eq!(summary.sample_rate, expected_summary.sample_rate);
         assert_eq!(summary.frames, expected_summary.frames);
         assert_eq!(summary.seconds, expected_summary.seconds);
+    }
+
+    /// Every tenth installed wave: the direct read of plain PCM gives what `hound` reads.
+    #[test]
+    #[ignore = "requires owned installed HL2"]
+    fn owned_waves_decode_as_hound_reads_them() {
+        let root = source_assets::install::discover().unwrap();
+        let vfs = source_assets::vpk::Vfs::mount(&root).unwrap();
+        let mut plain = 0;
+        for name in vfs.list_files("sound/", ".wav").iter().step_by(10) {
+            let Ok(Some(data)) = vfs.read(name) else {
+                continue;
+            };
+            let Ok(reader) = hound::WavReader::new(Cursor::new(&data)) else {
+                continue;
+            };
+            let spec = reader.spec();
+            if spec.sample_format != hound::SampleFormat::Int {
+                continue;
+            }
+            let scale = 1. / (1u64 << (spec.bits_per_sample - 1)) as f32;
+            let read: Result<Vec<f32>, _> = (reader.into_samples::<i32>())
+                .map(|sample| Ok::<_, hound::Error>(sample? as f32 * scale))
+                .collect();
+            match (super::decode_wav_pcm(&data), read) {
+                (Ok((_, _, samples, _)), Ok(read)) => assert!(samples == read, "{name}"),
+                (direct, read) => assert_eq!(direct.is_ok(), read.is_ok(), "{name}"),
+            }
+            plain += 1;
+        }
+        assert!(plain > 100, "{plain} plain waves");
     }
 
     fn build_adpcm(channels: u16, block: &[u8], frames: u32) -> Vec<u8> {

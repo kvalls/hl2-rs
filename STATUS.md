@@ -1,5 +1,11 @@
 # STATUS
 
+Maps load faster (2026-12-27, O49): on an M1 Pro `d1_trainstation_01` is playable after 1.4 s instead of 2.1 s hot,
+and after 9.5 s instead of 23 s on a first start; the menu background after 0.55 s instead of 0.79 s, and 7.5 s instead
+of 15 s. On macOS the shader variants of a map are composed and compiled on all cores. Run
+`cargo test --locked -p hl2-bevy --lib shader_variants`. About 3.9 s of a first start are still pipelines of Bevy
+itself. Windows is **not tested**. See MODLOG "Maps load faster" and docs/performance.md.
+
 `show_gameplay_console 0|1|2` hides the console over the game, shows its log alone, or opens it (2026-12-27). Its
 completion list opens below the command line. The F4 panel takes clicks where its rows are drawn at every render
 resolution and window scale. Run `cargo test --locked -p hl2-debug --features bevy` and

@@ -66,6 +66,7 @@ impl Material for EffectMaterial {
                 target.blend = Some(blend);
             }
         }
+        crate::rendering::shader_variants::tag(descriptor);
         Ok(())
     }
 }

@@ -3,6 +3,7 @@
 //! is revealed is a stall in play. The render world lists, per frame since gameplay started,
 //! which pipelines finished compiling (label, shaders, sample count, enabled shader defs), so a
 //! hitch can be named without a trace build. Nothing runs without `--profile`.
+use crate::rendering::shader_variants::Sources;
 use bevy::{
     prelude::{Local, Res},
     render::render_resource::{
@@ -91,6 +92,7 @@ pub(super) struct Seen {
 pub(super) fn record(
     cache: Option<Res<PipelineCache>>,
     performance: Res<super::Performance>,
+    variants: Option<Res<Sources>>,
     mut seen: Local<Seen>,
 ) {
     let Some(cache) = cache else { return };
@@ -105,7 +107,9 @@ pub(super) fn record(
             continue;
         };
         match &pipeline.state {
-            CachedPipelineState::Ok(_) => compiled.push(describe(&pipeline.descriptor)),
+            CachedPipelineState::Ok(_) => {
+                compiled.push(describe(&pipeline.descriptor, variants.as_deref()))
+            }
             // The cache queues these again next frame (`PipelineCache::process_queue`).
             CachedPipelineState::Err(
                 ShaderCacheError::ShaderNotLoaded(_)
@@ -114,7 +118,10 @@ pub(super) fn record(
             | CachedPipelineState::Queued
             | CachedPipelineState::Creating(_) => seen.waiting.push(id),
             CachedPipelineState::Err(_) => {
-                compiled.push(format!("failed: {}", describe(&pipeline.descriptor)));
+                compiled.push(format!(
+                    "failed: {}",
+                    describe(&pipeline.descriptor, variants.as_deref())
+                ));
             }
         }
     }
@@ -194,11 +201,11 @@ fn state_tags(d: &RenderPipelineDescriptor) -> String {
     tags
 }
 
-fn describe(descriptor: &PipelineDescriptor) -> String {
+fn describe(descriptor: &PipelineDescriptor, variants: Option<&Sources>) -> String {
     let path = |shader: &bevy::asset::Handle<bevy::shader::Shader>| {
-        shader
-            .path()
-            .map_or_else(|| "<unnamed>".to_owned(), ToString::to_string)
+        let own = shader.path().map(ToString::to_string);
+        own.or_else(|| Some(variants?.path(shader.id())?.to_owned()))
+            .unwrap_or_else(|| "<unnamed>".to_owned())
     };
     match descriptor {
         PipelineDescriptor::RenderPipelineDescriptor(d) => {
@@ -350,7 +357,7 @@ mod tests {
             BlendState::ALPHA_BLENDING,
         );
         assert_eq!(
-            describe(&plain),
+            describe(&plain, None),
             "test_pipeline vs=<unnamed> msaa=1 fs=<unnamed>"
         );
 
@@ -363,7 +370,7 @@ mod tests {
             alpha: BlendComponent::OVER,
         };
         assert_eq!(
-            describe(&make(None, CompareFunction::Always, add)),
+            describe(&make(None, CompareFunction::Always, add), None),
             "test_pipeline vs=<unnamed> msaa=1 fs=<unnamed> cull=none depth=always blend=add"
         );
 
@@ -376,7 +383,10 @@ mod tests {
             alpha: BlendComponent::OVER,
         };
         assert_eq!(
-            describe(&make(Some(Face::Front), CompareFunction::Never, mod2x)),
+            describe(
+                &make(Some(Face::Front), CompareFunction::Never, mod2x),
+                None
+            ),
             "test_pipeline vs=<unnamed> msaa=1 fs=<unnamed> cull=front depth=never blend=mod2x"
         );
 
@@ -393,7 +403,10 @@ mod tests {
             },
         };
         assert_eq!(
-            describe(&make(Some(Face::Back), CompareFunction::GreaterEqual, mul)),
+            describe(
+                &make(Some(Face::Back), CompareFunction::GreaterEqual, mul),
+                None
+            ),
             "test_pipeline vs=<unnamed> msaa=1 fs=<unnamed> blend=mul"
         );
     }

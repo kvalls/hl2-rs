@@ -63,6 +63,15 @@ impl SurfaceIndex {
     pub fn new(surfaces: &[Surface]) -> Self {
         Self::layer(surfaces, false)
     }
+    /// The world's triangles, and the miniature sky's where a sun can shine through them.
+    pub(super) fn of_world(world: &World) -> (Option<Self>, Option<Self>) {
+        let sky = world.background_camera.is_some()
+            && world.entities.iter().any(|e| e.class() == "env_sun");
+        (
+            Some(Self::new(&world.surfaces)),
+            sky.then(|| Self::layer(&world.surfaces, true)),
+        )
+    }
     pub(super) fn layer(surfaces: &[Surface], background: bool) -> Self {
         let started = std::time::Instant::now();
         let triangles: Vec<(u32, u32)> = decals::all_triangles(surfaces)

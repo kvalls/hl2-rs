@@ -62,6 +62,7 @@ pub(crate) mod main_pass;
 pub(crate) mod ropes;
 pub(crate) mod runtime;
 pub(crate) mod runtime_prebuilt;
+pub(crate) mod shader_variants;
 pub(crate) mod simple_pass;
 pub(crate) mod switches;
 pub mod variant_warmup;

@@ -29,6 +29,7 @@ struct Request {
     /// Load as the main-menu background level (menu shown, HUD hidden).
     background: bool,
 }
+mod load_times;
 mod loading;
 #[cfg(test)]
 mod loading_owned_tests;
@@ -55,6 +56,7 @@ pub struct Campaign {
     loading_frames: u64,
     /// A newly installed map still behind the loading screen (`loading::hold_reveal`).
     reveal: Option<loading::Reveal>,
+    settling: Option<load_times::Settling>,
 }
 impl Campaign {
     pub(crate) fn with_mount(loaded: &assets::LoadedMap) -> Self {
@@ -277,6 +279,7 @@ pub fn poll(
     ) {
         return;
     }
+    load_times::settle(&mut campaign, backlog.as_deref());
     let audio = (
         audio.as_deref(),
         pending_audio.as_deref(),
@@ -333,7 +336,7 @@ pub fn poll(
         ),
         frame.as_ref().map(|f| &f.image),
     );
-    record_install(&mut campaign.metadata, job.started, install_times);
+    load_times::installed(&mut campaign, job.started, install_times);
     crate::capture::installed_frame(&mut commands, options.capture.as_ref());
 }
 
@@ -357,19 +360,6 @@ fn arrival_eye(
             &request.landmark,
         )
     }
-}
-
-/// The load report's install times and the time from the load request to an installed map.
-fn record_install(
-    metadata: &mut serde_json::Value,
-    requested: std::time::Instant,
-    install: crate::map_install::InstallTimes,
-) {
-    let loading = &mut metadata["loading_ms"];
-    for (step, ms) in install {
-        loading[step] = ms.into();
-    }
-    loading["request_to_installed_ms"] = (requested.elapsed().as_secs_f64() * 1000.).into();
 }
 
 /// Player-owned transient state survives changelevel, but fresh direct loads start anew.

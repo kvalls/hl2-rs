@@ -110,7 +110,46 @@ pub(super) fn load_with_extra_npcs(
     )
 }
 
-pub(crate) fn load(input: LoadInput<'_>, mut mode: LoadMode) -> Result<LoadedMap> {
+pub(crate) fn load(input: LoadInput<'_>, mode: LoadMode) -> Result<LoadedMap> {
+    load_silent(input, mode)?.with_sound()
+}
+
+/// A map ready but for its sounds, which another thread still decodes.
+pub(crate) struct SilentMap {
+    pub map: LoadedMap,
+    audio: super::work::Work<crate::audio::PreparedAudio>,
+    background: bool,
+}
+impl SilentMap {
+    /// Waits for the sounds; a menu background goes without and gets them once they are ready.
+    pub(crate) fn with_sound(self) -> Result<LoadedMap> {
+        let started = Instant::now();
+        let mut map = self.map;
+        (map.audio, map.pending_audio) =
+            complete_audio(self.audio, self.background, &mut map.gameplay)?;
+        let ms = started.elapsed().as_secs_f64() * 1000.;
+        map.load_timings.insert("audio".into(), ms);
+        Ok(map)
+    }
+}
+
+/// The player weapons to load with the map. Those its NPCs carry are among them, as retail
+/// creates (and precaches, viewmodel included) their weapon entities then: a dropped one can be
+/// picked up at once. `prepare_gameplay` keeps only player weapons of this set.
+fn carried_weapons(
+    world: &modkit_core::World,
+    mode: &LoadMode,
+) -> std::collections::BTreeSet<String> {
+    let mut weapons = mode.extra_weapons.clone();
+    weapons.extend(hl2_simulation::npc_weapons::equipped_npc_weapons(
+        world,
+        &mode.extra_npc_weapons,
+    ));
+    weapons
+}
+
+/// Everything of a map but its sounds, so the caller has work to do while they decode.
+pub(crate) fn load_silent(input: LoadInput<'_>, mut mode: LoadMode) -> Result<SilentMap> {
     let LoadInput {
         root,
         game,
@@ -136,14 +175,7 @@ pub(crate) fn load(input: LoadInput<'_>, mut mode: LoadMode) -> Result<LoadedMap
         decal_errors,
     } = prepare_world(&bsp, &vfs, (game, map), config, &mut timing, &mut mode)?;
     progress.report(0.50, "LoadingProgress_SignonDataLocal");
-    // The player weapons the map's NPCs carry load with the map, as retail creates (and
-    // precaches, viewmodel included) their weapon entities then: a dropped one can be picked
-    // up at once. `prepare_gameplay` keeps only player weapons of this set.
-    let mut player_weapons = mode.extra_weapons.clone();
-    player_weapons.extend(hl2_simulation::npc_weapons::equipped_npc_weapons(
-        &world,
-        &mode.extra_npc_weapons,
-    ));
+    let player_weapons = carried_weapons(&world, &mode);
     let mut gameplay =
         prepare_gameplay(world, &vfs, bsp.revision, new_game, config, &player_weapons)?;
     let world = gameplay.world.clone();
@@ -155,7 +187,7 @@ pub(crate) fn load(input: LoadInput<'_>, mut mode: LoadMode) -> Result<LoadedMap
         mut effects,
         aux,
         mut physics,
-        (audio, pending_audio),
+        audio,
         shadow_receivers,
     ) = load_map_resources(
         &vfs,
@@ -178,7 +210,7 @@ pub(crate) fn load(input: LoadInput<'_>, mut mode: LoadMode) -> Result<LoadedMap
     texture_errors.extend(aux.errors);
     let mut load_timings = timing.finish();
     load_timings.extend(aux.timings);
-    Ok(LoadedMap {
+    let map = LoadedMap {
         decal_layers,
         load_timings,
         shadow_receivers,
@@ -193,8 +225,8 @@ pub(crate) fn load(input: LoadInput<'_>, mut mode: LoadMode) -> Result<LoadedMap
         gaze: aux.faces.gaze,
         flexes: aux.faces.flexes,
         sky: aux.sky,
-        audio,
-        pending_audio,
+        audio: crate::audio::PreparedAudio::silent(),
+        pending_audio: None,
         hud: Some(aux.hud),
         canvas,
         physics: Some(physics),
@@ -208,6 +240,11 @@ pub(crate) fn load(input: LoadInput<'_>, mut mode: LoadMode) -> Result<LoadedMap
         models: serde_json::to_value(model_report)?,
         vfs,
         geometry: None,
+    };
+    Ok(SilentMap {
+        map,
+        audio,
+        background: mode.background,
     })
 }
 
@@ -594,7 +631,7 @@ fn load_map_resources(
     crate::effects::PreparedEffects,
     super::loading_auxiliary::Auxiliary,
     hl2_simulation::physics::Physics,
-    MapAudio,
+    super::work::Work<crate::audio::PreparedAudio>,
     Arc<hl2_simulation::shadows::receivers::Receivers>,
 )> {
     let hdr = config.video.hdr.is_hdr();
@@ -632,8 +669,6 @@ fn load_map_resources(
     timing.mark("aux_wait");
     let physics = physics_work.wait()?;
     timing.mark("physics");
-    let audio = complete_audio(audio_work, mode.background, gameplay)?;
-    timing.mark("audio");
     progress.report(1.0, "LoadingProgress_SignonLocal");
     let shadow_receivers = Arc::new(crate::shadows::receivers(world, &materials.0));
     timing.mark("shadows_cookie");
@@ -644,7 +679,7 @@ fn load_map_resources(
         effects,
         aux,
         physics,
-        audio,
+        audio_work,
         shadow_receivers,
     ))
 }

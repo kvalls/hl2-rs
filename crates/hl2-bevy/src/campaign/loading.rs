@@ -163,7 +163,7 @@ pub(super) fn spawn_worker(
     let world_extensions = options.world_extensions.clone();
     super::assets::work::Work::spawn("hl2-owned-map-loader", move |cancel| {
         let geometry_cancel = cancel.clone();
-        let mut loaded = crate::assets::loading::load(
+        let mut silent = crate::assets::loading::load_silent(
             crate::assets::loading::LoadInput {
                 root: &root,
                 game: &map_game,
@@ -187,19 +187,19 @@ pub(super) fn spawn_worker(
         )?;
         geometry_cancel.check()?;
         // The draw geometry is built here so the install frame only creates materials, joints
-        // and draws (O49).
+        // and draws (O49), while the sounds still decode.
         let started = std::time::Instant::now();
         let (cpu_skinning, world_partition) = draw_options;
-        loaded.geometry = Some(crate::rendering::MapGeometry::build(
-            &loaded,
+        silent.map.geometry = Some(crate::rendering::MapGeometry::build(
+            &silent.map,
             cpu_skinning,
             world_partition,
         ));
-        loaded.load_timings.insert(
+        silent.map.load_timings.insert(
             "draw_geometry".into(),
             started.elapsed().as_secs_f64() * 1000.,
         );
-        Ok(loaded)
+        silent.with_sound()
     })
 }
 

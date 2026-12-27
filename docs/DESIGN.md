@@ -6241,3 +6241,29 @@ The timings are single runs, apart from the two of the last row.
   cubemap as stored, a sixteenth of what other shaders see.
 - **Skins of two-texture glows.** A draw made again in play finds its frames through the model cache; before,
   a shield post turned white at its first `Skin` input.
+
+## Faster map loads: the shader and audio waits (2026-12-27)
+
+O49. A load is a worker, an install frame and a hold behind the loading screen while Bevy compiles what the
+new map draws. Measured before the change, the hold was the longest part everywhere, and with an empty Metal
+shader cache (a first start, or a changed shader) nearly all of it.
+
+- **Shader variants** (`rendering/shader_variants.rs`). On macOS Bevy composes the WESL of every variant and
+  compiles every pipeline on the render thread, one after another. A material's `specialize` now ends by naming
+  its shaders after the source shader and the final definitions. Bevy does not know the name, so the pipeline
+  waits; just before Bevy works through its queue, `supply` composes all variants waited for on all cores, with
+  Bevy's own `ShaderCache`, and hands over the WGSL. Bevy compiles the pipelines in the same frame as before, so
+  nothing is drawn late.
+- **Pipelines** (`shader_variants/ahead.rs`). `supply` first compiles the same pipelines on all cores and drops
+  them after the frame. Bevy cannot be handed a pipeline, but Metal answers its request from the system's cache.
+- **Audio**. A decoded sound from an archive is known by its archive entry, so a cache hit reads no file. The
+  budget of decoded waves holds two maps (384 MB): at 192 MB a second load evicted just what it asked for next.
+- **Worker**. The impact triangle trees, the NPC animation files and the draw geometry no longer wait for each
+  other or for the audio.
+
+Limits: only on macOS, since Bevy compiles in the background elsewhere; only this project's materials. Bevy's own
+pipelines, about 46 at the first start, still compile one after another: warming them would cost every start a
+little to save one start in the life of an installation. No crate is patched and no dependency is added.
+
+Validation: first, disk and hot loads of the menu background and three gameplay loads, alternating with the build
+before; unit tests of names, composition and reuse; pictures of three maps from both builds; the replay suite.

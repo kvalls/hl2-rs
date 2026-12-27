@@ -122,6 +122,7 @@ impl Material for WaterMaterial {
                 fragment.shader_defs.push("SOURCE_WATER_FORCE_CHEAP".into());
             }
         }
+        crate::rendering::shader_variants::tag(descriptor);
         Ok(())
     }
 }

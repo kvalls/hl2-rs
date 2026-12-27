@@ -1,5 +1,29 @@
 # MODLOG
 
+## 2026-12-27 - Maps load faster, most of all after a first start (O49)
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.
+- Changed:
+  - `rendering/shader_variants.rs` (macOS): the WESL variants a new map needs are composed on all cores instead of one after another on the render thread, and `shader_variants/ahead.rs` compiles their pipelines on all cores just before Bevy does, so Metal answers Bevy from its cache. Bevy still compiles them in the same frame. Plan and limits: docs/DESIGN.md "Faster map loads".
+  - Decoded sounds from archives are recognised by archive entry, so a repeated load reads no sound file; the budget of decoded waves is 384 MB instead of 192 MB, which evicted what the next load asked for. Plain PCM is read straight from its bytes and resampled in a tighter loop.
+  - The loader builds the impact triangle trees beside the rest, loads NPC animation files on all cores, and builds the draw geometry while the audio still decodes.
+  - `water.wesl` is preloaded with the other material shaders.
+  - The report's campaign history has each load's `loading_ms`, with `request_to_settled_ms`: until the map can be played.
+- Why: owner request, faster loads of menu backgrounds and maps, hot and cold.
+- Result (Apple M1 Pro, request to playable; docs/performance.md has the method and the parts):
+
+  | Load | First start, before | after | Files not cached, before | after | Hot, before | after |
+  |---|---|---|---|---|---|---|
+  | `background01` (menu) | 15.1 s | 7.5 s | 0.87 s | 0.62 s | 0.79 s | 0.55 s |
+  | `d1_trainstation_01`, first of the process | 23.0 s | 9.5 s | 2.26 s | 1.56 s | 2.06 s | 1.36 s |
+  | `d1_trainstation_02`, second | 4.3 s | 2.4 s | 1.59 s | 1.20 s | 1.48 s | 1.19 s |
+  | `d1_trainstation_02` again | 1.6 s | 1.2 s | 1.38 s | 1.02 s | 1.26 s | 1.02 s |
+
+- Tested how (macOS): unit tests in the three crates; owned tests, among them every tenth installed wave against `hound`; pictures of `d1_trainstation_02`, `d1_canals_01` and `d2_coast_01` from both builds, no difference seen; frame time on `d1_canals_03` unchanged; the replay suite, the Windows type check and `scripts/checks/validate.sh`.
+- Still broken or not tested: of a first start, 3.9 s are pipelines of Bevy itself, still compiled one after another. A material variant that composes but that wgpu refuses now ends the game with the error instead of being logged and skipped, unless a shader was edited while running. Shader variants on Windows and Linux are left to Bevy; running there is **not tested**. The other measures of O49 were not run (see its row).
+- Plugin rules read: yes; exceptions: none.
+- Next: O49, the upload of meshes and textures after the install (about 0.27 s, traced), then Bevy's own pipelines.
+
 ## 2026-12-27 - The log over the running game, and F4 clicks land on the row
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.

@@ -243,7 +243,7 @@ impl Plugin for TextureCapsPlugin {
     }
 }
 
-const PRELOADED_SHADER_PATHS: [&str; 8] = [
+const PRELOADED_SHADER_PATHS: [&str; 9] = [
     "shaders/source_uniforms.wesl",
     "shaders/source_fog.wesl",
     "shaders/source.wesl",
@@ -252,6 +252,7 @@ const PRELOADED_SHADER_PATHS: [&str; 8] = [
     "shaders/effects_depth.wesl",
     "shaders/shadow.wesl",
     "shaders/rope.wesl",
+    "shaders/water.wesl",
 ];
 
 #[derive(Resource)]
@@ -276,6 +277,7 @@ fn add_runtime_plugins(app: &mut App) {
             ),
         )
         .add_plugins(priority::RenderThreadPriorityPlugin)
+        .add_plugins(rendering::shader_variants::ShaderVariantsPlugin)
         .add_plugins((
             rendering::water::WaterPlugin,
             point_view::PointViewPlugin,

@@ -15,15 +15,19 @@ pub fn prepare_actor_animations(
     vfs: &Vfs,
     clips: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
 ) {
-    for (key, wanted) in clips {
-        let Some(instance) = world
-            .model_instances
-            .iter()
-            .find(|instance| instance.asset_key() == key)
-        else {
-            continue;
-        };
-        match source_assets::animation::load(vfs, &instance.model, &wanted) {
+    let wanted: Vec<_> = clips
+        .into_iter()
+        .filter_map(|(key, wanted)| {
+            let mut instances = world.model_instances.iter();
+            let instance = instances.find(|instance| instance.asset_key() == key)?;
+            Some((key, instance.model.clone(), wanted))
+        })
+        .collect();
+    let rigs = source_assets::models::parallel_map(&wanted, |(_, model, wanted)| {
+        source_assets::animation::load(vfs, model, wanted)
+    });
+    for ((key, model, _), rig) in wanted.into_iter().zip(rigs) {
+        match rig {
             Ok(rig) => {
                 if let Some(current) = world.rigs.get_mut(&key) {
                     let same_skeleton = current.bones.len() == rig.bones.len()
@@ -45,10 +49,9 @@ pub fn prepare_actor_animations(
                     world.rigs.insert(key, rig);
                 }
             }
-            Err(error) => world.warnings.push(format!(
-                "choreography animations {}: {error:#}",
-                instance.model
-            )),
+            Err(error) => world
+                .warnings
+                .push(format!("choreography animations {model}: {error:#}")),
         }
     }
 }

@@ -9,6 +9,9 @@ use std::{
     sync::{Arc, Mutex, OnceLock},
 };
 
+mod identity;
+pub use identity::ArchivedFile;
+
 #[derive(Debug)]
 pub struct Entry {
     pub crc: u32,

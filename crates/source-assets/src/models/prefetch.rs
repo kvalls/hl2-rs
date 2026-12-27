@@ -20,7 +20,7 @@ pub(super) fn read_all(
 /// `work` on every item, on all cores, results in `items` order. Workers take the next item as
 /// they finish one, so a few large items do not hold up the rest; a panic in `work` resumes on
 /// the calling thread.
-pub(super) fn parallel_map<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
+pub fn parallel_map<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
     let next = AtomicUsize::new(0);
     let workers = std::thread::available_parallelism()
         .map_or(1, |n| n.get())

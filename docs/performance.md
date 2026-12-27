@@ -1,4 +1,30 @@
 # Performance measurements - 2026-10-05
+## Map loads: shader and audio waits (2026-12-27, O49)
+
+Apple M1 Pro, macOS Metal, release builds, hidden and muted at 1280x800. Time from the request until the map can be
+played: installed, warm-up over and no pipeline waiting (`request_to_settled_ms`, new in the report's campaign
+history). Builds alternate; medians of three runs, one run for a first start. A first start has an empty Metal
+shader cache (a bundle id never used before) and none of the installation in the file cache.
+
+| Load | First start, before | after | Files not cached, before | after | Hot, before | after |
+|---|---|---|---|---|---|---|
+| `background01` (menu) | 15.1 s | 7.5 s | 0.87 s | 0.62 s | 0.79 s | 0.55 s |
+| `d1_trainstation_01`, first of the process | 23.0 s | 9.5 s | 2.26 s | 1.56 s | 2.06 s | 1.36 s |
+| `d1_trainstation_02`, second | 4.3 s | 2.4 s | 1.59 s | 1.20 s | 1.48 s | 1.19 s |
+| `d1_trainstation_02` again | 1.6 s | 1.2 s | 1.38 s | 1.02 s | 1.26 s | 1.02 s |
+
+Request to installed, hot: 245 to 224 ms (background), 807 to 555, 661 to 440 and 691 to 425 ms. Peak memory of the
+background fell from 1.97 to 1.57 GB; that of the gameplay loads did not change beyond the noise (5.65 and
+5.58 GB hot). The table is of the build before the review fixes; one confirming run of the final build gave 7.8 s and
+9.1 s for the two first starts and 0.54, 1.42, 1.25 and 1.15 s hot.
+
+Where a first start of `d1_trainstation_01` spends its hold now, in one probe: 3.9 s in about 46 pipelines of Bevy
+itself, one after another; 2.7 s in 102 material pipelines on all cores; 0.10 s composing their 73 variants; 0.16 s in
+Bevy's own pass over them. Hot, the same steps take 85, 33, 106 and 163 ms.
+
+Frame time, `d1_canals_03`, 1500 uncapped frames, two rounds: mean 6.34 and 6.40 ms before, 6.46 and 6.19 ms after,
+and no pipeline compiled in play in any run.
+
 ## Stage 5: what the crowd `PostUpdate` and the held weapon are made of (2026-12-26)
 
 Apple M1 Pro, macOS Metal, release builds of `f40b3381`, headless, muted, `--uncapped --profile`,

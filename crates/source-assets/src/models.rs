@@ -261,6 +261,7 @@ pub use pickups::{
     canister_model, charger_model, crate_model, physical_pickup, supply_model,
     BROKEN_CANISTER_MODEL, CANISTER_MODEL, SKYBOX_CANISTER_MODEL,
 };
+pub use prefetch::parallel_map;
 mod prop_data;
 mod root_motion;
 mod runtime_skins;
