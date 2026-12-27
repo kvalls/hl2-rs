@@ -1,5 +1,18 @@
 # STATUS
 
+## Trigger and contact checks (2026-12-27)
+
+Two controlled station scenes reproduced the early extra inputs
+when their trigger filters were removed. Both comparison builds
+also launched the Canals 01a flare after a late change of view.
+The closest logged angle in the saved encounter missed the
+horizontal test by about 1.24 degrees. Visibility and earlier
+unsampled views remain open.
+
+The isolated crate push alternates between two distinct drive
+ranges. Compare consecutive ticks when changing the controller.
+See validation for the exact windows, loads and travel.
+
 ## Weapon readiness and NPC hearing (2026-12-27)
 
 Two integration checks now have measured outcomes for b38e1bfb

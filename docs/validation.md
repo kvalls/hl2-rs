@@ -1,5 +1,49 @@
 # Local validation — 2026-10-05
 
+## Trigger membership and prop motion (2026-12-27)
+
+### Station filters
+
+Two Windows scenes at b38e1bfb and c9bc6d7b used a distant
+player, restricted model loading and simplified spawning.
+Compare with only the trigger's filter property removed.
+
+- Station 01 — No eligible object touched crate_counter_trigger
+  through step 3. Removing its filter admitted eleven physics
+  props at step 1. Eleven additions saturated the counter at 5
+  and enabled the respawning trigger.
+- Station 02 — Without its filter, trigger_lcs_activator_2
+  accepted citizen_queue at 0.12 s. Both configurations accepted
+  citizen_random_individual at 0.33 s. That was entity 387,
+  distinct from the runtime copy numbered 1150 in this fixture.
+
+The corresponding earlier and later saved trace counts are
+92 and 68 lines, then 101 and 99. After accounting for the
+missing pairs, 56 and 50 line positions still differ at matching
+timestamps. Check delivery order independently of counts.
+
+### Pushing a wood crate
+
+The owned-prop fixture on both revisions produced identical
+recorded states. Starting 75.77 units ahead, the first touch
+was step 22 and the first speed clip step 24. From 130 through
+261, mean forward shadow drive was 42.800 on even steps and
+33.991 on odd steps. Crate velocity averaged 32.756 and 38.618
+respectively. The drive sets up a later physics step.
+
+All 66 even requests clipped at the 50-unit limit before floor
+friction removed 7.2 units of horizontal speed. No odd request
+clipped. Starting 2.25 units nearer or farther still clipped
+only the even requests in that window. Yet 47 and 51 odd
+requests respectively admitted a contact plane. Admission
+and effective clipping need separate checks.
+
+Between 330 and 1320 ms the crate displacement per second was
+35.752, 38.159 and 47.525 for initial offsets 73.52, 75.77 and
+78.02. Retain the actual approach and sample both parities.
+The drum control did not follow that alternation. These
+fixtures do not establish full-map inertia or retail timing.
+
 ## Pickup and hearing integration cases (2026-12-27)
 
 Run each case from a fresh state. These Windows simulation

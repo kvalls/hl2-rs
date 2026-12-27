@@ -1,5 +1,26 @@
 # MODLOG
 
+## 2026-12-27 · Verify station triggers, flare timing and pushes
+
+- Agent/model — Codex Desktop, GPT-6 family only. Research
+  subagents reviewed the historical physics and trigger cases.
+- Changed — Added paired scene and physics observations and
+  controls for receiver order, membership and view direction.
+- Why — Counts, a final position or a command name alone can
+  hide an incorrect actor, an angular miss or alternating drive.
+- Tested how — Ran three isolated Windows simulation tests at
+  b38e1bfb and c9bc6d7b. Checked the first two station maps,
+  nine Canals 01a cases, three synthetic relay cases and five
+  272-step pushes on each. Rechecked four saved station traces.
+- Result — Each filter removed the early extra inputs without
+  losing the later station 02 start. Late alignment moved the
+  flare after ten seconds. Both builds agreed on all recorded
+  physics samples. Equal-time counter assignments differed.
+- Still open — No continuous campaign run, full-map push,
+  rendered flare or new native check.
+- Next — Check receiver history and exact actor identities after
+  changes to spawning, repeated outputs or fixed-step order.
+
 ## 2026-12-27 · Check pickup timing and mixed sounds
 
 - Agent/model — Codex Desktop, GPT-6 family only. Research

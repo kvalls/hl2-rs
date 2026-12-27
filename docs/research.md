@@ -1,5 +1,44 @@
 # Sources and native research
 
+## View direction and relay order (2026-12-27)
+
+On d1_canals_01a the gallery flare condition names itself as
+its target. The minimum timeout is zero, the maximum ten.
+Zero minimum disables the timeout check here. With true cone
+off, the 45 degree field uses a horizontal half angle of 22.5.
+Positive line of sight is a separate condition.
+
+A saved run recorded Enable at 115.14 s. Across 204 distinct
+logged steps through the end, closest yaw was 178.32 degrees at
+step 7829. The bearing was about 202.063. Even the nearest view
+missed by 23.743 degrees from center, with less than 0.006 degrees
+of estimated rounding uncertainty. Two terminal steps were dead.
+No claim about visibility, play between samples, exact executable
+identity or cause of death follows.
+
+In a reduced scene at b38e1bfb and c9bc6d7b, enable on step 3
+and measure the first train displacement over 0.1 units.
+
+| Case | Output | Both inputs | Motion |
+| --- | --- | --- | --- |
+| Aligned or 22.49 degrees off | 20 | 21 | 22 |
+| 22.51 degrees off or nearest logged yaw | None | None | None |
+| Turn from nearest logged yaw to center at 721 | 734 | 735 | 736 |
+| Change both timeouts to one second | 71 | 72 | 73 |
+| Give the target a missing name | 20 | 21 | 22 |
+
+The last two controls retain the nearest logged yaw. Never
+enabling or ignoring the aligned player left the train still
+through step 830. The visibility control does not simulate
+physical occlusion.
+
+On satisfaction, b38e1bfb delivered StartForward before SetSpeed.
+c9bc6d7b delivered them the other way round. Timeout reversed
+both orders. The initial speed was already 800. Motion agreed.
+A separate relay with equal 0.1 s delays and authored SetValue
+2 then 3 ended at 2 and 3 respectively. Using Add gave 5 in
+both. Delaying the second assignment to 0.2 s gave 3 in both.
+
 ## Selecting an audible danger (2026-12-27)
 
 An audible sound can win selection while its danger condition
