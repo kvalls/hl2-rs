@@ -1,5 +1,30 @@
 # Local validation — 2026-10-05
 
+## A controlled test for selecting a mounted gun (2026-12-27)
+
+Use the owned Canals 01a fixture at b38e1bfb. Retain the existing
+early-arrival test. Also let the cop take the gun and order him off.
+Keep his physical position independent of his controller state.
+Sample the player views around the attempted press and record
+trigger contact, straight ray, full Use target and actual owner.
+
+In an isolated Rust test, setting the NPC origin alone left stale
+animated hitboxes. Reject that control. With posed colliders and
+refreshed queries, the reload test covered 18 neighboring views and
+one boundary view. Each selected the cop at his observed location,
+the gun after a 96-unit lateral move, the gun with him removed and
+the cop after restoration. All 38 clear selections gained and then
+released player control. Direct use failed outside the trigger.
+These are variations of one incident, not independent playthroughs.
+The recorded samples omit the actual Use recipient and complete
+pose state. Test the live action separately.
+
+A later airboat log failed a sound check where its predecessor had
+passed. The two reports agreed on selected drive states, 45 rounds
+and 64 total HUD quads. None of those fields proves which ammunition
+panels were shown. Keep each run's report and log with its revision
+before the next batch reuses the destination.
+
 ## Weapon status while driving (TB)
 
 Use the airboat replay's on-foot samples at ticks 226 and 800 as

@@ -1,5 +1,18 @@
 # STATUS
 
+## Canals 01a gun control and gallery evidence (2026-12-27)
+
+At b38e1bfb the important distinction is who receives Use. The last
+recorded walk reached the gun after its former operator was ordered
+off. In an isolated simulation check he still intercepted Use. With
+him clear, the same view could select the gun and gain control.
+
+Check height on arrival, the selected ID, actual player control of
+that gun and an attributable shot before accepting mounted play.
+Keep the gallery start and end separate. Four new attackers reached
+the assault goal after the third counter input. The player died
+without completing the gallery. No new retail walk or map exit.
+
 ## Focused checks before the next build (2026-12-26)
 
 **Driving HUD.** At 40f8c4b2 and PR #5 at 2367450c, vehicle state

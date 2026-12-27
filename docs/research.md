@@ -1,5 +1,28 @@
 # Sources and native research
 
+## Use can reach the former operator (2026-12-27)
+
+Session 87's last Canals 01a walk recorded the NPC on the gun at
+63.54 seconds. ForceNPCOff was delivered at 63.63. He was off the
+gun at 79.23 and 81.48, despite remaining near its controls. An
+earlier walk advanced to the same route step a floor below it.
+
+At 81.48 a diagnostic ray reached the reloading cop. This is a
+different query from the player's Use search. The 49 subsequent
+pistol fire requests and shot count increase, without matching
+turret fire, argue against successful mounted play. The third
+counter input nevertheless started the gallery at 96.13 seconds.
+Four spawned NPCs acquired the same assault goal. That is useful
+evidence of membership in this run. It does not isolate a particular
+code change or demonstrate completion.
+
+A controlled test used the owned map and the simulation at b38e1bfb.
+After dismounting the NPC, the test varied his location with the gun
+free. The trigger touched the player in every case. The cop took
+precedence when in front of the gun. Forcing dispatch directly to
+the gun would skip that distinction. Prioritize a clear approach
+and observable acquisition before changing damage or aiming.
+
 ## Independent server check of the two target flags (TA)
 
 The reviewed bullseye table and spawn candidate agree with the SDK

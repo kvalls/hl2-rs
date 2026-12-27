@@ -1,5 +1,22 @@
 # MODLOG
 
+## 2026-12-27 · Canals gun selection and replay provenance
+
+- Agent/model — Codex Desktop, GPT-6 family only. The chronology and
+  endpoint reviewers checked the two walks and both walkers.
+- Changed — Documented why a mounted step can still fire a pistol.
+- Why — An occupied spot can obstruct Use after a gunner dismounts.
+- Tested how — Reviewed two archived Rust walks. Built isolated
+  Windows simulation tests at b38e1bfb with the owned map. Checked
+  contact, targeting, ownership and release across four conditions.
+- Result — All 19 paired views selected the cop at his spot and
+  the gun with him moved clear. The control checks passed.
+- Still open — The historical recipient was never logged. The two
+  original airboat replay inputs have since changed. No new live
+  play, timing benchmark or retail comparison.
+- Next — Require the player to control the intended gun and check
+  actual fire before interpreting the gallery outcome.
+
 ## 2026-12-26 · TA–TB · Train target flags and the driving HUD
 
 - Agent/model — Codex Desktop, GPT-6 family only. The endpoint reviewer
