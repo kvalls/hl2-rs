@@ -1,5 +1,25 @@
 # MODLOG
 
+## 2026-12-27 · Canals clearance and script deadlines
+
+- Agent/model — Codex Desktop, GPT-6 family only. The chronology
+  reviewer checked input ordering. The endpoint reviewer traced
+  deployment requests and identified the deadline boundary.
+- Changed — Documented recipient selection, repeated requests,
+  physical obstruction and the measured script clock.
+- Why — Final population and approximate pose can pass despite an
+  extra submission or a different completion tick.
+- Tested how — Isolated Windows simulation tests at b38e1bfb and
+  c9bc6d7b with owned map fixtures and synthetic controls.
+- Result — A prior actor accounted for all three blocked attempts
+  per map test. The changed deadline and clock comparison explain
+  the four-tick shift. The previous-pose Use check kept all 76
+  decisions on each revision.
+- Still open — Host delivery, the original Use recipient, retail
+  timing, typical frequency and the appropriate timing policy.
+- Next — Assert the first completion tick and each slot request
+  separately from the eventual spawn count.
+
 ## 2026-12-27 · Canals gun selection and replay provenance
 
 - Agent/model — Codex Desktop, GPT-6 family only. The chronology and

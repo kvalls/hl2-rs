@@ -1,5 +1,32 @@
 # Sources and native research
 
+## Why identical Canals releases can hide different timing (2026-12-27)
+
+In the controlled Canals 06 simulation, ship 22 released troops
+134, 131 and 136 on ticks 1155, 1393 and 1701. Their scripts began
+one tick later. Each action used a nonlooping 2.666667 s clip with
+0.2 s fade. The end and the aircraft callback shared a tick.
+
+- At b38e1bfb the raw 2.466667 s deadline took 165 script ticks.
+- At c9bc6d7b the deadline rounded to 2.52 s. At age 168, the
+  accumulated single-precision 15 ms steps were 56.33 ns short.
+  The comparison succeeded at age 169.
+
+Each of the first two callbacks encountered its own departing actor.
+The one-second retry times landed on the same subsequent aircraft
+updates on both revisions. At tick 1631 actor 131 was already
+walking but still overlapped the placement box. The next attempt
+succeeded. An SDK request to remove a separate blocker after 2.5 s
+cannot explain these observed Rust rejections. Retail timing and
+the purpose of that separate blocker require independent evidence.
+
+A different hazard needs a coincident update. In a synthetic test
+the callback and scheduled update requested slot one before either
+request was serviced. With clearance the first soldier created for
+that slot blocked the second request. That second request still
+changed the retry time. With the player blocking the exit both
+requests failed. Neither case created an extra soldier.
+
 ## Use can reach the former operator (2026-12-27)
 
 Session 87's last Canals 01a walk recorded the NPC on the gun at

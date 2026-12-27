@@ -1,5 +1,20 @@
 # STATUS
 
+## Canals controls and dropship timing (2026-12-27)
+
+At b38e1bfb and c9bc6d7b the Canals 01a cop still won the Use
+query when tested with the preceding contact and nominal reload
+pose. The recorded walk lacks a recipient. Check that ID and
+actual control before diagnosing the gun.
+
+The Canals 06 simulation test released three troops on identical
+ticks in both revisions. The completion callbacks differed by four
+ticks. All three failed placements on each side were blocked by the
+previous soldier. A separate forced callback on the aircraft update
+produced two requests for one slot. The ordinary service in that
+test still produced only two soldiers total. No duplicate request
+in the owned map test. No retail timing or campaign exit verified.
+
 ## Canals 01a gun control and gallery evidence (2026-12-27)
 
 At b38e1bfb the important distinction is who receives Use. The last

@@ -1,5 +1,34 @@
 # Local validation — 2026-10-05
 
+## Check the callback, placement and first completion tick (2026-12-27)
+
+Windows simulation tests on b38e1bfb and c9bc6d7b. Each check used
+one test thread. The two owned maps were loaded by simulation tests
+with controlled setup. No packaged host, retail run or new walk.
+
+1. For the Canals 01a control query, pair the command direction with
+   preceding feet, contacts and nominal cop pose. The conditional
+   press at tick 5414 uses 0.330 s into reload. Across 19 views of
+   one incident, standing and restored chose 174 in all 38 cases.
+   Displaced and removed chose 17 in all 38. Both revisions exercised
+   gun dispatch only when selected. The host inventory route was
+   outside the simulation check at c9bc6d7b.
+2. Vary callback delivery one tick before, on and after the aircraft
+   update, three target resolutions and two manual service outcomes.
+   Six of 18 cases per revision emitted two requests for the same
+   slot. A stub accepting both can overcount. Check actual service too.
+3. Sweep callback offsets 95 through 102 from the first deployment,
+   once clear and once with the player in the way. Only offset 98
+   reached both producers together. All 16 cases per revision still
+   released two soldiers. Retain the independent owned Canals 06 test
+   and record the blocking actor and retry time on every failure.
+4. For a one-second citizen action with 0.2 s fade at c9bc6d7b,
+   check the end counter at ages 55, 56 and 57 after script start.
+   The observed values were 0, 0 and 1. Age 56 missed 0.84 s by
+   18.78 ns. The existing final yaw tolerance admits the angles
+   on both sides. Establish the intended boundary before changing
+   the clock or applying any general tolerance.
+
 ## A controlled test for selecting a mounted gun (2026-12-27)
 
 Use the owned Canals 01a fixture at b38e1bfb. Retain the existing
