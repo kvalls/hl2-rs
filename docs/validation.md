@@ -1,5 +1,26 @@
 # Local validation — 2026-10-05
 
+## Checking delayed movement and unavailable choices (2026-12-27)
+
+Start each scene case fresh and stop at step 150. After a
+step 9 sequence request the first Run command appeared on 76
+for releases on 10, 15, 74 or 75. Releases on 76, 77 or 142
+gave a command on 143. Releases on 143 or 144 and the missing
+release control gave none by 150. Both revisions agreed on
+all 23 cases. The tests supplied positions and drained movement
+commands. No path or animation ran for this actor. The logs
+retain unrelated unresolved crow and citizen animations.
+
+For the spoken language choice, supply an English-only list
+and a saved French preference. Both revisions displayed the
+installed French language name with no selected index. An
+absent translation and an empty first translation both showed
+the key. Only the latter counted as a lookup hit. Reversing
+the insertion order preserved the resource value. Mixed-case
+English matched row zero. Whitespace migrated to the default.
+An unknown language showed its key. In all seven cases an
+invalid row preserved the draft and row zero selected English.
+
 ## Byte lengths and replay assertions (2026-12-27)
 
 For one 16 by 16 image, RGBA8 needs 1024 bytes and half-float

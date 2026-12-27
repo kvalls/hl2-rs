@@ -1,5 +1,24 @@
 # MODLOG
 
+## 2026-12-27 · Trigger timing and language choices
+
+- Agent/model — Codex Desktop, GPT-6 family only. The endpoint
+  reviewer checked actor release and movement. The chronology
+  reviewer checked the language control and its resources.
+- Changed — Added timing controls for two Canals triggers
+  and a missing voice selection with an available translation.
+- Why — An input can precede its actor. A translated language
+  name can outlive the installed pack.
+- Tested how — Ran 23 fresh scene cases and seven language
+  cases per revision on Windows with the owned base resources.
+- Result — Releasing an actor on the retry step missed that
+  retry. Both builds retained the unavailable preference and
+  displayed the translated label with no selected row.
+- Still open — No actor arrival, rendered action, full options
+  dialog, speech change or retail run.
+- Next — Check the movement consumer after the retry. Check
+  keyboard selection separately from the closed label.
+
 ## 2026-12-27 · Image and Station test evidence
 
 - Agent/model — Codex Desktop, GPT-6 family only. The image

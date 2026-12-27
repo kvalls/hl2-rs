@@ -1,5 +1,14 @@
 # STATUS
 
+## Canals retries and voice labels (2026-12-27)
+
+Two controlled checks agree on b38e1bfb and c9bc6d7b. Later
+in Canals 01a a one-step change in actor release can move
+the first run request from step 76 to 143. The earlier walks
+never reached that room. Separately, a saved voice preference
+can have a translated label and no corresponding list row.
+Neither check required changing the saved configuration.
+
 ## Host image tests and Station checks (2026-12-27)
 
 Two older host runs each missed the same two expected panics.

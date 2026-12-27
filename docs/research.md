@@ -1,5 +1,23 @@
 # Sources and native research
 
+## Two trigger paths and one later search (2026-12-27)
+
+In Canals 01a room 8 the view trigger and a separate touch
+trigger can each request the same relay. A third brush releases
+the actors. With 15 ms steps and the first qualifying view on
+step 2, the relay fires on step 9. Seven samples alone fall
+short. Looking away on 8 or leaving the brush on 8 shifts the
+request to 16. The touch route works even when facing away.
+When both requests arrive on step 9 only one BeginSequence
+reaches the sequence.
+
+If the actor is still pending, the internal search runs again
+after one second. A delay of 67 fixed intervals is 1.005 s.
+On that step the older search is due before a fresh zero-delay
+release. Check the original caller, when the template releases
+the actor and the first queued movement together. The retry
+does not send a second BeginSequence.
+
 ## Reading Station replay differences (2026-12-27)
 
 The 73 recorded failures were sound assertions. The 59 changed
