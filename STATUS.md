@@ -1,5 +1,14 @@
 # STATUS
 
+## Canals bank movement (2026-12-27)
+
+At one controlled placement near Canals 01a leg 56, b38e1bfb
+stopped despite a clear stuck check. PR 5 moved. Both returned
+identical results for 94 matching hull queries with the same
+geometry. Their movement code requested different endpoints
+after repeated contact. Keep this check separate from the
+standing heights that changed with the terrain diagonals.
+
 ## Movement after a handoff (2026-12-27)
 
 Two controlled cases can leave the player with less control

@@ -1,5 +1,24 @@
 # MODLOG
 
+## 2026-12-27 · Canals coasting and repeated contact
+
+- Agent/model — Codex Desktop, GPT-6 family only. The endpoint
+  reviewer designed and checked the coasting comparisons.
+- Changed — Added a reproducible stop and a way to narrow
+  differences between terrain collision and player movement.
+- Why — An ungrounded player, a missing surface and a blocked
+  sweep can all produce different speeds at the same XY.
+- Tested how — Ran paired Windows library checks at sample 32,
+  varied friction and local diagonals, recorded the hull calls
+  and replayed the union of the two sets of responses.
+- Result — All 16 recorded moves per revision reproduced with
+  the common answers. PR 5 advanced with either layout.
+  Session 87 stopped with the measured mud factor at speed 160.
+- Still open — No retail or ordinary walk at this point.
+  The repeated-plane branch was not individually changed.
+- Next — Keep the failing move and a normal walk over the
+  same patch as separate tests when reviewing movement.
+
 ## 2026-12-27 · Sprint transfer and vehicle release
 
 - Agent/model — Codex Desktop, GPT-6 family only. The guard

@@ -1,5 +1,23 @@
 # Local validation — 2026-10-05
 
+## Separating the trace from the move (2026-12-27)
+
+Use Canals 01a grids 2 and 7. Compare local fixed and
+alternating splits in both builds. For each layout take the
+union of exact start, end and hull bounds from the paired
+movement tests. Include the two friction inputs, each with
+steps disabled, the slower move, a 1/32 higher placement
+and two initial speeds matching the opposite sweep speed.
+
+Both builds agreed exactly on all 48 fixed and 46 alternating
+queries, including fraction, normal and both solid flags.
+Reject missing lookups and conflicting replies. With the
+same table supplying each build, the 16 replays per build
+reproduced its request sequences and reported player states.
+Switching only the split did not exchange the stop. This
+isolates a movement difference on the tested inputs. It does
+not establish which result a player should see in retail.
+
 ## Airboat release after a short wait (2026-12-27)
 
 After detachment on Canals 06 step 747, keep the saved

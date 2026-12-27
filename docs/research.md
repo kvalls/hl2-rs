@@ -1,5 +1,27 @@
 # Sources and native research
 
+## Repeated floor contact at Canals 01a (2026-12-27)
+
+At segment index 32 settle the standing player for one step
+at rest. Both revisions start the coast at (−176, 6128,
+−77.96859). Give the player X velocity −160 with no drive.
+Mud leaves −152.8 for the sweep and default leaves −150.4.
+In b38e1bfb the first case stops at the original position
+while the second advances about 2.256 units. Both still
+report grounded and neither reports stuck.
+
+Compare the fifth hull request. The first four agree. A
+horizontal sweep and its clipped retry both touch the same
+plane at zero fraction. Session 87 repeats the retry, then
+tries a raised path. Its raised endpoint fits. The downward
+check at the mud endpoint gives fraction 1 and zero normal.
+At the default endpoint it gives about 0.999999 and normal Z
+above 0.99. Only the latter supplies a walkable step. PR 5
+instead requests a slightly higher endpoint on repeated
+contact and moves about 2.292 units under mud without a
+raised step. The difference is consistent with the separate
+near-parallel plane handling in the newer movement code.
+
 ## Sprint device and movement state across maps (2026-12-27)
 
 Use the host carry helper with a suited player on a flat
