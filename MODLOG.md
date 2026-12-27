@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-27 • Check what the Station 02 replay measurements establish
+
+- Agent/model — Codex Desktop, GPT-6 family. Research subagents independently checked pose reporting, input changes, cue histories and grenade records.
+- Changed — Documented the moving support, two retained impact positions, projectile identities and limits of the revised door and sound checks.
+- Why — An absolute position can pass after destruction or fail during apparently supported motion.
+- Tested how — Rechecked 13 archived body reports and five grenade reports against the 4b856027 inputs and predicates. Compared the 079a575c revision separately. Reviewed two older sound reports and changed fields in isolated calculations.
+- Result — One visible pallet missed the fixed target while tracking the actor. Two killed objects retained impact positions. All eight grenade observations had one player frag grenade within tolerance.
+- Still open — The archived executable is unidentified. Missing sound errors remain. Current builds, retail and ordinary play were not tested here.
+- Next — Record both actor and physics poses, enabled state and lifetime at the same tick. Validate each closed leaf and distinguish audio starts from stops.
+
 ## 2026-12-27 · Inspect arrival positions and fresh sound names
 
 - Agent/model — Codex Desktop, GPT-6 family only. The review

@@ -1,5 +1,9 @@
 # STATUS
 
+## 2026-12-27 • Moving support and retained impact positions
+
+The old Station 02 centered pallet misses a later four-unit world target by a wide margin. The actor underneath it also walks. Their horizontal separation stays below 0.59 over 61 saved samples. Compare actor motion, prop support and object lifetime independently before changing physics. The archived reports lack the newer watched field. No current replay verdict.
+
 ## Arrival position and audio history (2026-12-27)
 
 A controlled scripted move reported arrival in both revisions

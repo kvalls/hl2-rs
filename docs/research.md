@@ -1,5 +1,11 @@
 # Sources and native research
 
+## 2026-12-27 • A moving reference in Station 02
+
+At ticks 160 through 460, sampled every five ticks, the centered and tipped pallet histories have identical actor origins, yaw and animation names. The actor is idle at 350 and walking at 355. The centered pallet first leaves the four-unit tolerance in this interval at 360. Through 460 its origin stays about 76.75 to 76.78 above the actor, ending 69.33 from the fixed target. The tipped pallet stays on the floor. Measure the support track before diagnosing a contact failure. No collision normal or cause of the walk was observed.
+
+Across the 31 body measurements requested at 4b856027, 28 visible entity records are within the requested distance and orientation limits. The centered pallet is the only visible miss. Two objects already marked killed retain their impact positions. One is within tolerance and one outside. The latter case also changed its starting view. Entity rows can fall back to a scene transform. The older data cannot prove that a physics pose was available. At 079a575c the plaza case is removed.
+
 ## A move can arrive short (2026-12-27)
 
 Use a flat route, one actor, a nonrepeatable sequence with

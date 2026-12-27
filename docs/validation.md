@@ -1,5 +1,12 @@
 # Local validation — 2026-10-05
 
+## 2026-12-27 • Verify identity and operation with the measurement
+
+- Match map, revision, full command sequence, tick and entity. Of 13 body inputs compared from b38e1bfb to 4b856027, five are identical, five add only watch actions and three change the starting view. All 477 saved labels and ticks match. None supplies watched poses. Check body availability, enabled state and survival separately.
+- Across five earlier grenade reports, all eight requested positions are inside the later limits. The smallest margin is 1.746 units. Each has one active player frag grenade. A different first projectile at that position can pass the isolated position test. Check type, identity and count before interpreting displacement.
+- At 079a575c the combined door check expects six cumulative counts of 2, 4, 6, 10, 12 and 14. With those counts and the closed ray preserved, all four individual open-for-closed leaf substitutions pass the isolated check. Require both distinct leaves and inspect their meeting points. The earlier saved closures met.
+- A rolling cue list can gain the same name on approach and departure. Both happened twice in the saved barrier case. Check the operation, source and playback separately. Keep the missing cannon sound failure even when a narrower predicate succeeds.
+
 ## Establish whether a sound name is new (2026-12-27)
 
 The 4b856027 checks inspect a rolling list of 64 names.
