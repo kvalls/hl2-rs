@@ -1,5 +1,27 @@
 # Local validation — 2026-10-05
 
+## What a weapon marker establishes (2026-12-27)
+
+For the SMG edge check, count own-depth pixels, motion,
+lost taps and coverage over one half at the same viewpoint.
+The saved 13-image negative burst had no strict markers.
+A broader surface probe showed green pixels on the bottom
+and right edges at matching request ticks 106, 108, 111
+and 113. It used another view. Border coverage alone does
+not prove any clipped motion sample or explain a zero.
+
+In the older rocket check, the four labels landed on ticks
+140, 142, 144 and 146. No match occurred in any of the 36
+expected regions. Five images had 144 matching pixels in
+total elsewhere. A whole-screen test would accept three
+sets without a local observation. Record request time,
+object identity, rendered transform and branch execution
+separately. These saved images predate both revisions.
+
+The world blur check in b38e1bfb is absent from c9bc6d7b
+after removal of world reconstruction. Treat that check
+as historical when reviewing the latter revision.
+
 ## Identity checks beyond final counts (2026-12-27)
 
 ### Queue and marks

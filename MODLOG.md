@@ -1,5 +1,25 @@
 # MODLOG
 
+## 2026-12-27 · Vehicle exit interval and weapon image controls
+
+- Agent/model — Codex Desktop, GPT-6 family only. The guard
+  reviewer checked the archived images and both revisions.
+- Changed — Documented the first overlap and a paired check
+  for weapon edge and rocket diagnostics.
+- Why — An exit can close before release. A marker can appear
+  elsewhere on the screen without marking the object.
+- Tested how — Queried the selected point before exclusion,
+  during exclusion and after restoration for 78 steps in
+  each Windows library. Retained a stopped compilation and
+  used the later completed build. Recounted 76 saved images.
+- Result — The first positive boat depth came five steps after
+  selection in both tests. None of the 36 expected rocket
+  regions contained a match despite 144 occurrences elsewhere.
+- Still open — No landing fix, ordinary drive, new rendering
+  capture or native comparison.
+- Next — Check the idle and moving player separately. For
+  images record each filter and the actual rendered pose.
+
 ## 2026-12-27 · Equipment, queue, sound and HUD checks
 
 - Agent/model — Codex Desktop, GPT-6 family only. The chronology

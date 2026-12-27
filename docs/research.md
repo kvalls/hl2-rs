@@ -1,5 +1,29 @@
 # Sources and native research
 
+## When the Canals 06 destination closes (2026-12-27)
+
+Read the stored exit point on each step from 670 through
+746 and compare the released feet on 747. Both b38e1bfb
+and c9bc6d7b held the point fixed. Both were clear through
+674. On 675 the standing trace started solid and the first
+positive boat depth measured about 0.20 and 0.16 units,
+respectively. The largest boat depth reached 18.90 and
+18.52 at release. Compare depths per collider.
+
+On each of the 78 samples, excluding that boat cleared the
+point and restoring it reproduced the initial query. The
+independent run with no exclusion had the same recorded
+boat states. The obstruction started 75 ms after selection,
+1.08 seconds before release.
+
+Two comparison points followed the boat, one with translation
+alone and one with rotation too. Both started solid by 671
+even without the boat. A new downward query at release
+found standing clearance at different heights. For the
+translated point that took about five units of elevation.
+A clear overlap test alone says little about the next step
+or whether the player can walk away.
+
 ## Trigger permission and deferred creation (2026-12-27)
 
 For the Canals 03 gate, check both the triggering actor and the

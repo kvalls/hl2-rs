@@ -1,5 +1,16 @@
 # STATUS
 
+## The exit closes before the player leaves (2026-12-27)
+
+In both reduced Canals 06 tests the standing hull at the
+chosen point first touched solid space on step 675. The
+player got out on 747. Checking only at selection on 670
+misses almost the whole obstruction. Excluding the boat
+cleared the point at every step. Moving the point with the
+boat instead produced a separate obstruction even without
+the boat. Check grounded movement after release before
+judging a change. Ordinary play remains unverified.
+
 ## Receiver identity, hand attachment and sound preparation (2026-12-27)
 
 Two controlled simulation checks separated NPC permission from
