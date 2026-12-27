@@ -1,5 +1,29 @@
 # Sources and native research
 
+## Sprint device and movement state across maps (2026-12-27)
+
+Use the host carry helper with a suited player on a flat
+floor. Test three states. Keep Sprint active through carry,
+release before carry, or start fresh. Compare a moving and
+a still source. Supply the first positive power update
+before and after the first destination move in separate
+runs. Use fresh destination movement state in all cases.
+
+On both revisions, active carry kept the device on but
+returned no sprint on all 19 requested steps. At step 20
+X speed reached 190 against 320 for the controls. At 60
+the positions were 160.894 and 197.283. Only active carry
+from a moving source with power updated first lost 0.1875
+AUX before moving. Active carry ended at 88.75 in that case
+and 88.9375 otherwise. The released and fresh cases ended
+at 93.4375 and 94.6875 and both restarted on steps 3 and 59.
+
+Log the actual velocity separately from the cap. On release
+the controls still moved at 300.8 with a cap of 190. Test
+a scene exit with verified suit, room and movement input.
+A direct map command can skip carry, and script handling
+can change whether the sprint request reaches movement.
+
 ## Correcting the Canals surface check (2026-12-27)
 
 The earlier ground check mounted the base game and skipped

@@ -1,5 +1,15 @@
 # STATUS
 
+## Movement after a handoff (2026-12-27)
+
+Two controlled cases can leave the player with less control
+than the state flags suggest. In both tested revisions,
+carrying an active sprint device into a fresh movement state
+spent power without sprinting. A new floor query on airboat
+release gave standing clearance but left a waiting player
+immobile a few steps later. Test movement and input timing
+alongside clearance, device flags and load results.
+
 ## Canals surface lookup correction (2026-12-27)
 
 Mount the embedded archive before constructing the impact

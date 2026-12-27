@@ -1,5 +1,28 @@
 # MODLOG
 
+## 2026-12-27 · Sprint transfer and vehicle release
+
+- Agent/model — Codex Desktop, GPT-6 family only. The guard
+  reviewer checked transfer and the chronology reviewer
+  checked support and individual dismount runs.
+- Changed — Added transfer, delayed input and support tests
+  to the research notes. No runtime edits.
+- Why — An active device may outlive its movement state.
+  A moving boat can enter the released player's hull.
+- Tested how — Ran paired Windows library tests on b38e1bfb
+  and c9bc6d7b. Each had 12 host transfer histories and 11
+  separate Canals 06 scenes for the final dismount check.
+  Earlier setup attempts stopped for memory and yielded
+  no measurements. Verified completed runs separately.
+- Result — Carrying active sprint cost 36.389 units over
+  60 moves against the release control. Waiting five steps
+  after the translated landing left the player stationary.
+- Still open — Exit alternatives and power update order were
+  controlled. No packaged walk, retail run or fix verified.
+- Next — Check a real transition while sprinting. Compare
+  the first movement request, actual velocity and device
+  before and after the load.
+
 ## 2026-12-27 · Surface lookup, portal visibility and damage delivery
 
 - Agent/model — Codex Desktop, GPT-6 family only. The endpoint

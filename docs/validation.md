@@ -1,5 +1,29 @@
 # Local validation — 2026-10-05
 
+## Airboat release after a short wait (2026-12-27)
+
+After detachment on Canals 06 step 747, keep the saved
+point as a control. It blocks even immediate movement.
+For comparison take a fresh downward thin hull at that XY,
+then repeat at XY translated by the boat's motion since 670.
+Both adjusted points are clear at release. Feed each player
+back into its own scene and count idle steps before walking
+away. Check standing overlap before and after each move.
+
+| Placement | Revision | Advanced | Stayed still |
+| --- | --- | --- | --- |
+| Saved XY with fresh Z | b38e1bfb | 5 idle | 6 idle |
+| Saved XY with fresh Z | c9bc6d7b | 6 idle | 7 idle |
+| Translated with fresh Z | Both | 4 idle | 5 idle |
+
+The late successful press escaped even with overlap before
+movement. Waiting one step longer matched the idle poses
+through step 816. The stuck flag only appeared 15 steps
+after release. Other delay probes in a shared scene failed
+at earlier waits and passed later. These pairs do not
+establish a single safe delay. Test standing, waiting and
+moving away before accepting an alternative landing.
+
 ## Camera and damage timing controls (2026-12-27)
 
 On a synthetic window fading from 400 to 700 units, keep eye
