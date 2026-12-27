@@ -12,7 +12,7 @@ mod shot_effect;
 mod templates;
 mod tick_stages;
 mod timing;
-use timing::timed;
+use timing::{Laps, timed};
 mod weapon_loads;
 mod world_edits;
 pub use world_edits::WorldChange;
@@ -631,13 +631,16 @@ impl Gameplay {
         isolation: crate::isolation::Isolation,
         performance: Option<&crate::performance::Performance>,
     ) {
+        let mut laps = Laps::new(performance);
         self.tick_actions(physics, player, eye, direction, fly);
         self.scene.follow_objects(physics);
         self.scene.parts.looks.view = (eye, direction);
+        laps.mark("sim_actions");
         timed(performance, "sim_scene", || {
             (self.scene).clear_the_way(&self.world, physics, player, TICK);
             self.scene.tick(&self.world, player.feet, TICK);
         });
+        laps.skip();
         self.inventory
             .carry_out_orders(&self.weapons, &self.world, &mut self.scene, physics);
         if let Some(remove_suit) = self.scene.strip_player.take() {
@@ -647,22 +650,28 @@ impl Gameplay {
             self.strip_weapons(physics);
         }
         self.tick_npc_makers(physics, player, eye, direction);
+        laps.mark("sim_spawns");
         self.inventory.water_level = if fly { 0 } else { player.water };
         self.weapons_stage(physics, player, eye, direction);
         self.tick_crates(physics);
+        laps.mark("sim_weapons");
         for (id, state) in self.scene.states.iter().enumerate() {
             physics.set_entity(id, state.origin, state.rotation, state.collides());
         }
+        laps.mark("sim_colliders");
         // NPCs' hitboxes and animated props' solids follow their skeletons.
         timed(performance, "sim_hitboxes", || {
             hl2_simulation::posed_colliders::pose(&self.world, &self.scene, physics);
         });
+        laps.skip();
         self.tick_projectiles_and_aim(physics, player, eye, direction);
+        laps.mark("sim_projectiles");
         timed(performance, "sim_query_refresh", || {
             physics.refresh_entity_queries()
         });
         // NPC stage: the AI thinks (when enabled) before the movement controller tick.
         self.think_npcs(physics, player, (eye, direction), fly, performance);
+        laps.skip();
         self.throw_crabs(physics);
         // Zombie swats (AE_ZOMBIE_SWATITEM -> IPhysicsObject::AddVelocity).
         for (object, velocity, angular) in std::mem::take(&mut self.ai.prop_swats) {
@@ -670,6 +679,7 @@ impl Gameplay {
         }
         self.apply_ai_results(physics);
         self.npc_shots_and_flashes(physics, player, direction);
+        laps.mark("sim_ai_results");
         actors::tick_npcs(
             &mut self.npcs,
             &mut self.scene,
@@ -678,6 +688,7 @@ impl Gameplay {
             player,
             fly,
         );
+        laps.mark("sim_npc_moves");
         // CAI_BaseActor::MaintainLookTargets random glances (0.1 s NPC think).
         hl2_simulation::attention::think(
             &mut self.scene,
@@ -685,10 +696,15 @@ impl Gameplay {
             physics,
             player.velocity.length() > 1.,
         );
+        laps.mark("sim_attention");
         self.apply_explosions_and_ragdolls(physics, player);
+        laps.mark("sim_explosions");
         self.step_physics(physics, isolation, performance);
+        laps.skip();
         self.post_physics_impacts(physics);
+        laps.mark("sim_impacts");
         self.tick_sounds_and_decals(physics, eye, direction);
+        laps.mark("sim_sounds");
     }
     fn step_physics(
         &mut self,
