@@ -1,5 +1,40 @@
 # Sources and native research
 
+## Terrain and obstacle controls in Canals 01a (2026-12-27)
+
+Use the b38e1bfb waypoints as common inputs. PR 5 c9bc6d7b
+lacks that route file. The archived walks do not reach
+steps 52–57. The test height is a diagnostic value.
+
+At (880,6030,−95.96875) both players start clear on level
+ground. Sweep toward (352,6064) and the standing hull hits
+a tilted support at 62.67 percent of the chord. Remove only
+the car and the result is unchanged. Remove the support and
+the first hit moves to 81.05 percent. Over 280 player steps
+the fixed heading misses the goal by at least 48 units.
+Steering toward it each step reaches 39 units on step 176.
+Without the support both approaches miss by about 100 units.
+The controls keep all scene bodies fixed. The route driver
+also looks ahead and can advance after a timeout.
+
+At the same height on the chord from (48,6048) to
+(−144,6176), the car alone overlaps 20 of 33 standing samples.
+All 33 are solid even after removing every model instance.
+Starting a walk there does not establish a car blockage.
+
+For the following leg take samples 0 through 32 at
+(−144−i,6176−1.5i). Remove model instances and try the
+standing hull at Z −59.96875, −41.96875 and −23.96875.
+The earlier revision has 25, 18 and 10 blocked samples.
+PR 5 has 12, 0 and 0. Brush-only checks give zero. Terrain
+alone reproduces all three counts per build. Changing only
+the nearby triangle indices makes both builds agree for
+each of the fixed, alternating and inverse layouts. At
+(−151,6165.5) a 32 by 32 by 1 downward hull hits at Z
+−19.27 with fixed diagonals and −52.96 with the alternating
+layout. Keep collision and rendered tessellation separate.
+These measurements do not identify the native choice.
+
 ## When the Canals 06 destination closes (2026-12-27)
 
 Read the stored exit point on each step from 670 through

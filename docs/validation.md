@@ -1,5 +1,23 @@
 # Local validation — 2026-10-05
 
+## Direction at damage delivery (2026-12-27)
+
+Compare the same nonzero damage source, same eye and same
+75-point loss with a suited player starting at 100 health
+and no armor. Give the HUD the hit and empty clear together
+at 30 ms. At yaw zero both tested revisions issued a full
+additive draw with peak alpha byte 200. At +90 degrees only
+the left half lit up, at −90 only the right. Each side
+started at 255 and fell to 226 at 240 ms.
+
+Deliver the hit at yaw zero at 15 ms and clear it at +90
+at 30 ms instead. The full draw remains. Omitting the clear
+from the +90 case also preserved that case's output.
+A clear alone and a zero source gave no matching signal
+in the living controls. These are CPU canvas commands.
+On the host record the facing and health at the hit and
+at queue drain, then compare the resulting screen frame.
+
 ## What a weapon marker establishes (2026-12-27)
 
 For the SMG edge check, count own-depth pixels, motion,

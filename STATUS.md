@@ -1,5 +1,20 @@
 # STATUS
 
+## Canals terrain and damage direction (2026-12-27)
+
+Two controlled comparisons isolate what to check on a walk.
+At Canals 01a leg 56, a change to the triangle indices alone
+exchanged 41 standing results between b38e1bfb and c9bc6d7b.
+A straight sweep hit a support earlier on leg 53, but steering
+passed within 40 units of that goal in both tests. No retained
+session 87 walk reached these steps. The car is still a
+candidate for a later collision.
+
+Both HUDs used the facing supplied with the damage message.
+With one hit, an intervening quarter turn can switch the
+result from a full flash to a side indicator. Verify when
+the host drains the queue relative to turning.
+
 ## The exit closes before the player leaves (2026-12-27)
 
 In both reduced Canals 06 tests the standing hull at the

@@ -1,5 +1,26 @@
 # MODLOG
 
+## 2026-12-27 · Canals collision and damage feedback
+
+- Agent/model — Codex Desktop, GPT-6 family only. The chronology
+  reviewer checked sample coverage and the differing traces.
+  The guard reviewer designed and checked the HUD probe.
+- Changed — Added terrain, player steering and HUD comparisons.
+- Why — An obstacle along a straight line can change the
+  direction of travel. A saved health value can miss a change
+  in the direction of the damage indicator.
+- Tested how — Ran paired Windows library checks with owned
+  data on b38e1bfb and c9bc6d7b. Varied triangle layouts,
+  model inclusion, steering and the yaw at message delivery.
+- Result — At the largest sampled difference the downward hull
+  hit 33.69 units apart. Aiming at the goal entered its radius
+  on step 176. All 144 HUD command samples agreed across builds.
+- Still open — Eleven of twelve initial walk controls per build
+  began inside solid space and were rejected as walk evidence.
+  No native preference, full route or screen output verified.
+- Next — Carry the actual inbound state into the crossing and
+  pair a turn and hit with the same presentation frame.
+
 ## 2026-12-27 · Vehicle exit interval and weapon image controls
 
 - Agent/model — Codex Desktop, GPT-6 family only. The guard
