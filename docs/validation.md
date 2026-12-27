@@ -9,8 +9,7 @@
    completed summaries and actual return codes. Keep owned-file tests
    separate. A filtered repeat can select zero checks.
 2. **Weapons and effects.** Four stored outcomes have positive projectile
-   damage counts. Start with effect-explosion, entities-weapons,
-   particles-fire and particles-smoke. Compare the first changed label
+   damage counts. Start with effect-grenade and entities-weapons. Compare the first changed label
    before attributing a change to an effect. The RPG fixture has a
    detonation and missile without a recorded grenade spawn. Counters
    alone do not identify a thrown weapon.
@@ -1118,6 +1117,8 @@ comparison, ordinary playthrough and Windows are **not tested**.
 - `python3 .agents/skills/hl2-map-ext/scripts/map_test.py <steps>`: loads map extension files live in a hidden game, presses Use, runs commands, and checks brightness and console text. Tests of features are in `plugins/hl2-map-extensions/game-tests/<name>/steps.txt`, each with a small map file of its own, which lights in about a second.
 - `scripts/checks/replays.py`: packaged checks (muted, each check from its own settings; `ONLY=`, `JOBS=`, `WINDOWED=1`; `PART=` plays one part of a check whose parts share a launch, such as `ONLY=options PART=drag`).
 - The replay checks remember their passes: one whose executable, assets, code, fixtures and installed game are unchanged is not run again, and the last line says how many were not run. `FRESH=1` runs all of them; `CHANGED=1` runs only those the changes since the last complete pass can affect. A check named FLAKY passed and failed with the same inputs: fix it.
+- What to run when (owner's question, 2026-12-27). For each commit: the unit tests of the crates it changes and, with `ONLY=`, the replays that assert the changed behavior. For each push, which may hold several commits: `scripts/checks/validate.sh` and the full replay suite, once. After a push CI runs the lints and unit tests again, not the replays, because it has no installed game. Frame-time benchmarks belong to performance work and are never part of a commit's checks.
+- `--ticks N` ends a run after N 15 ms ticks of the loaded map; prefer it to `--frames`, which gives a slower machine less game time.
 - A movement script can take pictures on the way (`shot`) and edit a loaded shader for a control picture (`shader`): docs/DESIGN.md "Faster checks and replays without less coverage".
 - Run replays before and after merging main. A changed outcome is a regression to fix, or an intended change via `UPDATE_EXPECTED=1` after review.
 - New replays go into `test-inputs/` with assertions on the report and in-bounds positions (`replay_coords.py`).
@@ -3565,7 +3566,6 @@ fixture is never silently left out.
 | `console_map` | shared | `bevy-console-map.json`: two `map` loads, a missing map reported once without losing the player or scene, console state kept across loads |
 | `campaign` | shared | `bevy-campaign.json`: `d1_trainstation_01` > 02 > 03 through their triggers, inventory kept, the clock restarts per map |
 | `dev_overlay` | shared | `bevy-dev-overlay.json`: F1 overlay visible with its five lines and live statistics |
-| `hud` | shared | `bevy-hud.json`: unarmed start, loadout and weapon slots, HUD drawn |
 | `coverage` | shared, gameplay | every `test-inputs` fixture is run by a check |
 | one per gameplay fixture | shared, gameplay | the three layers above |
 | `window` | windowed | `bevy-menu-resolution-change.json`: a console resolution change resizes the frame and Options still opens (window captured, `--capture-window`); `bevy-options-keyboard-apply-resolution.json`: Video > Resolution changed and Apply pressed by keyboard only changes the saved resolution and the window; `bevy-menu-resolution-stress-windowed.json`: windowed-only changes on a real window (1920 x 1080, 320 x 240, four on consecutive ticks, 8192 x 8192, 1024 x 768) each reach the rendered frame and the game keeps running (no exclusive full screen, so the display mode of the desktop is never changed) |

@@ -79,6 +79,8 @@ mod reference_tests;
 mod round_tests;
 mod seats;
 mod slide;
+#[cfg(test)]
+mod station_tests;
 mod steps;
 #[cfg(test)]
 mod style_tests;

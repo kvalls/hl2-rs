@@ -89,6 +89,11 @@ pub enum Action {
         #[serde(default)]
         launched: bool,
     },
+    /// Test only: every later sample says where this entity's body is (`watched`), as it does
+    /// for the bodies `prop_pose` placed.
+    Watch {
+        entity: usize,
+    },
 }
 impl Action {
     /// A fixture's entity setup (inputs to named entities, seeded actor and prop poses), not
@@ -96,7 +101,7 @@ impl Action {
     pub fn entity_setup(&self) -> bool {
         matches!(
             self,
-            Self::Send { .. } | Self::ActorPose { .. } | Self::PropPose { .. }
+            Self::Send { .. } | Self::ActorPose { .. } | Self::PropPose { .. } | Self::Watch { .. }
         )
     }
     pub fn valid(&self) -> bool {
@@ -143,6 +148,8 @@ impl Action {
 pub static AI_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 #[derive(Resource)]
 pub struct Gameplay {
+    /// Bodies a fixture asked its samples to follow; empty in play.
+    pub watched: std::collections::BTreeSet<usize>,
     pub world: Arc<World>,
     pub scene: Scene,
     pub inventory: Inventory,

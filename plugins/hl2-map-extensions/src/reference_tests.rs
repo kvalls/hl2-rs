@@ -49,12 +49,17 @@ fn made([street, keys]: [&str; 2], light: fn(MapExtensions) -> MapExtensions) ->
 }
 
 /// `short` builds the same as `full`, which spells the defaults out, and more than nothing. The
-/// light is no part of that: it is baked once, to see that it can be.
+/// light is no part of that: see [`bakes`].
 fn same(bare: &World, short: [&str; 2], full: [&str; 2], what: &str) {
     let built = digest(&made(short, MapExtensions::dark));
     assert_eq!(built, digest(&made(full, MapExtensions::dark)), "{what}");
     assert_ne!(built, digest(bare), "{what}");
-    let lit = made(short, |extensions| extensions);
+}
+
+/// The light of a building with these parts can be baked. It takes as long as a hundred of the
+/// worlds above, so many parts share one bake; `bake::tests` are about the light itself.
+fn bakes(parts: [&str; 2], what: &str) {
+    let lit = made(parts, |extensions| extensions);
     assert!(!lit.lightmaps.is_empty(), "{what}");
 }
 
@@ -63,6 +68,8 @@ fn every_opening_works_with_the_listed_defaults() {
     let catalog = Catalog::parse(DESCRIPTORS).unwrap();
     let inside = |o: &str| format!(r#", "wall_min_y": {{ "openings": [{o}] }}"#);
     let bare = world("", "");
+    // One bake for each kind of opening and way to open: the light knows no more of them.
+    let mut baked = std::collections::BTreeSet::new();
     for (id, descriptor) in &catalog.descriptors {
         let leaf = |id: &str| catalog.leaf(id).map(|l| l.motion);
         let (size, motion) = match descriptor {
@@ -113,9 +120,19 @@ fn every_opening_works_with_the_listed_defaults() {
         };
         // Between rooms the wall is 8 thick; from the street it is 16.
         let (short, full) = opening("b", 4.);
-        same(&bare, ["", &inside(&short)], ["", &inside(&full)], id);
+        let within = inside(&short);
+        same(&bare, ["", &within], ["", &inside(&full)], id);
         let (short, full) = opening("a", 8.);
         same(&bare, [&short, ""], [&full, ""], id);
+        let kind = match descriptor {
+            Descriptor::Opening(_) => "opening",
+            Descriptor::Window(_) => "window",
+            Descriptor::Glass(_) => "glass",
+            _ => "leaf",
+        };
+        if baked.insert((kind, key)) {
+            bakes([&short, &within], id);
+        }
     }
 }
 
@@ -123,6 +140,7 @@ fn every_opening_works_with_the_listed_defaults() {
 fn every_lamp_and_link_works_with_the_listed_defaults() {
     let catalog = Catalog::parse(DESCRIPTORS).unwrap();
     let bare = world("", "");
+    let (mut lamps, mut links) = ([const { Vec::new() }; 2], Vec::new());
     for (id, descriptor) in &catalog.descriptors {
         let (short, full) = match descriptor {
             Descriptor::Fixture(kit) => {
@@ -136,6 +154,7 @@ fn every_lamp_and_link_works_with_the_listed_defaults() {
                 } else {
                     ("ceiling", 128)
                 };
+                lamps[usize::from(wall)].push(format!(r#"{{ "fixture": "{id}"{own} }}"#));
                 (on(key, ""), on(key, &format!(r#", "x": 128, "y": {y}"#)))
             }
             Descriptor::Stairs(_) | Descriptor::Ladder(_) => {
@@ -143,11 +162,20 @@ fn every_lamp_and_link_works_with_the_listed_defaults() {
                     format!(r#", "links": [{{ "link": "{id}", "x": 0, "y": 128{more} }}]"#)
                 };
                 line(id);
+                links.push(link(""));
                 (link(""), link(r#", "yaw": 0, "link_id": "0""#))
             }
             _ => continue,
         };
         same(&bare, ["", &short], ["", &full], id);
+    }
+    let [ceiling, wall] = lamps.map(|l| l.join(", "));
+    let all = format!(
+        r#", "ceiling": {{ "fixtures": [{ceiling}] }}, "wall_max_x": {{ "fixtures": [{wall}] }}"#
+    );
+    bakes(["", &all], "every lamp");
+    for link in links {
+        bakes(["", &link], &link);
     }
 }
 

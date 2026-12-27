@@ -120,7 +120,7 @@ pub(super) fn monitor(
         || control.requested
         || simulation.finished
         || simulation.shots.reporting.is_some()
-        || options.frames.is_some_and(|limit| control.frames >= limit)
+        || options.reached(control.frames, simulation.host_tick)
         || console.quit_requested;
     if snapshot || report.map_metadata.get("map") != campaign.metadata.get("map") {
         report.map_metadata = campaign.metadata.clone();
@@ -247,9 +247,8 @@ fn advance_capture(
     {
         control.completed_frame = Some(control.frames);
     }
-    if options.frames.is_some() || options.scripted() {
-        let limit = options.frames.unwrap_or(u64::MAX - 600);
-        if (control.frames >= limit || simulation.finished)
+    if options.ends() {
+        if (options.reached(control.frames, simulation.host_tick) || simulation.finished)
             && !simulation.loading()
             && !control.requested
         {

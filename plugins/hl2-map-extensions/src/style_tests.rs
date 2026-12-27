@@ -429,11 +429,8 @@ fn a_style_s_rooms_use_the_descriptors_of_its_file() {
 #[test]
 #[ignore = "needs the owned installation"]
 fn owned_station_is_the_same_after_a_style() {
-    use source_assets::{bsp::Bsp, install, vpk::Vfs};
-    const STATION: &str = "d1_trainstation_02";
-    let vfs = Vfs::mount_game(&install::discover().unwrap(), "hl2").unwrap();
-    let map = vfs.read(&format!("maps/{STATION}.bsp")).unwrap().unwrap();
-    let installed = Bsp::parse(&map).unwrap().world(STATION).unwrap();
+    use crate::station_tests::{STATION, installed_station};
+    let installed = installed_station();
     // The material with the most variants on the world, and one of a brush entity.
     let variant = |name: &str| {
         let plain = crate::styles::plain(name, STATION);
@@ -454,7 +451,7 @@ fn owned_station_is_the_same_after_a_style() {
         MapExtensions::of(library.using(used).unwrap())
     };
     let build = |extensions: &MapExtensions| {
-        let mut world = Bsp::parse(&map).unwrap().world(STATION).unwrap();
+        let mut world = installed.clone();
         extensions.extend("hl2", STATION, &mut world, &NO_MODELS);
         world
     };

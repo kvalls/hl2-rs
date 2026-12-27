@@ -136,7 +136,7 @@ Scenes in hand (all `d1_trainstation_02` unless noted):
 | Crowd scale | `plaza-crowd.json`, `plaza-ground-crowd.json`, `plaza-crowd-retina.json`; a 0-100 NPC sweep (O32) | cost per NPC as the count grows |
 | World, map materials, props, GPU passes | static spawn (`capture.py headless`, no script) at maxed settings; `quiet.json` | GPU per pass (Metal), `render_graph`, `render_prepare` |
 | Weapon fire, sprites, muzzle effects, viewmodel | `animated-fire.json`, `frozen-fire.json`; flashlight viewmodel replays | effects and present stages, GPU transparent pass |
-| Particles and smoke | `particles-smoke`, `effect-grenade`, `effect-explosion` replays | run meshes rewritten, `allocate_and_free_meshes`, capture diff |
+| Particles and smoke | `effect-grenade` replay (its `smoke`, `clouds` and `fire` pictures) | run meshes rewritten, `allocate_and_free_meshes`, capture diff |
 | Shadows | `shadow-plaza.json`; shadow detail captures | `shadows` stage, shadow GPU cells |
 | Monitors and animated materials | `monitors-breen-screen` replay | `render_assets`, material re-prepares |
 | HUD, console, menus | static spawn with the F1 overlay; console open with a long history (live) | `hud` stage, 2D pass, HUD batch meshes |

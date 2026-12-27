@@ -291,5 +291,33 @@ class ConsoleMapWitnesses(unittest.TestCase):
             witnesses["missing map prints retail Map_IsValid error without opening a loading dialog"])
 
 
+class Rests(unittest.TestCase):
+    """The places a physics fixture asserts (`replays.RESTS`)."""
+
+    def wrong(self, watched, grenades=(), wanted=("end", 7, (0, 0, 10), 4, "up")):
+        sample = {"end": {"gameplay": {"watched": watched, "projectiles": {"active": [{"position": p} for p in grenades]}}}}
+        return replays.misplaced([wanted], sample)
+
+    def test_a_body_near_its_place_is_right(self):
+        self.assertFalse(self.wrong({"7": {"origin": [1, 1, 11], "up": [0, 0.1, 0.99]}}))
+
+    def test_elsewhere_turned_gone_or_unknown_is_wrong(self):
+        for body in ({"origin": [0, 0, 20], "up": [0, 0, 1]}, {"origin": [0, 0, 10], "up": [0, 1, 0]},
+                     {"origin": [0, 0, 10], "up": [0, 0, -1]}, None):
+            self.assertTrue(self.wrong({"7": body}), body)
+        self.assertTrue(self.wrong({}))
+
+    def test_either_face_is_flat(self):
+        flat = ("end", 7, (0, 0, 10), 4, "flat")
+        self.assertFalse(self.wrong({"7": {"origin": [0, 0, 10], "up": [0, 0, -1]}}, wanted=flat))
+        self.assertTrue(self.wrong({"7": {"origin": [0, 0, 10], "up": [0, 0.7, 0.7]}}, wanted=flat))
+
+    def test_a_grenade_that_is_elsewhere_or_gone_is_wrong(self):
+        wanted = ("end", "grenade", (0, 0, 10), 40, "")
+        self.assertFalse(self.wrong({}, [[10, 0, 10]], wanted))
+        self.assertTrue(self.wrong({}, [[90, 0, 10]], wanted))
+        self.assertTrue(self.wrong({}, [], wanted))
+
+
 if __name__ == "__main__":
     unittest.main()

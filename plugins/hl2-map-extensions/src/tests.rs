@@ -152,25 +152,15 @@ fn facade_opening_is_cut_from_face_and_brush_and_room_is_built() {
 #[test]
 #[ignore = "needs the owned installation"]
 fn owned_plaza_facade_is_found_and_cut() {
-    use source_assets::{bsp::Bsp, install, vpk::Vfs};
-    let install = install::discover().unwrap();
-    let vfs = Vfs::mount_game(&install, "hl2").unwrap();
-    let map = vfs.read("maps/d1_trainstation_02.bsp").unwrap().unwrap();
-    let mut world = Bsp::parse(&map)
-        .unwrap()
-        .world("d1_trainstation_02")
-        .unwrap();
-    let (surfaces, brushes) = (world.surfaces.len(), world.brushes.len());
-    let edits = MapExtensions::builtin().unwrap().extend(
-        "hl2",
-        "d1_trainstation_02",
-        &mut world,
-        &crate::NO_MODELS,
-    );
+    let world = crate::station_tests::extended_station();
+    let installed = crate::station_tests::installed_station();
+    let (surfaces, brushes) = (installed.surfaces.len(), installed.brushes.len());
     eprintln!(
-        "edits {edits}, surfaces {surfaces} -> {}, brushes {brushes} -> {}",
+        "station digest {:016x}, surfaces {surfaces} -> {}, brushes {brushes} -> {}, {} labelled parts",
+        digest(world),
         world.surfaces.len(),
-        world.brushes.len()
+        world.brushes.len(),
+        world.provenance.len()
     );
     // Two cut brushes, the facade face and its backing, four reveals and the room.
     assert!(world.brushes.len() > brushes + 2, "brushes were not split");
@@ -913,28 +903,6 @@ pub(crate) fn digest(world: &World) -> u64 {
         v3(&mut h, o.anchor);
     }
     h.finish()
-}
-
-#[test]
-#[ignore = "needs the owned installation"]
-fn owned_station_digest() {
-    use source_assets::{bsp::Bsp, install, vpk::Vfs};
-    let install = install::discover().unwrap();
-    let vfs = Vfs::mount_game(&install, "hl2").unwrap();
-    let map = vfs.read("maps/d1_trainstation_02.bsp").unwrap().unwrap();
-    let mut world = Bsp::parse(&map)
-        .unwrap()
-        .world("d1_trainstation_02")
-        .unwrap();
-    let extensions = MapExtensions::builtin().unwrap();
-    let start = std::time::Instant::now();
-    let edits = extensions.extend("hl2", "d1_trainstation_02", &mut world, &crate::NO_MODELS);
-    eprintln!("built in {:?}", start.elapsed());
-    eprintln!(
-        "station digest {:016x}, {edits} edits, {} labelled parts",
-        digest(&world),
-        world.provenance.len()
-    );
 }
 
 /// A map wall thinner than the room behind it needs leaves no gap to sink into: the room's own

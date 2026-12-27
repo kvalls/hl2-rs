@@ -30,6 +30,7 @@ impl Gameplay {
         let mut game = Self {
             scene: prepared.scene,
             world: Arc::new(world),
+            watched: Default::default(),
             inventory: Inventory::default(),
             weapons: prepared.weapons,
             precached_weapons: prepared.precached_weapons,

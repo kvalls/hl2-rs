@@ -28,7 +28,8 @@ stage "architecture guardrails" python3 scripts/checks/architecture.py
 stage "replay coordinates" python3 scripts/checks/replay_coords.py
 stage "Python helpers" python3 -m unittest discover -s scripts/checks -p 'test_*.py'
 stage "plugin selections" python3 scripts/checks/check_plugin_selection.py
-stage "workspace tests" cargo test --workspace --locked --no-fail-fast
+# No crate has documentation tests (test_unit_tests.py sees to that); looking for them took 32 s.
+stage "workspace tests" cargo test --workspace --locked --no-fail-fast --lib --bins --tests
 stage "clippy" cargo clippy --workspace --all-targets --locked -- -D warnings
 stage "formatting" cargo fmt --check
 

@@ -50,6 +50,7 @@ impl Options {
             map: None,
             map_dependent: Vec::new(),
             frames: None,
+            ticks: None,
             capture: None,
             capture_burst: 0,
             capture_every: None,
@@ -118,7 +119,7 @@ impl Options {
             "--no-setup" => cli.no_setup = true,
             "--setup-preview" => cli.setup_preview = Some(PathBuf::from(next()?)),
             "--map" => options.map = Some(next()?),
-            "--frames" => options.frames = Some(next()?.parse()?),
+            "--frames" | "--ticks" => options.end_after(arg, next()?.parse()?),
             "--capture" => options.capture = Some(next()?.into()),
             "--capture-burst" => options.capture_burst = next()?.parse()?,
             "--capture-every" => options.capture_every = Some(next()?.parse()?),
@@ -240,8 +241,10 @@ impl Options {
         if !(320..=8192).contains(&options.width) || !(240..=8192).contains(&options.height) {
             bail!("window size is outside 320x240..8192x8192");
         }
-        if options.frames.is_some_and(|n| !(30..=200_000).contains(&n)) {
-            bail!("--frames must be between 30 and 200000");
+        if options.frames.is_some_and(|n| !(30..=200_000).contains(&n))
+            || options.ticks.is_some_and(|n| !(1..=200_000).contains(&n))
+        {
+            bail!("--frames must be between 30 and 200000, --ticks between 1 and 200000");
         }
         if !(1. ..=16.).contains(&options.timescale) {
             bail!("--timescale must be between 1 and 16");
@@ -266,16 +269,11 @@ impl Options {
                 bail!("capture must be a .png path");
             }
         }
-        if (options.capture.is_some() || options.monitor_capture.is_some())
-            && options.frames.is_none()
-            && !options.scripted()
-        {
+        if (options.capture.is_some() || options.monitor_capture.is_some()) && !options.ends() {
             options.frames = Some(120);
         }
-        let unattended = options.frames.is_some()
-            || options.capture.is_some()
-            || options.monitor_capture.is_some()
-            || options.scripted();
+        let unattended =
+            options.ends() || options.capture.is_some() || options.monitor_capture.is_some();
         options.display_mode =
             startup_display_mode(options.display_mode, explicit_mode, unattended);
         if (show_setup || setup_preview.is_some()) && no_setup {
@@ -288,6 +286,25 @@ impl Options {
             preview: setup_preview,
         };
         Ok((options, installation))
+    }
+}
+
+impl Options {
+    fn end_after(&mut self, flag: &str, count: u64) {
+        let limit = match flag {
+            "--ticks" => &mut self.ticks,
+            _ => &mut self.frames,
+        };
+        *limit = Some(count);
+    }
+    /// The run ends by itself.
+    pub(crate) fn ends(&self) -> bool {
+        self.frames.is_some() || self.ticks.is_some() || self.scripted()
+    }
+    /// The run's length in frames or world ticks is reached.
+    pub(crate) fn reached(&self, frames: u64, ticks: u64) -> bool {
+        self.frames.is_some_and(|limit| frames >= limit)
+            || self.ticks.is_some_and(|limit| ticks >= limit)
     }
 }
 
@@ -381,5 +398,24 @@ mod startup_command_tests {
                 "sv_rcon_log 0"
             ]
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Options;
+
+    #[test]
+    fn a_run_ends_after_its_frames_or_its_ticks() {
+        let parse = |list: &str| {
+            let args = list.split_whitespace().map(str::to_owned);
+            Options::parse_from(args, Default::default()).map(|(options, _)| options)
+        };
+        let ticks = parse("--no-setup --ticks 30").unwrap();
+        assert!(ticks.ends() && !ticks.reached(100_000, 29) && ticks.reached(1, 30));
+        let frames = parse("--no-setup --frames 30").unwrap();
+        assert!(frames.ends() && !frames.reached(29, 100_000) && frames.reached(30, 0));
+        assert!(!parse("--no-setup").unwrap().ends());
+        assert!(parse("--no-setup --ticks 0").is_err());
     }
 }

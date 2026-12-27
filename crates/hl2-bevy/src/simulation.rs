@@ -93,7 +93,7 @@ pub struct Simulation {
     next: usize,
     /// Pictures the script asked for; its clock waits for them.
     pub(crate) shots: shots::Shots,
-    host_tick: u64,
+    pub(crate) host_tick: u64,
     samples: Vec<Sample>,
     pub finished: bool,
     /// Keep simulating with idle input after the script ends (`--capture-live` bursts).

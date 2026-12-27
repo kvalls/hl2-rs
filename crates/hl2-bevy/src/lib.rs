@@ -78,6 +78,8 @@ struct Options {
     /// Arguments that only make sense in a directly loaded `--map`, in command-line order.
     map_dependent: Vec<&'static str>,
     frames: Option<u64>,
+    /// Ends after this many 15 ms ticks of the loaded map, however fast the machine draws them.
+    ticks: Option<u64>,
     capture: Option<PathBuf>,
     /// Also save this many consecutive frames after the capture (flicker checks).
     capture_burst: u32,

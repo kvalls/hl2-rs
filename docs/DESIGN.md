@@ -6098,12 +6098,11 @@ plugin selections 2 s (26 s when they compile), Clippy 1 s.
 1. *The background loop never ran faster than 60 frames a second.* `background_interval` waited 1/60 s a frame
    unless `--profile` was given; the suite's `--max-fps 240` could only slow it down further. Fixed by step 1.
 2. *Shaders are compiled again by every launch* (above), and by the system once for each build or edited shader.
-3. *Six fixtures are one scene.* `face-security-1805`, `-2100`, `-2130`, `-2245` and
-   `gestures-security-1805`, `-2245` have the same first four steps; only the camera and the tick of
-   the last step differ.
-4. *Installed-file tests build the same map again and again.* Building the extended `d1_trainstation_02` takes
-   about 25 s. Three ignored tests do it, and a fourth builds it three times with a style.
-   `owned_station_digest` only prints and asserts nothing.
+3. *Six fixtures were one scene* (joined by step 3). `face-security-1805`, `-2100`, `-2130`, `-2245` and
+   `gestures-security-1805`, `-2245` had the same first four steps; only the camera and the tick of
+   the last step differed.
+4. *Installed-file tests built the same map again and again* (step 11). Building the extended `d1_trainstation_02` takes
+   about 25 s. Three ignored tests did it, and a fourth builds it three times with a style.
 5. *Nothing remembered a pass* (step 9 does now). The same package, fixture and expected file run again in every session.
 6. *Expected outcomes were recorded again 624 times*, 313 times for nothing but the map-wide I/O counters. The looser
    comparison of step 13 would have asked for about 344.
@@ -6127,15 +6126,15 @@ estimates, and those for launches overlap.
 | 1 | `background_interval` follows `--max-fps` when it is given; 60 stays the default | with 1b about 255, measured | Checks that count frames cover less game time | Full suite passes twice with no expected file changed |
 | 1b | `TIMESCALE` 16 by default for gameplay fixtures | see 1 | Checks that depend on worker timing or on ticks a frame | The same. A check that does not pass keeps 8, or is rewritten with the reason (`test_manhacks`, step 13) |
 | 2 | Print the time of each stage of `validate.sh`, and launches and game-seconds of the suite; keep the last runs | 0 | None | The report names the five dearest items |
-| 3 | One run of the security scene with its six cameras: labels at 1213, 1410, 1430 and 1507; the close-ups become camera steps with a capture each | about 20 | A camera step may change whom NPCs look at. A capture in mid-run is new for the suite | Samples equal the six expected files; if a camera changes them, keep two runs (close-up and wide) |
+| 3 | **Done.** One run of the security scene with its six cameras (`bevy-security-scene.json`) | six launches to one | The cameras did not change what the actors do | Its labels equal the six old expected files, but for a tick or two of time and the pause |
 | 4 | **Done.** The UI clock (`ui_system::ui_clock`) is the script's time while a script plays, wall time in play | `video_keep` 51 to 13 | The countdown is wall time on purpose in play | Unit test for both clocks; the box still asks after 14.7 s of the script and reverts after 15; OK keeps |
 | 5 | **Done, without a variant in any shader.** A movement script takes pictures on the way (`shot`) and edits the shader loaded in this run (`shader`), see below | the four checks 27 launches to 6 | An edit that does not compile draws nothing, which looks like an effect: any shader error now fails every launch | With each edit replaced by nothing all four checks fail; the shipped shaders are not touched, so frame time cannot change |
 | 6 | **Done.** `options` 14 launches to 1, `options_status` 3 to 1, `background_fov` 4 to 2, `hud_aspect` 6 to 4, `power_hud` 3 to 2. `chapter_menu`, `return_menu` and `submenus` lose idle waits of up to 1,300 ticks: 21, 15 and 10 s to 6, 5 and 4. `chapter_selection` stays four launches: each ends in a loaded map, and the way back costs about what a launch does | with 4 and 5 about 280, measured | State leaks from one dialog to the next | Every label asserted as before; each part also passes alone (`PART=<name>`) and in reverse order |
-| 7 | `bg_compare`, `captions`, `chapter_quit` end when the state they assert is there, with the frame count as the limit | up to 15 | A state seen too early | Each still fails with its feature off |
+| 7 | **Done** with `--ticks N`, which ends a run after N ticks of the loaded map however fast it is drawn: `bg_compare` 30, `captions` 150, `chapter_quit` 300 | frame counts gave a slow machine less game time: `captions` saw no speech in a slow build | A state seen too early | Captions on and off last the same game time; the saved backgrounds differ from the ones set before |
 | 8 | The first launch of a new package runs alone, the others start after it | none when nothing changed; about 20 after a build | Serial time | Two suites after a shader edit, with and without |
 | 9 | **Done** (`scripts/checks/passes.py`), see below. Passes are remembered; real-time checks, `FRESH=1`, `ONLY=`, `PART=` and `UPDATE_EXPECTED=1` do not use them | an unchanged repeat 201 to 17 s, measured | A stale key hides a failure | A unit test for each input that must make the check run again; passed and failed with the same inputs is named as flaky and not remembered |
-| 10 | **Done** (`scripts/checks/changed.py`), see below. `CHANGED=1` leaves out checks that the changed files cannot affect; an unknown path picks all | documentation all, a shader about 85 %, interface code about 45 %, gameplay code about 10 % | A check left out | The full suite stays the gate before a commit, and names each failure that `CHANGED=1` would have left out |
-| 11 | Rust: split the slow tests of `hl2-map-extensions` (`every_lamp_and_link_works_with_the_listed_defaults` first), so that they fill all cores; share the extended station and the loaded station maps through one `LazyLock` per crate; assert the digest or make it a tool; no doc tests for crates without any; drop the plugin selection that Clippy already checks, if it is the same build | about 15 s of the everyday tests, and up to 26 s of plugin selections after a change | A shared fixture that a test changes | Shared data is read-only; no assertion lost |
+| 10 | **Done** (`scripts/checks/changed.py`), see below. `CHANGED=1` leaves out checks that the changed files cannot affect; an unknown path picks all | documentation all, a shader about 85 %, interface code about 45 %, gameplay code about 10 % | A check left out | The full suite stays the gate before a push, and names each failure that `CHANGED=1` would have left out |
+| 11 | **Done.** The extended station is built once for the installed-file tests (`station_tests.rs`), the printing `owned_station_digest` is gone (the facade test prints it), two tests bake a room a few times instead of about 60, `validate.sh` looks for no doc tests. The plugin selections stay: Clippy never builds the game without its plugins, and they take 11 s after a gameplay edit. The baking tests were not split: the crate already keeps 8 of 10 cores busy (94 s of work in 11.8 s) | doc tests 32 s; `reference_tests` 14 to 3 s | A shared fixture that a test changes | Shared data is read-only; a test fails when somebody writes a doc test |
 | 12 | **Measured, not built.** Load shaders already put together from their WESL parts | about 0.4 s of a launch of 2.1 s, at most | A stale file draws an old shader | A launch at least 0.5 s shorter: not reached, see below |
 | 12b | Same-map restart: rebuild the simulation, keep the map's graphics (see below) | up to about 100 | New engine code | The spike's go or no-go |
 | 13 | Checks that fail for shifts that are no defect. Four map-wide I/O counters are compared within two events or a fifth and gesture layers as some or none, both exact in the fixtures about them. `test_manhacks`: its later steps come 60 ticks later, because it looked 125 ticks after a step whose effect takes 133; a rebel may have left before the first look; who the rebels aim at in one tick is no longer asked, because the kill is credited to them. By that tick they had their enemy in 3 of 3 runs at 8 times and in 2 of 7 at 16 | 0; about 45 % of the re-recordings | A lost event stays unseen | Unit tests: lost and doubled events and lost gestures still fail; the check fails when another kills the boss, nobody walks or one rebel stays |
@@ -6158,7 +6157,20 @@ shared tables, so a new assertion runs one check again and not all of them. Resu
 
 **Checks for a change** (step 10). The changes are those since the last complete pass, committed or not, or since
 `CHANGED=<commit>`. The table is coarse because the station maps are full of NPCs and compare their outcomes: gameplay
-code picks each check that plays a map, 107 of 121. A finer choice would need to know which code each check runs.
+code picks each check that plays a map. A finer choice, by the lines each check runs, was measured and is not worth
+building: of the last 233 commits with code, 177 change a line that at least 110 of the 118 launching checks run.
+
+**What each check is for** (2026-12-27; a build that records its lines, every check run twice).
+- 40 of 118 launching checks ran no line that no other check runs. 14 fixtures and `hud` were joined into others or dropped, so
+  121 checks are 107. A check without lines of its own stays when it asserts what the others only pass through.
+- 23 fixtures did not assert their subject: a crate, a pallet, a grenade could have ended anywhere. `RESTS` in
+  `replays.py` now holds those places, with the distance a player would not notice; the script action `watch` puts a
+  body's place into the samples. `activity-idle` had sent its input before its actor spawned.
+- Unit tests and replays overlap little: about 105,000 lines only unit tests run, 34,000 only replays.
+- Rule for a new check: name the behavior that no other check asserts, assert it by name, and join an existing launch
+  that already plays that map and moment.
+- Still weak: the two monitor scenes assert the scene and not the picture, `soundscapes` not the soundscape,
+  `rpg` not the guidance, `tictactoe-use-spins-block` not the turn, `crowbar-surfaces` not which mark a surface gets.
 
 **Step 12, measured** (two profiles of a launch of two ticks, `d1_trainstation_02`). Putting shaders together
 takes about 450 of 1,690 samples, or 0.55 s of 2.1 s, on the thread that renders and so waits for it. 104 modules are
@@ -6168,7 +6180,7 @@ about 0.4 s, less what finding, reading and checking the stored files takes. The
 built. Fewer variants of `source.wesl` during the
 warm-up would save all of their cost (about 13 ms each) instead of a part of it.
 
-**Way to two minutes.** 560 game-seconds are 190 s. Steps 3 (20) and 7 (15) leave about 525, or 178 s. **The rest
+**Way to two minutes.** 560 game-seconds are 190 s. With 3 and 7 it is 539 and 533 game-seconds in 125 launches, 182 and 181 s (two runs). **The rest
 depends on 12b, which is not proven:** at its upper bound it gives about 145 s. A repeat, or a run after a change of
 one check, takes under 20 s with 9 and 10; after a change of gameplay code nearly everything runs.
 
@@ -6181,10 +6193,9 @@ Go: the ten match their expected files unchanged, in any order and with three ga
 half the time. No-go: any fixture depends on what ran before it. It would also serve death and `restart`
 in play, which reload the whole map today.
 
-**Order.** 1, 1b, 2, 13, 4, 5, 6, 9 and 10 are done and 12 is measured. Then 3, 11, 7,
-14, 8. 12b only after the owner's yes.
+**Order.** 1, 1b, 2, 13, 4, 5, 6, 9, 10, 3, 11 and 7 are done and 12 is measured. Then 14, 8. 12b only after the owner's yes.
 
-**Not tested:** Windows, where the background loop is the same code. Steps 3, 7, 8, 11, 12b and 14 are not implemented.
+**Not tested:** Windows, where the background loop is the same code. Steps 8, 12b and 14 are not implemented.
 The timings are single runs, apart from the two of the last row.
 
 ## `Alpha` and `Color` inputs (2026-12-26)

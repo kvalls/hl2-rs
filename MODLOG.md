@@ -1,5 +1,20 @@
 # MODLOG
 
+## 2026-12-27 - Each replay check asserts its own subject, and overlapping ones are joined
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.
+- Changed: steps 3, 7 and 11 of docs/DESIGN.md "Faster checks and replays without less coverage", and a review of what each check is for.
+  - The six launches of the security scene are one (`bevy-security-scene.json`). The grenade, energy ball, door mark and Breen screen fixtures took in five others. `frag`, `studio-decal-bugbait-cop` and `hud` are gone; `frag-native`, two other marks and `hud_aspect` assert the same.
+  - 23 fixtures now assert their subject: `RESTS` in `scripts/checks/replays.py` holds where bodies and grenades end, with a tolerance; new checks cover footsteps, the barrier's hum, Kleiner's idle, the security scene and the gravity gun with nothing in reach.
+  - New script action `watch` (a body's place and up direction in the samples) and launch option `--ticks` (end after game ticks, not frames). Neither does anything in ordinary play.
+  - `hl2-map-extensions` tests build the extended station once and bake test rooms a few times instead of about 60. `validate.sh` no longer looks for documentation tests: there are none, and a test keeps it so.
+- Why: owner request: no wasted runs, each area covered once, and each check deterministic and able to fail.
+- Tested how (macOS, Apple M1 Pro): line coverage of every check, twice, and of every group of unit tests; the new launch of the security scene against the six old expected files; the full replay suite; all 296 tests of `hl2-map-extensions` with the installed game; `scripts/checks/validate.sh`.
+- Result: 121 checks are 107, in 125 launches; the suite passes in 182 and 181 s (two runs); `validate.sh` takes 112 s after a build. `hl2-map-extensions` with installed files 175 s.
+- Still broken or not tested: the monitor scenes assert the scene, not the picture; `soundscapes`, `rpg`, `tictactoe-use-spins-block` and `crowbar-surfaces` do not assert the soundscape, the guidance, the turn and the kind of mark. The two minute goal is not reached. Shaders are not in the coverage numbers. Windows is not tested; its CI job runs the unit tests.
+- Plugin rules read: yes; exceptions: none.
+- Next: steps 14 and 8; step 12b needs the owner's yes.
+
 ## 2026-12-27 - Replay checks that cannot have changed are not run again
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.

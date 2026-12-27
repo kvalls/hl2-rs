@@ -650,7 +650,7 @@ def check_resolution_stress():
 def check_chapter_quit():
     """Loading a gameplay map saves its chapter's background, so a mid-game quit relaunches over it."""
     settings(gameplay={"background_game": "hl2", "background_map": "background01"})
-    game("chapter_quit", "--map", "d2_coast_01", "--frames", "600", timeout=180, capture=False)
+    game("chapter_quit", "--map", "d2_coast_01", "--ticks", "300", timeout=180, capture=False)
     gameplay = saved()["gameplay"]
     expect("saved menu background", f"{gameplay.get('background_game')}/{gameplay.get('background_map')}",
            "hl2/background04")
@@ -746,11 +746,13 @@ def check_placement():
 def check_captions():
     """ep1_background02 (Kleiner's broadcast): captions shown when on, none when off."""
     counts = {}
+    # The broadcast speaks from the first second. Both runs last as many ticks, so "none" had the
+    # same time to show one.
     for mode in ("closed_captions", "none"):
         reset_settings()
         settings(gameplay={"background_game": "episodic", "background_map": "ep1_background02"},
                  audio={"captions": mode})
-        run = game(f"captions-{mode}", "--frames", "420", "--width", "1024", "--height", "768", timeout=180)
+        run = game(f"captions-{mode}", "--ticks", "150", "--width", "1024", "--height", "768", timeout=180)
         captions = run.report["render"]["presentation"]["hud"]["captions"]
         counts[mode] = captions.get("processed", 0)
         print(f"captions {mode}: processed {counts[mode]}, dictionaries {captions.get('dictionaries')}")
@@ -860,7 +862,7 @@ def check_bg_compare():
                         ("ep2", "ep2_background01"), ("lostcoast", "background01")):
         reset_settings()
         settings(gameplay={"background_game": game_, "background_map": map_}, video={"fov": 75.0})
-        run = game(f"bg_compare-{game_}", "--frames", "300", "--width", "1024", "--height", "768", timeout=180)
+        run = game(f"bg_compare-{game_}", "--ticks", "30", "--width", "1024", "--height", "768", timeout=180)
         campaign = run.campaign()
         expect(game_, f"{campaign['loaded_game']}/{campaign['loaded_map']}", f"{game_}/{map_}")
 
@@ -1213,16 +1215,6 @@ def check_dev_overlay():
     holds("renderer statistics", any("triangles" in x and "textures" in x for x in overlay["lines"]))
 
 
-def check_hud():
-    """Weapon HUD: loadout, slot selection panels and the secondary ammo row."""
-    run = game("hud", "--map", "d1_trainstation_02", "--width", "1280", "--height", "720",
-               "--movement-script", "test-inputs/bevy-hud.json")
-    s = run.samples()
-    holds("unarmed at the start", not s["unarmed"]["gameplay"]["inventory"]["owned"])
-    holds("the loadout arrives", s["hud-final"]["gameplay"]["inventory"]["suit"])
-    holds("HUD quads drawn", run.report["render"]["presentation"]["hud"]["quads"] > 0)
-
-
 def check_power_hud():
     """The flashlight's own battery, apart from suit power, in Half-Life 2 and Episode Two."""
     def run(name: str, map_name: str, frames: list[dict]) -> Run:
@@ -1541,7 +1533,8 @@ def check_lamp_emission():
 def check_hud_aspect():
     """Options > Video > HUD Aspect Ratio: the HUD panels sit inside a centered frame of the chosen
     aspect (report `hud.frame` = [x, width] and `hud.panels` = health, suit, ammo, secondary ammo
-    rectangles in screen pixels), Fit Display spans the screen, and 16:9 is unchanged."""
+    rectangles in screen pixels), Fit Display spans the screen, and 16:9 is unchanged. No HUD
+    before the loadout."""
     def hud(aspect: str) -> tuple[dict, dict]:
         """The HUD at 3440 x 1440, then at 1920 x 1080."""
         reset_settings()
@@ -1558,6 +1551,10 @@ def check_hud_aspect():
                    "--movement-script", fixture(name, frames))
         expect(f"{aspect}: picture sizes", [png_size(run.shot(n)) for n in ("ultrawide", "wide")],
                [[3440, h], [1920, 1080]])
+        s = run.samples()
+        holds("unarmed at the start", not s["unarmed"]["gameplay"]["inventory"]["owned"])
+        holds("the loadout arrives", s["hud-final"]["gameplay"]["inventory"]["suit"])
+        holds("HUD quads drawn", run.shown("wide")["hud"]["quads"] > 0)
         return run.shown("ultrawide")["hud"], run.shown("wide")["hud"]
     h = 1440
     fit, plain = hud("fit")
@@ -1593,27 +1590,25 @@ def check_hud_aspect():
 # is in neither the UI checks, GAMEPLAY_MAPS nor SKIPPED fails the `coverage` check, so a new
 # fixture is never silently left out.
 
-STATION_01 = ("bevy-activity-idle", "bevy-attention", "bevy-audio-scenes", "bevy-face-security-1805",
-              "bevy-face-security-2100", "bevy-face-security-2130", "bevy-face-security-2245",
-              "bevy-gestures-security-1805", "bevy-gestures-security-2245", "bevy-gestures-timeline",
+STATION_01 = ("bevy-activity-idle", "bevy-attention", "bevy-audio-scenes", "bevy-security-scene",
+              "bevy-gestures-timeline",
               "bevy-monitors-kleiner-scene", "bevy-luggage-shove", "bevy-pen-barney-leads")
 STATION_02 = ("bevy-barrier-hum", "bevy-bugbait", "bevy-bugbait-wall", "bevy-carry-bottle-shove",
               "bevy-crate-drop-rest", "bevy-crate-on-box-stack", "bevy-crossbow", "bevy-crowbar-surfaces",
-              "bevy-door-inputs", "bevy-door-swing", "bevy-effect-ball", "bevy-effect-decal",
-              "bevy-effect-decal-door", "bevy-effect-explosion", "bevy-effect-grenade",
-              "bevy-entities-weapons", "bevy-footsteps", "bevy-frag", "bevy-frag-empty-switch",
+              "bevy-door-inputs", "bevy-door-swing", "bevy-effect-ball",
+              "bevy-effect-decal-door", "bevy-effect-grenade",
+              "bevy-entities-weapons", "bevy-footsteps", "bevy-frag-empty-switch",
               "bevy-frag-high", "bevy-frag-lob", "bevy-frag-native", "bevy-frag-roll",
               "bevy-frag-use-pickup", "bevy-frag-wall", "bevy-monitors-breen-screen",
-              "bevy-monitors-breen-slate", "bevy-movement", "bevy-pallet-gibs-fade",
+              "bevy-movement", "bevy-pallet-gibs-fade",
               "bevy-pallet-kills-cop-physdamagescale1", "bevy-pallet-launched-into-wall",
               "bevy-pallet-on-npc-hull", "bevy-pallet-tips-off-npc-hull", "bevy-pallet-tips-off-plaza-cop",
-              "bevy-particles-ball", "bevy-particles-fire", "bevy-particles-smoke",
               "bevy-physcannon", "bevy-physcannon-npc-impact", "bevy-physcannon-pallet",
               "bevy-physcannon-props", "bevy-pistol-breaks-bottle-skin4",
               "bevy-pistol-breaks-teeter-seat-chunks", "bevy-pistol-level", "bevy-player-on-box",
               "bevy-player-on-npc-hull", "bevy-player-push", "bevy-player-walk-into-boxes",
               "bevy-playground-constraints", "bevy-rpg", "bevy-soundscapes",
-              "bevy-studio-decal-bugbait-citizen", "bevy-studio-decal-bugbait-cop",
+              "bevy-studio-decal-bugbait-citizen",
               "bevy-studio-decal-cop", "bevy-tictactoe-use-spins-block", "bevy-trace-bleed-cop-wall",
               "bevy-use-carry")
 STATION_04 = ("bevy-use-deny", "bevy-glass", "bevy-player-death", "bevy-player-hurt")  # station 02 keeps the player invulnerable
@@ -2194,70 +2189,81 @@ def frozen_final(run: Run) -> None:
           and sim["gameplay"]["time"] == sim["samples"][-1]["gameplay"]["time"])
 
 
-def check_effect(name: str) -> Callable[[Run], None]:
-    def check(run: Run) -> None:
-        frozen_final(run)
-        g, p = run.report["render"]["simulation"]["gameplay"], run.report["render"]["presentation"]["effects"]
-        if name == "grenade":
-            holds("the live grenade is drawn", p["grenade_draws"] == p["observed_grenades"] == 1)
-            holds("one grenade, one 15 ms step out", len(g["projectiles"]["active"]) == 1
-                  and g["projectiles"]["active"][0]["position"][0] == -3245, g["projectiles"]["active"])
-            expect("SMG grenades left", g["inventory"]["reserve_ammo"]["SMG1_Grenade"], 2)
-        elif name == "ball":
-            # sprite_draws counts drawn quads, which also include particles (2 to 10 here).
-            # pooled_quads is the most drawn at once: the ball's 10 and beam pieces (the plaza
-            # scanner's, in view for part of this run, and lit point_spotlights: every one until the
-            # PVS set's first refresh, then those in the PVS; a beam drops pieces past its fade).
-            holds("the paused ball draws its body and halo", p["sprite_draws"] >= 2 and p["pooled_quads"] >= 10,
-                  (p["sprite_draws"], p["pooled_quads"]))
-            holds("the AR2 launches after the charge and spends one", g["projectiles"]["diagnostics"]["balls_spawned"] == 1
-                  and g["inventory"]["reserve_ammo"]["AR2AltFire"] == 2)
-        elif name == "explosion":
-            holds("the grenade detonated", g["projectiles"]["diagnostics"]["grenade_detonations"] == 1
-                  and not g["projectiles"]["active"])
-            # At least the two clouds: sprite_draws also counts the explosion's particles.
-            holds("both explosion clouds drawn", p["sprite_draws"] >= 2 and p["effect_frames"] > 0
-                  and g["projectiles"]["effects"][0]["kind"] == "GrenadeExplosion", p["sprite_draws"])
-        else:  # decal, decal-door
-            impacts = g["impacts"]
-            holds("one clipped, drawn impact mark", impacts["created"] == impacts["active"] == p["decal_draws"]
-                  == p["observed_decals"] == 1 and impacts["unclippable"] == 0)
-            holds("one pistol round spent", g["inventory"]["shots"] == 1
-                  and g["inventory"]["owned"]["weapon_pistol"] == 17)
-            holds("no impact mark is missing", not impacts["errors"], impacts["errors"])
-            if name == "decal-door":
-                expect("the marked door opens both leaves", g["io"]["door_completions"], 2)
-    check.__doc__ = f"Effects fixture {name}: frozen final frame and its effect state."
-    return check
+def seen(run: Run, label: str, shot: str = "") -> tuple[dict, dict]:
+    """The gameplay state at a label and the effects of its picture (without one: of the end)."""
+    presentation = run.shown(shot) if shot else run.report["render"]["presentation"]
+    return run.sample(label)["gameplay"], presentation["effects"]
 
 
-def check_particles(name: str) -> Callable[[Run], None]:
-    def check(run: Run) -> None:
-        frozen_final(run)
-        sim, p = run.report["render"]["simulation"], run.report["render"]["presentation"]["effects"]
-        e = p["particle_emitters"]
-        holds("every particle drawn", p["missing_particle_draws"] == 0 and e["capacity_rejections"] == 0)
-        holds("quads presented", p["sprite_draws"] > 0)
-        projectiles = sim["gameplay"]["projectiles"]
-        if name == "ball":
-            holds("the ball expired", not projectiles["active"]
-                  and any(x["kind"] == "BallExplosion" for x in projectiles["effects"]))
-            holds("both timed rings and sparks", e["rings_emitted"] == e["rings_live"] == 2
-                  and e["live"]["Spark"] > 0 and e["live"]["Glow"] > 0)
-            ids = [x["id"] for x in projectiles["effects"]]
-            holds("unique effect ids", len(ids) == len(set(ids)))
-            return
-        holds("one grenade detonation", projectiles["diagnostics"]["grenade_detonations"] == 1 and e["events"] == 1)
-        emitted = e["emitted"]
-        holds("smoke, ember, fire and debris counts", emitted["Smoke"] == 44 and emitted["Ember"] == 16
+def check_effect_grenade(run: Run) -> None:
+    """One SMG grenade: drawn in flight, its fire and both clouds, then only smoke and embers."""
+    frozen_final(run)
+    g, p = seen(run, "grenade-flight", "flight")
+    holds("the live grenade is drawn", p["grenade_draws"] == p["observed_grenades"] == 1)
+    launched = run.sample("grenade-launched")["gameplay"]["projectiles"]["active"]
+    holds("one grenade, one 15 ms step out", len(launched) == 1 and launched[0]["position"][0] == -3245, launched)
+    expect("SMG grenades left", g["inventory"]["reserve_ammo"]["SMG1_Grenade"], 2)
+    g, p = seen(run, "clouds", "clouds")
+    holds("the grenade detonated", g["projectiles"]["diagnostics"]["grenade_detonations"] == 1
+          and not g["projectiles"]["active"])
+    # At least the two clouds: sprite_draws also counts the explosion's particles.
+    holds("both explosion clouds drawn", p["sprite_draws"] >= 2 and p["effect_frames"] > 0
+          and g["projectiles"]["effects"][0]["kind"] == "GrenadeExplosion", p["sprite_draws"])
+    for label, shot in (("fire", "fire"), ("smoke-embers-frozen", "")):
+        g, p = seen(run, label, shot)
+        e = particles(p, label)
+        holds(f"{label}: one grenade detonation", e["events"] == 1)
+        emitted, live = e["emitted"], e["live"]
+        holds(f"{label}: smoke, ember, fire and debris counts", emitted["Smoke"] == 44 and emitted["Ember"] == 16
               and 40 <= emitted["Fire"] <= 48 and 16 <= emitted["Debris"] <= 32, emitted)
-        if name == "fire":
-            holds("fire still burning", e["live"].get("Fire", 0) > 0, e["live"])
+        if shot:
+            holds("fire still burning", live.get("Fire", 0) > 0, live)
         else:
-            holds("fire out, smoke and embers live", e["live"].get("Fire", 0) == 0
-                  and e["live"].get("Smoke", 0) > 0 and e["live"].get("Ember", 0) == 16, e["live"])
-    check.__doc__ = f"Particles fixture {name}: emitter counts and lifetimes."
-    return check
+            holds("fire out, smoke and embers live", live.get("Fire", 0) == 0
+                  and live.get("Smoke", 0) > 0 and live.get("Ember", 0) == 16, live)
+
+
+def particles(effects: dict, label: str) -> dict:
+    holds(f"{label}: every particle drawn", effects["missing_particle_draws"] == 0
+          and effects["particle_emitters"]["capacity_rejections"] == 0)
+    holds(f"{label}: quads presented", effects["sprite_draws"] > 0)
+    return effects["particle_emitters"]
+
+
+def check_effect_ball(run: Run) -> None:
+    """One combine ball: its body and halo in flight, then the rings and sparks of its end."""
+    frozen_final(run)
+    g, p = seen(run, "ball-travel", "travel")
+    # sprite_draws counts drawn quads, which also include particles (2 to 10 here).
+    # pooled_quads is the most drawn at once: the ball's 10 and beam pieces (the plaza
+    # scanner's, in view for part of this run, and lit point_spotlights: every one until the
+    # PVS set's first refresh, then those in the PVS; a beam drops pieces past its fade).
+    holds("the flying ball draws its body and halo", p["sprite_draws"] >= 2 and p["pooled_quads"] >= 10,
+          (p["sprite_draws"], p["pooled_quads"]))
+    holds("the AR2 launches after the charge and spends one", g["projectiles"]["diagnostics"]["balls_spawned"] == 1
+          and g["inventory"]["reserve_ammo"]["AR2AltFire"] == 2)
+    g, p = seen(run, "ball-expired-rings")
+    e, projectiles = particles(p, "expired"), g["projectiles"]
+    holds("the ball expired", not projectiles["active"]
+          and any(x["kind"] == "BallExplosion" for x in projectiles["effects"]))
+    holds("both timed rings and sparks", e["rings_emitted"] == e["rings_live"] == 2
+          and e["live"]["Spark"] > 0 and e["live"]["Glow"] > 0)
+    ids = [x["id"] for x in projectiles["effects"]]
+    holds("unique effect ids", len(ids) == len(set(ids)))
+
+
+def check_effect_decal_door(run: Run) -> None:
+    """One bullet mark on a door leaf, which it keeps while both leaves open."""
+    frozen_final(run)
+    for label, shot, opened in (("decal-frozen", "closed", 0), ("decal-door-open", "", 2)):
+        g, p = seen(run, label, shot)
+        impacts = g["impacts"]
+        holds(f"{label}: one clipped, drawn impact mark", impacts["created"] == impacts["active"] == p["decal_draws"]
+              == p["observed_decals"] == 1 and impacts["unclippable"] == 0)
+        holds(f"{label}: one pistol round spent", g["inventory"]["shots"] == 1
+              and g["inventory"]["owned"]["weapon_pistol"] == 17)
+        holds(f"{label}: no impact mark is missing", not impacts["errors"], impacts["errors"])
+        expect(f"{label}: opened leaves", g["io"].get("door_completions", 0), opened)
 
 
 def check_attention(run: Run) -> None:
@@ -2314,8 +2320,7 @@ MAP_WIDE = {"inputs_delivered", "outputs_fired", "scenes_loaded", "scene_events_
 EXACT = {
     **{name: {"io"} for name in ("bevy-door-inputs", "bevy-door-swing", "bevy-glass",
                                  "bevy-tictactoe-use-spins-block", "bevy-use-deny")},
-    **{name: {"gesture_layers"} for name in ("bevy-gestures-security-1805", "bevy-gestures-security-2245",
-                                             "bevy-gestures-timeline")},
+    **{name: {"gesture_layers"} for name in ("bevy-security-scene", "bevy-gestures-timeline")},
 }
 
 
@@ -2432,9 +2437,64 @@ def check_passerby_progress(run: Run) -> None:
         previous = positions
 
 
+def check_activity_idle(run: Run) -> None:
+    """ACT_IDLE by input plays the idle of Kleiner's own model."""
+    kleiner = lambda label: next(a for a in run.sample(label)["gameplay"]["animations"] if a["targetname"] == "kleiner")
+    for label in ("resolved-activity", "frozen-idle"):
+        a = kleiner(label)
+        holds(f"{label}: an idle, loaded", "idle" in a["animation"].lower() and a["clip_loaded"], a)
+
+
+def check_footsteps(run: Run) -> None:
+    """The player's steps are heard on each walk, with the sound of the floor, and never before the first."""
+    steps = lambda label: [c for c in run.sample(label)["gameplay"]["recent_sound_cues"]
+                           if ".Step" in c and not c.startswith("NPC_")]
+    holds("quiet before the first step", not steps("hall"), steps("hall"))
+    for label in ("stop", "sprint-stop", "stand", "done"):
+        holds(f"{label}: concrete underfoot", any(c.startswith("Concrete.Step") for c in steps(label)), steps(label))
+
+
+def check_security_scene(run: Run) -> None:
+    """The security scene once, seen by its six cameras: who gestures how, and where Barney looks."""
+    for label, wanted in {
+        "scene-1805": {"1029": {"hg_headback"}, "798": {"posture05", "gesture06np", "bg_accentfwd"}},
+        "closeup-2100": {"732": {"kposture01", "kgesture04"}, "798": {"posture01", "gesture08"}},
+        "closeup-2130": {"732": {"kposture01", "kgesture04"}, "798": {"posture01", "gesture08"}},
+        "scene-2245": {"732": {"kposture01", "kgesture06", "kposture06"}, "798": {"posture01", "gesture08"}},
+    }.items():
+        g = run.sample(label)["gameplay"]
+        for actor, sequences in wanted.items():
+            got = {x["sequence"] for x in g["gesture_layers"].get(actor, [])}
+            holds(f"{label}: {actor} gestures", got == sequences, got)
+    turn = lambda label: run.sample(label)["gameplay"]["heads"]["798"][1]
+    holds("Barney turns his head to the player and away", turn("scene-1805") > 40 and abs(turn("closeup-2100")) < 10
+          and turn("scene-2245") < -10, [turn(x) for x in ("scene-1805", "closeup-2100", "scene-2245")])
+    for time_ in ("scene-1805", "closeup-1805", "closeup-2100", "closeup-2130", "scene-2245", "closeup-2245"):
+        expect(f"{time_}: picture", png_size(run.shot(time_)), [1280, 720])
+
+
+def check_barrier_hum(run: Run) -> None:
+    """The force field hums while the player touches it, on the first visit and the second."""
+    hums = lambda label: "combine.sheild_touch" in run.sample(label)["gameplay"]["recent_sound_cues"]
+    holds("only at the barrier", [hums(x) for x in ("approach-start", "at-barrier", "at-barrier-again")]
+          == [False, True, True])
+
+
+def check_physcannon(run: Run) -> None:
+    """With nothing in reach the gravity gun clicks on primary fire and refuses on secondary."""
+    for label, cue in (("dryfire", "DryFire"), ("pull-or-pick", "TooHeavy")):
+        cues = run.sample(label)["gameplay"]["recent_sound_cues"]
+        holds(f"{label} plays {cue}", f"Weapon_PhysCannon.{cue}" in cues, cues)
+
+
 GAMEPLAY_CHECKS: dict[str, Callable[[Run], None]] = {
+    "bevy-physcannon": check_physcannon,
     "bevy-soundscapes": check_passerby_progress,
     "bevy-glass": check_glass,
+    "bevy-activity-idle": check_activity_idle,
+    "bevy-footsteps": check_footsteps,
+    "bevy-barrier-hum": check_barrier_hum,
+    "bevy-security-scene": check_security_scene,
     "bevy-use-deny": check_use_deny,
     "bevy-pallet-gibs-fade": check_pallet_gibs_fade,
     "bevy-movement": check_movement,
@@ -2445,9 +2505,58 @@ GAMEPLAY_CHECKS: dict[str, Callable[[Run], None]] = {
     "bevy-airboat": check_airboat,
     "bevy-pen-barney-leads": check_pen_barney_leads,
     "bevy-attention": check_attention,
-    **{f"bevy-effect-{n}": check_effect(n) for n in ("grenade", "ball", "decal", "explosion", "decal-door")},
-    **{f"bevy-particles-{n}": check_particles(n) for n in ("fire", "smoke", "ball")},
+    "bevy-effect-grenade": check_effect_grenade,
+    "bevy-effect-ball": check_effect_ball,
+    "bevy-effect-decal-door": check_effect_decal_door,
 }
+
+
+# What a physics fixture is about: where its body, or its grenade, is at a label. The distance
+# allowed is what a player would not notice, so another order of contacts does not fail it.
+# (label, entity or "grenade", place, distance allowed, side up: "up", "flat" either way, or "")
+RESTS = {
+    "bevy-crate-drop-rest": [("t150", 715, (-3300, -2480, 72), 4, "up"), ("t300", 715, (-3300, -2480, 72), 4, "up")],
+    "bevy-crate-on-box-stack": [("t310", 715, (-3357, -2597, 96), 4, "up")],
+    "bevy-pallet-on-npc-hull": [("t460", 882, (-2935, -4360, 77), 4, "up")],
+    "bevy-pallet-tips-off-npc-hull": [("t460", 882, (-2858, -4370, 0), 24, "flat")],
+    "bevy-pallet-tips-off-plaza-cop": [("t460", 882, (-2028, -2279, 4), 24, "flat")],
+    "bevy-pallet-launched-into-wall": [("t90", 327, (-3409, -2565, 99), 16, "")],
+    "bevy-physcannon-pallet": [("aim", 882, (-3039, -4593, 33), 4, ""), ("end", 882, (-2867, -3433, 0), 100, "flat")],
+    "bevy-physcannon-props": [("held-up", 700, (-3530, -2161, 148), 40, ""), ("end", 700, (-3823, -2552, 68), 60, "flat")],
+    "bevy-player-push": [("end", 710, (-3360, -2607, 76), 4, "up")],
+    "bevy-player-walk-into-boxes": [("end", 710, (-3357, -2603, 76), 4, "up")],
+    "bevy-player-on-box": [("end", 710, (-3356, -2596, 76), 4, "up")],
+    "bevy-carry-bottle-shove": [("s280", 701, (-3356, -2496, 79), 6, "")],
+    # The blocks of the tic-tac-toe, the seats of the swings and the teeter, the carousel's parts.
+    "bevy-playground-constraints": [
+        (label, entity, place, 3, "up") for label in ("t30", "t300") for entity, place in (
+            (122, (-4476, -3599, 62)), (124, (-4476, -3599, 46)), (127, (-4476, -3599, 28)),
+            (130, (-4851, -3492, 20)), (473, (-4440, -4056, 26)), (477, (-4552, -4056, 26)),
+            (478, (-4648, -4048, 26)), (683, (-4798, -4010, -2)))],
+    # A high throw goes over the roof's edge, a lob lands near, a roll stays on the ground, and a wall
+    # sends the grenade back.
+    "bevy-frag-high": [("f229", "grenade", (-2369, -2294, 424), 40, ""), ("f259", "grenade", (-2124, -2383, 350), 40, "")],
+    "bevy-frag-lob": [("f319", "grenade", (-2903, -2082, 34), 40, "")],
+    "bevy-frag-roll": [("f220", "grenade", (-2676, -2174, 2), 40, ""), ("f319", "grenade", (-2516, -2254, -2), 60, "")],
+    "bevy-frag-wall": [("f364", "grenade", (-3167, -2005, 66), 40, "")],
+    "bevy-frag-native": [("t070", "grenade", (-2472, -1892, 194), 40, ""), ("t270", "grenade", (-2035, -1797, 34), 60, "")],
+}
+
+
+def misplaced(wanted: list, samples: dict) -> list[str]:
+    """The bodies of a RESTS entry that are not where they belong."""
+    wrong = []
+    for label, body, place, distance, side in wanted:
+        g = samples[label]["gameplay"]
+        if body == "grenade":
+            origin, up = next(((x["position"], None) for x in g["projectiles"]["active"]), (None, None))
+        else:
+            found = g.get("watched", {}).get(str(body)) or {}
+            origin, up = found.get("origin"), found.get("up")
+        turned = side and up and not (up[2] if side == "up" else abs(up[2])) > 0.95
+        if origin is None or math.dist(origin, place) > distance or turned:
+            wrong.append(f"{label}: {body} at {origin}, up {up}, not {place}")
+    return wrong
 
 
 def gameplay_check(fixture: str) -> Callable[[], None]:
@@ -2456,6 +2565,8 @@ def gameplay_check(fixture: str) -> Callable[[], None]:
         failure = None
         try:
             gibs_add_up(result)
+            wrong = misplaced(RESTS.get(fixture, []), result.samples())
+            holds("bodies are where they belong", not wrong, wrong)
         except Failure as error:
             failure = error
         if fixture in GAMEPLAY_CHECKS and not failure:
@@ -2629,7 +2740,6 @@ CHECKS = [
     Check("objectives_rerun", check_objectives_rerun, "shared", "gameplay"),
     Check("test_manhacks", check_test_manhacks, "shared", "gameplay"),
     Check("dev_overlay", check_dev_overlay, "shared"),
-    Check("hud", check_hud, "shared"),
     Check("hud_aspect", check_hud_aspect, "shared"),
     Check("power_hud", check_power_hud, "shared"),
     Check("flashlight_shadows", check_flashlight_shadows, "shared"),
@@ -2739,7 +2849,7 @@ def stage() -> None:
 # The runner's own functions that every check goes through.
 RUNNER = ("run_check", "game", "reset_settings")
 # Tables a gameplay check only looks its own fixture up in.
-FIXTURE_TABLES = {"GAMEPLAY_CHECKS": GAMEPLAY_CHECKS, "GAMEPLAY_MAPS": GAMEPLAY_MAPS, "UNSTABLE": UNSTABLE,
+FIXTURE_TABLES = {"GAMEPLAY_CHECKS": GAMEPLAY_CHECKS, "GAMEPLAY_MAPS": GAMEPLAY_MAPS, "RESTS": RESTS, "UNSTABLE": UNSTABLE,
                   "EXACT": EXACT, "KNOWN_COLLISION_WARNINGS": KNOWN_COLLISION_WARNINGS}
 
 

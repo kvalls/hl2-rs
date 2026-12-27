@@ -1,9 +1,12 @@
+import re
 import tempfile
 import unittest
 from pathlib import Path
 
 from architecture import compare, lowered, scan
 from unit_tests import active_tests_by_crate, count_active_tests, find_untested_pure_modules
+
+REPO = Path(__file__).resolve().parents[2]
 
 
 class TestCountActiveTests(unittest.TestCase):
@@ -101,6 +104,23 @@ class TestMinTestsAndUntestedRatchets(unittest.TestCase):
         failures, shrunk = compare(cleaned, baseline, {})
         self.assertEqual(failures, [])
         self.assertEqual(shrunk, ["crates/modkit-core/src/old.rs: now has unit tests"])
+
+
+class DocumentationTests(unittest.TestCase):
+    def test_no_crate_has_any(self):
+        """validate.sh does not run them: put `text` or `ignore` on a fence, or run them again."""
+        fence = re.compile(r"^\s*//[/!]\s*```(\w*)")
+        found = []
+        for root in ("crates", "plugins", "apps"):
+            for path in (REPO / root).rglob("*.rs"):
+                opened = False
+                for line in path.read_text(encoding="utf-8").splitlines():
+                    mark = fence.match(line)
+                    if mark:
+                        opened = not opened
+                        if opened and mark[1] not in ("text", "ignore"):
+                            found.append(str(path))
+        self.assertEqual(found, [])
 
 
 if __name__ == "__main__":

@@ -171,6 +171,12 @@ pub(super) fn sample_report(
     if let (Some(ride), Some(map)) = (game.scene.vehicles.report(physics), report.as_object_mut()) {
         map.insert("vehicle".into(), serde_json::json!(ride));
     }
+    if let (false, Some(map)) = (game.watched.is_empty(), report.as_object_mut()) {
+        map.insert(
+            "watched".into(),
+            watched_report(&game.watched, |id| physics.entity_pose(id)),
+        );
+    }
     let cars = game.scene.vehicles.cars.reports(physics);
     if let (false, Some(map)) = (cars.is_empty(), report.as_object_mut()) {
         map.insert("cars".into(), serde_json::json!(cars));
@@ -181,6 +187,25 @@ pub(super) fn sample_report(
         map.insert("commentary".into(), state_report(&game.scene.commentary));
     }
     report
+}
+
+/// Where the bodies a fixture follows are: the origin and the way their top faces, or null for
+/// a body that is gone.
+fn watched_report(
+    watched: &std::collections::BTreeSet<usize>,
+    pose: impl Fn(usize) -> Option<(glam::Vec3, glam::Quat)>,
+) -> serde_json::Value {
+    let place = |id: &usize| {
+        let pose = pose(*id).map(
+            |(origin, rotation)| serde_json::json!({ "origin": origin, "up": rotation * glam::Vec3::Z }),
+        );
+        (id.to_string(), pose.unwrap_or_default())
+    };
+    watched
+        .iter()
+        .map(place)
+        .collect::<serde_json::Map<_, _>>()
+        .into()
 }
 
 /// Replay report: the nodes (with origins) and the active, hovered and pending state.
@@ -197,4 +222,28 @@ fn state_report(state: &hl2_simulation::commentary::CommentaryState) -> serde_js
         "view_override": state.view_override.is_some(),
         "pending_commands": state.pending_commands,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::gameplay::Action;
+
+    #[test]
+    fn a_watched_body_is_reported_with_its_place_until_it_is_gone() {
+        let watch = |json| match serde_json::from_str(json).unwrap() {
+            Action::Watch { entity } => entity,
+            other => panic!("{other:?}"),
+        };
+        let watched = [
+            r#"{"action":"watch","entity":7}"#,
+            r#"{"action":"watch","entity":9}"#,
+        ];
+        let turned = glam::Quat::from_rotation_x(std::f32::consts::PI);
+        let report = super::watched_report(&watched.map(watch).into(), |id| {
+            (id == 7).then_some((glam::Vec3::new(1., 2., 3.), turned))
+        });
+        assert_eq!(report["7"]["origin"], serde_json::json!([1., 2., 3.]));
+        assert!(report["7"]["up"][2].as_f64().unwrap() < -0.99);
+        assert!(report["9"].is_null() && report.as_object().unwrap().len() == 2);
+    }
 }

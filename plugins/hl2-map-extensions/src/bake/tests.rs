@@ -749,10 +749,8 @@ fn what_brush_edits_add_and_uncover_is_lit() {
 #[test]
 #[ignore = "needs the owned installation"]
 fn owned_station_faces_bake_as_compiled() {
-    use source_assets::{bsp::Bsp, install, vpk::Vfs};
-    let vfs = Vfs::mount_game(&install::discover().unwrap(), "hl2").unwrap();
-    let map = vfs.read("maps/d1_trainstation_02.bsp").unwrap().unwrap();
-    let mut world = Bsp::parse(&map).unwrap().world("m").unwrap();
+    let vfs = crate::station_tests::installed_files();
+    let mut world = crate::station_tests::installed_station().clone();
     let regions = [
         ("street", [-3100., -1400., -10.], [-2500., -500., 470.]),
         ("station", [-4400., -900., 0.], [-3500., 400., 400.]),
@@ -790,7 +788,7 @@ fn owned_station_faces_bake_as_compiled() {
         let faces = first..world.surfaces.len();
         let mut before = Before::new(&world, true);
         before.count = (first, entities);
-        light(&mut world, &vfs, (&before, &Cache::default(), 0));
+        light(&mut world, vfs, (&before, &Cache::default(), 0));
         let took = start.elapsed();
         let mut ratios = Vec::new();
         for (face, compiled) in world.surfaces[faces].iter().zip(&compiled) {

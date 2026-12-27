@@ -62,8 +62,7 @@ pub fn startup_video_sequence(
     }
     let unattended = options.capture.is_some()
         || options.monitor_capture.is_some()
-        || options.frames.is_some()
-        || options.scripted()
+        || options.ends()
         || options.background;
     if !options.novid
         && !unattended

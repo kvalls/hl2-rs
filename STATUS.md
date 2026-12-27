@@ -347,6 +347,7 @@ extensions (not in that build): recorded expectations differ. Windows **not test
 
 Interior templates (2026-12-20): `cargo test --locked -p hl2-map-extensions` passed.
 With the local furnished layout, `owned_station_digest -- --ignored --nocapture`
+(the digest is now printed by `owned_plaza_facade_is_found_and_cut`)
 gave cb8ac17646b0c675 before and after conversion (392 edits, 43 labelled parts).
 Hidden load added 81 entities and reload kept all 81. Windows **not tested**.
 

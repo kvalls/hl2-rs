@@ -104,7 +104,10 @@ impl Gameplay {
                 self.apply_use_action(physics, player, (eye, direction, fly));
                 return;
             }
-            Action::ActorPose { .. } | Action::PropPose { .. } | Action::Send { .. } => {
+            Action::ActorPose { .. }
+            | Action::PropPose { .. }
+            | Action::Watch { .. }
+            | Action::Send { .. } => {
                 self.apply_fixture_action(action, physics);
                 return;
             }
@@ -141,6 +144,7 @@ impl Gameplay {
                 velocity,
                 launched,
             } => {
+                self.watched.insert(entity);
                 if launched {
                     physics.launched.insert(entity);
                 }
@@ -157,6 +161,9 @@ impl Gameplay {
                         .entry(format!("fixture prop pose: no dynamic body {entity}"))
                         .or_default() += 1;
                 }
+            }
+            Action::Watch { entity } => {
+                self.watched.insert(entity);
             }
             Action::Send {
                 target,

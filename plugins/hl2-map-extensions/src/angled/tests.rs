@@ -1,11 +1,9 @@
 use super::Pose;
-use crate::MapExtensions;
 use crate::geometry::Aabb;
 use glam::Vec3;
 use modkit_core::{
     World,
     movement::{Input, Player},
-    world_extension::WorldExtension,
 };
 
 #[test]
@@ -141,16 +139,7 @@ fn local_frame_preserves_a_wall_while_cutting_the_door() {
 #[test]
 #[ignore = "needs the owned installation"]
 fn owned_square_stairs_reach_the_landing() {
-    use source_assets::{bsp::Bsp, install, vpk::Vfs};
-    let install = install::discover().unwrap();
-    let vfs = Vfs::mount_game(&install, "hl2").unwrap();
-    let map = vfs.read("maps/d1_trainstation_02.bsp").unwrap().unwrap();
-    let mut world = Bsp::parse(&map)
-        .unwrap()
-        .world("d1_trainstation_02")
-        .unwrap();
-    let ext = MapExtensions::builtin().unwrap();
-    ext.extend("hl2", "d1_trainstation_02", &mut world, &crate::NO_MODELS);
+    let world = crate::station_tests::extended_station();
     // World brushes only: the opening is clear of the movable door.
     let pose = Pose::new([-1409.84, -1030.49, 45.]);
     let mut player = Player::new(pose.point(Vec3::new(-60., 0., 64.1)));
@@ -160,7 +149,7 @@ fn owned_square_stairs_reach_the_landing() {
         ..Input::default()
     };
     for _ in 0..260 {
-        player.step(input, &world, 0.015);
+        player.step(input, world, 0.015);
     }
     let p = pose.rotation.conjugate() * (player.feet - pose.origin);
     assert!(p.z >= 191. && p.x > 475., "stopped at {p}");
