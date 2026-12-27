@@ -1,5 +1,14 @@
 # STATUS
 
+## Canals surface lookup correction (2026-12-27)
+
+Mount the embedded archive before constructing the impact
+cache. The earlier uniform friction result came from a test
+without that mount. With it, all 3 and 9 short hits on the
+Canals segment resolve to mud and effective friction 0.75.
+The 9 grounded misses in c9bc6d7b remain. The next question
+is whether the selected triangle calls for mud or dirt.
+
 ## Canals terrain follow-up (2026-12-27)
 
 Static review now supports the alternating local diagonals

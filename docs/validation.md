@@ -1,5 +1,29 @@
 # Local validation — 2026-10-05
 
+## Camera and damage timing controls (2026-12-27)
+
+On a synthetic window fading from 400 to 700 units, keep eye
+A at 550 and activate B at 400. Both hosts hid the shared
+draw with B on layer 5 and restored inherited visibility on
+layer 1 or after removing B. Both camera spawn orders agreed.
+PR 5 also excluded a point world camera. Record visibility
+and tint separately. With an opacity of 0.4 at 550, session
+87 used alpha 0.2 and PR 5 used 0.5. At 400.5 in PR 5 the
+tint was zero when approached from 400 and about 0.00333
+from 401, with inherited visibility both times. These are
+system results with supplied transforms. No pixels sampled.
+
+For damage, compare three fixed steps of a suited player.
+On the first step a 75-point hit left 25 health and one
+message. A second step with a quarter turn appended an
+empty clear from the same source if the first message was
+still pending. Draining every step separated the messages.
+The third queue was empty. Both hosts matched across six
+histories. The earlier HUD test supplied a fixed eye and
+tested the two delivery schedules separately. The host test
+used its own moving eye and an explicit drain. Capture the
+actual consumer timing before judging the on-screen result.
+
 ## Footprint support and the center ray (2026-12-27)
 
 Use the Canals 01a terrain segment with model instances

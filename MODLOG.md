@@ -1,5 +1,29 @@
 # MODLOG
 
+## 2026-12-27 · Surface lookup, portal visibility and damage delivery
+
+- Agent/model — Codex Desktop, GPT-6 family only. The endpoint
+  reviewer checked material resolution and camera behavior.
+  The guard reviewer designed the damage queue control.
+- Changed — Qualified the friction result and added checks for
+  surface choice, visibility across cameras and queued hits.
+- Why — An unmounted material can look like a different
+  property with the same friction. Tint alone can also
+  misidentify an invisible panel as visible.
+- Tested how — Ran paired Windows library tests on b38e1bfb
+  and c9bc6d7b. Varied the map archive, receiving surfaces,
+  camera state and the time of draining the damage queue.
+  The first material test failed to compile because a scene
+  query required mutable access. Both corrected runs passed.
+- Result — With the archive, short hits give mud and misses
+  still provide no step. Both builds hide the shared test
+  panel with the second eligible eye. The host can retain
+  a hit and its clear together across a turn.
+- Still open — No retail hit, audio output, natural camera
+  pair or rendered damage frame was tested. No code change.
+- Next — Check the selected triangle and property together.
+  Capture all active views and the HUD drain on one frame.
+
 ## 2026-12-27 · Terrain contact and sound selection
 
 - Agent/model — Codex Desktop, GPT-6 family only. The endpoint

@@ -1,5 +1,35 @@
 # Sources and native research
 
+## Correcting the Canals surface check (2026-12-27)
+
+The earlier ground check mounted the base game and skipped
+the embedded map archive. Its constant friction applies
+only to that control. Mount BSP lump 40 before constructing
+the impact cache, as the host does. Keep the 33 placements
+and one additional control separate. All unmounted rows
+reproduced. Only the property, friction and step requests
+differed after mounting. The one idle step from rest cannot
+measure walking speed or stopping distance.
+
+On b38e1bfb the short hits at 30–32 resolve to mud. On
+c9bc6d7b they do so at 24–32. The dry speed-90 right step
+changes from default at volume 0.20 to mud at 0.25.
+Effective friction falls from 1 to 0.75. The longer ray
+resolves mud across the whole segment. Keep the nine PR 5
+grounded short misses as a separate case.
+
+Both materials supply mud first and dirt second. They share
+a game material but have different step names and friction.
+For an isolated triangle test on c9bc6d7b, keep just one
+collision grid and its receiving surface. Use the centers
+of local triangles 38, 39, 54 and 55 on displacement 2
+and 44, 45, 60 and 61 on 7. All eight hit within 0.0004
+units of the expected height and selected mud. Under the
+archived engine's static selector, 60 and 61 predict mud
+and the other six predict dirt. The full map gives a higher
+hit at six of the eight points. Keep the isolation test.
+These are conditional predictions pending retail comparison.
+
 ## Local diagonal choice and collision queries (2026-12-27)
 
 The archived engine's collision loader starts each grid at
