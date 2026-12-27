@@ -58,6 +58,41 @@ bin/hl2-bevy --mute --map d1_canals_01 --route test-inputs/routes/d1_canals_01.j
   --profile --report artifacts/canals.json +perf_record artifacts/canals.jsonl
 ```
 
+### Where the last slow frames come from on Windows
+
+Between two frames the main thread was one stage, `main_schedule.outside`. A profile now names its parts:
+`outside_wait` (the render thread is not done yet), `outside_extract` (copying the frame for it) and `outside_events`
+(the window's event loop). The render thread's remainder is named too: `render_commands`, `render_sort`,
+`render_cleanup`. The report keeps the eight slowest samples of every stage. 62 s of five routes, direct drawing, both
+fixes above, uncapped; ms:
+
+| Route | Frame, mean / p95 / p99 / max | Game step, mean / p99 / max | `outside_events`, mean / p99 / max | Of the 8 slowest frames, mostly event loop |
+|---|---|---|---|---|
+| `d1_trainstation_02` | 5.9 / 7.9 / 9.2 / 17 | 2.3 / 3.5 / 5.2 | 0.36 / 2.9 / 12 | 5 |
+| `d1_trainstation_03` | 6.6 / 9.5 / 13.0 / 464 | 2.5 / 3.5 / 171 | 0.60 / 6.0 / 457 | 5 |
+| `d1_trainstation_05` | 5.8 / 8.5 / 11.0 / 18 | 1.9 / 2.8 / 4.4 | 0.44 / 4.6 / 13 | 4 |
+| `d1_trainstation_06` | 5.2 / 7.0 / 9.0 / 19 | 1.4 / 2.2 / 5.1 | 0.45 / 4.5 / 14 | 6 |
+| `d1_canals_01` | 6.6 / 9.8 / 12.8 / 278 | 2.5 / 4.0 / 7.4 | 0.71 / 5.8 / 271 | 7 |
+
+- **The event loop waits for Windows, not for the game.** Bevy's window library draws a frame only when Windows sends
+  the window a paint message, so every frame makes a few calls into the window system. Those take turns with every other
+  program on the desktop. The same calls in an empty window without the game, on the same busy desktop: asking for the
+  repaint 0.17 ms in the median and 1.6 at the 99th percentile, the paint message 0.25 and 3.2, once 165 ms. An editor,
+  monitoring tools and a chat program were open. No shader was compiled near these frames. Changing it needs a
+  different event loop than Bevy's; closing other programs should help (**not tested**).
+- **One step of 171 ms** on the stairs of `d1_trainstation_03` was in the scene stage. It did not come back in three
+  recorded runs and one with the main thread's stack sampled (slowest scene stage 1.5 ms), so its cause is not known.
+- **One thread instead of many for a schedule's small jobs (O61).** `PostUpdate`, `ExtractSchedule` or `Render` on
+  Bevy's single-threaded executor, two alternating rounds each, mean frame in ms against the default:
+
+| Scene | Default | `PostUpdate` | `ExtractSchedule` | `Render` |
+|---|---|---|---|---|
+| 24 metrocops | 7.15 | 7.11 | 7.37 | 6.99 |
+| Plaza | 6.11 | 5.94 | 6.18 | 5.83 |
+
+  Repeats differ by up to 0.17 ms. Extraction gets slower, `PostUpdate` is within the noise here (0.22 ms on the
+  M1 Pro), and `Render` was the fastest in all four rounds, by 0.13 to 0.29 ms. Nothing was changed yet.
+
 ## Map loads: shader and audio waits (2026-12-27, O49)
 
 Apple M1 Pro, macOS Metal, release builds, hidden and muted at 1280x800. Time from the request until the map can be
@@ -1882,8 +1917,8 @@ digests are in `artifacts/o11/summary.json` and the stamped capture metadata.
 
 For short captures, percentiles still use the original exact order
 statistics. Long reports label p95/p99 as upper bounds. Normal-range buckets
-use 32 subdivisions per factor of two, with exact maximum and three slowest
-sample indices retained for the full run. The analyzer carries the exactness
+use 32 subdivisions per factor of two, with exact maximum and the slowest
+samples (three, eight since 2026-12-27) retained for the full run. The analyzer carries the exactness
 flag into JSON and rounds displayed bounds upward. Focused tests placed
 hitches after sample 4,096 and verified that replay-window resets start a
 fresh exact recording. The F1 recorder test verified a growing frame count

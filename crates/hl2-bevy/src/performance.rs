@@ -125,134 +125,56 @@ pub fn install(app: &mut App) {
             Render,
             pipeline_compiles::record.in_set(RenderSystems::Cleanup),
         );
-    for (name, previous, set, next) in [
-        (
-            "render_assets",
-            RenderSystems::ExtractCommands,
-            RenderSystems::PrepareAssets,
-            RenderSystems::PrepareMeshes,
-        ),
-        (
-            "render_meshes",
-            RenderSystems::PrepareAssets,
-            RenderSystems::PrepareMeshes,
-            RenderSystems::CreateViews,
-        ),
-        (
-            "render_create_views",
-            RenderSystems::PrepareMeshes,
-            RenderSystems::CreateViews,
-            RenderSystems::Specialize,
-        ),
-        (
-            "render_specialize",
-            RenderSystems::CreateViews,
-            RenderSystems::Specialize,
-            RenderSystems::PrepareViews,
-        ),
-        // Only `PrepareViews` (view targets, lights, clusters); the name is kept so
-        // earlier recorded measurements stay comparable.
-        (
-            "render_views",
-            RenderSystems::Specialize,
-            RenderSystems::PrepareViews,
-            RenderSystems::Queue,
-        ),
-        (
-            "render_queue",
-            RenderSystems::PrepareViews,
-            RenderSystems::Queue,
-            RenderSystems::PhaseSort,
-        ),
-        (
-            "render_prepare",
-            RenderSystems::PhaseSort,
-            RenderSystems::Prepare,
-            RenderSystems::Render,
-        ),
-        (
-            "render_graph",
-            RenderSystems::Prepare,
-            RenderSystems::Render,
-            RenderSystems::Cleanup,
-        ),
-    ] {
-        render.add_systems(
-            Render,
-            (
-                (move |mut timers: ResMut<RenderTimers>| {
-                    timers.0.insert(name, Instant::now());
-                })
-                .after(previous)
-                .before(set.clone()),
-                (move |mut timers: ResMut<RenderTimers>, performance: Res<Performance>| {
-                    if let Some(start) = timers.0.remove(name) {
-                        drop(Scope {
-                            performance: Some(&performance),
-                            name,
-                            start,
-                        });
-                    }
-                })
-                .after(set)
-                .before(next),
-            ),
-        );
-    }
-    fence_prepare_stages(render);
+    fence(
+        render,
+        None,
+        &[
+            ("render_commands", RenderSystems::ExtractCommands),
+            ("render_assets", RenderSystems::PrepareAssets),
+            ("render_meshes", RenderSystems::PrepareMeshes),
+            ("render_create_views", RenderSystems::CreateViews),
+            ("render_specialize", RenderSystems::Specialize),
+            // Only `PrepareViews` (view targets, lights, clusters); the name is kept so
+            // earlier recorded measurements stay comparable.
+            ("render_views", RenderSystems::PrepareViews),
+            ("render_queue", RenderSystems::Queue),
+            ("render_sort", RenderSystems::PhaseSort),
+            ("render_prepare", RenderSystems::Prepare),
+            ("render_graph", RenderSystems::Render),
+            ("render_cleanup", RenderSystems::Cleanup),
+        ],
+    );
+    use RenderSystems as Set;
+    fence(
+        render,
+        Some(Set::Prepare),
+        &[
+            ("render_resource_setup", Set::PrepareResources),
+            ("render_batch", Set::PrepareResourcesBatchPhases),
+            ("render_write", Set::PrepareResourcesWritePhaseBuffers),
+            ("render_collect", Set::PrepareResourcesCollectPhaseBuffers),
+            ("render_flush", Set::PrepareResourcesFlush),
+            ("render_bindgroups", Set::PrepareBindGroups),
+        ],
+    );
     crate::rendering::switches::install(app);
 }
 
-/// Timings of the stages inside `Prepare`.
-fn fence_prepare_stages(render: &mut bevy::app::SubApp) {
-    use bevy::render::{Render, RenderSystems};
-    // Subsets of Prepare are fenced inside their parent, so these intervals
-    // measure only their own stage rather than accumulating previous work.
-    for (name, previous, set, next) in [
-        (
-            "render_resource_setup",
-            None,
-            RenderSystems::PrepareResources,
-            Some(RenderSystems::PrepareResourcesBatchPhases),
-        ),
-        (
-            "render_batch",
-            Some(RenderSystems::PrepareResources),
-            RenderSystems::PrepareResourcesBatchPhases,
-            Some(RenderSystems::PrepareResourcesWritePhaseBuffers),
-        ),
-        (
-            "render_write",
-            Some(RenderSystems::PrepareResourcesBatchPhases),
-            RenderSystems::PrepareResourcesWritePhaseBuffers,
-            Some(RenderSystems::PrepareResourcesCollectPhaseBuffers),
-        ),
-        (
-            "render_collect",
-            Some(RenderSystems::PrepareResourcesWritePhaseBuffers),
-            RenderSystems::PrepareResourcesCollectPhaseBuffers,
-            Some(RenderSystems::PrepareResourcesFlush),
-        ),
-        (
-            "render_flush",
-            Some(RenderSystems::PrepareResourcesCollectPhaseBuffers),
-            RenderSystems::PrepareResourcesFlush,
-            Some(RenderSystems::PrepareBindGroups),
-        ),
-        (
-            "render_bindgroups",
-            Some(RenderSystems::PrepareResourcesFlush),
-            RenderSystems::PrepareBindGroups,
-            None,
-        ),
-    ] {
+/// Times `stages`, sets of the render schedule that run in this order (all inside `parent`): two
+/// systems around each, between its neighbours, so that every interval holds only its own stage.
+fn fence(
+    render: &mut bevy::app::SubApp,
+    parent: Option<bevy::render::RenderSystems>,
+    stages: &[(&'static str, bevy::render::RenderSystems)],
+) {
+    for (at, (name, set)) in stages.iter().enumerate() {
+        let name = *name;
         let mut begin = (move |mut timers: ResMut<RenderTimers>| {
             timers.0.insert(name, Instant::now());
         })
-        .in_set(RenderSystems::Prepare)
         .before(set.clone());
-        if let Some(previous) = previous {
-            begin = begin.after(previous);
+        if let Some((_, previous)) = at.checked_sub(1).map(|before| &stages[before]) {
+            begin = begin.after(previous.clone());
         }
         let mut end = (move |mut timers: ResMut<RenderTimers>, performance: Res<Performance>| {
             if let Some(start) = timers.0.remove(name) {
@@ -263,12 +185,15 @@ fn fence_prepare_stages(render: &mut bevy::app::SubApp) {
                 });
             }
         })
-        .in_set(RenderSystems::Prepare)
-        .after(set);
-        if let Some(next) = next {
-            end = end.before(next);
+        .after(set.clone());
+        if let Some((_, next)) = stages.get(at + 1) {
+            end = end.before(next.clone());
         }
-        render.add_systems(Render, (begin, end));
+        let mut both = (begin, end).into_configs();
+        if let Some(parent) = &parent {
+            both = both.in_set(parent.clone());
+        }
+        render.add_systems(bevy::render::Render, both);
     }
 }
 /// Draw candidates and their triangles, all and visible in any view.

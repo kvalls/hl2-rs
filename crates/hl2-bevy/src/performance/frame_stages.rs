@@ -2,8 +2,10 @@
 //!
 //! A one-system marker schedule runs before the first main schedule and after each one. Each
 //! marker records the time since the previous marker under the schedule that ran in between;
-//! the first marker records the time spent outside the main schedule (extraction, waiting for
-//! the render thread, the window event loop). The stages add up to `frame_total`.
+//! the first marker records the time spent outside the main schedule. The stages add up to
+//! `frame_total`. The time outside is recorded in its three parts too: waiting until the render
+//! thread is done with the frame before, extraction, and the window's event loop with the pause
+//! of a frame limit.
 use super::Performance;
 use bevy::{
     app::MainScheduleOrder,
@@ -14,6 +16,10 @@ use std::time::Instant;
 
 /// Stage recorded for the time between the last main schedule and the next frame's first one.
 const OUTSIDE: &str = "main_schedule.outside";
+/// The parts of [`OUTSIDE`], in their order.
+const WAIT: &str = "outside_wait";
+const EXTRACT: &str = "outside_extract";
+const EVENTS: &str = "outside_events";
 /// Stage recorded for the whole frame, first marker to first marker.
 const TOTAL: &str = super::FRAME_TOTAL;
 
@@ -24,7 +30,37 @@ struct Marker(usize);
 struct Marks {
     previous: Option<Instant>,
     frame: Option<Instant>,
+    /// When the main world was last copied to the render world.
+    extracted: Option<Instant>,
     pending: Vec<(&'static str, f64)>,
+}
+
+impl Marks {
+    fn push(&mut self, name: &'static str, from: Instant, to: Instant) {
+        self.pending.push((name, (to - from).as_secs_f64() * 1000.));
+    }
+}
+
+/// Times the extraction, and with it how long the main thread waited before it.
+fn time_extraction(app: &mut App) {
+    let Some(render) = app.get_sub_app_mut(bevy::render::RenderApp) else {
+        return;
+    };
+    let Some(mut extract) = render.take_extract() else {
+        return;
+    };
+    render.set_extract(move |main, render| {
+        let begin = Instant::now();
+        extract(main, render);
+        let end = Instant::now();
+        if let Some(mut marks) = main.get_resource_mut::<Marks>()
+            && let Some(last) = marks.previous
+        {
+            marks.push(WAIT, last, begin);
+            marks.push(EXTRACT, begin, end);
+            marks.extracted = Some(end);
+        }
+    });
 }
 
 /// Wraps the main schedules present now; one added later is counted with its predecessor.
@@ -46,18 +82,17 @@ pub(super) fn install(app: &mut App) {
             move |mut marks: ResMut<Marks>, performance: Res<Performance>| {
                 let now = Instant::now();
                 if let Some(previous) = marks.previous.replace(now) {
-                    marks
-                        .pending
-                        .push((name, (now - previous).as_secs_f64() * 1000.));
+                    marks.push(name, previous, now);
+                }
+                if let Some(extracted) = marks.extracted.take() {
+                    marks.push(EVENTS, extracted, now);
                 }
                 if index == 0
                     && let Some(frame) = marks.frame.replace(now)
                 {
                     // Publish only complete frames so warm-up, resets and reports
                     // always see the same sample window for every stage.
-                    marks
-                        .pending
-                        .push((TOTAL, (now - frame).as_secs_f64() * 1000.));
+                    marks.push(TOTAL, frame, now);
                     performance.record_stages(marks.pending.drain(..));
                 }
             },
@@ -69,11 +104,12 @@ pub(super) fn install(app: &mut App) {
         }
     }
     app.world_mut().resource_mut::<MainScheduleOrder>().labels = wrapped;
+    time_extraction(app);
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Performance, TOTAL, install};
+    use super::{EVENTS, EXTRACT, OUTSIDE, Performance, TOTAL, WAIT, install};
     use bevy::prelude::*;
 
     #[test]
@@ -81,9 +117,11 @@ mod tests {
         let mut app = App::new();
         let performance = Performance::default();
         app.insert_resource(performance.clone());
-        app.add_systems(Update, || {
-            std::thread::sleep(std::time::Duration::from_millis(1))
-        });
+        let nap = || std::thread::sleep(std::time::Duration::from_millis(1));
+        app.add_systems(Update, nap);
+        let mut render = bevy::app::SubApp::new();
+        render.set_extract(move |_, _| nap());
+        app.insert_sub_app(bevy::render::RenderApp, render);
         install(&mut app);
         for _ in 0..40 {
             app.update();
@@ -98,6 +136,9 @@ mod tests {
         }
         let mean = |name: &str| stages[name]["mean_ms"].as_f64().expect("mean");
         assert!(mean("main_schedule.Update") >= 1.);
+        assert!(mean(EXTRACT) >= 1.);
+        let outside = mean(WAIT) + mean(EXTRACT) + mean(EVENTS);
+        assert!((outside - mean(OUTSIDE)).abs() < 1e-9, "{outside}");
         let parts: f64 = stages
             .iter()
             .filter(|(name, _)| name.starts_with("main_schedule."))

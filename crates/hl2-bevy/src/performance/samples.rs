@@ -19,8 +19,11 @@ struct Tail {
     slowest: Slowest,
 }
 
+/// How many of the slowest samples a report names: enough to find the same frame in the stage
+/// that made it slow.
+const KEPT: usize = 8;
 #[derive(Default)]
-struct Slowest([Option<(usize, f64)>; 3]);
+struct Slowest([Option<(usize, f64)>; KEPT]);
 
 impl Slowest {
     fn insert(&mut self, sample: (usize, f64)) {
@@ -126,7 +129,7 @@ fn bound(buckets: &[u64; BUCKETS], rank: usize, max: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{EXACT_LIMIT, Samples, WARM_UP};
+    use super::{EXACT_LIMIT, KEPT, Samples, WARM_UP};
 
     #[test]
     fn reports_late_hitches_and_percentiles_across_the_full_recording() {
@@ -154,10 +157,17 @@ mod tests {
             (4096. + 512. * 8.125 + 61.) / count as f64
         );
         assert_eq!(report["max_ms"], 21.);
+        let slowest = report["slowest"].as_array().unwrap();
         assert_eq!(
-            report["slowest"],
-            serde_json::json!([[4609, 21.], [4608, 20.], [4610, 20.]])
+            slowest[..4],
+            [
+                serde_json::json!([4609, 21.]),
+                serde_json::json!([4608, 20.]),
+                serde_json::json!([4610, 20.]),
+                serde_json::json!([4096, 8.125]),
+            ]
         );
+        assert_eq!(slowest.len(), KEPT);
         assert_eq!(samples.exact.len(), EXACT_LIMIT);
     }
 }
