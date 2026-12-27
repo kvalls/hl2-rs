@@ -1,5 +1,50 @@
 # Local validation — 2026-10-05
 
+## Reading the session 84 and 87 regression pictures (2026-12-27)
+
+The saved batches contain 26 pairs. Ten are primary views, ten
+are identical companions, three are monitor feeds and three are
+generated difference masks. The largest previously listed error
+of 8.43 compares masks. Compare the original renders directly.
+
+Three primary views matched on map, host tick, final camera and
+pause state. The percentages compare the mean of stored RGB
+channels at 1280 × 720, with session 84 as the denominator.
+The center is the middle 320 × 180 pixels.
+
+| View | Tick | Full frame | Center | Exposure scale, earlier to later |
+| --- | --- | --- | --- | --- |
+| Plaza | 280 | −1.856% | −1.885% | 1.92335 to 1.85815 |
+| Weapons | 625 | −1.906% | −0.319% | 1.90856 to 1.84768 |
+| Campaign | 175 | +0.306% | +2.926% | 1.07848 to 1.07403 |
+
+One control held every underlying linear channel fixed except
+for a common multiplier equal to the ratio of the two reported
+exposures. Decode each earlier 8-bit sRGB rounding interval, allow
+clipping and round again after scaling both ends. The weapons mean
+could fall at most 1.780% under that model. The plaza mean is within
+bounds but 276,441 pixels have at least one incompatible channel.
+The center of the earlier weapons frame has 27,987 white pixels
+out of 57,600. Saturation limits the comparison. This does not
+isolate the flash or measure physical light.
+
+The saved weapons counts are 495 frames and 62 readback requests
+versus 303 and 37. Requests do not count fresh histograms. The
+renderer may reuse a previous result and the final report can
+postdate the captured frame. For a repeat comparison, record
+exposure, bloom, histogram age and camera at capture submission,
+then check the relevant region against a matched control. The
+historical images lack a verified executable identity.
+
+### Session 87 workflow coverage
+
+Workflow run 52019971876 at aed92a70 passed on Windows and macOS.
+Run 52024662548 at ba57d355 failed overall. All ten Windows steps
+passed. The hosted macOS job was cancelled without an assigned
+runner or any executed step. The annotations identify a capacity
+problem. Eleven Rust paths changed since the preceding pass.
+Keep this gap separate from ordinary play and replay results.
+
 ## Controlled gallery and cleanup results (2026-12-27)
 
 The reduced gallery retained the installed template, four makers,

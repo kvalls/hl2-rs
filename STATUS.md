@@ -1,5 +1,19 @@
 # STATUS
 
+## Session 87 capture comparison and platform coverage (2026-12-27)
+
+The plaza and weapons captures are about 1.9% darker on average.
+Their final exposure settings and readback counts differ. The
+weapons image cannot be explained by multiplying every linear
+channel by the final exposure ratio alone. No flash setting change
+is justified by these averages.
+
+Windows CI passed at ba57d355. Its macOS job ran zero steps.
+The prior macOS pass at aed92a70 leaves eleven changed Rust files
+without a matching macOS check, including danger handling, pickups
+and walker range. Only documentation changed between ba57d355
+and b38e1bfb. See validation for details.
+
 ## Gallery death delivery and simultaneous removal (2026-12-27)
 
 In an isolated simulation using 21 Canals 01a records, all four

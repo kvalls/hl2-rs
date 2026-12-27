@@ -1,5 +1,22 @@
 # MODLOG
 
+## 2026-12-27 · Interpret the saved image comparisons and CI results
+
+- Agent/model — Codex Desktop, GPT-6 family only. The chronology
+  reviewer checked image pairs, adaptation and quantization bounds.
+- Changed — Documented the primary captures and platform coverage.
+- Why — An image ranking included generated masks, and a failed
+  workflow alone did not identify which tests actually ran.
+- Tested how — Rechecked the reports, image pairs, exposure code,
+  per-channel rounding bounds, job steps, annotations and Git changes.
+- Result — The largest listed error compares derived masks. Mean
+  changes in the three primary views have different magnitudes and
+  signs. Windows passed at the last code revision. No macOS runner
+  was assigned for that revision.
+- Still open — No new captures, platform reruns or runtime changes.
+- Next — Record exposure and histogram age at the actual capture.
+  Check the code revision on macOS before claiming both platforms.
+
 ## 2026-12-27 · Death delivery and maker cleanup
 
 - Agent/model — Codex Desktop, GPT-6 family only. The endpoint
