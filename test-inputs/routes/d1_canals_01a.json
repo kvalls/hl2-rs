@@ -851,23 +851,46 @@
   "rise": true
  },
  {
-  "go": [
-   -2436,
-   4840
+  "look": [
+   90,
+   0
   ],
-  "timeout": 0.12,
+  "wait": 0.4,
+  "calm": true
+ },
+ {
+  "look": [
+   90,
+   0
+  ],
+  "keys": [
+   1,
+   0
+  ],
   "jump": true,
+  "wait": 0.12,
   "calm": true,
   "label": "out of the sewer"
+ },
+ {
+  "look": [
+   90,
+   0
+  ],
+  "keys": [
+   1,
+   0
+  ],
+  "crouch": true,
+  "wait": 1.0,
+  "calm": true
  },
  {
   "go": [
    -2436,
    4840
   ],
-  "timeout": 1.4,
-  "crouch": true,
-  "calm": true
+  "timeout": 8
  },
  {
   "go": [
@@ -940,28 +963,32 @@
    -3090,
    5964
   ],
-  "timeout": 12
+  "timeout": 12,
+  "calm": true
  },
  {
   "go": [
    -3004,
    5970
   ],
-  "timeout": 12
+  "timeout": 12,
+  "calm": true
  },
  {
   "go": [
    -2832,
    6144
   ],
-  "timeout": 12
+  "timeout": 12,
+  "calm": true
  },
  {
   "go": [
    -2838,
    6290
   ],
-  "timeout": 12
+  "timeout": 12,
+  "calm": true
  },
  {
   "go": [
@@ -969,7 +996,8 @@
    6380
   ],
   "timeout": 12,
-  "wait": 0.3
+  "wait": 0.3,
+  "calm": true
  },
  {
   "weapon": "weapon_pistol",
@@ -1074,16 +1102,44 @@
  },
  {
   "go": [
-   -2930,
-   7800
+   -2872,
+   7452
   ],
-  "timeout": 14,
-  "label": "past two barnacles"
+  "timeout": 12,
+  "wait": 0.3
+ },
+ {
+  "weapon": "weapon_pistol",
+  "look": [
+   -2880,
+   7893,
+   232
+  ],
+  "attack": true,
+  "wait": 5.0,
+  "calm": true,
+  "timeout": 8.0,
+  "label": "shoots a barnacle"
  },
  {
   "go": [
-   -2930,
-   7950
+   -2908,
+   7560
+  ],
+  "timeout": 12,
+  "label": "past the other one"
+ },
+ {
+  "go": [
+   -2915,
+   7760
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -2915,
+   7935
   ],
   "timeout": 12
  },

@@ -3,18 +3,17 @@
 ## 2026-12-27 - Thread priority on Windows measured; d1_canals_01a walked to its barnacle hall
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`), session 88. No subagents.
-- Changed: documents and two routes. O34 is measured and done. The route of `d1_canals_01a` has 170 steps now: out by
+- Changed: documents and two routes. O34 is measured and done. The route of `d1_canals_01a` has 175 steps now: out by
   the window after the gallery, over the wrecked van, around two barnacles, up into the pipe, out of the sewer, the
   bridge over the mud. The route of `d1_trainstation_03` no longer waits 40 s for a break-in that has already begun.
 - Why: O34 waited for a Windows machine; `d1_canals_01a` is the next map of the campaign playtest.
 - Tested how (Windows 11, Ryzen 7 3700X, RTX 3070, the build of `e4175385`): 24 metrocops with and without ten busy
-  threads beside the game; the routes of all six finished maps at `--speed 6`; twelve walks through `d1_canals_01a`.
+  threads beside the game; the routes of all six finished maps at `--speed 6`; fifteen walks through `d1_canals_01a`.
 - Result: thread priorities change nothing on a quiet machine and take a third off the slow frames on a busy one
   (docs/performance.md). `d1_trainstation_01`, `_02`, `_03`, `_05`, `_06` and `d1_canals_01` are walked from start to
   exit with 97 to 100 health. All 104 replays pass. No fault of the game was found on the way through `d1_canals_01a`.
-- Still broken or not tested: `d1_canals_01a` is not walked to its exit. The best walk got to step 139 with 12
-  health and was caught by a barnacle; another one fell back into the sewer's pool and died there. Its explosive barrels
-  under the bridge were not set off. The map was not walked in the retail game, and no pictures of it were looked at.
+- Still broken or not tested: `d1_canals_01a` is not walked to its exit. The best walk got to step 145 of 175
+  with 88 health; there the map pushes the player into a pit of barnacles, which he has to shoot first. The map was not walked in the retail game, and no pictures of it were looked at.
 - Plugin rules read: yes; exceptions: none.
 - Next: the same route to the exit, then the same walk in the retail game.
 
