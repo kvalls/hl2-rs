@@ -1,5 +1,26 @@
 # Sources and native research
 
+## A move can arrive short (2026-12-27)
+
+Use a flat route, one actor, a nonrepeatable sequence with
+Run and an empty action. Submit one, two or three requests
+before the first 15 ms step. At X 64 the actor arrived at
+34 and the begin and end counters both changed once on 49.
+Repeating on 48 delayed completion to 63. Repeating on 49
+reached the trace but caused no further move.
+
+A repeat at 34 exposed a difference. At 128 units per second
+the remaining distance was 0.64. Session 87 reached X 64
+on 34. At c9bc6d7b the actor waited at 63.359974 through 48.
+The latter controller checks for a scripted target less than
+one unit away before the ordinary stand test. It uses arrival
+yaw as the marker here. Both placed the actor at X 64 on 49.
+
+With fresh short moves, both waited at 0.1. Only the earlier
+PR waited at 0.1001, 0.25, 0.64 and 0.9999. Both moved
+immediately at exactly 1. This test used synthetic motion
+and did not measure rendered clips or the retail cutoff.
+
 ## Scope of replay evidence at 4b856027 (2026-12-27)
 
 The newer PR 5 activity case keeps its four labels and tick

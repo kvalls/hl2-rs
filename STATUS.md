@@ -1,5 +1,16 @@
 # STATUS
 
+## Arrival position and audio history (2026-12-27)
+
+A controlled scripted move reported arrival in both revisions
+while the actor positions differed for 15 steps. At 0.64 units
+remaining, b38e1bfb took the last step. PR 5 c9bc6d7b waited
+until placement. Both fired their counters on the same step.
+
+Older Station 02 audio reports have fresh cue names on entry
+and exit. The barrier uses one name for both play and stop.
+Do not infer playback from the name alone.
+
 ## Reading replay results across the PR 5 update (2026-12-27)
 
 The paired tests above and below used c9bc6d7b unless a

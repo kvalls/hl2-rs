@@ -1,5 +1,24 @@
 # MODLOG
 
+## 2026-12-27 · Inspect arrival positions and fresh sound names
+
+- Agent/model — Codex Desktop, GPT-6 family only. The review
+  agent checked the cue history and its retention limits.
+- Changed — Added arrival-distance, repeat timing and sound
+  history controls to the research notes.
+- Why — An arrival flag can precede placement. The last 64
+  sound names omit the operation that produced each name.
+- Tested how — Ran three isolated Windows scene tests on each
+  paired revision. Checked two older reports against the
+  newer sound predicates and the authored barrier links.
+- Result — Repeating a request one step before placement
+  delayed completion. Both original audio failures remain.
+  The newer presence checks accepted the saved cue lists.
+- Still open — Native distance threshold, actor presentation,
+  actual sound producer, operation and playback unverified.
+- Next — Check both the final moving step and placement.
+  Correlate sound operation and source with each visit.
+
 ## 2026-12-27 · Verify what the newer replay comparison covers
 
 - Agent/model — Codex Desktop, GPT-6 family only. Review

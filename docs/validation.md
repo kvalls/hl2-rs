@@ -1,5 +1,25 @@
 # Local validation — 2026-10-05
 
+## Establish whether a sound name is new (2026-12-27)
+
+The 4b856027 checks inspect a rolling list of 64 names.
+One match survives 63 further appends. For consecutive
+samples from one history, find the longest suffix of the
+earlier list that can be a prefix of the later one. Count
+matches after that prefix to bound fresh entries from below.
+
+On the saved Station 02 walk, the four checked stops had
+at least 10, 15, 20 and 14 new concrete-step entries since
+their preceding samples. No sample had the suit. A sprint
+command alone does not establish actual sprint speed.
+
+At the barrier both approaches and both outside samples
+contained a new matching cue. Three authored triggers use
+a start-touch play and an end-touch stop on the same named
+sound. The list omits the operation and can include requests
+that did not reach playback. Keep visit, emission and playback
+checks separate. Both saved runs failed the general audio gate.
+
 ## Check how many replays actually ran (2026-12-27)
 
 For a fresh full selection at 4b856027, use FRESH=1 with no
