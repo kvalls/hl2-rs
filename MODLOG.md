@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-27 • Check transfer history for the ally and crate
+
+- Agent/model — Codex Desktop, GPT-6 family.
+- Changed — Documented the exact identity, position and velocity checks at the map boundary.
+- Why — An arrival name can change and a finite vector can still differ from the original motion.
+- Tested how — Exercised the isolated 079a575c transfer assertions on synthetic records with 21 independent changes. Reviewed the separate round-trip source tests for props.
+- Result — Eleven changes failed and ten were accepted. An offset of 2.999 units passed while exactly three failed.
+- Still open — No build, gameplay or execution of the separate source tests. Synthetic incomplete records need not be possible from the actual host.
+- Next — Check both source homes and the post-install crate body without rejecting unrelated legitimate arrivals.
+
 ## 2026-12-27 • Separate campaign and console load evidence
 
 - Agent/model — Codex Desktop, GPT-6 family.

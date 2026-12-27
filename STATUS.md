@@ -1,5 +1,9 @@
 # STATUS
 
+## 2026-12-27 • Trace excluded controls by source identity
+
+The Station 01 transfer check at 079a575c rejects an outside control under its original name. A synthetic renamed arrival with that same outside home identity passes. Track both excluded homes independently of names. The archive lacks the necessary transfer history. No observed stray arrival is claimed.
+
 ## 2026-12-27 • Verify the actual state carried across station loads
 
 The older Station 01–03 report satisfies all nine individual transition witnesses reviewed at 079a575c. Its two crossings also retain all reported non-clock inventory fields. It lacks the newer history needed to check transferred props. The full newer check is unverified.

@@ -1,5 +1,11 @@
 # Local validation — 2026-10-05
 
+## 2026-12-27 • Distinguish the arrival record from later gameplay
+
+At 079a575c the host records arrivals after state transfer and before view installation. The dedicated transfer check requires the two inside names once each, matching home records, active state and positions within three units. The ally checks health 17, an SMG and 45 rounds at ticks 98, 101 and 160. The crate requires a finite velocity vector in the arrival record. Changing its value alone leaves this check green.
+
+Follow each controlled source ID across the boundary. Reject either outside home even if its name changes. Compare the same crate after installation, accounting for sleep and disabled motion. Keep the separate like-named prop round-trip check for linear and angular velocity. A synthetic repeated destination ID can escape the fixture predicate, but the normal host constructs the rows from unique keys.
+
 ## 2026-12-27 • Invalid console load and direct restart
 
 The earlier console report retains identical player and gameplay payloads at the missing-map request and recovery. The newer checks accept the load suffix, player and clock continuity, console state and final readiness. The inventory reset and two error witnesses fail on this older report. The later input adds an initial inventory sample, and the saved error wording and dialog fields differ. Synthetic loss of inventory or entities at recovery leaves those same results unchanged. Compare scene identity and relevant gameplay fields under the actual pause policy before accepting a recovery.
