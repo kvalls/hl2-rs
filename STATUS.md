@@ -1,5 +1,9 @@
 # STATUS
 
+## 2026-12-27 • Check what the player can do after the airboat exit
+
+The older Canals 06 report ends with no ride, grounded feet and a stuck player overlapping the same boat by 11.06 units. The final feet are only 92.13 horizontal units from the boat position sampled 140 host ticks earlier. A new run needs a contemporaneous boat pose and actual movement after exit. This history failed audio and differs from the later supply expectations. No current gameplay result.
+
 ## 2026-12-27 • Moving support and retained impact positions
 
 The old Station 02 centered pallet misses a later four-unit world target by a wide margin. The actor underneath it also walks. Their horizontal separation stays below 0.59 over 61 saved samples. Compare actor motion, prop support and object lifetime independently before changing physics. The archived reports lack the newer watched field. No current replay verdict.

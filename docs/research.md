@@ -1,5 +1,13 @@
 # Sources and native research
 
+## 2026-12-27 • Read layout, elapsed time and visible results separately
+
+In six archived HUD layouts the four panels move by exactly the chosen frame inset. At 3440 × 1440 those insets are 0, 760, 440 and 568 for fit, normal, wide16x9 and wide16x10. Against fit, all changes above eight RGB levels occur in rows 1296 through 1403. Thousands are outside the union of the two sets of four panel rectangles. The host reports layout before animation. At 1920 × 1080 fit and wide16x9 report identical layouts and 126 quads. Their maximum channel difference is five.
+
+The light-on samples at tick 120 both report 1.785 simulation seconds and suit power 100. Battery is 98.0079 in Station 02 and 98.0152 in the expansion background. The host passes virtual frame time when running. The same simulation tick does not require identical battery bits. The two samples alone establish no difference in drain rate.
+
+The historical sharp and blurred weapon pictures have identical top 300 rows. All 19,115 pixels changing by more than two levels fall inside the independent 22,091-pixel motion mask. Only the first of five frames shows the diagnostic in each positive burst. At 079a575c the first ordinary attack and capture move from 100 and 107 to 101 and 108 in the generated sequence. The new shader diagnostic measures a different quantity.
+
 ## 2026-12-27 • A moving reference in Station 02
 
 At ticks 160 through 460, sampled every five ticks, the centered and tipped pallet histories have identical actor origins, yaw and animation names. The actor is idle at 350 and walking at 355. The centered pallet first leaves the four-unit tolerance in this interval at 360. Through 460 its origin stays about 76.75 to 76.78 above the actor, ending 69.33 from the fixed target. The tipped pallet stays on the floor. Measure the support track before diagnosing a contact failure. No collision normal or cause of the walk was observed.

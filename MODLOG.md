@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-27 • Review HUD, weapon images, supplies, debris and the airboat
+
+- Agent/model — Codex Desktop, GPT-6 family. Research subagents checked supply identity, fragment lifetime and the vehicle report.
+- Changed — Documented the measurements and their limits at b38e1bfb and 079a575c.
+- Why — An isolated check can miss a change in object identity, a blocked exit or a visible frame.
+- Tested how — Compared three ultrawide pairs and one widescreen pair from six archived HUD pictures. Checked three battery records, 50 weapon frames and saved fragment and boat reports. Changed individual fields in isolated checks.
+- Result — All 19,115 changed weapon pixels above two levels were inside the separate motion mask. Two fragments had already started fading at tick 200. The boat overlap survives in the archive.
+- Still open — Audio errors remain. Original executable identities, current builds and live retail behavior were not verified.
+- Next — Check actual movement after release, track pickup and fragment IDs, and inspect pixels with the corresponding layout and animation state.
+
 ## 2026-12-27 • Check what the Station 02 replay measurements establish
 
 - Agent/model — Codex Desktop, GPT-6 family. Research subagents independently checked pose reporting, input changes, cue histories and grenade records.

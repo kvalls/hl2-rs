@@ -1,5 +1,11 @@
 # Local validation — 2026-10-05
 
+## 2026-12-27 • Track the same object through the outcome
+
+- For supplies, join by spawn ID and class through collection, record the carried ID and compare armor immediately before and after the battery touch. The isolated 079a575c assertions can accept an already removed same-name substitute or armor already at 15. The body flag combines dynamic and enabled. A false value alone does not identify which changed.
+- For debris, track parent and ID through transparency and removal. At tick 200 the saved seven fragments of one pallet include two with alpha 153 and five with 255. This is three seconds after simulation start. The turn away occurs before the first scheduled fade and the next sample is 17.4 seconds later. The same counters with no partial fade satisfy the isolated check.
+- For vehicles, check horizontal travel and continued control of the same vehicle. The archived fast sample is about 1,288 horizontal units from seated. The isolated distance comparison would also accept vertical travel. In synthetic data aligned to expectations, changing the fast vehicle ID or losing control at speed escaped both vehicle and outcome checks. Keep the archived audio failure, missing supplies and 12 unequal projected fields separate from these controls.
+
 ## 2026-12-27 • Verify identity and operation with the measurement
 
 - Match map, revision, full command sequence, tick and entity. Of 13 body inputs compared from b38e1bfb to 4b856027, five are identical, five add only watch actions and three change the starting view. All 477 saved labels and ticks match. None supplies watched poses. Check body availability, enabled state and survival separately.
