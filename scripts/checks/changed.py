@@ -23,7 +23,7 @@ TABLE: list[tuple[str, Callable[[str, Facts], bool]]] = [
     (r"^plugins/hl2-map-extensions/.*\.rs$", NOTHING),
     (r"^scripts/checks/(replays|images)\.py$", lambda path, check: check["code_changed"]),
     (r"^scripts/checks/", NOTHING),
-    (r"^test-inputs/(expected/)?[^/]+\.json$",
+    (r"^test-inputs/(expected/(windows/)?)?[^/]+\.json$",
      lambda path, check: path in check["inputs"] or path.rpartition("/")[0] + "/" in check["inputs"]),
     (r"\.(wesl|wgsl)$", lambda path, check: "pictures" in check["about"]),
     (r"^crates/(source-ui|hl2-ui)/", lambda path, check: check["group"] == "ui" or "console" in check["about"]),

@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import replays
 from replays import (campaign_witnesses, check_passerby_progress, console_map_witnesses, EXACT, EXPECTED,
-                     Failure, outcome_differences, Run, selected)
+                     expected_file, Failure, outcome_differences, Run, selected)
 
 
 class PasserbyProgress(unittest.TestCase):
@@ -73,6 +73,15 @@ class Outcomes(unittest.TestCase):
 
     def test_every_exact_fixture_exists(self):
         self.assertEqual({name for name in EXACT if not (EXPECTED / f"{name}.json").exists()}, set())
+
+    def test_a_platforms_own_outcomes_stand_beside_shared_ones(self):
+        own = {path.name for path in (EXPECTED / "windows").glob("*.json")}
+        self.assertTrue(own)
+        self.assertEqual({name for name in own if not (EXPECTED / name).exists()}, set())
+        fixture = min(own).removesuffix(".json")
+        self.assertEqual(expected_file(fixture, "Windows").parent, EXPECTED / "windows")
+        self.assertEqual(expected_file(fixture, "Darwin").parent, EXPECTED)
+        self.assertEqual(expected_file("bevy-movement", "Windows").parent, EXPECTED)
 
 
 class ReplaySelection(unittest.TestCase):

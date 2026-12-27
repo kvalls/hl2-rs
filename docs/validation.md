@@ -3538,7 +3538,9 @@ three layers:
    more gibs go than came; `pallet-gibs-fade` checks the debris design (one stable set of 7 gibs,
    none vanishes while in view or before its fade delay, all gone by the end). A difference is either a regression or an intended change;
    after reviewing it, `UPDATE_EXPECTED=1` records the new outcomes (review the diff of the expected
-   files). The outcomes were recorded on macOS; physics on another platform may differ slightly.
+   files). The outcomes were recorded on macOS. Where another processor's rounding takes a thrown or
+   pushed body elsewhere, a platform has a file of its own that is used there instead:
+   `test-inputs/expected/windows/<fixture>.json` (`airboat`, `frag-wall`, `player-walk-into-boxes`).
 
 `coverage` fails when a fixture is neither used by a UI check nor listed with its map, so a new
 fixture is never silently left out.

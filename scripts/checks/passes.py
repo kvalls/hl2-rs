@@ -28,7 +28,7 @@ from typing import Iterable, Optional
 # Files neither the game nor a check reads while it runs. The executable stands for the Rust
 # sources, `code` for replays.py, and the recorded inputs for the fixtures.
 NOT_READ = re.compile(r"(\.md|\.rs)$|^(docs|scripts|\.agents|\.claude|\.github|\.vscode)/|^launch-[^/]*$"
-                      r"|(^|/)Cargo\.(toml|lock)$|^test-inputs/(expected/)?[^/]+\.json$|^(LICENSE|\.gitignore)$")
+                      r"|(^|/)Cargo\.(toml|lock)$|^test-inputs/(expected/(windows/)?)?[^/]+\.json$|^(LICENSE|\.gitignore)$")
 # Folders of data; what Git ignores in them counts too.
 READ = ("cfg", "plugins", "profiles", "test-inputs")
 # Results kept for each check, so that going back to an earlier state finds its pass.

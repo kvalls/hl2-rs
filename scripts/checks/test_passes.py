@@ -244,6 +244,7 @@ class Changed(unittest.TestCase):
             ("some/new/file", True, True, True, True),
             ("test-inputs/bevy-door.json", False, True, False, True),
             ("test-inputs/expected/bevy-door.json", False, True, False, False),
+            ("test-inputs/expected/windows/bevy-door.json", False, False, False, False),
             ("scripts/checks/replays.py", False, False, True, False),
         ):
             checks = (self.MENU, self.PLAY, self.SHADOWS, self.COVERAGE)

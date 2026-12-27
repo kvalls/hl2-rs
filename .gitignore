@@ -37,6 +37,8 @@
 !/profiles/README.md
 !/test-inputs/*.json
 !/test-inputs/expected/*.json
+!/test-inputs/expected/windows/
+!/test-inputs/expected/windows/*.json
 !/test-inputs/performance-research/*.json
 !/test-inputs/objectives/*.json
 !/test-inputs/routes/

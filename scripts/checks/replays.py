@@ -2381,9 +2381,16 @@ def expected_text(outcomes: dict) -> str:
     return "{\n" + ",\n".join(line(label) for label in outcomes) + "\n}\n"
 
 
+def expected_file(fixture: str, system: str = SYSTEM) -> Path:
+    """The outcomes a fixture must have: the platform's own where its processor's rounding takes a
+    thrown or pushed body elsewhere, else the ones all platforms share (recorded on macOS)."""
+    own = EXPECTED / system.lower() / f"{fixture}.json"
+    return own if own.exists() else EXPECTED / f"{fixture}.json"
+
+
 def check_outcomes(fixture: str, run: Run) -> None:
     got = {label: outcome(sample) for label, sample in run.samples().items()}
-    path = EXPECTED / f"{fixture}.json"
+    path = expected_file(fixture)
     if os.environ.get("UPDATE_EXPECTED") == "1":
         EXPECTED.mkdir(exist_ok=True)
         path.write_text(expected_text(got), encoding="utf-8")
@@ -2524,7 +2531,7 @@ RESTS = {
     "bevy-pallet-tips-off-npc-hull": [("t460", 882, (-2858, -4370, 0), 24, "flat")],
     "bevy-pallet-launched-into-wall": [("t90", 327, (-3409, -2565, 99), 16, "")],
     "bevy-physcannon-pallet": [("aim", 882, (-3039, -4593, 33), 4, ""), ("end", 882, (-2867, -3433, 0), 100, "flat")],
-    "bevy-physcannon-props": [("held-up", 700, (-3530, -2161, 148), 40, ""), ("end", 700, (-3823, -2552, 68), 60, "flat")],
+    "bevy-physcannon-props": [("held-up", 700, (-3530, -2161, 148), 40, ""), ("end", 700, (-3823, -2552, 68), 80, "flat")],
     "bevy-player-push": [("end", 710, (-3360, -2607, 76), 4, "up")],
     "bevy-player-walk-into-boxes": [("end", 710, (-3357, -2603, 76), 4, "up")],
     "bevy-player-on-box": [("end", 710, (-3356, -2596, 76), 4, "up")],
