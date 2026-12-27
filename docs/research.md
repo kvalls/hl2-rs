@@ -1,5 +1,28 @@
 # Sources and native research
 
+## Scope of replay evidence at 4b856027 (2026-12-27)
+
+The newer PR 5 activity case keeps its four labels and tick
+20 animation request. It also sends ForceSpawn on tick 1.
+The earlier PR 5 camera was already offset from b38e1bfb.
+All three archived reports differ from the PR expectation
+in player feet at all four labels. Only the earlier trace
+also differs in I/O. None contains the requested actor among
+the 20 sampled animation rows per label.
+
+The new activity check tests for a loaded idle by name at
+two labels. In a synthetic control two different entity IDs
+with different sample times satisfied it. Verify identity
+across the samples and check pause stability between samples
+inside the pause. The resolved label precedes the pause.
+
+For the door input case use the fixture's exact field set.
+The earlier report differed at all three labels in I/O.
+The general count tolerances alone accepted it. The altered
+closed pose still escaped the pose and outcome checks.
+These are comparisons of saved data. They cannot establish
+a result for a new launch.
+
 ## Repeated movement requests before the first tick (2026-12-27)
 
 In the ordinary controller path, submitting one key twice

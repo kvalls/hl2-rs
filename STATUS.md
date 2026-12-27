@@ -1,5 +1,17 @@
 # STATUS
 
+## Reading replay results across the PR 5 update (2026-12-27)
+
+The paired tests above and below used c9bc6d7b unless a
+different revision is named. PR 5 moved to 4b856027. The
+activity fixture now forces a template spawn on the first
+tick. The door input fixture still checks I/O exactly.
+Freshness and selection are separate. A reduced control with
+CHANGED and FRESH selected zero checks after a settings
+signature change and an empty path diff.
+
+No build or fresh replay of 4b856027 was performed here.
+
 ## Closed door coverage and movement notifications (2026-12-27)
 
 All three saved Station 02 reports put both door probes at

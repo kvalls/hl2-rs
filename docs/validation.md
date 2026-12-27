@@ -1,5 +1,24 @@
 # Local validation — 2026-10-05
 
+## Check how many replays actually ran (2026-12-27)
+
+For a fresh full selection at 4b856027, use FRESH=1 with no
+CHANGED or subset filter and verify the launch list and
+executed count. Keep ordinary, real-time, omitted and reused
+checks separate. A zero failure count can cover zero runs.
+
+In an isolated decision test two previously successful cases
+had a changed shared signature and an empty file diff.
+Default selection and FRESH each kept both. CHANGED omitted
+both even with FRESH set. The path filter runs before the
+freshness test and the real-time exception.
+
+In another control a signature change during a full selection
+prevented both new results from being saved while the complete
+marker advanced. Check that the input signature stays stable
+from selection through retention. These tests used no real
+cache and do not establish that a previous run skipped work.
+
 ## Closure and movement controls (2026-12-27)
 
 At tick 240 of bevy-door-inputs require exactly one live,

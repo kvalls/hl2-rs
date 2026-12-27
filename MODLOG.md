@@ -1,5 +1,24 @@
 # MODLOG
 
+## 2026-12-27 · Verify what the newer replay comparison covers
+
+- Agent/model — Codex Desktop, GPT-6 family only. Review
+  agents tested door comparisons and replay selection.
+- Changed — Added revision boundaries for replay evidence
+  and checks for target presence, exact fields and execution.
+- Why — A changed fixture or omitted comparison argument
+  can change the interpretation of a saved report.
+- Tested how — Matched 104 paths across nine PR 5 commits.
+  Applied selected calculations to two sets of three saved
+  reports and varied selection inputs in memory.
+- Result — The newer activity predicate requires an actor
+  absent from the archives. Omitting exact I/O hid all three
+  earlier door differences. A reduced empty run returned zero.
+- Still open — Both historical batch audio failures remain.
+  No recent host, full runner, installed cache or CI test.
+- Next — Check launched cases, their settings and identities,
+  then inspect fresh actor and both closed door poses.
+
 ## 2026-12-27 · Verify both leaves and count movement updates
 
 - Agent/model — Codex Desktop, GPT-6 family only. The review
