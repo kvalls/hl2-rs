@@ -1,5 +1,23 @@
 # MODLOG
 
+## 2026-12-27 · Verify both leaves and count movement updates
+
+- Agent/model — Codex Desktop, GPT-6 family only. The review
+  agent measured the leaf poses and tested altered reports.
+- Changed — Added a closure control and distinguished request,
+  stored goal, update and displacement in movement checks.
+- Why — An aggregate outcome can miss an open leaf. A single
+  stored goal can still have multiple pending notifications.
+- Tested how — Evaluated three stored reports under four sets
+  of replay predicates. Ran two Windows controller tests per
+  revision, retaining the nonlooping track rejection.
+- Result — All twelve door checks missed the synthetic open
+  leaf. One, two and three same-key requests moved equally.
+- Still open — No new packaged run, scene response to repeated
+  arrivals, live retail check or change to the replay suite.
+- Next — Assert both closed poses by ID and follow the ordered
+  movement updates into scene progress.
+
 ## 2026-12-27 · Same-time outputs and duplicate inputs
 
 - Agent/model — Codex Desktop, GPT-6 family only. Review

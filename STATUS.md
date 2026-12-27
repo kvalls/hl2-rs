@@ -1,5 +1,16 @@
 # STATUS
 
+## Closed door coverage and movement notifications (2026-12-27)
+
+All three saved Station 02 reports put both door probes at
+the midpoint on closure. A test copy with one leaf left open
+still passed the door predicates. This is a coverage gap.
+The batch also retains its earlier audio failure.
+
+Repeated movement requests at the same key can leave one goal
+and multiple updates. In flat-ground controls the duplicates
+did not increase distance. Check arrival updates separately.
+
 ## Connection order and duplicate requests (2026-12-27)
 
 Two simultaneous SetValue connections leave different values

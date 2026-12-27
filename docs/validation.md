@@ -1,5 +1,25 @@
 # Local validation — 2026-10-05
 
+## Closure and movement controls (2026-12-27)
+
+At tick 240 of bevy-door-inputs require exactly one live,
+visible row for each of leaves 350 and 351. Rotate the local
+vector (0, 47, 0) by each reported rotation and add its pivot.
+In all three reports both points meet at the midpoint within
+0.000005 units. Keep the four completions and ray hit on 351.
+Substitute only the inside-open rotation of 350. The probes
+separate by 66.468 units. The existing door predicates and
+normalized outcomes missed that change at d021b5ee, 40f8c4b2,
+b38e1bfb and c9bc6d7b. A one-unit midpoint check catches it.
+This measures sample points and does not prove a collision seal.
+
+For the controller use a synthetic looping Run at 128 units
+per second. At b38e1bfb and c9bc6d7b the first three active
+15 ms steps gave X positions 1.92, 3.84 and 5.76 rounded
+from rest for one, two or three requests to X 64. The first
+fixture lacked the loop flag and returned UnsupportedLocomotion.
+That rejection is separate from the positive distance checks.
+
 ## Distinguish ties from repeated requests (2026-12-27)
 
 Use two assignments to one counter in property order 2, 7.

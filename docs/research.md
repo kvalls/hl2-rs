@@ -1,5 +1,24 @@
 # Sources and native research
 
+## Repeated movement requests before the first tick (2026-12-27)
+
+In the ordinary controller path, submitting one key twice
+retains a single goal. The pending queue can contain updates
+from both requests. While paused, the controller returned
+none. The first resumed tick gave one notification per
+request followed by one moving update on a flat route.
+
+The effect is visible when the destination changes. At the
+current point then a distant point the first update still
+reported Arrived, followed by two Moving updates. Reversing
+the requests gave Moving then Arrived without travel. Two
+requests at the current point gave two Arrived updates.
+A second event ID for a busy actor was blocked separately.
+
+These are isolated controller observations. Neither equivalent
+scene progress nor duplicate arrival side effects follow from
+these counts. Link traversal takes a different path.
+
 ## What an ordered output trace proves (2026-12-27)
 
 The PR 5 classname change leaves the relative order of repeated
