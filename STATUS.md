@@ -1,5 +1,9 @@
 # STATUS
 
+## 2026-12-27 • Verify each light in the captured view
+
+Both bright bands appear in the archived Canals lamp pair. Either band alone can satisfy the joint threshold. The Station 02 shadow samples agree on the actor pose, about 64.56 units from its setup position. Compare the sampled pose and per-band changes before diagnosing missing lighting. The newer combined captures remain untested here.
+
 ## 2026-12-27 • Check what the player can do after the airboat exit
 
 The older Canals 06 report ends with no ride, grounded feet and a stuck player overlapping the same boat by 11.06 units. The final feet are only 92.13 horizontal units from the boat position sampled 140 host ticks earlier. A new run needs a contemporaneous boat pose and actual movement after exit. This history failed audio and differs from the later supply expectations. No current gameplay result.

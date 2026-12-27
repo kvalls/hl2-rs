@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-27 • Check lamp bands and flashlight regions independently
+
+- Agent/model — Codex Desktop, GPT-6 family.
+- Changed — Documented the spatial evidence for lamp emission, shadows and first-person weapon lighting.
+- Why — An aggregate can conceal a missing band and the sampled actor can move after setup.
+- Tested how — Recomputed signed RGB changes in 17 archived images with their reports and eight saved weapon inputs. Applied both isolated lamp checks to individual band counts.
+- Result — Each band alone passed the joint threshold. The off weapon pair matched throughout. The checked region held between 19.4 and 85.1 percent of the brighter pixels across the three lit weapon pairs.
+- Still open — Historical frame counts and battery values can differ. The original executable identities, new captures and live retail behavior were not tested.
+- Next — Compare the two bands separately, verify the sampled actor and report both the selected area and the whole image.
+
 ## 2026-12-27 • Review HUD, weapon images, supplies, debris and the airboat
 
 - Agent/model — Codex Desktop, GPT-6 family. Research subagents checked supply identity, fragment lifetime and the vehicle report.

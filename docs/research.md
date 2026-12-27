@@ -1,5 +1,11 @@
 # Sources and native research
 
+## 2026-12-27 • Lamp and flashlight image evidence
+
+Two nonempty bands at rows 513–536 and 543–565 account for 13,312 and 12,407 brighter pixels in the saved Canals 01 pair. The largest channel increase is 201. No channel decreases and the top 490 rows match exactly. At b38e1bfb the comparison uses separate launches. At 079a575c it requests successive pictures in one run. The same combined threshold of more than 10,000 brighter pixels accepts either saved band alone.
+
+The Station 02 actor at tick 120 matches across Low, Medium and High in reported origin, yaw and animation. Its position differs by 64.56 units from the tick 1 command. High against Medium has 86,892 darker pixels in the actor view and 29,331 in the fence view. Fence High has 162,177 pixels brighter than the solid-mask control. These counts use more than eight levels of signed change in at least one channel. They identify differences in the views without identifying an individual caster.
+
 ## 2026-12-27 • Read layout, elapsed time and visible results separately
 
 In six archived HUD layouts the four panels move by exactly the chosen frame inset. At 3440 × 1440 those insets are 0, 760, 440 and 568 for fit, normal, wide16x9 and wide16x10. Against fit, all changes above eight RGB levels occur in rows 1296 through 1403. Thousands are outside the union of the two sets of four panel rectangles. The host reports layout before animation. At 1920 × 1080 fit and wide16x9 report identical layouts and 126 quads. Their maximum channel difference is five.

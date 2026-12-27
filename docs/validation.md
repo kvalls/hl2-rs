@@ -1,5 +1,9 @@
 # Local validation — 2026-10-05
 
+## 2026-12-27 • Keep the comparison rectangle with the count
+
+In the saved Station 02 weapon lighting controls, restrict the rectangle to 35–85 percent of width and 40–87 percent of height, truncating to integer edges. Count a pixel once if any channel increases by more than eight. Pistol portrait has 35,385 inside out of 41,594 overall. Pistol landscape has 18,299 of 39,841. SMG landscape has 2,222 of 11,436. The upper 40 percent matches exactly in each pair. The off pair is identical throughout. These rectangles exclude different fractions of changed pixels. A count alone cannot rank beam strength between views.
+
 ## 2026-12-27 • Track the same object through the outcome
 
 - For supplies, join by spawn ID and class through collection, record the carried ID and compare armor immediately before and after the battery touch. The isolated 079a575c assertions can accept an already removed same-name substitute or armor already at 15. The body flag combines dynamic and enabled. A false value alone does not identify which changed.
