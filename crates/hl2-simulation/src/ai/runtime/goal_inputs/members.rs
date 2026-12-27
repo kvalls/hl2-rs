@@ -1,5 +1,6 @@
 //! Who takes part in a goal (SDK 2013 ai_goalentity.cpp). Activate and Deactivate mean nothing to
-//! a goal that already is what they ask for. An active goal looks again for the NPCs it names
+//! a goal that already is what they ask for, except that Deactivate of a busy goal always lets
+//! everyone it names go (`actbusy_goal_input`). An active goal looks again for the NPCs it names
 //! 0.1 s after one appeared, and switches on only those that are new to it: a behavior that has
 //! ended does not begin again because somebody else came.
 use super::AiRuntime;

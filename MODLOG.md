@@ -1,5 +1,31 @@
 # MODLOG
 
+## 2026-12-27 - The woman at the kitchen door lets the player in again
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`), session 88. No subagents.
+- Changed:
+  - `Deactivate` of an `ai_goal_actbusy` lets everyone it names go, also when the goal never was active
+    (`ai/runtime/goal_inputs.rs`; Source SDK `game/server/hl2/ai_behavior_actbusy.cpp`,
+    `CAI_ActBusyGoal::InputDeactivate`). Such a goal keeps people busy by `ForceNPCToActBusy` alone.
+  - The walker of playtests runs on with bare hands, presses Use again where a step asks for it (`again`), stays at a
+    mounted gun only while he has it, takes a foe for one only where a bullet gets there, and walks on while he shoots
+    at whom he cannot hurt.
+  - A profile names what the main thread does between two frames and what the render thread did unnamed.
+- Why: the owner watched the walker push against the woman who looks out of a kitchen in `d1_trainstation_03`. She
+  should leave when the player comes near. `aed92a70` (2026-12-26) had given every kind of goal the rule that an
+  inactive one ignores `Deactivate`.
+- Tested how (Windows 11, Ryzen 7 3700X, RTX 3070): the walk through `d1_trainstation_03` in the builds of session 84,
+  session 87 and today with the entity log: she leaves in the first, stays in the second, leaves again now; a unit
+  test; the installed maps read for goals of this kind.
+- Result: the fault was in main since session 87 and reached five maps: `d1_trainstation_03` (three people),
+  `d1_trainstation_06`, `d1_canals_07`, `d1_canals_08` and `ep1_c17_02b`.
+  The map can be walked from its start to its exit again with full health (its route goes round the cabinet in the
+  second floor's hall now).
+- Still broken or not tested: the other four maps were not played. Retail was not run again for this; its picture of
+  the place from session 81 shows the doorway empty.
+- Plugin rules read: yes; exceptions: none.
+- Next: `d1_canals_01a` to its exit in both games.
+
 ## 2026-12-27 - Steadier frames: direct drawing everywhere, a suit that stands still, cheaper lines to the sun
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`), session 88. No subagents.

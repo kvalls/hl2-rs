@@ -1,5 +1,6 @@
 //! Whom an active goal takes in, and when (`goal_inputs::members`, SDK 2013 ai_goalentity.cpp).
 use super::{entity, player_at, run, Rig};
+use crate::ai::actbusy::ActBusy;
 use crate::ai::runtime::AiRuntime;
 use crate::entities::Scene;
 use crate::npc::Controller;
@@ -131,8 +132,8 @@ fn a_removed_goal_lets_its_members_go() {
     assert!(!assaults(&r, 0) && r.ai.rally_locks.is_empty());
 }
 
-#[test]
-fn start_active_actbusy_goals_enable_their_actors_at_spawn() {
+/// Two cops and a busy goal for the first of them.
+fn plaza(start_active: &str) -> Rig {
     let world = World {
         entities: vec![
             entity(&[
@@ -148,7 +149,7 @@ fn start_active_actbusy_goals_enable_their_actors_at_spawn() {
             entity(&[
                 ("classname", "ai_goal_actbusy"),
                 ("actor", "plaza_cop"),
-                ("StartActive", "1"),
+                ("StartActive", start_active),
                 ("busysearchrange", "9999"),
             ]),
         ],
@@ -166,8 +167,30 @@ fn start_active_actbusy_goals_enable_their_actors_at_spawn() {
     };
     r.ai.enabled = true;
     run(&mut r, 1, player_at(-3000.));
-    let busy = |id: usize| &r.ai.actors[&id].class.cop().unwrap().actbusy;
-    assert!(busy(0).enabled);
-    assert_eq!((busy(0).goal, busy(0).search_range), (Some(2), 9999.));
-    assert!(!busy(1).enabled);
+    r
+}
+fn busy(r: &Rig, id: usize) -> &ActBusy {
+    &r.ai.actors[&id].class.cop().unwrap().actbusy
+}
+
+#[test]
+fn start_active_actbusy_goals_enable_their_actors_at_spawn() {
+    let r = plaza("1");
+    let cop = busy(&r, 0);
+    assert!(cop.enabled);
+    assert_eq!((cop.goal, cop.search_range), (Some(GOAL), 9999.));
+    assert!(!busy(&r, 1).enabled);
+}
+
+#[test]
+fn a_busy_goal_that_never_was_active_lets_go_whom_it_forced() {
+    // d1_trainstation_03: the woman at the kitchen door leaves it as the player comes.
+    let mut r = plaza("0");
+    assert!(!busy(&r, 0).enabled);
+    let order = "forcenpctoactbusy".to_owned();
+    (r.scene.ai_inputs).push((GOAL, order, "plaza_cop".into(), usize::MAX));
+    wait(&mut r, 1);
+    assert!(busy(&r, 0).enabled && !busy(&r, 1).enabled);
+    send(&mut r, "deactivate");
+    assert!(!busy(&r, 0).enabled);
 }

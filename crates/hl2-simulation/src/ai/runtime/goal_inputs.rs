@@ -324,7 +324,12 @@ impl AiRuntime {
         let range = self.actbusy_ranges.get(&goal).copied().unwrap_or(2048.);
         match input {
             "activate" | "deactivate" | "updateactors" => {
-                let change = self.goal_change(world, scene, goal, input);
+                let mut change = self.goal_change(world, scene, goal, input);
+                if input == "deactivate" {
+                    // CAI_ActBusyGoal::InputDeactivate: everyone it names stops, also whom a
+                    // goal that never was active forced to be busy.
+                    change.off = self.goal_members(world, scene, goal);
+                }
                 for (ids, on) in [(change.on, true), (change.off, false)] {
                     for id in ids {
                         let actor = self.actors.get_mut(&id).expect("actor");
