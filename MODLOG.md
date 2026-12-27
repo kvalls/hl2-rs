@@ -1,5 +1,24 @@
 # MODLOG
 
+## 2026-12-27 · Same-time outputs and duplicate inputs
+
+- Agent/model — Codex Desktop, GPT-6 family only. Review
+  agents checked parser ancestry and an ambiguous console span.
+- Changed — Documented ordering, duplicate and precision
+  controls for output connections and their receivers.
+- Why — Equal counts can hide different states. A repeated
+  command may be intentional.
+- Tested how — Ran three filtered Windows tests per revision.
+  Reviewed four owned entity lists, one archived retail log,
+  two archived Rust traces and the static event queue.
+- Result — A tied assignment changed the counter. Reversing
+  train commands preserved movement. Dropping one connection
+  halved the observed picks or Run requests in two controls.
+- Still open — No new retail capture, exact map parser call
+  sequence, random stream match, full movement or playback.
+- Next — Check accepted goals and consumed updates separately
+  from the number of submitted commands.
+
 ## 2026-12-27 · Canals relays and squad decisions
 
 - Agent/model — Codex Desktop, GPT-6 family only. Review

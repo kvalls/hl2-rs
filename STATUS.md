@@ -1,5 +1,18 @@
 # STATUS
 
+## Connection order and duplicate requests (2026-12-27)
+
+Two simultaneous SetValue connections leave different values
+at b38e1bfb and c9bc6d7b. Keep duplicates when checking order.
+Two identical Station 02 calls both reach random selection.
+Two supplied Canals 01a sequence inputs can both produce Run
+requests with the same key. The movement consumer is a separate
+check. The flare train moves identically in both orders.
+
+One apparent forward-order match in Canals 01 also matches part
+of a longer reversed list. Its caller has no recorded entity ID.
+Do not count this window as an established exception.
+
 ## Relay lifetime and actor retries (2026-12-27)
 
 In Canals 01a a recorded gun relay received 19 triggers and

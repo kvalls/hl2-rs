@@ -1,5 +1,31 @@
 # Sources and native research
 
+## What an ordered output trace proves (2026-12-27)
+
+The PR 5 classname change leaves the relative order of repeated
+connections intact. Session 87 reverses the collected list at
+startup. Both order eligible events by due time then sequence.
+Of 86 paired relay samples, 36 differed in line order. Their
+selected state bits and per-sample line multisets matched.
+A nested output may be emitted between two deliveries and
+reach its recipient after both.
+
+Static evidence supports inserting new actions at the head
+and placing events after existing equal deadlines. See Source
+SDK game/server/cbase.cpp for the corresponding operations.
+Assuming property-order visits to one fresh output field,
+this favors reversed emission at ties. The static path stores
+single-precision times. Both simulations parse delays as
+double and widen a single-precision step.
+
+In a Canals 01 log, 19 reverse and one forward matches reduced
+to 18 distinct starting rows. At 105.17 the forward pair is
+also the prefix of a three-event reverse match for a different
+anonymous physics prop. This check compares complete target,
+input and parameter sequences under a common printed time
+and caller. Neither emitter index nor output field is observed.
+It does not reproduce the earlier seven-map total.
+
 ## Reactivation versus removal (2026-12-27)
 
 A successful one-use Trigger in the ordinary static relay

@@ -1,5 +1,30 @@
 # Local validation — 2026-10-05
 
+## Distinguish ties from repeated requests (2026-12-27)
+
+Use two assignments to one counter in property order 2, 7.
+At zero or 40 ms equal delays, b38e1bfb ended at 2 and
+c9bc6d7b at 7. Swapping the properties swapped the answers.
+With Set 5 and Add 2 at 10 and 11 ms both ended at 7.
+Swapping just those delays gave 5 in both. The displayed
+delay was 0.0 throughout. Decimal 15 ms first took effect
+on the second step in this test.
+
+Among 1847 On and Out connections in Station 01, Station 02,
+Canals 01a and Canals 06, 91 shared source, output, numeric
+delay and target text with another entry. Of 34 groups two
+were identical pairs. In a fresh Station 02 scene the first
+pair gave two picks on step 14, then two Enables on 21.
+The makers were 2 and 1 here and 3 and 1 in the histories.
+
+Supply the Canals 01a pair directly on step 2. Releasing the
+actor on 1 gave two Run requests on 2. Releasing on 39 gave
+two on 69 with no repeated input. Without release there were
+none through 150. Removing just the second property in memory
+gave one pick or one request in the positive controls.
+Two flare train commands in opposite orders still gave the
+same 96 units of vertical travel across eight moving steps.
+
 ## Relay and squad controls (2026-12-27)
 
 Each revision ran 81 timer checks, nine delayed counter cases
