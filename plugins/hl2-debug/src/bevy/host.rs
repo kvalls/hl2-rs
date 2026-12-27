@@ -16,7 +16,8 @@ use crate::{spawn::Overlay, viewmodel::ViewmodelDebug};
 use hl2_bevy::extensions::{Context, Input, RuntimeExtension, UiInput};
 #[derive(Default)]
 pub struct State {
-    dev_overlay: bool,
+    /// `debug_overlay`: how much of the developer overlay shows.
+    dev_overlay: u8,
     subtitles: subtitles::RemoteSubtitles,
     /// The console history saved across launches.
     history: history::SavedHistory,
@@ -34,8 +35,8 @@ pub struct State {
     repeat: crate::bevy::repeat::KeyRepeat,
     hits: Vec<([f32; 4], crate::spawn::PanelTarget)>,
     rows: usize,
-    lines: Vec<String>,
-    /// F1 header rows for the profilers this run has.
+    developer: crate::overlay::DeveloperText,
+    /// Developer overlay rows for the profilers this run has.
     profiling_lines: Vec<String>,
     /// The artwork choice last seen in a config update; only a change resets temporary FOV.
     force_default_blur: bool,
@@ -168,12 +169,6 @@ impl RuntimeExtension for State {
         self.perf_record.input(context);
         input::debug_keys(context, input);
         let sim = &mut *context.simulation;
-        if input.focused && input.keys.just_pressed(crate::bevy::input::OVERLAY_KEY) {
-            self.dev_overlay = !self.dev_overlay;
-            if let Some(ui) = context.console.as_deref_mut() {
-                crate::overlay::save_shown(&mut ui.source, self.dev_overlay);
-            }
-        }
         let mut repeats = std::mem::take(&mut self.repeats);
         input::process_debug_tuning_keys(
             self,
@@ -192,18 +187,12 @@ impl RuntimeExtension for State {
         sim.input_claims.attacks |= claims.attacks;
         sim.input_claims.keyboard |= claims.keyboard;
         sim.input_claims.pointer |= claims.pointer;
-        if !self.shortcuts_allowed(sim, input) {
-            return;
-        }
-        if input.keys.just_pressed(crate::bevy::input::FLIGHT_KEY) {
-            let fly = !sim.flying();
-            sim.set_fly(fly);
-        }
-        if let Some(game) = context.gameplay.as_deref_mut() {
-            let config = context.console.as_ref().map(|ui| &ui.source.config);
-            if hl2_bevy::input::action_just_pressed("loadout", input.keys, input.buttons, config) {
-                game.actions.push(hl2_bevy::gameplay::Action::Loadout);
-            }
+        if input.focused {
+            let now = crate::shortcuts::Situation {
+                controls: self.shortcuts_allowed(sim, input),
+                playing: context.gameplay.is_some() && !sim.paused() && !sim.transition,
+            };
+            input::run_shortcuts(context, input, now);
         }
     }
     fn effect(&mut self, context: &mut Context<'_>, event: &serde_json::Value) -> bool {
@@ -242,6 +231,8 @@ impl RuntimeExtension for State {
                 self.geometry.pick(context.gameplay.as_deref(), ui, pixel)
             }
             crate::commands::Request::DebugGeometry(mode) => self.geometry.set_mode(mode),
+            crate::commands::Request::DebugOverlay(level) => self.dev_overlay = level,
+            crate::commands::Request::SpawnMenu => self.toggle_spawn_menu(context.simulation, ui),
             crate::commands::Request::MapDump(query) => {
                 super::map_dump::dump(context.simulation, context.gameplay.as_deref(), ui, query)
             }
@@ -394,7 +385,7 @@ impl RuntimeExtension for State {
         if let Err(error) = self.start_agent_bootstrap() {
             bevy::log::warn!("Could not start automatic agent attachment: {error}");
         }
-        self.dev_overlay = crate::overlay::shown(config);
+        self.dev_overlay = crate::overlay::level(config);
         self.force_default_blur = crate::standard_background::forced(&config.video);
     }
     fn level_target(&mut self, map: &str, background: bool, widescreen: bool) {
@@ -419,13 +410,13 @@ impl RuntimeExtension for State {
         _sim: &mut hl2_bevy::simulation::Simulation,
         event: &serde_json::Value,
     ) -> bool {
-        let enabled = event
+        let level = event
             .get("developer_overlay")
-            .and_then(serde_json::Value::as_bool);
-        if let Some(enabled) = enabled {
-            self.dev_overlay = enabled;
+            .and_then(crate::overlay::level_of);
+        if let Some(level) = level {
+            self.dev_overlay = level;
         }
-        enabled.is_some()
+        level.is_some()
     }
     fn action(&mut self, context: &mut Context<'_>, action: &serde_json::Value) -> bool {
         self.replay_action(context, action)
@@ -464,7 +455,7 @@ impl RuntimeExtension for State {
     }
     fn hud_report(&self, hud: &hl2_bevy::canvas_renderer::Hud) -> Option<serde_json::Value> {
         Some(
-            serde_json::json!({"spawn_overlay":self.overlay.open.then(||{let (ai,notarget)=self.panel_switches.unwrap_or((true,false));self.overlay.panel(ai,notarget)}),"developer_overlay":{"visible":!self.lines.is_empty(),"fps":hud.frame_statistics().0,"frame_ms":hud.frame_statistics().1,"benchmark":hud.frame_statistics().2,"lines":self.lines,"profiling":self.profiling_lines}}),
+            serde_json::json!({"spawn_overlay":self.overlay.open.then(||{let (ai,notarget)=self.panel_switches.unwrap_or((true,false));self.overlay.panel(ai,notarget)}),"developer_overlay":{"visible":!self.developer.header.is_empty(),"fps":hud.frame_statistics().0,"frame_ms":hud.frame_statistics().1,"benchmark":hud.frame_statistics().2,"lines":self.developer.lines().collect::<Vec<_>>(),"profiling":self.profiling_lines}}),
         )
     }
     fn gameplay_report(&self) -> Option<(&'static str, serde_json::Value)> {

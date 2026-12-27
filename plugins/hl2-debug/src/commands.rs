@@ -39,6 +39,10 @@ pub enum Request {
     DebugPick([f32; 2]),
     /// The geometry overlay: 0 off, 1 the brush under the crosshair, 2 also the brushes near it.
     DebugGeometry(u8),
+    /// `debug_overlay`, already saved.
+    DebugOverlay(u8),
+    /// `debug_spawn_menu`: open or close it.
+    SpawnMenu,
     AgentResume,
     AgentRestoreEquipment(crate::agent::equipment::Equipment),
     AgentCaption(String),

@@ -1979,7 +1979,8 @@ prepared glyphs; frame systems do no font rasterization or text lookup for this 
 The auxiliary panel shares `NumericHudEffects` with the numeric HUD: `AuxPowerColor`,
 `BgColor`, position and size are animated from the installed `SuitAuxPower*` sequences.
 Chunk rounding sets the low-power threshold. Active devices show their own labels, and full
-recharge fades the panel away. In every game (2026-12-24) the flashlight uses glyphs
+recharge fades the panel away. Devices count only when the power has changed, as in retail: a sprint
+on the spot or with `sv_infinite_aux_power 1` leaves full power as it is and does not open the panel. In every game (2026-12-24) the flashlight uses glyphs
 169/174 from the installed HUD icon font, normal/caution colours, a separate chunk bar,
 and the dim off state; it never draws the flashlight as a suit device. Both displays need
 a live suited player, draw inside the HUD aspect frame, and are hidden in background levels.

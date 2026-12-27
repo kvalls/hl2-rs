@@ -13,13 +13,20 @@ pub mod objectives;
 pub mod overlay;
 pub mod perf_record;
 pub mod prompt;
+pub mod shortcuts;
 pub mod spawn;
 pub mod spawn_panel;
 pub mod standard_background;
 pub mod viewmodel;
 /// Additional default bindings installed only by the debug feature.
 /// `debug_quit` exits at once.
-pub const DEFAULT_BINDINGS: &[(&str, &str)] = &[("loadout", "F3"), ("debug_quit", "F10")];
+pub const DEFAULT_BINDINGS: &[(&str, &str)] = &[
+    (shortcuts::OVERLAY, "F1"),
+    (shortcuts::NOCLIP, "F2"),
+    (shortcuts::LOADOUT, "F3"),
+    (shortcuts::SPAWN_MENU, "F4"),
+    ("debug_quit", "F10"),
+];
 
 /// Earlier builds saved a `push` binding (a G-key prop shove) that no longer exists.
 fn drop_retired_bindings(console: &mut hl2_ui::console::Console) {
@@ -71,6 +78,7 @@ pub fn register(extensions: &mut hl2_ui::extensions::Extensions) -> Result<(), S
         gameplay_console::SPEC,
     ])?;
     extensions.commands(&prompt::SPECS)?;
+    extensions.commands(&shortcuts::SPECS)?;
     chat_mode::install(extensions)?;
     extensions.select_standard_background(standard_background::forced)?;
     extensions.select_console_input(
@@ -81,6 +89,7 @@ pub fn register(extensions: &mut hl2_ui::extensions::Extensions) -> Result<(), S
     extensions.bindings.extend_from_slice(DEFAULT_BINDINGS);
     extensions.initialize.extend([
         drop_retired_bindings as fn(&mut _),
+        shortcuts::adopt_loadout_key,
         gameplay_console::restore,
     ]);
     // `exec` and `objectives load` find scenario files (such as `cfg/manhack_trilogy.json`) beside the launch folder.

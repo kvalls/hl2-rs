@@ -15,7 +15,6 @@ const TITLE: f32 = 14.;
 /// Space left of the text, and above and below the rows of a panel.
 const LEFT: f32 = 14.;
 const PAD: f32 = 4.;
-const HEADER_ROWS: usize = 4;
 const LABEL: f32 = 10.;
 const GREY: Color = Color::new(0.784, 0.784, 0.784, 1.);
 /// Behind a header or a panel across the canvas.
@@ -50,37 +49,74 @@ fn packed(lines: &[String], limit: f32, width: impl Fn(&str) -> f32) -> Vec<Stri
     rows
 }
 
+/// Shortens the two ends of a row until they `fit`: the left one to its last part, then the
+/// right one from its start.
+fn apart<'a>(
+    left: &'a str,
+    mut right: &'a str,
+    fit: impl Fn(&str, &str) -> bool,
+) -> (&'a str, &'a str) {
+    if right.is_empty() || fit(left, right) {
+        return (left, right);
+    }
+    let left = left.rsplit("  /  ").next().unwrap_or(left);
+    while !right.is_empty() && !fit(left, right) {
+        right = right.split_once("  |  ").map_or("", |(_, rest)| rest);
+    }
+    (left, right)
+}
+
 impl OverlayPainter<'_> {
-    /// Four compact header rows and a footer of the remaining lines, the last at the bottom.
+    /// The developer overlay's header, with `profiling` rows below it, and its footer.
     /// Returns the height the overlay occupies at the top of the canvas.
-    /// `profiling` rows extend the header below its four rows.
-    pub fn draw_debug(&self, lines: &[String], profiling: &[String]) -> f32 {
+    pub fn draw_debug(&self, text: &DeveloperText, profiling: &[String]) -> f32 {
         let colors = [WHITE, GREY, GREY, Color::from_rgba(240, 180, 90, 255)];
-        let header = self.panel(0., HEADER_ROWS + profiling.len(), PANEL_BACKING);
-        for (row, (line, color)) in lines.iter().zip(colors).enumerate() {
-            let size = if row == 0 { TITLE } else { TEXT };
-            self.row(line, 0., row, size, color);
+        let header = self.panel(0., text.header.len() + profiling.len(), PANEL_BACKING);
+        let (first, corner) = self.first_row(text);
+        self.row(first, 0., 0, TITLE, WHITE);
+        if !corner.is_empty() {
+            let end = self.canvas.width() - LEFT * self.scale;
+            let start = end - self.width(corner, TEXT);
+            let baseline = (PAD + BASELINE) * self.scale;
+            self.text(corner, vec2(start, baseline), TEXT, GREY);
+        }
+        for (row, (line, color)) in text.header.iter().zip(colors).enumerate().skip(1) {
+            self.row(line, 0., row, TEXT, color);
         }
         for (row, line) in profiling.iter().enumerate() {
-            self.row(line, 0., HEADER_ROWS + row, TEXT, PROFILING_COLOR);
+            self.row(line, 0., text.header.len() + row, TEXT, PROFILING_COLOR);
         }
-        let footer = lines.get(HEADER_ROWS..).unwrap_or_default();
-        if !footer.is_empty() {
-            let top = self.canvas.height() - self.footer_height(lines);
-            self.panel(top, footer.len(), PANEL_BACKING);
-            for (row, line) in footer.iter().enumerate() {
+        if !text.footer.is_empty() {
+            let top = self.canvas.height() - self.footer_height(text);
+            self.panel(top, text.footer.len(), PANEL_BACKING);
+            for (row, line) in text.footer.iter().enumerate() {
                 self.row(line, top, row, TEXT, WHITE);
             }
         }
         header
     }
 
-    /// The height of the F1 footer for these lines; 0 without one.
-    pub fn footer_height(&self, lines: &[String]) -> f32 {
-        match lines.len().saturating_sub(HEADER_ROWS) {
+    /// The height of the developer overlay's footer; 0 without one.
+    pub fn footer_height(&self, text: &DeveloperText) -> f32 {
+        match text.footer.len() {
             0 => 0.,
             rows => self.panel_height(rows),
         }
+    }
+
+    /// The first row's left and right text, shortened until they are apart.
+    fn first_row<'a>(&self, text: &'a DeveloperText) -> (&'a str, &'a str) {
+        let title = text.header.first().map_or("", String::as_str);
+        let room = self.canvas.width() - 2. * LEFT * self.scale;
+        let gap = 2. * LEFT * self.scale;
+        apart(title, &text.corner, |left, right| {
+            self.width(left, TITLE) + gap + self.width(right, TEXT) <= room
+        })
+    }
+
+    fn width(&self, text: &str, size: f32) -> f32 {
+        self.font
+            .map_or(0., |font| font.width_em(text, self.em(size)))
     }
 
     fn panel_height(&self, rows: usize) -> f32 {
@@ -202,7 +238,7 @@ impl OverlayPainter<'_> {
     }
 
     /// `debug_geometry`'s panel: what is under the crosshair, across the canvas with its lower
-    /// edge at `bottom`, above the F1 footer or where that would be. Returns its top edge.
+    /// edge at `bottom`, above the developer overlay's footer or where that would be. Returns its top edge.
     pub fn draw_details(&self, details: &Details, bottom: f32) -> f32 {
         let Some(font) = self.font else {
             return bottom;
@@ -245,7 +281,27 @@ fn highlight(shape: Shape, alpha: f32) -> Color {
     }
 }
 
-/// Snapshot for F1. The host chooses which diagnostics to sample.
+/// `debug_overlay` with everything, the key hints too.
+pub const HINTS: u8 = 2;
+
+/// The developer overlay's text for one frame; empty when it is off.
+#[derive(Debug, Default)]
+pub struct DeveloperText {
+    pub header: Vec<String>,
+    /// At the right end of the first header row.
+    pub corner: String,
+    pub footer: Vec<String>,
+}
+impl DeveloperText {
+    /// Every line, from the top.
+    pub fn lines(&self) -> impl Iterator<Item = &String> {
+        let corner = Some(&self.corner).filter(|corner| !corner.is_empty());
+        let (first, rest) = self.header.split_at(self.header.len().min(1));
+        first.iter().chain(corner).chain(rest).chain(&self.footer)
+    }
+}
+
+/// Snapshot for the developer overlay. The host chooses which diagnostics to sample.
 pub struct DeveloperFrame<'a> {
     pub map: &'a str,
     pub triangles: usize,
@@ -263,15 +319,60 @@ pub struct DeveloperFrame<'a> {
     pub colliders: usize,
     pub bodies: usize,
 }
-pub fn developer_lines(frame: DeveloperFrame<'_>) -> Vec<String> {
-    vec![
-            format!("HL2-RS  /  Rust runtime  /  {}", frame.map),
-            format!("{} triangles  |  {} textures  |  {} entities  |  {}  |  {:.0} fps", frame.triangles, frame.textures, frame.entities, if frame.flying { "FLY" } else { "WALK" }, frame.fps),
-            "WASD / click: mouse / Esc pause / tilde console / F2 fly / Space,Ctrl vertical in fly".into(),
-            "E use / Ctrl crouch / Space jump / R reload / 1-6 / wheel: weapon menu / Q last / F3 dev loadout / F1 overlay / F4 NPC spawn".into(),
-            format!("Player hurts friendlies: {} (F4 options, debug)", if frame.friendly_fire { "ON" } else { "off" }),
-            location_line(&frame),
-        ]
+impl DeveloperFrame<'_> {
+    fn title(&self) -> String {
+        format!("HL2-RS  /  Rust runtime  /  {}", self.map)
+    }
+
+    fn statistics(&self) -> String {
+        format!(
+            "{} triangles  |  {} textures  |  {} entities  |  {}  |  {:.0} fps",
+            self.triangles,
+            self.textures,
+            self.entities,
+            if self.flying { "FLY" } else { "WALK" },
+            self.fps
+        )
+    }
+
+    /// `debug_overlay 1`: one row at the top and one at the bottom.
+    pub fn minimal(&self) -> DeveloperText {
+        DeveloperText {
+            header: vec![self.title()],
+            corner: self.statistics(),
+            footer: vec![location_line(self)],
+        }
+    }
+
+    /// `debug_overlay 2`: the key hints too, with the developer keys as `config` binds them.
+    pub fn with_hints(&self, config: &hl2_ui::config::Config) -> DeveloperText {
+        use crate::shortcuts::{LOADOUT, NOCLIP, OVERLAY, SPAWN_MENU, key_label};
+        let hint = |command, does: &str| {
+            key_label(config, command).map_or_else(String::new, |key| format!(" / {key} {does}"))
+        };
+        let friendly_fire = if self.friendly_fire { "ON" } else { "off" };
+        DeveloperText {
+            header: vec![
+                self.title(),
+                self.statistics(),
+                format!(
+                    "WASD / click: mouse / Esc pause / tilde console{} / Space,Ctrl vertical in fly",
+                    hint(NOCLIP, "fly")
+                ),
+                format!(
+                    "E use / Ctrl crouch / Space jump / R reload / 1-6 / wheel: weapon menu / Q last{}{}{}",
+                    hint(LOADOUT, "dev loadout"),
+                    hint(OVERLAY, "overlay"),
+                    hint(SPAWN_MENU, "NPC spawn")
+                ),
+            ],
+            corner: String::new(),
+            footer: vec![
+                format!("Player hurts friendlies: {friendly_fire} (spawn menu options, debug)"),
+                location_line(self),
+            ],
+        }
+    }
 }
 
 /// What a profiler is doing, as F1 names it.
@@ -367,40 +468,58 @@ fn location_line(frame: &DeveloperFrame<'_>) -> String {
     )
 }
 
-/// Where F1's overlay visibility is saved, so it stays as the player left it across runs.
-const SHOWN_SETTING: &str = "developer_overlay";
+/// Where `debug_overlay` is saved, so it stays as the player left it across runs. Earlier builds
+/// saved whether the overlay, with its hints, was shown.
+const LEVEL_SETTING: &str = "developer_overlay";
 
-/// Whether F1's overlay was left shown.
-pub fn shown(config: &hl2_ui::config::Config) -> bool {
-    config.extensions.bool(SHOWN_SETTING).unwrap_or(false)
+/// The level a saved or scripted value stands for.
+pub fn level_of(value: &serde_json::Value) -> Option<u8> {
+    match value {
+        serde_json::Value::Bool(shown) => Some(if *shown { HINTS } else { 0 }),
+        _ => (0..=HINTS).find(|&level| value.as_f64() == Some(f64::from(level))),
+    }
 }
 
-pub fn set_shown(config: &mut hl2_ui::config::Config, on: bool) {
-    config.extensions.set_bool(SHOWN_SETTING, on);
+/// The saved `debug_overlay`.
+pub fn level(config: &hl2_ui::config::Config) -> u8 {
+    let saved = &config.extensions;
+    let shown = saved.bool(LEVEL_SETTING).map(serde_json::Value::from);
+    let number = || saved.f32(LEVEL_SETTING).map(serde_json::Value::from);
+    shown
+        .or_else(number)
+        .and_then(|value| level_of(&value))
+        .unwrap_or(0)
 }
 
-/// F1: saves whether the overlay is shown, keeping an open Options dialog from undoing it.
-pub fn save_shown(console: &mut hl2_ui::console::Console, on: bool) {
-    set_shown(&mut console.config, on);
+/// Saves `debug_overlay`, keeping an open Options dialog from undoing it.
+pub fn save_level(console: &mut hl2_ui::console::Console, level: u8) {
+    let level = f32::from(level);
+    console.config.extensions.set_f32(LEVEL_SETTING, level);
     console
         .options
-        .sync_extension(|config| &mut config.extensions, SHOWN_SETTING, on);
+        .sync_extension_number(|config| &mut config.extensions, LEVEL_SETTING, level);
     let _ = console.config.save();
 }
 
 #[cfg(test)]
-mod shown_tests {
-    use super::{set_shown, shown};
+mod level_tests {
+    use super::{HINTS, level, save_level};
+    use hl2_ui::config::Config;
 
     #[test]
-    fn the_overlay_setting_survives_a_save_and_load() {
-        let mut config = hl2_ui::config::Config::default();
-        assert!(!shown(&config));
-        set_shown(&mut config, true);
-        let text = serde_json::to_string(&config).expect("save");
-        let loaded: hl2_ui::config::Config = serde_json::from_str(&text).expect("load");
-        assert!(shown(&loaded));
-        let plain = serde_json::to_value(hl2_ui::config::Config::default()).expect("save");
+    fn the_level_survives_a_save_and_load_and_an_old_choice_still_counts() {
+        let mut console = hl2_ui::console::Console::default();
+        assert_eq!(level(&console.config), 0);
+        save_level(&mut console, 1);
+        let text = serde_json::to_string(&console.config).expect("save");
+        let loaded: Config = serde_json::from_str(&text).expect("load");
+        assert_eq!(level(&loaded), 1);
+        for (shown, expected) in [(true, HINTS), (false, 0)] {
+            let mut old = Config::default();
+            old.extensions.set_bool("developer_overlay", shown);
+            assert_eq!(level(&old), expected);
+        }
+        let plain = serde_json::to_value(Config::default()).expect("save");
         assert!(
             plain.get("extensions").is_none(),
             "nothing extra in files without it"
@@ -415,18 +534,81 @@ mod tests {
         for (w, h) in [(1280., 720.), (1920., 1080.), (3456., 2168.)] {
             let console = hl2_ui::console::Console::default();
             console.canvas.resize(w, h);
-            let lines = vec![String::new(); 6];
             let painter = crate::painter(&console);
-            let share = (painter.draw_debug(&lines, &[]) + painter.footer_height(&lines)) / h;
-            assert!((0.12..0.15).contains(&share), "{w}x{h}: {share}");
+            let share = |text| (painter.draw_debug(&text, &[]) + painter.footer_height(&text)) / h;
+            let full = share(frame(8.).with_hints(&console.config));
+            assert!((0.12..0.15).contains(&full), "{w}x{h}: {full}");
+            let minimal = share(frame(8.).minimal());
+            assert!(minimal < full / 2., "{w}x{h}: {minimal}");
         }
     }
 
     use super::{
-        DeveloperFrame, ProfilerState, StageProfiler, TraceProfiler, developer_lines,
-        profiling_lines,
+        DeveloperFrame, ProfilerState, StageProfiler, TraceProfiler, apart, profiling_lines,
     };
     use std::time::Duration;
+
+    fn frame(frame_ms: f64) -> DeveloperFrame<'static> {
+        DeveloperFrame {
+            map: "d1_canals_01a",
+            triangles: 1,
+            textures: 2,
+            entities: 3,
+            flying: false,
+            fps: 80.,
+            friendly_fire: false,
+            feet: [360.5, 6259.75, -33.25],
+            angles: [4.5, 61.25],
+            frame_ms,
+            materials: 4,
+            colliders: 5,
+            bodies: 6,
+        }
+    }
+
+    #[test]
+    fn the_minimal_overlay_is_one_row_at_each_end_without_hints() {
+        let console = crate::ui_tests::console();
+        let (minimal, full) = (frame(8.).minimal(), frame(8.).with_hints(&console.config));
+        assert_eq!((minimal.header.len(), minimal.footer.len()), (1, 1));
+        assert_eq!(full.lines().count(), 6);
+        assert!(
+            minimal
+                .lines()
+                .eq(full.lines().take(2).chain(full.footer.last()))
+        );
+    }
+
+    #[test]
+    fn the_hints_name_the_keys_as_bound() {
+        let mut console = crate::ui_tests::console();
+        let hints = |console: &hl2_ui::console::Console| {
+            frame(8.).with_hints(&console.config).header[2..].join("\n")
+        };
+        let text = hints(&console);
+        for hint in ["/ F2 fly /", "/ F3 dev loadout / F1 overlay / F4 NPC spawn"] {
+            assert!(text.contains(hint), "{hint}: {text}");
+        }
+        console.submit("bind n debug_noclip; unbind F4");
+        let text = hints(&console);
+        assert!(
+            text.contains("/ N fly /") && text.ends_with("F1 overlay"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn the_ends_of_the_first_row_stay_apart() {
+        let text = frame(8.).minimal();
+        let (title, corner) = (&text.header[0], &text.corner);
+        let ends = |limit: usize| apart(title, corner, |a, b| a.len() + 2 + b.len() <= limit);
+        assert_eq!(ends(200), (title.as_str(), corner.as_str()));
+        assert_eq!(ends(80).0, "d1_canals_01a");
+        assert_eq!(ends(80).1, corner);
+        assert_eq!(ends(35), ("d1_canals_01a", "WALK  |  80 fps"));
+        assert_eq!(ends(22), ("d1_canals_01a", "80 fps"));
+        assert_eq!(ends(18), ("d1_canals_01a", ""));
+    }
 
     #[test]
     fn profiling_rows_show_state_time_and_size_only_for_running_profilers() {
@@ -498,21 +680,8 @@ mod tests {
 
     #[test]
     fn the_last_line_names_the_feet_as_getpos_feet_prints_it() {
-        let lines = developer_lines(DeveloperFrame {
-            map: "d1_canals_01a",
-            triangles: 1,
-            textures: 2,
-            entities: 3,
-            flying: false,
-            fps: 80.,
-            friendly_fire: false,
-            feet: [360.5, 6259.75, -33.25],
-            angles: [4.5, 61.25],
-            frame_ms: 12.5,
-            materials: 4,
-            colliders: 5,
-            bodies: 6,
-        });
+        let text = frame(12.5).with_hints(&Default::default());
+        let lines: Vec<_> = text.lines().collect();
         assert_eq!(lines.len(), 6);
         assert!(
             lines[5].starts_with(
@@ -525,25 +694,7 @@ mod tests {
 
     #[test]
     fn frame_ms_zero_pads_single_digit_values_to_keep_footer_aligned() {
-        let footer = |frame_ms| {
-            developer_lines(DeveloperFrame {
-                map: "d1_canals_01a",
-                triangles: 1,
-                textures: 2,
-                entities: 3,
-                flying: false,
-                fps: 80.,
-                friendly_fire: false,
-                feet: [360.4, 6259.6, -33.2],
-                angles: [4.6, 61.3],
-                frame_ms,
-                materials: 4,
-                colliders: 5,
-                bodies: 6,
-            })
-            .pop()
-            .expect("footer")
-        };
+        let footer = |frame_ms| frame(frame_ms).minimal().footer.pop().expect("footer");
         for (value, expected) in [
             (0.3, "  |  00.30 ms  |  "),
             (8.33, "  |  08.33 ms  |  "),

@@ -10,7 +10,7 @@ use std::{
     sync::Arc,
 };
 impl Gameplay {
-    pub(crate) fn synthetic(world: World) -> Self {
+    pub fn synthetic(world: World) -> Self {
         let scene = Scene::new(&world);
         Self::from_prepared(
             world,

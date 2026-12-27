@@ -180,10 +180,10 @@ Steam libraries are discovered automatically; `HL2_ROOT` can override discovery.
 | Left / right click, R | Primary / implemented secondary attack, reload |
 | 1-6 / mouse wheel | Open/cycle owned weapons; either attack button confirms |
 | Q | Switch to the previous weapon |
-| F3 (`hl2-debug` plugin) | Developer loadout: crowbar, pistol, .357, SMG1, AR2, shotgun, reserves and suit |
-| F1 (`hl2-debug` plugin) | Toggle the development overlay; hidden by default |
-| F2 (`hl2-debug` plugin) | Toggle flight (Space/Ctrl rise/fall) |
-| F4 (`hl2-debug` plugin) | NPC and prop spawn panel |
+| F1 (`hl2-debug` plugin) | Developer overlay: off, one line at the top and bottom, or also the key hints (`debug_overlay 0`, `1`, `2`) |
+| F2 (`hl2-debug` plugin) | Toggle flight, Space/Ctrl rise/fall (`debug_noclip`) |
+| F3 (`hl2-debug` plugin) | Developer loadout: weapons, ammunition and the suit (`debug_loadout`) |
+| F4 (`hl2-debug` plugin) | NPC and prop spawn menu (`debug_spawn_menu`) |
 | F10 (`hl2-debug` plugin) | Quit at once, without the quit box (bound as `debug_quit`) |
 
 The starting map normally has no player weapon. F3 is a test aid. It does not demonstrate campaign weapon acquisition. Some campaign scripts still block progression.

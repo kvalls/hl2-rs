@@ -1,5 +1,10 @@
 # STATUS
 
+F1 to F4 are default bindings of `debug_overlay`, `debug_noclip`, `debug_loadout` and `debug_spawn_menu`
+(2026-12-27), so `bind` changes them; `debug_overlay 1` is a minimal overlay. The auxiliary power display no longer
+opens for a sprint that takes no power. Run `cargo test --locked -p hl2-debug --features bevy` and
+`cargo test --locked -p hl2-ui --lib power`. Windows is **not tested**. See MODLOG "The developer keys are commands".
+
 The menu backgrounds of the episodes have their lightning (2026-12-27): green arcs and flashing clouds
 over the Citadel of `ep1_background02`, bolts and the funnel under the vortex of `ep2_background01`. Maps
 switch props with `Enable` and `Disable` now, in 37 maps; only the two backgrounds were looked at. Run

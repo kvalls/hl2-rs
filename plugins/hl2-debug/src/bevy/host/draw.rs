@@ -19,14 +19,16 @@ impl State {
         self.keep_one_panel(ui);
         let sim = &*context.simulation;
         let (width, height) = (hud.source.canvas.width(), hud.source.canvas.height());
-        self.lines.clear();
+        self.developer = Default::default();
         self.profiling_lines.clear();
-        if self.dev_overlay {
-            self.profiling_lines = profiling_rows(hud.profiling());
+        if self.dev_overlay > 0 {
+            if self.dev_overlay == crate::overlay::HINTS {
+                self.profiling_lines = profiling_rows(hud.profiling());
+            }
             let (triangles, materials, textures) = status.geometry_statistics();
             let feet = sim.feet();
             let (yaw, pitch) = sim.view_angles();
-            self.lines = crate::overlay::developer_lines(crate::overlay::DeveloperFrame {
+            let frame = crate::overlay::DeveloperFrame {
                 map: &game.world.name,
                 triangles,
                 textures,
@@ -40,7 +42,11 @@ impl State {
                 materials,
                 colliders: sim.physics.colliders.len(),
                 bodies: sim.physics.bodies.len(),
-            });
+            };
+            self.developer = match self.dev_overlay {
+                crate::overlay::HINTS => frame.with_hints(&ui.source.config),
+                _ => frame.minimal(),
+            };
         }
         // Overlays stack down from the top in the order F1, live console, viewmodel tweak, F4
         // (never with the console); hidden ones leave no gap.
@@ -158,7 +164,7 @@ fn draw_details(
     height: f32,
 ) -> f32 {
     let painter = crate::painter(&ui.source);
-    let bottom = match painter.footer_height(&state.lines) {
+    let bottom = match painter.footer_height(&state.developer) {
         0. => height,
         footer => height - footer - OVERLAY_GAP,
     };
@@ -173,8 +179,8 @@ fn draw_debug_overlays(
     height: f32,
 ) -> f32 {
     let mut stack_top = 0.;
-    if !state.lines.is_empty() {
-        stack_top = crate::painter(&ui.source).draw_debug(&state.lines, &state.profiling_lines)
+    if !state.developer.header.is_empty() {
+        stack_top = crate::painter(&ui.source).draw_debug(&state.developer, &state.profiling_lines)
             + OVERLAY_GAP;
     }
     ui.source.place_live_console(stack_top);

@@ -1,5 +1,21 @@
 # MODLOG
 
+## 2026-12-27 - The developer keys are commands, and infinite suit power stays hidden
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.
+- Changed:
+  - `hl2-debug` has the commands `debug_overlay 0|1|2` (saved), `debug_noclip`, `debug_loadout` and `debug_spawn_menu`. F1 to F4 are default bindings of them; the fixed keys and the `loadout` action are gone. The two middle ones need no `sv_cheats`.
+  - `debug_overlay 1` is new: one line at the top, its statistics at the right end, and one at the bottom. The hints of level 2 name the keys as bound.
+  - The auxiliary power display counts the running devices only when the power has changed (Source SDK `game/client/hl2/hud_suitpower.cpp`, `OnThink`), and names them only once it has room for them.
+  - A saved `loadout` key moves to `debug_loadout`; an overlay saved as shown is level 2.
+  - `Gameplay::synthetic` is public, for tests of extensions.
+- Why: owner request. Shift on the spot, or with `sv_infinite_aux_power 1`, opened the display at full power, and nothing closed it, since the power never changed.
+- Tested how (macOS, Apple M1 Pro): unit tests of `hl2-debug` and `hl2-ui`, also with the installed game's HUD files; the packaged game on `d1_trainstation_02`: every command and overlay level over the remote console with pictures, and Shift standing, running and released with infinite power on and off; the full replay suite; `scripts/checks/validate.sh`.
+- Result: with infinite power the display stays hidden (alpha 0) throughout; without it, it shows at 93.9% while running and is gone after the recharge, and stays hidden for Shift on the spot.
+- Still broken or not tested: F1 to F4 were pressed only in unit tests, not on a keyboard in the game's window. Windows is **not tested**.
+- Plugin rules read: yes; exceptions: none.
+- Next: none.
+
 ## 2026-12-27 - The lightning of the Episode One and Two menu backgrounds
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.

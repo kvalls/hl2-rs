@@ -7,7 +7,8 @@ current behavior; implementation history is in [GameUI notes](gameui.md).
 They are optional source-built plugins, both on by default, and a build can leave
 either out ([plugins](plugins.md)). `hl2-advanced-options` owns motion blur tiers,
 aspect choices, the keep-or-revert dialog, the FOV sliders, the wider console FOV and portrait and ultrawide
-weapon framing. `hl2-debug` owns the debug modes below and the F1, F2, F3, F4 and F10 keys. It also adds
+weapon framing. `hl2-debug` owns the debug modes below and binds the F1, F2, F3, F4 and F10 keys
+([developer keys](#developer-keys)). It also adds
 `mainmenu` (show the main menu), lets `exec` read `cfg/` beside the launch folder before the
 game's own files, and lets `spawn_at` and the F4 panel spawn named variants such as
 `npc_citizen_rebel`, which retail `npc_create` does not accept.
@@ -223,6 +224,22 @@ usual console window. Loading a map closes the console.
 The game does not pause when another window gets the focus: it frees the mouse and goes on, at the
 `engine_no_focus_sleep` frame rate and silent while mute-when-unfocused is on. The mouse is the
 game's again when the focus is back.
+
+### Developer keys
+
+F1 to F4 are ordinary bindings of console commands, set where the key and the command have no
+binding yet. `bind`, `unbind` and `bind F1` work on them.
+
+| Default | Command |
+| --- | --- |
+| `bind F1 "incrementvar debug_overlay 0 2 1"` | `debug_overlay [0\|1\|2]` (saved): 0 shows nothing. 1 shows one line at the top (map on the left, statistics on the right) and one at the bottom (position, frame time, counts). 2 adds the key hints, the friendly fire line and the rows of running profilers. On a narrow screen the top line of 1 drops its first statistics, so the two ends never meet |
+| `bind F2 "debug_noclip"` | `noclip` without `sv_cheats` |
+| `bind F3 "debug_loadout"` | `impulse 101` without `sv_cheats` |
+| `bind F4 "debug_spawn_menu"` | Opens or closes the NPC and prop spawn menu; from the pause menu's console it also goes back to the game |
+
+F1 also works in menus, and F4 closes the menu while its filter has the keyboard. A key other
+than a function key does neither, as it would be typing. A key saved for the older `loadout`
+binding moves to `debug_loadout`, and an overlay saved as shown comes back as level 2.
 
 ### Size of the developer overlays
 

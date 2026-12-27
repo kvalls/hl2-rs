@@ -77,6 +77,39 @@ fn charge_device_and_low_events_fire_once_per_transition() {
 }
 
 #[test]
+fn a_device_that_takes_no_power_never_shows() {
+    let mut state = PowerState::default();
+    state.transitions(100., 0, false, false);
+    // Shift pressed on the spot, or with infinite power, held through a resize and let go.
+    assert_eq!(state.transitions(100., 1, false, false), [None; 3]);
+    assert_eq!(
+        state.transitions(100., 1, false, true),
+        [None, Some("SuitAuxPowerNoItemsActive"), None]
+    );
+    assert_eq!(state.transitions(100., 0, false, false), [None; 3]);
+    // The first steps of a real sprint show it, and full power hides it again.
+    assert_eq!(state.transitions(100., 1, false, false), [None; 3]);
+    assert_eq!(
+        state.transitions(99.8, 1, false, false),
+        [
+            Some("SuitAuxPowerNotMax"),
+            Some("SuitAuxPowerOneItemActive"),
+            Some("SuitAuxPowerIncreasedAbove25")
+        ]
+    );
+    // Infinite power from here on: it recharges once nothing runs.
+    assert_eq!(state.transitions(99.8, 0, false, false), [None; 3]);
+    assert_eq!(
+        state.transitions(100., 0, false, false),
+        [
+            Some("SuitAuxPowerMax"),
+            Some("SuitAuxPowerNoItemsActive"),
+            None
+        ]
+    );
+}
+
+#[test]
 fn auxiliary_colour_and_geometry_use_the_shared_animation_controller() {
     let settings = entry(br#"Settings { BgColor "0 0 0 76" }"#);
     let source = "event Test\n{\nAnimate HudSuitPower AuxPowerColor \"20 40 60 0\" Linear 0 1\nAnimate HudSuitPower Position \"16 390\" Linear 0 1\nAnimate HudSuitPower Size \"102 36\" Linear 0 1\n}";

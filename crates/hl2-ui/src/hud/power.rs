@@ -179,6 +179,7 @@ impl PowerHud {
 const RUNNING: [(Device, usize); 2] = [(Device::Breather, 2), (Device::Sprint, 1)];
 
 impl PowerState {
+    /// What changed since the last frame, as `CHudSuitPower::OnThink` sees it.
     fn observe(
         &mut self,
         hud: &WeaponHud,
@@ -233,6 +234,13 @@ impl PowerState {
         low: bool,
         resized: bool,
     ) -> [Option<&'static str>; 3] {
+        // The display looks at the devices only when the power has changed: one that takes none
+        // (a sprint on the spot, or `sv_infinite_aux_power`) does not show, and need not hide.
+        let devices = if power == self.power {
+            self.devices
+        } else {
+            devices
+        };
         let charge = if power == self.power {
             None
         } else if power >= 100. && self.power < 100. {
@@ -315,6 +323,10 @@ impl WeaponHud {
             rect.x + self.power.device_pos.x * scale,
             rect.y + self.power.device_pos.y * scale,
         );
+        // The panel has room for the names only once it counts the devices.
+        if self.power.state.borrow().devices == 0 {
+            return;
+        }
         for (device, name) in RUNNING {
             if light.suit_power.on(device) {
                 self.power.text.draw(name, label, tint);

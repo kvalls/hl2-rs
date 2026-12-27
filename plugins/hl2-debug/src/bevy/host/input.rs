@@ -284,6 +284,30 @@ fn swap_background_map(
     sim.loading = true;
 }
 
+/// Runs the commands of the developer keys that went down, as the player's own. The host leaves
+/// a plugin's default bindings to the plugin: these also work where ordinary ones do not, such
+/// as beside the open spawn menu.
+pub(super) fn run_shortcuts(
+    context: &mut hl2_bevy::extensions::Context<'_>,
+    input: &hl2_bevy::extensions::Input<'_>,
+    now: crate::shortcuts::Situation,
+) {
+    use crate::shortcuts::{LOADOUT, NOCLIP, OVERLAY, SPAWN_MENU, may_run};
+    let Some(ui) = context.console.as_deref_mut() else {
+        return;
+    };
+    for command in [OVERLAY, NOCLIP, LOADOUT, SPAWN_MENU] {
+        let config = &ui.source.config;
+        if hl2_bevy::input::action_just_pressed(command, input.keys, input.buttons, Some(config))
+            && may_run(config, command, now)
+        {
+            for effect in ui.source.execute_player(command) {
+                ui.source.defer(effect);
+            }
+        }
+    }
+}
+
 /// `debug_quit` exits without the quit confirmation.
 pub(super) fn debug_keys(
     context: &mut hl2_bevy::extensions::Context<'_>,

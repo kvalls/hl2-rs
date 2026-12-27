@@ -32,7 +32,6 @@ impl State {
     }
     pub(super) fn after_ui(&mut self, context: &mut Context<'_>, input: &UiInput<'_>) {
         if self.console_typing || console_live(context) {
-            self.after_live_console(context, input);
             return;
         }
         let sim = &mut *context.simulation;
@@ -118,16 +117,20 @@ impl State {
             }
         }
     }
-    /// While the live console has the keyboard, the F4 key still opens the panel in its place.
-    fn after_live_console(&mut self, context: &mut Context<'_>, input: &UiInput<'_>) {
-        for &(key, action) in crate::bevy::input::SPAWN_KEYS {
-            if action == crate::spawn::OverlayKey::Toggle
-                && input.keys.just_pressed(key)
-                && !context.simulation.paused
-                && let Some(game) = context.gameplay.as_deref_mut()
-            {
-                self.spawn_overlay_key(context.simulation, game, action);
-            }
+    /// `debug_spawn_menu`. Typed in the console over the pause menu, it goes back to the game.
+    pub(super) fn toggle_spawn_menu(
+        &mut self,
+        sim: &hl2_bevy::simulation::Simulation,
+        ui: &mut hl2_bevy::ui_host::Console,
+    ) {
+        if sim.loading || sim.background_level {
+            ui.source
+                .log("debug_spawn_menu needs a loaded gameplay map; start or load one first.");
+            return;
+        }
+        self.overlay.key(crate::spawn::OverlayKey::Toggle);
+        if self.overlay.open && ui.source.paused() {
+            ui.source.set_mode(hl2_ui::console::Mode::Gameplay);
         }
     }
     pub(super) fn replay_action(

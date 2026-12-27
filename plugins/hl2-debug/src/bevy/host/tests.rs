@@ -596,7 +596,10 @@ fn the_saved_artwork_choice_does_not_count_as_a_change_at_startup() {
 fn unknown_script_events_are_not_claimed() {
     let (mut state, mut sim) = (State::default(), simulation());
     assert!(state.script(&mut sim, &serde_json::json!({"developer_overlay": true})));
-    assert!(state.dev_overlay);
+    assert_eq!(state.dev_overlay, crate::overlay::HINTS);
+    assert!(state.script(&mut sim, &serde_json::json!({"developer_overlay": 1})));
+    assert_eq!(state.dev_overlay, 1);
+    assert!(!state.script(&mut sim, &serde_json::json!({"developer_overlay": 3})));
     assert!(!state.script(&mut sim, &serde_json::json!({"dev_overlay": true})));
     assert!(!state.script(&mut sim, &serde_json::json!({"developer_overlay": "yes"})));
 }
@@ -802,4 +805,78 @@ fn typing_in_the_live_console_presses_no_developer_shortcut() {
     ui.source.toggle();
     state.keep_one_panel(ui);
     assert!(ui.source.console_shown() && !state.overlay.open);
+}
+
+#[test]
+fn the_developer_keys_run_as_bound_where_they_should() {
+    let (mut state, mut sim, mut ui) = (State::default(), simulation(), console());
+    ui.source.set_mode(Mode::Gameplay);
+    let mut game = hl2_bevy::gameplay::Gameplay::synthetic(modkit_core::World::default());
+    let mut press = |state: &mut State, ui: &mut Console, key, cursor_grabbed| {
+        sim.paused = ui.source.paused();
+        sim.input_claims = hl2_bevy::extensions::InputClaims::default();
+        let fly = sim.flying();
+        let mut keys = ButtonInput::default();
+        keys.press(key);
+        let context = &mut Context {
+            simulation: &mut sim,
+            gameplay: Some(&mut game),
+            console: Some(ui),
+        };
+        let input = hl2_bevy::extensions::Input {
+            keys: &keys,
+            buttons: &ButtonInput::default(),
+            focused: true,
+            cursor_grabbed,
+            aspect: ASPECT,
+            time: Some(0.),
+        };
+        state.input(context, &input);
+        let ui = context.console.as_deref_mut().unwrap();
+        let effects = ui.source.input(&Default::default());
+        for effect in effects {
+            match effect {
+                hl2_ui::console::Effect::Extension(event) => {
+                    assert!(state.effect(context, &event));
+                }
+                hl2_ui::console::Effect::Noclip => context.simulation.set_fly(!fly),
+                other => panic!("{other:?}"),
+            }
+        }
+        context.simulation.flying()
+    };
+    // The spawn menu opens, frees the cursor and closes on the same key; flight works beside it.
+    press(&mut state, &mut ui, KeyCode::F4, true);
+    assert!(state.overlay.open);
+    assert!(press(&mut state, &mut ui, KeyCode::F2, false));
+    state.overlay.typing = true;
+    assert!(press(&mut state, &mut ui, KeyCode::F2, false), "typing");
+    press(&mut state, &mut ui, KeyCode::F4, false);
+    assert!(!state.overlay.open);
+
+    // Paused, only the overlay key works.
+    ui.source.set_mode(Mode::Pause);
+    press(&mut state, &mut ui, KeyCode::F1, false);
+    press(&mut state, &mut ui, KeyCode::F4, false);
+    assert!(press(&mut state, &mut ui, KeyCode::F2, false));
+    assert_eq!((state.dev_overlay, state.overlay.open), (1, false));
+
+    // A new key takes over from the old one.
+    ui.source.set_mode(Mode::Gameplay);
+    ui.source
+        .config
+        .keys
+        .insert("debug_noclip".into(), "KeyN".into());
+    assert!(press(&mut state, &mut ui, KeyCode::F2, true));
+    assert!(!press(&mut state, &mut ui, KeyCode::KeyN, true));
+}
+
+#[test]
+fn the_spawn_menu_command_leaves_the_pause_menu() {
+    let (mut state, sim, mut ui) = (State::default(), simulation(), console());
+    ui.source.set_mode(Mode::Console);
+    state.toggle_spawn_menu(&sim, &mut ui);
+    assert!(state.overlay.open && ui.source.mode() == Mode::Gameplay);
+    state.toggle_spawn_menu(&sim, &mut ui);
+    assert!(!state.overlay.open);
 }

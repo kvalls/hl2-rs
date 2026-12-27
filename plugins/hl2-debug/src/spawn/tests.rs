@@ -23,7 +23,7 @@ fn props_have_their_own_tab_with_folders() {
     overlay.key(OverlayKey::Tab);
     assert_eq!(overlay.tab, Tab::Props);
     let panel = overlay.panel(true, false);
-    assert!(panel.title.starts_with("F4 Props (31 models)"));
+    assert!(panel.title.starts_with("Spawn: props (31 models)"));
     assert_eq!(panel.headings[0], "folder");
     // The installed common props come first (with their folders), then each folder.
     assert_eq!(panel.classes[0].text, "* common/ (1)");
