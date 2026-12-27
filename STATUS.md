@@ -1,5 +1,16 @@
 # STATUS
 
+## Host image tests and Station checks (2026-12-27)
+
+Two older host runs each missed the same two expected panics.
+Both debug builds passed all four selected image tests. This
+leaves the older failures open. No optimized rerun yet.
+
+We compared saved outcomes for two Station replays separately
+after the original checks failed on sound. At seven labels only
+the I/O counts changed against b38e1bfb. The new activity camera
+in PR 5 requires a fresh recording for that comparison.
+
 ## Canals bank movement (2026-12-27)
 
 At one controlled placement near Canals 01a leg 56, b38e1bfb

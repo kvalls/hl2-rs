@@ -1,5 +1,25 @@
 # MODLOG
 
+## 2026-12-27 · Image and Station test evidence
+
+- Agent/model — Codex Desktop, GPT-6 family only. The image
+  reviewer checked the archived failures. The chronology
+  reviewer reconciled the Station reports and trace pairs.
+- Changed — Documented the four image cases and separated
+  the two replay comparisons from their original failures.
+- Why — An expected panic, an audio assertion and a changed
+  outcome require different checks.
+- Tested how — Ran four selected tests in each Windows debug
+  library build and compared two pairs of recorded traces,
+  seven saved outcomes and both revisions of each input.
+- Result — The invalid sizes reached the expected assertion
+  in both debug builds. The later Station traces agree with
+  their saved outcomes despite differing frame counts.
+- Still open — No optimized rerun, GPU test, replay rerun
+  or change to expectations. The other fixtures remain open.
+- Next — Check every image face and mip independently, then
+  repeat the changed camera command before judging position.
+
 ## 2026-12-27 · Canals coasting and repeated contact
 
 - Agent/model — Codex Desktop, GPT-6 family only. The endpoint

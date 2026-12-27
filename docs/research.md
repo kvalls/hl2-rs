@@ -1,5 +1,25 @@
 # Sources and native research
 
+## Reading Station replay differences (2026-12-27)
+
+The 73 recorded failures were sound assertions. The 59 changed
+outcomes came from a separate comparison. A sound failure can
+stop a check before the comparison runs. Review these as two
+different questions even when the same fixture appears in both.
+
+Against the older expectations, each of four activity samples
+had 12 fewer inputs, 12 fewer outputs and one fewer trigger
+entry. Each of three door samples had one fewer input and
+one fewer output with the same trigger count. These differences
+fit the earlier isolated trigger filter checks. They do not
+identify a unique activator or explain the other fixtures.
+
+PR 5 already carries the later counts. Its door command was
+unchanged. Its first activity camera moved by (−48, 16, 54).
+The older recording differs from the new expected feet by the
+same displacement. Compare command bytes before diagnosing a
+movement error or accepting an updated expectation.
+
 ## Repeated floor contact at Canals 01a (2026-12-27)
 
 At segment index 32 settle the standing player for one step

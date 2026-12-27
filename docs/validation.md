@@ -1,5 +1,22 @@
 # Local validation — 2026-10-05
 
+## Byte lengths and replay assertions (2026-12-27)
+
+For one 16 by 16 image, RGBA8 needs 1024 bytes and half-float
+RGBA needs 2048. Both valid controls passed on b38e1bfb and
+c9bc6d7b in debug. Swapping the lengths produced both expected
+panics at the image size assertion. The two archived runs each
+reported 199 passed, 24 ignored and both expected panics missing.
+Related build records indicate optimization. The test logs alone
+cannot identify the executable or prove which flag mattered.
+
+For the Station checks, compare the selected outcome fields
+at the same labels. Count delivered inputs and fired outputs
+separately. The two saved batches and later traces agreed on
+all seven outcomes despite frame counts of 64 versus 68 and
+269 versus 251. Each batch also had one more audio error than
+its trace. Matching outcomes cannot clear a sound assertion.
+
 ## Separating the trace from the move (2026-12-27)
 
 Use Canals 01a grids 2 and 7. Compare local fixed and
