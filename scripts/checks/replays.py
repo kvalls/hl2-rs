@@ -36,6 +36,10 @@ Environment (no arguments, so the command line never changes):
                            marked real_time (1 = real time)
   WINDOWED=1               also run the windowed checks of this platform
   NO_BUILD=1               use bin/ as it is
+  FRESH=1                  run every check, also those that passed before with the same inputs (see
+                           passes.py; ONLY= does the same for the checks it names)
+  CHANGED=1                run only the checks that the changes since the last complete pass can
+                           affect (see changed.py); CHANGED=<commit>: the changes since that commit
   UPDATE_EXPECTED=1        record the gameplay outcomes as expected (after a reviewed change)
 """
 from __future__ import annotations
@@ -53,6 +57,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
+import changed
+import passes
 import timings
 from images import pixel_changes, pixel_mask, png_rgb
 from typing import Callable, Iterable, Optional
@@ -72,6 +78,7 @@ SETTINGS = threading.local()
 CONFIG = GAME / "hl2-config.json"
 
 
+STARTED = time.time()
 # Every launch of this run: its check, its name and its seconds.
 LAUNCHES: list[dict] = []
 
@@ -144,14 +151,21 @@ def check_unstable_counter() -> None:
            len(outcome_differences(want, {"s": {"gibs": {"spawned": 7, "removed": 8}}}, {"gibs.removed"})), 1)
 
 
+def leftover_pictures(name: str) -> list[Path]:
+    """The pictures an earlier run's launch of this name took on the way. Pictures of this run stay:
+    `a-*.png` also matches the capture of a launch `a-b` that plays beside `a`."""
+    return [path for path in OUT.glob(f"{name}-*.png") if path.stat().st_mtime < STARTED]
+
+
 def game(name: str, *args: str, timeout: int = 240, background: bool = True, capture: bool = True) -> Run:
     """One bounded launch; the report and capture are written to artifacts/replays/<name>.*"""
     report = OUT / f"{name}.json"
     png = OUT / f"{name}.png" if capture else None
-    for stale in (report, *([png, *OUT.glob(f"{name}-*.png")] if png else [])):
+    for stale in (report, *([png, *leftover_pictures(name)] if png else [])):
         if stale.exists():
             stale.unlink()
     # --mute silences the run without touching the saved Audio settings.
+    passes.record_launch(REPO, args)
     command = [str(EXE), "--no-setup", "--mute", *args, "--report", str(report)]
     command.insert(2, "--background" if background else "--no-focus")
     # UI launches run unpaced frames UI_TIMESCALE times faster, each still covering about the game
@@ -189,6 +203,9 @@ def game(name: str, *args: str, timeout: int = 240, background: bool = True, cap
     if broken:
         raise Failure(f"{name}: {broken.group(0).strip()}")
     run = Run(name, status, json.loads(report.read_text(encoding="utf-8")), log, png)
+    if passes.USED.about is not None and any("background" not in line for line in
+                                             re.findall(r"Loaded (\w+/\w+)", log + report.read_text(encoding="utf-8"))):
+        passes.USED.about.add("map")
     if png and not (png.exists() and png.stat().st_size > 0):
         raise Failure(f"{name}: no capture")
     if "--movement-script" in args and not run.report["render"]["simulation"].get("script_finished"):
@@ -1529,10 +1546,13 @@ def check_hud_aspect():
         """The HUD at 3440 x 1440, then at 1920 x 1080."""
         reset_settings()
         settings(video={"hud_aspect": aspect})
+        # The loadout's pickup icons fade for five seconds, up to about tick 355. The pictures come
+        # after that: whether the last icon still counts as a quad is a matter of one frame.
         frames = frames_of("bevy-hud")
+        frames = frames[:-2] + moved(frames[-2:], 100)
         frames[-1]["shot"] = {"name": "ultrawide"}
-        frames += [{"tick": 346, "ui": [command("mat_setvideomode 1920 1080 1")]},
-                   {"tick": 350, "shot": {"name": "wide"}}]
+        frames += [{"tick": 446, "ui": [command("mat_setvideomode 1920 1080 1")]},
+                   {"tick": 450, "shot": {"name": "wide"}}]
         name = f"hud_aspect_{aspect}"
         run = game(name, "--map", "d1_trainstation_02", "--width", "3440", "--height", str(h),
                    "--movement-script", fixture(name, frames))
@@ -2668,12 +2688,13 @@ class ThreadOutput:
         getattr(self.local, "handle", self.console).flush()
 
 
-def run_check(check: Check, output: ThreadOutput) -> tuple[bool, str, float]:
+def run_check(check: Check, output: ThreadOutput) -> tuple[bool, str, float, set, set]:
     begin = time.time()
     SETTINGS.path = OUT / "settings" / check.name / "hl2-config.json"
     SETTINGS.path.parent.mkdir(parents=True, exist_ok=True)
     reset_settings()
     SETTINGS.check, SETTINGS.real_time = check.name, check.real_time
+    passes.USED.files, passes.USED.about = set(), set()
     with (OUT / f"{check.name}.log").open("w", encoding="utf-8") as handle:
         output.local.handle = handle
         try:
@@ -2689,7 +2710,7 @@ def run_check(check: Check, output: ThreadOutput) -> tuple[bool, str, float]:
             del output.local.handle
     seconds = time.time() - begin
     print(f"  {'ok  ' if ok else 'FAIL'}  {check.name:38} {check.category:8} {seconds:5.0f} s  {why}".rstrip())
-    return ok, why, seconds
+    return ok, why, seconds, passes.USED.files, passes.USED.about
 
 
 def build() -> None:
@@ -2715,44 +2736,161 @@ def stage() -> None:
     shutil.copytree(REPO / "bin" / "bevy-assets", GAME / "bevy-assets")
 
 
+# The runner's own functions that every check goes through.
+RUNNER = ("run_check", "game", "reset_settings")
+# Tables a gameplay check only looks its own fixture up in.
+FIXTURE_TABLES = {"GAMEPLAY_CHECKS": GAMEPLAY_CHECKS, "GAMEPLAY_MAPS": GAMEPLAY_MAPS, "UNSTABLE": UNSTABLE,
+                  "EXACT": EXACT, "KNOWN_COLLISION_WARNINGS": KNOWN_COLLISION_WARNINGS}
+
+
+def code_of(checks: list[Check]) -> tuple[dict[str, str], set[str]]:
+    """The identity of each check's code, and the checks that compare pictures."""
+    code, identities, pictures = passes.Code(Path(__file__)), {}, set()
+    for check in checks:
+        root, fixture, values = passes.origin(check.run)
+        identity, names = code.reach([root, *RUNNER], fixture, FIXTURE_TABLES)
+        identities[check.name] = passes.digest([identity, values, check.category, check.real_time])
+        if names & {"pixel_changes", "pixel_mask", "png_rgb"}:
+            pictures.add(check.name)
+    return identities, pictures
+
+
+class Memory:
+    """What earlier runs found out, and which checks this run needs because of it."""
+
+    def __init__(self, code: tuple[dict[str, str], set[str]], built: Optional[str] = None) -> None:
+        """`code` as this process loaded it; `built`: the checkout's tree that this run built."""
+        # Parts of a check and recorded outcomes are no results of the check.
+        self.on = not os.environ.get("PART") and os.environ.get("UPDATE_EXPECTED") != "1"
+        self.codes, self.pictures = code
+        self.built = built
+        self.tree, self.shared, self.files = self.state()
+        self.passes = passes.Passes(OUT / "passes.json", self.shared, self.files)
+
+    @staticmethod
+    def state(tree_only: bool = False) -> tuple[Optional[str], Optional[str], dict[str, str]]:
+        try:
+            tree = passes.snapshot(REPO)
+            if tree_only:
+                return tree, None, {}
+            files = {**passes.ignored_files(REPO), **passes.files_of(REPO, tree)}
+        except (OSError, subprocess.CalledProcessError) as error:
+            print(f"No Git checkout to compare with ({error}): every check runs")
+            return None, None, {}
+        speeds = {name: os.environ.get(name) for name in ("TIMESCALE", "UI_TIMESCALE", "RUST_LOG", "HL2_ROOT")}
+        installed = passes.installed_state(passes.installations())
+        return tree, passes.shared_state(files, EXE, GAME / "bevy-assets", installed, speeds), files
+
+    def changes(self) -> Optional[list[str]]:
+        """The paths changed since `CHANGED` or the last complete pass; None when not known."""
+        since = os.environ.get("CHANGED", "1")
+        base = self.passes.data.get("complete") if since == "1" else since
+        if not base or not self.tree:
+            return None
+        try:
+            return [p for p in passes.git(REPO, "diff", "--name-only", "--no-renames", "-z", base,
+                                          self.tree).split("\0") if p]
+        except subprocess.CalledProcessError:
+            return None
+
+    def affected(self, check: Check, paths: list[str]) -> bool:
+        last = self.passes.last(check.name)
+        if last and last["failed"]:
+            return True
+        about = [*last["about"], *(["pictures"] if check.name in self.pictures else [])] if last else []
+        return changed.affected(paths, last and {
+            "group": check.group, "about": about, "inputs": last["inputs"],
+            "code_changed": last["code"] != self.codes[check.name]})
+
+    def needed(self, checks: list[Check]) -> list[Check]:
+        """The checks to run; says how many are left out and why."""
+        if not self.on or os.environ.get("ONLY"):
+            return checks
+        needed = checks
+        if os.environ.get("CHANGED"):
+            paths = self.changes()
+            if paths is None:
+                print("No complete pass to compare with yet: every check counts as affected")
+            else:
+                needed = [c for c in checks if self.affected(c, paths)]
+                print(f"{len(paths)} changed files cannot affect {len(checks) - len(needed)} of {len(checks)} checks")
+        if os.environ.get("FRESH") != "1":
+            asked = len(needed)
+            needed = [c for c in needed if c.real_time or not self.passes.passed(c.name, self.codes[c.name])]
+            print(f"{asked - len(needed)} checks passed before with the same inputs (FRESH=1 runs them again)")
+        return needed
+
+    def keep(self, asked: list[Check], ran: list[tuple[Check, tuple]]) -> None:
+        """Remembers the results, unless something changed while the checks ran."""
+        if not self.on or self.shared is None or not ran:
+            return
+        failed = [check for check, (ok, *_) in ran if not ok]
+        paths = self.changes()
+        missed = [c.name for c in failed if paths is not None and not self.affected(c, paths)]
+        if missed:
+            print(f"CHANGED=1 would have left out these failures: {', '.join(missed)}")
+        tree, shared, files = self.state()
+        flaky = []
+        for check, (ok, _, _, inputs, about) in ran:
+            if shared == self.shared and all(passes.content(files, p) == passes.content(self.files, p) for p in inputs):
+                if self.passes.add(check.name, self.codes[check.name], ok, inputs, about):
+                    flaky.append(check.name)
+        if tree != self.tree or shared != self.shared:
+            print("Something changed while the checks ran: what depends on it is not remembered")
+        if flaky:
+            print(f"FLAKY, passed and failed with the same inputs: {', '.join(flaky)}")
+        everything = {c.name for c in CHECKS if c.category == "shared"} <= {c.name for c in asked}
+        # With NO_BUILD=1 the package may be older than the sources beside it.
+        if everything and not failed and tree and tree == self.tree == self.built and not os.environ.get("CHANGED"):
+            self.passes.data["complete"] = tree
+        self.passes.write()
+
+
 def main() -> int:
-    checks = selected()
+    asked = selected()
+    # Read now, before a long build: this is the code that will run.
+    code = code_of(CHECKS)
     OUT.mkdir(parents=True, exist_ok=True)
+    built = None if os.environ.get("NO_BUILD") == "1" else Memory.state(tree_only=True)[0]
     build()
     stage()
+    passes.record_reads(REPO, REPO / "artifacts")
+    memory = Memory(code, built)
+    checks = memory.needed(asked)
     started = time.time()
     output = ThreadOutput(sys.stdout)
     sys.stdout = output
-    results = []
+    ran = []
     try:
         # Every check has its own settings file, so UI and gameplay checks share one pool of
         # JOBS, longest first (the previous run's durations) so no long check runs alone at the
-        # end. Checks that edit the staged game's files run their own copy of it.
+        # end.
         durations = OUT / "durations.json"
         try:
             previous = json.loads(durations.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             previous = {}
-        shared = sorted(checks,
-                        key=lambda c: previous.get(c.name, 0.), reverse=True)
+        checks = sorted(checks, key=lambda c: previous.get(c.name, 0.), reverse=True)
         setting = os.environ.get("JOBS")
         jobs = parallel_jobs(int(setting) if setting else None, physical_memory(), os.cpu_count())
         print(f"{jobs} checks at once ({f'JOBS={setting}' if setting else 'by cores and memory'})")
         with ThreadPoolExecutor(jobs) as pool:
-            ran = list(zip(shared, pool.map(lambda c: run_check(c, output), shared)))
-        results = [result for _, result in ran]
-        previous.update({c.name: seconds for c, (_, _, seconds) in ran})
+            ran = list(zip(checks, pool.map(lambda c: run_check(c, output), checks)))
+        seconds = {c.name: round(result[2], 2) for c, result in ran}
+        previous.update(seconds)
         durations.write_text(json.dumps(previous, indent=1, sort_keys=True), encoding="utf-8")
     finally:
         sys.stdout = output.console
-    failed = sum(1 for ok, _, _ in results if not ok)
+    failed = sum(1 for _, (ok, *_) in ran if not ok)
     wall = time.time() - started
-    seconds = {c.name: round(s, 2) for c, (_, _, s) in ran}
+    memory.keep(asked, ran)
     timings.keep(OUT / "timings.json", {
         "ended": time.strftime("%Y-%m-%d %H:%M:%S"), "jobs": jobs, "timescale": timescale(),
-        "wall": round(wall, 1), "failed": failed, "checks": seconds, "launches": LAUNCHES})
+        "wall": round(wall, 1), "failed": failed, "left_out": len(asked) - len(checks), "checks": seconds,
+        "launches": LAUNCHES})
     print(timings.summary(seconds, LAUNCHES))
-    print(f"=== {len(checks)} checks, {failed} failed, {wall:.0f} s; logs in {OUT} ===")
+    left_out = f" ({len(asked) - len(checks)} of {len(asked)} not run)" if len(checks) < len(asked) else ""
+    print(f"=== {len(checks)} checks{left_out}, {failed} failed, {wall:.0f} s; logs in {OUT} ===")
     return 1 if failed else 0
 
 

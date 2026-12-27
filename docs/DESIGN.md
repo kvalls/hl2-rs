@@ -6104,7 +6104,7 @@ plugin selections 2 s (26 s when they compile), Clippy 1 s.
 4. *Installed-file tests build the same map again and again.* Building the extended `d1_trainstation_02` takes
    about 25 s. Three ignored tests do it, and a fourth builds it three times with a style.
    `owned_station_digest` only prints and asserts nothing.
-5. *Nothing remembers a pass.* The same package, fixture and expected file run again in every session.
+5. *Nothing remembered a pass* (step 9 does now). The same package, fixture and expected file run again in every session.
 6. *Expected outcomes were recorded again 624 times*, 313 times for nothing but the map-wide I/O counters. The looser
    comparison of step 13 would have asked for about 344.
 
@@ -6133,8 +6133,8 @@ estimates, and those for launches overlap.
 | 6 | **Done.** `options` 14 launches to 1, `options_status` 3 to 1, `background_fov` 4 to 2, `hud_aspect` 6 to 4, `power_hud` 3 to 2. `chapter_menu`, `return_menu` and `submenus` lose idle waits of up to 1,300 ticks: 21, 15 and 10 s to 6, 5 and 4. `chapter_selection` stays four launches: each ends in a loaded map, and the way back costs about what a launch does | with 4 and 5 about 280, measured | State leaks from one dialog to the next | Every label asserted as before; each part also passes alone (`PART=<name>`) and in reverse order |
 | 7 | `bg_compare`, `captions`, `chapter_quit` end when the state they assert is there, with the frame count as the limit | up to 15 | A state seen too early | Each still fails with its feature off |
 | 8 | The first launch of a new package runs alone, the others start after it | none when nothing changed; about 20 after a build | Serial time | Two suites after a shader edit, with and without |
-| 9 | Remember passes: key of executable, assets, profile, fixture, expected file, check code and installation build. `FRESH=1` ignores it. Only passes are kept, never of real-time checks | up to all of an unchanged repeat | A stale key hides a failure | Changing any one input runs the check again (unit test each) |
-| 10 | `CHANGED=1` picks the checks for the changed paths (shader: captures; `hl2-ui`: interface group; `npc/`: NPC fixtures); an unknown path picks all | most of a run while working | A check left out | The full suite stays the gate before a commit; count what it finds that `CHANGED` missed |
+| 9 | **Done** (`scripts/checks/passes.py`), see below. Passes are remembered; real-time checks, `FRESH=1`, `ONLY=`, `PART=` and `UPDATE_EXPECTED=1` do not use them | an unchanged repeat 201 to 17 s, measured | A stale key hides a failure | A unit test for each input that must make the check run again; passed and failed with the same inputs is named as flaky and not remembered |
+| 10 | **Done** (`scripts/checks/changed.py`), see below. `CHANGED=1` leaves out checks that the changed files cannot affect; an unknown path picks all | documentation all, a shader about 85 %, interface code about 45 %, gameplay code about 10 % | A check left out | The full suite stays the gate before a commit, and names each failure that `CHANGED=1` would have left out |
 | 11 | Rust: split the slow tests of `hl2-map-extensions` (`every_lamp_and_link_works_with_the_listed_defaults` first), so that they fill all cores; share the extended station and the loaded station maps through one `LazyLock` per crate; assert the digest or make it a tool; no doc tests for crates without any; drop the plugin selection that Clippy already checks, if it is the same build | about 15 s of the everyday tests, and up to 26 s of plugin selections after a change | A shared fixture that a test changes | Shared data is read-only; no assertion lost |
 | 12 | **Measured, not built.** Load shaders already put together from their WESL parts | about 0.4 s of a launch of 2.1 s, at most | A stale file draws an old shader | A launch at least 0.5 s shorter: not reached, see below |
 | 12b | Same-map restart: rebuild the simulation, keep the map's graphics (see below) | up to about 100 | New engine code | The spike's go or no-go |
@@ -6148,6 +6148,18 @@ clock stands still until no pipeline waits and the picture is saved (about 0.05 
 `source.wesl`, which compiles all its variants again). Normal and control are therefore the same paused frame.
 A `burst` is taken at once instead, while the frame still moves. A run without a script has no system for it.
 
+**Remembered passes** (step 9). Nothing a check depends on is listed by hand. *Shared by all:* the staged executable
+and assets, the installed game (name, size and time of each file), the machine, the speed settings, and every
+file of the checkout except those that neither the game nor a check reads (Rust sources, documents, scripts), so a new kind of
+file counts until it is ruled out. *Per check:* the code of `replays.py` that it can reach, and the files it
+opened or gave to the game, recorded while it runs. A gameplay check counts only its own fixture's entry of the
+shared tables, so a new assertion runs one check again and not all of them. Results are kept in
+`artifacts/replays/passes.json`, six states for each check, and only when nothing changed while it ran.
+
+**Checks for a change** (step 10). The changes are those since the last complete pass, committed or not, or since
+`CHANGED=<commit>`. The table is coarse because the station maps are full of NPCs and compare their outcomes: gameplay
+code picks each check that plays a map, 107 of 121. A finer choice would need to know which code each check runs.
+
 **Step 12, measured** (two profiles of a launch of two ticks, `d1_trainstation_02`). Putting shaders together
 takes about 450 of 1,690 samples, or 0.55 s of 2.1 s, on the thread that renders and so waits for it. 104 modules are
 made, 37 of them variants of `source.wesl`. That is all of
@@ -6157,8 +6169,8 @@ built. Fewer variants of `source.wesl` during the
 warm-up would save all of their cost (about 13 ms each) instead of a part of it.
 
 **Way to two minutes.** 560 game-seconds are 190 s. Steps 3 (20) and 7 (15) leave about 525, or 178 s. **The rest
-depends on 12b, which is not proven:** at its upper bound it gives about 145 s. A run after a small change is well below the goal
-with 9 and 10, which skip what cannot have changed.
+depends on 12b, which is not proven:** at its upper bound it gives about 145 s. A repeat, or a run after a change of
+one check, takes under 20 s with 9 and 10; after a change of gameplay code nearly everything runs.
 
 Process per test (nextest) is not proposed: it would undo the sharing of step 11.
 
@@ -6169,10 +6181,10 @@ Go: the ten match their expected files unchanged, in any order and with three ga
 half the time. No-go: any fixture depends on what ran before it. It would also serve death and `restart`
 in play, which reload the whole map today.
 
-**Order.** 1, 1b, 2, 13, 4, 5 and 6 are done and 12 is measured. Then 9 and 10 (the most time while working), 3, 11, 7,
+**Order.** 1, 1b, 2, 13, 4, 5, 6, 9 and 10 are done and 12 is measured. Then 3, 11, 7,
 14, 8. 12b only after the owner's yes.
 
-**Not tested:** Windows, where the background loop is the same code. Steps 3, 7 to 11, 12b and 14 are not implemented.
+**Not tested:** Windows, where the background loop is the same code. Steps 3, 7, 8, 11, 12b and 14 are not implemented.
 The timings are single runs, apart from the two of the last row.
 
 ## `Alpha` and `Color` inputs (2026-12-26)

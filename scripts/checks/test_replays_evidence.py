@@ -1,9 +1,12 @@
 """O52 negative controls: the console-map and campaign witness predicates pass on
 faithful evidence and fail (without raising) when a witness is removed or mutated."""
 import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
+import replays
 from replays import (campaign_witnesses, check_passerby_progress, console_map_witnesses, EXACT, EXPECTED,
                      Failure, outcome_differences, Run, selected)
 
@@ -30,6 +33,16 @@ class PasserbyProgress(unittest.TestCase):
             ):
                 with self.subTest(change=change), patch.dict(last[0], change), self.assertRaises(Failure):
                     check_passerby_progress(run)
+
+
+class LeftoverPictures(unittest.TestCase):
+    def test_a_picture_of_this_run_is_never_a_leftover(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(replays, "OUT", Path(folder)):
+            old, new = (Path(folder) / f"throw-{name}.png" for name in ("old", "wall"))
+            for path, age in ((old, -60), (new, 60)):
+                path.touch()
+                os.utime(path, (replays.STARTED + age,) * 2)
+            self.assertEqual(replays.leftover_pictures("throw"), [old])
 
 
 class Outcomes(unittest.TestCase):

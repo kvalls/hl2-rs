@@ -1,5 +1,21 @@
 # MODLOG
 
+## 2026-12-27 - Replay checks that cannot have changed are not run again
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.
+- Changed: steps 9 and 10 of docs/DESIGN.md "Faster checks and replays without less coverage".
+  - Passes are remembered (`scripts/checks/passes.py`). A check runs again when the executable, its assets, the installed game, the machine, a setting, its own code in `replays.py`, a file it read or any file of an unknown kind changed. Real-time checks, `FRESH=1` and `ONLY=` always run.
+  - `CHANGED=1` leaves out the checks that the changes since the last complete pass cannot affect (`scripts/checks/changed.py`). A full run names the failures that it would have left out.
+  - A check that passed and failed with the same inputs is reported as flaky and not remembered.
+  - Fixed: a launch deleted `<name>-*.png` before it started, and so sometimes the finished capture of a launch beside it (`bevy-physcannon` that of `bevy-physcannon-pallet`; twelve such pairs). This came with the pictures of the entry "Several pictures in one launch" below. Now only pictures from before the run are removed.
+  - Fixed: `hud_aspect` paused while the pickup icons faded out, so one frame decided whether the last of them counted. It pauses 100 ticks later.
+- Why: owner request: as fast as possible without less coverage, and no flaky checks.
+- Tested how (macOS, Apple M1 Pro, Rust 1.101): eleven full runs, three of them with four games at once; repeats; a run with one fixture edited; one unit test for each input that must make a check run again; `scripts/checks/validate.sh`.
+- Result: a full run takes 190 to 203 s, an unchanged repeat 17 s (the three real-time checks), the same after an edit of one fixture. Two of the first eight full runs failed, one from the deleted capture and one from the fading icon; none of the three after both fixes, which is too few to call a rare flake impossible. An edit of test-only Rust builds the same executable, so all passes stay.
+- Still broken or not tested: a change of game code builds a new executable, so everything runs again, and `CHANGED=1` still picks 107 of 121 checks for `hl2-simulation` (documents none, shaders 9, interface code 45). Windows is not tested; its CI job runs the new unit tests.
+- Plugin rules read: yes; exceptions: none.
+- Next: steps 3, 7 and 11; which code each check runs, for a finer `CHANGED=1`.
+
 ## 2026-12-27 - Lints of Clippy 1.101
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.

@@ -1117,6 +1117,7 @@ comparison, ordinary playthrough and Windows are **not tested**.
 - `scripts/checks/check_windows.sh`: strict Clippy for the Windows target from macOS/Linux.
 - `python3 .agents/skills/hl2-map-ext/scripts/map_test.py <steps>`: loads map extension files live in a hidden game, presses Use, runs commands, and checks brightness and console text. Tests of features are in `plugins/hl2-map-extensions/game-tests/<name>/steps.txt`, each with a small map file of its own, which lights in about a second.
 - `scripts/checks/replays.py`: packaged checks (muted, each check from its own settings; `ONLY=`, `JOBS=`, `WINDOWED=1`; `PART=` plays one part of a check whose parts share a launch, such as `ONLY=options PART=drag`).
+- The replay checks remember their passes: one whose executable, assets, code, fixtures and installed game are unchanged is not run again, and the last line says how many were not run. `FRESH=1` runs all of them; `CHANGED=1` runs only those the changes since the last complete pass can affect. A check named FLAKY passed and failed with the same inputs: fix it.
 - A movement script can take pictures on the way (`shot`) and edit a loaded shader for a control picture (`shader`): docs/DESIGN.md "Faster checks and replays without less coverage".
 - Run replays before and after merging main. A changed outcome is a regression to fix, or an intended change via `UPDATE_EXPECTED=1` after review.
 - New replays go into `test-inputs/` with assertions on the report and in-bounds positions (`replay_coords.py`).
