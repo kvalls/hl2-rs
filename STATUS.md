@@ -1,5 +1,9 @@
 # STATUS
 
+## 2026-12-27 • Check chapter selection on release
+
+All four archived chapter selections already had the expected key before clicking. In a packaged check for a multi-card game, press a different card, check that the old index holds, then release and check the new game and map. Lost Coast has one card, so verify acceptance separately. The existing toolkit test checks selection on release. No broken input is inferred.
+
 ## 2026-12-27 • Trace excluded controls by source identity
 
 The Station 01 transfer check at 079a575c rejects an outside control under its original name. A synthetic renamed arrival with that same outside home identity passes. Track both excluded homes independently of names. The archive lacks the necessary transfer history. No observed stray arrival is claimed.

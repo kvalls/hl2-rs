@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-27 • Distinguish menu selection and caption visibility from report totals
+
+- Agent/model — Codex Desktop, GPT-6 family. A Codex subagent independently checked caption reporting.
+- Changed — Documented the selection state before and after the chapter click and checked two archived background menu images.
+- Why — An unchanged selection can meet the expected key. Caption processing precedes visible painting.
+- Tested how — Compared eight chapter reports against their separate inputs. Applied the isolated 079a575c checks to paired records and twenty controls. Inspected both 1024 by 768 images and measured two caption bands.
+- Result — All four selected keys already matched before the click. Both lines appear in the enabled image. The scene clocks differ by 3.24 seconds.
+- Still open — No merged run, new build or synchronized capture. The archived build revision is unknown.
+- Next — Check a different card on release and compare caption visibility at equal scene times.
+
 ## 2026-12-27 • Check transfer history for the ally and crate
 
 - Agent/model — Codex Desktop, GPT-6 family.

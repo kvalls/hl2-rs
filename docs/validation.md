@@ -1,5 +1,11 @@
 # Local validation — 2026-10-05
 
+## 2026-12-27 • Chapter and caption observations
+
+The separate chapter preview and selection archives agree on their entry lists. The selected and pointer-selected chapter records match completely in all four selection reports. With those archives paired, the isolated 079a575c checks reject changes to the selected key, loaded game or browser game. They accept unchanged selection and a changed map in the pointer snapshot when the key and final load still match. The combined script shifts the pointer label from tick 162 to 207, or 208 for Lost Coast. Combining old reports cannot verify the intervening state.
+
+The two Episode One background menu images show two lines with captions enabled and none with captions off. The enabled report records one processed stream and one missing entry. The scene times are 6.375 and 3.135 seconds at host ticks 487 and 485. Match scene time and inspect the frame in addition to the queue. Neither a positive processed count nor a nearby host tick establishes synchronized visible text.
+
 ## 2026-12-27 • Distinguish the arrival record from later gameplay
 
 At 079a575c the host records arrivals after state transfer and before view installation. The dedicated transfer check requires the two inside names once each, matching home records, active state and positions within three units. The ally checks health 17, an SMG and 45 rounds at ticks 98, 101 and 160. The crate requires a finite velocity vector in the arrival record. Changing its value alone leaves this check green.
