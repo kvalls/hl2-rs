@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-27 • Trace archived input warnings to current dispatch
+
+- Agent/model — Codex Desktop, GPT-6 family.
+- Changed — Documented the NPC scripting fallback, prop scale axes and fog input checks.
+- Why — An old warning can name an input handled in a later revision.
+- Tested how — Reviewed 202 archived logs and compared twelve source blobs across three PR 5 revisions. Ten altered source controls were rejected.
+- Result — Thirty logs have warnings. Of seventeen StartScripting lines, sixteen name classes meeting the base NPC predicate and one names a generic actor outside it.
+- Still open — No build or gameplay in this review. A class match does not establish a state change.
+- Next — Test the generic actor independently and verify actual consumers of the script flag.
+
 ## 2026-12-27 • Distinguish menu selection and caption visibility from report totals
 
 - Agent/model — Codex Desktop, GPT-6 family. A Codex subagent independently checked caption reporting.

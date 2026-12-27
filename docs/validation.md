@@ -1,5 +1,11 @@
 # Local validation — 2026-10-05
 
+## 2026-12-27 • Review rejected deliveries by class and revision
+
+The 202 archived game logs contain 85 warning lines and 84 distinct file and message pairs. Of these lines, 58 have the simple class and input form. PR 5 increments a diagnostic counter on rejected delivery and prints on first insertion into a set. Log counts cannot recover delivery counts.
+
+Eighteen lines name the three axis inputs on prop_scalable or prop_coreball. PR 5 registers both, and the host maps scale to X, Z, Y. Use unequal values when comparing scene and rendered axes. Four warnings in two background runs concern SetColor and SetEndDist. Both inputs have direct cases at b38e1bfb and 079a575c. Check the addressed fog controller and active view before classifying a new rejection.
+
 ## 2026-12-27 • Chapter and caption observations
 
 The separate chapter preview and selection archives agree on their entry lists. The selected and pointer-selected chapter records match completely in all four selection reports. With those archives paired, the isolated 079a575c checks reject changes to the selected key, loaded game or browser game. They accept unchanged selection and a changed map in the pointer snapshot when the key and final load still match. The combined script shifts the pointer label from tick 162 to 207, or 208 for Lost Coast. Combining old reports cannot verify the intervening state.

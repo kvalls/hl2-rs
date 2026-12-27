@@ -1,5 +1,9 @@
 # STATUS
 
+## 2026-12-27 • Distinguish actor recognition from NPC input dispatch
+
+The generic actor appears in the actor list but fails the base NPC class predicate at 079a575c. Test StartScripting against a named NPC and a generic actor independently. Check the recipient, script flag and resulting action. The old warning is a lead. It establishes no current failure.
+
 ## 2026-12-27 • Check chapter selection on release
 
 All four archived chapter selections already had the expected key before clicking. In a packaged check for a multi-card game, press a different card, check that the old index holds, then release and check the new game and map. Lost Coast has one card, so verify acceptance separately. The existing toolkit test checks selection on release. No broken input is inferred.
