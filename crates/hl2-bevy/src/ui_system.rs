@@ -134,6 +134,7 @@ pub fn update_ui(
         game.actions.push(crate::gameplay::Action::Cancel);
     }
     sim.input_claims = crate::extensions::InputClaims::of_console(ui.as_deref());
+    let pointer = cursor_to_canvas(window.cursor_position(), video_viewport.as_deref(), &window);
     macro_rules! extension_input {
         () => {
             crate::extensions::UiInput {
@@ -142,7 +143,7 @@ pub fn update_ui(
                 text: &text,
                 wheel,
                 delta: real_time.as_deref().map_or(0., |time| time.delta_secs()),
-                window: &window,
+                pointer,
                 cursor: &cursor,
                 selection_cancelled: cancel_selection,
             }
@@ -176,8 +177,6 @@ pub fn update_ui(
         if (ui.source.mode(), ui.source.live_console_open()) == before
             && let Some(game) = game.as_deref_mut()
         {
-            let pointer =
-                cursor_to_canvas(window.cursor_position(), video_viewport.as_deref(), &window);
             if buttons.just_pressed(MouseButton::Left) {
                 debug!(
                     "[ui] click cursor={:?} window={}x{} (scale {}) focused={} viewport={:?} -> canvas {:?} mode={:?}",

@@ -143,7 +143,7 @@
    149
   ],
   "crates/hl2-bevy/src/ui_system.rs::update_ui": [
-   160
+   159
   ],
   "crates/hl2-simulation/src/ai/enemy_choice.rs::best_enemy": [
    103
@@ -274,15 +274,15 @@
  },
  "min_tests": {
   "hl2-advanced-options": 62,
-  "hl2-bevy": 541,
-  "hl2-debug": 219,
+  "hl2-bevy": 543,
+  "hl2-debug": 222,
   "hl2-map-edit": 41,
   "hl2-map-extensions": 290,
   "hl2-simulation": 1786,
-  "hl2-ui": 399,
+  "hl2-ui": 402,
   "modkit-core": 131,
   "source-assets": 201,
-  "source-ui": 172
+  "source-ui": 173
  },
  "test_files": {
   "crates/hl2-simulation/src/ai/runtime/tests.rs": 2199,

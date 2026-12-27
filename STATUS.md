@@ -1,5 +1,11 @@
 # STATUS
 
+`show_gameplay_console 0|1|2` hides the console over the game, shows its log alone, or opens it (2026-12-27). Its
+completion list opens below the command line. The F4 panel takes clicks where its rows are drawn at every render
+resolution and window scale. Run `cargo test --locked -p hl2-debug --features bevy` and
+`cargo test --locked -p hl2-bevy --lib live_console`. A click by hand and Windows are **not tested**. See MODLOG
+"The log over the running game, and F4 clicks land on the row".
+
 `debug_geometry 3` shows what NPCs move by (2026-12-27): nodes and links, the box of each NPC, and the brushes and
 props that stopped it, press against it or carry it. A key bound to `incrementvar debug_geometry 0 2 1` needs
 `0 3 1` to reach it. Run `cargo test --locked -p hl2-debug --features bevy` and

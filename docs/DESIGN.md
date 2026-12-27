@@ -311,6 +311,10 @@ stays `Gameplay` and no window opens, so everything that pauses or hides on a wi
 working unchanged. It is off until a contributor enables it. `toggle_console_window` is the one
 place that picks between the two. The host gives it every input claim before the extensions
 make theirs. `hl2-debug` owns the command, the saved choice, the place below F1 and the backing.
+`LiveView` (2026-12-27) says how much of it shows: `Log` docks the history alone
+(`Dock::log_only`). "Open" still means that it takes the input, so a log on the screen changes no
+input claim, pause, focus or pointer rule. `show_gameplay_console` sets the view directly; the
+enabled flag only decides what the console key opens.
 Validation: unit tests of each layer, the real devices through `update_ui` and `controls`, a
 packaged run, and frame times with it closed and open on a full log.
 

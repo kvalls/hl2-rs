@@ -774,7 +774,6 @@ fn typing_in_the_live_console_presses_no_developer_shortcut() {
     state.overlay.open = true;
     let mut escape = ButtonInput::default();
     escape.press(KeyCode::Escape);
-    let window = bevy::window::Window::default();
     let cursor = bevy::window::CursorOptions::default();
     let frame = hl2_bevy::extensions::UiInput {
         keys: &escape,
@@ -782,7 +781,7 @@ fn typing_in_the_live_console_presses_no_developer_shortcut() {
         text: "",
         wheel: 0.,
         delta: 0.,
-        window: &window,
+        pointer: None,
         cursor: &cursor,
         selection_cancelled: false,
     };
@@ -879,4 +878,43 @@ fn the_spawn_menu_command_leaves_the_pause_menu() {
     assert!(state.overlay.open && ui.source.mode() == Mode::Gameplay);
     state.toggle_spawn_menu(&sim, &mut ui);
     assert!(!state.overlay.open);
+}
+
+#[test]
+fn a_click_on_the_spawn_menu_takes_the_row_under_the_pointer() {
+    use crate::spawn::{Column, PanelTarget};
+    let (mut state, mut sim, mut ui) = (State::default(), simulation(), console());
+    ui.source.set_mode(Mode::Gameplay);
+    let mut game = hl2_bevy::gameplay::Gameplay::synthetic(modkit_core::World::default());
+    state.overlay.key(crate::spawn::OverlayKey::Toggle);
+    let row = PanelTarget::Row(Column::Classes, 3);
+    state.hits = vec![([1000., 900., 400., 40.], row)];
+    let mut buttons = ButtonInput::default();
+    buttons.press(bevy::prelude::MouseButton::Left);
+    let before = state.overlay.panel(true, false).classes;
+    for (pointer, takes) in [
+        (Some(glam::vec2(600., 460.)), false),
+        (None, false),
+        (Some(glam::vec2(1200., 920.)), true),
+    ] {
+        let input = hl2_bevy::extensions::UiInput {
+            keys: &ButtonInput::default(),
+            buttons: &buttons,
+            text: "",
+            wheel: 0.,
+            delta: 0.,
+            pointer,
+            cursor: &bevy::window::CursorOptions::default(),
+            selection_cancelled: false,
+        };
+        let context = &mut Context {
+            simulation: &mut sim,
+            gameplay: Some(&mut game),
+            console: Some(&mut ui),
+        };
+        state.after_ui(context, &input);
+        let cursor_row = |rows: &[crate::spawn::PanelRow]| rows.iter().position(|r| r.cursor);
+        let now = cursor_row(&state.overlay.panel(true, false).classes);
+        assert_eq!(now != cursor_row(&before), takes, "{pointer:?}");
+    }
 }

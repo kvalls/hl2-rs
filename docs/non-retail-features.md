@@ -212,8 +212,20 @@ and `toggleconsole` work on it too. The console and the F4 panel never show toge
 closes the other.
 
 It shows five lines of the log. The completion list has the overlay's colors on a slightly paler
-background, opens upwards from the command line and takes at most three lines, `...` ending the
-last when there are more.
+background, opens below the command line, off the log, and takes at most three lines, `...`
+ending the last when there are more.
+
+`show_gameplay_console 0|1|2` shows it whatever `gameplay_console` says, and is not saved:
+
+- `0` hides it.
+- `1` shows its last five lines alone, to read while playing. It takes no key and no mouse, and the
+  F4 panel opens below it. It stays through a map change. A console opened over it goes back to it
+  when closed.
+- `2` opens all of it, as the console key does with `gameplay_console 1`; the same keys close it.
+
+Typed in the console over the pause menu, `1` and `2` go back to the game. They need a loaded map.
+`bind F6 "incrementvar show_gameplay_console 0 1 1"` turns the log on and off. No bound key runs while
+the whole console is open; close that with the console key or Escape.
 
 `pause` opens the pause menu as always, and the console is back when the
 game goes on. In the pause menu, in the main menu and while a map loads, the key opens the

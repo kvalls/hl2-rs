@@ -6,6 +6,7 @@
 
 mod clipboard;
 mod dock;
+pub use dock::Dock;
 mod entry;
 mod mouse;
 mod printed;
@@ -288,8 +289,8 @@ pub struct ConsolePanel {
     drag_word: mouse::WordAnchor,
     /// Where the dialog was dragged or resized.
     pub placement: Placement,
-    /// Where the panel is shown without its dialog, in canvas pixels ([`Self::set_dock`]).
-    dock: Option<Rect>,
+    /// Where the panel is shown without its dialog ([`Self::set_dock`]).
+    dock: Option<Dock>,
     /// Text the copy shortcut put on the clipboard, until the app takes it.
     copied: Option<String>,
     clipboard_menu: Option<clipboard::ClipboardMenu>,
@@ -534,8 +535,8 @@ impl ConsolePanel {
     /// Where the dialog and its controls are, after dragging and resizing.
     pub fn dialog_layout(&self, canvas: &Canvas) -> DialogLayout {
         let frame = self.frame(canvas);
-        if let Some(area) = self.dock {
-            return DialogLayout::docked(frame.scale, area);
+        if let Some(dock) = self.dock {
+            return DialogLayout::docked(frame.scale, dock.area, dock.log_only);
         }
         let placed = self.placement.place(&frame);
         DialogLayout::at(frame.scale, placed.origin, placed.size)
@@ -733,33 +734,34 @@ impl ConsolePanel {
         let view = HistoryView::new(&layout);
         let (first, history_len) =
             selection::draw_history_rows(self, canvas, &layout, &view, &text);
-        painter.scroll_bar(
-            view.bar,
-            first,
-            view.rows,
-            history_len,
-            self.history_bar.pressed(),
-        );
-
-        let entry = layout.canvas(layout.entry);
-        self.draw_entry(&painter, &layout, look, time, &text);
-        painter.button(
-            layout.submit,
-            look.submit,
-            self.button_state(ConsoleButton::Submit, look.closing, look.focused),
-        );
-        let theme = look.popup_theme;
-        if let Some(popup) = self.clipboard_popup(canvas, theme).or_else(|| {
-            self.completion(
-                canvas,
-                theme,
-                look.commands,
-                look.context,
-                scale,
-                (entry.x, entry.y, entry.w, entry.h),
-            )
-        }) {
-            self.draw_popup(canvas, theme, scale, popup, &text);
+        if !self.log_only() {
+            painter.scroll_bar(
+                view.bar,
+                first,
+                view.rows,
+                history_len,
+                self.history_bar.pressed(),
+            );
+            let entry = layout.canvas(layout.entry);
+            self.draw_entry(&painter, &layout, look, time, &text);
+            painter.button(
+                layout.submit,
+                look.submit,
+                self.button_state(ConsoleButton::Submit, look.closing, look.focused),
+            );
+            let theme = look.popup_theme;
+            if let Some(popup) = self.clipboard_popup(canvas, theme).or_else(|| {
+                self.completion(
+                    canvas,
+                    theme,
+                    look.commands,
+                    look.context,
+                    scale,
+                    (entry.x, entry.y, entry.w, entry.h),
+                )
+            }) {
+                self.draw_popup(canvas, theme, scale, popup, &text);
+            }
         }
 
         for _ in 0..occluders.len() {
@@ -794,7 +796,7 @@ impl ConsolePanel {
     /// The completion popup (SDK `CConsolePanel` completion list, VGUI menu colors): a help
     /// line for the command being typed, then up to `COMPLETION_ROWS` items, cvars with their
     /// value. It opens below the entry when it fits, else above it; docked it is shorter
-    /// ([`dock::DOCKED_COMPLETION_ROWS`] with the help) and always above.
+    /// ([`dock::DOCKED_COMPLETION_ROWS`] with the help).
     /// The completion popup's rows and where it is drawn, if it shows.
     fn completion<C: Context>(
         &self,
@@ -849,7 +851,7 @@ impl ConsolePanel {
         let row = CONSOLE_ROW * scale;
         let h = rows.len() as f32 * row + 4. * scale;
         let below = entry_y + entry_h;
-        let y = if self.dock.is_none() && below + h <= canvas.height() {
+        let y = if below + h <= canvas.height() {
             below
         } else {
             (entry_y - h).max(0.)

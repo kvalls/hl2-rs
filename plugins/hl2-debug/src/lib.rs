@@ -76,6 +76,7 @@ pub fn register(extensions: &mut hl2_ui::extensions::Extensions) -> Result<(), S
         messages::spec::<hl2_ui::console::Console>(),
         drone::spec::<hl2_ui::console::Console>(),
         gameplay_console::SPEC,
+        gameplay_console::SHOW,
     ])?;
     extensions.commands(&prompt::SPECS)?;
     extensions.commands(&shortcuts::SPECS)?;

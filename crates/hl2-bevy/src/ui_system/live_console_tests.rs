@@ -180,3 +180,66 @@ fn a_typed_pause_pauses() {
     assert!(game.sim().paused && game.sim().transition);
     assert!(!game.console().source.console_shown());
 }
+
+#[test]
+fn its_log_alone_leaves_the_devices_to_the_game() {
+    let mut game = Game::new();
+    let log = hl2_ui::console::LiveView::Log;
+    game.console().source.show_live_console(log);
+    for _ in 0..2 {
+        game.frame(&[(KeyCode::KeyW, "w")], &[]);
+    }
+    assert!(game.console().source.live_console_visible());
+    assert_eq!(game.console().source.input_line(), "");
+    assert_eq!(game.grab(), CursorGrabMode::Locked);
+    assert_eq!(game.sim().input.forward, 1.);
+    assert!(game.sim().yaw != 0., "the mouse looks around");
+    game.frame(&[ESCAPE], &[]);
+    assert!(game.sim().paused, "Escape is the game's");
+}
+
+/// The picture is 2560x1440 in a 1280x800 window, between two bars.
+#[test]
+fn an_extension_gets_the_pointer_in_canvas_pixels() {
+    use bevy::math::UVec2;
+    use std::sync::{Arc, Mutex};
+    struct Pointer(Arc<Mutex<Option<glam::Vec2>>>);
+    impl crate::extensions::RuntimeExtension for Pointer {
+        fn ui_after(
+            &mut self,
+            _context: &mut crate::extensions::Context<'_>,
+            input: &crate::extensions::UiInput<'_>,
+        ) {
+            *self.0.lock().unwrap() = input.pointer;
+        }
+    }
+    let mut game = Game::new();
+    let seen = Arc::default();
+    let world = game.0.world_mut();
+    let extension = Box::new(Pointer(Arc::clone(&seen)));
+    world
+        .resource_mut::<Simulation>()
+        .extensions
+        .push(extension);
+    world.insert_resource(crate::video::VideoViewport {
+        target_resolution: UVec2::new(2560, 1440),
+        physical_rect: bevy::camera::Viewport {
+            physical_position: UVec2::new(0, 40),
+            physical_size: UVec2::new(1280, 720),
+            depth: 0.0..1.0,
+        },
+        logical_offset: Vec2::new(0., 40.),
+        logical_size: Vec2::new(1280., 720.),
+    });
+    let window = game.1;
+    for (cursor, canvas) in [
+        (Vec2::new(100., 140.), Some(glam::vec2(200., 200.))),
+        (Vec2::new(100., 20.), None),
+    ] {
+        let mut window = game.0.world_mut().get_mut::<Window>(window).unwrap();
+        window.resolution.set(1280., 800.);
+        window.set_cursor_position(Some(cursor));
+        game.frame(&[], &[]);
+        assert_eq!(*seen.lock().unwrap(), canvas);
+    }
+}

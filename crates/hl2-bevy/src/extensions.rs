@@ -1,6 +1,6 @@
 //! Application-injected runtime extensions; the host has no concrete extension dependencies.
 use crate::{gameplay::Gameplay, simulation::Simulation, ui_host::Console};
-use bevy::prelude::{App, ButtonInput, KeyCode, MouseButton, Window};
+use bevy::prelude::{App, ButtonInput, KeyCode, MouseButton};
 use bevy::window::CursorOptions;
 
 /// Input claims are cleared before extension input, then consumed by the normal host routing.
@@ -46,7 +46,8 @@ pub struct UiInput<'a> {
     pub text: &'a str,
     pub wheel: f32,
     pub delta: f32,
-    pub window: &'a Window,
+    /// Over the game's picture, in the pixels of the UI canvas.
+    pub pointer: Option<glam::Vec2>,
     pub cursor: &'a CursorOptions,
     pub selection_cancelled: bool,
 }

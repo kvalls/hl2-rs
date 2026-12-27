@@ -1,5 +1,20 @@
 # MODLOG
 
+## 2026-12-27 - The log over the running game, and F4 clicks land on the row
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.
+- Changed:
+  - `hl2-debug`: `show_gameplay_console 0|1|2` hides the console over the game, shows its last five lines without taking any input, or opens it, whatever `gameplay_console` says. Not saved. Details: docs/non-retail-features.md.
+  - The completion list of that console opens below the command line instead of over the log. It still takes at most three lines.
+  - The F4 panel compared the pointer in window units with rows in canvas pixels, so clicks and the wheel missed whenever the two differ (Retina, a render resolution other than the window's, side bars). `UiInput` now gives extensions the pointer in canvas pixels, as the console has it, in place of the window.
+  - Core: `LiveView` and `Dock::log_only`, the console's log alone.
+- Why: owner requests.
+- Tested how: unit tests in the four crates, among them the pointer over a scaled picture between bars through the host's input system, and the F4 panel taking a click at a row's canvas position; hidden packaged games at 1280x720 (macOS, Apple M1 Pro) with pictures: the log alone, the F4 panel below it, the whole console with `gameplay_console 0` and its command help below the line, `toggleconsole` closing it, the log after a map change, and nothing after `0`; `scripts/checks/validate.sh`.
+- Frame time (Apple M1 Pro, `d1_canals_03`, 1200 uncapped frames, two rounds, after four `cvarlist`): HUD stage 0.013 ms hidden, 0.13 ms with the log shown; frame mean 3.02 to 3.05 ms in both.
+- Still broken or not tested: a click by hand in a visible window; Windows.
+- Plugin rules read: yes; exceptions: none.
+- Next: none.
+
 ## 2026-12-27 - `debug_geometry 3` shows what NPCs move by
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.

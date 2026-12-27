@@ -37,12 +37,11 @@ impl State {
         let sim = &mut *context.simulation;
         let game = context.gameplay.as_deref_mut();
         let ui = context.console.as_deref_mut();
-        let (keys, buttons, text, wheel, window, cursor) = (
+        let (keys, buttons, text, wheel, cursor) = (
             input.keys,
             input.buttons,
             input.text,
             input.wheel,
-            input.window,
             input.cursor,
         );
         let overlay_open = self.overlay.open;
@@ -94,8 +93,8 @@ impl State {
             for overlay in pressed {
                 messages.extend(self.spawn_overlay_key(sim, game, overlay));
             }
-            let pointer = window
-                .cursor_position()
+            let pointer = input
+                .pointer
                 .filter(|_| overlay_open && cursor.grab_mode == CursorGrabMode::None);
             if let Some(pointer) = pointer {
                 if buttons.just_pressed(MouseButton::Left)

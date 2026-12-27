@@ -184,7 +184,7 @@ fn draw_debug_overlays(
             + OVERLAY_GAP;
     }
     ui.source.place_live_console(stack_top);
-    if ui.source.live_console_open() {
+    if ui.source.live_console_visible() {
         stack_top += ui.source.live_console_bounds().h + OVERLAY_GAP;
     }
     let painter = crate::painter(&ui.source);
@@ -219,7 +219,7 @@ fn draw_debug_overlays(
 }
 /// The console over the game, in the colors of the other overlays.
 fn draw_live_console(ui: &hl2_bevy::ui_host::Console) {
-    if ui.source.live_console_open() {
+    if ui.source.live_console_visible() {
         let look = hl2_ui::console::LiveLook {
             backing: crate::overlay::PANEL_BACKING,
             popup: crate::overlay::POPUP_BACKING,

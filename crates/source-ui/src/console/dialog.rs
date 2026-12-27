@@ -135,9 +135,23 @@ impl DialogLayout {
     }
 
     /// The history over the entry and Submit button filling `area` (canvas pixels), with no
-    /// frame around them and nothing to close or drag.
-    pub fn docked(scale: f32, area: Rect) -> Self {
+    /// frame around them and nothing to close or drag; with `log_only` the history has it all.
+    pub fn docked(scale: f32, area: Rect, log_only: bool) -> Self {
         let size = vec2(area.w, area.h) / scale;
+        // Holds no point.
+        let nowhere = Rect::new(0., 0., -1., -1.);
+        if log_only {
+            let (w, h) = (size.x - 2. * INSET, size.y - 2. * ENTRY_INSET);
+            return Self {
+                origin: vec2(area.x, area.y),
+                scale,
+                size,
+                history: Rect::new(INSET, ENTRY_INSET, w.max(0.), h.max(0.)),
+                entry: nowhere,
+                submit: nowhere,
+                close: nowhere,
+            };
+        }
         let bottom = size.y - ENTRY_INSET - ENTRY_TALL;
         let submit_x = size.x - INSET - SUBMIT_WIDE;
         Self {
@@ -157,15 +171,19 @@ impl DialogLayout {
                 ENTRY_TALL,
             ),
             submit: Rect::new(submit_x, bottom, SUBMIT_WIDE, ENTRY_TALL),
-            // Holds no point.
-            close: Rect::new(0., 0., -1., -1.),
+            close: nowhere,
         }
     }
 
     /// How tall (canvas pixels) [`Self::docked`] is with `history` layout units of it.
-    pub fn docked_height(scale: f32, history: f32) -> f32 {
+    pub fn docked_height(scale: f32, history: f32, log_only: bool) -> f32 {
+        let entry = if log_only {
+            0.
+        } else {
+            ENTRY_INSET + ENTRY_TALL
+        };
         // One pixel over, so rounding never costs a row.
-        ((history + 3. * ENTRY_INSET + ENTRY_TALL) * scale).ceil() + 1.
+        ((history + 2. * ENTRY_INSET + entry) * scale).ceil() + 1.
     }
 
     /// A frame-relative layout rectangle in canvas pixels.
