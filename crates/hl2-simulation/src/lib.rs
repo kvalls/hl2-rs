@@ -97,6 +97,7 @@ pub mod combine_balls;
 pub mod commentary;
 pub mod explosion_particles;
 pub mod impacts;
+pub mod item_floor;
 pub mod pcf_runtime;
 pub mod placed_systems;
 pub mod player_mods;

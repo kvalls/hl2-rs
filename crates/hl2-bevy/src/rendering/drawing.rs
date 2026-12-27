@@ -1,4 +1,4 @@
-//! Startup-only drawing selection; automatic direct mode is limited to measured hardware.
+//! Startup-only drawing selection: meshes are drawn directly, not through indirect multidraws.
 use bevy::{
     camera::Camera,
     core_pipeline::prepass::MotionVectorPrepass,
@@ -13,7 +13,7 @@ use bevy::{
         App, Camera3d, Commands, Entity, GlobalTransform, Mut, Or, PreUpdate, Query, Ref, With,
         Without, World,
     },
-    render::{renderer::RenderAdapterInfo, view::NoIndirectDrawing},
+    render::view::NoIndirectDrawing,
 };
 
 type MovableMeshFilter = (
@@ -84,12 +84,12 @@ pub(crate) fn update_mesh_previous_global_transforms(
     }
 }
 
-fn selected(macos: bool, adapter: &str, metal: bool, requested: Option<&str>) -> bool {
-    match requested {
-        Some("1") => true,
-        Some("0") => false,
-        _ => macos && metal && adapter == "Apple M1 Pro",
-    }
+/// Bevy writes four buffers for every indirect batch set, in every view and phase. Our materials are
+/// not bindless, so nearly every mesh is a set of its own, and those writes cost the processor more
+/// than drawing does, whatever the adapter: measured on an M1 Pro (Metal) and an RTX 3070 (Vulkan),
+/// docs/performance.md. `HL2RS_DIRECT_DRAW=0` goes back to indirect drawing.
+fn selected(requested: Option<&str>) -> bool {
+    requested != Some("0")
 }
 fn requested<'a>(
     profile: bool,
@@ -111,13 +111,7 @@ pub(crate) fn configure(world: &mut World) {
     let profiling = profile
         .then(|| std::env::var("HL2RS_PROFILE_DIRECT_DRAW").ok())
         .flatten();
-    let adapter = world.get_resource::<RenderAdapterInfo>();
-    let direct = selected(
-        cfg!(target_os = "macos"),
-        adapter.map_or("", |a| a.name.as_str()),
-        adapter.is_some_and(|a| format!("{:?}", a.backend) == "Metal"),
-        requested(profile, general.as_deref(), profiling.as_deref()),
-    );
+    let direct = selected(requested(profile, general.as_deref(), profiling.as_deref()));
     if direct {
         world.register_required_components::<Camera3d, NoIndirectDrawing>();
     }
@@ -140,18 +134,13 @@ pub(crate) fn configure(world: &mut World) {
 mod tests {
     use super::*;
     #[test]
-    fn automatic_policy_is_limited_to_the_measured_metal_adapter() {
-        assert!(selected(true, "Apple M1 Pro", true, None));
-        assert!(!selected(false, "Apple M1 Pro", true, None));
-        assert!(!selected(true, "Apple M1 Pro", false, None));
-        for name in ["", "Apple M2", "Intel GPU"] {
-            assert!(!selected(true, name, true, None));
-        }
+    fn meshes_are_drawn_directly_unless_turned_off_at_startup() {
+        assert!(selected(None));
+        assert!(selected(Some("1")));
+        assert!(!selected(Some("0")));
     }
     #[test]
-    fn startup_overrides_are_explicit_and_profile_specific() {
-        assert!(selected(false, "unknown", false, Some("1")));
-        assert!(!selected(true, "Apple M1 Pro", true, Some("0")));
+    fn startup_overrides_are_profile_specific() {
         assert_eq!(requested(false, None, Some("1")), None);
         assert_eq!(requested(false, Some("0"), Some("1")), Some("0"));
         assert_eq!(requested(true, Some("0"), Some("1")), Some("1"));

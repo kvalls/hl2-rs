@@ -207,13 +207,8 @@ pub fn project_triangles(
     }
     result
 }
-/// Whether `project` would put any of a mark on `surface`, without building it: stops at the
-/// first triangle the mark reaches.
-pub fn touches(surface: &Surface, center: Vec3, normal: Vec3, radius: f32) -> bool {
-    let triangles = 0..surface.indices.len() / 3;
-    touches_triangles(surface, triangles, center, normal, radius)
-}
-/// `touches` on the given triangles of `surface`.
+/// Whether `project_triangles` would put any of a mark on the given triangles of `surface`,
+/// without building it: stops at the first triangle the mark reaches.
 pub fn touches_triangles(
     surface: &Surface,
     triangles: impl IntoIterator<Item = usize>,
@@ -370,10 +365,14 @@ mod tests {
             && v.position.x + v.position.y <= 10.01
             && v.uv.min_element() >= -0.001
             && v.uv.max_element() <= 1.001));
-        assert!(touches(&surface, Vec3::new(1., 1., 0.), Vec3::Z, 0.15));
-        assert!(!touches(&surface, Vec3::new(1., 1., 3.), Vec3::Z, 0.15));
-        assert!(!touches(&surface, Vec3::new(20., 20., 0.), Vec3::Z, 0.15));
-        assert!(!touches(&surface, Vec3::new(1., 1., 0.), Vec3::X, 0.15));
+        let touches = |center, normal| {
+            let all = 0..surface.indices.len() / 3;
+            touches_triangles(&surface, all, center, normal, 0.15)
+        };
+        assert!(touches(Vec3::new(1., 1., 0.), Vec3::Z));
+        assert!(!touches(Vec3::new(1., 1., 3.), Vec3::Z));
+        assert!(!touches(Vec3::new(20., 20., 0.), Vec3::Z));
+        assert!(!touches(Vec3::new(1., 1., 0.), Vec3::X));
         assert!(project(&[surface], Vec3::new(1., 1., 3.), Vec3::Z, 3.).is_empty());
     }
     /// A floor (z = 0) that ends at a wall (x = 0), the wall's back 3 units behind it and another

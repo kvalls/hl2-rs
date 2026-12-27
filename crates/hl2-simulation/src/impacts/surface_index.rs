@@ -6,7 +6,7 @@
 use glam::Vec3 as GVec3;
 use modkit_core::{decals, Surface, World};
 use rapier3d::parry::{
-    bounding_volume::Aabb,
+    bounding_volume::{Aabb, BoundingVolume},
     math::Vector,
     partitioning::{Bvh, BvhBuildStrategy},
 };
@@ -236,20 +236,32 @@ fn of_surface(near: &[(usize, usize)], s: usize) -> impl Iterator<Item = usize> 
     near[start..end].iter().map(|&(_, t)| t)
 }
 
-/// `touches` on surface `s`, on its triangles in `near` when the index found them.
+/// The drawn triangles whose boxes meet `bounds`, in order: from the index where there is one,
+/// else by one look at every box (a model has a few thousand).
+fn near_triangles(
+    surfaces: &[Surface],
+    index: Option<&SurfaceIndex>,
+    bounds: (GVec3, GVec3),
+) -> Vec<(usize, usize)> {
+    if let Some(index) = index {
+        return index.near(bounds);
+    }
+    let bounds = aabb(bounds);
+    decals::all_triangles(surfaces)
+        .filter(|&(s, _)| !surfaces[s].background)
+        .filter(|&(s, t)| triangle_box(&surfaces[s], t as u32).intersects(&bounds))
+        .collect()
+}
+
+/// Whether a small mark at `center` reaches one of the triangles of surface `s` in `near`.
 fn touches(
     surfaces: &[Surface],
     s: usize,
-    near: Option<&[(usize, usize)]>,
+    near: &[(usize, usize)],
     center: GVec3,
     normal: GVec3,
 ) -> bool {
-    match near {
-        Some(near) => {
-            decals::touches_triangles(&surfaces[s], of_surface(near, s), center, normal, 0.15)
-        }
-        None => decals::touches(&surfaces[s], center, normal, 0.15),
-    }
+    decals::touches_triangles(&surfaces[s], of_surface(near, s), center, normal, 0.15)
 }
 
 /// The first surface a small mark at the hit reaches; else, within `gap` along the normal, the
@@ -264,9 +276,8 @@ pub(super) fn receiver<'s>(
     // Every triangle a mark within `gap` of the hit can reach.
     let (min, max) = decals::reach(center, normal, 0.15);
     let offset = normal.abs() * gap;
-    let near = index.map(|index| index.near((min - offset, max + offset)));
-    let near = near.as_deref();
-    if let Some(s) = (0..surfaces.len()).find(|&s| touches(surfaces, s, near, center, normal)) {
+    let near = near_triangles(surfaces, index, (min - offset, max + offset));
+    if let Some(s) = (0..surfaces.len()).find(|&s| touches(surfaces, s, &near, center, normal)) {
         return Some((&surfaces[s], center));
     }
     if gap <= 0. {
@@ -276,7 +287,7 @@ pub(super) fn receiver<'s>(
     let mut distance = gap;
     for (s, surface) in surfaces.iter().enumerate().filter(|(_, s)| !s.background) {
         // A surface with no triangle near the hit takes no mark, whatever its planes.
-        if near.is_some_and(|near| of_surface(near, s).next().is_none()) {
+        if of_surface(&near, s).next().is_none() {
             continue;
         }
         for triangle in surface.indices.as_chunks::<3>().0 {
@@ -291,7 +302,7 @@ pub(super) fn receiver<'s>(
                 continue;
             }
             let projected = center + normal * offset;
-            if touches(surfaces, s, near, projected, normal) {
+            if touches(surfaces, s, &near, projected, normal) {
                 nearest = Some((surface, projected));
                 distance = offset.abs();
             }
@@ -539,6 +550,72 @@ mod tests {
         surfaces
     }
 
+    /// `receiver` by testing every triangle for every plane.
+    fn scanned_receiver(
+        surfaces: &[Surface],
+        center: GVec3,
+        normal: GVec3,
+        gap: f32,
+    ) -> Option<(&Surface, GVec3)> {
+        let touches = |surface: &Surface, at| {
+            let all = 0..surface.indices.len() / 3;
+            decals::touches_triangles(surface, all, at, normal, 0.15)
+        };
+        if let Some(surface) = surfaces.iter().find(|s| touches(s, center)) {
+            return Some((surface, center));
+        }
+        let (mut nearest, mut distance) = (None, gap);
+        for surface in surfaces.iter().filter(|s| !s.background) {
+            for triangle in surface.indices.as_chunks::<3>().0 {
+                let p = triangle.map(|i| surface.vertices[i as usize].position);
+                let n = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or_zero();
+                let facing = normal.dot(n);
+                let offset = (p[0] - center).dot(n) / facing;
+                let projected = center + normal * offset;
+                if facing.abs() >= 0.85 && offset.abs() < distance && touches(surface, projected) {
+                    nearest = Some((surface, projected));
+                    distance = offset.abs();
+                }
+            }
+        }
+        nearest
+    }
+
+    /// A model's mesh, which has no index: a ball of 2,304 triangles hit off its collision hull.
+    #[test]
+    fn a_curved_mesh_receives_what_scanning_every_triangle_finds() {
+        let mut ball = Surface {
+            background: false,
+            material: "ball".into(),
+            vertices: Vec::new(),
+            indices: Vec::new(),
+            lightmap: None,
+            flex_source: None,
+        };
+        let at = |ring: usize, step: usize| {
+            let (up, around) = (ring as f32 * 0.131, step as f32 * 0.1309);
+            GVec3::new(around.cos() * up.sin(), around.sin() * up.sin(), up.cos()) * 12.
+        };
+        for (ring, step) in (0..24).flat_map(|r| (0..48).map(move |s| (r, s))) {
+            let corners = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(r, s)| at(ring + r, step + s));
+            quad(&mut ball, corners);
+        }
+        let surfaces = [ball];
+        let mut received = 0;
+        for i in 0..400 {
+            let turn = i as f32;
+            let normal = GVec3::new((turn * 2.4).cos(), (turn * 2.4).sin(), (turn * 0.7).cos());
+            let normal = normal.normalize();
+            let center = normal * (11. + (turn * 0.37).sin() * 2.);
+            let of = |found: Option<(&Surface, GVec3)>| found.map(|(_, at)| at);
+            let found = of(receiver(&surfaces, None, center, normal, 1.5));
+            let wanted = of(scanned_receiver(&surfaces, center, normal, 1.5));
+            assert_eq!(found, wanted, "{i}");
+            received += usize::from(found.is_some());
+        }
+        assert!((100..400).contains(&received), "{received}");
+    }
+
     #[test]
     fn the_index_finds_what_scanning_every_triangle_finds() {
         let surfaces = surfaces();
@@ -568,12 +645,15 @@ mod tests {
                     let center = GVec3::new(x, y, z);
                     for normal in normals {
                         for gap in [0., 1.5] {
-                            let found = |index| {
-                                receiver(&surfaces, index, center, normal, gap)
-                                    .map(|(s, at)| (s as *const Surface, at))
+                            let of = |found: Option<(&Surface, GVec3)>| {
+                                found.map(|(s, at)| (std::ptr::from_ref(s), at))
                             };
-                            assert_eq!(found(Some(&index)), found(None), "{center} {normal} {gap}");
-                            received += usize::from(found(None).is_some());
+                            let wanted = of(scanned_receiver(&surfaces, center, normal, gap));
+                            for index in [Some(&index), None] {
+                                let found = of(receiver(&surfaces, index, center, normal, gap));
+                                assert_eq!(found, wanted, "{center} {normal} {gap}");
+                            }
+                            received += usize::from(wanted.is_some());
                         }
                         for radius in [2., 6.] {
                             let mark = |index| {

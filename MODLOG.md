@@ -1,5 +1,36 @@
 # MODLOG
 
+## 2026-12-27 - Steadier frames: direct drawing everywhere, a suit that stands still, cheaper lines to the sun
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`), session 88. No subagents.
+- Changed:
+  - Meshes are drawn directly on every adapter, not only on the M1 Pro (`rendering/drawing.rs`).
+    `HL2RS_DIRECT_DRAW=0` goes back to indirect drawing.
+  - An item whose model has no physics is set on the floor and stands there (`hl2-simulation/src/item_floor.rs`; Source
+    SDK `game/server/item_world.cpp`). Of the installed items this is the HEV suit, which lies at the start of 65 maps;
+    in 41 of them it tumbled.
+  - The material under a contact or a bullet on a model is found with one look at each triangle's box, not with one
+    search of the mesh for each triangle (`impacts/surface_index.rs`).
+  - The lines of sight to the sun and to glows pose a model near them once, and test only the triangles they can meet
+    (`effects/sun_depth`).
+  - A profile names the parts of `sim_sounds` and of `effects`.
+- Why: owner request. @OrbitalMan reported frame rates that fall from 120 to 90, 50 or even 20.
+- Tested how (Windows 11, Ryzen 7 3700X, RTX 3070, 1920x1080, uncapped): alternating profiled runs of five scenes, and
+  62 s of the route of `d1_canals_01` with `perf_record`; unit tests that compare both searches with testing every
+  triangle; strict Clippy, formatting, the architecture check; all 104 replays pass on Windows with the outcomes
+  recorded before (one of them takes the suit of `d1_canals_01`); twelve pictures against the build before; the suit of
+  `d1_trainstation_05` and four views of the canals beside the retail game.
+- Result: mean frame times fell by 30 to 57% (plaza 9.4 to 5.9 ms, 24 metrocops 11.7 to 6.9, coast road 17.3 to 7.5).
+  On the canal route the 99th percentile fell from 14.0 to 10.5 ms and frames over 11.1 ms from 471 to 76. Tables:
+  docs/performance.md "Windows before and after PR #5, direct drawing, and two stutters".
+- Still broken or not tested: one run ended after 3 s with an unexpected error of the Vulkan driver ("device lost");
+  Windows logged nothing, and it did not come back in the runs of the day (one such launch was noted on
+  2026-11-30 too, long before direct drawing). Single frames of 15 to 23 ms remain, in other places each run. Not
+  tested: other graphics cards, Linux, the Mac after this change (it drew directly before), and the other 40 maps whose
+  suit used to tumble.
+- Plugin rules read: yes; exceptions: none.
+- Next: the same record along the routes of the other maps, then the campaign from `d1_canals_01a`.
+
 ## 2026-12-27 - PR #5 is merged: the retail-fidelity branch and main's session 87 are one tree
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`), session 88. No subagents.

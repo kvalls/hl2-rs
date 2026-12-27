@@ -1,5 +1,12 @@
 # STATUS
 
+Frames are steadier (2026-12-27): on an RTX 3070 mean frame times fell by 30 to 57% because meshes are drawn directly
+on every adapter, and two stutters of `d1_canals_01` are gone: the HEV suit that tumbled at the start of the map, and
+the sun's lines of sight past a metrocop. `HL2RS_DIRECT_DRAW=0` goes back to indirect drawing. Single frames of 15 to
+23 ms remain. One run of the day ended with a lost graphics device and did not repeat; other graphics cards and Linux
+are **not tested**. Run `cargo test --locked -p hl2-simulation --lib item_floor surface_index` and
+`cargo test --locked -p hl2-bevy --lib sun_depth`. See MODLOG "Steadier frames" and docs/performance.md.
+
 PR #5 is merged (2026-12-27): @OrbitalMan's retail-fidelity branch and main's session 87 are one tree, and new work
 starts from main. On Windows all 104 replay checks pass, three of them against outcomes of their own
 (`test-inputs/expected/windows`), and the agent console, chat and drones work. Run `scripts/checks/replays.py` with

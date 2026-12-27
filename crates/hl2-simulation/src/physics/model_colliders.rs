@@ -32,7 +32,8 @@ pub(super) fn prevent_prop_pickup(world: &World, id: usize) -> bool {
 
 /// A model instance's spawnflags, pickup kind, body ownership, and initial motion state.
 /// `prop_physics` spawnflags: 1 start asleep; [`Hold`] reads those about its motion.
-/// `CItem::Spawn` and `CBaseCombatWeapon::FallInit` use bit 1 for a constrained start.
+/// `CItem::Spawn` and `CBaseCombatWeapon::FallInit` use bit 1 for a constrained start; an item
+/// whose model has no physics stands still.
 pub(super) fn prop_motion(world: &World, instance: &ModelInstance) -> PropMotion {
     let flags = instance
         .entity
@@ -45,7 +46,8 @@ pub(super) fn prop_motion(world: &World, instance: &ModelInstance) -> PropMotion
         return PropMotion {
             flags,
             pickup: true,
-            has_body: flags & SF_PHYSPROP_START_ASLEEP == 0,
+            has_body: flags & SF_PHYSPROP_START_ASLEEP == 0
+                && !crate::item_floor::stands(world, instance),
             hold: None,
         };
     }

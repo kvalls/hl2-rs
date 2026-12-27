@@ -5,6 +5,7 @@ use bevy::prelude::AlphaMode;
 use glam::{Vec2, Vec3};
 use hl2_simulation::physics::Physics;
 use modkit_core::World;
+pub(super) use moving::{Beam, Cone};
 use std::{collections::BTreeMap, sync::Arc};
 
 /// How each map surface blocks the sun, the moving models, and each material's mode (for
@@ -158,22 +159,33 @@ impl Depth {
         self.0.get(surface).or_else(appended)
     }
 
+    /// The moving models that rays of `cone` can meet, of the world or of the miniature sky.
+    pub(super) fn beam<'a>(&'a self, game: &'a Gameplay, sky: bool, cone: Cone) -> Beam<'a> {
+        self.1.beam(game, sky, cone)
+    }
+
+    /// Whether something in the world stops a ray of `beam` from `eye`.
     pub(super) fn obstructed(
         &self,
         game: &Gameplay,
         physics: &Physics,
-        eye: Vec3,
-        ray: Vec3,
-        distance: f32,
+        beam: &Beam<'_>,
+        (eye, ray, distance): (Vec3, Vec3, f32),
     ) -> bool {
-        self.blocked(game, false, eye, ray, distance)
+        self.blocked(game, false, beam, (eye, ray, distance))
             || physics.view_blocked(eye, eye + ray * distance, &|id| {
                 !self.1.mapped(id) && game.scene.states.get(id).is_some_and(|s| s.is_visible())
             })
     }
 
-    fn blocked(&self, game: &Gameplay, sky: bool, eye: Vec3, dir: Vec3, distance: f32) -> bool {
-        self.1.blocked(game, sky, eye, dir, distance)
+    fn blocked(
+        &self,
+        game: &Gameplay,
+        sky: bool,
+        beam: &Beam<'_>,
+        (eye, dir, distance): (Vec3, Vec3, f32),
+    ) -> bool {
+        beam.blocked(dir, distance, game.scene.time as f32)
             || game.impacts.static_depth_blocked(
                 &game.world.surfaces,
                 sky,
@@ -187,6 +199,9 @@ impl Depth {
             )
     }
 }
+
+/// How far a sample of the unit square that is probed lies from its middle, at most.
+pub(super) const SAMPLE_REACH: f32 = std::f32::consts::SQRT_2;
 
 pub(super) struct Probe<'a> {
     pub game: &'a Gameplay,
@@ -205,15 +220,21 @@ impl Probe<'_> {
         let (forward, right, up) = self.axes;
         let span = 0.025 * std::f32::consts::FRAC_1_SQRT_2 * forward.dot(dir);
         let sample = |x: f32, y: f32| (dir + (right * x + up * y) * span).normalize();
+        let cone = |eye| Cone {
+            eye,
+            dir,
+            spread: SAMPLE_REACH * span.abs(),
+            length: f32::INFINITY,
+        };
+        let beam = self.depth.beam(self.game, false, cone(self.eye));
         let main = super::frame_quads::sample_grid(
             |x, y| {
                 let ray = sample(x, y);
                 let Some(distance) = lighting.sky_distance(self.eye, ray) else {
                     return Some(());
                 };
-                let hit = self
-                    .depth
-                    .obstructed(self.game, self.physics, self.eye, ray, distance);
+                let ray = (self.eye, ray, distance);
+                let hit = (self.depth).obstructed(self.game, self.physics, &beam, ray);
                 *blocked += usize::from(hit);
                 hit.then_some(())
             },
@@ -222,15 +243,11 @@ impl Probe<'_> {
         let Some(eye) = self.sky_eye.filter(|_| main > 0.) else {
             return main;
         };
+        let beam = self.depth.beam(self.game, true, cone(eye));
         main * super::frame_quads::sample_grid(
             |x, y| {
-                let hit = self.depth.blocked(
-                    self.game,
-                    true,
-                    eye,
-                    sample(x, y),
-                    crate::sky::FACE_DISTANCE,
-                );
+                let ray = (eye, sample(x, y), crate::sky::FACE_DISTANCE);
+                let hit = self.depth.blocked(self.game, true, &beam, ray);
                 *sky_blocked += usize::from(hit);
                 hit.then_some(())
             },
@@ -241,7 +258,7 @@ impl Probe<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Mask, Mode};
+    use super::{Cone, Mask, Mode};
     use glam::{Vec2, Vec3};
 
     #[test]
@@ -378,7 +395,18 @@ mod tests {
         assert!(loaded.bsp.sky_visibility(eye).unwrap().sky_3d);
         let camera = world.background_camera.as_ref().unwrap();
         let scaled = crate::sky::scaled_eye(camera, eye);
-        assert!(!depth.blocked(game, false, eye, dir, light.sky_distance(eye, dir).unwrap()));
-        assert!(depth.blocked(game, true, scaled, dir, crate::sky::FACE_DISTANCE));
+        let blocked = |sky, eye, distance| {
+            let (spread, length) = (0., distance);
+            let cone = Cone {
+                eye,
+                dir,
+                spread,
+                length,
+            };
+            let beam = depth.beam(game, sky, cone);
+            depth.blocked(game, sky, &beam, (eye, dir, distance))
+        };
+        assert!(!blocked(false, eye, light.sky_distance(eye, dir).unwrap()));
+        assert!(blocked(true, scaled, crate::sky::FACE_DISTANCE));
     }
 }

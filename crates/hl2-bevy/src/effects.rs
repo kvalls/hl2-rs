@@ -633,6 +633,13 @@ fn viewmodel_quads(
 /// The viewmodel's entity index in muzzle elight keys (any index no map entity uses).
 const VIEWMODEL_LIGHT_KEY: usize = 0xF_FFFF;
 impl Effects {
+    /// CL_DecayLights before a frame's new elights; returns the game time since the last frame.
+    fn decay_lights(&mut self, time: f64) -> f32 {
+        let frametime = (time - self.elight_time).max(0.) as f32;
+        self.elight_time = time;
+        self.source.muzzle.elights.decay(time, frametime);
+        frametime
+    }
     /// Live entity lights (elights) as dworldlight_t for model lighting.
     pub(crate) fn elights(&self, floor: f32) -> Vec<modkit_core::lighting::WorldLight> {
         self.source
@@ -662,22 +669,17 @@ pub fn present(
     (mut quad_draws, mut draws): (quads::QuadDraws, GrenadeDraws),
 ) {
     let _timing = crate::performance::scope(performance.as_deref(), "effects");
+    let mut laps = crate::gameplay::timing::Laps::new(performance.as_deref());
     let (yaw, pitch) = sim.view_angles();
     let direction = glam::Vec3::from_array(crate::source_direction(yaw, pitch).to_array());
-    // CL_DecayLights before this frame's new elights.
-    let frametime = (game.scene.time - effects.elight_time).max(0.) as f32;
-    effects.elight_time = game.scene.time;
-    effects
-        .source
-        .muzzle
-        .elights
-        .decay(game.scene.time, frametime);
+    let frametime = effects.decay_lights(game.scene.time);
     shots::shot_effects(&game, &sim.physics, &mut effects);
     effects
         .source
         .particles
         .glass_bursts(&game.scene.breakable_surfs);
     effects.source.env_sparks(&game.scene.env_sparks.bursts);
+    laps.mark("effects_shots");
     let view_origin = glam::Vec3::from_array(sim.view_origin().to_array());
     effects.source.frame(
         &game.projectiles,
@@ -687,9 +689,11 @@ pub fn present(
         !sim.world_running(),
         &sim.physics,
     );
+    laps.mark("effects_projectiles");
     frame_quads::canister_visuals(&game, &mut effects, view_origin, !sim.world_running());
     let view = (sim.view_origin().to_array(), direction);
     frame_quads::env_beams(&game, &mut effects, view);
+    laps.mark("effects_beams");
     let drawn = crate::tick_blend::drawn_time(&game, blend.as_deref());
     let elapsed = if sim.world_running() {
         (drawn - effects.sun_time).max(0.) as f32
@@ -703,6 +707,7 @@ pub fn present(
             .1
             .refresh(&game, &sim, blend.as_deref(), poses.as_deref());
     }
+    laps.mark("effects_sun_depth");
     let seen_sky =
         (sky.as_deref()).filter(|_| frame.as_ref().is_none_or(|f| f.budget.flat_sky.is_none()));
     frame_quads::env_sprites(
@@ -713,16 +718,21 @@ pub fn present(
         (elapsed, frametime > 0.),
         seen_sky,
     );
+    laps.mark("effects_sprites");
     frame_quads::steam_jets(&game, &mut effects, view);
     frame_quads::water_splashes(&game, &mut effects, view);
+    laps.mark("effects_steam");
     frame_quads::map_effects(&game, &mut effects, &sim, view);
+    laps.mark("effects_map");
     playing::particle_systems(&game, &sim, &mut effects, direction, seen_sky);
+    laps.mark("effects_particles");
     frame_quads::of_the_sky(&game, &mut effects, view);
     let aspect = crate::video::frame_aspect(frame.as_deref());
     frame_quads::stunstick_glows(&game, &mut effects, direction);
     effects.draws = effects.source.quads.len();
     let viewmodel = viewmodel_quads(&game, &mut effects, (&sim, drawn), aspect);
     effects.viewmodel_draws = viewmodel.len();
+    laps.mark("effects_viewmodel");
     quads::present_layers(
         &mut commands,
         (&mut meshes, &mut buffers),
@@ -730,6 +740,7 @@ pub fn present(
         &mut effects,
         &viewmodel,
     );
+    laps.mark("effects_quads");
     marks::present(
         &mut commands,
         &mut effects,
@@ -738,6 +749,7 @@ pub fn present(
     );
     present_grenades(&mut commands, &mut effects, &game, &mut draws);
     present_stuck_bolts(&mut commands, &mut effects, &game);
+    laps.mark("effects_marks");
 }
 
 fn present_grenades(

@@ -1,5 +1,4 @@
-//! Stage timing helper for the gameplay tick (moved out of `gameplay.rs` when it grew
-//! past the architecture file limit).
+//! Stage timing helpers for the gameplay tick and the effects.
 
 pub(super) fn timed<R>(
     performance: Option<&crate::performance::Performance>,
@@ -14,15 +13,15 @@ pub(super) fn timed<R>(
     result
 }
 
-/// Names the parts of a tick between its timed stages, so a slow tick shows which part was slow.
+/// Names the parts of a long stage, so a slow tick or frame shows which part was slow.
 /// Without a profile it reads no clock.
-pub(super) struct Laps<'a> {
+pub(crate) struct Laps<'a> {
     performance: Option<&'a crate::performance::Performance>,
     since: Option<std::time::Instant>,
 }
 
 impl<'a> Laps<'a> {
-    pub(super) fn new(performance: Option<&'a crate::performance::Performance>) -> Self {
+    pub(crate) fn new(performance: Option<&'a crate::performance::Performance>) -> Self {
         Self {
             performance,
             since: performance.map(|_| std::time::Instant::now()),
@@ -30,7 +29,7 @@ impl<'a> Laps<'a> {
     }
 
     /// Records the time since the last mark as `name`.
-    pub(super) fn mark(&mut self, name: &'static str) {
+    pub(crate) fn mark(&mut self, name: &'static str) {
         if let Some(performance) = self.performance {
             let now = std::time::Instant::now();
             if let Some(since) = self.since.replace(now) {

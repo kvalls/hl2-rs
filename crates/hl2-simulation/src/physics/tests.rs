@@ -1037,7 +1037,7 @@ fn static_prop_bbox_and_unknown_modes_do_not_reuse_native_hulls() {
             .is_some());
     }
 }
-pub(super) fn bounds_brush(min: Vec3, max: Vec3) -> Brush {
+pub(crate) fn bounds_brush(min: Vec3, max: Vec3) -> Brush {
     Brush {
         contents: 1,
         planes: [

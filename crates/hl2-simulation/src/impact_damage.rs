@@ -403,6 +403,8 @@ pub struct Aftermath {
     pub thrown_hits: Vec<(usize, usize)>,
     /// The props that tell when something first moves them.
     pub asleep: crate::awakening::Asleep,
+    /// The items that no physics moves, until they stand on their floor.
+    pub placed: crate::item_floor::Placed,
     inflictors: Vec<Inflictor>,
 }
 /// A body that damaged something, as it was before the impact (inflictorstate_t).

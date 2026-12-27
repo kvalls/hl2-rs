@@ -148,17 +148,23 @@ pub(super) fn env_sprites(
         (elapsed, refresh),
         pose,
         |p, r, a| {
+            // A map loaded with no sun or glow has no depth of its own: brushes hide one that
+            // came since.
+            if !effects.sun_depth.is_ready() {
+                return proxy_fraction::<false, _>(eye, right, up, p, r, a, |target| {
+                    physics.brush_occluder(eye, target).map(|_| ())
+                });
+            }
+            // Made with the first line of sight: a glow behind the view tries none.
+            let beam = std::cell::LazyCell::new(|| {
+                let cone = glow_cone(eye, p, r, a);
+                effects.sun_depth.beam(game, false, cone)
+            });
             proxy_fraction::<false, _>(eye, right, up, p, r, a, |target| {
-                // A map loaded with no sun or glow has no depth of its own: brushes hide one
-                // that came since.
-                if !effects.sun_depth.is_ready() {
-                    return physics.brush_occluder(eye, target).map(|_| ());
-                }
                 let delta = target - eye;
-                let dir = delta.try_normalize()?;
-                effects
-                    .sun_depth
-                    .obstructed(game, physics, eye, dir, delta.length())
+                let ray = (eye, delta.try_normalize()?, delta.length());
+                (effects.sun_depth)
+                    .obstructed(game, physics, &beam, ray)
                     .then_some(())
             })
         },
@@ -336,6 +342,29 @@ pub(super) fn stunstick_glows(game: &Gameplay, effects: &mut Effects, direction:
                     &mut random,
                 ));
         }
+    }
+}
+
+/// Every line of sight [`proxy_fraction`] tries from `eye` to a glow.
+fn glow_cone(
+    eye: glam::Vec3,
+    center: glam::Vec3,
+    radius: f32,
+    aspect: f32,
+) -> super::sun_depth::Cone {
+    let delta = center - eye;
+    let half = radius.max(0.) * super::sun_depth::SAMPLE_REACH / aspect.clamp(0.01, 1.);
+    // The rectangle need not face the eye: its corners may lie nearer than its middle.
+    let nearest = delta.length() - radius.max(0.) - half;
+    super::sun_depth::Cone {
+        eye,
+        dir: delta.normalize_or(glam::Vec3::X),
+        spread: if nearest > 0. {
+            half / nearest
+        } else {
+            f32::INFINITY
+        },
+        length: delta.length() + half,
     }
 }
 

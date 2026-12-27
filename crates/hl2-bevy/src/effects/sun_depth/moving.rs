@@ -6,7 +6,7 @@ use crate::{
     tick_blend::{TickBlend, drawn_pose},
 };
 use glam::{Mat4, Quat, Vec3};
-use modkit_core::{Surface, World, animation::skin, studio_decals::ray_triangle};
+use modkit_core::{Surface, Vertex, World, animation::skin, studio_decals::ray_triangle};
 use std::sync::Arc;
 
 #[derive(Default, Clone)]
@@ -140,71 +140,152 @@ impl Scene {
         self.mapped.get(id) == Some(&true)
     }
 
-    pub(super) fn blocked(
-        &self,
-        game: &Gameplay,
-        sky: bool,
-        eye: Vec3,
-        dir: Vec3,
-        distance: f32,
-    ) -> bool {
-        self.active.iter().any(|a| {
+    /// What of the moving models `cone` can meet.
+    pub(super) fn beam<'a>(&'a self, game: &'a Gameplay, sky: bool, cone: Cone) -> Beam<'a> {
+        let near = self.active.iter().filter_map(|a| {
             let m = &self.models[a.index];
             if m.sky != sky {
-                return false;
+                return None;
             }
-            let delta = a.origin - eye;
-            let nearest = dir * delta.dot(dir).clamp(0., distance);
+            let delta = a.origin - cone.eye;
             let radius = if a.bones.is_some() {
                 2. * m.radius
             } else {
                 m.radius
             };
-            if delta.distance_squared(nearest) > radius * radius {
-                return false;
+            if !cone.reaches(delta, radius) {
+                return None;
             }
-            let Some(surfaces) = m.mesh.surfaces(&game.world) else {
-                return false;
+            let local = Cone {
+                eye: a.inverse * (-delta) / m.scale,
+                dir: a.inverse * cone.dir,
+                spread: cone.spread,
+                length: cone.length / m.scale,
             };
-            let ray = (
-                a.inverse * (-delta) / m.scale,
-                a.inverse * dir,
-                distance / m.scale,
-            );
-            surfaces.iter().zip(&m.modes).any(|(s, mode)| {
-                intersects(
-                    s,
-                    mode,
-                    ray,
-                    a.bones.as_deref().map(Vec::as_slice),
-                    game.scene.time as f32,
-                )
+            let bones = a.bones.as_deref().map(Vec::as_slice);
+            let surfaces = m.mesh.surfaces(&game.world)?;
+            let triangles: Vec<Triangle<'_>> = (surfaces.iter().zip(&m.modes))
+                .flat_map(|(s, mode)| local.triangles(s, mode, bones))
+                .collect();
+            (!triangles.is_empty()).then_some(Near {
+                eye: local.eye,
+                inverse: a.inverse,
+                scale: m.scale,
+                triangles,
             })
-        })
+        });
+        Beam(near.collect())
     }
 }
 
-fn intersects(
-    s: &Surface,
-    mode: &Mode,
-    (eye, dir, distance): (Vec3, Vec3, f32),
-    bones: Option<&[Mat4]>,
-    time: f32,
-) -> bool {
-    if matches!(mode, Mode::Skip) {
-        return false;
+/// Rays from `eye`, at most `length` long, within `spread` (the tangent of the angle) of `dir`;
+/// an infinite spread is every way there is.
+#[derive(Clone, Copy)]
+pub(in crate::effects) struct Cone {
+    pub eye: Vec3,
+    pub dir: Vec3,
+    pub spread: f32,
+    pub length: f32,
+}
+
+impl Cone {
+    /// Whether a ray may enter the ball of `radius` at `delta` from the eye.
+    fn reaches(&self, delta: Vec3, radius: f32) -> bool {
+        let along = delta.dot(self.dir);
+        let aside = (delta - self.dir * along).length();
+        delta.length() <= self.length + radius
+            && self
+                .width(along + radius)
+                .is_some_and(|width| aside <= radius + width)
     }
-    s.indices.as_chunks::<3>().0.iter().any(|ids| {
-        let v = ids.map(|i| &s.vertices[i as usize]);
-        let points = v.map(|v| match (&v.skin, bones) {
-            (Some(w), Some(b)) => skin(v.position, w, b),
-            _ => v.position,
-        });
-        let Some((_, w, front)) = ray_triangle(points, eye, dir, distance) else {
+
+    /// How far from the middle a ray can be up to `along`, with room for rounding; None behind
+    /// the eye.
+    fn width(&self, along: f32) -> Option<f32> {
+        if self.spread == f32::INFINITY {
+            return Some(f32::INFINITY);
+        }
+        (along >= 0.).then_some(self.spread * along * 1.001 + 0.01)
+    }
+
+    /// The triangles of `s`, posed by `bones`, that a ray may meet.
+    fn triangles<'a>(
+        &self,
+        s: &'a Surface,
+        mode: &'a Mode,
+        bones: Option<&[Mat4]>,
+    ) -> Vec<Triangle<'a>> {
+        if matches!(mode, Mode::Skip) {
+            return Vec::new();
+        }
+        let (right, up) = self.dir.any_orthonormal_pair();
+        let posed: Vec<(Vec3, Vec3)> = (s.vertices.iter())
+            .map(|v| {
+                let position = match (&v.skin, bones) {
+                    (Some(w), Some(b)) => skin(v.position, w, b),
+                    _ => v.position,
+                };
+                let to = position - self.eye;
+                (
+                    position,
+                    Vec3::new(to.dot(right), to.dot(up), to.dot(self.dir)),
+                )
+            })
+            .collect();
+        let meets = |ids: &&[u32; 3]| {
+            let [a, b, c] = ids.map(|i| posed[i as usize].1);
+            let (min, max) = (a.min(b).min(c), a.max(b).max(c));
+            min.z <= self.length
+                && self.width(max.z).is_some_and(|width| {
+                    (min.x <= width && max.x >= -width) && (min.y <= width && max.y >= -width)
+                })
+        };
+        let triangles = s.indices.as_chunks::<3>().0.iter().filter(meets);
+        triangles
+            .map(|ids| Triangle {
+                mode,
+                corners: ids.map(|i| &s.vertices[i as usize]),
+                points: ids.map(|i| posed[i as usize].0),
+            })
+            .collect()
+    }
+}
+
+/// The triangles a cone of rays can meet, by model.
+pub(in crate::effects) struct Beam<'a>(Vec<Near<'a>>);
+
+/// A model's part of a beam, in the model's own space.
+struct Near<'a> {
+    eye: Vec3,
+    inverse: Quat,
+    scale: f32,
+    triangles: Vec<Triangle<'a>>,
+}
+
+struct Triangle<'a> {
+    mode: &'a Mode,
+    corners: [&'a Vertex; 3],
+    points: [Vec3; 3],
+}
+
+impl Triangle<'_> {
+    fn stops(&self, (eye, dir, distance): (Vec3, Vec3, f32), time: f32) -> bool {
+        let Some((_, w, front)) = ray_triangle(self.points, eye, dir, distance) else {
             return false;
         };
-        mode.covers(v[0].uv * w.x + v[1].uv * w.y + v[2].uv * w.z, front, time)
-    })
+        let [a, b, c] = self.corners.map(|v| v.uv);
+        self.mode.covers(a * w.x + b * w.y + c * w.z, front, time)
+    }
+}
+
+impl Beam<'_> {
+    /// Whether a model stops the beam's ray along `dir` within `distance`.
+    pub(super) fn blocked(&self, dir: Vec3, distance: f32, time: f32) -> bool {
+        self.0.iter().any(|near| {
+            let ray = (near.eye, near.inverse * dir, distance / near.scale);
+            near.triangles.iter().any(|t| t.stops(ray, time))
+        })
+    }
 }
 
 #[test]
@@ -230,15 +311,60 @@ fn posed_triangle_moves_out_of_the_ray() {
             })
             .to_vec(),
     };
-    let test = |offset| {
-        intersects(
-            &s,
-            &Mode::Solid(true),
-            (-Vec3::X, Vec3::X, 2.),
-            Some(&[Mat4::from_translation(offset)]),
-            0.,
-        )
+    // A narrow and a wide cone leave out nothing that one of their rays meets.
+    let test = |offset, spread, dir: Vec3| {
+        let cone = Cone {
+            eye: -Vec3::X,
+            dir: Vec3::X,
+            spread,
+            length: 3.,
+        };
+        let bones = [Mat4::from_translation(offset)];
+        let mode = Mode::Solid(true);
+        let ray = (cone.eye, dir.normalize(), cone.length);
+        let met = |cone: &Cone| {
+            let triangles = cone.triangles(&s, &mode, Some(&bones));
+            triangles.iter().any(|t| t.stops(ray, 0.))
+        };
+        let all = Cone {
+            spread: f32::INFINITY,
+            ..cone
+        };
+        assert_eq!(met(&cone), met(&all), "{offset} {spread} {dir}");
+        met(&cone)
     };
-    assert!(test(Vec3::ZERO));
-    assert!(!test(Vec3::Y));
+    assert!(test(Vec3::ZERO, 0., Vec3::X));
+    assert!(!test(Vec3::Y, 0., Vec3::X));
+    for (y, met) in [(0.4, true), (0.9, false), (-0.4, true), (-1.4, false)] {
+        assert_eq!(test(Vec3::ZERO, 1.5, Vec3::new(1., y, 0.)), met, "{y}");
+    }
+    // Behind the eye, and out of reach.
+    assert!(!test(Vec3::X * -2., 0.2, Vec3::X));
+    assert!(!test(Vec3::X * 2.5, 0.2, Vec3::X));
+}
+
+#[test]
+fn a_cone_reaches_every_ball_one_of_its_rays_enters() {
+    let cone = Cone {
+        eye: Vec3::ZERO,
+        dir: Vec3::X,
+        spread: 0.1,
+        length: 60.,
+    };
+    let mut entered = 0;
+    for i in 0..4000 {
+        let turn = i as f32;
+        let ball = Vec3::new(turn % 97. - 20., turn % 23. - 11., turn % 29. - 14.);
+        let radius = 1. + turn % 3.;
+        let ray = Vec3::new(1., (turn * 1.7).cos() * 0.1, (turn * 1.7).sin() * 0.1).normalize();
+        let nearest = ray * ball.dot(ray).clamp(0., cone.length);
+        if ball.distance(nearest) <= radius {
+            entered += 1;
+            assert!(cone.reaches(ball, radius), "{ball} {radius} {ray}");
+        }
+    }
+    assert!(entered > 40, "{entered}");
+    assert!(!cone.reaches(Vec3::new(50., 20., 0.), 4.));
+    assert!(!cone.reaches(Vec3::new(-50., 0., 0.), 4.));
+    assert!(!cone.reaches(Vec3::new(70., 0., 0.), 4.));
 }

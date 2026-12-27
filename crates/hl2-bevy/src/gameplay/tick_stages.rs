@@ -748,6 +748,7 @@ impl Gameplay {
         physics: &mut Physics,
         eye: Vec3,
         direction: Vec3,
+        laps: &mut super::timing::Laps,
     ) {
         let physcannon_held = self.inventory.physcannon.held;
         let carry_held = self.inventory.carry.as_ref().map(|c| c.entity);
@@ -756,16 +757,20 @@ impl Gameplay {
         self.gibs.move_points(&self.world, physics, TICK);
         self.gibs
             .tick(physics, self.scene.time, TICK, eye, direction, held);
+        laps.mark("sim_gibs");
         // The ragdoll LRU retires the oldest beyond g_ragdoll_maxcount by fading them.
         self.ragdolls
             .retire(&mut self.scene, physics, eye, direction, TICK);
         // NPCs killed this tick drop their weapons.
         self.drop_weapons(physics);
+        laps.mark("sim_ragdolls");
         // VPhysics impact and sliding scrape sounds of props and thrown frags.
         self.impacts
             .physics_collision_sounds(physics, &self.world, &mut self.scene);
+        laps.mark("sim_collision_sounds");
         self.impacts
             .physics_friction_sounds(physics, &self.world, &mut self.scene);
+        laps.mark("sim_scrape_sounds");
         for event in
             self.weapon_sounds
                 .events(&self.world, &self.inventory, &self.weapons, self.scene.time)
@@ -809,6 +814,26 @@ impl Gameplay {
                 }
             }
         }
+        laps.mark("sim_animation_sounds");
+        self.tick_marks(physics);
+        laps.mark("sim_decals");
+        // Sequence changes made by this tick's AI and scripts start their client blends.
+        self.scene.update_sequence_transitions(&self.world);
+        laps.mark("sim_transitions");
+        for sound in self.scene.sounds.drain(..) {
+            self.sound_cues.push(sound.name.clone());
+            if self.sound_requests.len() < 1024 {
+                self.sound_requests.push(sound);
+            } else {
+                self.unplayed_sounds += 1;
+            }
+        }
+        self.captions.append(&mut self.scene.captions);
+        let excess = self.sound_cues.len().saturating_sub(64);
+        self.sound_cues.drain(..excess);
+    }
+    /// The marks this tick's hits leave on the world.
+    fn tick_marks(&mut self, physics: &mut Physics) {
         self.player_impacts(physics);
         // TraceBleed: blood on the world behind shot NPCs.
         for (hit, color) in self.inventory.blood.drain(..) {
@@ -828,18 +853,5 @@ impl Gameplay {
                 (&self.world, physics, &self.scene),
             );
         }
-        // Sequence changes made by this tick's AI and scripts start their client blends.
-        self.scene.update_sequence_transitions(&self.world);
-        for sound in self.scene.sounds.drain(..) {
-            self.sound_cues.push(sound.name.clone());
-            if self.sound_requests.len() < 1024 {
-                self.sound_requests.push(sound);
-            } else {
-                self.unplayed_sounds += 1;
-            }
-        }
-        self.captions.append(&mut self.scene.captions);
-        let excess = self.sound_cues.len().saturating_sub(64);
-        self.sound_cues.drain(..excess);
     }
 }

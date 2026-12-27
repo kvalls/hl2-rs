@@ -11,7 +11,7 @@ mod ragdoll_gibs;
 mod shot_effect;
 mod templates;
 mod tick_stages;
-mod timing;
+pub(crate) mod timing;
 use timing::{Laps, timed};
 mod weapon_loads;
 mod world_edits;
@@ -703,7 +703,7 @@ impl Gameplay {
         laps.skip();
         self.post_physics_impacts(physics);
         laps.mark("sim_impacts");
-        self.tick_sounds_and_decals(physics, eye, direction);
+        self.tick_sounds_and_decals(physics, eye, direction, &mut laps);
         laps.mark("sim_sounds");
     }
     fn step_physics(
