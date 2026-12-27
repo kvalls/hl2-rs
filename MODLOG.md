@@ -1,5 +1,30 @@
 # MODLOG
 
+## 2026-12-27 - PR #5 is merged: the retail-fidelity branch and main's session 87 are one tree
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`), session 88. No subagents.
+- Changed:
+  - Merge of PR #5 (@OrbitalMan, head `fe2dc55c`) with main's session 87. Conflicts were joined, not chosen: both
+    sides' rules stay. The PR's own entries below describe what it brings.
+  - Beyond the conflicts: entities that a map removes at its start go through the PR's `remove_entity`; the HUD's
+    canvas renderer names the player's vehicle; session 87's goal inputs run inside the PR's split `think`; a test
+    moved into its own file to stay under the size limit; the Windows build script passes over the store's Python stub.
+  - Replays: outcomes of their own for Windows (`test-inputs/expected/windows`) where its processor rounds physics
+    elsewhere, in three fixtures; `options_status` hovers Shader detail where Windows shows it.
+- Why: owner request. The branch had grown beside main since October.
+- Tested how (Windows 11, Ryzen 7 3700X, RTX 3070): strict Clippy, formatting and the architecture check; CI of the
+  merged branch on Windows (unit tests) and @OrbitalMan's CI on both systems for the PR's head; all 104 replay checks
+  (70 gameplay, 34 menu), the first full run of the PR's new checks on Windows; the picture batch against session 87's
+  pictures, four pairs looked at: the same scenes, with sharper paving, leaves and wires; four views of the canals
+  beside the retail game: water, reflections and light alike; the agent console, chat, status line and a drone with its
+  camera in the packaged game.
+- Result: 99 of the 104 checks agreed at once; four differed by the rounding above and one by the taller dialog. All
+  pass now.
+- Still broken or not tested: the two map plugins (off by default) were not reviewed line by line; no map was
+  played through with the merged build; the one-request `prompt` command (it needs a sign-in); Linux.
+- Plugin rules read: yes; exceptions: none.
+- Next: frame times on Windows, then the campaign from `d1_canals_01a`.
+
 ## 2026-12-27 - Maps load faster, most of all after a first start (O49)
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.

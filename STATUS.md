@@ -1,5 +1,11 @@
 # STATUS
 
+PR #5 is merged (2026-12-27): @OrbitalMan's retail-fidelity branch and main's session 87 are one tree, and new work
+starts from main. On Windows all 104 replay checks pass, three of them against outcomes of their own
+(`test-inputs/expected/windows`), and the agent console, chat and drones work. Run `scripts/checks/replays.py` with
+`JOBS=1`; it takes 15 minutes on a Ryzen 7 3700X. The two map plugins (off by default) were not reviewed line by line.
+See MODLOG "PR #5 is merged".
+
 Maps load faster (2026-12-27, O49): on an M1 Pro `d1_trainstation_01` is playable after 1.4 s instead of 2.1 s hot,
 and after 9.5 s instead of 23 s on a first start; the menu background after 0.55 s instead of 0.79 s, and 7.5 s instead
 of 15 s. On macOS the shader variants of a map are composed and compiled on all cores. Run
