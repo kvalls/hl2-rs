@@ -1,5 +1,26 @@
 # Sources and native research
 
+## Airboat exit destination and movement checks (2026-12-27)
+
+The animated seat exit selects a world-space standing position
+and reuses it at release. During the intervening animation,
+the boat can move. Check both the selected position and the
+player hull at the release step. Trace start-solid separately
+from reported contact depths. Account for the sloping bank
+when comparing positions relative to the moving boat.
+
+The recorded route also distinguishes the launch prop at step
+200 from the vehicle in later samples. Use the current live
+entity and its copy identity. The hidden original can share a
+name and new spawns can shift runtime indices. In the reduced
+library scene the copied boat was 962 on both revisions.
+
+For campaign transitions a pre-exit firing label is insufficient.
+One older report still had zero shots at the first exit and
+arrival. The first shot was recorded in the next map. Check
+the actual shot count and a deadline that extends beyond the
+exit before testing preservation.
+
 ## View direction and relay order (2026-12-27)
 
 On d1_canals_01a the gallery flare condition names itself as

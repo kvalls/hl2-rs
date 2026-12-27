@@ -1,5 +1,54 @@
 # Local validation — 2026-10-05
 
+## Leaving the boat and carrying input (2026-12-27)
+
+### Canals 06
+
+The stock owned airboat test and a controlled extension use the
+same input route through step 800. The reduced world omits NPC
+and item properties. The test checks the seat and final distance
+from the older braking position. Both revisions pass those marks.
+
+| Step | Observed state |
+| --- | --- |
+| 670 | Exit requested, still attached, driving disabled |
+| 747 | Detached, hull starts solid against the copied boat |
+| 749 | First stuck flag with 244 prior walking ticks |
+| 759 | First stuck flag with a fresh player |
+| 800 | Still solid in all three controls |
+| 801–816 | No displacement from idle or forward input away from the hull |
+
+At 747 the largest reported penetration against the boat was
+18.902 units on b38e1bfb and 18.518 on c9bc6d7b. The fresh
+player at 800 had 53 movement ticks and recovery index 11.
+Restoring only the tick count or keeping the walking player
+gave 297 and 13. Only the reset player drove scene feedback.
+All three used the same evolving physical world. Check the
+collision partner, actual movement and attempted recovery.
+The observation ends at 816.
+
+### Held attack across a loading boundary
+
+A separate host library test fires at step 1 and requests a
+transition at 2. Three loading updates leave the clock, ammo
+and input step unchanged. The test supplies the inventory
+handoff and map change. It releases at 43 and presses at 44.
+
+| Arrival at step 3 | Later shots on both revisions |
+| --- | --- |
+| Explicitly held | 44 |
+| No command | 44 |
+| Command with only a label | 35 and 44 |
+| Explicit release | 35 and 44 |
+| Omit attack consumption | 35 and 44 |
+| Release but omit deadline rebasing | None through 44 |
+
+A missing command and a label-only command exercise different
+paths. Include the held button explicitly on every labeled step
+of a held-input check. Check clips and all attack deadlines
+through the final re-press. The controlled test does not run
+a map worker or read physical device input.
+
 ## Trigger membership and prop motion (2026-12-27)
 
 ### Station filters

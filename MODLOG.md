@@ -1,5 +1,28 @@
 # MODLOG
 
+## 2026-12-27 · Verify detachment and held attack separately
+
+- Agent/model — Codex Desktop, GPT-6 family only. The chronology
+  reviewer designed the vehicle control. The guard reviewer
+  checked exit timing and designed the input control. The
+  endpoint reviewer checked vehicle identity.
+- Changed — Added a failing clearance condition to the research
+  record and documented how to exercise held input on arrival.
+- Why — An unoccupied seat can leave the player inside the hull.
+  A replay label can also change the button being tested.
+- Tested how — Ran the stock airboat marks, three player state
+  controls and six scripted loading cases on Windows library
+  builds of b38e1bfb and c9bc6d7b. An initial assertion missed
+  a third shot on re-press. Checked all 252 destination rows
+  per revision in the corrected test.
+- Result — Both boats overlapped the player at release. The
+  stuck flag appeared ten steps sooner with preserved ticks.
+  A label-only arrival behaved like an explicit release.
+- Still open — Reduced map, shared vehicle physics and a supplied
+  transition request. No complete game run or native comparison.
+- Next — Check the selected standing point before and after each
+  physics step and record the first loss of clearance.
+
 ## 2026-12-27 · Verify station triggers, flare timing and pushes
 
 - Agent/model — Codex Desktop, GPT-6 family only. Research

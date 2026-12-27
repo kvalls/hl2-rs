@@ -1,5 +1,19 @@
 # STATUS
 
+## Airboat exit can pass while the player is stuck (2026-12-27)
+
+Reproduced on b38e1bfb and c9bc6d7b in the owned Canals 06
+simulation test. The ride ended at step 747. The standing hull
+already overlapped the boat. At step 800 the player was still
+stuck. Moving away for sixteen steps gave zero extra distance
+over an idle control. Both existing replay mark checks passed.
+
+Check hull clearance through the exit animation and verify
+movement on foot. Use the same player counters on both sides
+of the transition. This is a reduced simulation. A packaged
+playthrough, native comparison and permanent blockage remain
+unverified.
+
 ## Trigger and contact checks (2026-12-27)
 
 Two controlled station scenes reproduced the early extra inputs
