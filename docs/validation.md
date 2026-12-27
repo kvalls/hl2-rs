@@ -1,5 +1,37 @@
 # Local validation — 2026-10-05
 
+## Controlled gallery and cleanup results (2026-12-27)
+
+The reduced gallery retained the installed template, four makers,
+eleven destinations, four counters and end relay. Without the map
+geometry, a viewer that could see every candidate left the first
+maker with no eligible position. Allowing visible destinations
+isolated the queue and counter behavior. A test adapter supplied
+the host copy and adoption steps. No full actor or model registration.
+
+| Condition | Result on both revisions |
+| --- | --- |
+| Lethal player damage at spawn | Nine deaths, end relay at update 405 |
+| Duplicate lethal event per actor | Same totals and end update |
+| Damage without an attacker | Same totals and end update |
+| First four deaths together | End relay at update 541 |
+| Staggered deaths after four births | End relay at update 571 |
+| Direct Kill input | Four removals, zero additions and no next wave |
+
+Positive cases queued 36 additions. All four counters reached their
+limits. The ninth death caused no second end trigger. The outgoing
+APC request was observed, its receiver was outside the fixture.
+These update numbers depend on the imposed damage schedule.
+
+A separate three-child test used delayed connections to two
+counters. Removing the last three together delivered three of
+each all-dead output, losing one then two delivered two of each,
+and removing one at a time delivered one of each. The same issue
+occurred with combat damage. With supply remaining, only the live
+children output repeated. Limiting the connection to one use hid
+the duplication. Verify receiver values and individual deaths
+independently.
+
 ## Canals gallery progression check (2026-12-27)
 
 The officer template has four death outputs, each adding one to

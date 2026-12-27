@@ -1,5 +1,23 @@
 # Sources and native research
 
+## Two distinct paths after an NPC disappears (2026-12-27)
+
+A gallery officer's own death outputs add to four separate counters.
+In the controlled copy test, session 87 queued them in reverse
+property order and PR 5 in property order. All reached the targets.
+The dying child was the caller. Both player and unattributed damage
+used the same activator marker, which cannot identify a shooter.
+Session 87 allocated all nine children separately and retained its
+template. PR 5 used the held actor first and left the template name
+on every child.
+
+A maker separately removes dead children from its live set. Both
+revisions consult the final survivor count once per removed child.
+An empty final set allows repeated signals. The SDK's per-child
+notice path instead reaches zero on the last valid notice when
+there are no intervening births. Check owner redirection and double
+notices separately. Live native dispatch remains unverified.
+
 ## Distinguishing an assault from a later chase (2026-12-27)
 
 Compare the movement target before and after a route failure. One

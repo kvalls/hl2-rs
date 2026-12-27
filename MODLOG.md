@@ -1,5 +1,26 @@
 # MODLOG
 
+## 2026-12-27 · Death delivery and maker cleanup
+
+- Agent/model — Codex Desktop, GPT-6 family only. The endpoint
+  reviewer checked host registration and map scope. The guard
+  reviewer checked conditional removal semantics.
+- Changed — Documented the gallery chain and a separate duplicate
+  all-dead notification in controlled Rust tests. No runtime edits.
+- Why — The historical walk stopped before the first gallery death.
+- Tested how — Ran paired Windows library tests on b38e1bfb and
+  c9bc6d7b. Checked queue identity, inputs, resulting counter values,
+  activation and the end relay request. Reviewed four early maps.
+- Result — All six gallery conditions and eleven cleanup conditions
+  agreed on counts between revisions. The PR used different actor
+  names and a different order for the four additions.
+- Still open — No complete host, APC response, ordinary exit or
+  retail comparison. The first fixture produced no births. A
+  concurrent build failed under memory pressure. A single-job
+  rebuild of the same diagnostic passed.
+- Next — Check ownership and goal selection on a fully registered
+  child. Test maker empty transitions with an intervening birth.
+
 ## 2026-12-27 · Canals gallery counter inputs
 
 - Agent/model — Codex Desktop, GPT-6 family only. The endpoint

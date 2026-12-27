@@ -1,5 +1,19 @@
 # STATUS
 
+## Gallery death delivery and simultaneous removal (2026-12-27)
+
+In an isolated simulation using 21 Canals 01a records, all four
+death connections survived copying. Both b38e1bfb and c9bc6d7b
+reached the eighth death and requested the APC relay. Only b38e1bfb
+gave the actors their destination names. Correct counter values
+therefore cannot establish correct assault assignment.
+
+Separately, both revisions repeated each maker all-dead output three
+times when the last three children were removed together. Staggered
+removal sent each once. No such output occurs in the base entities
+of Canals 01, 01a, 02 or 03. No gallery regression is attributed
+to this issue. See validation for control conditions.
+
 ## Canals gallery progress (2026-12-27)
 
 Test the counter inputs on each spawned officer's death. The
