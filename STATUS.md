@@ -1,5 +1,14 @@
 # STATUS
 
+## Canals terrain follow-up (2026-12-27)
+
+Static review now supports the alternating local diagonals
+used for collision in c9bc6d7b. The earlier drop comparison
+alone left this open. In a separate library check nine of
+its 18 grounded placements missed the short center ray.
+Check the material under a moving player before changing
+sound selection. No walk or retail contact was recorded.
+
 ## Canals terrain and damage direction (2026-12-27)
 
 Two controlled comparisons isolate what to check on a walk.

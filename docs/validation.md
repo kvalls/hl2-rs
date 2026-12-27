@@ -1,5 +1,29 @@
 # Local validation — 2026-10-05
 
+## Footprint support and the center ray (2026-12-27)
+
+Use the Canals 01a terrain segment with model instances
+removed. Place each player independently at the downward
+thin hull result. For i from 0 through 32 the XY point is
+(−144−i, 6176−1.5i). Compare a single 15 ms player step with
+a six-unit center ray starting two units above the initial
+feet. Keep a 192-unit ray from the same start as a control.
+
+On b38e1bfb indices 30–32 ended grounded. All three had
+a short hit. On c9bc6d7b indices 15–32 ended grounded,
+but only 24–32 had a short hit. At 23 the ground at center
+was 4.309 units below the feet and at 24 it was 3.579.
+The long ray hit at all points in both builds. A fresh dry
+footstep check at speed 90 using the final grounded flag
+requested a surface at all nine mismatches and returned
+no step. This did not measure audio playback.
+
+A different check at fixed feet Z −59.96875 allowed fresh
+full-power sprint starts at 8 and 21 points respectively.
+A held press after denial did not retry on clear ground.
+The route supplied no sprint input. Keep this manual input
+case separate from traversal.
+
 ## Direction at damage delivery (2026-12-27)
 
 Compare the same nonzero damage source, same eye and same

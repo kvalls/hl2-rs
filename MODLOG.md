@@ -1,5 +1,25 @@
 # MODLOG
 
+## 2026-12-27 · Terrain contact and sound selection
+
+- Agent/model — Codex Desktop, GPT-6 family only. The endpoint
+  reviewer checked both face tables and the collision tree.
+  The chronology reviewer checked the ground and sound probes.
+- Changed — Recorded how to test terrain diagonals, standing
+  space, player support and the material used for footsteps.
+- Why — The footprint can touch a bank while its center is
+  too far above the ground for a short material query.
+- Tested how — Reviewed collision construction and query
+  paths, matched two owned surfaces and ran Windows library
+  checks on b38e1bfb and c9bc6d7b at 33 independent points.
+- Result — Local alternating diagonals have static support.
+  The two revisions ended grounded at 3 and 18 points.
+  Both had effective friction 1 at all sampled points.
+- Still open — Live hits, actual footsteps and campaign
+  traversal remain untested. No runtime changes.
+- Next — Record both the ground contact and the material
+  query at the same movement step during a walk.
+
 ## 2026-12-27 · Canals collision and damage feedback
 
 - Agent/model — Codex Desktop, GPT-6 family only. The chronology

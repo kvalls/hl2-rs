@@ -1,5 +1,28 @@
 # Sources and native research
 
+## Local diagonal choice and collision queries (2026-12-27)
+
+The archived engine's collision loader starts each grid at
+local vertex zero. In a cell starting at j with row width W,
+the two triangles share j to j+W+1 for even j and j+1 to
+j+W for odd j. The collision tree uses these indices for
+planes and bounds. Separate SDK implementations disagree,
+so a match in a single reference file was insufficient.
+
+On d1_canals_01a both face tables associate faces 7230 and
+7235 with displacements 2 and 7 respectively. Both grids have
+width nine. The vertex starts are 162 and 567. Using global
+parity would pass on the first grid and invert every cell
+on the second. Require local edge 0 to 10 on both and check
+the next row. Both have solid contents and neither disables
+ray or hull collision through its surface options.
+
+The loader and query paths establish a static connection.
+The stationary box, moving box and swept ray take separate
+paths. Previous hits, the mask and leaf bounds can limit
+which triangles are tested. The checks do not establish the
+exact native positions or a particular player's contact.
+
 ## Terrain and obstacle controls in Canals 01a (2026-12-27)
 
 Use the b38e1bfb waypoints as common inputs. PR 5 c9bc6d7b
