@@ -1,5 +1,17 @@
 # STATUS
 
+## Relay lifetime and actor retries (2026-12-27)
+
+In Canals 01a a recorded gun relay received 19 triggers and
+emitted one group of six outputs. The only authored source of
+a second Enable received Kill. A forced reactivation exposed
+a difference from the removal path seen in static analysis.
+The history itself showed no second burst.
+
+An actor released on step 76 missed the first retry and got
+a Run request on 143. Check the original BeginSequence and
+the waiting actor separately before diagnosing a lost event.
+
 ## Preloaded gun cues and cube data (2026-12-27)
 
 A single mode 1 mounted gun reproduces the missing cannon

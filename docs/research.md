@@ -1,5 +1,31 @@
 # Sources and native research
 
+## Reactivation versus removal (2026-12-27)
+
+A successful one-use Trigger in the ordinary static relay
+path requests removal. Source SDK game/server/logicrelay.cpp
+also distinguishes the removal and fast retrigger flags.
+When cleanup occurs and what resolves in that same frame
+remain unverified. In both Rust simulations the relay was
+disabled after firing and could be enabled again. An
+unlimited connection fired again on step 70 after explicit
+Enable on step 2. A one-use connection did not.
+
+For the gun relay a forced Enable after the first burst
+allowed another burst. The recorded history had eighteen
+later Trigger deliveries and no second Enable. Supplying
+scene starts and completions in the separate reminder test
+gave the sequence 1, 2, 3, 1. Killing each used relay on
+the following step gave 1, 2, 3. Treat Kill as a control.
+These manual inputs do not establish an ordinary loop.
+
+In 23 scene checks per revision, a sustained look from step
+2 gave BeginSequence on 9. Seven qualifying samples alone
+did not. Releasing the pending actor on 75 gave Run on 76.
+A release on 76 was due later than that retry and gave Run
+on 143. There was no second BeginSequence. The checks drained
+movement requests before movement or arrival.
+
 ## When the cannon error appears (2026-12-27)
 
 Inspect the audio plan before issuing any request. Use an empty

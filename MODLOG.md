@@ -1,5 +1,23 @@
 # MODLOG
 
+## 2026-12-27 · Canals relays and squad decisions
+
+- Agent/model — Codex Desktop, GPT-6 family only. Review
+  agents checked the map, weapon controls and event history.
+- Changed — Recorded timing, queue and squad controls.
+- Why — An input can reach a relay with no visible effect.
+  A schedule choice can precede a separate weapon event.
+- Tested how — Ran isolated Windows simulation tests at
+  b38e1bfb and c9bc6d7b, compared two Rust histories and
+  checked the owned map and the static removal path.
+- Result — Both allowed reuse after forced reactivation.
+  Turning on with Toggle added a delay only on PR 5.
+  Three RPG applicants chose attack against one target.
+- Still open — Ordinary play, retail timing, a real Strider
+  encounter, scene playback and projectile flight untested.
+- Next — Separate output order from final state and check
+  which requests actually result in actor movement.
+
 ## 2026-12-27 · Sound planning and cube bytes
 
 - Agent/model — Codex Desktop, GPT-6 family only. The review

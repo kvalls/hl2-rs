@@ -1,5 +1,27 @@
 # Local validation — 2026-10-05
 
+## Relay and squad controls (2026-12-27)
+
+Each revision ran 81 timer checks, nine delayed counter cases
+and seven owned-map cases. Count full 15 ms gaps after Enable.
+The first sampled success with defaults was 67. A gap of 66
+stamped the request 0.990 seconds after Enable even though
+delivery came at 1.005. For RefireTime 0.1 and zero the first
+successes were 7 and 1. Toggle from disabled worked at gap
+zero on b38e1bfb and first worked at 67 on c9bc6d7b.
+A delayed increment survived killing the sender on a later
+tick. CancelPending suppressed it.
+
+Give three citizens the same enemy ID. Two SMG applicants
+attacked and one held back. With RPGs all three selected
+ordinary attack and no checked slot remained occupied for
+that target. With two generic slots taken, the RPG applicant
+held back at player-to-enemy distance 263 and attacked at 264
+and 265. In a separate event check each launcher queued
+one missile and rejected its immediate repeat. No schedule
+drove those events. Enemy IDs alone do not exercise a
+class-specific Strider decision.
+
 ## Sound plan and cube controls (2026-12-27)
 
 The 16 plan samples together had zero queued requests, decoded
