@@ -1,5 +1,19 @@
 # STATUS
 
+## Player damage credit and merge checks (2026-12-27)
+
+A controlled pistol shot lost player credit on both b38e1bfb and
+c9bc6d7b. An NPC hit the same victim after AI on one tick. The
+next player shot spent a round and lowered health from 36 to 32
+before the next AI step. No new damage output fired. A miss or
+an intervening AI tick restored the expected player outputs.
+
+Preserve three session 87 behaviors when reviewing PR #5. Carry the
+load reason into map startup, keep the separate train target guards
+and route vehicle state to the HUD. The comparisons below cover
+isolated simulation or UI behavior. No packaged host, ordinary
+encounter, new retail observation or campaign completion verified.
+
 ## Canals controls and dropship timing (2026-12-27)
 
 At b38e1bfb and c9bc6d7b the Canals 01a cop still won the Use

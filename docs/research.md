@@ -1,5 +1,41 @@
 # Sources and native research
 
+## Damage ownership across AI steps (2026-12-27)
+
+A pending AI report can outlive the scene tick in which the NPC
+took damage. The host can process the player's weapon before AI
+and NPC fire after it. A later player shot can therefore land on
+a new scene tick while an earlier NPC report is still pending.
+
+At b38e1bfb and c9bc6d7b, the controlled player hit reduced health
+but emitted none of OnDamaged, OnDamagedByPlayer or
+OnDamagedByPlayerSquad in that sequence. A different victim at the
+same time received all three. After AI drained the reports, another
+hit on the first victim at unchanged scene time emitted OnDamaged
+again. Count accepted health changes, output calls, their actual
+recipients and pending AI reports separately.
+
+An NPC hit in the enabled AI fixture queued the player sentinel
+as activator. Routing through !caller reached the victim. The
+!activator connection failed to reach the attacking NPC, while
+supplying the NPC explicitly reached its marker. A citizen present
+in both the player squad and its member list still yielded only
+OnDamaged. The SDK base path has additional conditions including
+silent membership and damage eligibility. A squad name alone is
+insufficient. Preserve attacker identity and test per-victim time
+independently of the report queue.
+
+### Camera eye visibility
+
+Both revisions still make a binary full-length visibility test for
+the camera eye. A fractional path for other sprites does not settle
+this case. Separate partial coverage and per-view history from
+the fallback trace. Test an occluder across the center at fixed
+partial coverage, then one 98 units down a 100-unit sightline. A
+four-unit forward inset changes the latter result. Keep flash and
+eye histories separate. Which path ran in retail and whether it
+explains the brightness difference remain open.
+
 ## Why identical Canals releases can hide different timing (2026-12-27)
 
 In the controlled Canals 06 simulation, ship 22 released troops

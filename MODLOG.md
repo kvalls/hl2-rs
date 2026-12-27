@@ -1,5 +1,27 @@
 # MODLOG
 
+## 2026-12-27 · Damage credit, startup and vehicle display
+
+- Agent/model — Codex Desktop, GPT-6 family only. The guard reviewer
+  checked squad credit and host order, the chronology reviewer
+  checked UI and load test design and the endpoint reviewer checked
+  train evidence.
+- Changed — Added a reproducible damage-credit case, map input and
+  target comparisons, vehicle draw checks and a camera test plan.
+- Why — The final health, population or number of draw commands can
+  hide failures in output delivery or presentation.
+- Tested how — Isolated Windows simulation tests at b38e1bfb and
+  c9bc6d7b. Owned UI and localization checks at b38e1bfb. Static
+  camera comparison at both revisions.
+- Result — Both missed credit across adjacent ticks. Session 87
+  preserved the protected target and load-specific order. Its HUD
+  submitted the expected panels across 40 settled checks.
+- Still open — Live map carry, actual hostile targeting, native
+  squad eligibility, packaged pixels and the cause of the camera
+  brightness difference.
+- Next — Test victim and scene time independently of AI consumption.
+  Retain the load, target and HUD controls across integration.
+
 ## 2026-12-27 · Canals clearance and script deadlines
 
 - Agent/model — Codex Desktop, GPT-6 family only. The chronology

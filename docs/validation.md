@@ -1,5 +1,41 @@
 # Local validation — 2026-10-05
 
+## Cross-system controls for session 87 and PR #5 (2026-12-27)
+
+Isolated Windows tests at b38e1bfb and c9bc6d7b except the vehicle
+UI, which ran at b38e1bfb only.
+
+- Fire one NPC pistol ray at a metrocop immediately after AI.
+  Advance the scene one step and fire a ready player pistol at the
+  same hull before AI. Both hits deal four damage. The clip falls
+  from 18 to 17. Only the earlier generic output remained. Compare
+  no NPC shot, an NPC miss and an extra AI step between hits. All
+  three controls produced the three expected player damage outputs.
+  The test supplies the NPC shot and aim.
+- Start a suited player with a lit flashlight. Disable it on
+  transition or new game and enable it on map spawn. Check ordered
+  inputs at tick 14 and the state at tick 15. Session 87 finished
+  off and usable in both cases. PR #5 left it lit for a non-new
+  load and disabled it on a new game. An independent transition
+  marker distinguishes the load reason. Repeat with !player and
+  !activator. This does not exercise a live transfer.
+- Give an npc_bullseye 35 health. Compare an NPC trigger sending
+  SetHealth zero and a direct zero request. At 65536 session 87
+  skips the trigger but takes direct damage. At 131072 the trigger
+  fires but damage is refused. At 196608 both protections apply.
+  PR #5 accepted both routes under all four flag combinations.
+  Damage deaths added a hit and a kill with zero shots. Direct Kill
+  removed the target without those increments. A positive write
+  to 17 succeeded with all flags in both builds.
+- Draw status at 1280 by 720 and 1024 by 768 with the SMG active.
+  Repeat with ammo icons cleared and with 67 armor. On foot and
+  after exit the clip, reserve and secondary were 45, 225 and 3.
+  The unarmed vehicle hid both panels. A gun showed one count at
+  zero and at 100. Health and charged suit stayed visible. The
+  gun panel moved into the former secondary rectangle, so count
+  distinct numeric submissions. These checks cover settled canvas
+  commands. Host delivery, central QuickInfo and pixels are open.
+
 ## Check the callback, placement and first completion tick (2026-12-27)
 
 Windows simulation tests on b38e1bfb and c9bc6d7b. Each check used
