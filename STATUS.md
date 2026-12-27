@@ -1,5 +1,13 @@
 # STATUS
 
+`d1_trainstation_03` can be walked to its exit again (2026-12-27): the woman who looks out of the kitchen on the
+first floor lets the player in. `Deactivate` of a busy goal lets everybody go whom the goal names, also when it never
+was active; since the day before such a goal ignored it. Five maps have goals like that, and only this one was walked
+after the fix: `d1_trainstation_06`, `d1_canals_07`, `d1_canals_08` and `ep1_c17_02b` are **not tested**. Run
+`cargo test --locked -p hl2-simulation --lib goal_members` and
+`bin/hl2-bevy --mute --map d1_trainstation_03 --route test-inputs/routes/d1_trainstation_03.json --speed 6`. See
+MODLOG "The woman at the kitchen door lets the player in again".
+
 Frames are steadier (2026-12-27): on an RTX 3070 mean frame times fell by 30 to 57% because meshes are drawn directly
 on every adapter, and two stutters of `d1_canals_01` are gone: the HEV suit that tumbled at the start of the map, and
 the sun's lines of sight past a metrocop. `HL2RS_DIRECT_DRAW=0` goes back to indirect drawing. Single frames of 15 to

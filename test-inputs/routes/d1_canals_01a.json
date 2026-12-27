@@ -310,15 +310,16 @@
    2196,
    6204
   ],
-  "timeout": 12,
+  "timeout": 25,
   "look": [
    2134,
    6208,
    84
   ],
   "use": true,
-  "wait": 0.4,
-  "label": "the gun"
+  "label": "the gun",
+  "until": "turret_2.setdamage(10",
+  "again": 1.5
  },
  {
   "look": [
@@ -333,77 +334,39 @@
  },
  {
   "go": [
-   2290,
-   6330
+   2262,
+   6090
   ],
   "timeout": 12
  },
  {
   "go": [
-   2300,
-   6440
+   2230,
+   5968
   ],
-  "timeout": 12,
-  "label": "down"
+  "timeout": 12
  },
  {
   "go": [
-   2310,
-   5990
+   2060,
+   5968
+  ],
+  "timeout": 12,
+  "label": "out by the window"
+ },
+ {
+  "go": [
+   1700,
+   5968
   ],
   "timeout": 14
  },
  {
   "go": [
-   2420,
-   5890
+   1330,
+   5968
   ],
-  "timeout": 12,
-  "wait": 0.1
- },
- {
-  "go": [
-   2310,
-   5960
-  ],
-  "timeout": 12
- },
- {
-  "go": [
-   2090,
-   5776
-  ],
-  "timeout": 14,
-  "label": "back along the pipe"
- },
- {
-  "go": [
-   1500,
-   5760
-  ],
-  "timeout": 20
- },
- {
-  "go": [
-   1275,
-   5765
-  ],
-  "timeout": 12
- },
- {
-  "go": [
-   1248,
-   5880
-  ],
-  "timeout": 12
- },
- {
-  "go": [
-   1248,
-   5992
-  ],
-  "timeout": 12,
-  "label": "out by the side"
+  "timeout": 14
  },
  {
   "go": [
@@ -428,54 +391,292 @@
  },
  {
   "go": [
-   352,
-   6064
+   712,
+   6030
   ],
-  "timeout": 14,
+  "timeout": 12
+ },
+ {
+  "go": [
+   604,
+   6138
+  ],
+  "timeout": 12,
   "label": "across"
  },
  {
   "go": [
-   48,
-   6048
+   520,
+   6200
   ],
   "timeout": 12
  },
  {
   "go": [
-   -144,
-   6176
+   470,
+   6318
   ],
   "timeout": 12
  },
  {
   "go": [
-   -176,
+   440,
+   6366
+  ],
+  "timeout": 4
+ },
+ {
+  "go": [
+   412,
+   6352
+  ],
+  "timeout": 1.4
+ },
+ {
+  "go": [
+   384,
+   6333
+  ],
+  "timeout": 0.12,
+  "jump": true,
+  "calm": true,
+  "label": "over the van"
+ },
+ {
+  "go": [
+   384,
+   6333
+  ],
+  "timeout": 1.6,
+  "crouch": true,
+  "calm": true
+ },
+ {
+  "go": [
+   340,
+   6310
+  ],
+  "timeout": 0.12,
+  "jump": true,
+  "calm": true
+ },
+ {
+  "go": [
+   340,
+   6310
+  ],
+  "timeout": 1.6,
+  "crouch": true,
+  "calm": true
+ },
+ {
+  "go": [
+   328,
+   6304
+  ],
+  "timeout": 8
+ },
+ {
+  "go": [
+   268,
+   6296
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   212,
+   6308
+  ],
+  "timeout": 12,
+  "label": "down into the tunnel"
+ },
+ {
+  "go": [
+   124,
+   6284
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   20,
+   6236
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -20,
+   6194
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -64,
+   6190
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -108,
+   6148
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -164,
+   6126
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -272,
    6128
   ],
   "timeout": 12
  },
  {
   "go": [
-   -704,
-   6064
+   -340,
+   6166
   ],
-  "timeout": 16,
-  "label": "tunnel to the station"
+  "timeout": 12,
+  "label": "around a barnacle"
  },
  {
   "go": [
-   -944,
-   6224
+   -400,
+   6154
+  ],
+  "timeout": 12,
+  "slow": true,
+  "wait": 0.25
+ },
+ {
+  "go": [
+   -458,
+   6100
   ],
   "timeout": 12
  },
  {
   "go": [
-   -1280,
-   6288
+   -536,
+   6100
   ],
-  "timeout": 14
+  "timeout": 12
+ },
+ {
+  "go": [
+   -556,
+   6086
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -600,
+   6076
+  ],
+  "timeout": 12,
+  "crouch": true,
+  "label": "through the pipe"
+ },
+ {
+  "go": [
+   -776,
+   6080
+  ],
+  "timeout": 16,
+  "crouch": true
+ },
+ {
+  "weapon": "weapon_pistol",
+  "look": [
+   -851,
+   6184,
+   108
+  ],
+  "attack": true,
+  "wait": 5.0,
+  "calm": true,
+  "timeout": 8.0,
+  "label": "shoots a barnacle"
+ },
+ {
+  "go": [
+   -848,
+   6144
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -884,
+   6204
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -896,
+   6260
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -940,
+   6306
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -1172,
+   6308
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -1300,
+   6320
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -1350,
+   6300
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -1352,
+   6268
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -1388,
+   6214
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -1508,
+   6106
+  ],
+  "timeout": 12
  },
  {
   "go": [
@@ -529,25 +730,56 @@
  },
  {
   "go": [
-   -1712,
-   4352
+   -1650,
+   4344
   ],
-  "timeout": 14
+  "timeout": 12
  },
  {
   "go": [
-   -1730,
-   4376
+   -1708,
+   4342
   ],
   "timeout": 12,
-  "hop": true,
-  "crouch": false,
+  "wait": 0.3
+ },
+ {
+  "go": [
+   -1800,
+   4336
+  ],
+  "timeout": 0.12,
+  "jump": true,
+  "calm": true,
   "label": "up into the pipe"
  },
  {
   "go": [
-   -1808,
-   4480
+   -1800,
+   4336
+  ],
+  "timeout": 1.2,
+  "crouch": true,
+  "calm": true
+ },
+ {
+  "go": [
+   -1762,
+   4430
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -1788,
+   4466
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -1836,
+   4478
   ],
   "timeout": 12
  },
@@ -585,7 +817,11 @@
   "until": "sewerbarrels_gate_intact.kill(",
   "rise": true,
   "timeout": 25,
-  "label": "the barrels break the gate"
+  "label": "the barrels break the gate",
+  "go": [
+   -2262,
+   4648
+  ]
  },
  {
   "look": [
@@ -594,7 +830,9 @@
    10
   ],
   "rise": true,
-  "wait": 1.0
+  "wait": 5.2,
+  "timeout": 8,
+  "label": "waits for the last barrel"
  },
  {
   "go": [
@@ -606,12 +844,37 @@
  },
  {
   "go": [
-   -2432,
-   4780
+   -2434,
+   4712
   ],
-  "timeout": 14,
-  "rise": true,
+  "timeout": 2.5,
+  "rise": true
+ },
+ {
+  "go": [
+   -2436,
+   4840
+  ],
+  "timeout": 0.12,
+  "jump": true,
+  "calm": true,
   "label": "out of the sewer"
+ },
+ {
+  "go": [
+   -2436,
+   4840
+  ],
+  "timeout": 1.4,
+  "crouch": true,
+  "calm": true
+ },
+ {
+  "go": [
+   -2440,
+   5000
+  ],
+  "timeout": 12
  },
  {
   "go": [
@@ -630,52 +893,129 @@
  },
  {
   "go": [
-   -2960,
-   5312
+   -2950,
+   5330
   ],
   "timeout": 12
  },
  {
   "go": [
-   -3120,
-   5408
+   -2985,
+   5420
   ],
   "timeout": 12
  },
  {
   "go": [
-   -3152,
-   5824
+   -2988,
+   5860
+  ],
+  "timeout": 14
+ },
+ {
+  "go": [
+   -3010,
+   5950
   ],
   "timeout": 12
  },
  {
   "go": [
-   -3248,
+   -3090,
+   5964
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -3246,
    6032
   ],
   "timeout": 12,
-  "wait": 0.1,
+  "wait": 0.2,
   "label": "ammunition"
  },
  {
   "go": [
-   -3130,
-   6592
+   -3090,
+   5964
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -3004,
+   5970
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -2832,
+   6144
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -2838,
+   6290
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -2958,
+   6380
+  ],
+  "timeout": 12,
+  "wait": 0.3
+ },
+ {
+  "weapon": "weapon_pistol",
+  "look": [
+   -2948,
+   6729,
+   -56
+  ],
+  "attack": true,
+  "calm": true,
+  "until": "mud_bridge_collapse_relay.trigger(",
+  "timeout": 8,
+  "label": "shoots the barrels below the bridge"
+ },
+ {
+  "go": [
+   -2850,
+   6450
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -2832,
+   6672
+  ],
+  "timeout": 14
+ },
+ {
+  "go": [
+   -2878,
+   6740
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -2884,
+   6980
   ],
   "timeout": 12
  },
  {
   "go": [
    -2944,
-   6768
-  ],
-  "timeout": 12
- },
- {
-  "go": [
-   -2944,
-   7104
+   7100
   ],
   "timeout": 12,
   "label": "up the bank"
@@ -734,23 +1074,99 @@
  },
  {
   "go": [
-   -2880,
-   7888
+   -2930,
+   7800
   ],
   "timeout": 14,
-  "label": "barnacles"
+  "label": "past two barnacles"
  },
  {
   "go": [
-   -2992,
-   7984
+   -2930,
+   7950
   ],
   "timeout": 12
  },
  {
   "go": [
-   -3056,
-   8256
+   -2992,
+   7990
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -3000,
+   8100
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -3010,
+   8210
+  ],
+  "timeout": 12,
+  "slow": true,
+  "wait": 0.3
+ },
+ {
+  "weapon": "weapon_pistol",
+  "look": [
+   -2992,
+   8376,
+   236
+  ],
+  "attack": true,
+  "wait": 5.5,
+  "calm": true,
+  "timeout": 8.5,
+  "label": "shoots two barnacles"
+ },
+ {
+  "weapon": "weapon_pistol",
+  "look": [
+   -2960,
+   8416,
+   236
+  ],
+  "attack": true,
+  "wait": 5.5,
+  "calm": true,
+  "timeout": 8.5
+ },
+ {
+  "go": [
+   -2976,
+   8330
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -2974,
+   8396
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -2944,
+   8446
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -2918,
+   8472
+  ],
+  "timeout": 12
+ },
+ {
+  "go": [
+   -2866,
+   8482
   ],
   "timeout": 12
  },

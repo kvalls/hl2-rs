@@ -92,6 +92,15 @@ fixes above, uncapped; ms:
 
   Repeats differ by up to 0.17 ms. Extraction gets slower, `PostUpdate` is within the noise here (0.22 ms on the
   M1 Pro), and `Render` was the fastest in all four rounds, by 0.13 to 0.29 ms. Nothing was changed yet.
+- **Thread priority (O34).** 24 metrocops, two alternating rounds each; the busy machine has ten threads of another
+  program at full load on the 16 of the Ryzen 7 3700X. Frame in ms, mean / p95 / p99 / slowest:
+
+| Machine | Scheduler class and raised level (as shipped) | Raised level alone | Neither |
+|---|---|---|---|
+| Quiet | 7.3, 7.2 / 11, 10 / 13, 13 / 17 | 7.2, 7.2 / 10, 10 / 12, 11 / 15 | 7.2, 7.2 / 10, 10 / 12, 12 / 17 |
+| Busy | 9.4, 9.5 / 13, 13 / 17, 17 / 33 | 9.5, 9.5 / 14, 14 / 17, 18 / 32 | 10.7, 10.9 / 18, 18 / 27, 29 / 69 |
+
+  It costs nothing on a quiet machine and takes a third off the slow frames on a busy one, so it stays.
 
 ## Map loads: shader and audio waits (2026-12-27, O49)
 

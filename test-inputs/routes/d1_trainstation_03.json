@@ -21,7 +21,7 @@
   {"go": [-4430, -4800]},
   {"label": "french doors", "go": [-4471, -4704], "look": [-4471, -4659, 310], "use": true, "wait": 1.2},
   {"go": [-4471, -4616]},
-  {"label": "break-in", "go": [-4390, -4612], "look": [-4230, -4580, 310], "until": "brush_breakin_blockplayer1.kill(", "timeout": 40},
+  {"label": "break-in", "go": [-4390, -4612], "look": [-4230, -4580, 310], "until": "brush_breakin_blockplayer1.kill(", "timeout": 9},
   {"look": [-4230, -4580, 310], "wait": 2},
   {"go": [-4244, -4634]},
   {"label": "tv rooms", "go": [-4070, -4612]},
