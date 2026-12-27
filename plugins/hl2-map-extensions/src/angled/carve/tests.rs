@@ -296,8 +296,8 @@ fn only_blocking_brushes_change_and_indices_are_preserved() {
     assert_eq!(world.brushes[2].planes.len(), far.planes.len());
     assert_eq!(world.brush_side_materials[2], far_materials);
     assert!(world.brushes.len() > original_len);
-    for i in original_len..world.brushes.len() {
-        assert_eq!(world.brushes[i].contents, SOLID | WINDOW);
+    for brush in &world.brushes[original_len..] {
+        assert_eq!(brush.contents, SOLID | WINDOW);
     }
     for i in 1..world.brushes.len() {
         if i != 2 {

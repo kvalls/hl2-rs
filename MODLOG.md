@@ -3,11 +3,12 @@
 ## 2026-12-27 - Lints of Clippy 1.101
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.
-- Changed: the test modules of eight files stand at their end (`items_after_test_module`), and the speed of a button's move is computed with `then_some` (`unnecessary_lazy_evaluations`). Nothing else in these files changed.
+- Changed: the test modules of eight files stand at their end (`items_after_test_module`), and the speed of a button's move is computed with `then_some` (`unnecessary_lazy_evaluations`). A test of `hl2-map-extensions` walks the brushes themselves instead of their indices (`needless_range_loop`). No behavior changes.
 - Why: the CI job of pull request 5 failed: it installs the current stable Rust, whose Clippy 1.101 reports what 1.99 does not. It named `hl2-map-edit/src/geometry.rs` and `hl2-simulation/src/entities/buttons.rs` and stopped there, before the crates that depend on them; the other seven files have the same pattern.
-- Tested how: `scripts/checks/validate.sh` with Rust 1.99 (macOS); a search of all Rust files for both patterns.
-- Result: passed; no module stands before other items any more.
-- Still broken or not tested: Clippy 1.101 itself, so further findings in crates that CI had not reached are possible. Windows.
+- Tested how (macOS): `cargo +1.101.0 clippy --workspace --all-targets --locked -- -D warnings` and `cargo +1.101.0 fmt --all --check`; `scripts/checks/validate.sh` with Rust 1.99.
+- Result: all passed.
+- Still broken or not tested: code that is only built on Windows, with Clippy 1.101; the unit tests with Rust 1.101.
+- Plugin rules read: yes; exceptions: none.
 - Next: run CI on the new commit.
 
 ## 2026-12-27 - Several pictures in one launch, and one launch for each family of menu checks
