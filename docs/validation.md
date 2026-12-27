@@ -1,5 +1,28 @@
 # Local validation — 2026-10-05
 
+## Assault output regression check (2026-12-27)
+
+Windows, b38e1bfb and c9bc6d7b, isolated simulation library. The
+co-located idle fixture gave no evidence of arrival. For a controlled
+comparison, enter movement wait on a rally already reached. Log the
+task, point, flags and pending events before draining outputs. Check
+the scene queue for the caller and activator after the drain.
+
+| Controlled condition | Events queued on update four |
+| --- | --- |
+| Arrived, clear on arrival | Arrival then clear at the same point |
+| Arrived, wait | Arrival only |
+| Arrived, two co-located points | Arrival at each, clear at the last |
+| Moving, failed or disabled | None |
+
+The test motor needed three calls to face. Update four is specific
+to this setup. Each queued event had the point as caller and the NPC
+as activator. No further events appeared through update ten. Delayed
+test connections retained the entries for inspection. Delivery was
+not tested. Direct task calls also showed that clear followed by
+selection exit, disable before arrival and disable after arrival
+could all leave identical inactive and unhit flags.
+
 ## Cross-system controls for session 87 and PR #5 (2026-12-27)
 
 Isolated Windows tests at b38e1bfb and c9bc6d7b except the vehicle

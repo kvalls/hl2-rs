@@ -1,5 +1,27 @@
 # Sources and native research
 
+## Distinguishing an assault from a later chase (2026-12-27)
+
+Compare the movement target before and after a route failure. One
+officer approached the projected assault point before the failed
+chase of the player. A different officer followed a different rally
+and point chain. Do not infer diversion from gunfire. All four final
+point records disallowed diversion and allowed clearing on arrival.
+
+Three officers passed the recorded last damage origin after accounting
+for the pistol height. All three matches were 399 steps after first
+appearance. Only 1473 matched immediately before the final health
+loss. That makes 1473 a candidate. The attacker's identity is missing
+from the damage record and the sound carries no independent shooter ID.
+
+For damage to a metrocop, keep recent enemy damage accounting separate
+from the per-victim output time. The SDK's seven registered behaviors
+forward damage on the ordinary path. The current native receiver was
+not observed. Check a positive, unfiltered, nonlethal body hit above
+half health, the attacker at acceptance, the victim's time and the
+outputs before and after delivery. A health change alone cannot
+establish which handler and activator produced the event.
+
 ## Damage ownership across AI steps (2026-12-27)
 
 A pending AI report can outlive the scene tick in which the NPC

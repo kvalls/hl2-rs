@@ -1,5 +1,24 @@
 # MODLOG
 
+## 2026-12-27 · Gallery movement, firing and map events
+
+- Agent/model — Codex Desktop, GPT-6 family only. The chronology
+  reviewer checked cues and firing, the endpoint reviewer checked
+  the route and damage timing, and the guard reviewer checked damage
+  dispatch.
+- Changed — Documented how to tell arrival, interruption and chase
+  apart in a trace. No runtime changes.
+- Why — An end-of-update sample can miss an entire assault completion.
+- Tested how — Compared four recorded routes and ran four isolated
+  Windows simulation checks on each of b38e1bfb and c9bc6d7b.
+- Result — All eight filtered tests passed. The scheduler produced the
+  same 66 sampled rows in both revisions. Only the longer scheduler
+  check followed the outputs into the scene queue.
+- Still open — No delivery to the real counter, positive identification
+  of the last shooter, new retail run or ordinary map exit verified.
+- Next — Follow the point output into its receiver and the firing
+  actor through to accepted player damage.
+
 ## 2026-12-27 · Damage credit, startup and vehicle display
 
 - Agent/model — Codex Desktop, GPT-6 family only. The guard reviewer

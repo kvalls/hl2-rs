@@ -1,5 +1,21 @@
 # STATUS
 
+## Canals gallery and damage attribution (2026-12-27)
+
+A late chase failure does not show that the assault path failed.
+In the recorded walk, officer 1470 was within a unit of the projected
+point at step 7768. At 7769 the blocked route targeted the player.
+The four officers recorded 22 shots and 21 moving-fire decisions.
+Only 1470 entered the logged ranged attack schedule. The last damage
+record lacks an attacker ID.
+
+On b38e1bfb and c9bc6d7b, the initial miniature stayed idle and the
+first three forced scheduler updates stopped at facing. A diagnostic
+write to a private task field failed compilation and was removed.
+With enough time to face, arrival and clear entered the queue in the
+same update that reset both hit flags. Check delivery at the recipient
+and damage at the victim before judging progress from the final state.
+
 ## Player damage credit and merge checks (2026-12-27)
 
 A controlled pistol shot lost player credit on both b38e1bfb and
