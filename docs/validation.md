@@ -3520,8 +3520,8 @@ three layers:
    installation lacks, collision models the loader does not support yet, and a body impact sound
    variant that is not preloaded (three pallet fixtures; main shows it too).
 2. Specific assertions: `movement` (bench jumps, air duck, pause, held jump), `entities-weapons`
-   (doors block and open, E use, pistol / SMG grenade / AR2 ball ammo), `door-swing` and
-   `door-inputs` (both leaves swing away from the opener, `OpenAwayFrom`), the five `effect-*`
+   (doors block and open, E use, pistol / SMG grenade / AR2 ball ammo), `door-inputs` (both
+   leaves swing away from the opener, by `OpenAwayFrom` and by hand), the five `effect-*`
    (grenade, ball, decal, explosion, decal on a door), the three `particles-*` (emitter counts and
    lifetimes) and `attention` (Barney's LOOKAT interests through scene pause, UI pause, overlap,
    cancel and tail).

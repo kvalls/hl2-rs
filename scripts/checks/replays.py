@@ -1593,16 +1593,16 @@ def check_hud_aspect():
 STATION_01 = ("bevy-activity-idle", "bevy-attention", "bevy-audio-scenes", "bevy-security-scene",
               "bevy-gestures-timeline",
               "bevy-monitors-kleiner-scene", "bevy-luggage-shove", "bevy-pen-barney-leads")
-STATION_02 = ("bevy-barrier-hum", "bevy-bugbait", "bevy-bugbait-wall", "bevy-carry-bottle-shove",
+STATION_02 = ("bevy-barrier-hum", "bevy-bugbait", "bevy-carry-bottle-shove",
               "bevy-crate-drop-rest", "bevy-crate-on-box-stack", "bevy-crossbow", "bevy-crowbar-surfaces",
-              "bevy-door-inputs", "bevy-door-swing", "bevy-effect-ball",
+              "bevy-door-inputs", "bevy-effect-ball",
               "bevy-effect-decal-door", "bevy-effect-grenade",
               "bevy-entities-weapons", "bevy-footsteps", "bevy-frag-empty-switch",
               "bevy-frag-high", "bevy-frag-lob", "bevy-frag-native", "bevy-frag-roll",
               "bevy-frag-use-pickup", "bevy-frag-wall", "bevy-monitors-breen-screen",
               "bevy-movement", "bevy-pallet-gibs-fade",
               "bevy-pallet-kills-cop-physdamagescale1", "bevy-pallet-launched-into-wall",
-              "bevy-pallet-on-npc-hull", "bevy-pallet-tips-off-npc-hull", "bevy-pallet-tips-off-plaza-cop",
+              "bevy-pallet-on-npc-hull", "bevy-pallet-tips-off-npc-hull",
               "bevy-physcannon", "bevy-physcannon-npc-impact", "bevy-physcannon-pallet",
               "bevy-physcannon-props", "bevy-pistol-breaks-bottle-skin4",
               "bevy-pistol-breaks-teeter-seat-chunks", "bevy-pistol-level", "bevy-player-on-box",
@@ -1648,7 +1648,7 @@ MISSING_SPRITES = {"d1_trainstation_01": {"sprites/xssmke1"}}
 # Sound errors that main shows too, by fixture: (wave prefix, reason).
 KNOWN_SOUND_GAPS = {
     f: ("physics/body/body_medium_impact_soft", "a body impact variant is not preloaded (main too, not a regression)")
-    for f in ("bevy-pallet-on-npc-hull", "bevy-pallet-tips-off-npc-hull", "bevy-pallet-tips-off-plaza-cop",
+    for f in ("bevy-pallet-on-npc-hull", "bevy-pallet-tips-off-npc-hull",
               "bevy-pallet-kills-cop-physdamagescale1", "bevy-physcannon-npc-impact")
 }
 # Collision models the loader does not support yet (it reports them and uses the render hull).
@@ -2046,15 +2046,17 @@ def rotate(q, p):
             pz + w * t[2] + x * t[1] - y * t[0])
 
 
-def doors_swing_away(run: Run) -> None:
+def doors_swing_away(run: Run, prefix: str, before: int) -> None:
+    """Both leaves open away from the player from each side, after `before` completed moves."""
     s = run.samples()
-    for label, side, count in (("inside-open", -1, 2), ("outside-open", 1, 6)):
+    for label, side, count in ((f"{prefix}inside-open", -1, before + 2), (f"{prefix}outside-open", 1, before + 6)):
         expect(f"{label} completions", s[label]["gameplay"]["io"]["door_completions"], count)
         leaves = [e for e in s[label]["gameplay"]["entities"] if e["entity"] in (350, 351)]
         holds(f"{label}: both leaves swing away from the opener", len(leaves) == 2
               and all(rotate(e["rotation"], [0, 47, 0])[0] * side < -46 for e in leaves))
-    expect("closed completions", s["closed"]["gameplay"]["io"]["door_completions"], 4)
-    holds("the closed door blocks the ray", s["closed"]["ray_entity"] in (350, 351))
+    closed = s[f"{prefix}closed"]
+    expect(f"{prefix}closed completions", closed["gameplay"]["io"]["door_completions"], before + 4)
+    holds(f"{prefix}closed: the door blocks the ray", closed["ray_entity"] in (350, 351))
 
 
 def gib_counts(run: Run) -> list[tuple[str, int, int]]:
@@ -2101,14 +2103,10 @@ def check_pallet_gibs_fade(run: Run) -> None:
     holds("every gib out of view is gone by the end (debris never piles up)", not lingering, lingering)
 
 
-def check_door_swing(run: Run) -> None:
-    """Linked station doors open away from the player from both sides and close again."""
-    doors_swing_away(run)
-
-
 def check_door_inputs(run: Run) -> None:
-    """OpenAwayFrom with a named opener, from both sides."""
-    doors_swing_away(run)
+    """Linked doors open away from the player and close again, by OpenAwayFrom and then by hand."""
+    doors_swing_away(run, "", 0)
+    doors_swing_away(run, "use-", 8)
     unsupported = run.report["render"]["simulation"]["gameplay"]["io"]["unsupported"]
     holds("OpenAwayFrom is implemented", not any("openawayfrom" in k.lower() for k in unsupported))
 
@@ -2309,7 +2307,6 @@ UNSTABLE = {
     "bevy-monitors-kleiner-scene": {"gibs.removed"},
     "bevy-pallet-gibs-fade": {"hits", "ray", "gibs.removed"},
     "bevy-pallet-launched-into-wall": {"hits", "ray"},
-    "bevy-pallet-tips-off-plaza-cop": {"ray"},
 }
 FEET_TOLERANCE = 1.0  # units
 TIME_TOLERANCE = 1e-3  # seconds
@@ -2318,7 +2315,7 @@ TIME_TOLERANCE = 1e-3  # seconds
 MAP_WIDE = {"inputs_delivered", "outputs_fired", "scenes_loaded", "scene_events_started"}
 # Fixtures whose subject is a field that is compared loosely elsewhere.
 EXACT = {
-    **{name: {"io"} for name in ("bevy-door-inputs", "bevy-door-swing", "bevy-glass",
+    **{name: {"io"} for name in ("bevy-door-inputs", "bevy-glass",
                                  "bevy-tictactoe-use-spins-block", "bevy-use-deny")},
     **{name: {"gesture_layers"} for name in ("bevy-security-scene", "bevy-gestures-timeline")},
 }
@@ -2480,6 +2477,12 @@ def check_barrier_hum(run: Run) -> None:
           == [False, True, True])
 
 
+def check_bugbait(run: Run) -> None:
+    """Bugbait thrown over the plaza and at a wall close by leaves one mark each time."""
+    for label, marks in (("flight", 0), ("redraw", 1), ("wall-release", 1), ("wall-splat", 2)):
+        expect(f"{label}: marks", run.sample(label)["gameplay"]["impacts"]["created"], marks)
+
+
 def check_physcannon(run: Run) -> None:
     """With nothing in reach the gravity gun clicks on primary fire and refuses on secondary."""
     for label, cue in (("dryfire", "DryFire"), ("pull-or-pick", "TooHeavy")):
@@ -2489,6 +2492,7 @@ def check_physcannon(run: Run) -> None:
 
 GAMEPLAY_CHECKS: dict[str, Callable[[Run], None]] = {
     "bevy-physcannon": check_physcannon,
+    "bevy-bugbait": check_bugbait,
     "bevy-soundscapes": check_passerby_progress,
     "bevy-glass": check_glass,
     "bevy-activity-idle": check_activity_idle,
@@ -2499,7 +2503,6 @@ GAMEPLAY_CHECKS: dict[str, Callable[[Run], None]] = {
     "bevy-pallet-gibs-fade": check_pallet_gibs_fade,
     "bevy-movement": check_movement,
     "bevy-entities-weapons": check_entities_weapons,
-    "bevy-door-swing": check_door_swing,
     "bevy-door-inputs": check_door_inputs,
     "bevy-luggage-shove": check_luggage_shove,
     "bevy-airboat": check_airboat,
@@ -2519,7 +2522,6 @@ RESTS = {
     "bevy-crate-on-box-stack": [("t310", 715, (-3357, -2597, 96), 4, "up")],
     "bevy-pallet-on-npc-hull": [("t460", 882, (-2935, -4360, 77), 4, "up")],
     "bevy-pallet-tips-off-npc-hull": [("t460", 882, (-2858, -4370, 0), 24, "flat")],
-    "bevy-pallet-tips-off-plaza-cop": [("t460", 882, (-2028, -2279, 4), 24, "flat")],
     "bevy-pallet-launched-into-wall": [("t90", 327, (-3409, -2565, 99), 16, "")],
     "bevy-physcannon-pallet": [("aim", 882, (-3039, -4593, 33), 4, ""), ("end", 882, (-2867, -3433, 0), 100, "flat")],
     "bevy-physcannon-props": [("held-up", 700, (-3530, -2161, 148), 40, ""), ("end", 700, (-3823, -2552, 68), 60, "flat")],

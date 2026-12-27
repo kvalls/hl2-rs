@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-27 - Three more overlapping replay checks are gone
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.
+- Changed: `door-swing` (doors opened by hand) is the second half of `door-inputs`, and `bugbait-wall` that of `bugbait`, which now asserts one mark for each throw. `pallet-tips-off-plaza-cop` is dropped: `pallet-tips-off-npc-hull` asserts the same rule.
+- Why: owner decision after the review in the entry below: each area covered once.
+- Tested how (macOS, Apple M1 Pro): the two joined checks four times, the full replay suite, `scripts/checks/validate.sh`. The outcomes the two fixtures had before did not change.
+- Result: 104 checks in 122 launches; the suite passes in 190 s (one run; 181 and 182 s before, so no measurable gain). No game code changed.
+- Still broken or not tested: a pallet sliding off a cop who walks a route is no longer played. Windows replays are not tested.
+- Next: steps 14 and 8 of docs/DESIGN.md "Faster checks and replays without less coverage"; step 12b needs the owner's yes.
+
 ## 2026-12-27 - Each replay check asserts its own subject, and overlapping ones are joined
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.

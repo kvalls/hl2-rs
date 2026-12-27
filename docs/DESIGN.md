@@ -6161,8 +6161,8 @@ code picks each check that plays a map. A finer choice, by the lines each check 
 building: of the last 233 commits with code, 177 change a line that at least 110 of the 118 launching checks run.
 
 **What each check is for** (2026-12-27; a build that records its lines, every check run twice).
-- 40 of 118 launching checks ran no line that no other check runs. 14 fixtures and `hud` were joined into others or dropped, so
-  121 checks are 107. A check without lines of its own stays when it asserts what the others only pass through.
+- 40 of 118 launching checks ran no line that no other check runs. 17 fixtures and `hud` were joined into others or dropped, so
+  121 checks are 104. A check without lines of its own stays when it asserts what the others only pass through.
 - 23 fixtures did not assert their subject: a crate, a pallet, a grenade could have ended anywhere. `RESTS` in
   `replays.py` now holds those places, with the distance a player would not notice; the script action `watch` puts a
   body's place into the samples. `activity-idle` had sent its input before its actor spawned.

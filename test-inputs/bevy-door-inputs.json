@@ -1,77 +1,16 @@
 [
-  {
-    "tick": 1,
-    "eye": [
-      -3270,
-      -2048,
-      128
-    ],
-    "yaw": 0,
-    "fly": true,
-    "actions": [
-      {
-        "action": "send",
-        "target": "station_entrance",
-        "input": "Unlock"
-      },
-      {
-        "action": "send",
-        "target": "station_entrance",
-        "input": "Close"
-      }
-    ]
-  },
-  {
-    "tick": 80,
-    "actions": [
-      {
-        "action": "send",
-        "target": "station_entrance",
-        "input": "OpenAwayFrom",
-        "parameter": "!player"
-      }
-    ]
-  },
-  {
-    "tick": 160,
-    "label": "inside-open",
-    "paused": true
-  },
-  {
-    "tick": 170,
-    "paused": false,
-    "actions": [
-      {
-        "action": "send",
-        "target": "station_entrance",
-        "input": "Close"
-      }
-    ]
-  },
-  {
-    "tick": 240,
-    "label": "closed"
-  },
-  {
-    "tick": 250,
-    "eye": [
-      -3125,
-      -2048,
-      128
-    ],
-    "yaw": 180,
-    "actions": [
-      {
-        "action": "send",
-        "target": "station_entrance",
-        "input": "OpenAwayFrom",
-        "parameter": "!player"
-      }
-    ]
-  },
-  {
-    "tick": 330,
-    "label": "outside-open",
-    "paused": true
-  }
+{"tick": 1, "eye": [-3270, -2048, 128], "yaw": 0, "fly": true, "actions": [{"action": "send", "target": "station_entrance", "input": "Unlock"}, {"action": "send", "target": "station_entrance", "input": "Close"}]},
+{"tick": 80, "actions": [{"action": "send", "target": "station_entrance", "input": "OpenAwayFrom", "parameter": "!player"}]},
+{"tick": 160, "label": "inside-open", "paused": true},
+{"tick": 170, "paused": false, "actions": [{"action": "send", "target": "station_entrance", "input": "Close"}]},
+{"tick": 240, "label": "closed"},
+{"tick": 250, "eye": [-3125, -2048, 128], "yaw": 180, "actions": [{"action": "send", "target": "station_entrance", "input": "OpenAwayFrom", "parameter": "!player"}]},
+{"tick": 330, "label": "outside-open", "paused": true},
+{"tick": 340, "paused": false, "actions": [{"action": "send", "target": "station_entrance", "input": "Close"}]},
+{"tick": 420, "actions": [{"action": "use"}], "eye": [-3270, -2048, 128], "yaw": 0},
+{"tick": 500, "label": "use-inside-open", "paused": true},
+{"tick": 510, "paused": false, "actions": [{"action": "send", "target": "station_entrance", "input": "Close"}]},
+{"tick": 580, "label": "use-closed"},
+{"tick": 590, "eye": [-3125, -2048, 128], "yaw": 180, "actions": [{"action": "use"}]},
+{"tick": 670, "label": "use-outside-open", "paused": true}
 ]
