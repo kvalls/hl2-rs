@@ -14,8 +14,9 @@ these rules. STATUS.md says which maps are done and which one is next.
   no snapped views.
 - **Fight like a person.** React to every living enemy in sight, not only to those a route names:
   stop, take a gun, shoot until he is dead, then walk on. With an empty magazine or little health,
-  go back behind cover first.
+  go back behind cover first. At somebody who cannot be hurt after 4 seconds he shoots in passing.
 - **Reload** to a full magazine after a fight, and in the middle of one behind cover.
+- **Bare hands run.** Without any weapon he passes everybody by; with only a crowbar he goes up to whom he can reach.
 - **Use what the map gives.** Stop at wall chargers below full health or suit power, break the
   supply crates on the way, take pickups when health or rounds are short.
 - **Same walk in both games.** One route file drives both, with the same rules for fights, cover
@@ -41,14 +42,17 @@ The walker is `crates/hl2-bevy/src/simulation/route.rs`; `route/fight.rs` fights
 list of steps in `test-inputs/routes/<map>.json`; the parts of a step apply together:
 
 - `go` a place or an entity, `look` a place, a direction or an entity, `use`, `hold` (seconds Use
-  stays pressed: 4.0 at a wall charger), `wait` (seconds), `until` (part of an event's line).
+  stays pressed: 4.0 at a wall charger), `wait` (seconds), `until` (part of an event's line),
+  `again` (with `use` and `until`: Use once more after so many seconds without the event, at a thing
+  that somebody may stand before).
 - `jump`, `hop` (again and again until he is up), `rise` (in water), `crouch`, `sprint`, `slow`,
   `keys` (movement keys held where places mean nothing, as on a train).
 - `weapon`, `attack` (a supply crate: the crowbar, `attack` and `look` at it, then a step to where
   it stood), `fight` (this character until he is dead).
 - `calm` keeps him to the route whoever is in sight, for jumps and rolling barrels.
-- `mounted` while he has a mounted gun in his hands (`use` it in the step before): he stays
-  there and shoots with it at everybody in its range. End it with `until`.
+- `mounted` while he has a mounted gun in his hands (`use` it in the step before, with an `until`
+  that only the gun gives): he stays there and shoots with it at everybody in its range. If he did
+  not get it he fights as everywhere. End it with `until`.
 - `timeout` gives a step up: put one on every `go` and `until`.
 - `set` puts him somewhere at once. Only for trying a route out, never in a finished one.
 

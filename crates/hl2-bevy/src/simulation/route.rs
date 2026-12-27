@@ -78,6 +78,9 @@ pub struct Step {
     pub wait: f64,
     /// Part of an entity I/O line, in lower case: `scene_name.start`.
     pub until: Option<String>,
+    /// With `use` and `until`: presses Use again after so many seconds without the event, on a
+    /// thing that somebody may stand before. Not for what a second press takes back.
+    pub again: f64,
     /// Seconds after which a step that does not get done is given up.
     #[serde(default = "patience")]
     pub timeout: f64,
@@ -95,7 +98,8 @@ pub struct Step {
     pub fight: Option<String>,
     /// Keeps to the route whoever is in sight.
     pub calm: bool,
-    /// He has a mounted gun in his hands: he stays, and shoots with it at everybody in its range.
+    /// He stays at the mounted gun he took, and shoots with it at everybody in its range. Without
+    /// it (somebody was in the way) he fights as everywhere.
     pub mounted: bool,
     pub crouch: bool,
     pub sprint: bool,
@@ -150,6 +154,8 @@ pub struct Seen<'a> {
     /// Whether there is a floor under a place, about as high.
     pub floor: &'a dyn Fn(Vec3) -> bool,
     pub arms: Arms,
+    /// Whether he has a mounted gun in his hands.
+    pub at_gun: bool,
 }
 
 /// What the player's hands do this tick (angles in degrees, side positive to the right).
@@ -262,9 +268,9 @@ impl Walker {
         self.steps.get(self.at).map(|step| (self.at, step))
     }
 
-    /// How far away somebody may be whom he takes on.
-    pub fn range(&self) -> f32 {
-        let mounted = self.step().is_some_and(|(_, step)| step.mounted);
+    /// How far away somebody may be whom he takes on; `at_gun`: he has a mounted gun.
+    pub fn range(&self, at_gun: bool) -> f32 {
+        let mounted = at_gun && self.step().is_some_and(|(_, step)| step.mounted);
         [fight::FAR, fight::MOUNTED_FAR][usize::from(mounted)]
     }
 
@@ -307,13 +313,15 @@ impl Walker {
             arms: Arms::mounted(),
             ..*seen
         };
-        let seen = if step.mounted { &mounted } else { seen };
+        let stays = step.mounted && seen.at_gun;
+        let seen = if stays { &mounted } else { seen };
         let act = self.reflex(seen, &step);
         hands.takes = self.reaches_for(seen, &step, act.is_some());
         // Without a round left he has to walk up to whomever the step names.
         let dry = seen.arms.gun.is_none();
         let chased = step.chased().or(step.fight.as_ref().filter(|_| dry));
         let way = match (act, chased.and_then(|name| (seen.place_of)(name))) {
+            (Some(act), _) if act.walks_on => act.way.or_else(|| self.way(seen.feet.truncate())),
             (Some(act), _) => act.way,
             (None, Some(place)) => {
                 let to = place.truncate() - seen.feet.truncate();
@@ -324,7 +332,7 @@ impl Walker {
         hands.attack = step.attack && act.is_none();
         hands.attack2 = step.attack2 && act.is_none();
         self.turn(seen, (&step, act), way, &mut hands);
-        if act.is_some() {
+        if act.is_some_and(|act| !act.walks_on) {
             self.past.rests(seen.time);
         }
         self.press_keys(seen, way, &mut hands);
@@ -332,9 +340,10 @@ impl Walker {
             (hands.forward, hands.side) = (forward, side);
         }
         let resting = self.turning.length() < 25.;
-        let first = step.press_use && self.used.is_none() && act.is_none();
-        hands.press_use = first && self.arrived.is_some() && resting;
-        self.used = self.used.or(hands.press_use.then_some(seen.time));
+        let again = |at: f64| step.again > 0. && !self.heard && seen.time - at >= step.again;
+        let due = step.press_use && self.used.is_none_or(again) && act.is_none();
+        hands.press_use = due && self.arrived.is_some() && resting;
+        self.used = hands.press_use.then_some(seen.time).or(self.used);
         hands.hold_use = self.used.is_some_and(|at| seen.time - at < step.hold);
         let shoots = hands.attack || act.is_some_and(|act| act.shoots);
         hands.reload = self.reloads(seen, &step, shoots);
@@ -362,8 +371,9 @@ impl Walker {
     /// strikes or fights with it.
     fn reaches_for(&mut self, seen: &Seen, step: &Step, fights: bool) -> Option<String> {
         const AGAIN: f64 = 0.7;
-        self.fought |= fights && !step.mounted;
-        if step.mounted || !fights && !step.attack && step.fight.is_none() {
+        let stays = step.mounted && seen.at_gun;
+        self.fought |= fights && !stays;
+        if stays || !fights && !step.attack && step.fight.is_none() {
             return None;
         }
         let gun = || (seen.arms.gun.clone()).or_else(|| Some("weapon_crowbar".into()));
@@ -615,6 +625,7 @@ mod tests {
                 hidden: &|_| false,
                 floor: &|_| true,
                 arms: Arms::default(),
+                at_gun: false,
             }) else {
                 break;
             };
@@ -752,6 +763,7 @@ mod tests {
                 hidden: &|_| false,
                 floor: &|_| true,
                 arms: Arms::default(),
+                at_gun: false,
             };
             let hands = walker.tick(&seen).unwrap();
             (yaw, pitch) = (hands.yaw, hands.pitch);
@@ -775,6 +787,69 @@ mod tests {
     }
 
     #[test]
+    fn use_is_pressed_again_until_the_event_comes() {
+        let step = serde_json::json!({"go": "statue", "look": "statue", "use": true, "again": 1.0,
+            "until": "gun.taken", "timeout": 30});
+        let trail = walk(
+            serde_json::json!([step, {"wait": 2.}]),
+            30.,
+            (6., "Gun.Taken"),
+        );
+        let pressed = |t: &(Vec2, Hands)| t.1.press_use;
+        let presses: Vec<usize> = (0..trail.len()).filter(|&i| pressed(&trail[i])).collect();
+        assert!(presses.len() >= 3, "{presses:?}");
+        assert!(presses.windows(2).all(|p| p[1] - p[0] >= 66), "{presses:?}");
+        assert!(presses.iter().all(|&at| at as f32 * TICK < 6.1));
+    }
+
+    #[test]
+    fn whom_he_cannot_hurt_he_shoots_at_in_passing() {
+        let steps = serde_json::json!([{"go": [900, 0]}]);
+        let mut walker = Walker::new(serde_json::from_value(steps).unwrap()).unwrap();
+        let foes = [Foe {
+            id: 1,
+            at: Vec3::new(0., 300., 60.),
+        }];
+        let arms = Arms {
+            weapon: "weapon_pistol".into(),
+            rounds: Some(9),
+            gun: Some("weapon_pistol".into()),
+            health: 100.,
+        };
+        let mut keys_at = |time: f64, yaw: f32| {
+            let hands = walker.tick(&Seen {
+                time,
+                feet: Vec3::ZERO,
+                eye: Vec3::Z * 64.,
+                velocity: Vec3::ZERO,
+                yaw,
+                pitch: 0.,
+                place_of: &|_| None,
+                foes: &foes,
+                hidden: &|_| false,
+                floor: &|_| true,
+                arms: arms.clone(),
+                at_gun: false,
+            });
+            let hands = hands.unwrap();
+            (hands.yaw, (hands.forward, hands.side))
+        };
+        let mut yaw = 0.;
+        for tick in 0..400 {
+            let time = f64::from(tick) * f64::from(TICK);
+            let keys;
+            (yaw, keys) = keys_at(time, yaw);
+            // First he stands and shoots, then he strafes to the right, along his way.
+            if time < 3.9 {
+                assert_eq!(keys, (0., 0.), "{time}");
+            } else if (4.2..4.5).contains(&time) {
+                assert_eq!(keys, (0., 1.), "{time}");
+            }
+        }
+        assert!((yaw - 90.).abs() < 2., "{yaw}");
+    }
+
+    #[test]
     fn a_step_waits_for_its_event_and_gives_up_in_time() {
         let route = serde_json::json!([{"until": "door.open", "timeout": 3.0}, {"wait": 0.1}]);
         let line = "(1.50) input relay: Door.Open()";
@@ -795,6 +870,7 @@ mod tests {
             hidden: &|_| false,
             floor: &|_| true,
             arms: Arms::default(),
+            at_gun: false,
         };
         assert!(walker.tick(&seen(0.)).is_some());
         walker.tick(&seen(3.1));
