@@ -410,7 +410,8 @@ impl Scene {
     fn set_enabled(&mut self, e: &Entity, id: usize, enabled: bool) {
         let class = e.class();
         self.states[id].enabled = enabled;
-        if matches!(class, "func_brush" | "func_monitor") {
+        // Enable and Disable of CDynamicProp are its TurnOn and TurnOff (server/props.cpp).
+        if Scene::hides_when_disabled(class) {
             self.states[id].visible = enabled && !inputs::hidden_by_render(self, id, e);
         }
         if enabled {

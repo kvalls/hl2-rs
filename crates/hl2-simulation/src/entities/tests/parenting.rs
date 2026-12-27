@@ -152,3 +152,38 @@ fn what_hangs_on_a_door_that_starts_open_opens_with_it() {
     let shut = Scene::new(&gate("0"));
     assert_eq!(shut.states[1].origin.x, 120.);
 }
+
+/// CDynamicProp shows itself on Enable as on TurnOn: the lightning of ep1_background02, which a
+/// timer switches on and, 2 s later, off.
+#[test]
+fn a_timer_shows_and_hides_a_dynamic_prop() {
+    for class in ["prop_dynamic", "prop_dynamic_override"] {
+        let world = World {
+            entities: vec![
+                entity(class, "arcs", &[("StartDisabled", "1")]),
+                entity(
+                    "logic_timer",
+                    "loop",
+                    &[
+                        ("RefireTime", "3"),
+                        ("OnTimer", "arcs,Enable,,0,-1"),
+                        ("OnTimer", "arcs,Disable,,2,-1"),
+                    ],
+                ),
+            ],
+            ..Default::default()
+        };
+        let mut scene = Scene::new(&world);
+        let mut shown_at = |seconds: f64| {
+            while scene.time < seconds {
+                scene.tick(&world, Vec3::ZERO, 0.015);
+            }
+            scene.states[0].visible
+        };
+        assert!(!shown_at(2.9), "{class} starts hidden");
+        assert!(shown_at(3.1), "{class} is shown by the timer");
+        assert!(shown_at(4.9), "{class} stays");
+        assert!(!shown_at(5.1), "{class} is hidden again");
+        assert!(shown_at(6.1), "{class} comes back");
+    }
+}

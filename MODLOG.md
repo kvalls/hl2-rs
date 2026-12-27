@@ -1,5 +1,19 @@
 # MODLOG
 
+## 2026-12-27 - The lightning of the Episode One and Two menu backgrounds
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.
+- Changed:
+  - `Enable` and `Disable` show and hide a `prop_dynamic` (and `prop_dynamic_override`), as `TurnOn` and `TurnOff` do (`entities/io.rs`; Source SDK `game/server/props.cpp`, where both pairs are the same two inputs). Before, such a prop kept the state it started in.
+  - Particle systems run whenever the world runs, so also behind the menu of a background level (`effects/playing.rs`). Before, they stopped with the game's pause, which the menu always sets: fires of background maps stood still too.
+  - `$overbrightfactor` counts for SpriteCard materials only (`pcf_runtime/library.rs`, `Vfs::material_shader`): no other shader has it (Source SDK `materialsystem/stdshaders/spritecard.cpp`, `sprite_dx9.cpp`). The bolts name 15 in a `Sprite` material and were yellow-white instead of cyan. Seven particle materials say it to a shader without it.
+- Why: owner report with pictures of both games: ep1_background02 had no lightning over the Citadel, ep2_background01 neither bolts nor the funnel under the vortex.
+- Tested how (macOS, Apple M1 Pro): a unit test for each of the first two causes and for the shader lookup, an owned-file test for the factor, all placed systems of the installed maps; the packaged game's main menu over both maps, a frame per second (25 s and 13 s), looked at beside the owner's native pictures. Full validation (3814 tests), the Windows cross-check, 104 replay checks and the `ep1_citadel_00` route, which reached `ep1_citadel_01`. `test_manhacks` failed once in the suite (room for the fallback manhacks at the bin) and passed three times alone; its map switches no prop this way.
+- Result: green arcs and blue-green flashes in the clouds come and go around the Citadel in ep1_background02. In ep2_background01 17 systems with about 720 particles play behind the menu, none before.
+- The first change reaches every map that switches props this way: about 270 connections in 37 maps (broken walls and debris in place of whole ones, light beams, alarm lamps, props in hands). None of these was looked at one by one.
+- Still broken or not tested: the funnel is slightly paler than in the native picture; the native picture shows only green arcs in ep1_background02, so the flashes there were not compared; a hidden prop is not solid here, while the original only stops drawing it. ep1_background02 is much darker than in the owner's native picture. Frame time was not measured: other games were running; the same systems cost 0.2 ms in this view on 2026-12-26. Windows at run time.
+- Next: the work order of docs/retail-differences.md.
+
 ## 2026-12-27 - Three more overlapping replay checks are gone
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.

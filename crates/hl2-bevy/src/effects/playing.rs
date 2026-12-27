@@ -53,10 +53,56 @@ pub(super) fn particle_systems(
         alone: !scene.monitors.cameras.values().any(|camera| camera.on),
     };
     let light = |point: Vec3| super::frame_quads::point_light(game, point);
-    (effects.source).play(playing, (&views, &light), scene.time, sim.paused());
+    // Behind the menu of a background level the game is paused and its world runs.
+    let still = !sim.world_running();
+    (effects.source).play(playing, (&views, &light), scene.time, still);
 }
 
 /// C_EntityFlame's burning_character on `id` (control points: the center and the world bounds).
 fn flame(id: usize, (min, max): (Vec3, Vec3)) -> Playing<'static> {
     Playing::new(id, BURNING_CHARACTER, ControlPoints::around(min, max))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use modkit_core::{Entity, World};
+    use source_assets::pcf::{Operator, ParticleSystem};
+
+    /// ep2_background01's lightning: the menu over a background level pauses the game, not its
+    /// world; the pause menu over a gameplay map stops both.
+    #[test]
+    fn placed_systems_play_behind_the_menu_of_a_background_level() {
+        let keys = [
+            ("classname", "info_particle_system"),
+            ("effect_name", "bolt"),
+            ("start_active", "1"),
+        ];
+        let world = World {
+            entities: vec![Entity {
+                properties: keys.map(|(k, v)| (k.into(), v.into())).into(),
+            }],
+            ..Default::default()
+        };
+        let bolt = ParticleSystem {
+            name: "bolt".into(),
+            emitters: vec![Operator {
+                function: "emit_instantaneously".into(),
+                params: Vec::new(),
+            }],
+            ..Default::default()
+        };
+        for background in [true, false] {
+            let mut game = Gameplay::synthetic(world.clone());
+            game.scene.time = 1.;
+            let mut sim = Simulation::new(&world, Vec3::ZERO, 0., 0., false, Vec::new());
+            (sim.paused, sim.background_level) = (true, background);
+            let mut effects = Effects::new(Default::default(), Default::default(), Vec::new());
+            let library = &mut effects.source.pcf_library;
+            (library.systems).insert("bolt".into(), std::sync::Arc::new(bolt.clone()));
+            particle_systems(&game, &sim, &mut effects, Vec3::X, None);
+            let live = effects.source.pcf.diagnostics.particles;
+            assert_eq!(live > 0, background, "{live} particles");
+        }
+    }
 }

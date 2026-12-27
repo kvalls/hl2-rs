@@ -1,5 +1,11 @@
 # STATUS
 
+The menu backgrounds of the episodes have their lightning (2026-12-27): green arcs and flashing clouds
+over the Citadel of `ep1_background02`, bolts and the funnel under the vortex of `ep2_background01`. Maps
+switch props with `Enable` and `Disable` now, in 37 maps; only the two backgrounds were looked at. Run
+`cargo test --locked -p hl2-bevy --lib effects::playing`. Frame time and Windows are **not tested**. See
+MODLOG "The lightning of the Episode One and Two menu backgrounds".
+
 Main's session 86 is merged (2026-12-26), before it reached main. The Combine dropship lands in `d1_canals_06` and
 sets down its soldiers, energy cores and Alyx's tool charge and strike, smoke fills its brushes, the teleporter
 lays its colours over the view, people answer Use, squads take turns to shoot, and blasts push 7.6 times harder.

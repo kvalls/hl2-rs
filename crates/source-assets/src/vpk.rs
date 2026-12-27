@@ -577,6 +577,24 @@ impl Vfs {
     pub fn material_value(&self, material: &str, key: &str) -> Result<Option<String>> {
         self.material_property(material, key, 0)
     }
+    /// The shader a material draws with (its first word, in small letters); a patch's is that of
+    /// the material it includes.
+    pub fn material_shader(&self, material: &str) -> Result<Option<String>> {
+        let mut path = vmt_path(material);
+        for _ in 0..8 {
+            let Some(data) = self.read(&path)? else {
+                return Ok(None);
+            };
+            let text = std::str::from_utf8(&data)?;
+            let first = keyvalues::tokens(text)?.into_iter().next();
+            let shader = first.unwrap_or_default().to_ascii_lowercase();
+            match keyvalues::value(text, "include")? {
+                Some(include) if shader == "patch" => path = vmt_path(&include),
+                _ => return Ok(Some(shader)),
+            }
+        }
+        bail!("VMT include cycle/depth limit");
+    }
     fn material_property(&self, material: &str, key: &str, depth: usize) -> Result<Option<String>> {
         if depth > 8 {
             bail!("VMT include cycle/depth limit");
@@ -740,6 +758,24 @@ impl Vfs {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_patch_draws_with_the_shader_of_what_it_includes() {
+        let file = |name: &str, text: &str| (format!("materials/{name}.vmt"), text.into());
+        let patch = r#"patch { include "materials/bolt.vmt" }"#;
+        let files = [
+            file("bolt", r#""Sprite" { "$overbrightfactor" 15 }"#),
+            file("maps/bolt", patch),
+        ];
+        let vfs = Vfs {
+            embedded: files.into(),
+            ..Default::default()
+        };
+        for material in ["bolt", "maps/bolt"] {
+            let shader = vfs.material_shader(material).unwrap();
+            assert_eq!(shader.as_deref(), Some("sprite"), "{material}");
+        }
+        assert_eq!(vfs.material_shader("none").unwrap(), None);
+    }
     #[test]
     fn rejects_traversal() {
         assert!(normalize("../save/x").is_err());

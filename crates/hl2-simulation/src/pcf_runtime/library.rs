@@ -111,7 +111,10 @@ impl Library {
         if let (Some(start), Some(end)) = (value("$startfadesize"), value("$endfadesize")) {
             self.fade_size.insert(material.to_owned(), (start, end));
         }
-        if let Some(v) = value("$overbrightfactor") {
+        // Only SpriteCard has the parameter; lightning says it to Sprite, which does not
+        // (stdshaders/spritecard.cpp, sprite_dx9.cpp).
+        let card = vfs.material_shader(material)?.as_deref() == Some("spritecard");
+        if let Some(v) = value("$overbrightfactor").filter(|_| card) {
             self.overbright.insert(material.to_owned(), v);
         }
         let Some(base) = vfs.base_texture(material).ok().flatten() else {
@@ -193,4 +196,25 @@ fn read(vfs: &Vfs, file: &str) -> Result<Vec<ParticleSystem>, String> {
     let data = vfs.read(file).ok().flatten();
     let data = data.ok_or_else(|| format!("{file}: missing"))?;
     particle_systems(&data).map_err(|e| format!("{file}: {e:#}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires an owned installed Half-Life 2 copy"]
+    fn owned_only_sprite_cards_are_overbright() {
+        let game = source_assets::install::discover().unwrap();
+        let vfs = Vfs::mount_game(&game, "ep2").unwrap();
+        let mut library = Library::default();
+        // Both say a factor: 15 to Sprite, 0.5 to SpriteCard.
+        for (material, factor) in [
+            ("particle/bendibeam_nofog", 1.),
+            ("particle/particle_glow_07", 0.5),
+        ] {
+            library.read_material(&vfs, material).unwrap();
+            assert_eq!(library.overbright(material), factor, "{material}");
+        }
+    }
 }
