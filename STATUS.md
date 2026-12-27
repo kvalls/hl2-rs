@@ -1,5 +1,9 @@
 # STATUS
 
+## 2026-12-27 • Verify the actual state carried across station loads
+
+The older Station 01–03 report satisfies all nine individual transition witnesses reviewed at 079a575c. Its two crossings also retain all reported non-clock inventory fields. It lacks the newer history needed to check transferred props. The full newer check is unverified.
+
 ## 2026-12-27 • Verify each light in the captured view
 
 Both bright bands appear in the archived Canals lamp pair. Either band alone can satisfy the joint threshold. The Station 02 shadow samples agree on the actor pose, about 64.56 units from its setup position. Compare the sampled pose and per-band changes before diagnosing missing lighting. The newer combined captures remain untested here.

@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-27 • Separate campaign and console load evidence
+
+- Agent/model — Codex Desktop, GPT-6 family.
+- Changed — Documented which saved inventory, clock and recovery fields the newer checks distinguish.
+- Why — An integer pistol entry and a smaller scene time do not establish that ammunition and remaining cooldown survived.
+- Tested how — Applied the 079a575c witness functions to two archived reports and changed one field group at a time in memory. Reviewed the exact exit and arrival pairs independently.
+- Result — Nine of nine campaign witnesses and four of seven console witnesses passed. Twenty-three synthetic changes left those results unchanged and eleven changed them.
+- Still open — History and some console fields are missing in the archives. The later inputs differ. No new gameplay or full replay verdict.
+- Next — Check the actual inventory delta and weapon timing at each arrival, and verify the retained scene after an invalid request.
+
 ## 2026-12-27 • Check lamp bands and flashlight regions independently
 
 - Agent/model — Codex Desktop, GPT-6 family.

@@ -1,5 +1,9 @@
 # Local validation — 2026-10-05
 
+## 2026-12-27 • Invalid console load and direct restart
+
+The earlier console report retains identical player and gameplay payloads at the missing-map request and recovery. The newer checks accept the load suffix, player and clock continuity, console state and final readiness. The inventory reset and two error witnesses fail on this older report. The later input adds an initial inventory sample, and the saved error wording and dialog fields differ. Synthetic loss of inventory or entities at recovery leaves those same results unchanged. Compare scene identity and relevant gameplay fields under the actual pause policy before accepting a recovery.
+
 ## 2026-12-27 • Keep the comparison rectangle with the count
 
 In the saved Station 02 weapon lighting controls, restrict the rectangle to 35–85 percent of width and 40–87 percent of height, truncating to integer edges. Count a pixel once if any channel increases by more than eight. Pistol portrait has 35,385 inside out of 41,594 overall. Pistol landscape has 18,299 of 39,841. SMG landscape has 2,222 of 11,436. The upper 40 percent matches exactly in each pair. The off pair is identical throughout. These rectangles exclude different fractions of changed pixels. A count alone cannot rank beam strength between views.

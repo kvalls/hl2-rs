@@ -1,5 +1,11 @@
 # Sources and native research
 
+## 2026-12-27 • Check transfer and recovery against the state before loading
+
+At both adjacent station exit and arrival pairs the saved inventory retains 11 owned slots and nine reserve entries. The reported weapon stamps agree with subtracting exit scene time, including the viewmodel and all eleven secondary stamps. The first last-shot sentinel is uninformative. The pre-transition fire label has zero shots. At tick 120 one shot is recorded. The next arrival retains it and 17 rounds in the pistol.
+
+At 079a575c all nine individual campaign witnesses still pass when the destination loses its reserve or other weapons, the active weapon changes, the old next attack survives or the clock only rolls back by 0.001 seconds. These are isolated substitutions. Both actual arrivals report 0.015 seconds. The later fixture also changes the first exit eye and requires prop history missing from this report.
+
 ## 2026-12-27 • Lamp and flashlight image evidence
 
 Two nonempty bands at rows 513–536 and 543–565 account for 13,312 and 12,407 brighter pixels in the saved Canals 01 pair. The largest channel increase is 201. No channel decreases and the top 490 rows match exactly. At b38e1bfb the comparison uses separate launches. At 079a575c it requests successive pictures in one run. The same combined threshold of more than 10,000 brighter pixels accepts either saved band alone.
