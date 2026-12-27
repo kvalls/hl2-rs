@@ -1,5 +1,17 @@
 # STATUS
 
+## Receiver identity, hand attachment and sound preparation (2026-12-27)
+
+Two controlled simulation checks separated NPC permission from
+actual equipment transfer. Both revisions kept the new child in
+hand if the throw request arrived before deferred creation.
+Neither measured the real encounter's animation event spacing.
+
+The host tests also distinguish sound preparation, lookup and
+caption filtering. A zero reported duration can coexist with
+a resolved source and a pending caption. Check the requested
+key and the playing variant separately.
+
 ## Airboat exit can pass while the player is stuck (2026-12-27)
 
 Reproduced on b38e1bfb and c9bc6d7b in the owned Canals 06

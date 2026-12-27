@@ -1,5 +1,60 @@
 # Local validation — 2026-10-05
 
+## Identity checks beyond final counts (2026-12-27)
+
+### Queue and marks
+
+Three distinct queue assignments at 0.21 s reached the same
+immediate slots in both command orders. Adding a second
+destination for actor 1 made the last assignment decisive.
+The live count could be four with three assigned actors and the
+first slot empty. Inspect assignments before waiting for actors
+to settle.
+
+On c9bc6d7b each of twelve synthetic projections produced one
+six-vertex mark. The outside shot lost the recovered prop index
+and agreed with ordinary projection. The oblique shot retained
+model material. The signed V slope, scaled by six, was +1 over
+6 units versus +0.8 over 7.5 for direct projection. Capture
+original and snapped hit, receiver, material and coordinates before comparing
+screen size or darkness.
+
+### Sound keys
+
+For effects 0, 1, 2 and pairs 0+1 and 1+2, b38e1bfb selected
+the cannon cue only for worlds containing 2. c9bc6d7b included
+it in all five cases. The installed library failed to resolve
+that name whenever selected. The ordinary gun cue resolved to
+one alternative. b38e1bfb also included it in empty and no-tank
+Canals 06 scenes. c9bc6d7b included neither there.
+
+A synthetic source with duration 0.53 s exercised the mixed
+key and caption paths. At 1200 and 1201 units both used
+premix 14. Duration lookup returned zero for an absent mixed
+entry and 0.8 with a deliberately distinct entry. Only the
+closer distance admitted the 0.5 s caption. This checks
+metadata and filtering without a live sink or visible caption.
+
+### HUD payload
+
+Forty distinct 128 by 128 icons produced 40 HUD meshes on
+b38e1bfb and five on c9bc6d7b, with batches of 9, 9, 9, 9 and 4.
+Move the named zero-based icons by one pixel. Sum attributes
+and indices in meshes whose position array changed.
+
+| Icons moved | b38e1bfb bytes | c9bc6d7b bytes |
+| --- | --- | --- |
+| First | 216 | 1944 |
+| 7 and 8 | 432 | 1944 |
+| 8 and 9 | 432 | 3888 |
+| Last | 216 | 864 |
+| All | 8640 | 8640 |
+
+An unchanged draw altered no positions. An empty draw hid the
+pool and kept its allocation. These are CPU mesh contents.
+Measure asset updates, actual GPU traffic and frame time
+separately before drawing performance conclusions.
+
 ## Leaving the boat and carrying input (2026-12-27)
 
 ### Canals 06

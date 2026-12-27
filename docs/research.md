@@ -1,5 +1,29 @@
 # Sources and native research
 
+## Trigger permission and deferred creation (2026-12-27)
+
+For the Canals 03 gate, check both the triggering actor and the
+request sequence. The trigger test uses synthetic volumes with
+direct movement. In both revisions either runner can receive
+the first permission. A second movement 66 fixed steps later
+failed during cooldown. Movement at 67 succeeded. When both
+were already inside at enable, the second needed new movement
+to receive permission. Neither control puts a child in hand.
+
+In a separate test using the owned runner template and model,
+the carried child followed LHand through movement. The test
+supplied the enemy, squad, take request and later creation.
+A subsequent throw removed the parent and started upward
+velocity at 250. After fourteen steps it was 124. Sending both
+requests before creating the child left it attached and waiting.
+Omitting the model left an in-hand ID with no parent. On owner
+death the child detached and fell while the owner field still
+held its ID. No later use of that field was established.
+
+Test the actual host events before attributing a missed throw
+to timing. The controlled cases reported an unimplemented
+flight animation input.
+
 ## Airboat exit destination and movement checks (2026-12-27)
 
 The animated seat exit selects a world-space standing position

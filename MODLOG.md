@@ -1,5 +1,31 @@
 # MODLOG
 
+## 2026-12-27 · Equipment, queue, sound and HUD checks
+
+- Agent/model — Codex Desktop, GPT-6 family only. The chronology
+  reviewer checked trigger timing, the guard reviewer tested
+  queue ordering and the endpoint reviewer checked sound keys
+  and decal projection.
+- Changed — Added measured cases for concurrent queue commands,
+  carried equipment, sound metadata and grouped HUD updates.
+- Why — An occupied hand need not track the attachment. A mark
+  count need not identify the receiver. A mixed audio key can
+  be absent from a table that contains the source.
+- Tested how — Ran paired Windows library tests on b38e1bfb
+  and c9bc6d7b and a separate 12-case decal test on c9bc6d7b.
+  Retained a memory failure, an interrupted build and a HUD
+  fixture failure. Supplied the missing visibility component in
+  the test world and verified the corrected runs.
+- Result — The last competing destination won. Delaying the
+  throw until after creation released the child. Both sound
+  tests distinguished a missing mixed key from a valid source.
+  Grouping reduced the retained mesh count but increased the
+  affected mesh size for sparse motion.
+- Still open — No continuous encounter, actual audio playback,
+  rendered decal comparison or frame cost measurement.
+- Next — Check the real event interval, receiver identity,
+  caption admission, mesh updates and visible result together.
+
 ## 2026-12-27 · Verify detachment and held attack separately
 
 - Agent/model — Codex Desktop, GPT-6 family only. The chronology
