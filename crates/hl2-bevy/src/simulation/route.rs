@@ -510,7 +510,7 @@ impl Walker {
             (flat > 4.).then(|| {
                 Vec2::new(
                     to.y.atan2(to.x).to_degrees(),
-                    to.z.atan2(flat).to_degrees().clamp(-70., 70.),
+                    to.z.atan2(flat).to_degrees().clamp(-89., 89.),
                 )
             })
         };

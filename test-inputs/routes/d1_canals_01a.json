@@ -307,8 +307,8 @@
  },
  {
   "go": [
-   2196,
-   6204
+   2180,
+   6208
   ],
   "timeout": 25,
   "look": [
@@ -886,6 +886,74 @@
   "calm": true
  },
  {
+  "look": [
+   90,
+   0
+  ],
+  "wait": 0.3,
+  "calm": true
+ },
+ {
+  "look": [
+   90,
+   0
+  ],
+  "keys": [
+   1,
+   0
+  ],
+  "jump": true,
+  "wait": 0.12,
+  "calm": true
+ },
+ {
+  "look": [
+   90,
+   0
+  ],
+  "keys": [
+   1,
+   0
+  ],
+  "crouch": true,
+  "wait": 0.8,
+  "calm": true
+ },
+ {
+  "look": [
+   90,
+   0
+  ],
+  "wait": 0.3,
+  "calm": true
+ },
+ {
+  "look": [
+   90,
+   0
+  ],
+  "keys": [
+   1,
+   0
+  ],
+  "jump": true,
+  "wait": 0.12,
+  "calm": true
+ },
+ {
+  "look": [
+   90,
+   0
+  ],
+  "keys": [
+   1,
+   0
+  ],
+  "crouch": true,
+  "wait": 0.8,
+  "calm": true
+ },
+ {
   "go": [
    -2436,
    4840
@@ -984,6 +1052,76 @@
  },
  {
   "go": [
+   -2748,
+   6072
+  ],
+  "timeout": 12,
+  "calm": true
+ },
+ {
+  "go": [
+   -2676,
+   6040
+  ],
+  "timeout": 12,
+  "calm": true
+ },
+ {
+  "go": [
+   -2636,
+   6016
+  ],
+  "timeout": 12,
+  "calm": true,
+  "wait": 0.2,
+  "label": "a supply crate"
+ },
+ {
+  "weapon": "weapon_crowbar",
+  "look": [
+   -2590,
+   6010,
+   -78
+  ],
+  "attack": true,
+  "wait": 1.6,
+  "calm": true
+ },
+ {
+  "go": [
+   -2592,
+   6010
+  ],
+  "timeout": 3,
+  "calm": true,
+  "wait": 0.3
+ },
+ {
+  "go": [
+   -2676,
+   6040
+  ],
+  "timeout": 12,
+  "calm": true
+ },
+ {
+  "go": [
+   -2748,
+   6072
+  ],
+  "timeout": 12,
+  "calm": true
+ },
+ {
+  "go": [
+   -2838,
+   6160
+  ],
+  "timeout": 12,
+  "calm": true
+ },
+ {
+  "go": [
    -2838,
    6290
   ],
@@ -1014,31 +1152,45 @@
  },
  {
   "go": [
+   -2838,
+   6250
+  ],
+  "timeout": 12,
+  "wait": 3.0,
+  "calm": true,
+  "label": "lets the last barrels burn out"
+ },
+ {
+  "go": [
    -2850,
    6450
   ],
-  "timeout": 12
+  "timeout": 12,
+  "calm": true
  },
  {
   "go": [
    -2832,
    6672
   ],
-  "timeout": 14
+  "timeout": 14,
+  "calm": true
  },
  {
   "go": [
    -2878,
    6740
   ],
-  "timeout": 12
+  "timeout": 12,
+  "calm": true
  },
  {
   "go": [
    -2884,
    6980
   ],
-  "timeout": 12
+  "timeout": 12,
+  "calm": true
  },
  {
   "go": [
@@ -1046,35 +1198,40 @@
    7100
   ],
   "timeout": 12,
-  "label": "up the bank"
+  "label": "up the bank",
+  "calm": true
  },
  {
   "go": [
    -2920,
    7248
   ],
-  "timeout": 12
+  "timeout": 12,
+  "calm": true
  },
  {
   "go": [
    -2872,
    7296
   ],
-  "timeout": 12
+  "timeout": 12,
+  "calm": true
  },
  {
   "go": [
    -2806,
    7322
   ],
-  "timeout": 12
+  "timeout": 12,
+  "calm": true
  },
  {
   "go": [
    -2820,
    7346
   ],
-  "timeout": 12
+  "timeout": 12,
+  "calm": true
  },
  {
   "go": [
@@ -1082,7 +1239,8 @@
    7360
   ],
   "timeout": 12,
-  "crouch": true
+  "crouch": true,
+  "calm": true
  },
  {
   "go": [
@@ -1091,14 +1249,16 @@
   ],
   "timeout": 12,
   "crouch": true,
-  "label": "through the hole"
+  "label": "through the hole",
+  "calm": true
  },
  {
   "go": [
    -2848,
    7420
   ],
-  "timeout": 12
+  "timeout": 12,
+  "calm": true
  },
  {
   "go": [
@@ -1106,6 +1266,7 @@
    7452
   ],
   "timeout": 12,
+  "calm": true,
   "wait": 0.3
  },
  {
@@ -1113,13 +1274,81 @@
   "look": [
    -2880,
    7893,
-   232
+   234
   ],
-  "attack": true,
-  "wait": 5.0,
   "calm": true,
-  "timeout": 8.0,
+  "timeout": 2,
+  "wait": 0.6,
   "label": "shoots a barnacle"
+ },
+ {
+  "weapon": "weapon_pistol",
+  "look": [
+   -2880,
+   7893,
+   234
+  ],
+  "calm": true,
+  "timeout": 2,
+  "attack": true,
+  "wait": 0.55
+ },
+ {
+  "weapon": "weapon_pistol",
+  "look": [
+   -2880,
+   7893,
+   234
+  ],
+  "calm": true,
+  "timeout": 2,
+  "wait": 0.25
+ },
+ {
+  "weapon": "weapon_pistol",
+  "look": [
+   -2880,
+   7893,
+   234
+  ],
+  "calm": true,
+  "timeout": 2,
+  "attack": true,
+  "wait": 0.55
+ },
+ {
+  "weapon": "weapon_pistol",
+  "look": [
+   -2880,
+   7893,
+   234
+  ],
+  "calm": true,
+  "timeout": 2,
+  "wait": 0.25
+ },
+ {
+  "weapon": "weapon_pistol",
+  "look": [
+   -2880,
+   7893,
+   234
+  ],
+  "calm": true,
+  "timeout": 2,
+  "attack": true,
+  "wait": 0.55
+ },
+ {
+  "weapon": "weapon_pistol",
+  "look": [
+   -2880,
+   7893,
+   234
+  ],
+  "calm": true,
+  "timeout": 2,
+  "wait": 0.25
  },
  {
   "go": [
@@ -1127,6 +1356,7 @@
    7560
   ],
   "timeout": 12,
+  "calm": true,
   "label": "past the other one"
  },
  {
@@ -1134,37 +1364,86 @@
    -2915,
    7760
   ],
-  "timeout": 12
+  "timeout": 12,
+  "calm": true
  },
  {
   "go": [
    -2915,
    7935
   ],
-  "timeout": 12
+  "timeout": 12,
+  "calm": true
+ },
+ {
+  "go": [
+   -2958,
+   7948
+  ],
+  "timeout": 12,
+  "crouch": true,
+  "calm": true
+ },
+ {
+  "wait": 1.2,
+  "crouch": true,
+  "calm": true
  },
  {
   "go": [
    -2992,
-   7990
-  ],
-  "timeout": 12
- },
- {
-  "go": [
-   -3000,
-   8100
-  ],
-  "timeout": 12
- },
- {
-  "go": [
-   -3010,
-   8210
+   8010
   ],
   "timeout": 12,
-  "slow": true,
-  "wait": 0.3
+  "crouch": true,
+  "calm": true,
+  "label": "down the slime"
+ },
+ {
+  "look": [
+   90,
+   0
+  ],
+  "keys": [
+   1,
+   0
+  ],
+  "crouch": true,
+  "until": "trigger_push_barnaclepit.disable(",
+  "timeout": 8,
+  "calm": true
+ },
+ {
+  "look": [
+   90,
+   0
+  ],
+  "keys": [
+   -1,
+   0
+  ],
+  "wait": 0.42,
+  "calm": true
+ },
+ {
+  "wait": 0.5,
+  "crouch": true,
+  "calm": true
+ },
+ {
+  "go": [
+   -2982,
+   8330
+  ],
+  "timeout": 16,
+  "crouch": true,
+  "calm": true,
+  "label": "to the edge of the pit"
+ },
+ {
+  "wait": 1.0,
+  "crouch": true,
+  "calm": true
  },
  {
   "weapon": "weapon_pistol",
@@ -1173,11 +1452,136 @@
    8376,
    236
   ],
-  "attack": true,
-  "wait": 5.5,
   "calm": true,
-  "timeout": 8.5,
-  "label": "shoots two barnacles"
+  "timeout": 2,
+  "crouch": true,
+  "wait": 0.6,
+  "label": "shoots into the pit"
+ },
+ {
+  "weapon": "weapon_pistol",
+  "look": [
+   -2992,
+   8376,
+   236
+  ],
+  "calm": true,
+  "timeout": 2,
+  "crouch": true,
+  "attack": true,
+  "wait": 0.55
+ },
+ {
+  "weapon": "weapon_pistol",
+  "look": [
+   -2992,
+   8376,
+   236
+  ],
+  "calm": true,
+  "timeout": 2,
+  "crouch": true,
+  "wait": 0.25
+ },
+ {
+  "weapon": "weapon_pistol",
+  "look": [
+   -2992,
+   8376,
+   236
+  ],
+  "calm": true,
+  "timeout": 2,
+  "crouch": true,
+  "attack": true,
+  "wait": 0.55
+ },
+ {
+  "weapon": "weapon_pistol",
+  "look": [
+   -2992,
+   8376,
+   236
+  ],
+  "calm": true,
+  "timeout": 2,
+  "crouch": true,
+  "wait": 0.25
+ },
+ {
+  "weapon": "weapon_pistol",
+  "look": [
+   -2992,
+   8376,
+   236
+  ],
+  "calm": true,
+  "timeout": 2,
+  "crouch": true,
+  "attack": true,
+  "wait": 0.55
+ },
+ {
+  "weapon": "weapon_pistol",
+  "look": [
+   -2992,
+   8376,
+   236
+  ],
+  "calm": true,
+  "timeout": 2,
+  "crouch": true,
+  "wait": 0.25
+ },
+ {
+  "weapon": "weapon_pistol",
+  "look": [
+   -2992,
+   8376,
+   236
+  ],
+  "calm": true,
+  "timeout": 2,
+  "crouch": true,
+  "attack": true,
+  "wait": 0.55
+ },
+ {
+  "weapon": "weapon_pistol",
+  "look": [
+   -2992,
+   8376,
+   236
+  ],
+  "calm": true,
+  "timeout": 2,
+  "crouch": true,
+  "wait": 0.25
+ },
+ {
+  "weapon": "weapon_pistol",
+  "look": [
+   -2992,
+   8376,
+   236
+  ],
+  "calm": true,
+  "timeout": 2,
+  "crouch": true,
+  "attack": true,
+  "wait": 0.55
+ },
+ {
+  "weapon": "weapon_pistol",
+  "look": [
+   -2992,
+   8376,
+   236
+  ],
+  "calm": true,
+  "timeout": 2,
+  "crouch": true,
+  "wait": 0.25
  },
  {
   "weapon": "weapon_pistol",
@@ -1186,52 +1590,190 @@
    8416,
    236
   ],
-  "attack": true,
-  "wait": 5.5,
   "calm": true,
-  "timeout": 8.5
+  "timeout": 2,
+  "crouch": true,
+  "wait": 0.6
+ },
+ {
+  "weapon": "weapon_pistol",
+  "look": [
+   -2960,
+   8416,
+   236
+  ],
+  "calm": true,
+  "timeout": 2,
+  "crouch": true,
+  "attack": true,
+  "wait": 0.55
+ },
+ {
+  "weapon": "weapon_pistol",
+  "look": [
+   -2960,
+   8416,
+   236
+  ],
+  "calm": true,
+  "timeout": 2,
+  "crouch": true,
+  "wait": 0.25
+ },
+ {
+  "weapon": "weapon_pistol",
+  "look": [
+   -2960,
+   8416,
+   236
+  ],
+  "calm": true,
+  "timeout": 2,
+  "crouch": true,
+  "attack": true,
+  "wait": 0.55
+ },
+ {
+  "weapon": "weapon_pistol",
+  "look": [
+   -2960,
+   8416,
+   236
+  ],
+  "calm": true,
+  "timeout": 2,
+  "crouch": true,
+  "wait": 0.25
+ },
+ {
+  "weapon": "weapon_pistol",
+  "look": [
+   -2960,
+   8416,
+   236
+  ],
+  "calm": true,
+  "timeout": 2,
+  "crouch": true,
+  "attack": true,
+  "wait": 0.55
+ },
+ {
+  "weapon": "weapon_pistol",
+  "look": [
+   -2960,
+   8416,
+   236
+  ],
+  "calm": true,
+  "timeout": 2,
+  "crouch": true,
+  "wait": 0.25
+ },
+ {
+  "weapon": "weapon_pistol",
+  "look": [
+   -2960,
+   8416,
+   236
+  ],
+  "calm": true,
+  "timeout": 2,
+  "crouch": true,
+  "attack": true,
+  "wait": 0.55
+ },
+ {
+  "weapon": "weapon_pistol",
+  "look": [
+   -2960,
+   8416,
+   236
+  ],
+  "calm": true,
+  "timeout": 2,
+  "crouch": true,
+  "wait": 0.25
+ },
+ {
+  "weapon": "weapon_pistol",
+  "look": [
+   -2960,
+   8416,
+   236
+  ],
+  "calm": true,
+  "timeout": 2,
+  "crouch": true,
+  "attack": true,
+  "wait": 0.55
+ },
+ {
+  "weapon": "weapon_pistol",
+  "look": [
+   -2960,
+   8416,
+   236
+  ],
+  "calm": true,
+  "timeout": 2,
+  "crouch": true,
+  "wait": 0.25
  },
  {
   "go": [
-   -2976,
-   8330
+   -2980,
+   8384
   ],
-  "timeout": 12
+  "timeout": 12,
+  "crouch": true,
+  "calm": true,
+  "label": "through the pit"
  },
  {
   "go": [
-   -2974,
-   8396
+   -2960,
+   8426
   ],
-  "timeout": 12
+  "timeout": 12,
+  "crouch": true,
+  "calm": true
+ },
+ {
+  "wait": 1.2,
+  "crouch": true,
+  "calm": true
  },
  {
   "go": [
-   -2944,
-   8446
+   -2950,
+   8493
   ],
-  "timeout": 12
+  "timeout": 12,
+  "crouch": true,
+  "calm": true
+ },
+ {
+  "wait": 1.2,
+  "crouch": true,
+  "calm": true
  },
  {
   "go": [
-   -2918,
-   8472
+   -2862,
+   8475
   ],
-  "timeout": 12
- },
- {
-  "go": [
-   -2866,
-   8482
-  ],
-  "timeout": 12
+  "timeout": 12,
+  "crouch": true,
+  "calm": true
  },
  {
   "go": [
    -2848,
    8560
   ],
-  "timeout": 12
+  "timeout": 12,
+  "calm": true
  },
  {
   "go": [
@@ -1257,6 +1799,40 @@
   "timeout": 12,
   "rise": true,
   "label": "into the canal"
+ },
+ {
+  "go": [
+   -2765,
+   8962
+  ],
+  "timeout": 5,
+  "calm": true
+ },
+ {
+  "go": [
+   -2822,
+   8912
+  ],
+  "timeout": 12,
+  "calm": true,
+  "wait": 8.0,
+  "label": "waits for the burning barrels"
+ },
+ {
+  "go": [
+   -2766,
+   8956
+  ],
+  "timeout": 12,
+  "calm": true
+ },
+ {
+  "go": [
+   -2762,
+   9004
+  ],
+  "timeout": 12,
+  "calm": true
  },
  {
   "go": [

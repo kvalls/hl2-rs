@@ -2,8 +2,8 @@
 
 `d1_trainstation_03` can be walked to its exit again (2026-12-27): the woman who looks out of the kitchen on the
 first floor lets the player in. `Deactivate` of a busy goal lets everybody go whom the goal names, also when it never
-was active; since the day before such a goal ignored it. Five maps have goals like that, and only this one was walked
-after the fix: `d1_trainstation_06`, `d1_canals_07`, `d1_canals_08` and `ep1_c17_02b` are **not tested**. Run
+was active; since the day before such a goal ignored it. Five maps have goals like that; this one and
+`d1_trainstation_06` were walked after the fix, `d1_canals_07`, `d1_canals_08` and `ep1_c17_02b` are **not tested**. Run
 `cargo test --locked -p hl2-simulation --lib goal_members` and
 `bin/hl2-bevy --mute --map d1_trainstation_03 --route test-inputs/routes/d1_trainstation_03.json --speed 6`. See
 MODLOG "The woman at the kitchen door lets the player in again".
@@ -6157,6 +6157,14 @@ Claude Code desktop, `claude-opus-5-5`. No subagents. New branch `wip/session35-
 - Tests: hl2-simulation 371 (new: settle timing and impact reset; a landed ragdoll rests and an impact wakes it, a forced sleep holds), strict Clippy and fmt clean; hl2-bevy: only the two known release-only should_panic image tests fail (PR #2's, since session 32). Owned suite (HL2_ROOT, --ignored): 63 pass, 0 fail (artifacts/s35/owned-suite.log). Regression artifacts/s35-regression: movement 26/26, weapons 17/17, attention 26/26; finals vs s34-regression: Breen slate 9 px (max 5), the rest identical.
 
 ### Open bugs and issues for future branches (consolidated 2026-10-28, owner request)
+
+Session 88 (MODLOG 2026-12-27):
+- `d1_canals_01a`: a `trigger_multiple` whose parent is a moving `func_tracktrain` (`massacre_machinegun_killtrigger`, at
+  24.9 s, filter `filter_massacre_cop1`) kills two fleeing citizens in retail and never fires in ours. Which part is
+  missing (the moving trigger or its filter) is **not tested**.
+- `env_microphone` never sends `OnHeardSound`; in retail the microphone beside the gunners of `d1_canals_01a` hears the
+  player's shots and wakes them (62.3 s).
+- `d1_canals_01a` is not walked to its exit yet, and the retail walk ends in the gallery: MODLOG has the details.
 
 Session 87 (details in "Current session 87"):
 - Damage that the player's squad does fires no OnDamagedByPlayerSquad; a dropship has no blocker in front of its exit.

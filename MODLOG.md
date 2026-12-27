@@ -1,5 +1,24 @@
 # MODLOG
 
+## 2026-12-27 - The playtest walker looks straight up; d1_canals_01a walked past the pit of barnacles
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`), session 88. No subagents.
+- Changed: the walker of the routes turns his view up and down to 89 degrees (it was 70). The route of
+  `d1_canals_01a` opens a supply crate for rounds, waits for the burning barrels below the bridge, goes down the
+  slime crouched, shoots the two barnacles above him in short bursts and passes between the others.
+- Why: the barnacles over the pit hang nearly straight above the only place from which they can be hit.
+- Tested how (Windows 11, Ryzen 7 3700X, RTX 3070): eighteen more walks through `d1_canals_01a` at `--speed 6`, the
+  last ones with a build of this change; two walks of its first part in the retail game.
+- Result: the best walk reaches step 206 of 226. There he lets the burning barrels blow up that roll at him, and stands at the edge of the last canal with 92 health, held up by a corner; the route has a way around that corner now, which no walk has reached yet. In retail both walks ended at the machine gun of the
+  gallery: the recorded gun fired 1,618 rounds in one of them and no cop died, so nothing after 70 s could be compared.
+  Up to 68 s both games send the same 117 kinds of outputs; two are missing in ours in every walk: the moving trigger
+  `massacre_machinegun_killtrigger` never kills the two fleeing citizens, and `env_microphone` has no `OnHeardSound`.
+- Still broken or not tested: the exit of `d1_canals_01a`. About one walk in four dies earlier, in fights that differ from
+  run to run. Why the retail gun hits nobody is not known; it is taken for a fault of the retail walker, **not tested**.
+  Clippy, the replays and CI have not been run on this change to the walker.
+- Plugin rules read: yes; exceptions: none.
+- Next: those two outputs, the last canal and the exit, then the gallery in the retail game.
+
 ## 2026-12-27 - Thread priority on Windows measured; d1_canals_01a walked to its barnacle hall
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`), session 88. No subagents.
