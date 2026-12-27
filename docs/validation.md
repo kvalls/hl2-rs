@@ -1,5 +1,23 @@
 # Local validation — 2026-10-05
 
+## Sound plan and cube controls (2026-12-27)
+
+The 16 plan samples together had zero queued requests, decoded
+summaries or played variants. Each ordinary single-shot lookup
+resolved one alternative. Within each revision all six gun
+worlds had equal path and loop sets. Compare names and errors
+separately. An unresolved name need not add a path.
+
+Build a two by two cube with a one by one final level and a
+distinct marker at every channel. In both formats each face
+held its two levels together. RGBA8 used 16 then 4 bytes per
+face for 120 total. Half-float RGBA used 32 then 8 per face
+for 240 total. Both revisions returned the expected cube view
+and layer-major order. Per revision the comparison rejected
+360 byte changes, 360 shortened prefixes, six swaps and two
+extensions in private copies. These checks cover prepared data.
+The earlier missing expected panics remain a separate failure.
+
 ## Checking delayed movement and unavailable choices (2026-12-27)
 
 Start each scene case fresh and stop at step 150. After a

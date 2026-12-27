@@ -1,5 +1,28 @@
 # Sources and native research
 
+## When the cannon error appears (2026-12-27)
+
+Inspect the audio plan before issuing any request. Use an empty
+world, an unrelated entity with the same mode key and separate
+guns with effecthandling 0, 1 and 2. Repeat mode 1, combine 1
+with 2 and repeat 2. A mode 1 gun selects the ordinary firing
+cue. A mode 2 gun selects the cannon.
+
+At b38e1bfb only the three worlds containing mode 2 reported
+the missing cannon script. The other five retained 188 names.
+Adding the unresolved name raised that count to 189 without
+changing the 352 paths. At c9bc6d7b the two controls gave 53
+names and 90 paths. All six gun worlds gave 56 names, 92 paths
+and the missing key. The collector adds the whole class list.
+Each comparison used the same mounted installation.
+
+The Station 02 batch and its later trace each recorded 89 starts
+and zero failed requests. The batch listed one extra referenced
+name and the missing key. The 82 reported entities were filtered.
+A separate check of all 1150 authored records found no func_tank.
+Neither observation excludes additions after loading or identifies
+the original collector. Check the actual build and insertion stage.
+
 ## Two trigger paths and one later search (2026-12-27)
 
 In Canals 01a room 8 the view trigger and a separate touch

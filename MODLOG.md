@@ -1,5 +1,25 @@
 # MODLOG
 
+## 2026-12-27 · Sound planning and cube bytes
+
+- Agent/model — Codex Desktop, GPT-6 family only. The review
+  agent designed the cube check and reviewed the sound plan,
+  map records and historical error.
+- Changed — Added a mode-specific audio check and cube order
+  controls for independent validation of image construction.
+- Why — An unresolved key can enter a report before firing.
+  A correct byte count can still conceal swapped faces.
+- Tested how — Ran two exact Windows host tests per revision,
+  inspected four owned entity lists and retained the earlier
+  unused test binding warning in both builds.
+- Result — All four tests passed. PR 5 planned the missing
+  cue for every gun mode tested. Both hosts matched the 24
+  expected image spans across the two formats.
+- Still open — No complete map load, sound output, graphics
+  submission, optimized rerun or new retail observation.
+- Next — Check the actual collector and source of each error
+  when comparing an initial plan with later entity additions.
+
 ## 2026-12-27 · Trigger timing and language choices
 
 - Agent/model — Codex Desktop, GPT-6 family only. The endpoint

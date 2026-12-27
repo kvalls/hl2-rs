@@ -1,5 +1,17 @@
 # STATUS
 
+## Preloaded gun cues and cube data (2026-12-27)
+
+A single mode 1 mounted gun reproduces the missing cannon
+script error in the PR 5 audio plan before any sound request.
+Session 87 only did so in cases containing mode 2. Canals 01a
+has a mode 1 gun. The two Station maps and Canals 06 have no
+authored func_tank in the checked entity data. The historical
+error on those maps still has no per-cue attribution.
+
+Both debug hosts prepared the two synthetic cube formats in
+the expected layer order. Actual GPU upload remains open.
+
 ## Canals retries and voice labels (2026-12-27)
 
 Two controlled checks agree on b38e1bfb and c9bc6d7b. Later
