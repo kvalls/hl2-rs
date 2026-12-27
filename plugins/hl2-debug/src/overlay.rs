@@ -1,4 +1,5 @@
 //! Shared developer overlay painter. Fonts are supplied by the host.
+use crate::geometry::movement::{Ink, Line};
 use crate::geometry::{Details, Outline, Shape};
 use glam::{Vec2, vec2};
 use source_ui::{
@@ -205,6 +206,26 @@ impl OverlayPainter<'_> {
         }
     }
 
+    /// `debug_geometry 3`: nodes, links, NPC boxes and what they meet, what ended a move by name.
+    pub fn draw_movement(&self, lines: &[Line], labels: &[(Vec2, String)]) {
+        for line in lines {
+            let [r, g, b] = ink(line.ink);
+            let width = match line.ink {
+                Ink::Stopped => 3.,
+                Ink::Touching | Ink::Npc => 2.,
+                _ => 1.,
+            };
+            let [from, to] = line.ends;
+            let colour = Color::new(r, g, b, line.alpha);
+            self.line(from, to, (width * self.scale).max(1.), colour);
+        }
+        let [r, g, b] = ink(Ink::Stopped);
+        for (at, text) in labels {
+            let origin = *at + vec2(2., LABEL) * self.scale;
+            self.text(text, origin, LABEL, Color::new(r, g, b, 1.));
+        }
+    }
+
     /// A contour over the world, dark on both sides so that it shows on any ground.
     pub fn draw_contour(&self, segments: &[[Vec2; 2]], [r, g, b]: [f32; 3]) {
         for (width, colour) in [
@@ -262,6 +283,23 @@ impl OverlayPainter<'_> {
         let side = (b - a).perp().normalize_or_zero() * (width / 2.);
         self.canvas
             .polygon([a - side, b - side, b + side, a + side].map(|p| (p, colour)));
+    }
+}
+
+/// The network's colours follow the SDK's `ai_nodes` and `ai_show_connect`, lighter where those
+/// would not show on a dark map.
+fn ink(ink: Ink) -> [f32; 3] {
+    match ink {
+        Ink::Ground => [0., 0.9, 0.3],
+        Ink::Air => [0.5, 0.85, 1.],
+        Ink::Climb => [1., 0.2, 1.],
+        Ink::Jump => [0.5, 0.4, 1.],
+        Ink::Stale => [0.6, 0.1, 0.1],
+        Ink::Off => [0.45, 0.45, 0.45],
+        Ink::Npc => [1., 0.95, 0.],
+        Ink::Footing => [0.9, 0.9, 0.9],
+        Ink::Touching => [1., 0.6, 0.75],
+        Ink::Stopped => [1., 0.15, 0.1],
     }
 }
 

@@ -57,10 +57,24 @@ impl Sweep {
     }
 }
 
-fn merge(result: &mut HullTrace, hit: Trace, entity: Option<usize>, transient: bool) {
+/// What a part of a trace met.
+#[derive(Clone, Copy)]
+enum Met {
+    Actor(Option<usize>),
+    Collider(ColliderHandle, Option<usize>),
+}
+impl Met {
+    fn note(self, result: &mut HullTrace) {
+        (result.entity, result.transient, result.collider) = match self {
+            Self::Actor(entity) => (entity, true, None),
+            Self::Collider(handle, entity) => (entity, false, Some(handle)),
+        };
+    }
+}
+
+fn merge(result: &mut HullTrace, hit: Trace, met: Met) {
     if hit.fraction < result.trace.fraction || (hit.start_solid && !result.trace.start_solid) {
-        result.entity = entity;
-        result.transient = transient;
+        met.note(result);
         result.trace.normal = hit.normal;
     }
     result.trace.fraction = result.trace.fraction.min(hit.fraction);
@@ -68,7 +82,7 @@ fn merge(result: &mut HullTrace, hit: Trace, entity: Option<usize>, transient: b
     result.trace.all_solid |= hit.all_solid;
 }
 
-fn entity_of(collider: &Collider) -> Option<usize> {
+pub(super) fn entity_of(collider: &Collider) -> Option<usize> {
     usize::try_from(collider.user_data)
         .ok()
         .and_then(|id| id.checked_sub(1))
@@ -100,7 +114,7 @@ fn merge_actors(result: &mut HullTrace, sweep: &Sweep, query: Query<'_>) {
             sweep.hull.maxs,
             (min, max),
         );
-        merge(result, hit, *entity, true);
+        merge(result, hit, Met::Actor(*entity));
     }
 }
 
@@ -162,7 +176,8 @@ impl Physics {
             {
                 fallback_near |= !player_convex::supported(collider);
                 if let Some(brush) = cache.brush(handle, collider) {
-                    merge(result, sweep.against(brush, 1), entity_of(collider), false);
+                    let met = Met::Collider(handle, entity_of(collider));
+                    merge(result, sweep.against(brush, 1), met);
                 }
             }
         }
@@ -214,7 +229,7 @@ impl Physics {
                 start_solid: true,
                 all_solid,
             };
-            merge(result, hit, entity_of(collider), false);
+            merge(result, hit, Met::Collider(handle, entity_of(collider)));
         }
         if stationary || result.trace.all_solid {
             return;
@@ -233,8 +248,7 @@ impl Physics {
             if fraction < result.trace.fraction {
                 result.trace.fraction = fraction;
                 result.trace.normal = Vec3::new(hit.normal1.x, hit.normal1.y, hit.normal1.z);
-                result.entity = entity_of(&self.colliders[handle]);
-                result.transient = false;
+                Met::Collider(handle, entity_of(&self.colliders[handle])).note(result);
             }
         }
     }
@@ -273,6 +287,9 @@ impl NpcCollisionWorld for Physics {
             result.trace.fraction = 0.;
         }
         result
+    }
+    fn npc_stopped(&self, npc: usize, stop: &crate::npc_probe::Stop) {
+        self.note_npc_stop(npc, stop);
     }
 }
 

@@ -9,7 +9,7 @@ use crate::ai_hull::HullType;
 use crate::npc_probe::{self, GroundConfig, NpcCollisionWorld, Query};
 use glam::Vec3;
 use modkit_core::world_extension::{NavAdded, NavLadder, NavSpace};
-use source_assets::navigation::{Graph, Link, Node};
+use source_assets::navigation::{Graph, Link, Node, NODE_CLIMB, NODE_GROUND};
 
 /// Points dropped to the ground and links tried in one movement tick.
 const POINTS_PER_TICK: usize = 8;
@@ -26,9 +26,6 @@ const NEAR: f32 = 96.;
 /// How far a point is dropped to find the ground, and lifted to start.
 const DROP: f32 = 24.;
 const LIFT: f32 = 18.;
-/// NODE_GROUND and NODE_CLIMB (ai_node.h).
-const GROUND: u8 = 2;
-const CLIMB_NODE: u8 = 4;
 
 /// Hulls no larger than the human one that links are tried with: human, small centred, tiny and
 /// tiny centred.
@@ -74,7 +71,7 @@ impl Extension {
         // A climb node marks the ladder: its hull stands back from it (`graph::climb_origin`).
         let shift = Vec3::new(cos, sin, 0.) * super::graph::climb_shift(HullType::Human);
         for stand in [ladder.foot, ladder.head, ladder.exit] {
-            self.push(stand + shift, ladder.yaw, CLIMB_NODE);
+            self.push(stand + shift, ladder.yaw, NODE_CLIMB);
         }
         self.heads.insert(first + 1);
         for (a, b) in [(first, first + 1), (first + 1, first + 2)] {
@@ -176,11 +173,11 @@ impl Extension {
         let feet = top.lerp(down, hit.fraction);
         let crowded = self.graph.nodes[self.installed.0..]
             .iter()
-            .any(|n| n.node_type == GROUND && n.origin.distance_squared(feet) < APART * APART);
+            .any(|n| n.node_type == NODE_GROUND && n.origin.distance_squared(feet) < APART * APART);
         if crowded || !npc_probe::stand(world, feet, config, query) {
             return;
         }
-        self.push(feet, 0., GROUND);
+        self.push(feet, 0., NODE_GROUND);
     }
     /// The pairs to try: each added node with its nearest neighbours, added or of the map.
     fn candidates(&self) -> Vec<(usize, usize)> {
@@ -195,12 +192,12 @@ impl Extension {
                 continue;
             };
             // Between two ends of ladders there is only climbing.
-            let climbs = node.node_type == CLIMB_NODE;
+            let climbs = node.node_type == NODE_CLIMB;
             let mut near: Vec<_> = nodes
                 .iter()
                 .enumerate()
                 .filter(|&(b, other)| {
-                    let both = climbs && other.node_type == CLIMB_NODE;
+                    let both = climbs && other.node_type == NODE_CLIMB;
                     b != a && !both && !self.heads.contains(&b)
                 })
                 .filter_map(|(b, _)| {

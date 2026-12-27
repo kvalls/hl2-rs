@@ -398,6 +398,34 @@ panel gives its class, name, model, origin, angles, the collider's size, the num
 and the hitgroup and bone of the hitbox a shot from there would meet. An NPC whose model has no
 hitboxes shows only the collider.
 
+`debug_geometry 3` shows what NPCs move by. It keeps the outline and the panel of the crosshair,
+and leaves out mode 2's other outlines and the hitboxes, which would bury the rest:
+
+| Drawn | Colour |
+|---|---|
+| Node on the ground (a square), and a link that is walked | green |
+| Node in the air (a box), and a link that is flown | light blue |
+| Climb node (a box with a line where it faces), and a link that is climbed | magenta |
+| Link that is only jumped | violet |
+| Link an NPC failed to move along in the last seconds, which routes avoid | dark red |
+| Link that is switched off (`info_node_link`) | grey |
+| The box an NPC moves with | yellow |
+| What ended an NPC's move, with its name | red |
+| What physics presses against an NPC | pink |
+| What an NPC stands on | white |
+
+A link has the colour of the way a person's hull travels it, or else the first hull that can; one
+that is both walked and jumped is green. Nodes show within 1024 units and fade with the distance,
+NPCs within 2048, and both only in view: a node behind a wall is left out, and a link shows when
+one of its ends does. The ladders and walk points of map extensions count too.
+
+The contacts are the simulation's own (`Physics::npc_stop`, `npc_touching`, `npc_footing`), not
+boxes that overlap, and are drawn over the crosshair's outline. What ended a move stays for two seconds, as a blocked NPC waits 1.5 s before
+it tries again. It may be a clip brush, which nobody sees otherwise, another NPC, or a door. Terrain
+and the player stop NPCs too but are not outlined. A jump, a climb, a helicopter and a dropship
+report no stop. To step through all modes with a key, bind
+`incrementvar debug_geometry 0 3 1`.
+
 ## Debug objectives (timed playtests)
 
 With debug tools enabled, run `objectives load cfg/playtest_14_12_26.json` in the

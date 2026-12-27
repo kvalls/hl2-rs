@@ -37,7 +37,8 @@ pub enum Request {
     MapDump(MapDumpQuery),
     /// What a pixel of the last screenshot shows.
     DebugPick([f32; 2]),
-    /// The geometry overlay: 0 off, 1 the brush under the crosshair, 2 also the brushes near it.
+    /// The geometry overlay: 0 off, 1 what is under the crosshair, 2 also the rest of the screen,
+    /// 3 instead what NPCs move by.
     DebugGeometry(u8),
     /// `debug_overlay`, already saved.
     DebugOverlay(u8),
@@ -313,8 +314,8 @@ const fn debug_pick_spec<C: Host>() -> Spec<C> {
 const fn debug_geometry_spec<C: Host>() -> Spec<C> {
     cvar(
         "debug_geometry",
-        "debug_geometry [0|1|2]: outline and describe the brush or prop under the crosshair (1), and outline every other one on the screen (2): brushes orange, props and items cyan, NPCs yellow with red hitboxes",
-        &[Arg::Values(&["0", "1", "2"])],
+        "debug_geometry [0|1|2|3]: outline and describe the brush or prop under the crosshair (1), and outline every other one on the screen (2): brushes orange, props and items cyan, NPCs yellow with red hitboxes; or what NPCs move by (3): nodes and links green on the ground, light blue in the air, magenta to climb, violet to jump, dark red after a failure, grey when off; NPC colliders yellow, what stopped one red, what touches it pink, what it stands on white",
+        &[Arg::Values(&["0", "1", "2", "3"])],
         debug_geometry,
         debug_geometry_value,
     )
@@ -570,7 +571,7 @@ fn debug_geometry<C: Host>(console: &mut C, spec: &Spec<C>, args: &[String]) -> 
             Ok(None)
         }
         [mode] => match parse::<u8>(mode) {
-            Ok(mode @ 0..=2) => {
+            Ok(mode @ 0..=3) => {
                 console.set_debug_geometry(mode);
                 console.log(format!("{} {mode}", spec.name));
                 Ok(Some(C::effect(Request::DebugGeometry(mode))))

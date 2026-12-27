@@ -1,5 +1,11 @@
 # STATUS
 
+`debug_geometry 3` shows what NPCs move by (2026-12-27): nodes and links, the box of each NPC, and the brushes and
+props that stopped it, press against it or carry it. A key bound to `incrementvar debug_geometry 0 2 1` needs
+`0 3 1` to reach it. Run `cargo test --locked -p hl2-debug --features bevy` and
+`cargo test --locked -p hl2-simulation --lib npc_contacts`. Jumps, climbs, helicopters and dropships report no stop;
+Windows is **not tested**. See MODLOG "`debug_geometry 3` shows what NPCs move by".
+
 F1 to F4 are default bindings of `debug_overlay`, `debug_noclip`, `debug_loadout` and `debug_spawn_menu`
 (2026-12-27), so `bind` changes them; `debug_overlay 1` is a minimal overlay. The auxiliary power display no longer
 opens for a sprint that takes no power. Run `cargo test --locked -p hl2-debug --features bevy` and

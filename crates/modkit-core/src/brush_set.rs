@@ -204,6 +204,38 @@ impl BrushSet {
         }
         result
     }
+    /// The brush that stops the same sweep in [`Self::trace`], the first in the list when several
+    /// do: the one it starts in, else the nearest. For naming a hit, after the trace.
+    pub fn met(
+        &self,
+        start: Vec3,
+        end: Vec3,
+        mins: Vec3,
+        maxs: Vec3,
+        contents_mask: u32,
+    ) -> Option<usize> {
+        let whole = self.trace(start, end, mins, maxs, contents_mask);
+        if !whole.start_solid && whole.fraction >= 1. {
+            return None;
+        }
+        let mut found = [0u32; CANDIDATES];
+        let count =
+            Bounds::sweep(start, end, mins, maxs).and_then(|sweep| self.gather(&sweep, &mut found));
+        let stops = |index: &usize| {
+            let own = std::slice::from_ref(&self.brushes[*index]);
+            let own = trace_brushes(own, start, end, mins, maxs, contents_mask);
+            match whole.start_solid {
+                true => own.start_solid,
+                false => own.fraction == whole.fraction,
+            }
+        };
+        match count {
+            Some(count) => (found[..count].iter().map(|&i| i as usize))
+                .filter(stops)
+                .min(),
+            None => (0..self.brushes.len()).find(stops),
+        }
+    }
     /// The brushes a sweep may touch, unordered; `None` when they must all be scanned.
     fn gather(&self, sweep: &Bounds, found: &mut [u32; CANDIDATES]) -> Option<usize> {
         if !(sweep.min.is_finite() && sweep.max.is_finite()) {

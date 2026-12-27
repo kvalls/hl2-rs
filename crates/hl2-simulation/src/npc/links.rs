@@ -14,10 +14,11 @@ use source_assets::navigation::{Graph, Link};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-/// bits_CAP_MOVE_GROUND, bits_CAP_MOVE_JUMP and bits_CAP_MOVE_CLIMB in a link's types.
-const MOVE_GROUND: u8 = 1;
-const MOVE_JUMP: u8 = 2;
-const MOVE_CLIMB: u8 = 8;
+/// bits_CAP_MOVE_GROUND, bits_CAP_MOVE_JUMP, bits_CAP_MOVE_FLY and bits_CAP_MOVE_CLIMB in a link's types.
+pub(super) const MOVE_GROUND: u8 = 1;
+pub(super) const MOVE_JUMP: u8 = 2;
+pub(super) const MOVE_FLY: u8 = 4;
+pub(super) const MOVE_CLIMB: u8 = 8;
 /// A climb link of a ladder that map files build. Characters without climb animations of their
 /// own climb these with the game's (`Controller::set_climbers`), and never the map's own.
 pub(super) const MOVE_ADDED_CLIMB: u8 = 0x80;

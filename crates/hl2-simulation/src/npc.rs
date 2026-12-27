@@ -20,6 +20,7 @@ mod graph;
 mod hint_limits;
 mod holding;
 mod move_style;
+pub mod network;
 mod ownership;
 mod restrictions;
 mod simplify;
@@ -289,6 +290,7 @@ struct Actor {
     carried: Option<(blended::Motor, f64)>,
 }
 struct Goal {
+    actor: usize,
     request: MoveRequest,
     tolerance: f32,
     state: GoalState,
@@ -634,6 +636,7 @@ impl Controller {
             return goal.state.clone();
         }
         let mut goal = Goal {
+            actor: key.actor,
             request,
             tolerance: 0.1,
             state: GoalState::Moving,

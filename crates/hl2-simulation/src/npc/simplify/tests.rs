@@ -11,6 +11,7 @@ fn walker(feet: Vec3, points: &[Vec3], full_in: f32) -> Goal {
         ..Default::default()
     };
     Goal {
+        actor: 1,
         request: request(points[points.len() - 1]),
         tolerance: 0.1,
         state: GoalState::Moving,

@@ -4,13 +4,12 @@
 //! no route, and the caller stays on the ground. Local detours around what the graph does not know
 //! are not modeled here: a flight's own probe slides along those.
 use super::graph::pop_nearest;
+use super::links::MOVE_FLY;
 use super::Controller;
 use crate::ai_hull::HullType;
 use glam::Vec3;
 use source_assets::navigation::Graph;
 
-/// bits_CAP_MOVE_FLY in a link's types.
-const MOVE_FLY: u8 = 4;
 /// Nodes tried for the first and for the last leg, nearest first.
 const LEG_TRIES: usize = 12;
 /// The most nodes a wander goes through.

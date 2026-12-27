@@ -271,3 +271,24 @@ fn a_removed_brush_stops_no_trace() {
     assert_eq!(sweep(&set).fraction, 1.);
     set.remove(9);
 }
+
+#[test]
+fn the_brush_a_sweep_met_is_named() {
+    let block = |x: f32| Brush {
+        contents: 1,
+        planes: box_planes(Vec3::new(x, -50., 0.), Vec3::new(x + 10., 50., 100.)),
+    };
+    let mut other = block(30.);
+    other.contents = 2;
+    let set = BrushSet::new(vec![block(200.), other, block(100.), block(100.)]);
+    let half = Vec3::splat(8.);
+    let met = |from: f32, to: f32, mask| {
+        let (start, end) = (Vec3::new(from, 0., 50.), Vec3::new(to, 0., 50.));
+        set.met(start, end, -half, half, mask)
+    };
+    assert_eq!(met(0., 300., 1), Some(2), "the nearest, first of two");
+    assert_eq!(met(0., 300., 3), Some(1), "by its contents");
+    assert_eq!(met(300., 0., 1), Some(0));
+    assert_eq!(met(105., 300., 1), Some(2), "the one it starts in");
+    assert_eq!(met(0., 60., 1), None);
+}

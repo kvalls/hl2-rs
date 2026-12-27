@@ -4,7 +4,7 @@
 //! ground costs nothing here.
 
 use super::super::bird::{self, Bird, FlyHint, Waypoint, AIR_SPEED, TAKEOFF_SPEED};
-use super::super::host::{flight_trace, yaw_of, PhysicsSight};
+use super::super::host::{flight_trace, yaw_of, PhysicsSight, FLIGHT_MASK};
 use super::super::hover;
 use super::super::metropolice::{CopRequest, PLAYER};
 use super::super::senses::SightWorld;
@@ -12,7 +12,7 @@ use super::crabs::{fall_hull, step_fraction};
 use super::{event_window_start, AiActor, AiClass, AiRuntime, PlayerState, THINK_INTERVAL};
 use crate::ai::conditions::COND_PROVOKED;
 use crate::entities::Scene;
-use crate::npc_probe::Hull;
+use crate::npc_probe::{Hull, NpcCollisionWorld, Stop};
 use crate::physics::{angles, Physics};
 use crate::view_control::angles_toward;
 use glam::Vec3;
@@ -193,6 +193,16 @@ impl Air<'_> {
         let hit = self.trace(origin, end);
         let fraction = flight_fraction(&hit);
         scene.states[self.id].origin = origin + (end - origin) * fraction;
+        if fraction < 1. {
+            let stop = Stop {
+                start: origin,
+                end,
+                hull: self.hull,
+                contents_mask: FLIGHT_MASK,
+                hit,
+            };
+            self.physics.npc_stopped(self.id, &stop);
+        }
         (fraction < 1.).then_some(hit)
     }
 }

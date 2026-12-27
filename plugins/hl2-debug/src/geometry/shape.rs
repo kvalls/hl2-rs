@@ -340,7 +340,7 @@ pub fn corners(b: Aabb) -> [Vec3; 8] {
     })
 }
 
-fn box_edges(b: Aabb) -> Vec<[Vec3; 2]> {
+pub fn box_edges(b: Aabb) -> Vec<[Vec3; 2]> {
     let corners = corners(b);
     // Each edge joins two corners that differ in one axis bit.
     (0..8)
@@ -350,7 +350,7 @@ fn box_edges(b: Aabb) -> Vec<[Vec3; 2]> {
         .collect()
 }
 
-fn brush_edges(brush: &Brush) -> Vec<[Vec3; 2]> {
+pub fn brush_edges(brush: &Brush) -> Vec<[Vec3; 2]> {
     if let Some(b) = Aabb::of_brush(brush) {
         return box_edges(b);
     }

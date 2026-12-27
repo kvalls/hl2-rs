@@ -457,6 +457,13 @@ fn debug_geometry_and_debug_cvars_work_with_incrementvar_and_toggle() {
     );
     assert_eq!(console.cvar_value("debug_geometry").as_deref(), Some("1"));
 
+    assert_eq!(
+        console.submit("incrementvar debug_geometry 0 3 1; incrementvar debug_geometry 0 3 1; incrementvar debug_geometry 0 3 1"),
+        [2, 3, 0].map(|mode| effect(Request::DebugGeometry(mode)))
+    );
+    assert!(console.submit("debug_geometry 4").is_empty());
+    console.submit("debug_geometry 1");
+
     console.submit("BindToggle f6 debug_geometry");
     assert_eq!(
         console

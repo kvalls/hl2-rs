@@ -10,6 +10,7 @@ use modkit_core::World;
 use serde::Serialize;
 
 mod item;
+pub mod movement;
 mod outline;
 mod shape;
 pub use item::{Aim, Item};

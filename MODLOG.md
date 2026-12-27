@@ -1,5 +1,27 @@
 # MODLOG
 
+## 2026-12-27 - `debug_geometry 3` shows what NPCs move by
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.
+- Changed:
+  - `hl2-debug`: `debug_geometry 3` draws the nodes and links of the network by the way they are travelled, the box each NPC moves with, and the brushes and props that stopped an NPC (red, named, for two seconds), press against it (pink) or carry it (white). It keeps mode 1's crosshair outline and panel, not mode 2's other outlines. Modes 0 to 2 are unchanged. Colours and limits: docs/non-retail-features.md.
+  - `hl2-simulation`: a blocked ground move, flight step or fall names the sweep that ended it (`GroundMove::stop`, `NpcCollisionWorld::npc_stopped`); `Physics::npc_stop`, `npc_touching` and `npc_footing` answer what an NPC ran into, touches and stands on. Only the sweep is kept when a move is blocked; what it met is named when asked. `npc::network` gives the graph routes use, how a link is travelled and whether it is open.
+  - `modkit-core`: `BrushSet::met` names the brush that stops a sweep. `source-assets` has the node types once.
+- Why: owner request, to see why an NPC takes a way or stands still.
+- Tested how (macOS, Apple M1 Pro): unit tests in the crates that own each part; the packaged game over the remote console with pictures: the station plaza, a zombie stopped by a wall set in its way, a citizen stopped by a dumpster it pushed, a dumpster and a truck pressing against a zombie, the climb links of the drain pipes in `d1_town_02`; the replay suite and `scripts/checks/validate.sh`.
+- Frame time (Apple M1 Pro, 3456x2168, uncapped, two rounds each), mean of the frame and of its HUD stage, where all of the drawing is. Another game was running throughout, so the frames of the first scene vary by several ms between rounds; the HUD stage is what to compare:
+
+  | Scene | Before | Mode 0 | Mode 2 | Mode 3 |
+  |---|---|---|---|---|
+  | `d1_trainstation_02`, 65 NPCs, 386 nodes | 15.2 / 0.20 ms | 15.3 / 0.20 ms | 23.8 / 4.14 ms | not measured |
+  | the same, final build | not measured | 16.6 / 0.21 ms | not measured | 17.1 / 1.13 ms |
+  | `d2_coast_12`, 1026 nodes, 3308 links | 12.4 / 0.15 ms | 12.4 / 0.15 ms | not measured | 12.7 / 2.08 ms |
+
+  The simulation stage does not differ beyond the noise (4.3 to 4.8 ms and 1.3 ms).
+- Still broken or not tested: jumps and climbs along links, helicopters and dropships report no stop; terrain and the player stop NPCs without an outline. A grey (switched off) link and a stop in flight were seen in unit tests only. Windows is **not tested**.
+- Plugin rules read: yes; exceptions: none.
+- Next: none.
+
 ## 2026-12-27 - The developer keys are commands, and infinite suit power stays hidden
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`). No subagents.

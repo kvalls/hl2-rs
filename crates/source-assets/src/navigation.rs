@@ -11,6 +11,10 @@ pub const HULL_COUNT: usize = 10;
 const MAX_NODES: usize = 1500;
 const MAX_LINKS: usize = 1_000_000;
 const MAX_FILE: usize = 16 * 1024 * 1024;
+/// `Node::node_type` (NodeType_e).
+pub const NODE_GROUND: u8 = 2;
+pub const NODE_AIR: u8 = 3;
+pub const NODE_CLIMB: u8 = 4;
 const NODE_BYTES: usize = 61;
 const LINK_BYTES: usize = 14;
 

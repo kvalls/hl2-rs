@@ -24,6 +24,7 @@ mod hooks;
 mod hull;
 mod model_colliders;
 pub mod motion;
+pub mod npc_contacts;
 mod npc_shadow;
 #[path = "physics_npc_trace.rs"]
 mod npc_trace;
@@ -1518,17 +1519,6 @@ impl Physics {
                 .retain(|(a, b)| a != handle && b != handle);
             self.remove_body(*handle);
         }
-    }
-    /// IPhysicsObject::GetContactPoint != 0: the entity's body touches something.
-    pub fn entity_in_contact(&self, id: usize) -> bool {
-        let Some(body) = self.dynamic.get(&id).and_then(|h| self.bodies.get(*h)) else {
-            return false;
-        };
-        body.colliders().iter().any(|c| {
-            self.narrow
-                .contact_pairs_with(*c)
-                .any(|pair| pair.has_any_active_contact())
-        })
     }
     /// Teleport an entity's dynamic body (test fixtures): Source angles, world
     /// velocity, no spin. False when the entity has no dynamic body.

@@ -18,6 +18,8 @@ pub(super) struct NpcShadow {
     body: RigidBodyHandle,
     pub(super) mins: Vec3,
     pub(super) maxs: Vec3,
+    /// What last ended a move of it (`npc_contacts`).
+    pub(super) stop: super::npc_contacts::LastStop,
 }
 
 /// The hull box of an instance's entity: its class's, or the one a plain actor names.
@@ -76,6 +78,7 @@ impl Physics {
                 body,
                 mins,
                 maxs,
+                stop: Default::default(),
             },
         );
         collider

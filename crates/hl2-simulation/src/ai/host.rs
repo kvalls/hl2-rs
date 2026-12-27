@@ -493,6 +493,9 @@ fn flight_reach(physics: &Physics, leg: (Vec3, Vec3), hull: HullType, id: usize)
     }
 }
 
+/// What stops a flight.
+pub const FLIGHT_MASK: u32 = NPC_SOLID_MASK & !CONTENTS_MONSTER;
+
 /// A hull trace that only the world and props stop: birds pass through NPCs, each other and the
 /// player (HL2COLLISION_GROUP_CROW). NPC colliders are CONTENTS_MONSTER, so the mask leaves them
 /// out in one trace (tracing again past each NPC met cost up to nine sweeps in a swarm).
@@ -517,7 +520,7 @@ pub fn flight_trace_past(
         to,
         hull,
         Query {
-            contents_mask: NPC_SOLID_MASK & !CONTENTS_MONSTER,
+            contents_mask: FLIGHT_MASK,
             excluded_entities: past,
             ..Default::default()
         },

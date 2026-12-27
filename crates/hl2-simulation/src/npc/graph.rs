@@ -6,15 +6,12 @@ use super::{
 use crate::ai_hull::HullType;
 use crate::npc_probe::{self, Hull, NpcCollisionWorld, Query};
 use glam::Vec3;
-use source_assets::navigation::{Graph, Node};
+use source_assets::navigation::{Graph, Node, NODE_CLIMB, NODE_GROUND};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) mod triangulate;
 
 /// Usable node feet and each node's usable neighbors.
-/// NODE_GROUND and NODE_CLIMB (ai_node.h).
-const NODE_GROUND: u8 = 2;
-const NODE_CLIMB: u8 = 4;
 /// NODE_CLIMB_OFFSET and the climb node info bits (ai_node.h).
 const NODE_CLIMB_OFFSET: f32 = 8.;
 const CLIMB_OFF_FORWARD: u16 = 1 << 2;

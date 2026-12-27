@@ -1,6 +1,7 @@
 //! `debug_geometry`: what to draw over the frame. Mode 1 outlines what is under the crosshair, a
 //! brush or a prop, and describes it in a panel; mode 2 also outlines every other brush and prop
-//! on the screen, the nearest ones with their number.
+//! on the screen, the nearest ones with their number; mode 3 adds what NPCs move by to mode 1
+//! (`movement`).
 
 use super::Camera;
 use super::shape::{Index, Met, Pose, Shape, corners};
@@ -50,6 +51,8 @@ pub struct Survey {
     tick: usize,
     /// What mode 2 met, with the frame it was last met in.
     seen: BTreeMap<Shape, usize>,
+    /// Mode 3 (`movement`).
+    pub(super) movement: super::movement::Movement,
 }
 
 impl Survey {
@@ -74,7 +77,7 @@ impl Survey {
         let picker = brush::Picker::new(world, brush::VISIBLE);
         let details = self.crosshair(world, (camera, pose), &picker).map(|c| c.1);
         let focus = details.as_ref().map(|d| d.shape);
-        if mode >= 2 {
+        if mode == 2 {
             self.sweep(world, (camera, pose), &picker);
         } else {
             self.seen.clear();
@@ -292,7 +295,7 @@ fn hitgroup(group: i32) -> String {
     name.to_owned()
 }
 
-fn name(world: &World, shape: Shape) -> String {
+pub(super) fn name(world: &World, shape: Shape) -> String {
     let entity = |id: usize| {
         let e = &world.entities[id];
         let named = e.get("targetname").filter(|n| !n.is_empty());
@@ -310,7 +313,7 @@ fn name(world: &World, shape: Shape) -> String {
 }
 
 /// A shape's number, at the top left of what is seen of it.
-fn label(world: &World, shape: Shape, segments: &[[Vec2; 2]]) -> Option<(Vec2, String)> {
+pub(super) fn label(world: &World, shape: Shape, segments: &[[Vec2; 2]]) -> Option<(Vec2, String)> {
     let at = segments.iter().flatten().copied().reduce(Vec2::min)?;
     Some((at.max(Vec2::ZERO), name(world, shape)))
 }
@@ -327,7 +330,10 @@ pub(super) fn angles(rotation: Quat) -> Vec3 {
 }
 
 /// World edges on the image.
-fn edges_seen(camera: &Camera, edges: impl IntoIterator<Item = [Vec3; 2]>) -> Vec<[Vec2; 2]> {
+pub(super) fn edges_seen(
+    camera: &Camera,
+    edges: impl IntoIterator<Item = [Vec3; 2]>,
+) -> Vec<[Vec2; 2]> {
     let edges = edges.into_iter();
     edges.filter_map(|[a, b]| segment(camera, a, b)).collect()
 }
