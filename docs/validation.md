@@ -1,5 +1,25 @@
 # Local validation — 2026-10-05
 
+## Canals gallery progression check (2026-12-27)
+
+The officer template has four death outputs, each adding one to
+a different counter. They start at zero. Verify the copied outputs
+on each live child and the value before and after each accepted
+input. Check direct removal and repeated damage separately.
+
+| Threshold | Authored action |
+| --- | --- |
+| 3 | Enable the second maker |
+| 4 | Enable the third maker |
+| 5 | Enable the fourth maker |
+| 8 | Trigger the end relay, then check its APC relay request |
+
+The four makers have nominal counts of four, three, one and one.
+The eighth accepted addition triggers the final counter even though
+the nominal counts total nine. Distinguish an enabled maker, a
+successful spawn and a live child. The archived walk demonstrates
+only the first wave. No final counter values were available.
+
 ## Assault output regression check (2026-12-27)
 
 Windows, b38e1bfb and c9bc6d7b, isolated simulation library. The

@@ -1,5 +1,22 @@
 # MODLOG
 
+## 2026-12-27 · Canals gallery counter inputs
+
+- Agent/model — Codex Desktop, GPT-6 family only. The endpoint
+  reviewer checked the historical inputs and earlier conclusions.
+- Changed — Documented the counter thresholds and the full first
+  destination group. No source changes.
+- Why — An assault point clear does not establish a death or a
+  successful counter input.
+- Tested how — Checked the owned map connections with repeated
+  output names preserved. Compared all five first-group destinations
+  with the archived first transforms and reviewed the input log.
+- Result — The four matches hold. Three other destinations in that
+  group remain unobserved, including two tunnel destinations.
+- Still open — Connection inheritance on spawned copies and actual
+  delivery through the encounter remain unverified.
+- Next — Trace each accepted death and the next maker or relay.
+
 ## 2026-12-27 · Gallery movement, firing and map events
 
 - Agent/model — Codex Desktop, GPT-6 family only. The chronology

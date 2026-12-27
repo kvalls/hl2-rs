@@ -1,5 +1,13 @@
 # STATUS
 
+## Canals gallery progress (2026-12-27)
+
+Test the counter inputs on each spawned officer's death. The
+first wave was active in the archived walk, with all four officers
+still live at the end. No death input to these counters was logged.
+The earlier machine gun counter starts the encounter. The later
+gallery counter ends it at eight. The walk did not test that chain.
+
 ## Canals gallery and damage attribution (2026-12-27)
 
 A late chase failure does not show that the assault path failed.
