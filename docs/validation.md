@@ -1,5 +1,52 @@
 # Local validation — 2026-10-05
 
+## Pickup and hearing integration cases (2026-12-27)
+
+Run each case from a fresh state. These Windows simulation
+observations compare separate revisions.
+
+### Touching world weapons
+
+Run an inventory tick with a living player, a stationary reachable
+pickup, pistol weight 2, clip capacity 18 and crowbar weight 0.
+Touch at 14 steps of 15 ms. Use fallback deploy timing. Compare
+before reloading or changing selection.
+
+| Condition | b38e1bfb | c9bc6d7b |
+| --- | --- | --- |
+| Empty start, full pistol then crowbar | Pistol, no previous weapon | Crowbar, previous pistol |
+| Empty start, crowbar then full pistol | Pistol, previous crowbar | Same |
+| Holding crowbar, empty pistol, no reserve | Keeps crowbar in hand | Draws pistol |
+| Holding crowbar, empty pistol, one reserve | drawempty, ready at 1.176667 s | draw, ready at 1.010000 s |
+| Holding crowbar, one round loaded | draw, ready at 1.010000 s | Same |
+
+Both weapons are owned after each row. Check the owner, next
+attack, earliest attack and active secondary deadlines. Only the
+first row on b38e1bfb lacks the crowbar secondary deadline.
+On c9bc6d7b a blocked pistol stays visible and produces no
+history entry. A duplicate full pistol adds 18 reserve rounds
+and produces one ammo event. Check these independently of the
+switch decision.
+
+### Mixed sounds
+
+Send IgnoreDangerSounds for 1.5 s by name to a registered
+metrocop. Check queue length before and after the AI update.
+Use an unfinished idle stand, no enemy or recent sounds and two
+visible, ownerless sounds. Put PLAYER 32 units along X and DANGER
+96 along Y from the ear. Reverse insertion and swap distances
+in separate controls.
+
+At b38e1bfb one queued input drained. Both insertion orders left
+the player and no-danger conditions set. The first gather chose
+the danger origin and the face-sound schedule ran in Alert.
+At c9bc6d7b the trace showed delivery but nothing queued. Both
+hearing flags were present and the cop reached cower. Omitting
+the input or letting a 0.01 s interval expire produced cower
+in both revisions. The fixture lacks cover and both reported
+an unimplemented idle animation input. No claim about final
+orientation or the schedule in a populated level follows.
+
 ## Two order checks and a reflection control (2026-12-27)
 
 ### Gallery receivers

@@ -1,5 +1,27 @@
 # MODLOG
 
+## 2026-12-27 · Check pickup timing and mixed sounds
+
+- Agent/model — Codex Desktop, GPT-6 family only. Research
+  subagents reviewed the pickup and sound selection cases.
+- Changed — Added observations and test cases for pickup order,
+  attack deadlines, queued NPC inputs and mixed hearing.
+- Why — An inventory total misses a deployment delay. A trace of
+  a sent command cannot establish that the receiver handled it.
+- Tested how — Ran isolated Windows simulation tests at b38e1bfb
+  and c9bc6d7b with both pickup orders and nine hearing cases each.
+  Retained a launcher failure and a test helper scope error in
+  the first comparison builds. Corrected the test scope only.
+- Result — Empty deployment with one reserve round delayed the
+  next attack by one sixth of a second on b38e1bfb. The cop
+  suppressed the danger condition there but could still select
+  the same sound. c9bc6d7b reported the input unimplemented.
+- Still open — Controlled inputs, fallback draw times and forced
+  idle schedules. Model timing, merged behavior and retail play
+  remain untested.
+- Next — Check both sound admission orders and record the first
+  state decision. Verify attack readiness before automatic reload.
+
 ## 2026-12-27 · Gallery receivers, queue order and water coverage
 
 - Agent/model — Codex Desktop, GPT-6 family only. The endpoint

@@ -1,5 +1,22 @@
 # Sources and native research
 
+## Selecting an audible danger (2026-12-27)
+
+An audible sound can win selection while its danger condition
+is suppressed. In the reviewed reference path, another candidate
+must meet the current priority and be strictly closer. Given
+unlocked selection and separate audible stimuli, a player sound
+at 32 units considered first can survive a higher priority danger
+at 96. Reversing the list can preserve the danger instead.
+
+On b38e1bfb the idle test selected danger in both insertion
+orders. The first ideal state was Alert. Player alone left it
+Idle, even though it also selected the schedule to face a sound.
+Danger alone during suppression left the cop standing idle.
+Record actual list order, origin, flags and first ideal state
+before attributing any mismatch to suppression. The reference
+comparison is conditional. No native encounter was observed.
+
 ## Two distinct paths after an NPC disappears (2026-12-27)
 
 A gallery officer's own death outputs add to four separate counters.

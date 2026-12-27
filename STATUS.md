@@ -1,5 +1,15 @@
 # STATUS
 
+## Weapon readiness and NPC hearing (2026-12-27)
+
+Two integration checks now have measured outcomes for b38e1bfb
+and c9bc6d7b. An empty pistol acquired with one reserve round
+gives the same inventory but different next attack times. A
+metrocop hears the same combination of sounds but can cower or
+turn toward a sound depending on the revision. See validation
+for the exact controls. Both were isolated Windows library tests.
+No integrated build or ordinary encounter was tested here.
+
 ## Gallery response and coast reflection check (2026-12-27)
 
 A reduced Canals 01a test on b38e1bfb and c9bc6d7b connected
