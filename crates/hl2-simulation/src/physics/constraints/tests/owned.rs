@@ -196,7 +196,8 @@ fn owned_hopper_lifts_the_ramp_when_its_lock_breaks() {
     assert!(angle > 5., "{angle}");
 }
 
-/// d1_canals_08's baskets: the heavier one goes down to the ground, the other hangs as much higher.
+/// d1_canals_08's baskets: the heavier one goes down to the ground, the other hangs as much higher
+/// and swings out with the supplies that lie in it.
 #[test]
 #[ignore = "requires an installed owned HL2 copy"]
 fn owned_baskets_come_to_rest() {
@@ -205,7 +206,7 @@ fn owned_baskets_come_to_rest() {
     let built = baskets.map(|id| map.at(id).z);
     map.run(200);
     let rest = baskets.map(|id| map.at(id).z);
-    map.run(200);
+    map.run(800);
     let later = baskets.map(|id| map.at(id).z);
     let mass = baskets.map(|id| map.body(id).mass());
     eprintln!("{mass:.0?} kg, built at {built:.1?}, then at {rest:.1?} and {later:.1?}");
@@ -215,6 +216,26 @@ fn owned_baskets_come_to_rest() {
     let sleeps = |id: usize, map: &mut Map| map.body(id).is_sleeping();
     let asleep = baskets.map(|id| sleeps(id, &mut map));
     assert_eq!(asleep, [true; 2]);
+}
+
+/// The hanging basket swings after a push, and less and less.
+#[test]
+#[ignore = "requires an installed owned HL2 copy"]
+fn owned_pushed_basket_swings_out() {
+    let mut map = load("d1_canals_08");
+    let basket = map.id("basket2");
+    map.run(200);
+    let push = Vec3::new(12., 8., 0.) * SCALE;
+    map.body(basket).set_linvel(push, true);
+    let mut widest = [0f32; 2];
+    for turn in &mut widest {
+        for _ in 0..400 {
+            map.run(1);
+            *turn = turn.max(map.body(basket).angvel().length().to_degrees());
+        }
+    }
+    eprintln!("turns at most {widest:.0?} degrees/s");
+    assert!(widest[0] > 5. && widest[1] < widest[0], "{widest:?}");
 }
 
 /// d1_canals_03's stirrer passes 0.2 units above the ground of its basin, within the margin that

@@ -1,0 +1,9 @@
+# A character walks through a door a reload has moved: python3 .agents/skills/hl2-map-ext/scripts/map_test.py <this file>
+load a_ext.jsonc
+wait 6
+load b_ext.jsonc
+wait 6
+do sv_cheats 1
+do ent_fire go BeginSequence
+wait 12
+do map_dump near -3360 -848 64 40

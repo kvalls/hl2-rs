@@ -110,11 +110,8 @@ pub fn adjust_viewmodel_framing(
     changed
 }
 
-/// Debug-only shortcut bindings. Ordinary bindable F-keys remain available to the host.
-pub const OVERLAY_KEY: KeyCode = KeyCode::F1;
-pub const FLIGHT_KEY: KeyCode = KeyCode::F2;
+/// Keys of the open spawn menu.
 pub const SPAWN_KEYS: &[(KeyCode, crate::spawn::OverlayKey)] = &[
-    (KeyCode::F4, crate::spawn::OverlayKey::Toggle),
     (KeyCode::ArrowLeft, crate::spawn::OverlayKey::Left),
     (KeyCode::ArrowRight, crate::spawn::OverlayKey::Right),
     (KeyCode::Enter, crate::spawn::OverlayKey::Enter),

@@ -102,7 +102,7 @@ impl Suit<'_> {
 
 impl Scene {
     /// The charges in the air and the glowing hands, as particle systems.
-    pub fn charging_looks(&self) -> impl Iterator<Item = Playing> + '_ {
+    pub fn charging_looks(&self) -> impl Iterator<Item = Playing<'_>> + '_ {
         let Charging { charges, glows, .. } = &self.parts.charging;
         let flying = charges.iter().map(|c| {
             let out = c.arrived.is_some() || self.time >= c.until;

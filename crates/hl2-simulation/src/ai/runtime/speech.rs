@@ -296,7 +296,8 @@ impl AiRuntime {
             map: &world.name,
             gender: gender(model_of(world, id)),
             gagged: gagged(e),
-            scripted: npc_state == NpcState::Script || scene.script_holds(id),
+            scripted: !state.speak_while_scripting
+                && (state.in_script || npc_state == NpcState::Script || scene.script_holds(id)),
             in_scene: scene.in_running_scene(id),
             words_due: scene.scene_words_due(id),
             scene_speech: scene.speaks_in_scene(id),

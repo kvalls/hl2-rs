@@ -6,22 +6,13 @@ struct Window {
     frames: u32,
     maximum: f64,
 }
-const CAPACITY: usize = 128;
+const CAPACITY: usize = 3600;
+#[derive(Default)]
 pub(super) struct Windows {
     anchor: Option<(f64, f64)>,
-    completed: [Window; CAPACITY],
+    completed: Vec<Window>,
     total: usize,
     current: Window,
-}
-impl Default for Windows {
-    fn default() -> Self {
-        Self {
-            anchor: None,
-            completed: [Window::default(); CAPACITY],
-            total: 0,
-            current: Window::default(),
-        }
-    }
 }
 impl Windows {
     pub(super) fn observe(&mut self, now: f64, frame_ms: f64) {
@@ -38,14 +29,21 @@ impl Windows {
         self.current.frames += 1;
         self.current.maximum = self.current.maximum.max(frame_ms);
         if now - self.current.start >= 1. {
-            self.completed[self.total % CAPACITY] = self.current;
+            if self.completed.len() < CAPACITY {
+                if self.completed.capacity() == 0 {
+                    self.completed.reserve_exact(CAPACITY);
+                }
+                self.completed.push(self.current);
+            } else {
+                self.completed[self.total % CAPACITY] = self.current;
+            }
             self.total += 1;
             self.current = Window::default();
         }
     }
     pub(super) fn report(&self) -> serde_json::Value {
         let offset = self.anchor.map(|(clock, epoch)| epoch - clock);
-        let count = self.total.min(CAPACITY);
+        let count = self.total.min(self.completed.len());
         let windows = (self.total - count..self.total)
             .map(|i| self.completed[i % CAPACITY])
             .chain((self.current.frames > 0).then_some(self.current))
@@ -66,6 +64,10 @@ impl Windows {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn ordinary_play_never_allocates_window_buffer() {
+        assert_eq!(Windows::default().completed.capacity(), 0);
+    }
     #[test]
     fn windows_align_to_epoch_and_include_partial_tail_without_overlap() {
         let mut windows = Windows {
@@ -91,7 +93,8 @@ mod tests {
             anchor: Some((0., 1000.)),
             ..Default::default()
         };
-        for second in 1..=140 {
+        let total = CAPACITY as u32 + 12;
+        for second in 1..=total {
             windows.observe(f64::from(second), 1000.);
         }
         let report = windows.report();
@@ -99,7 +102,10 @@ mod tests {
         assert_eq!(rows.len(), CAPACITY);
         assert_eq!(report["dropped_windows"], 12);
         assert_eq!(rows[0]["start_unix_seconds"], 1012.);
-        assert_eq!(rows.last().unwrap()["end_unix_seconds"], 1140.);
+        assert_eq!(
+            rows.last().unwrap()["end_unix_seconds"],
+            1000. + f64::from(total)
+        );
         assert_eq!(
             Windows::default().report()["windows"],
             serde_json::json!([])

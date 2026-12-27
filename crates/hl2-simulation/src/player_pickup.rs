@@ -1,9 +1,9 @@
 //! +USE carry of small physics props: CPlayerPickupController (SDK
 //! weapon_physcannon.cpp), CHL2_Player::PickupObject / CBasePlayer::CanPickupObject
-//! (35 kg, 128 units) and CBasePlayer::FindUseEntity's traces. SDK behavior, not
+//! (35 kg, 128 units). What Use reaches is found in `player_use`. SDK behavior, not
 //! compared with retail; the hold shares the gravity gun's CGrabController port.
 use crate::{
-    entities::Scene,
+    entities::{number, Scene},
     gameplay::{Inventory, Weapon},
     grab::{self, GrabController, DOT_30DEGREE, HOLD_MAX_ERROR, SCALE},
     physics::{is_projectile_entity, Physics},
@@ -11,6 +11,8 @@ use crate::{
 };
 use glam::Vec3;
 use modkit_core::World;
+
+pub const USE_DENY: &str = "HL2Player.UseDeny";
 
 fn vector(v: Vec3) -> Vec3 {
     Vec3::new(v.x, v.y, v.z)
@@ -20,24 +22,28 @@ use std::collections::BTreeMap;
 /// CHL2_Player::PickupObject -> CanPickupObject(pObject, 35, 128).
 pub const MAX_MASS: f32 = 35.;
 pub const MAX_SIZE: f32 = 128.;
+/// SF_PHYSBOX_IGNOREUSE.
+const PHYSBOX_IGNORES_USE: u32 = 0x2000;
 /// player_throwforce (weapon_physcannon.cpp ConVar default).
 pub const THROW_FORCE: f32 = 1000.;
-
 /// CBasePlayer::CanPickupObject for our Rapier props: a dynamic (VPhysics, motion
-/// enabled) prop_physics body of at most 35 kg whose collision box is at most 128 on
+/// enabled) prop or supply body of at most 35 kg whose collision box is at most 128 on
 /// every axis (world AABB here; the SDK uses the OBB size), or one that a pickup sets moving.
-/// A func_physbox answers the use key unless SF_PHYSBOX_IGNOREUSE.
 pub fn can_pickup(world: &World, physics: &Physics, id: usize) -> bool {
-    // A thrown frag (CBaseGrenade::Use -> PickupObject) or a prop_physics.
+    // Thrown frags, physics props and loose CItem supplies expose PickupObject.
     if physics.no_pickup.contains(&id) {
         return false;
     }
     let grenade = is_projectile_entity(id) && physics.dynamic.contains_key(&id);
-    let usable = |e: &modkit_core::Entity| match e.class() {
-        "func_physbox" => crate::npc_makers::flags(e) & 0x2000 == 0,
-        class => crate::brush_solidity::is_breakable_prop(class),
-    };
-    if !grenade && !world.entities.get(id).is_some_and(usable) {
+    if !grenade
+        && !world.entities.get(id).is_some_and(|e| {
+            e.class().starts_with("prop_physics")
+                || e.class() == "item_item_crate"
+                || e.class() == "func_physbox"
+                    && number(e, "spawnflags", 0.) as u32 & PHYSBOX_IGNORES_USE == 0
+                || source_assets::models::supply_model(e.class()).is_some()
+        })
+    {
         return false;
     }
     let size = grab::half_extents(physics, id) * 2.;
@@ -49,45 +55,59 @@ impl Inventory {
     pub fn carrying(&self) -> bool {
         self.carry.is_some()
     }
-    /// +USE press. While carrying: ClearUseEntity -> Use(USE_OFF) -> Shutdown (drop).
-    /// Otherwise PickupObject on the prop that FindUseEntity selects. Returns what the press
-    /// goes to instead: a door, a button, a character.
-    pub fn player_use(
+    /// A Use press while carrying: ClearUseEntity -> Use(USE_OFF) -> Shutdown. True when
+    /// something was let go of, which is all that press does.
+    pub fn drop_carried(
         &mut self,
         weapons: &BTreeMap<String, Weapon>,
         world: &World,
         scene: &mut Scene,
         physics: &mut Physics,
+    ) -> bool {
+        let carried = self.carry.is_some();
+        self.carry_shutdown(weapons, physics, scene, world, false);
+        carried
+    }
+    /// ForceDropOfCarriedPhysObjects: out of the hands or the gravity gun.
+    pub fn force_drop(
+        &mut self,
+        weapons: &BTreeMap<String, Weapon>,
+        world: &World,
+        scene: &mut Scene,
+        physics: &mut Physics,
+    ) {
+        self.drop_carried(weapons, world, scene, physics);
+        self.physcannon_release(physics, scene, world, false);
+    }
+    /// PickupObject on the prop `id` the player used. `false` for what is not carried.
+    pub fn pick_up(
+        &mut self,
+        weapons: &BTreeMap<String, Weapon>,
+        (world, scene): (&World, &mut Scene),
+        physics: &mut Physics,
+        id: usize,
         view: &UseView,
-    ) -> Option<usize> {
-        if self.carry.is_some() {
-            self.carry_shutdown(weapons, physics, scene, world, false);
-            return None;
-        }
-        let found = scene.find_use(world, physics, view);
-        let [used, denied] = crate::player_use::SOUNDS;
-        if found.is_none_or(|found| !found.character) {
-            let sound = if found.is_some() { used } else { denied };
-            scene.sounds.push(sound.into());
-        }
-        let id = found?.entity;
+    ) -> bool {
         if !can_pickup(world, physics, id) {
-            return Some(id);
+            return false;
         }
-        scene.prop_player_used(world, id);
+        let (forward, feet) = (view.forward, view.feet);
         // Can't pick up what you're standing on.
         if physics
-            .impact_ray(view.feet + Vec3::Z * 2., -Vec3::Z, 4.)
+            .impact_ray(feet + Vec3::Z * 2., -Vec3::Z, 4.)
             .is_some_and(|hit| hit.entity == id)
         {
-            return None;
+            return true;
         }
         // Init: the active weapon must holster (CanHolster; a gravity gun that holds
         // something refuses).
         if !self.can_holster() || self.physcannon.held.is_some() {
-            return None;
+            return true;
         }
-        let mut grab = GrabController::attach(physics, id, view.forward, true, Some(DOT_30DEGREE))?;
+        let Some(mut grab) = GrabController::attach(physics, id, forward, true, Some(DOT_30DEGREE))
+        else {
+            return true;
+        };
         grab.carry_angles = crate::grab::CarryAngles::for_entity(world, id);
         self.holster_hooks(weapons, scene.time);
         // AttachEntity: the object's impact sound against the player as feedback
@@ -112,7 +132,7 @@ impl Inventory {
         }
         self.carry = Some(grab);
         scene.prop_physgun_pickup(world, id, crate::entities::PhysGunPickup::Player);
-        None
+        true
     }
     /// CBasePlayer::PostThink -> CPlayerPickupController::Use(USE_SET) every tick:
     /// attack held throws (player_throwforce x mass factor), attack2 held or a hold
@@ -135,7 +155,11 @@ impl Inventory {
             return;
         };
         let id = grab.entity;
-        if secondary || grab.error > HOLD_MAX_ERROR || !physics.dynamic.contains_key(&id) {
+        if secondary
+            || grab.error > HOLD_MAX_ERROR
+            || !physics.dynamic.contains_key(&id)
+            || scene.states.get(id).is_some_and(|state| state.killed)
+        {
             self.carry_shutdown(weapons, physics, scene, world, false);
             return;
         }
@@ -226,6 +250,25 @@ mod tests {
         physics.tick(0.015);
         physics
     }
+    /// A press of the Use key: lets go of what is carried, or picks up what is found.
+    #[allow(clippy::too_many_arguments)]
+    fn press(
+        inv: &mut Inventory,
+        weapons: &BTreeMap<String, Weapon>,
+        world: &World,
+        scene: &mut Scene,
+        physics: &mut Physics,
+        eye: Vec3,
+        forward: Vec3,
+        feet: Vec3,
+        crouched: bool,
+    ) -> bool {
+        let view = UseView::new(eye, forward, feet, crouched);
+        inv.drop_carried(weapons, world, scene, physics)
+            || scene.find_use(world, physics, &view).is_some_and(|found| {
+                inv.pick_up(weapons, (world, scene), physics, found.entity, &view)
+            })
+    }
     fn pistol() -> BTreeMap<String, Weapon> {
         BTreeMap::from([(
             "weapon_pistol".to_owned(),
@@ -250,9 +293,17 @@ mod tests {
         inv.give("weapon_pistol", &weapons, 0.);
         let eye = Vec3::Z * 64.;
         let forward = Vec3::new(1., 0., -0.2).normalize();
-        let view = UseView::new(eye, forward, Vec3::ZERO, false);
-        let other = inv.player_use(&weapons, &world, &mut scene, &mut physics, &view);
-        assert_eq!(other, None);
+        assert!(press(
+            &mut inv,
+            &weapons,
+            &world,
+            &mut scene,
+            &mut physics,
+            eye,
+            forward,
+            Vec3::ZERO,
+            false
+        ));
         assert!(inv.carrying());
         // EnableSprint(false): hl2_normspeed while carrying.
         assert_eq!(inv.player_max_speed(), Some(190.));
@@ -310,24 +361,56 @@ mod tests {
         let eye = Vec3::Z * 64.;
         let mut heavy = prop(Vec3::new(50., 0., 64.), 40.);
         let mut inv = Inventory::default();
-        let view = UseView::new(eye, Vec3::X, Vec3::ZERO, false);
-        let other = inv.player_use(&weapons, &world, &mut scene, &mut heavy, &view);
-        assert_eq!(other, None);
+        assert!(!press(
+            &mut inv,
+            &weapons,
+            &world,
+            &mut scene,
+            &mut heavy,
+            eye,
+            Vec3::X,
+            Vec3::ZERO,
+            false
+        ));
         assert!(!inv.carrying());
         // Out of PLAYER_USE_RADIUS: not found.
         let mut far = prop(Vec3::new(200., 0., 64.), 5.);
-        let view = UseView::new(eye, Vec3::X, Vec3::ZERO, false);
-        let other = inv.player_use(&weapons, &world, &mut scene, &mut far, &view);
-        assert_eq!(other, None);
+        assert!(!press(
+            &mut inv,
+            &weapons,
+            &world,
+            &mut scene,
+            &mut far,
+            eye,
+            Vec3::X,
+            Vec3::ZERO,
+            false
+        ));
         let mut light = prop(Vec3::new(50., 0., 64.), 5.);
-        let view = UseView::new(eye, Vec3::X, Vec3::ZERO, false);
-        let other = inv.player_use(&weapons, &world, &mut scene, &mut light, &view);
-        assert_eq!(other, None);
+        assert!(press(
+            &mut inv,
+            &weapons,
+            &world,
+            &mut scene,
+            &mut light,
+            eye,
+            Vec3::X,
+            Vec3::ZERO,
+            false
+        ));
         assert!(inv.carrying());
         // +USE again: Use(USE_OFF) -> Shutdown, gravity restored.
-        let view = UseView::new(eye, Vec3::X, Vec3::ZERO, false);
-        let other = inv.player_use(&weapons, &world, &mut scene, &mut light, &view);
-        assert_eq!(other, None);
+        assert!(press(
+            &mut inv,
+            &weapons,
+            &world,
+            &mut scene,
+            &mut light,
+            eye,
+            Vec3::X,
+            Vec3::ZERO,
+            false
+        ));
         assert!(!inv.carrying());
         assert_eq!(light.bodies[light.dynamic[&0]].gravity_scale(), 0.);
     }
@@ -365,6 +448,13 @@ mod tests {
                 radius: 250.,
                 mass: 0.,
                 lifetime: 3.,
+                model: None,
+                path: Vec::new(),
+                speed: 0.,
+                fly_sound: None,
+                homing: None,
+                target: None,
+                gravity_scale: 1.,
             },
             &mut scene,
         );
@@ -387,9 +477,17 @@ mod tests {
         // Looking down at the grenade from standing height (FindUseEntity's eye line).
         let eye = Vec3::Z * 64.;
         let forward = (Vec3::new(40., 0., 4.) - eye).normalize();
-        let view = UseView::new(eye, forward, Vec3::ZERO, false);
-        let other = inv.player_use(&weapons, &world, &mut scene, &mut physics, &view);
-        assert_eq!(other, None);
+        assert!(press(
+            &mut inv,
+            &weapons,
+            &world,
+            &mut scene,
+            &mut physics,
+            eye,
+            forward,
+            Vec3::ZERO,
+            false
+        ));
         assert!(inv.carrying());
         assert_eq!(inv.carry.as_ref().unwrap().entity, frag);
         // Held: lifted off the floor in front of the eye; the fuse keeps running and

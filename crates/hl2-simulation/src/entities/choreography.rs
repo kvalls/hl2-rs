@@ -20,8 +20,8 @@ const MOUTH_HEIGHT: f32 = 64.;
 mod actors;
 pub(super) mod control;
 pub(super) mod facing;
-mod movement;
-mod pose;
+pub(super) mod movement;
+pub(super) mod pose;
 mod resume;
 pub(super) mod scene_lock;
 pub(crate) mod spoken;
@@ -102,19 +102,16 @@ impl Scene {
         target: &str,
         origin: Vec3,
         yaw: f32,
-    ) -> bool {
-        let Some(id) = world
+    ) -> Option<usize> {
+        let id = world
             .entities
             .iter()
             .enumerate()
             .find(|(id, e)| e.is_actor() && !self.states[*id].killed && e.is_named(target))
-            .map(|(id, _)| id)
-        else {
-            return false;
-        };
+            .map(|(id, _)| id)?;
         self.states[id].origin = origin;
         self.states[id].rotation = physics::angles(Vec3::new(0., yaw, 0.));
-        true
+        Some(id)
     }
 
     fn scene_look_target(
@@ -324,78 +321,6 @@ impl Scene {
         }
     }
 
-    /// MaintainLookTargets: blend this tick's interests into each NPC's head control.
-    pub(super) fn update_heads(&mut self, world: &World, dt: f32) {
-        let mut actors: BTreeSet<usize> = self.look_targets.actors().collect();
-        actors.extend(self.heads.keys().copied());
-        for actor in actors {
-            let state = &self.states[actor];
-            if state.killed || !crate::attention::is_flex_actor(self.ent(world, actor).class()) {
-                self.heads.remove(&actor);
-                continue;
-            }
-            // Outside the player's PVS the head control keeps its last values.
-            if !self.look_targets.in_pvs(actor) {
-                continue;
-            }
-            // CAI_BaseActor: eye position from the animated "eyes" attachment; self-interest
-            // and the head frame follow the animated "forward" attachment.
-            let frames = self.attachment_frames(world, actor, &["eyes", "forward"]);
-            let state = &self.states[actor];
-            let eye = frames[0].map_or(state.origin + Vec3::Z * 64., |m| m.w_axis.truncate());
-            let frame = frames[1].map_or(glam::Mat3::from_quat(state.rotation), |m| {
-                glam::Mat3::from_mat4(m)
-            });
-            let forward = frame.x_axis;
-            // Active interests (random, then explicit) at their ramped Interest(), scaled by
-            // HeadTargetValidity; targets are eye positions (CAI_InterestTarget_t::
-            // GetPosition -> EyePosition).
-            let now = self.time;
-            let targets = self
-                .look_targets
-                .active(actor)
-                .filter_map(|interest| {
-                    let value = interest.interest(now);
-                    let position = match interest.target {
-                        crate::attention::Target::Entity(t) if t == actor => {
-                            return Some((forward, value));
-                        }
-                        target => self.look_position(world, target)?,
-                    };
-                    let validity = crate::attention::head_target_validity(eye, forward, position);
-                    Some((position - eye, value * validity))
-                })
-                .collect::<Vec<_>>();
-            let head = self.heads.entry(actor).or_default();
-            head.update(&targets, frame, dt);
-            if targets.is_empty() && head.influence == 0. && head.goal.length() < 0.01 {
-                self.heads.remove(&actor);
-            }
-        }
-    }
-
-    /// Sequence sampling uses the paused choreography clock, not wall/game time.
-    pub fn animation_time(&self, id: usize) -> f32 {
-        let Some(state) = self.states.get(id) else {
-            return 0.;
-        };
-        if let Some(time) = state.animation_time_override {
-            return time;
-        }
-        if let Some(movement) = &state.movement_animation {
-            return movement.elapsed;
-        }
-        let event = state.scene_animation.as_ref().and_then(|a| {
-            let scene = self.choreography.get(&a.owner)?;
-            let elapsed = scene.playback.as_ref()?.elapsed;
-            Some((elapsed, scene.data.events[a.event].start))
-        });
-        if let Some((elapsed, start)) = event {
-            return (elapsed - start as f64).max(0.) as f32;
-        }
-        (self.time - state.animation_started).max(0.) as f32
-    }
-
     /// Read-only capture metadata; this neither advances nor resolves scene readiness.
     pub fn choreography_states(&self, world: &World) -> Vec<ChoreographyState> {
         self.choreography
@@ -472,7 +397,7 @@ impl Scene {
             })
     }
 
-    fn restore_scene_animation(&mut self, actor: usize) {
+    pub(super) fn restore_scene_animation(&mut self, actor: usize) {
         let state = &mut self.states[actor];
         if let Some(animation) = state.scene_animation.take() {
             // A walk that the scene still waits for shows over its sequence.

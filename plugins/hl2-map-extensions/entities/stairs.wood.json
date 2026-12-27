@@ -1,0 +1,12 @@
+{
+  "id": "stairs.wood",
+  "kind": "stairs",
+  "max_rise": 8,
+  "tread": 12,
+  "width": 48,
+  "headroom": 96,
+  "treads": "floor.wood",
+  "risers": "floor.wood",
+  "sides": "floor.wood",
+  "beams": "trim.wood"
+}

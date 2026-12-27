@@ -76,8 +76,7 @@ impl Scene {
         physics: &mut Physics,
         player: Passenger,
     ) -> Option<Ride> {
-        let waiting = self.vehicles.boarding.is_some() || self.vehicles.arriving.is_some();
-        if self.vehicles.ride.is_none() && !waiting {
+        if !self.vehicles.takes_player() {
             return None;
         }
         let mut vehicles = std::mem::take(&mut self.vehicles);

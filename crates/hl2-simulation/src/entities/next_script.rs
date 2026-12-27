@@ -62,7 +62,7 @@ impl Scene {
         }
         self.fire(id, "OnPostIdleEndSequence", actor);
         if over {
-            self.remove(id);
+            self.remove_entity(id);
         }
     }
 

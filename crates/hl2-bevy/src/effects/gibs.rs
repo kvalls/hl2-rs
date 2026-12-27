@@ -4,8 +4,8 @@ use crate::{gameplay::Gameplay, rendering};
 use bevy::{
     asset::Assets,
     prelude::{
-        AlphaMode, Commands, Component, Mesh3d, MeshMaterial3d, Query, Res, ResMut, Transform,
-        Visibility, With,
+        AlphaMode, Bundle, Commands, Component, Entity, Mesh3d, MeshMaterial3d, Query, Res, ResMut,
+        Transform, Visibility, With,
     },
 };
 
@@ -27,19 +27,66 @@ pub fn gib_models(world: &modkit_core::World) -> std::collections::BTreeSet<(Str
                     .iter()
                     .find(|(set, _)| set.starts_with(name))
             });
-            if let Some((_, models)) = set.filter(|_| data.health > 0. && data.breakable_count > 0)
-            {
+            if let Some((_, models)) = set.filter(|_| data.breakable_count > 0) {
                 for model in models {
                     gibs.insert((model.clone(), data.breakable_skin));
                 }
             }
         }
     }
+    for entity in &world.entities {
+        let Some(name) = source_assets::models::brush_chunk_set(entity) else {
+            continue;
+        };
+        if let Some((_, models)) = world
+            .breakable_chunks
+            .iter()
+            .find(|(set, _)| set.starts_with(name))
+        {
+            for model in models {
+                gibs.insert((model.clone(), 0));
+            }
+        }
+    }
+    gibs.extend(source_assets::models::shooter_models(world));
     gibs
 }
 
-#[derive(Component)]
+#[derive(Component, Clone)]
 pub(crate) struct GibDraw;
+
+pub(super) fn spawn_fading_parts<B: Bundle + Clone>(
+    commands: &mut Commands,
+    parts: &[ModelPart],
+    materials: &mut Assets<rendering::SourceMaterial>,
+    transform: Transform,
+    extra: B,
+) -> Vec<(
+    Entity,
+    bevy::asset::Handle<rendering::SourceMaterial>,
+    AlphaMode,
+)> {
+    let mut spawned = Vec::with_capacity(parts.len());
+    for (mesh, material) in parts {
+        let Some(own) = materials.get(material).cloned() else {
+            continue;
+        };
+        let alpha = own.alpha;
+        let own = materials.add(own);
+        let entity = commands
+            .spawn((
+                crate::campaign::MapOwned,
+                Mesh3d(mesh.clone()),
+                MeshMaterial3d(own.clone()),
+                transform,
+                Visibility::Visible,
+                extra.clone(),
+            ))
+            .id();
+        spawned.push((entity, own, alpha));
+    }
+    spawned
+}
 
 /// Gibs use studio lighting (GetAmbientLightColor + direct light calculation) evaluated
 /// at its center like other studio models, and alpha-blended while SUB_FadeOut runs.
@@ -50,7 +97,14 @@ pub fn present_gibs(
     mut materials: ResMut<Assets<rendering::SourceMaterial>>,
     mut draws: Query<&mut Transform, With<GibDraw>>,
 ) {
-    let live: std::collections::BTreeSet<u64> = game.gibs.active.iter().map(|g| g.id).collect();
+    let pieces = &game.scene.breakable_surfs.pieces;
+    let live: std::collections::BTreeSet<u64> = game
+        .gibs
+        .active
+        .iter()
+        .map(|g| g.id)
+        .chain(pieces.iter().map(|p| p.id))
+        .collect();
     let gone: Vec<u64> = effects
         .gibs
         .keys()
@@ -68,42 +122,44 @@ pub fn present_gibs(
     }
     effects.gib_draws = 0;
     let lighting = game.world.lighting.as_deref();
-    for gib in &game.gibs.active {
-        let transform = rendering::entity_transform(gib.position, gib.rotation);
-        if !effects.gibs.contains_key(&gib.id) {
+    let props = game.gibs.active.iter().map(|g| {
+        (
+            g.id,
+            g.position,
+            g.rotation,
+            g.alpha,
+            g.model.as_str(),
+            g.skin,
+        )
+    });
+    let panes = pieces.iter().map(|p| {
+        (
+            p.id,
+            p.position,
+            p.rotation,
+            255,
+            hl2_simulation::breakable_surf::falling::MODEL,
+            p.body,
+        )
+    });
+    for (id, position, rotation, alpha, model, variant) in props.chain(panes) {
+        let transform = rendering::entity_transform(position, rotation);
+        if !effects.gibs.contains_key(&id) {
             let parts: Vec<ModelPart> = effects
                 .grenade_meshes
-                .get(&gib.render_key())
+                .get(&hl2_simulation::gibs::render_key(model, variant))
                 .cloned()
                 .unwrap_or_default();
-            let mut spawned = Vec::new();
-            for (mesh, material) in parts {
-                let Some(own) = materials.get(&material).cloned() else {
-                    continue;
-                };
-                let alpha = own.alpha;
-                let own = materials.add(own);
-                let entity = commands
-                    .spawn((
-                        crate::campaign::MapOwned,
-                        Mesh3d(mesh),
-                        MeshMaterial3d(own.clone()),
-                        transform,
-                        Visibility::Visible,
-                        GibDraw,
-                    ))
-                    .id();
-                spawned.push((entity, own, alpha));
-            }
-            effects.gibs.insert(gib.id, spawned);
+            let spawned =
+                spawn_fading_parts(&mut commands, &parts, &mut materials, transform, GibDraw);
+            effects.gibs.insert(id, spawned);
         }
-        let center = gib.position;
-        let refresh = effects
-            .gib_state
-            .get(&gib.id)
-            .is_none_or(|(last, alpha)| last.distance_squared(center) >= 1. || *alpha != gib.alpha);
-        effects.gib_draws += effects.gibs[&gib.id].len();
-        let parts = &effects.gibs[&gib.id];
+        let center = position;
+        let refresh = effects.gib_state.get(&id).is_none_or(|(last, old_alpha)| {
+            last.distance_squared(center) >= 1. || *old_alpha != alpha
+        });
+        effects.gib_draws += effects.gibs[&id].len();
+        let parts = &effects.gibs[&id];
         for (entity, material, authored) in parts {
             if let Ok(mut current) = draws.get_mut(*entity) {
                 *current = transform;
@@ -116,15 +172,15 @@ pub fn present_gibs(
                     m.lighting =
                         rendering::ModelLighting::from_state(&data.state_at(center), false);
                 }
-                m.tint.w = f32::from(gib.alpha) / 255.;
+                m.tint.w = f32::from(alpha) / 255.;
                 // kRenderTransTexture once the fade starts.
-                m.alpha = if gib.alpha < 255 {
+                m.alpha = if alpha < 255 {
                     AlphaMode::Blend
                 } else {
                     *authored
                 };
             }
         }
-        effects.gib_state.insert(gib.id, (center, gib.alpha));
+        effects.gib_state.insert(id, (center, alpha));
     }
 }

@@ -1,5 +1,5 @@
 //! Material blending and opaque/masked effect prepass contract.
-use super::{EffectKey, EffectMaterial};
+use super::EffectMaterial;
 use bevy::{
     mesh::MeshVertexBufferLayoutRef,
     pbr::{MaterialPipeline, MaterialPipelineKey},
@@ -11,8 +11,14 @@ use bevy::{
     shader::ShaderRef,
 };
 impl Material for EffectMaterial {
+    fn vertex_shader() -> ShaderRef {
+        "shaders/effects.wesl".into()
+    }
     fn fragment_shader() -> ShaderRef {
         "shaders/effects.wesl".into()
+    }
+    fn prepass_vertex_shader() -> ShaderRef {
+        "shaders/effects_depth.wesl".into()
     }
     fn prepass_fragment_shader() -> ShaderRef {
         "shaders/effects_depth.wesl".into()
@@ -36,16 +42,18 @@ impl Material for EffectMaterial {
         key: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
         descriptor.primitive.cull_mode = None;
-        if let Some((fragment, fade)) =
-            (descriptor.fragment.as_mut()).zip(fog_fade(key.bind_group_data))
-        {
-            fragment.shader_defs.push(fade.into());
-        }
         if key.bind_group_data.ignore_z
             && let Some(depth) = descriptor.depth_stencil.as_mut()
         {
             depth.depth_compare = Some(CompareFunction::Always);
             depth.depth_write_enabled = Some(false);
+        }
+        if matches!(
+            key.bind_group_data.kind,
+            ADDITIVE | hl2_simulation::projectile_visuals::KIND_ALPHA_ADD
+        ) && let Some(fragment) = descriptor.fragment.as_mut()
+        {
+            fragment.shader_defs.push("EFFECT_ADDITIVE".into());
         }
         if let Some(blend) = effect_blend(key.bind_group_data.kind) {
             for target in descriptor
@@ -58,22 +66,15 @@ impl Material for EffectMaterial {
                 target.blend = Some(blend);
             }
         }
+        crate::rendering::shader_variants::tag(descriptor);
         Ok(())
     }
 }
-/// What distance fog makes of a sprite (`sprite_dx9.cpp`): one that adds goes to black, others to
-/// the fog's colour.
-fn fog_fade(key: EffectKey) -> Option<&'static str> {
-    let adds = matches!(
-        key.kind,
-        3 | hl2_simulation::projectile_visuals::KIND_ALPHA_ADD
-    );
-    let fade = if adds { "FOG_TO_BLACK" } else { "FOG_TO_COLOR" };
-    key.fogged.then_some(fade)
-}
+/// The sprite kind that blends by pure addition (source alpha, one): its quads commute.
+pub(super) const ADDITIVE: usize = 3;
 fn effect_blend(kind: usize) -> Option<BlendState> {
     match kind {
-        3 => Some(BlendState {
+        ADDITIVE => Some(BlendState {
             color: BlendComponent {
                 src_factor: BlendFactor::SrcAlpha,
                 dst_factor: BlendFactor::One,
@@ -111,18 +112,6 @@ fn effect_blend(kind: usize) -> Option<BlendState> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn fog_takes_sprites_by_their_blending_and_leaves_particles() {
-        let sprite = |kind, fogged| EffectKey {
-            kind,
-            ignore_z: false,
-            fogged,
-        };
-        assert_eq!(fog_fade(sprite(2, true)), Some("FOG_TO_COLOR"));
-        assert_eq!(fog_fade(sprite(3, true)), Some("FOG_TO_BLACK"));
-        assert_eq!(fog_fade(sprite(3, false)), None);
-    }
 
     #[test]
     fn decal_modulate_blends_both_terms_and_keeps_the_frame_alpha() {

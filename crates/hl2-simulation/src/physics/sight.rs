@@ -55,7 +55,19 @@ impl Physics {
     pub fn sight_ray(&self, from: Vec3, to: Vec3, ignore: &[usize]) -> Option<Vec3> {
         let past = &self.world_sides.looked_past;
         let keep = |id: usize| !past.contains(&id) && meets(id, ignore);
-        self.masked_ray(from, to, MASK_BLOCKLOS, &keep)
+        self.masked_sight_ray(from, to, MASK_BLOCKLOS, &keep)
             .map(|hit| hit.position)
+    }
+
+    /// Whether something stops a look, whatever is met first: cheaper than [`Self::sight_ray`].
+    pub fn sight_blocked(&self, from: Vec3, to: Vec3, ignore: &[usize]) -> bool {
+        let past = &self.world_sides.looked_past;
+        let keep = |id: usize| !past.contains(&id) && meets(id, ignore);
+        self.masked_ray_blocked(super::rays::SIGHT_GROUPS, from, to, MASK_BLOCKLOS, &keep)
+    }
+
+    /// Whether what the player sees by, of the entities `keep` allows, covers the way `from` `to`.
+    pub fn view_blocked(&self, from: Vec3, to: Vec3, keep: &dyn Fn(usize) -> bool) -> bool {
+        self.masked_ray_blocked(super::rays::SIGHT_GROUPS, from, to, 0x0200_400b, keep)
     }
 }

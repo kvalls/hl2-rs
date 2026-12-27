@@ -123,6 +123,35 @@ impl Volume {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_point_is_in_the_liquid_whose_brush_holds_it() {
+        // A cube of 16 units around `x`, its top cut off by a slope.
+        let pool = |x: f32, contents| {
+            let sides = Vec3::AXES.into_iter().flat_map(|n| [n, -n]);
+            let mut planes: Vec<_> = sides
+                .map(|normal| Plane {
+                    normal,
+                    distance: 8. + normal.x * x,
+                })
+                .collect();
+            let normal = Vec3::new(1., 0., 1.).normalize();
+            planes.push(Plane {
+                normal,
+                distance: normal.x * x,
+            });
+            Brush { planes, contents }
+        };
+        let brushes = [pool(0., 0x20), pool(100., CONTENTS_SLIME), pool(200., 1)];
+        let liquids = Liquids::new(&brushes);
+        assert_eq!(liquids.at(Vec3::Z * -4.), Some(Liquid::Water));
+        assert_eq!(liquids.at(Vec3::new(4., 0., 4.)), None, "over the slope");
+        assert_eq!(liquids.at(Vec3::Z * -9.), None, "under the floor");
+        let slime = liquids.at(Vec3::new(100., 0., -4.));
+        assert_eq!(slime, Some(Liquid::Slime));
+        assert_eq!(liquids.at(Vec3::new(200., 0., -4.)), None, "solid");
+        assert!(Liquids::new(&brushes[2..]).is_empty());
+    }
+
     fn pool(min: Vec3, max: Vec3) -> Brush {
         let planes = Vec3::AXES.into_iter().enumerate().flat_map(|(axis, unit)| {
             let plane = |normal, distance| Plane { normal, distance };

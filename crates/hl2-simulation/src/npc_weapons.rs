@@ -14,6 +14,9 @@ use serde::Serialize;
 use source_assets::{keyvalues, vpk::Vfs};
 use std::collections::BTreeMap;
 
+mod shots;
+pub use shots::{shot_directions, MountedGun, NpcShot};
+
 /// npcevent.h weapon animation events.
 pub const EVENT_WEAPON_MELEE_HIT: i32 = 3001;
 pub const EVENT_WEAPON_SMG1: i32 = 3002;
@@ -464,6 +467,51 @@ pub fn campaign_loadout(npc_class: &str) -> &'static [&'static str] {
         .find(|(c, _)| c.eq_ignore_ascii_case(npc_class))
         .map_or(&[], |(_, w)| *w)
 }
+/// The weapons the map's own NPCs carry: `additionalequipment` (map NPCs, templates, makers),
+/// `<npc>,GiveWeapon` outputs, and `extra`. Retail creates (and so precaches,
+/// `CBaseCombatWeapon::Precache`, viewmodel included) each of these weapon entities with
+/// the map, which the player can then pick up when the NPC drops it.
+pub fn equipped_npc_weapons(
+    world: &modkit_core::World,
+    extra: &std::collections::BTreeSet<String>,
+) -> std::collections::BTreeSet<String> {
+    let named = |weapon: &str| {
+        let lower = weapon.trim().to_ascii_lowercase();
+        (!lower.is_empty() && lower != "0" && lower != "none").then_some(lower)
+    };
+    let mut equipped: std::collections::BTreeSet<String> =
+        extra.iter().filter_map(|w| named(w)).collect();
+    equipped.extend(
+        world
+            .entities
+            .iter()
+            .filter_map(|e| e.get("additionalequipment").and_then(named)),
+    );
+    for given in given_weapons(world).into_values() {
+        equipped.extend(given.iter().filter_map(|w| named(w)));
+    }
+    equipped
+}
+/// NPC weapons required on `world`: what its NPCs carry (`equipped_npc_weapons`) and the
+/// pooled template classes' campaign/default weapons.
+pub fn required_npc_weapons(
+    world: &modkit_core::World,
+    extra: &std::collections::BTreeSet<String>,
+) -> std::collections::BTreeSet<String> {
+    let mut required = equipped_npc_weapons(world, extra);
+    for entity in &world.entities {
+        if let Some(label) = entity.get(crate::ai::spawn::POOL_KEY) {
+            for &weapon in campaign_loadout(entity.class()) {
+                required.insert(weapon.to_owned());
+            }
+            let default = crate::ai::spawn::default_weapon(label);
+            if !default.is_empty() {
+                required.insert(default.to_owned());
+            }
+        }
+    }
+    required
+}
 /// The weapons an NPC class can be given, for bits_CAP_USE_WEAPONS classes: its
 /// campaign loadout (equipped at spawn without Weapon_CanUse) first, then the other
 /// weapons Weapon_CanUse accepts on its model's activities (upper case; NPC pickups).
@@ -815,78 +863,6 @@ pub fn vector_vectors(forward: Vec3) -> (Vec3, Vec3) {
         let up = right.cross(forward).normalize_or_zero();
         (right, up)
     }
-}
-
-/// A FireBullets request from an NPC weapon, resolved by the host's bullet path.
-#[derive(Clone, Debug, Serialize)]
-pub struct NpcShot {
-    pub attacker: usize,
-    pub weapon: String,
-    pub origin: Vec3,
-    /// Pellet directions (spread already applied).
-    pub directions: Vec<Vec3>,
-    pub damage: f32,
-    pub ammo_type: String,
-    /// Tracer on this shot (every `tracer_freq` bullets).
-    pub tracer: bool,
-    /// An RPG launch (CMissile::Create along `directions[0]`) instead of bullets.
-    pub missile: bool,
-    /// A func_tank fired it; its attacker is who mans the gun, `usize::MAX` for the player.
-    pub gun: Option<MountedGun>,
-}
-
-/// What a func_tank's bullets have of their own.
-#[derive(Clone, Copy, Debug, Serialize)]
-pub struct MountedGun {
-    pub tank: usize,
-    /// What it hangs on, which its bullets pass.
-    pub model: Option<usize>,
-    /// What one takes of the player (`bullet_damage_vs_player`).
-    pub player_damage: f32,
-    /// Its tracers are the AR2's; its hits are not (CFuncTank has no DoImpactEffect).
-    pub ar2_tracer: bool,
-}
-
-impl NpcShot {
-    /// The entities its bullets pass: the shooter, and a mounted gun with its model.
-    pub fn passes(&self) -> [usize; 3] {
-        let gun = self.gun.map_or(self.attacker, |gun| gun.tank);
-        let model = self.gun.and_then(|gun| gun.model).unwrap_or(gun);
-        [self.attacker, gun, model]
-    }
-
-    /// GetTracerType: "AR2Tracer".
-    pub fn ar2_tracer(&self) -> bool {
-        self.weapon == "weapon_ar2" || self.gun.is_some_and(|gun| gun.ar2_tracer)
-    }
-}
-
-/// GetActualShootTrajectory for a shot from `origin` at a target point (the enemy's
-/// LKP plus its noisy BodyTarget offset): the proficiency spread with the focus-scaled
-/// bias (GetSpreadBias: ai_spread_pattern_focus_time 0.8 s after the enemy became
-/// valid), then, for weapons whose FireBullets spreads again, one direction per pellet.
-pub fn shot_directions(
-    spec: &FireSpec,
-    proficiency: Proficiency,
-    origin: Vec3,
-    target: Vec3,
-    since_valid_enemy: f32,
-    uniform: &mut dyn FnMut() -> f32,
-) -> Vec<Vec3> {
-    let (scale, bias) = spec.proficiency[proficiency.index()];
-    let focus = (since_valid_enemy.max(0.) / 0.8).min(1.);
-    let aim = apply_spread(
-        target - origin,
-        vector_cone(spec.cone_degrees) * scale,
-        bias * focus,
-        uniform,
-    );
-    if spec.precalculated {
-        return vec![aim];
-    }
-    (0..spec.pellets)
-        .map(|_| apply_spread(aim, vector_cone(spec.cone_degrees), 1., uniform))
-        .collect()
 }
 
 /// What an operator's weapon animation event did.
@@ -1302,6 +1278,75 @@ mod tests {
         assert!(citizen.starts_with(&["weapon_smg1".to_owned()]));
         assert!(usable("npc_zombie", "models/zombie/classic.mdl").is_empty());
     }
+    #[test]
+    fn required_npc_weapons_limits_unpooled_maps_and_tracks_pool_and_outputs() {
+        use std::collections::BTreeSet;
+        let world = modkit_core::World {
+            entities: vec![
+                modkit_core::Entity {
+                    properties: vec![("classname".into(), "npc_citizen".into())],
+                },
+                modkit_core::Entity {
+                    properties: vec![
+                        ("classname".into(), "npc_metropolice".into()),
+                        ("additionalequipment".into(), "weapon_stunstick".into()),
+                    ],
+                },
+                modkit_core::Entity {
+                    properties: vec![
+                        ("classname".into(), "logic_auto".into()),
+                        (
+                            "OnMapSpawn".into(),
+                            "alyx,GiveWeapon,weapon_alyxgun,0,-1".into(),
+                        ),
+                    ],
+                },
+            ],
+            ..Default::default()
+        };
+        assert_eq!(
+            required_npc_weapons(&world, &BTreeSet::new()),
+            ["weapon_stunstick", "weapon_alyxgun"]
+                .into_iter()
+                .map(str::to_owned)
+                .collect()
+        );
+        let extra: BTreeSet<String> = ["weapon_smg1".to_owned(), "none".to_owned()]
+            .into_iter()
+            .collect();
+        let mut with_pool = world;
+        with_pool.entities.push(modkit_core::Entity {
+            properties: vec![
+                ("classname".into(), "npc_combine_s".into()),
+                (
+                    crate::ai::spawn::POOL_KEY.into(),
+                    "npc_combine_s_elite".into(),
+                ),
+            ],
+        });
+        assert_eq!(
+            required_npc_weapons(&with_pool, &extra),
+            [
+                "weapon_stunstick",
+                "weapon_alyxgun",
+                "weapon_smg1",
+                "weapon_ar2",
+                "weapon_shotgun",
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
+        );
+        // What the map's NPCs carry leaves out the developer spawn pools' loadouts.
+        assert_eq!(
+            equipped_npc_weapons(&with_pool, &extra),
+            ["weapon_stunstick", "weapon_alyxgun", "weapon_smg1"]
+                .into_iter()
+                .map(str::to_owned)
+                .collect()
+        );
+    }
+
     #[test]
     fn humanoid_model_preloads_cover_every_acttable_result_of_their_weapons() {
         let preloaded = source_assets::models::HUMANOID_AI_ACTIVITIES;

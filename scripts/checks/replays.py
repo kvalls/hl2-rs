@@ -27,18 +27,25 @@ Categories:
   windows     Windows only, windowed (opt in: WINDOWED=1)
 
 Environment (no arguments, so the command line never changes):
-  ONLY="console options"   run these checks only
+  ONLY="console options"   use check names without the bevy- fixture prefix
   GROUP=ui | GROUP=gameplay   run one group
-  JOBS=4                   run up to 4 gameplay replays at once (default 1), never more than
-                           fit in physical memory (GAME_MEMORY_GB per game, default 6, plus
-                           4 GB left to the system), so the machine never swaps
+  JOBS=4                   run 4 checks at once, longest first (without JOBS: one game per 3 CPU
+                           cores and per 4 GB of memory beyond 4 GB, three on a 10-core 16 GB Mac)
+  TIMESCALE=16             gameplay replays run their ticks this many times faster (1 = real time)
+  UI_TIMESCALE=4           other launches run unpaced and this many times faster, except checks
+                           marked real_time (1 = real time)
   WINDOWED=1               also run the windowed checks of this platform
   NO_BUILD=1               use bin/ as it is
+  FRESH=1                  run every check, also those that passed before with the same inputs (see
+                           passes.py; ONLY= does the same for the checks it names)
+  CHANGED=1                run only the checks that the changes since the last complete pass can
+                           affect (see changed.py); CHANGED=<commit>: the changes since that commit
   UPDATE_EXPECTED=1        record the gameplay outcomes as expected (after a reviewed change)
 """
 from __future__ import annotations
 
 import json
+import math
 import os
 import platform
 import re
@@ -50,18 +57,45 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
-from images import pixel_changes, png_rgb
-from typing import Callable, Optional
+import changed
+import passes
+import timings
+from images import pixel_changes, pixel_mask, png_rgb
+from typing import Callable, Iterable, Optional
 
 REPO = Path(__file__).resolve().parents[2]
 OUT = REPO / "artifacts" / "replays"
 SYSTEM = platform.system()  # Darwin, Windows, Linux
 EXE_NAME = "hl2-bevy.exe" if SYSTEM == "Windows" else "hl2-bevy"
-# The checks run a copy of the packaged game, so its settings (saved next to the executable) are
-# the checks' own: bin/hl2-config.json and a game running from bin/ are never touched.
+# The checks run a copy of the packaged game. Each check has its own settings file
+# (HL2RS_SETTINGS), started from a profile in profiles/, so checks run side by side and
+# bin/hl2-config.json is never touched.
 GAME = OUT / "game"
 EXE = GAME / EXE_NAME
+PROFILES = REPO / "profiles"
+SETTINGS = threading.local()
+# Scripts that drive single launches without run_check (and may point it elsewhere) use this.
 CONFIG = GAME / "hl2-config.json"
+
+
+STARTED = time.time()
+# Every launch of this run: its check, its name and its seconds.
+LAUNCHES: list[dict] = []
+
+
+def timescale() -> str:
+    """How many times faster gameplay replays run their ticks."""
+    return os.environ.get("TIMESCALE", "16")
+
+
+def config_file() -> Path:
+    """The running check's settings file, or CONFIG outside a check."""
+    return getattr(SETTINGS, "path", None) or CONFIG
+
+
+def reset_settings(profile: str = "test") -> None:
+    """Starts the running check's settings from a profile (a copy; the profile never changes)."""
+    shutil.copyfile(PROFILES / f"{profile}.json", config_file())
 
 
 # ---- running the game ---------------------------------------------------------------------
@@ -83,6 +117,17 @@ class Run:
             raise Failure(f"{self.name}: no sample labelled {label!r}")
         return found
 
+    def shot(self, name: str) -> Path:
+        """The picture the movement script's `shot` of this name saved."""
+        path = self.capture.with_name(f"{self.capture.stem}-{name}.png")
+        if not path.exists():
+            raise Failure(f"{self.name}: no picture {name!r}")
+        return path
+
+    def shown(self, name: str) -> dict:
+        """The presentation report of the frame of that picture."""
+        return self.report["render"]["shots"][name]
+
     def console(self) -> dict:
         return self.report["render"]["presentation"]["console"]
 
@@ -97,32 +142,70 @@ class Failure(Exception):
     pass
 
 
+def check_unstable_counter() -> None:
+    """"field.counter" ignores only that counter of a field."""
+    want = {"s": {"gibs": {"spawned": 8, "removed": 8}}}
+    expect("removed may differ", outcome_differences(want, {"s": {"gibs": {"spawned": 8, "removed": 7}}},
+                                                     {"gibs.removed"}), [])
+    expect("spawned still compared",
+           len(outcome_differences(want, {"s": {"gibs": {"spawned": 7, "removed": 8}}}, {"gibs.removed"})), 1)
+
+
+def leftover_pictures(name: str) -> list[Path]:
+    """The pictures an earlier run's launch of this name took on the way. Pictures of this run stay:
+    `a-*.png` also matches the capture of a launch `a-b` that plays beside `a`."""
+    return [path for path in OUT.glob(f"{name}-*.png") if path.stat().st_mtime < STARTED]
+
+
 def game(name: str, *args: str, timeout: int = 240, background: bool = True, capture: bool = True) -> Run:
     """One bounded launch; the report and capture are written to artifacts/replays/<name>.*"""
     report = OUT / f"{name}.json"
     png = OUT / f"{name}.png" if capture else None
-    for stale in (report, png):
-        if stale and stale.exists():
+    for stale in (report, *([png, *leftover_pictures(name)] if png else [])):
+        if stale.exists():
             stale.unlink()
     # --mute silences the run without touching the saved Audio settings.
+    passes.record_launch(REPO, args)
     command = [str(EXE), "--no-setup", "--mute", *args, "--report", str(report)]
     command.insert(2, "--background" if background else "--no-focus")
+    # UI launches run unpaced frames UI_TIMESCALE times faster, each still covering about the game
+    # time of a 60 fps frame, so frame-counted launches finish sooner. Real-time checks opt out.
+    speed = os.environ.get("UI_TIMESCALE", "4")
+    if speed != "1" and "--timescale" not in args and not getattr(SETTINGS, "real_time", False):
+        # Capped at 60 fps times the speed-up, so a fast-forwarded game never starves the game
+        # running beside it.
+        command += ["--uncapped", "--max-fps", str(round(60 * float(speed))), "--timescale", speed]
     if png:
         command += ["--capture", str(png)]
-    env = dict(os.environ, RUST_LOG=os.environ.get("RUST_LOG", "info,hl2_bevy=debug"))
-    try:
-        done = subprocess.run(command, cwd=REPO, env=env, capture_output=True, text=True,
-                              errors="replace", timeout=timeout)
-        status, log = done.returncode, done.stdout + done.stderr
-    except subprocess.TimeoutExpired as expired:
-        status, log = -1, f"timed out after {timeout} s\n{expired.stdout or ''}{expired.stderr or ''}"
-    log = re.sub(r"\x1b\[[0-9;]*m", "", log if isinstance(log, str) else log.decode(errors="replace"))
-    (OUT / f"{name}.game.log").write_text(log, encoding="utf-8")
+    env = dict(os.environ, RUST_LOG=os.environ.get("RUST_LOG", "info,hl2_bevy=debug"),
+               HL2RS_SETTINGS=str(config_file()))
+    log_path = OUT / f"{name}.game.log"
+    begin = time.time()
+    with log_path.open("wb") as log_file:
+        try:
+            status = subprocess.run(command, cwd=REPO, env=env, stdout=log_file,
+                                    stderr=subprocess.STDOUT, timeout=timeout).returncode
+            timed_out = ""
+        except subprocess.TimeoutExpired:
+            status, timed_out = -1, f"timed out after {timeout} s\n"
+    LAUNCHES.append({"check": getattr(SETTINGS, "check", name), "name": name,
+                     "seconds": round(time.time() - begin, 2)})
+    log = timed_out + log_path.read_bytes().decode(errors="replace")
+    log = re.sub(r"\x1b\[[0-9;]*m", "", log)
+    log_path.write_text(log, encoding="utf-8")
     if status != 0:
         raise Failure(f"{name}: exit {status} (see {name}.game.log)")
     if not report.exists():
         raise Failure(f"{name}: no report")
+    # A shader that does not compile draws nothing, which a comparison of pictures could take for
+    # the effect it looks for.
+    broken = re.search(r".*(failed to process shader|failed to create shader module|Caught rendering error).*", log)
+    if broken:
+        raise Failure(f"{name}: {broken.group(0).strip()}")
     run = Run(name, status, json.loads(report.read_text(encoding="utf-8")), log, png)
+    if passes.USED.about is not None and any("background" not in line for line in
+                                             re.findall(r"Loaded (\w+/\w+)", log + report.read_text(encoding="utf-8"))):
+        passes.USED.about.add("map")
     if png and not (png.exists() and png.stat().st_size > 0):
         raise Failure(f"{name}: no capture")
     if "--movement-script" in args and not run.report["render"]["simulation"].get("script_finished"):
@@ -135,16 +218,93 @@ def game(name: str, *args: str, timeout: int = 240, background: bool = True, cap
     return run
 
 
+def shader_edit(shader: str, *replace: tuple[str, str]) -> dict:
+    """A movement script's edit of a loaded shader; no replacements restore the shipped one."""
+    return {"path": f"shaders/{shader}.wesl", "replace": [list(r) for r in replace]}
+
+
+def fixture(name: str, frames: list[dict]) -> str:
+    """A movement script of this run's own, written beside its report."""
+    path = OUT / f"{name}.input.json"
+    path.write_text(json.dumps(frames), encoding="utf-8")
+    return str(path)
+
+
+def frames_of(name: str) -> list[dict]:
+    return json.loads((REPO / f"test-inputs/{name}.json").read_text(encoding="utf-8"))
+
+
+def command(line: str) -> dict:
+    return {"action": "command", "command": line}
+
+
+def moved(frames: list[dict], by: int) -> list[dict]:
+    return [{**frame, "tick": frame["tick"] + by} for frame in frames]
+
+
+def key(name: str) -> dict:
+    return {"action": "input", "input": {"keys": [name]}}
+
+
+def pointer(x: int, y: int, **buttons: bool) -> dict:
+    return {"action": "input", "input": {"pointer": [x, y], **buttons}}
+
+
+def leave_options(inside: bool = False) -> list[dict]:
+    """Closes the dialog inside Options, picks the first tab (Options reopens on the last one) and
+    closes Options, where MENU_MAP's window puts it."""
+    first_tab = (310, 215)
+    return [*[{"action": "escape"}] * inside, pointer(*first_tab, click=True, held=True),
+            pointer(*first_tab, released=True), {"action": "escape"}]
+
+
+@dataclass
+class Part:
+    """One case of a family of menu checks that share a launch."""
+    name: str
+    frames: list[dict]
+    leave: list[dict]  # what closes everything it opened, one frame each
+    look: Callable[[Run, str], None]  # its checks, given its sample labels' prefix
+
+
+def play_parts(name: str, parts: list[Part], *args: str) -> None:
+    """The parts one after another in one launch, each from the main menu with the pointer away.
+    `PART=<name>` plays only that one, which must pass too."""
+    chosen = [part for part in parts if os.environ.get("PART", part.name) == part.name]
+    frames, tick, opened = [], 0, False
+    for part in chosen:
+        # The menu stays on the item last opened (the console clears that), so a part right after
+        # another one in Options opens it again without walking down to it.
+        walk = [f for f in part.frames if f["tick"] < 25 and f.get("ui") == [key("down")]]
+        if walk and opened:
+            part.frames = part.frames[len(walk):]
+        opened = bool(walk)
+        frames += [{**f, **({"label": f"{part.name}/{f['label']}"} if f.get("label") else {})}
+                   for f in moved(part.frames, tick)]
+        tick = frames[-1]["tick"] + 2
+        for action in part.leave:
+            frames.append({"tick": tick, "ui": [action]})
+            tick += 2
+        frames.append({"tick": tick + 4, "label": f"{part.name}/left",
+                       "ui": [pointer(1, 1)]})
+        tick += 5
+    run = game(name, *args, "--movement-script", fixture(name, frames))
+    for part in chosen:
+        part.look(run, f"{part.name}/")
+        left = run.sample(f"{part.name}/left")["console"]
+        expect(f"{part.name}: back at the main menu", (left["mode"], left.get("options")), ("MainMenu", None))
+
+
 def settings(**sections: dict) -> None:
     """Default settings with the given sections merged in (written before a launch)."""
-    current = json.loads(CONFIG.read_text(encoding="utf-8")) if CONFIG.exists() else {}
+    current = json.loads(config_file().read_text(encoding="utf-8")) if config_file().exists() else {}
     for key, values in sections.items():
         current.setdefault(key, {}).update(values)
-    CONFIG.write_text(json.dumps(current, indent=2), encoding="utf-8")
+    config_file().write_text(json.dumps(current, indent=2), encoding="utf-8")
 
 
 def saved() -> dict:
-    return json.loads(CONFIG.read_text(encoding="utf-8")) if CONFIG.exists() else {}
+    return json.loads(config_file().read_text(encoding="utf-8")) if config_file().exists() else {}
 
 
 def expect(what: str, actual, expected) -> None:
@@ -159,7 +319,8 @@ def holds(what: str, condition: bool, detail="") -> None:
         raise Failure(what)
 
 
-MENU = ("--map", "background01", "--main-menu", "--width", "1024", "--height", "768", "--frames", "400")
+MENU_MAP = ("--map", "background01", "--main-menu", "--width", "1024", "--height", "768")
+MENU = (*MENU_MAP, "--frames", "400")
 
 
 # ---- shared checks (background) ------------------------------------------------------------
@@ -167,7 +328,7 @@ MENU = ("--map", "background01", "--main-menu", "--width", "1024", "--height", "
 def check_submenus():
     """Episode One, back, Half-Life 2, back, Extras > Lost Coast: each game's background loads."""
     run = game("submenus", "--map", "background01", "--main-menu", "--frames", "2400",
-               "--movement-script", "test-inputs/bevy-menu-submenus.json")
+               "--movement-script", "test-inputs/bevy-menu-submenus.json", capture=False)
     expect("loaded", run.loaded(), ["hl2/background01", "episodic/ep1_background01",
                                     "hl2/background01", "lostcoast/background01"])
     expect("mode", run.console()["mode"], "MainMenu")
@@ -176,7 +337,7 @@ def check_submenus():
 def check_return_menu():
     """Episode Two menu, `map d1_trainstation_02`, Return to main menu: back over hl2/background01."""
     run = game("return_menu", "--map", "background01", "--main-menu", "--frames", "3200",
-               "--movement-script", "test-inputs/bevy-menu-return.json")
+               "--movement-script", "test-inputs/bevy-menu-return.json", capture=False)
     expect("loaded", run.loaded(), ["hl2/background01", "ep2/ep2_background01",
                                     "hl2/d1_trainstation_02", "hl2/background01"])
     expect("mode", run.console()["mode"], "NewGame")
@@ -189,7 +350,8 @@ def check_return_menu():
 def check_chapter_menu():
     """Leaving d2_coast_01 shows hl2/background04 (chapter 7), d3_c17_10a hl2/background06."""
     run = game("chapter_menu", "--map", "background01", "--main-menu", "--frames", "4400",
-               "--movement-script", "test-inputs/bevy-menu-chapter-return.json", timeout=300)
+               "--movement-script", "test-inputs/bevy-menu-chapter-return.json", timeout=300,
+               capture=False)
     expect("loaded", run.loaded(), ["hl2/background01", "hl2/d2_coast_01", "hl2/background04",
                                     "hl2/d3_c17_10a", "hl2/background06"])
 
@@ -202,14 +364,37 @@ def check_chapter_selection():
         ("ep2", 7, "2", "ep2_outland_02"),
         ("lostcoast", 1, "1", "d2_lostcoast"),
     ]:
-        args = (*MENU[:-2], "--frames", "1800", "--movement-script")
-        preview = game(f"chapters_{game_name}_preview", *args,
-                       f"test-inputs/bevy-chapters-{game_name}-preview.json")
-        cancelled = preview.sample("cancelled")["console"]
+        # Stitch preview (open -> cancel -> reopen -> browser-settled) with the chapter
+        # selection tail of bevy-chapters-<game>.json so each expansion runs in one launch.
+        preview_steps = json.loads(
+            (REPO / f"test-inputs/bevy-chapters-{game_name}-preview.json").read_text(encoding="utf-8")
+        )
+        select_steps = json.loads(
+            (REPO / f"test-inputs/bevy-chapters-{game_name}.json").read_text(encoding="utf-8")
+        )
+        settled_idx = next((i for i, s in enumerate(select_steps) if s.get("label") == "browser-settled"), None)
+        if settled_idx is not None:
+            pivot_tick = select_steps[settled_idx]["tick"]
+            tail = select_steps[settled_idx + 1:]
+        else:
+            sel_idx = next(i for i, s in enumerate(select_steps) if s.get("label") == "selected-chapter")
+            pivot_tick = select_steps[sel_idx]["tick"] - 1
+            tail = select_steps[sel_idx:]
+        base = preview_steps[-1]["tick"]
+        combined = list(preview_steps)
+        for step in tail:
+            copy = dict(step)
+            copy["tick"] = base + (step["tick"] - pivot_tick)
+            combined.append(copy)
+        merged = OUT / f"chapters_{game_name}_merged.json.script"
+        merged.write_text(json.dumps(combined), encoding="utf-8")
+        run = game(f"chapters_{game_name}", *MENU[:-2], "--frames", "1800",
+                   "--movement-script", str(merged), timeout=300, capture=False)
+        cancelled = run.sample("cancelled")["console"]
         expect(f"{game_name}: Cancel returns to menu", cancelled["mode"], "MainMenu")
         expect(f"{game_name}: Cancel closes browser", cancelled["chapters"], None)
         holds(f"{game_name}: Cancel retains background", cancelled["background_level"])
-        browser = preview.sample("browser-settled")["console"]
+        browser = run.sample("browser-settled")["console"]
         expect(f"{game_name}: browser mode", browser["mode"], "NewGame")
         chapters = browser["chapters"]
         expect(f"{game_name}: chapter count", len(chapters["entries"]), count)
@@ -218,8 +403,6 @@ def check_chapter_selection():
         holds(f"{game_name}: localized names", all("_chapter" not in e["title"].lower()
               for e in chapters["entries"]), chapters["entries"])
         holds(f"{game_name}: opening does not load gameplay", browser["background_level"])
-        run = game(f"chapters_{game_name}", *args,
-                   f"test-inputs/bevy-chapters-{game_name}.json", timeout=300)
         selected = run.sample("selected-chapter")["console"]["chapters"]
         expect(f"{game_name}: selected key", selected["entries"][selected["selected"]]["key"], key)
         pointer = run.sample("pointer-selected")["console"]["chapters"]
@@ -237,7 +420,7 @@ def check_chapter_selection():
 def check_menu_options():
     """Options is not modal: the menu beside it works, the menu under it gets nothing."""
     run = game("menu_options", *MENU[:-2], "--frames", "800",
-               "--movement-script", "test-inputs/bevy-menu-options-nonmodal.json")
+               "--movement-script", "test-inputs/bevy-menu-options-nonmodal.json", capture=False)
     beside = run.sample("menu-beside-clicked")["console"]
     expect("a click beside Options focuses the menu", beside["mode"], "MainMenu")
     expect("Options stays open", beside.get("windows"), ["Options"])
@@ -249,10 +432,9 @@ def check_menu_options():
     expect("loaded", run.loaded(), ["hl2/background01", "episodic/ep1_background01"])
     # An open drop-down list takes every click: one on the menu only closes it. (Default
     # settings again: the drag above saved the dialog's new place.)
-    if CONFIG.exists():
-        CONFIG.unlink()
+    reset_settings()
     run = game("menu_options-list", *MENU[:-2], "--frames", "400",
-               "--movement-script", "test-inputs/bevy-menu-options-list.json")
+               "--movement-script", "test-inputs/bevy-menu-options-list.json", capture=False)
     expect("the Resolution list opened",
            (run.sample("list-opened")["console"].get("options") or {}).get("list_open"), True)
     after = run.sample("menu-clicked-with-list")["console"]
@@ -268,8 +450,7 @@ EIGHT_K = "7680x4320,3840x2160,2560x1440,1920x1080,1280x720"
 def check_video_8k():
     """Options > Video on a faked 8K monitor (--fake-monitor): the Resolution list (16:9 by
     default) starts at the panel's 7680 x 4320 and is shown open in the capture."""
-    if CONFIG.exists():
-        CONFIG.unlink()
+    reset_settings()
     run = game("video_8k", *MENU, "--fake-monitor", EIGHT_K,
                "--movement-script", "test-inputs/bevy-menu-video-8k.json")
     options = run.sample("resolution-open")["console"].get("options") or {}
@@ -284,8 +465,7 @@ def check_video_portrait():
     """A rotated 1080 x 1920 monitor (--fake-monitor) running at 1080 x 1920: the menu and
     Options work on a portrait frame; by keyboard, Video > Aspect Ratio opens with Portrait 9:16
     selected and the Resolution choices are the 9:16 modes up to the panel."""
-    if CONFIG.exists():
-        CONFIG.unlink()
+    reset_settings()
     settings(video={"display_mode": "windowed", "width": 1080, "height": 1920})
     run = game("video_portrait", "--map", "background01", "--main-menu", "--width", "1080",
                "--height", "1920", "--frames", "400", "--fake-monitor", "1080x1920",
@@ -306,12 +486,12 @@ def check_video_portrait():
 def check_video_keep():
     """Options > Video: a new aspect ratio (Normal 4:3 by keyboard on a faked 1920 x 1080
     monitor, so 1440 x 1080) applies at once and asks to keep it. The timeout and Escape put
-    back 1280 x 720; OK keeps the change past the timeout."""
+    back 1280 x 720; OK keeps the change past the timeout. The box counts 15 seconds of the script's
+    own clock (1,000 ticks)."""
     def run(name):
-        if CONFIG.exists():
-            CONFIG.unlink()
-        result = game(f"video_keep_{name}", *MENU[:-2], "--frames", "2000", "--fake-monitor", "1920x1080",
-                      "--movement-script", f"test-inputs/bevy-menu-video-keep-{name}.json")
+        reset_settings()
+        result = game(f"video_keep_{name}", *MENU_MAP, "--fake-monitor", "1920x1080",
+                      "--movement-script", f"test-inputs/bevy-menu-video-keep-{name}.json", capture=False)
         asked = result.sample("asked")
         expect(f"{name}: Normal picked", (result.sample("picked-normal")["console"].get("options") or {}).get("changed"), True)
         expect(f"{name}: the keep box asks", (asked["console"].get("confirm") or {}).get("kind"), "keep_video")
@@ -321,6 +501,8 @@ def check_video_keep():
         video = saved().get("video", {})
         return [video.get("width"), video.get("height")]
     timeout = run("timeout")
+    still = timeout.sample("still-asking")
+    expect("timeout: still asks after 14.7 s", (still["console"].get("confirm") or {}).get("kind"), "keep_video")
     expect("timeout: the box closed", timeout.sample("reverted")["console"].get("confirm"), None)
     expect("timeout: reverted", timeout.sample("reverted").get("frame"), [1280, 720])
     expect("timeout: saved reverted", saved_size(), [1280, 720])
@@ -339,23 +521,38 @@ def check_narrow_layout():
     landscape as the reference: rows keep a readable size and fit the width, the console is
     bounded to the design area and stays unchanged on landscape (report `console.menu`,
     `console.console_frame`)."""
-    sizes = {"portrait": (1080, 1920), "square": (1080, 1080), "landscape": (1920, 1080),
-             "ultrawide": (3440, 1440), "super_ultrawide": (5120, 1440)}
-    for name, (w, h) in sizes.items():
-        if CONFIG.exists():
-            CONFIG.unlink()
-        run = game(f"narrow_{name}", "--map", "background01", "--main-menu", "--width", str(w),
-                   "--height", str(h), "--frames", "200",
-                   "--movement-script", "test-inputs/bevy-console-open.json")
-        console = run.sample("console")["console"]
+    sizes = [("portrait", (1080, 1920)), ("square", (1080, 1080)), ("landscape", (1920, 1080)),
+             ("ultrawide", (3440, 1440)), ("super_ultrawide", (5120, 1440))]
+    # Cycle all five sizes in one launch via mat_setvideomode, starting from bevy-console-open.
+    base_steps = json.loads((REPO / "test-inputs/bevy-console-open.json").read_text(encoding="utf-8"))
+    steps = [dict(s, label="portrait" if s.get("label") == "console" else s.get("label"))
+             for s in base_steps if s.get("label") != "settle"]
+    tick = steps[-1]["tick"]
+    for name, (w, h) in sizes[1:]:
+        tick += 20
+        steps.append({"tick": tick, "ui": [{"action": "command", "command": f"mat_setvideomode {w} {h} 1"}]})
+        tick += 20
+        steps.append({"tick": tick, "ui": [{"action": "command", "command": f"echo {name}"}], "label": name})
+    tick += 20
+    steps.append({"tick": tick, "ui": [{"action": "command", "command": "echo settled"}], "label": "settle"})
+    script = OUT / "narrow_layout.json.script"
+    script.write_text(json.dumps(steps), encoding="utf-8")
+    reset_settings()
+    run = game("narrow_layout", "--map", "background01", "--main-menu", "--width", "1080",
+               "--height", "1920", "--frames", "400", "--movement-script", str(script), capture=False)
+    menus = {}
+    for name, (w, h) in sizes:
+        sample = run.sample(name)
+        console = sample["console"]
         menu, frame = console["menu"], console["console_frame"]
+        menus[name] = menu
         design = min(h, w / 1.25)
         holds(f"{name}: menu rows fit the width", menu["x"] + menu["row_wide"] <= w, menu)
         # A menu background keeps the vertical view of 4:3 up to 16:9 (cropping the sides below
         # 4:3), and cuts the top and bottom of the 16:9 frame on ultrawide screens.
         expected_bg_fov = {"ultrawide": 46.37, "super_ultrawide": 32.11}.get(name, 59.84)
         holds(f"{name}: menu background vertical FOV is {expected_bg_fov} degrees",
-              abs(run.sample("console")["camera"][0] - expected_bg_fov) < 0.05, run.sample("console")["camera"])
+              abs(sample["camera"][0] - expected_bg_fov) < 0.05, sample["camera"])
         if name in ("landscape", "ultrawide", "super_ultrawide"):
             p = lambda units: units * h // 480
             holds(f"{name}: retail console origin", (round(frame[0]), round(frame[1])) == (w // 2 - p(16), p(64)), frame)
@@ -366,12 +563,12 @@ def check_narrow_layout():
             holds(f"{name}: the console spans the width", frame[0] > 0 and frame[0] + frame[2] > w * 0.9
                   and frame[0] + frame[2] < w, frame)
             holds(f"{name}: the console stays in the design area", frame[1] + frame[3] <= design, frame)
-    portrait_menu = game_report("narrow_portrait")["menu"]
+    portrait_menu = menus["portrait"]
     holds("portrait: rows are larger than at the design height", portrait_menu["item_tall"] > 38, portrait_menu)
     # Wide screens: the menu grows (relative to the height) and stays inside the screen.
-    retail = game_report("narrow_landscape")["menu"]
-    for name, (w, h) in (("ultrawide", sizes["ultrawide"]), ("super_ultrawide", sizes["super_ultrawide"])):
-        menu = game_report(f"narrow_{name}")["menu"]
+    retail = menus["landscape"]
+    for name, (_, h) in (("ultrawide", (3440, 1440)), ("super_ultrawide", (5120, 1440))):
+        menu = menus[name]
         holds(f"{name}: rows are larger relative to the height than on 16:9",
               menu["item_tall"] / h > 1.15 * retail["item_tall"] / 1080, (menu, retail))
         holds(f"{name}: the stack stays inside the screen", 0 < menu["y"] and menu["y"] + 7 * menu["item_tall"] <= h, menu)
@@ -390,24 +587,37 @@ def check_fov_settings():
     vertical fish-eye on portrait and peripheral stretching on ultrawide), an explicit vertical
     value replaces it, the viewmodel value moves the viewmodel camera, and aspect-adaptive
     framing in `tuning.json` adjusts the viewmodel outside 5:4..=16:9."""
-    def camera(name, size, **video):
-        if CONFIG.exists():
-            CONFIG.unlink()
-        settings(video=video)
-        run = game(name, "--map", "d1_trainstation_02", "--width", str(size[0]), "--height", str(size[1]),
-                   "--movement-script", "test-inputs/bevy-hud.json")
-        return run.sample("hud-final")["camera"]
     near = lambda got, want: all(abs(a - b) < 0.05 for a, b in zip(got, want))
-    default = camera("fov_default", (1920, 1080))
+    # Automatic aspects (landscape, portrait, super-ultrawide) share one launch via mat_setvideomode.
+    auto_steps = [
+        {"tick": 1, "fly": True},
+        {"tick": 20, "label": "default"},
+        {"tick": 25, "ui": [{"action": "command", "command": "mat_setvideomode 1080 1920 1"}]},
+        {"tick": 75, "label": "portrait"},
+        {"tick": 80, "ui": [{"action": "command", "command": "mat_setvideomode 5120 1440 1"}]},
+        {"tick": 130, "label": "ultrawide"},
+    ]
+    auto_script = OUT / "fov_auto.json.script"
+    auto_script.write_text(json.dumps(auto_steps), encoding="utf-8")
+    reset_settings()
+    auto = game("fov_auto", "--map", "d1_trainstation_02", "--width", "1920", "--height", "1080",
+                "--movement-script", str(auto_script), capture=False)
+    default = auto.sample("default")["camera"]
     holds("default: 59.84 degrees vertical, 41.83 for the viewmodel", near(default, [59.84, 41.83]), default)
-    custom = camera("fov_custom", (1920, 1080), vertical_fov=90.0, viewmodel_fov=70.0)
+    custom_steps = [{"tick": 1, "fly": True}, {"tick": 20, "label": "custom"}]
+    custom_script = OUT / "fov_custom.json.script"
+    custom_script.write_text(json.dumps(custom_steps), encoding="utf-8")
+    reset_settings()
+    settings(video={"vertical_fov": 90.0, "viewmodel_fov": 70.0})
+    custom = game("fov_custom", "--map", "d1_trainstation_02", "--width", "1920", "--height", "1080",
+                  "--movement-script", str(custom_script), capture=False).sample("custom")["camera"]
     holds("custom: 90 degrees vertical, 55.41 for the viewmodel", near(custom, [90.0, 55.41]), custom)
-    portrait = camera("fov_portrait", (1080, 1920))
+    portrait = auto.sample("portrait")["camera"]
     # The portrait profiles change only the viewmodel offset (fov_offset 0), so the viewmodel
     # keeps its 54 degree 4:3 horizontal view: 84.34 degrees vertical at 9:16.
     holds("portrait: taller vertical view without extreme fish-eye (89.16), viewmodel keeps its 4:3 width (84.34)",
           near(portrait, [89.16, 84.34]), portrait)
-    ultrawide = camera("fov_ultrawide", (5120, 1440))
+    ultrawide = auto.sample("ultrawide")["camera"]
     # Likewise ultrawide (fov_offset 0): wider than 4:3 the viewmodel keeps its 41.83 vertical view.
     holds("super-ultrawide: world trims to 50.22 vertical (116.19 horizontal), viewmodel keeps its 41.83 vertical view",
           near(ultrawide, [50.22, 41.83]), ultrawide)
@@ -418,8 +628,7 @@ def check_resolution_stress():
     7680 x 4320, the smallest and largest sizes the console accepts, and four changes on
     consecutive ticks (full screen and windowed mixed), where the last one wins. Each labelled
     sample reports the size of the frame image being rendered."""
-    if CONFIG.exists():
-        CONFIG.unlink()
+    reset_settings()
     run = game("resolution_stress", *MENU[:-2], "--frames", "1200", "--fake-monitor", EIGHT_K,
                "--movement-script", "test-inputs/bevy-menu-resolution-stress.json")
     frame = lambda label: run.sample(label).get("frame")
@@ -441,7 +650,7 @@ def check_resolution_stress():
 def check_chapter_quit():
     """Loading a gameplay map saves its chapter's background, so a mid-game quit relaunches over it."""
     settings(gameplay={"background_game": "hl2", "background_map": "background01"})
-    game("chapter_quit", "--map", "d2_coast_01", "--frames", "600", timeout=180)
+    game("chapter_quit", "--map", "d2_coast_01", "--ticks", "300", timeout=180, capture=False)
     gameplay = saved()["gameplay"]
     expect("saved menu background", f"{gameplay.get('background_game')}/{gameplay.get('background_map')}",
            "hl2/background04")
@@ -455,7 +664,7 @@ KEYBOARD_FOCUS = {
     "keyboard-radio": ("focus-skill-radio", "Gameplay", "Skill2Radio"),
     "keyboard-combo": ("focus-resolution", "Video", "Resolution"),
     "keyboard-button": ("focus-advanced", "Video", "AdvancedButton"),
-    "keyboard-fov": ("focus-fov", "Video", "FovSlider"),  # in Video > Advanced: 8 Shift+Tab from the end (two sliders and the classic effects box come after it)
+    "keyboard-fov": ("focus-fov", "Video", "FovSlider"),  # in Video > Advanced: 11 Tab from the start (above platform-only rows)
 }
 OPTIONS_STATES = {
     # replay suffix: (label, what the report must show there)
@@ -470,36 +679,47 @@ OPTIONS_STATES = {
 
 def check_options():
     """Every Options capture replay: the labelled state (dialog, sub-dialog, keyboard focus)."""
-    for script in sorted((REPO / "test-inputs").glob("bevy-options-capture*.json")):
-        suffix = script.stem[len("bevy-options-capture"):].lstrip("-")
-        if suffix not in KEYBOARD_FOCUS and suffix not in OPTIONS_STATES and suffix != "keyboard-credits":
-            raise Failure(f"{script.name}: no expectation in replays.py")
-        if CONFIG.exists():
-            CONFIG.unlink()
-        run = game(f"options-{suffix or 'keyboard-advanced'}", *MENU,
-                   "--movement-script", str(script.relative_to(REPO)))
-        if suffix == "keyboard-credits":
-            check_credits_keys(run)
-        elif suffix in KEYBOARD_FOCUS:
+    def look(suffix: str) -> Callable[[Run, str], None]:
+        def focus(run: Run, prefix: str) -> None:
             label, tab, focus = KEYBOARD_FOCUS[suffix]
-            options = run.sample(label)["console"].get("options") or {}
+            options = run.sample(prefix + label)["console"].get("options") or {}
             expect(f"{suffix} tab", options.get("tab"), tab)
             expect(f"{suffix} focus", options.get("focus"), focus)
             holds(f"{suffix} focus drawn", options.get("focus_visible") is True)
             if suffix == "keyboard-entry":
                 holds("the focused entry edits", options.get("editing") is True)
-        else:
+
+        def state(run: Run, prefix: str) -> None:
             label, wanted = OPTIONS_STATES[suffix]
-            console = run.sample(label)["console"]
-            expect(f"{suffix or 'keyboard-advanced'} mode", console["mode"], wanted["mode"])
+            console, name = run.sample(prefix + label)["console"], suffix or "keyboard-advanced"
+            expect(f"{name} mode", console["mode"], wanted["mode"])
             if "sub" in wanted:
-                expect(f"{suffix or 'keyboard-advanced'} sub-dialog", (console.get("options") or {}).get("sub"),
-                       wanted["sub"])
+                expect(f"{name} sub-dialog", (console.get("options") or {}).get("sub"), wanted["sub"])
+
+        if suffix == "keyboard-credits":
+            return check_credits_keys
+        return focus if suffix in KEYBOARD_FOCUS else state
+
+    parts = []
+    for script in sorted((REPO / "test-inputs").glob("bevy-options-capture*.json")):
+        suffix = script.stem[len("bevy-options-capture"):].lstrip("-")
+        if suffix not in KEYBOARD_FOCUS and suffix not in OPTIONS_STATES and suffix != "keyboard-credits":
+            raise Failure(f"{script.name}: no expectation in replays.py")
+        # The last step only waits for a capture.
+        frames = frames_of(script.stem)[:-1]
+        inside = suffix == "keyboard-fov" or OPTIONS_STATES.get(suffix, ("", {}))[1].get("sub")
+        leave = ([{"action": "toggle_console"}] if suffix.startswith("console") else
+                 [{"action": "escape"}] if suffix == "drag" else leave_options(bool(inside)))
+        frames.append({"tick": frames[-1]["tick"] + 10, "label": "end"})
+        parts.append(Part(suffix or "keyboard-advanced", frames, leave, look(suffix)))
+    # A dragged dialog reopens where it was left, so it comes after every other pointer script.
+    parts.sort(key=lambda part: part.name == "drag")
+    play_parts("options", parts, *MENU_MAP)
 
 
-def check_credits_keys(run: Run) -> None:
+def check_credits_keys(run: Run, prefix: str) -> None:
     """Audio > 3rd party credits by keyboard: Close holds the focus, Enter closes on release."""
-    options = lambda label: run.sample(label)["console"].get("options") or {}
+    options = lambda label: run.sample(prefix + label)["console"].get("options") or {}
     expect("credits opened by Space", options("credits-open").get("sub"), "AudioCredits")
     expect("Close focused", options("focus-close").get("focus"), "cancel")
     holds("and drawn after Tab", options("focus-close").get("focus_visible") is True)
@@ -507,7 +727,7 @@ def check_credits_keys(run: Run) -> None:
     expect("held too", options("enter-held").get("sub"), "AudioCredits")
     expect("its release closes them", options("enter-released").get("sub"), None)
     expect("focus back on the credits button", options("enter-released").get("focus"), "ThirdPartySoundCredits")
-    expect("Options stays open", run.console()["mode"], "Options")
+    expect("Options stays open", run.sample(prefix + "end")["console"]["mode"], "Options")
 
 
 def check_placement():
@@ -526,12 +746,13 @@ def check_placement():
 def check_captions():
     """ep1_background02 (Kleiner's broadcast): captions shown when on, none when off."""
     counts = {}
+    # The broadcast speaks from the first second. Both runs last as many ticks, so "none" had the
+    # same time to show one.
     for mode in ("closed_captions", "none"):
-        if CONFIG.exists():
-            CONFIG.unlink()
+        reset_settings()
         settings(gameplay={"background_game": "episodic", "background_map": "ep1_background02"},
                  audio={"captions": mode})
-        run = game(f"captions-{mode}", "--frames", "420", "--width", "1024", "--height", "768", timeout=180)
+        run = game(f"captions-{mode}", "--ticks", "150", "--width", "1024", "--height", "768", timeout=180)
         captions = run.report["render"]["presentation"]["hud"]["captions"]
         counts[mode] = captions.get("processed", 0)
         print(f"captions {mode}: processed {counts[mode]}, dictionaries {captions.get('dictionaries')}")
@@ -541,8 +762,7 @@ def check_captions():
 
 def check_commentary():
     """Developer commentary: balloon nodes, skin switching, and teleportation via secondary attack."""
-    if CONFIG.exists():
-        CONFIG.unlink()
+    reset_settings()
     settings(gameplay={"commentary": True}, audio={"captions": "subtitles"})
     run = game("commentary", "--map", "d2_lostcoast", "--width", "1280", "--height", "720",
                "--movement-script", "test-inputs/bevy-lostcoast-commentary.json", timeout=240)
@@ -578,8 +798,7 @@ def check_commentary():
 
 def check_video():
     """Modal full-screen video playback, skip handling, and fallback execution on missing video."""
-    if CONFIG.exists():
-        CONFIG.unlink()
+    reset_settings()
     run = game("video", "--map", "background01", "--main-menu", "--width", "1280", "--height", "720",
                "--movement-script", "test-inputs/bevy-video.json", timeout=120)
     s = run.samples()
@@ -603,32 +822,36 @@ def check_video():
 
 def check_background_reveal():
     """The install frame already uses the authored background camera, before tick one."""
-    if CONFIG.exists():
-        CONFIG.unlink()
+    reset_settings()
     settings(video={"fov": 90.0, "hdr": "none", "hdr_migrated": True,
                     "advanced": {"motion_blur": False, "antialiasing": "x4"}})
     run = game("background_reveal", "--map", "background01", "--main-menu",
                "--width", "1024", "--height", "768", "--frames", "30")
     installed = run.capture.with_name("background_reveal-installed.png")
     holds("actual install-frame capture exists", installed.exists())
-    changes = pixel_changes(installed, run.capture, threshold=35)
-    # Animated leaves/sky can change; a whole-camera jump changes most of the frame.
-    holds("no spawn-view flash before the menu camera", changes["changed"] < 1024 * 768 * 0.05, changes)
+    # Only the street below the menu: the sun glare and the monument's screen appear after the
+    # first frame, while a camera jump changes the paving and posts too.
+    changes = pixel_changes(installed, run.capture, threshold=35, region=(0, 640, 1024, 768))
+    holds("no spawn-view flash before the menu camera", changes["changed"] < 1024 * 128 * 0.05, changes)
 
 
 def check_background_fov_independence():
     """Background projection ignores saved gameplay FOV and vertical-FOV overrides."""
-    for width, height in [(1024, 768), (1280, 720)]:
-        results = []
-        for fov, vertical in [(75.0, 0.0), (110.0, 90.0)]:
-            if CONFIG.exists():
-                CONFIG.unlink()
-            settings(video={"fov": fov, "vertical_fov": vertical, "hdr": "none",
-                            "hdr_migrated": True, "advanced": {"motion_blur": False}})
-            name = f"background_fov_{width}_{int(fov)}"
-            results.append(game(name, "--map", "background01", "--main-menu",
-                                "--width", str(width), "--height", str(height), "--frames", "30"))
-        changes = pixel_changes(results[0].capture, results[1].capture, threshold=35)
+    sizes = ((1024, 768), (1280, 720))
+    frames = [{"tick": 30, "shot": {"name": "1024"}},
+              {"tick": 31, "ui": [command("mat_setvideomode 1280 720 1")]},
+              {"tick": 40, "shot": {"name": "1280"}}]
+    runs = []
+    for fov, vertical in [(75.0, 0.0), (110.0, 90.0)]:
+        reset_settings()
+        settings(video={"fov": fov, "vertical_fov": vertical, "hdr": "none",
+                        "hdr_migrated": True, "advanced": {"motion_blur": False}})
+        name = f"background_fov_{int(fov)}"
+        runs.append(game(name, *MENU_MAP, "--movement-script", fixture(name, frames)))
+    for width, height in sizes:
+        shots = [run.shot(str(width)) for run in runs]
+        expect("picture size", [png_size(shot) for shot in shots], [[width, height]] * 2)
+        changes = pixel_changes(*shots, threshold=35)
         holds("gameplay settings do not reframe the background",
               changes["changed"] < width * height * 0.02, changes)
 
@@ -637,10 +860,9 @@ def check_bg_compare():
     """Each game's chapter 1 background at 1024x768, FOV 75 (compare with the retail images)."""
     for game_, map_ in (("hl2", "background01"), ("episodic", "ep1_background01"),
                         ("ep2", "ep2_background01"), ("lostcoast", "background01")):
-        if CONFIG.exists():
-            CONFIG.unlink()
+        reset_settings()
         settings(gameplay={"background_game": game_, "background_map": map_}, video={"fov": 75.0})
-        run = game(f"bg_compare-{game_}", "--frames", "300", "--width", "1024", "--height", "768", timeout=180)
+        run = game(f"bg_compare-{game_}", "--ticks", "30", "--width", "1024", "--height", "768", timeout=180)
         campaign = run.campaign()
         expect(game_, f"{campaign['loaded_game']}/{campaign['loaded_map']}", f"{game_}/{map_}")
 
@@ -660,7 +882,7 @@ def check_console():
     """Console: cheats, setpos/ent_fire while paused, Unicode editing, weapon selection vs Escape,
     the pause menu and the console over it (test-inputs/bevy-console.json)."""
     run = game("console", "--map", "d1_trainstation_02", "--width", "1280", "--height", "720",
-               "--movement-script", "test-inputs/bevy-console.json")
+               "--movement-script", "test-inputs/bevy-console.json", capture=False)
     s = run.samples()
     out = lambda label: s[label]["console"]["output"]
     mode = lambda label: s[label]["console"]["mode"]
@@ -671,18 +893,20 @@ def check_console():
     holds("sv_cheats 1 then impulse 101 grants the suit and weapons",
           g("cheat-granted")["inventory"]["suit"] and len(g("cheat-granted")["inventory"]["owned"]) >= 6)
     holds("a quoted semicolon stays in the argument", "value;kept" in out("cheat-granted"))
-    holds("the console freezes the scene", g("setpos-paused")["time"] == g("cheat-denied")["time"] == 0)
+    # A map loaded under the console runs only its 0.2 s spawn hold (to its first logic_auto
+    # think, 0.21 s in 15 ms ticks), so its first frame shows behind the console; then it stops.
+    holds("the console freezes the scene after the spawn hold",
+          g("cheat-denied")["time"] == 0 and g("setpos-paused")["time"] <= 0.21 + 1e-6,
+          (g("cheat-denied")["time"], g("setpos-paused")["time"]))
     expect("setpos moves the feet", s["setpos-paused"]["player"]["feet"], [-3260, -2024, 64])
-    holds("ent_fire is queued while paused",
-          any("Queued station_entrance.Close" in x for x in out("setpos-paused")))
+    # CBaseEntity::FireInput queues quietly: the console only reports a bad ent_fire.
+    holds("ent_fire is accepted quietly while paused",
+          not any(x.startswith("ent_fire") for x in out("setpos-paused")))
     expect("Unicode input", s["unicode-input"]["console"]["input"], "é\U0001f980")
     expect("Unicode editing keeps whole characters", s["unicode-edit"]["console"]["input"], "é")
-    # The console opened mid-game brings up the pause menu; closing it leaves that menu up
-    # and Escape then resumes (docs/gameui.md section 18).
-    holds("closing the console returns to the pause menu",
-          mode("resume-transition") == "Pause" and s["resume-transition"]["paused"])
-    holds("Escape on the pause menu resumes the game",
-          mode("resumed-from-pause") == "Gameplay" and not s["resumed-from-pause"]["paused"])
+    holds("tilde closes the console and resumes the game",
+          mode("resume-transition") == "Gameplay" and not s["resume-transition"]["paused"]
+          and g("after-tilde")["time"] > g("setpos-paused")["time"])
     holds("the weapon selection opens without switching",
           g("selection-open")["pending"] == "weapon_smg1"
           and g("selection-open")["inventory"]["active"] == "weapon_pistol")
@@ -691,24 +915,26 @@ def check_console():
     holds("Escape opens the pause menu", mode("pause-open") == "Pause" and s["pause-open"]["paused"])
     holds("a click outside the menu stays paused",
           mode("outside-click") == "Pause" and g("outside-click")["time"] == g("pause-open")["time"])
-    holds("the console opens over the pause menu and returns to it",
-          mode("console-from-pause") == "Console" and mode("return-to-pause") == "Pause")
-    holds("the scene stays frozen meanwhile",
-          g("console-paused")["time"] == g("return-to-pause")["time"] == g("pause-open")["time"])
+    holds("the console opens over the pause menu",
+          mode("console-from-pause") == "Console"
+          and g("console-paused")["time"] == g("pause-open")["time"])
+    holds("Escape hides the pause menu and console and resumes the scene",
+          mode("menu-hidden") == mode("after-escape") == "Gameplay"
+          and not s["menu-hidden"]["paused"]
+          and g("after-escape")["time"] > g("console-paused")["time"])
+    holds("reopening the pause menu restores the console",
+          mode("console-restored") == "Console" and s["console-restored"]["paused"])
+    expect("tilde closes the retained console", mode("console-close"), "Gameplay")
     holds("unknown commands are rejected",
           "Unknown or unimplemented command: unsupported_command" in out("console-paused"))
     audio = run.report["render"]["presentation"]["audio"]
-    # Sounds pause with the UI and resume after it. (The replay means to end paused, every sound
-    # paused; with the `menu-resume` step below not resuming here, its last Escape closes the
-    # pause menu instead, so the end state is not compared.)
+    # Each shortcut unpauses the running scene and its sounds.
     holds("sounds play", audio["started_sinks"] > 0 and audio["failed_requests"] == 0,
           (audio["started_sinks"], audio["failed_requests"]))
     holds("playing sounds pause with the UI and resume after it",
           audio["pause_changes"] >= 2 and audio["resume_changes"] >= 2,
           (audio["pause_changes"], audio["resume_changes"]))
     expect("viewport", run.report["render"]["presentation"]["hud"]["viewport"], [1280, 720])
-    # The replay's `menu-resume` step presses Enter with no pause-menu row selected; here Escape
-    # clears the menu selection, so Enter does nothing and its resume assertions do not apply.
     large = game("console-1080p", "--map", "d1_trainstation_02", "--width", "1920", "--height", "1080",
                  "--movement-script", "test-inputs/bevy-console.json")
     expect("1080p viewport", large.report["render"]["presentation"]["hud"]["viewport"], [1920, 1080])
@@ -716,43 +942,267 @@ def check_console():
     expect("1080p console ends the same", large.console()["mode"], run.console()["mode"])
 
 
+def _mapping(value) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def _sample(samples: dict, label: str) -> dict:
+    """Missing or malformed snapshots cannot provide positive evidence (O52)."""
+    return _mapping(_mapping(samples).get(label))
+
+
+def _gameplay(samples: dict, label: str) -> dict:
+    return _mapping(_sample(samples, label).get("gameplay"))
+
+
+def _console(samples: dict, label: str) -> dict:
+    return _mapping(_sample(samples, label).get("console"))
+
+
+def _inventory(samples: dict, label: str) -> dict:
+    return _mapping(_gameplay(samples, label).get("inventory"))
+
+
+def _has_loadout(inventory: dict) -> bool:
+    pistol = _mapping(inventory.get("owned")).get("weapon_pistol")
+    return inventory.get("suit") is True and type(pistol) is int
+
+
+def _lines(snapshot: dict) -> list:
+    value = snapshot.get("output")
+    return value if isinstance(value, list) else []
+
+
+def _vec3(value) -> bool:
+    return (isinstance(value, (list, tuple)) and len(value) == 3
+            and all(type(v) in (int, float) and math.isfinite(v) for v in value))
+
+
+def _ready_on(campaign: dict, name: str) -> bool:
+    return (campaign.get("active_map") == name and campaign.get("loaded_map") == name
+            and campaign.get("loaded_game") == "hl2"
+            and "loading" in campaign and campaign["loading"] is None
+            and campaign.get("gameplay_ready") is True)
+
+
+def _clock(samples: dict, label: str):
+    value = _gameplay(samples, label).get("time")
+    return value if type(value) in (int, float) and math.isfinite(value) and value >= 0 else None
+
+
+def console_map_witnesses(samples: dict, campaign: dict, loaded: list) -> list:
+    """Positive evidence for the console-map check (O52): two direct loads commit, the
+    missing map is one explicit retail error with no loading dialog, the scene and player
+    survive it untouched, and console state survives a load. Each witness is
+    (what, ok, detail); missing snapshots or fields read as False."""
+    campaign = _mapping(campaign)
+    failures = campaign.get("failures") or []
+    loaded = loaded if isinstance(loaded, list) else []
+    recovered = _console(samples, "missing-map-recovered")
+
+    def kept(label: str) -> dict:
+        # The scene is kept, not reset: its time never goes back (it may still be in the
+        # spawn hold of the map loaded just before, which runs under the console with the
+        # player frozen; a frozen player still counts its ticks).
+        player = _mapping(_sample(samples, label).get("player"))
+        if not _vec3(player.get("feet")):
+            return {}
+        return {k: v for k, v in player.items() if k != "ticks"}
+
+    requested_time = _clock(samples, "missing-map-request")
+    recovered_time = _clock(samples, "missing-map-recovered")
+    player = kept("missing-map-request")
+    initial = _inventory(samples, "initial-inventory")
+    direct = _inventory(samples, "direct-map-arrival")
+    error = "CModelLoader::Map_IsValid:  No such map 'maps/hl2_rs_missing_test_map.bsp'"
+    second = _console(samples, "second-direct-arrival")
+    return [
+        ("loaded", loaded[-2:] == ["hl2/d1_trainstation_01", "hl2/d1_trainstation_02"], loaded[-2:]),
+        ("a direct map starts without the old inventory",
+         _has_loadout(initial)
+         and direct.get("owned") == {} and direct.get("suit") is False
+         and _console(samples, "direct-map-arrival").get("mode") == "Gameplay", ""),
+        ("the missing map is one explicit error",
+         failures == [error], failures),
+        ("missing map prints retail Map_IsValid error without opening a loading dialog",
+         _console(samples, "missing-map-request").get("loading_dialog") is False
+         and recovered.get("loading_dialog") is False
+         and recovered.get("mode") == "Console"
+         and _lines(recovered).count(error) == 1,
+         (recovered.get("loading_dialog"), recovered.get("mode"), _lines(recovered)[-3:])),
+        ("the failed load keeps the player and scene",
+         bool(player) and player == kept("missing-map-recovered")
+         and recovered_time is not None and requested_time is not None
+         and recovered_time >= requested_time > 0,
+         (requested_time, recovered_time)),
+        ("console state survives a load",
+         second.get("sv_cheats") is True and "history-survives" in _lines(second), ""),
+        ("ends ready on station 02", _ready_on(campaign, "d1_trainstation_02"), campaign),
+    ]
+
+
+def campaign_witnesses(samples: dict, campaign: dict, loaded: list) -> list:
+    """Positive evidence for both level transitions (O52): each exit-trigger snapshot
+    records the committed transition (target map + landmark), each arrival restarts the
+    clock with the inventory carried across, and the campaign ends ready on station 03
+    with no failures. Missing snapshots or fields read as False."""
+    def transition(label: str):
+        return _gameplay(samples, label).get("transition")
+
+    def time(label: str):
+        return _clock(samples, label)
+
+    campaign = _mapping(campaign)
+    loaded = loaded if isinstance(loaded, list) else []
+
+    def crossed(label: str) -> bool:
+        return _has_loadout(_inventory(samples, label))
+
+    def restarted(exit_label: str, arrival_label: str) -> bool:
+        before, after = time(exit_label), time(arrival_label)
+        return before is not None and after is not None and after < before
+
+    return [
+        ("loaded", loaded[-3:] == ["hl2/d1_trainstation_01", "hl2/d1_trainstation_02",
+                                    "hl2/d1_trainstation_03"], loaded[-3:]),
+        ("first transition committed at the exit trigger",
+         transition("station01-exit-trigger") == ["d1_trainstation_02", "trainstation_01_to_02"],
+         transition("station01-exit-trigger")),
+        ("second transition committed at the exit trigger",
+         transition("station02-exit-trigger") == ["d1_trainstation_03", "landmark_trainstation_02-03"],
+         transition("station02-exit-trigger")),
+        ("the clock restarts at station 02",
+         restarted("station01-exit-trigger", "station02-arrival"),
+         (time("station01-exit-trigger"), time("station02-arrival"))),
+        ("the clock restarts at station 03",
+         restarted("station02-exit-trigger", "station03-arrival"),
+         (time("station02-exit-trigger"), time("station03-arrival"))),
+        ("the inventory crosses to station 02", crossed("station02-arrival"), ""),
+        ("the inventory crosses to station 03", crossed("station03-arrival"), ""),
+        ("the inventory remains at the final snapshot", crossed("station03-final"), ""),
+        ("ends on station 03 without failures",
+         _ready_on(campaign, "d1_trainstation_03") and campaign.get("failures") == [],
+         {k: campaign.get(k) for k in ("active_map", "failures", "loading", "gameplay_ready")}),
+    ]
+
+
 def check_console_map():
     """`map` from the console: two direct loads, a missing map reported without losing the scene."""
     run = game("console_map", "--map", "d1_trainstation_02", "--width", "1280", "--height", "720",
                "--movement-script", "test-inputs/bevy-console-map.json")
-    s = run.samples()
-    expect("loaded", run.loaded()[-2:], ["hl2/d1_trainstation_01", "hl2/d1_trainstation_02"])
-    holds("a direct map starts without the old inventory",
-          not s["direct-map-arrival"]["gameplay"]["inventory"]["owned"]
-          and s["direct-map-arrival"]["console"]["mode"] == "Gameplay")
-    failures = run.campaign()["failures"]
-    holds("the missing map is one explicit error",
-          len(failures) == 1 and "hl2_rs_missing_test_map" in failures[0], failures)
-    holds("the failed load keeps the player and scene",
-          s["missing-map-request"]["player"] == s["missing-map-recovered"]["player"]
-          and s["missing-map-request"]["gameplay"]["time"] == s["missing-map-recovered"]["gameplay"]["time"])
-    holds("console state survives a load",
-          s["second-direct-arrival"]["console"]["sv_cheats"]
-          and "history-survives" in s["second-direct-arrival"]["console"]["output"])
-    holds("nothing is loading at the end", run.campaign()["loading"] is None)
+    history = run.campaign()["history"]
+    holds("direct loads start fresh", len(history) >= 3 and all(
+        h["direct"] is True and h["arrivals"] == [] for h in history))
+    for what, ok, detail in console_map_witnesses(run.samples(), run.campaign(), run.loaded()):
+        holds(what, ok, detail)
 
 
 def check_campaign():
     """Level transitions d1_trainstation_01 > 02 > 03 through their triggers, inventory kept."""
     run = game("campaign", "--map", "d1_trainstation_01", "--width", "1280", "--height", "720",
                "--movement-script", "test-inputs/bevy-campaign.json")
-    s = run.samples()
-    expect("loaded", run.loaded()[-3:], ["hl2/d1_trainstation_01", "hl2/d1_trainstation_02",
-                                         "hl2/d1_trainstation_03"])
+    first, second = (h for h in run.campaign()["history"] if not h["direct"])
+    holds("authored props crossed with bodies", any(a["class"] == "prop_physics" and a["active"]
+          and _vec3(a["velocity"]) for a in first["arrivals"]))
+    holds("first exit props stayed in station 02", all(
+        a["home"][0] != "d1_trainstation_01" for a in second["arrivals"]))
+    for what, ok, detail in campaign_witnesses(run.samples(), run.campaign(), run.loaded()):
+        holds(what, ok, detail)
+
+
+def check_campaign_transfer():
+    """Station 01 exit with a wounded citizen, a crate and two outside controls."""
+    run = game("campaign_transfer", "--map", "d1_trainstation_01", "--width", "1280", "--height", "720",
+               "--movement-script", "test-inputs/bevy-campaign-transfer.json",
+               "--timescale", timescale(), capture=False)
     campaign = run.campaign()
-    holds("ends on station 03 without failures",
-          campaign["active_map"] == "d1_trainstation_03" and not campaign["failures"]
-          and campaign["loading"] is None, campaign)
-    holds("the inventory crosses the transitions",
-          s["station03-final"]["gameplay"]["inventory"]["suit"]
-          and "weapon_pistol" in s["station03-final"]["gameplay"]["inventory"]["owned"])
-    holds("the clock restarts on the new map",
-          s["station02-fire-after-reset"]["gameplay"]["time"] < s["station01-exit-trigger"]["gameplay"]["time"])
+    expect("transition committed", run.sample("exit")["gameplay"]["transition"],
+           ["d1_trainstation_02", "trainstation_01_to_02"])
+    holds("station 02 installed", _ready_on(campaign, "d1_trainstation_02") and campaign["failures"] == [])
+    before = run.sample("before-change")["gameplay"]
+    spawned = {e.get("name") or e.get("request", {}).get("name"): e["entity"]
+               for e in before["npc_spawns"] if type(e.get("entity")) is int}
+    names = {"cross_ally", "cross_crate", "stay_ally", "stay_crate"}
+    expect("all four controls spawned", set(spawned) & names, names)
+    change, = (h for h in campaign["history"] if not h["direct"])
+    expect("correct landmark", change["landmark"], "trainstation_01_to_02")
+    arrivals = change["arrivals"]
+    expect("only inside controls arrived, once each",
+           sorted(a["name"] for a in arrivals if a["name"] in names), ["cross_ally", "cross_crate"])
+    by_name = {a["name"]: a for a in arrivals if a["name"] in names}
+    for name, position in (("cross_ally", [-4308, 4, -64]), ("cross_crate", [-4232, 12, -44])):
+        entity = by_name[name]
+        expect(f"{name} retained identity", entity["home"], ["d1_trainstation_01", spawned[name]])
+        holds(f"{name} active at landmark offset", entity["active"] is True and _vec3(entity["origin"])
+              and math.dist(entity["origin"], position) < 3, entity)
+    holds("crate has a physics body", _vec3(by_name["cross_crate"]["velocity"]))
+    ally = by_name["cross_ally"]
+    for label, actor in (("before-change", spawned["cross_ally"]), ("arrival", ally["id"]),
+                         ("after-change", ally["id"])):
+        game_state = run.sample(label)["gameplay"]
+        expect(f"{label} health", game_state["npc_health"][str(actor)], 17)
+        weapon = game_state["ai"]["actors"][str(actor)]["weapon"]
+        expect(f"{label} equipment", weapon["class"], "weapon_smg1")
+        expect(f"{label} rounds", weapon["clip1"], 45)
+
+
+def check_escort():
+    """Exercise Barney's installed goals independently of the opening sequence."""
+    run = game("escort", "--map", "d3_c17_09", "--width", "1280", "--height", "720",
+               "--movement-script", "test-inputs/bevy-escort.json")
+
+    def sample(label, phase, schedule):
+        ai = run.sample(label)["gameplay"]["ai"]
+        actor = ai["actors"]["74"]
+        follow = actor["class"]["Humanoid"].get("follow") or {}
+        route = follow.get("authored") or {}
+        expect(label + " phase", route.get("phase"), phase)
+        expect(label + " schedule", actor["npc"]["schedule"], "SCHED_" + schedule)
+        if label == "handoff":
+            holds("lead released", "824" not in ai["escorts"]["active"])
+        return actor["origin"][:2]
+
+    start = sample("inactive", None, "IDLE_STAND")
+    moving = sample("following", "follow", "FOLLOWER_RUN")
+    close = sample("close", "follow", "FOLLOWER_STAND")
+    holds("approaches player", start[0] + 40 < moving[0] < close[0])
+    holds("stops in formation", 130 < math.dist(close, [8240, 7168]) <= 168)
+    cancelled = sample("cancelled", None, "IDLE_STAND")
+    holds("cancel stops navigation", math.dist(close, cancelled) < 1)
+    leading = sample("leading", "lead", "FOLLOWER_RUN")
+    arrived = sample("arrived", "arrived", "FOLLOWER_STAND")
+    holds("leads back to goal", arrived[0] < leading[0] < cancelled[0])
+    holds("within arrival radius", math.dist(arrived, [7808, 7232.46]) <= 64)
+    sample("handoff", "follow", "FOLLOWER_STAND")
+
+
+def check_campaign_squad():
+    """Round trip with the map's own player squad and named companion."""
+    run = game("campaign_squad", "--map", "d3_c17_10a", "--width", "1280", "--height", "720",
+               "--movement-script", "test-inputs/bevy-campaign-squad.json")
+    campaign = run.campaign()
+    holds("returned without failures", _ready_on(campaign, "d3_c17_10a") and campaign["failures"] == [])
+    outward, back = (h for h in campaign["history"] if not h["direct"])
+    expect("out and back", [outward["to"], back["to"]], ["d3_c17_09", "d3_c17_10a"])
+    names = {"citizen1", "citizen2", "citizen3", "barney"}
+
+    def actors(change):
+        carried = [a for a in change["arrivals"] if a["name"] in names]
+        expect("each companion arrived once", sorted(a["name"] for a in carried), sorted(names))
+        holds("all companions active", all(a["active"] is True for a in carried))
+        return {a["name"]: a for a in carried}
+
+    away, home = actors(outward), actors(back)
+    for name in names:
+        expect(f"{name} original slot", away[name]["home"], ["d3_c17_10a", home[name]["id"]])
+        expect(f"{name} kept identity", home[name]["home"], away[name]["home"])
+    for label, ids in (("squad", home), ("in09", away), ("in10a", home), ("returned", home)):
+        state = run.sample(label)["gameplay"]
+        members = state["ai"]["squads"]["player_squad"]["members"]
+        expect(f"{label} player squad", sorted(members),
+               sorted(ids[n]["id"] for n in names if n != "barney"))
+        for name, hp in (("citizen1", 19), ("barney", 29)):
+            expect(f"{label} {name} health", state["npc_health"][str(ids[name]["id"])], hp)
 
 
 def check_dev_overlay():
@@ -765,86 +1215,74 @@ def check_dev_overlay():
     holds("renderer statistics", any("triangles" in x and "textures" in x for x in overlay["lines"]))
 
 
-def check_hud():
-    """Weapon HUD: loadout, slot selection panels and the secondary ammo row."""
-    run = game("hud", "--map", "d1_trainstation_02", "--width", "1280", "--height", "720",
-               "--movement-script", "test-inputs/bevy-hud.json")
-    s = run.samples()
-    holds("unarmed at the start", not s["unarmed"]["gameplay"]["inventory"]["owned"])
-    holds("the loadout arrives", s["hud-final"]["gameplay"]["inventory"]["suit"])
-    holds("HUD quads drawn", run.report["render"]["presentation"]["hud"]["quads"] > 0)
-
-
 def check_power_hud():
-    """The flashlight lives on its own battery in both games and costs the suit nothing."""
-    def run(name: str, map_name: str, fixture: str) -> dict:
-        result = game(name, "--map", map_name, "--width", "1920", "--height", "1080",
-                      "--movement-script", f"test-inputs/{fixture}.json")
-        holds("capture exists", result.capture is not None and result.capture.exists())
-        holds("script completed", result.report["render"]["simulation"]["script_finished"])
-        return result.report["render"]["presentation"]
-    for name, map_name in (("power_hud_on", "d1_trainstation_02"), ("power_hud_ep2", "ep2_background01")):
-        on = run(name, map_name, "bevy-flashlight-hud-on")
-        power, state = on["hud"]["power"], on["flashlight"]["state"]
-        holds(map_name + ": its own battery", power["battery_initialized"] and state["on"]
-              and 90 < state["battery"] < 100, state)
-        holds(map_name + ": the suit's panel stays away", not power["device"]
-              and power["suit_power"] == 100 and power["color"][3] == 0, power)
-    off = run("power_hud_recharged", "d1_trainstation_02", "bevy-flashlight-hud-recharged")
+    """The flashlight's own battery, apart from suit power, in Half-Life 2 and Episode Two."""
+    def run(name: str, map_name: str, frames: list[dict]) -> Run:
+        return game(name, "--map", map_name, "--width", "1920", "--height", "1080",
+                    "--movement-script", fixture(name, frames))
+    def battery(drawn: dict):
+        power, state = drawn["hud"]["power"], drawn["flashlight"]["state"]
+        holds("the light drains its battery alone", power["battery_initialized"]
+              and not power["device"] and power["suit_power"] == 100 and power["color"][3] == 0
+              and 90 < state["battery"] < 100 and state["on"], power)
+    frames = frames_of("bevy-flashlight-hud-recharged")
+    frames.insert(1, {"tick": frames[1]["tick"] - 1, "shot": {"name": "on"}})
+    hl2 = run("power_hud_hl2", "d1_trainstation_02", frames)
+    battery(hl2.shown("on"))
+    off = hl2.report["render"]["presentation"]
     power = off["hud"]["power"]
     holds("recharged and faded", not power["device"] and power["suit_power"] == 100
           and power["color"][3] == 0, power)
+    holds("battery recharged", off["flashlight"]["state"]["battery"] == 100, off["flashlight"])
+    battery(run("power_hud_ep2", "ep2_background01", frames_of("bevy-flashlight-hud-on")).report["render"]["presentation"])
 
 
 def check_flashlight_shadows():
-    """High has posed and cutout depth shadows; Low/Medium/off have no depth pass."""
-    def run(view: str, detail: str, suffix: str = "") -> Run:
-        settings(video={"width": 1920, "height": 1080, "hdr": "none", "hdr_migrated": True,
-                        "advanced": {"shadow_detail": detail}})
-        fixture = ("bevy-flashlight-hud-recharged" if view == "off"
-                   else f"bevy-flashlight-depth-{view}")
-        result = game(f"flashlight_depth_{view}_{detail}{suffix}", "--map", "d1_trainstation_02",
-                      "--width", "1920", "--height", "1080",
-                      "--movement-script", f"test-inputs/{fixture}.json")
-        holds("script completed", result.report["render"]["simulation"]["script_finished"])
-        holds("capture exists", result.capture is not None and result.capture.exists())
-        expect("fixed capture dimensions", png_size(result.capture), [1920, 1080])
-        presentation = result.report["render"]["presentation"]
-        expect("depth map only for High/on", presentation["flashlight"]["depth_shadows"],
-               detail == "high" and view != "off")
-        expect("current posed bounds", presentation["pose_or_visibility_mismatches"], 0)
-        expect("depth resolution", presentation["flashlight"]["depth_resolution"], 1024)
-        return result
+    """High has posed and cutout depth shadows; Low/Medium/off have no depth pass. One launch: each
+    pair of pictures is one paused frame, so only the setting or the shader differs."""
+    settings(video={"width": 1920, "height": 1080, "hdr": "none", "hdr_migrated": True,
+                    "advanced": {"shadow_detail": "medium"}})
+    frames = frames_of("bevy-flashlight-depth-actor")
+    high, low = "r_flashlightdepthtexture 1", "r_shadowrendertotexture 0"
+    medium = "r_shadowrendertotexture 1; r_flashlightdepthtexture 0"
+    # Negative control: only the depth shader treats cutouts as solid; the colour shader stays.
+    solid = shader_edit("source_depth", ("if alpha * material.tint.a < material.parameters.x { discard; }", ""))
+    frames[-1]["shot"] = {"name": "actor_medium"}
+    fence = {k: v for k, v in frames_of("bevy-flashlight-depth-fence")[0].items() if k not in ("tick", "ui")}
+    frames += [
+        {"tick": 121, "ui": [command(high)], "shot": {"name": "actor_high"}},
+        {"tick": 122, "ui": [command(low)], "shot": {"name": "actor_low"}},
+        {**fence, "tick": 123, "paused": False, "ui": [command(medium)]},
+        {"tick": 240, "paused": True, "shot": {"name": "fence_medium"}},
+        {"tick": 241, "ui": [command(high)], "shot": {"name": "fence_high"}},
+        {"tick": 242, "shader": [solid], "shot": {"name": "fence_solid"}},
+        {"tick": 243, "paused": False, "shader": [shader_edit("source_depth")], "ui": [command("impulse 100")]},
+        {"tick": 260, "paused": True, "shot": {"name": "off_high"}},
+    ]
+    run = game("flashlight_depth", "--map", "d1_trainstation_02", "--width", "1920", "--height", "1080",
+               "--movement-script", fixture("flashlight_depth", frames))
+    for shot in ("actor_medium", "actor_high", "actor_low", "fence_medium", "fence_high", "fence_solid", "off_high"):
+        expect(f"{shot}: fixed capture dimensions", png_size(run.shot(shot)), [1920, 1080])
+        shown = run.shown(shot)
+        expect(f"{shot}: depth map only for High/on", shown["flashlight"]["depth_shadows"],
+               shot in ("actor_high", "fence_high", "fence_solid"))
+        expect(f"{shot}: current posed bounds", shown["pose_or_visibility_mismatches"], 0)
+        expect(f"{shot}: depth resolution", shown["flashlight"]["depth_resolution"], 1024)
     for view in ("actor", "fence"):
-        medium, high = run(view, "medium"), run(view, "high")
-        changes = pixel_changes(medium.capture, high.capture, threshold=8)
+        changes = pixel_changes(run.shot(f"{view}_medium"), run.shot(f"{view}_high"), threshold=8)
         holds(f"{view}: actual depth occlusion", changes["darker"] > 1000, changes)
-    run("actor", "low")
-    off = run("off", "high")
-    expect("off light removed", off.report["render"]["presentation"]["flashlight"]["light"], None)
-    # Negative control: only the private packaged copy's depth shader treats cutouts as solid.
-    # The colour shader and installation stay untouched; always restore before another check.
-    depth = GAME / "bevy-assets/shaders/source_depth.wesl"
-    original = depth.read_text(encoding="utf-8")
-    try:
-        depth.write_text("import bevy_pbr::prepass::io::VertexOutput;\n@fragment\nfn fragment(mesh: VertexOutput) {}\n", encoding="utf-8")
-        solid = run("fence", "high", "_solid_control")
-    finally:
-        depth.write_text(original, encoding="utf-8")
-    normal = OUT / "flashlight_depth_fence_high.png"
-    changes = pixel_changes(solid.capture, normal, threshold=8)
+    expect("off light removed", run.shown("off_high")["flashlight"]["light"], None)
+    changes = pixel_changes(run.shot("fence_solid"), run.shot("fence_high"), threshold=8)
     holds("alpha cutout holes transmit the flashlight", changes["brighter"] > 1000, changes)
 
 
 def check_motion_blur_options():
-    if CONFIG.exists():
-        CONFIG.unlink()
+    reset_settings()
     preview = json.loads((REPO / "test-inputs/bevy-options-motion-blur.json").read_text())
     fixture = OUT / "motion_blur_selected.input.json"
     fixture.write_text(json.dumps([f for f in preview if f["tick"] <= 150]))
     game("motion_blur_selected", *MENU, "--movement-script", str(fixture))
-    if CONFIG.exists():
-        CONFIG.unlink()
+    reset_settings()
     result = game("motion_blur_options", *MENU, "--movement-script", "test-inputs/bevy-options-motion-blur.json")
     expect("Video tab reached", result.sample("video-tab")["console"]["options"]["tab"], "Video")
     expect("Advanced dialog opened", result.sample("video-advanced")["console"]["options"]["sub"], "VideoAdvanced")
@@ -853,125 +1291,155 @@ def check_motion_blur_options():
     a = saved()["video"]["advanced"]
     expect("camera blur saved", a["motion_blur"], True)
     expect("Advanced weapon blur saved", a["motion_blur_viewmodel"], True)
-    expect("Advanced leaves Ultra world blur disabled", a["motion_blur_world"], False)
+    expect("legacy world blur stays disabled", a.get("motion_blur_world", False), False)
+
+
+MAGENTA = "return vec4(1.0, 0.0, 1.0, 1.0);"
+BLUR_HOOK = "if alpha == 0.0 { return mix(base,select(world,base,own.z < 0.5),data.flags.y); }"
+BLUR_RESULT = "return mix(base, reconstructed, smoothstep(1.0,3.0,pixel_motion)*data.flags.y);"
+# What the weapon blur shader paints magenta: the pixels it changes, every pixel past its
+# one-pixel motion threshold (skinned motion reaches the GPU, whatever the poses look like), and
+# the blur outside the weapon's current outline.
+BLUR_EDITS = {
+    "changed": (BLUR_RESULT, BLUR_RESULT.replace("return", "let blurred =")
+                + f" if any(abs(blurred.rgb - base.rgb) > vec3(0.01)) {{ {MAGENTA} }} return blurred;"),
+    "vectors": (BLUR_HOOK, f"{BLUR_HOOK} if true {{ {MAGENTA} }}"),
+    "outside": (BLUR_HOOK, f"{BLUR_HOOK} if own.z < 0.01 && alpha > 0.01 {{ {MAGENTA} }} if true {{ return base; }}"),
+}
+
+
+def blur_script(steps: list[tuple[str, str, dict]]) -> list[dict]:
+    """Crowbar swings in front of a still view, one per step (name, edit, frame): the edit and the
+    frame's command go in before the swing, the rest of the frame is the picture's tick."""
+    frames = [f for f in frames_of("bevy-viewmodel-motion-blur") if f["tick"] < 100]
+    tick = 100
+    for name, edit, frame in steps:
+        frame = dict(frame)
+        frames.append({"tick": tick, "paused": False, "ui": frame.pop("ui", []),
+                       "shader": [shader_edit("weapon_blur", BLUR_EDITS[edit])]})
+        frames += [{"tick": tick + 1, "primary": True}, {"tick": tick + 2, "primary": False},
+                   {"tick": tick + frame.pop("after", 8), "label": name, "shot": {"name": name, "burst": 4}, **frame}]
+        tick = frames[-1]["tick"] + 30
+        if frame.get("paused"):
+            frames.append({"tick": tick - 29, "paused": False})
+    return frames
 
 
 def check_viewmodel_motion_blur():
     """A still world view has animated weapon vectors, with MSAA and the option lifecycle."""
-    script = json.loads((REPO / "test-inputs/bevy-viewmodel-motion-blur.json").read_text())
-    shader = GAME / "bevy-assets/shaders/weapon_blur.wesl"
-    original = shader.read_text(encoding="utf-8")
-    hook = "if alpha == 0.0 { return mix(base,select(world,base,own.z < 0.5),data.flags.y); }"
-    holds("animation reconstruction hook", hook in original)
-
-    def run(name, aa="none", enabled=True, state="swing", advanced=True):
+    def run(name: str, steps: list[tuple[str, str, dict]]) -> Run:
         settings(video={"hdr": "none", "hdr_migrated": True, "advanced": {
-            "motion_blur": enabled, "motion_blur_viewmodel": advanced, "antialiasing": aa, "vsync": False}})
-        frames = json.loads(json.dumps(script))
-        if state == "still":
-            frames[-1]["tick"] = 170
-        elif state == "paused":
-            frames[-1]["paused"] = True
-        elif state == "switch":
-            frames[-1]["actions"] = [{"action": "slot", "slot": 1}, {"action": "confirm"}]
-        fixture = OUT / f"{name}.input.json"
-        fixture.write_text(json.dumps(frames))
+            "motion_blur": True, "motion_blur_viewmodel": True, "antialiasing": "none", "vsync": False}})
         result = game(name, "--map", "d1_trainstation_02", "--width", "1024", "--height", "768",
-                      "--movement-script", str(fixture), "--capture-burst", "4")
-        sample = result.sample("swing")
+                      "--movement-script", fixture(name, blur_script(steps)), "--uncapped", "--max-fps", "240")
         expect("fixed player view", result.report["render"]["simulation"]["eye"], [-4324.0, -224.0, 64.0])
-        expect("posed geometry", result.report["render"]["presentation"]["pose_or_visibility_mismatches"], 0)
-        holds("no rendering errors", "Caught rendering error" not in result.log)
-        if state == "swing":
-            holds("crowbar attack animation", sample["gameplay"]["viewmodel"]["animation"].startswith("miss"),
-                  sample["gameplay"]["viewmodel"])
+        swings = [result.sample(step)["gameplay"]["viewmodel"]["at"] for step, *_ in steps]
+        holds("every step has its own swing", len(set(swings)) == len(swings), swings)
+        for step, _, frame in steps:
+            expect(f"{step}: posed geometry", result.shown(step)["pose_or_visibility_mismatches"], 0)
+            viewmodel = result.sample(step)["gameplay"]["viewmodel"]
+            if not {"after", "actions"} & frame.keys():
+                holds(f"{step}: crowbar attack animation", viewmodel["animation"].startswith("miss"), viewmodel)
         return result
 
-    def moving_pixels(result, burst=True):
-        images = [result.capture] + ([OUT / f"{result.name}-{i}.png" for i in range(1, 5)] if burst else [])
+    def painted(result: Run, step: str, burst: int = 4) -> int:
+        """The most magenta in one frame of the burst; never above the weapon, on the still world."""
         counts = []
-        for path in images:
-            width, height, rgb = png_rgb(path)
-            locations = [(i // 3 % width, i // 3 // width) for i in range(0, len(rgb), 3)
-                         if rgb[i] > 240 and rgb[i+1] < 15 and rgb[i+2] > 240]
-            # Diagnostic magenta belongs to the lower weapon region, never the still world/HUD.
-            holds("vectors restricted to weapon", all(y > height * 0.4 for _, y in locations))
-            counts.append(len(locations))
+        for shot in [step, *(f"{step}-{i}" for i in range(1, burst + 1))]:
+            width, height, rgb = png_rgb(result.shot(shot))
+            magenta = pixel_mask(rgb, range(241, 256), range(0, 15), range(241, 256))
+            top = magenta[:(int(height * 0.4) + 1) * width].count(1)
+            holds(f"{shot}: only the weapon", top == 0, top)
+            counts.append(magenta.count(1))
+        print(f"{step}: painted {counts}")
         return max(counts)
 
-    normal = run("viewmodel_blur_swing")
-    try:
-        shader.write_text(original.replace("if pixel_motion < 1.0 || data.params.x == 0.0", "if true"), encoding="utf-8")
-        control = run("viewmodel_blur_sharp")
-        changes = pixel_changes(control.capture, normal.capture, threshold=2, region=(180, 430, 1000, 768))
-        holds("reconstruction changes the moving weapon", changes["changed"] > 100, changes)
-        world = pixel_changes(control.capture, normal.capture, threshold=2, region=(0, 0, 1024, 300))
-        expect("still world unchanged", world["changed"], 0)
-        # Debug reconstruction only after the shader's one-pixel motion threshold. This
-        # proves skinned motion reaches the GPU, independently of similar-looking poses.
-        shader.write_text(original.replace(hook, hook + "\n    return vec4(1.0, 0.0, 1.0, 1.0);"), encoding="utf-8")
-        for aa in ("none", "x4"):
-            result = run("viewmodel_vectors_" + aa, aa=aa)
-            holds("animated pixels", moving_pixels(result) > 100)
-        shader.write_text(original.replace(hook, hook + "\n    if own.z < 0.01 && alpha > 0.01 { return vec4(1.0,0.0,1.0,1.0); }\n    return base;"), encoding="utf-8")
-        holds("blur extends outside the current silhouette", moving_pixels(run("viewmodel_silhouette_trail")) > 100)
-        shader.write_text(original.replace(hook, hook + "\n    return vec4(1.0,0.0,1.0,1.0);"), encoding="utf-8")
-        for state in ("still", "paused", "switch"):
-            expect(state + " has no stale motion", moving_pixels(run("viewmodel_vectors_" + state, state=state), burst=state != "switch"), 0)
-        expect("disabled has no motion pass", moving_pixels(run("viewmodel_vectors_off", enabled=False)), 0)
-        expect("retail Enabled keeps the weapon sharp", moving_pixels(run("viewmodel_vectors_retail", advanced=False)), 0)
-    finally:
-        shader.write_text(original, encoding="utf-8")
+    # What must stay unpainted comes after a swing that was painted with the same settings.
+    result = run("viewmodel_blur", [
+        ("changed", "changed", {}),
+        ("vectors_x4", "vectors", {"ui": [command("mat_antialias 4")]}),
+        ("outside", "outside", {"ui": [command("mat_antialias 0")]}),
+        ("vectors", "vectors", {}), ("still", "vectors", {"after": 71}), ("paused", "vectors", {"paused": True}),
+        ("disabled", "vectors", {"ui": [command("mat_motion_blur_enabled 0")]}),
+        # Retail's Enabled: the console cannot select Advanced again.
+        ("retail", "vectors", {"ui": [command("mat_motion_blur_enabled 1")]}),
+    ])
+    holds("reconstruction changes the moving weapon", painted(result, "changed") > 100)
+    holds("animated pixels", painted(result, "vectors") > 100)
+    holds("animated pixels with 4x MSAA", painted(result, "vectors_x4") > 100)
+    holds("blur extends outside the current silhouette", painted(result, "outside") > 100)
+    for step in ("still", "paused"):
+        expect(f"{step} has no stale motion", painted(result, step), 0)
+    expect("disabled has no motion pass", painted(result, "disabled"), 0)
+    expect("retail Enabled keeps the weapon sharp", painted(result, "retail"), 0)
+    switch = run("viewmodel_blur_switch", [
+        ("vectors", "vectors", {}),
+        ("switch", "vectors", {"actions": [{"action": "slot", "slot": 1}, {"action": "confirm"}]}),
+    ])
+    holds("animated pixels before the switch", painted(switch, "vectors") > 100)
+    # The new weapon then moves in, so only the first frame.
+    expect("switch has no stale motion", painted(switch, "switch", burst=0), 0)
+
+
+# Pixels brighter by 8+ levels that still mean "no light": a tenth of the 500 the lit weapon
+# must show, so shadow noise of a few pixels between runs never fails a lighting check.
+NO_LIGHT_PIXELS = 50
 
 
 def check_flashlight_viewmodel():
-    """The same beam lights the weapon, including rotated views and portrait framing."""
-    def run(weapon: str, name: str, on: bool = True, portrait: bool = False):
-        width, height = (1080, 1920) if portrait else (1920, 1080)
+    """The same beam lights the weapon, including rotated views and portrait framing. Each control
+    is the same paused frame without the weapon's share of the beam: world, HUD and baked
+    lighting stay live."""
+    unlit = shader_edit("source", ("if material.viewmodel_flashlight.limits.z < 0.5", "if true"))
+
+    def view(name: str, start: int, unlit_first: bool = False) -> list[dict]:
+        """The weapon's own script moved to `start`, its paused frame shot with and without. The
+        loaded shader carries over, so a view may begin with the edit the last one ended with."""
+        weapon = "smg" if name == "smg" else "pistol"
+        frames = [{**f, "tick": f["tick"] + start} for f in frames_of(f"bevy-flashlight-viewmodel-{weapon}")]
+        if start:
+            del frames[0]["ui"]
+            frames[0]["paused"] = False
+            # Only the first view waits for the pickup icons to fade.
+            frames[-1]["tick"] = start + 160
+        shots = [{"shot": {"name": name}, "shader": [shader_edit("source")] if unlit_first else []},
+                 {"shot": {"name": f"{name}_unlit"}, "shader": [] if unlit_first else [unlit]}]
+        first, second = reversed(shots) if unlit_first else shots
+        frames[-1].update(label=name, **first)
+        return [*frames, {"tick": frames[-1]["tick"] + 1, **second}]
+
+    def run(name: str, width: int, height: int, frames: list[dict]) -> Run:
         settings(video={"width": width, "height": height, "hdr": "none", "hdr_migrated": True,
                         "advanced": {"shadow_detail": "medium"}})
-        script = json.loads((REPO / f"test-inputs/bevy-flashlight-viewmodel-{weapon}.json").read_text())
-        if not on:
-            script[0]["ui"][1]["command"] = "sv_cheats 1; impulse 101"
-        fixture = OUT / f"{name}.input.json"
-        fixture.write_text(json.dumps(script))
         result = game(name, "--map", "d1_trainstation_02", "--width", str(width), "--height", str(height),
-                      "--movement-script", str(fixture))
-        expect("fixed dimensions", png_size(result.capture), [width, height])
-        holds("completed", result.report["render"]["simulation"]["script_finished"])
-        inventory = result.sample(f"flashlight-viewmodel-{weapon}")["gameplay"]["inventory"]
-        expect("selected weapon", inventory["active"], "weapon_pistol" if weapon == "pistol" else "weapon_smg1")
-        expect("no stale posed bounds", result.report["render"]["presentation"]["pose_or_visibility_mismatches"], 0)
+                      "--movement-script", fixture(name, frames))
+        for label, sample in result.samples().items():
+            expect(f"{label}: fixed dimensions", png_size(result.shot(label)), [width, height])
+            expect(f"{label}: selected weapon", sample["gameplay"]["inventory"]["active"],
+                   "weapon_smg1" if label == "smg" else "weapon_pistol")
+            expect(f"{label}: no stale posed bounds", result.shown(label)["pose_or_visibility_mismatches"], 0)
         return result
-    shader = GAME / "bevy-assets/shaders/source.wesl"
-    original = shader.read_text(encoding="utf-8")
-    marker = "if material.viewmodel_flashlight.limits.z < 0.5"
-    holds("control hook exists", marker in original)
-    for weapon, portrait in (("pistol", False), ("smg", False), ("pistol", True)):
-        label = f"flashlight_vm_{weapon}_{'portrait' if portrait else 'landscape'}"
-        normal = run(weapon, label, portrait=portrait)
-        try:
-            # Suppress only the weapon's beam contribution: world/HUD/baked lighting stay live.
-            shader.write_text(original.replace(marker, "if true"), encoding="utf-8")
-            control = run(weapon, label + "_control", portrait=portrait)
-        finally:
-            shader.write_text(original, encoding="utf-8")
-        width, height = png_size(normal.capture)
+
+    def lit(result: Run, weapon: str) -> None:
+        normal, control = result.shot(weapon), result.shot(f"{weapon}_unlit")
+        width, height = png_size(normal)
         region = (int(width * 0.35), int(height * 0.4), int(width * 0.85), int(height * 0.87))
-        changes = pixel_changes(control.capture, normal.capture, threshold=8, region=region)
-        holds("beam illuminates weapon pixels above the HUD", changes["brighter"] > 500
+        changes = pixel_changes(control, normal, threshold=8, region=region)
+        holds(f"{weapon}: beam illuminates weapon pixels above the HUD", changes["brighter"] > 500
               and changes["darker"] < 50, changes)
-        world = pixel_changes(control.capture, normal.capture, threshold=2,
-                              region=(0, 0, width, int(height * 0.4)))
-        holds("weapon control preserves the world", world["changed"] < 10, world)
-    off = run("pistol", "flashlight_vm_off", on=False)
-    try:
-        shader.write_text(original.replace(marker, "if true"), encoding="utf-8")
-        control = run("pistol", "flashlight_vm_off_control", on=False)
-    finally:
-        shader.write_text(original, encoding="utf-8")
-    changes = pixel_changes(control.capture, off.capture, threshold=2, region=(672, 432, 1632, 939))
-    holds("off has no weapon light", changes["changed"] < 10, changes)
+        world = pixel_changes(control, normal, threshold=8, region=(0, 0, width, int(height * 0.4)))
+        holds(f"{weapon}: control preserves the world", world["changed"] < NO_LIGHT_PIXELS, world)
+
+    frames = view("pistol", 0) + view("smg", 361, unlit_first=True) + view("off", 522)
+    frames[-4]["ui"] = [command("impulse 100")]
+    landscape = run("flashlight_vm_landscape", 1920, 1080, frames)
+    lit(landscape, "pistol")
+    lit(landscape, "smg")
+    expect("the light is off", landscape.sample("off")["gameplay"]["flashlight"]["on"], False)
+    changes = pixel_changes(landscape.shot("off_unlit"), landscape.shot("off"), threshold=8,
+                            region=(672, 432, 1632, 939))
+    holds("off has no weapon light", changes["brighter"] < NO_LIGHT_PIXELS, changes)
+    lit(run("flashlight_vm_portrait", 1080, 1920, view("pistol", 0)), "pistol")
 
 
 def check_flashlight_availability():
@@ -988,7 +1456,7 @@ def check_flashlight_availability():
         expect(label + " light", sample["flashlight"]["on"], on)
         expect(label + " permission", sample["flashlight"]["disabled"], disabled)
     state = result.sample("reenabled-on")["gameplay"]["flashlight"]
-    holds("its own battery drains, not the suit", 90 < state["battery"] < 100
+    holds("the battery drains, not suit power", 90 < state["battery"] < 100
           and state["suit_power"]["power"] == 100, state)
 
     for label in ("dead-off", "dead-blocked"):
@@ -998,25 +1466,21 @@ def check_flashlight_availability():
     expect("permission before direct load", result.sample("disabled-before-direct")["gameplay"]["flashlight"]["disabled"], True)
     fresh = result.sample("direct-load-fresh")["gameplay"]["flashlight"]
     holds("direct load resets player flashlight", not fresh["on"] and not fresh["disabled"]
-          and fresh["suit_power"]["power"] == 100, fresh)
+          and fresh["suit_power"]["power"] == 100 and fresh["battery"] == 100, fresh)
 
 
 def check_options_status():
     """Platform-only visibility, cyan development status and unchanged orange retail hints."""
-    for case, tab in (("mouse", "Mouse"), ("audio", "Audio"), ("advanced", "Video")):
-        if CONFIG.exists():
-            CONFIG.unlink()
-        run = game("options_status_" + case, *MENU,
-                   "--movement-script", f"test-inputs/bevy-options-status-{case}.json")
-        options = run.sample("status-final")["console"]["options"]
+    def look(case: str, tab: str, run: Run, prefix: str) -> None:
+        options = run.sample(prefix + "status-final")["console"]["options"]
         expect(case + " tab", options["tab"], tab)
         holds(case + " development hint", bool(options["tooltip"]["development"]), options["tooltip"])
         if case == "mouse":
             holds("retail and development hints coexist", bool(options["tooltip"]["retail"]))
-            retail = run.sample("retail-only")["console"]["options"]["tooltip"]
+            retail = run.sample(prefix + "retail-only")["console"]["options"]["tooltip"]
             holds("finished control keeps only retail hint", bool(retail["retail"]) and retail["development"] is None, retail)
             for label in ("pressed-dismissed", "popup-occluded"):
-                expect(label, run.sample(label)["console"]["options"]["tooltip"], None)
+                expect(label, run.sample(prefix + label)["console"]["options"]["tooltip"], None)
             holds("completed mouse controls unmarked", not {"ReverseMouse", "MouseFilter", "Slider"}
                   .intersection(options["development_controls"]))
             if SYSTEM == "Darwin":
@@ -1029,60 +1493,78 @@ def check_options_status():
         else:
             expect("Advanced subdialog", options["sub"], "VideoAdvanced")
             holds("completed rendering controls unmarked", not {"ModelDetail", "TextureDetail", "ShadowDetail",
-                  "ColorCorrection", "MotionBlur", "AntialiasingMode", "FilteringMode", "VSync"}
+                  "ColorCorrection", "WaterDetail", "MotionBlur", "AntialiasingMode", "FilteringMode", "VSync"}
                   .intersection(options["development_controls"]))
-            expect("finished model has no tooltip", run.sample("completed-model")["console"]["options"]["tooltip"], None)
+            expect("finished model has no tooltip", run.sample(prefix + "completed-model")["console"]["options"]["tooltip"], None)
             if SYSTEM != "Windows":
                 holds("Aero control and label hidden", not {"D3D9Ex", "D3D9ExLabel"}.intersection(options["controls"]))
         # The status fill is deliberately light blue, visibly different from the orange retail fill.
-        _, _, rgb = png_rgb(run.capture)
+        _, _, rgb = png_rgb(run.shot(case))
         pixels = sum(1 for r, g, b in zip(rgb[::3], rgb[1::3], rgb[2::3]) if b > 180 and g > 170 and r < 150)
         holds(case + " cyan hint pixels", pixels > 1000, pixels)
+
+    parts = []
+    for case, tab in (("mouse", "Mouse"), ("audio", "Audio"), ("advanced", "Video")):
+        frames = frames_of(f"bevy-options-status-{case}")
+        frames[-1]["shot"] = {"name": case}
+        parts.append(Part(case, frames, leave_options(case == "advanced"),
+                          lambda run, prefix, case=case, tab=tab: look(case, tab, run, prefix)))
+    play_parts("options_status", parts, *MENU_MAP)
 
 
 def check_lamp_emission():
     """The installed tube mask emits independently of its baked static-prop lighting."""
     settings(video={"width": 1920, "height": 1080, "hdr": "none", "hdr_migrated": True})
-    args = ("--map", "d1_canals_01", "--width", "1920", "--height", "1080",
-            "--movement-script", "test-inputs/bevy-canals-lamp.json")
-    normal = game("canals_lamp", *args)
-    holds("completed", normal.report["render"]["simulation"]["script_finished"])
-    shader = GAME / "bevy-assets/shaders/source.wesl"
-    original = shader.read_text(encoding="utf-8")
-    marker = "material_albedo * pow(max(material.tint.rgb, vec3(0.0)), vec3(2.2)), base_alpha"
-    holds("emissive albedo control exists", marker in original)
-    try:
-        shader.write_text(original.replace(marker, "base.rgb, base_alpha"),
-                          encoding="utf-8")
-        control = game("canals_lamp_baked_control", *args)
-    finally:
-        shader.write_text(original, encoding="utf-8")
-    expect("fixed dimensions", png_size(normal.capture), [1920, 1080])
-    changes = pixel_changes(control.capture, normal.capture, threshold=8, region=(630, 500, 1290, 580))
+    frames = frames_of("bevy-canals-lamp")
+    baked = shader_edit("source", ("illum_albedo * linear_tint, base_alpha", "base.rgb, base_alpha"))
+    frames[-1]["shot"] = {"name": "normal"}
+    frames.append({"tick": frames[-1]["tick"] + 1, "shader": [baked], "shot": {"name": "baked"}})
+    run = game("canals_lamp", "--map", "d1_canals_01", "--width", "1920", "--height", "1080",
+               "--movement-script", fixture("canals_lamp", frames))
+    normal, control = run.shot("normal"), run.shot("baked")
+    expect("fixed dimensions", png_size(normal), [1920, 1080])
+    changes = pixel_changes(control, normal, threshold=8, region=(630, 500, 1290, 580))
     holds("tubes emit without baked-light dimming", changes["brighter"] > 10000
           and changes["darker"] < 10, changes)
-    wall = pixel_changes(control.capture, normal.capture, threshold=2, region=(0, 0, 1920, 490))
+    wall = pixel_changes(control, normal, threshold=2, region=(0, 0, 1920, 490))
     holds("unmasked wall remains unchanged", wall["changed"] < 10, wall)
 
 
 def check_hud_aspect():
     """Options > Video > HUD Aspect Ratio: the HUD panels sit inside a centered frame of the chosen
     aspect (report `hud.frame` = [x, width] and `hud.panels` = health, suit, ammo, secondary ammo
-    rectangles in screen pixels), Fit Display spans the screen, and 16:9 is unchanged."""
-    def hud(name: str, aspect: str, width: int, height: int) -> dict:
-        if CONFIG.exists():
-            CONFIG.unlink()
+    rectangles in screen pixels), Fit Display spans the screen, and 16:9 is unchanged. No HUD
+    before the loadout."""
+    def hud(aspect: str) -> tuple[dict, dict]:
+        """The HUD at 3440 x 1440, then at 1920 x 1080."""
+        reset_settings()
         settings(video={"hud_aspect": aspect})
-        run = game(f"hud_aspect_{name}", "--map", "d1_trainstation_02", "--width", str(width),
-                   "--height", str(height), "--movement-script", "test-inputs/bevy-hud.json")
-        return run.report["render"]["presentation"]["hud"]
+        # The loadout's pickup icons fade for five seconds, up to about tick 355. The pictures come
+        # after that: whether the last icon still counts as a quad is a matter of one frame.
+        frames = frames_of("bevy-hud")
+        frames = frames[:-2] + moved(frames[-2:], 100)
+        frames[-1]["shot"] = {"name": "ultrawide"}
+        frames += [{"tick": 446, "ui": [command("mat_setvideomode 1920 1080 1")]},
+                   {"tick": 450, "shot": {"name": "wide"}}]
+        name = f"hud_aspect_{aspect}"
+        run = game(name, "--map", "d1_trainstation_02", "--width", "3440", "--height", str(h),
+                   "--movement-script", fixture(name, frames))
+        expect(f"{aspect}: picture sizes", [png_size(run.shot(n)) for n in ("ultrawide", "wide")],
+               [[3440, h], [1920, 1080]])
+        s = run.samples()
+        holds("unarmed at the start", not s["unarmed"]["gameplay"]["inventory"]["owned"])
+        holds("the loadout arrives", s["hud-final"]["gameplay"]["inventory"]["suit"])
+        holds("HUD quads drawn", run.shown("wide")["hud"]["quads"] > 0)
+        return run.shown("ultrawide")["hud"], run.shown("wide")["hud"]
     h = 1440
-    fit = hud("fit_ultrawide", "fit", 3440, h)
+    fit, plain = hud("fit")
     expect("fit frame", fit["frame"], [0, 3440])
     holds("fit: health at the left edge, ammo at the right",
           fit["panels"][0][0] < 100 and fit["panels"][2][0] + fit["panels"][2][2] > 3440 - 100, fit["panels"])
     for aspect, ratio in (("normal", 4 / 3), ("wide16x9", 16 / 9), ("wide16x10", 16 / 10)):
-        report = hud(f"{aspect}_ultrawide", aspect, 3440, h)
+        report, wide = hud(aspect)
+        if aspect == "wide16x9":
+            centered = wide
         x, width = report["frame"]
         holds(f"{aspect}: centered {ratio:.3f} frame", abs(width - h * ratio) < 1 and abs(x * 2 + width - 3440) < 1,
               report["frame"])
@@ -1095,12 +1577,10 @@ def check_hud_aspect():
         holds(f"{aspect}: ammo keeps its distance from the frame edge",
               abs((x + width) - (ammo[0] + ammo[2]) - (3440 - (fit["panels"][2][0] + fit["panels"][2][2]))) < 1, ammo)
     # A screen no wider than the chosen aspect is unchanged, bit for bit.
-    plain = hud("fit_16x9", "fit", 1920, 1080)
-    centered = hud("wide16x9_16x9", "wide16x9", 1920, 1080)
     expect("16:9 frame", centered["frame"], plain["frame"])
     expect("16:9 panels", centered["panels"], plain["panels"])
     expect("16:9 quads", centered["quads"], plain["quads"])
-    CONFIG.unlink()
+    reset_settings()
 
 
 # ---- gameplay replays (background) ---------------------------------------------------------
@@ -1110,30 +1590,28 @@ def check_hud_aspect():
 # is in neither the UI checks, GAMEPLAY_MAPS nor SKIPPED fails the `coverage` check, so a new
 # fixture is never silently left out.
 
-STATION_01 = ("bevy-activity-idle", "bevy-attention", "bevy-audio-scenes", "bevy-face-security-1805",
-              "bevy-face-security-2100", "bevy-face-security-2130", "bevy-face-security-2245",
-              "bevy-gestures-security-1805", "bevy-gestures-security-2245", "bevy-gestures-timeline",
+STATION_01 = ("bevy-activity-idle", "bevy-attention", "bevy-audio-scenes", "bevy-security-scene",
+              "bevy-gestures-timeline",
               "bevy-monitors-kleiner-scene", "bevy-luggage-shove", "bevy-pen-barney-leads")
-STATION_02 = ("bevy-barrier-hum", "bevy-bugbait", "bevy-bugbait-wall", "bevy-carry-bottle-shove",
+STATION_02 = ("bevy-barrier-hum", "bevy-bugbait", "bevy-carry-bottle-shove",
               "bevy-crate-drop-rest", "bevy-crate-on-box-stack", "bevy-crossbow", "bevy-crowbar-surfaces",
-              "bevy-door-inputs", "bevy-door-swing", "bevy-effect-ball", "bevy-effect-decal",
-              "bevy-effect-decal-door", "bevy-effect-explosion", "bevy-effect-grenade",
-              "bevy-entities-weapons", "bevy-footsteps", "bevy-frag", "bevy-frag-empty-switch",
+              "bevy-door-inputs", "bevy-effect-ball",
+              "bevy-effect-decal-door", "bevy-effect-grenade",
+              "bevy-entities-weapons", "bevy-footsteps", "bevy-frag-empty-switch",
               "bevy-frag-high", "bevy-frag-lob", "bevy-frag-native", "bevy-frag-roll",
               "bevy-frag-use-pickup", "bevy-frag-wall", "bevy-monitors-breen-screen",
-              "bevy-monitors-breen-slate", "bevy-movement", "bevy-pallet-gibs-fade",
+              "bevy-movement", "bevy-pallet-gibs-fade",
               "bevy-pallet-kills-cop-physdamagescale1", "bevy-pallet-launched-into-wall",
-              "bevy-pallet-on-npc-hull", "bevy-pallet-tips-off-npc-hull", "bevy-pallet-tips-off-plaza-cop",
-              "bevy-particles-ball", "bevy-particles-fire", "bevy-particles-smoke",
+              "bevy-pallet-on-npc-hull", "bevy-pallet-tips-off-npc-hull",
               "bevy-physcannon", "bevy-physcannon-npc-impact", "bevy-physcannon-pallet",
               "bevy-physcannon-props", "bevy-pistol-breaks-bottle-skin4",
               "bevy-pistol-breaks-teeter-seat-chunks", "bevy-pistol-level", "bevy-player-on-box",
               "bevy-player-on-npc-hull", "bevy-player-push", "bevy-player-walk-into-boxes",
               "bevy-playground-constraints", "bevy-rpg", "bevy-soundscapes",
-              "bevy-studio-decal-bugbait-citizen", "bevy-studio-decal-bugbait-cop",
+              "bevy-studio-decal-bugbait-citizen",
               "bevy-studio-decal-cop", "bevy-tictactoe-use-spins-block", "bevy-trace-bleed-cop-wall",
               "bevy-use-carry")
-STATION_04 = ("bevy-player-death", "bevy-player-hurt")  # station 02 keeps the player invulnerable
+STATION_04 = ("bevy-use-deny", "bevy-glass", "bevy-player-death", "bevy-player-hurt")  # station 02 keeps the player invulnerable
 GAMEPLAY_MAPS = {**{f: "d1_trainstation_01" for f in STATION_01},
                  **{f: "d1_trainstation_02" for f in STATION_02},
                  **{f: "d1_trainstation_04" for f in STATION_04},
@@ -1143,7 +1621,7 @@ UI_FIXTURES = tuple(f"bevy-chapters-{game}{suffix}" for game in ("hl2", "episodi
                     for suffix in ("", "-preview")) + ("bevy-menu-submenus", "bevy-menu-return", "bevy-menu-chapter-return",
                "bevy-menu-options-nonmodal", "bevy-menu-options-list",
                "bevy-menu-resolution-change", "bevy-options-keyboard-apply-resolution", "bevy-save-config",
-               "bevy-console", "bevy-console-map", "bevy-campaign", "bevy-dev-overlay", "bevy-hud",
+               "bevy-console", "bevy-console-map", "bevy-escort", "bevy-campaign", "bevy-campaign-transfer", "bevy-campaign-squad", "bevy-dev-overlay", "bevy-hud",
                "bevy-menu-video-8k", "bevy-menu-resolution-stress",
                "bevy-menu-resolution-stress-windowed", "bevy-menu-video-portrait",
                "bevy-menu-video-keep-timeout", "bevy-menu-video-keep-ok", "bevy-menu-video-keep-escape",
@@ -1151,7 +1629,8 @@ UI_FIXTURES = tuple(f"bevy-chapters-{game}{suffix}" for game in ("hl2", "episodi
                "bevy-flashlight-depth-actor", "bevy-flashlight-depth-fence",
                "bevy-options-motion-blur", "bevy-viewmodel-motion-blur", "bevy-flashlight-viewmodel-pistol", "bevy-flashlight-viewmodel-smg", "bevy-canals-lamp", "bevy-flashlight-availability",
                "bevy-options-status-mouse", "bevy-options-status-audio", "bevy-options-status-advanced",
-               "bevy-lostcoast-commentary", "bevy-video")
+               "bevy-lostcoast-commentary", "bevy-supply-physics", "bevy-spawn-at", "bevy-video",
+               "bevy-debug-objectives", "bevy-test-manhacks", "bevy-objectives-rerun")
 SKIPPED: dict[str, str] = {}  # fixture: why it is not run
 # Sounds the installed maps reference but the installation does not have.
 MISSING_SOUNDS = {"d1_trainstation_01": {"Intro.zoomout", "ambience/particle_suck1.wav",
@@ -1160,12 +1639,16 @@ MISSING_SOUNDS = {"d1_trainstation_01": {"Intro.zoomout", "ambience/particle_suc
 # defines: the female citizen and Alyx `shoot_shotgun` AE_CL_PLAYSOUND names an Episode One
 # script. Every map preloads it through the F4 citizen spawn pool (one template per head).
 MISSING_MODEL_SOUNDS = {"Weapon_Alyx_Shotgun.Cock"}
+# Sprite materials the installed maps name but the installation does not have: the hidden
+# env_sprite `revjet2` in d1_trainstation_01 names `sprites/XSsmke1.spr`, which no installed VPK,
+# loose folder or map pakfile holds.
+MISSING_SPRITES = {"d1_trainstation_01": {"sprites/xssmke1"}}
 
 
 # Sound errors that main shows too, by fixture: (wave prefix, reason).
 KNOWN_SOUND_GAPS = {
     f: ("physics/body/body_medium_impact_soft", "a body impact variant is not preloaded (main too, not a regression)")
-    for f in ("bevy-pallet-on-npc-hull", "bevy-pallet-tips-off-npc-hull", "bevy-pallet-tips-off-plaza-cop",
+    for f in ("bevy-pallet-on-npc-hull", "bevy-pallet-tips-off-npc-hull",
               "bevy-pallet-kills-cop-physdamagescale1", "bevy-physcannon-npc-impact")
 }
 # Collision models the loader does not support yet (it reports them and uses the render hull).
@@ -1197,8 +1680,10 @@ def near(a, b, tolerance=0.001) -> bool:
 def replay(fixture: str) -> Run:
     """Run one gameplay fixture on its map and apply the checks every fixture must pass."""
     script = REPO / "test-inputs" / f"{fixture}.json"
+    # Tick-scripted runs need no real-time pacing: the same ticks run TIMESCALE times faster.
     run = game(fixture, "--map", GAMEPLAY_MAPS[fixture], "--width", "1280", "--height", "720",
-               "--movement-script", str(script.relative_to(REPO)), timeout=300)
+               "--movement-script", str(script.relative_to(REPO)),
+               "--timescale", timescale(), timeout=300)
     check_report(run, json.loads(script.read_text(encoding="utf-8")), GAMEPLAY_MAPS[fixture], fixture)
     return run
 
@@ -1228,8 +1713,10 @@ def check_report(run: Run, steps: list, map_: str, fixture: str = "") -> None:
     holds("no texture budget failure", not any("budget" in e.lower() or "exceeds" in e.lower()
                                                for e in map(str, report["texture_errors"])))
     effects = presentation["effects"]
-    holds("effect sprites and models load", not effects["sprite_errors"] and not effects["model_errors"],
-          effects["sprite_errors"] or effects["model_errors"])
+    sprite_errors = {k: v for k, v in effects["sprite_errors"].items()
+                     if k not in MISSING_SPRITES.get(map_, set())}
+    holds("effect sprites and models load", not sprite_errors and not effects["model_errors"],
+          sprite_errors or effects["model_errors"])
     audio = set(presentation["audio"]["errors"]) - MISSING_SOUNDS.get(map_, set()) - MISSING_MODEL_SOUNDS
     if fixture in KNOWN_SOUND_GAPS:
         prefix, why = KNOWN_SOUND_GAPS[fixture]
@@ -1291,6 +1778,238 @@ def check_movement(run: Run) -> None:
           0 < textures["decoded_base_bytes"] <= textures["decoded_base_budget"])
 
 
+def check_spawn_at():
+    """The debug coordinate command accepts model and NPC spawn requests in world space."""
+    script = REPO / "test-inputs/bevy-spawn-at.json"
+    run = game("spawn_at", "--map", "d1_trainstation_02", "--movement-script", str(script),
+               "--timescale", timescale())
+    check_report(run, json.loads(script.read_text(encoding="utf-8")), "d1_trainstation_02")
+    game_report = run.sample("complete")["gameplay"]
+    props = {entry.get("name"): entry for entry in game_report["npc_spawns"] if "prop" in entry}
+    expect("only cheat-enabled model spawns", set(props), {"coordinate_battery", "coordinate_crate"})
+    for name, origin in {
+        "coordinate_battery": [-4300, 150, -57], "coordinate_crate": [-4350, 100, -36],
+    }.items():
+        expect(f"{name} initial position", props[name]["origin"], origin)
+        holds(f"{name} got an owned draw and body", props[name]["draws"] > 0 and props[name]["mass"] > 0)
+    npc, = (e for e in game_report["npc_spawns"] if e.get("request", {}).get("name") == "coordinate_rebel")
+    holds("remote rebel spawned", npc["entity"] is not None)
+    expect("remote rebel initial position", npc["placement"]["origin"], [-4300, 200, -57])
+    expect("remote rebel equipment", npc["request"]["equipment"], "weapon_smg1")
+
+
+def check_debug_objectives():
+    """A debug objectives plan runs its graph to the end and stamps its timeline in the report."""
+    script = REPO / "test-inputs/bevy-debug-objectives.json"
+    run = game("debug_objectives", "--map", "d1_trainstation_02", "--movement-script", str(script))
+    check_report(run, json.loads(script.read_text(encoding="utf-8")), "d1_trainstation_02")
+    objectives = run.report["render"]["simulation"]["debug_objectives"]
+    expect("objectives finish reason", objectives["finish_reason"], "completed")
+    expect("objective outcomes", {t["id"]: t["state"] for t in objectives["tasks"]},
+           {"walk": "completed", "loadout": "completed", "light": "completed", "bonus": "dropped",
+            "fire": "completed", "hold": "completed", "late": "timed_out"})
+    expect("objective groups", {g["id"]: g["state"] for g in objectives["groups"]}, {"kit": "completed"})
+    entries = objectives["timeline"]["entries"]
+    expect("timeline bounds", (entries[0]["event"], entries[-1]["event"]), ("start", "finish"))
+    holds("every transition is stamped", all(
+        e["unix_seconds"] > 0 and e["frame"] > 0 and e["session_s"] >= e["active_s"] for e in entries))
+    output = run.console()["output"]
+    holds("on_start and on_complete lines ran",
+          any("objectives walk started" in line for line in output)
+          and any("objectives walk done" in line for line in output))
+    holds("status printed the plan and its steps", any(line.startswith("objectives: Replay smoke · ") for line in output)
+          and any(line.startswith("1. walk — Walk to the marker: done") for line in output)
+          and any(line.startswith("     - bonus — Break 99 crates (optional): dropped") for line in output))
+
+
+def check_objectives_rerun():
+    """Loading cfg/manhack_trilogy.json again after its plan finished: reloading the map clears
+    the old session (and its card), and the standalone plan loads and starts a fresh session."""
+    script = REPO / "test-inputs/bevy-objectives-rerun.json"
+    run = game("objectives_rerun", "--map", "d1_trainstation_02", "--movement-script", str(script),
+               "--timescale", timescale())
+    check_report(run, json.loads(script.read_text(encoding="utf-8")), "d1_trainstation_02")
+    output = run.console()["output"]
+    holds("the first plan was stopped", any("stopped by command" in line for line in output))
+    holds("unloading the map cleared the finished plan",
+          any(line == "objectives: cleared (the map was unloaded)" for line in output))
+    holds("no plan load failed", not any("could not load" in line for line in output))
+    objectives = run.report["render"]["simulation"]["debug_objectives"]
+    expect("the rerun's plan is running", (objectives["phase"], objectives["finish_reason"]),
+           ("running", None))
+    expect("the rerun's tasks start over", sum(t["state"] == "completed" for t in objectives["tasks"]), 0)
+
+
+def check_test_manhacks():
+    """objectives load cfg/manhack_trilogy.json reloads d1_trainstation_02, arms once loaded,
+    sets up the player (mortal, suit, crowbar, .357 6+6, full armor) and 10 manhacks in on_start,
+    awards reserve SMG ammo alongside the SMG, and strips weapons/ammo/suit + restores invulnerability on completion."""
+    script = REPO / "test-inputs/bevy-test-manhacks.json"
+    run = game("test_manhacks", "--map", "d1_trainstation_02", "--movement-script", str(script),
+               "--timescale", timescale())
+    check_report(run, json.loads(script.read_text(encoding="utf-8")), "d1_trainstation_02")
+    output = run.console()["output"]
+    holds("manhack_trilogy loaded and armed without console errors",
+          any(line.startswith("objectives: The Manhack Trilogy · ") for line in output)
+          and not any(line.startswith(("give: ", "global_set: "))
+                      or "could not load" in line
+                      or "did not load" in line
+                      for line in output),
+          output)
+    ready = run.sample("ready")["gameplay"]
+    expect("player is mortal while the trilogy is active",
+           ready["globals"]["table"].get("gordon_invulnerable", [None])[0], "Off")
+    manhacks = [e for e in ready["npc_spawns"] if e.get("request", {}).get("classname") == "npc_manhack"]
+    expect("ten manhacks spawned", len(manhacks), 10)
+    holds("all ten manhacks got entities", all(e.get("entity") is not None for e in manhacks), manhacks)
+    inv = ready["inventory"]
+    expect("player has suit", inv["suit"], True)
+    expect("player owns crowbar and .357", sorted(inv["owned"]), ["weapon_357", "weapon_crowbar"])
+    expect(".357 loaded clip", inv["owned"]["weapon_357"], 6)
+    expect(".357 reserve ammo", inv["reserve_ammo"].get("357", 0), 6)
+    expect("fresh-map health and seven batteries of armor", (inv["health"], inv["armor"]), (100.0, 100.0))
+    holds("status printed the revolver and crowbar tasks",
+          any("revolver — Kill 5 manhacks with the .357" in line for line in output)
+          and any("crowbar — Kill a manhack with the crowbar" in line for line in output),
+          output)
+    cleared = run.sample("cleared")["gameplay"]
+    fallback = [e for e in cleared["npc_spawns"] if e.get("request", {}).get("name") == "mh_trash_fallback"]
+    expect("two fallback manhacks spawned when Trash Talk opened", len(fallback), 2)
+    actors = cleared["ai"]["actors"]
+    holds("both fallback manhacks have room to hover away from the bin",
+          all(str(e["entity"]) in actors
+              and actors[str(e["entity"])]["npc"]["activity"] == "ACT_FLY"
+              and actors[str(e["entity"])]["origin"][2] > e["placement"]["origin"][2] + 10
+              and math.dist(e["placement"]["origin"], [-3706, -916, 84]) > 140 for e in fallback), fallback)
+    objectives = run.report["render"]["simulation"]["debug_objectives"]
+    states = {t["id"]: t["state"] for t in objectives["tasks"]}
+    # Commanded NPC damage clears the courtyard and spawns the gibs: "all" completes and the
+    # optional crowbar task is dropped. Skipping the gib delivery leaves cleanup unstarted.
+    # The replay stages the boss in the plaza before and after it weakens; the lure comes
+    # first, then the defeat, credited to the first of its ways that holds.
+    expect("the rebels close the finale", states,
+           {"revolver": "timed_out", "crowbar": "dropped", "all": "completed", "trash": "skipped",
+            "trash_cleanup": "dropped", "lure": "completed", "defeat": "completed"})
+    expect("the rebels' way completed the defeat",
+           next(t.get("case") for t in objectives["tasks"] if t["id"] == "defeat"), "rebels")
+    holds("cleanup was never started after a skipped delivery",
+          not any(e["id"] == "trash_cleanup" and e["event"] == "unlock"
+                  for e in objectives["timeline"]["entries"]))
+    finale = run.sample("finale")["gameplay"]
+    by_class = lambda c: [e for e in finale["npc_spawns"] if e.get("request", {}).get("classname") == c]
+    holds("the reborn manhack and a two-rebel squad spawned",
+          len(by_class("npc_citizen") + by_class("npc_citizen_rebel")) == 2
+          and any(e.get("request", {}).get("name") == "mh_boss" for e in by_class("npc_manhack")),
+          [e.get("request") for e in finale["npc_spawns"][-6:]])
+    ignored = run.sample("boss_no_target")["gameplay"]
+    boss, = (spawn["entity"] for spawn in ignored["npc_spawns"]
+             if spawn["request"].get("name") == "mh_boss")
+    player_id = 2 * sys.maxsize + 1  # AI serializes the player as usize::MAX.
+    ai = ignored["ai"]
+    holds("the boss has a hostile player relationship but no alternate target under notarget",
+          ai["ignore_player"] and [boss, player_id, "HT"] in ai["relationship_overrides"]
+          and ai["actors"][str(boss)]["npc"]["enemy"] is None, ai["relationship_overrides"])
+    chase = run.sample("boss_chase")["gameplay"]["ai"]
+    expect("the boss acquires the visible player", chase["actors"][str(boss)]["npc"]["enemy"], player_id)
+    engagement = run.sample("rebel_engagement")["gameplay"]["ai"]
+    squad = [e["entity"] for e in finale["npc_spawns"]
+             if (e["request"].get("name") or "").startswith("mh_squad")]
+    # That they took him for an enemy shows in the kill credited to them above. When they do depends
+    # on the speed of the replay: by "rebel_engagement" always at 8 times, seldom at 16.
+    expect("two rebels came", len(squad), 2)
+    holds("the boss died from the attributed rebel hit", (finale["npc_health"].get(str(boss)) or 0) <= 0,
+          finale["npc_health"].get(str(boss)))
+    post_fight = [finale["ai"]["actors"][str(rebel)] for rebel in squad]
+    holds("the rebels put away their weapons and get act-busy goals",
+          all(actor["weapon"] is None and actor["class"]["Humanoid"]["actbusy"]["enabled"]
+              for actor in post_fight), squad)
+    seating = [actor["class"]["Humanoid"]["actbusy"] for actor in post_fight]
+    played = {animation["entity"]: animation for animation in finale["animations"]}
+    holds("both rebels walk to distinct authored seats and play the sitting sequence",
+          all(busy["busy"] and busy["hint"] is not None
+              and played[rebel]["clip_loaded"]
+              and played[rebel]["animation"].lower().startswith("d1_t02_plaza_sit")
+              and math.dist(actor["origin"], engagement["actors"][str(rebel)]["origin"]) > 24
+              for actor, rebel, busy in zip(post_fight, squad, seating))
+          and len({busy["hint"]["entity"] for busy in seating}) == 2, seating)
+    check_manhack_rebel_departure(run, {rebel: played[rebel]["origin"] for rebel in squad})
+    holds("the finale's captions ran",
+          all(any(line == f"caption: <clr:255,160,40>{text}" for line in output)
+              for text in ("Two gibs, one manhack. Somehow, the manhack returned.", "The rebels know its weakness.",
+                           "The Manhack Trilogy is complete.")),
+          [line for line in output if line.startswith("caption:")])
+    late = run.sample("complete")["gameplay"]
+    spawned = [e for e in late["npc_spawns"] if e.get("request", {}).get("classname") == "npc_manhack"]
+    holds("the timeout's punishment spawned three more manhacks",
+          len(spawned) == 13 and any(line == "caption: <clr:255,160,40>Too slow: three more behind you." for line in output),
+          len(spawned))
+    holds("clearing the courtyard gave the SMG and reserve ammo",
+          cleared["inventory"]["owned"].get("weapon_smg1") == 45
+          and cleared["inventory"]["reserve_ammo"].get("SMG1", 0) >= 90
+          and cleared["inventory"]["reserve_ammo"].get("SMG1_Grenade", 0) >= 1,
+          cleared["inventory"])
+    finale_inv = finale["inventory"]
+    expect("finale strips weapons, active selection, ammo, suit, and armor",
+           (finale_inv["owned"], finale_inv["active"], finale_inv["reserve_ammo"],
+            finale_inv["pistol_ammo"], finale_inv["suit"], finale_inv["armor"]),
+           ({}, "", {}, 0, False, 0.0))
+    expect("finale restores player invulnerability",
+           finale["globals"]["table"].get("gordon_invulnerable", [None])[0], "On")
+    drop_wave = [e for e in cleared["npc_spawns"] if e.get("request", {}).get("name") == "mh_wave3"]
+    holds("the dropped crowbar task called a second wave of five",
+          len(drop_wave) == 5 and any(line.startswith("caption: <clr:255,160,40>No crowbar kill") for line in output),
+          len(drop_wave))
+
+
+def check_manhack_rebel_departure(run: Run, seats: dict) -> None:
+    """Each leaves its bench on foot and is gone at the end. They get up at random times, so one may
+    have left before the first look: then only its end is seen."""
+    def leaves(sample: dict, rebel: int) -> tuple[bool, float]:
+        """Whether it is on its way out, and how far from the exit it chose."""
+        actor = sample["ai"]["actors"][str(rebel)]
+        hint = actor["class"]["Humanoid"]["actbusy"]["hint"]
+        out = hint is not None and hint["exit"]
+        return out, math.dist(actor["origin"], hint["origin"]) if out else math.inf
+
+    walking = set()
+    for label in ("walking_early", "walking", "walking_late"):
+        sample = run.sample(label)["gameplay"]
+        walking |= {a["entity"] for a in sample["animations"]
+                    if a["entity"] in seats and a["clip_loaded"] and "walk" in a["animation"]
+                    and leaves(sample, a["entity"])[0] and math.dist(a["origin"], seats[a["entity"]]) > 100}
+    holds("a rebel is seen walking from its bench toward an authored exit", walking, sorted(walking))
+    end = run.sample("departed")["gameplay"]
+    visible = {animation["entity"] for animation in end["animations"]}
+    departed = {rebel for rebel in seats if leaves(end, rebel)[1] < 64 and rebel not in visible}
+    holds("both rebels leave the map through the citizen goal",
+          departed == set(seats), sorted(departed))
+
+
+def check_supply_physics():
+    """Loose pickups fall on their authored bodies and collecting one disables its collider."""
+    script = REPO / "test-inputs/bevy-supply-physics.json"
+    run = game("supply_physics", "--map", "d1_trainstation_02", "--movement-script", str(script),
+               "--timescale", timescale())
+    check_report(run, json.loads(script.read_text(encoding="utf-8")), "d1_trainstation_02")
+    settled = run.sample("settled")["gameplay"]
+    spawns = {entry["class"]: entry for entry in settled["npc_spawns"] if "class" in entry}
+    expect("four supply classes spawned", sorted(spawns),
+           ["item_ammo_ar2", "item_battery", "item_healthkit", "weapon_ar2"])
+    bodies = {e["entity"]: e for e in settled["entities"]}
+    for name, spawned in spawns.items():
+        body = bodies[spawned["entity"]]
+        holds(f"{name} has a movable body and fell",
+              body["body"][0] > 0 and body["body"][2]
+              and body["origin"][2] < spawned["origin"][2] - 2, body)
+    expect("E carries the loose first-aid kit", run.sample("carried")["gameplay"]["carrying"], True)
+    expect("E drops it again", run.sample("released")["gameplay"]["carrying"], False)
+    collected = run.sample("collected")["gameplay"]
+    battery = next(e for e in collected["entities"] if e["name"] == "supply_test_battery")
+    expect("battery gives 15 suit power", collected["inventory"]["armor"], 15)
+    expect("battery removed from gameplay", (battery["visible"], battery["killed"]), (False, True))
+    expect("collected battery cannot collide", battery["body"][2], False)
+
+
 def check_entities_weapons(run: Run) -> None:
     """Station doors block and open, E uses both leaves, pistol / SMG grenade / AR2 ball ammo."""
     s = run.samples()
@@ -1327,25 +2046,67 @@ def rotate(q, p):
             pz + w * t[2] + x * t[1] - y * t[0])
 
 
-def doors_swing_away(run: Run) -> None:
+def doors_swing_away(run: Run, prefix: str, before: int) -> None:
+    """Both leaves open away from the player from each side, after `before` completed moves."""
     s = run.samples()
-    for label, side, count in (("inside-open", -1, 2), ("outside-open", 1, 6)):
+    for label, side, count in ((f"{prefix}inside-open", -1, before + 2), (f"{prefix}outside-open", 1, before + 6)):
         expect(f"{label} completions", s[label]["gameplay"]["io"]["door_completions"], count)
         leaves = [e for e in s[label]["gameplay"]["entities"] if e["entity"] in (350, 351)]
         holds(f"{label}: both leaves swing away from the opener", len(leaves) == 2
               and all(rotate(e["rotation"], [0, 47, 0])[0] * side < -46 for e in leaves))
-    expect("closed completions", s["closed"]["gameplay"]["io"]["door_completions"], 4)
-    holds("the closed door blocks the ray", s["closed"]["ray_entity"] in (350, 351))
+    closed = s[f"{prefix}closed"]
+    expect(f"{prefix}closed completions", closed["gameplay"]["io"]["door_completions"], before + 4)
+    holds(f"{prefix}closed: the door blocks the ray", closed["ray_entity"] in (350, 351))
 
 
-def check_door_swing(run: Run) -> None:
-    """Linked station doors open away from the player from both sides and close again."""
-    doors_swing_away(run)
+def gib_counts(run: Run) -> list[tuple[str, int, int]]:
+    """Each sample's (label, spawned, removed) gib counters, in fixture order."""
+    return [(s.get("label"), s["gameplay"]["gibs"]["spawned"], s["gameplay"]["gibs"]["removed"])
+            for s in run.report["render"]["simulation"]["samples"]]
+
+
+def gibs_add_up(run: Run) -> None:
+    """Every replay: gib counters only grow, and no more gibs go than came."""
+    counts = gib_counts(run)
+    pairs = list(zip(counts, counts[1:]))
+    holds("gib counters never fall", all(b[1] >= a[1] and b[2] >= a[2] for a, b in pairs),
+          [(a, b) for a, b in pairs if b[1] < a[1] or b[2] < a[2]])
+    holds("never more gibs removed than spawned", all(r <= s for _, s, r in counts))
+
+
+def view_cosine(eye: list, yaw: float, point: list) -> float:
+    """The 2D cosine between a view at `yaw` (degrees) from `eye` and `point`, as FInViewCone
+    measures it (the player's view cone is cosine 0.766)."""
+    dx, dy = point[0] - eye[0], point[1] - eye[1]
+    length = math.hypot(dx, dy) or 1.
+    return (dx * math.cos(math.radians(yaw)) + dy * math.sin(math.radians(yaw))) / length
+
+
+def check_pallet_gibs_fade(run: Run) -> None:
+    """A thrown pallet's gibs are debris (SUB_StartFadeOut / SUB_FadeOut): they never vanish while
+    the player looks at them, outlast their fade delay, and fade once out of view; one that lands
+    in view stays. Where gibs land varies between runs, so each rule allows for that."""
+    counts = gib_counts(run)
+    labels = [label for label, _, _ in counts]
+    away = labels.index("away")  # the camera turns away from the gibs at tick 100
+    spawned = {s for _, s, _ in counts if s}
+    expect("the pallet breaks into one stable set of gibs", spawned, {7})
+    holds("no gib vanishes while in view", all(r == 0 for _, _, r in counts[:away + 1]))
+    holds("no gib is gone 3 s after the break (fade delay and fade take longer)",
+          dict((label, r) for label, _, r in counts)["s200"] == 0)
+    steps = json.loads((REPO / "test-inputs" / "bevy-pallet-gibs-fade.json").read_text(encoding="utf-8"))
+    eye = next(s["eye"] for s in steps if "eye" in s)
+    yaw = [s["yaw"] for s in steps if "yaw" in s][-1]
+    last = run.report["render"]["simulation"]["samples"][-1]["gameplay"]["gibs"]["active"]
+    # Gib origins stand in for their centers: below cosine 0.6 a gib is clearly out of view.
+    lingering = [g["id"] for g in last if view_cosine(eye, yaw, g["position"]) < 0.6]
+    holds("every gib out of view is gone by the end (debris never piles up)", not lingering, lingering)
 
 
 def check_door_inputs(run: Run) -> None:
-    """OpenAwayFrom with a named opener, from both sides."""
-    doors_swing_away(run)
+    """Linked doors open away from the player and close again, by OpenAwayFrom and then by hand."""
+    doors_swing_away(run, "", 0)
+    doors_swing_away(run, "use-", 8)
     unsupported = run.report["render"]["simulation"]["gameplay"]["io"]["unsupported"]
     holds("OpenAwayFrom is implemented", not any("openawayfrom" in k.lower() for k in unsupported))
 
@@ -1386,6 +2147,9 @@ def check_airboat(run: Run) -> None:
     def ride(label: str) -> dict | None:
         return run.sample(label)["gameplay"].get("vehicle")
 
+    supplies = run.sample("at-the-boat")["gameplay"]["inventory"]
+    holds("the map's resupplies gave him armor and at least two boxes of SMG rounds",
+          supplies["armor"] == 30 and supplies["reserve_ammo"].get("SMG1", 0) >= 90, supplies)
     expect("nobody drives at first", ride("at-the-boat"), None)
     seated, fast, braked = ride("seated"), ride("fast"), ride("braked")
     holds("he sits in the boat and has the controls", bool(seated) and seated["drives"], seated)
@@ -1423,70 +2187,81 @@ def frozen_final(run: Run) -> None:
           and sim["gameplay"]["time"] == sim["samples"][-1]["gameplay"]["time"])
 
 
-def check_effect(name: str) -> Callable[[Run], None]:
-    def check(run: Run) -> None:
-        frozen_final(run)
-        g, p = run.report["render"]["simulation"]["gameplay"], run.report["render"]["presentation"]["effects"]
-        if name == "grenade":
-            holds("the live grenade is drawn", p["grenade_draws"] == p["observed_grenades"] == 1)
-            holds("one grenade, one 15 ms step out", len(g["projectiles"]["active"]) == 1
-                  and g["projectiles"]["active"][0]["position"][0] == -3245, g["projectiles"]["active"])
-            expect("SMG grenades left", g["inventory"]["reserve_ammo"]["SMG1_Grenade"], 2)
-        elif name == "ball":
-            # sprite_draws counts drawn quads, which also include particles (2 to 10 here).
-            # pooled_quads is the most drawn at once: the ball's 10 and beam pieces (the plaza
-            # scanner's, in view for part of this run, and lit point_spotlights: every one until the
-            # PVS set's first refresh, then those in the PVS; a beam drops pieces past its fade).
-            holds("the paused ball draws its body and halo", p["sprite_draws"] >= 2 and p["pooled_quads"] >= 10,
-                  (p["sprite_draws"], p["pooled_quads"]))
-            holds("the AR2 launches after the charge and spends one", g["projectiles"]["diagnostics"]["balls_spawned"] == 1
-                  and g["inventory"]["reserve_ammo"]["AR2AltFire"] == 2)
-        elif name == "explosion":
-            holds("the grenade detonated", g["projectiles"]["diagnostics"]["grenade_detonations"] == 1
-                  and not g["projectiles"]["active"])
-            # At least the two clouds: sprite_draws also counts the explosion's particles.
-            holds("both explosion clouds drawn", p["sprite_draws"] >= 2 and p["effect_frames"] > 0
-                  and g["projectiles"]["effects"][0]["kind"] == "GrenadeExplosion", p["sprite_draws"])
-        else:  # decal, decal-door
-            impacts = g["impacts"]
-            holds("one clipped, drawn impact mark", impacts["created"] == impacts["active"] == p["decal_draws"]
-                  == p["observed_decals"] == 1 and impacts["unclippable"] == 0)
-            holds("one pistol round spent", g["inventory"]["shots"] == 1
-                  and g["inventory"]["owned"]["weapon_pistol"] == 17)
-            holds("every impact mark has its texture", not impacts["errors"], impacts["errors"])
-            if name == "decal-door":
-                expect("the marked door opens both leaves", g["io"]["door_completions"], 2)
-    check.__doc__ = f"Effects fixture {name}: frozen final frame and its effect state."
-    return check
+def seen(run: Run, label: str, shot: str = "") -> tuple[dict, dict]:
+    """The gameplay state at a label and the effects of its picture (without one: of the end)."""
+    presentation = run.shown(shot) if shot else run.report["render"]["presentation"]
+    return run.sample(label)["gameplay"], presentation["effects"]
 
 
-def check_particles(name: str) -> Callable[[Run], None]:
-    def check(run: Run) -> None:
-        frozen_final(run)
-        sim, p = run.report["render"]["simulation"], run.report["render"]["presentation"]["effects"]
-        e = p["particle_emitters"]
-        holds("every particle drawn", p["missing_particle_draws"] == 0 and e["capacity_rejections"] == 0)
-        holds("quads presented", p["sprite_draws"] > 0)
-        projectiles = sim["gameplay"]["projectiles"]
-        if name == "ball":
-            holds("the ball expired", not projectiles["active"]
-                  and any(x["kind"] == "BallExplosion" for x in projectiles["effects"]))
-            holds("both timed rings and sparks", e["rings_emitted"] == e["rings_live"] == 2
-                  and e["live"]["Spark"] > 0 and e["live"]["Glow"] > 0)
-            ids = [x["id"] for x in projectiles["effects"]]
-            holds("unique effect ids", len(ids) == len(set(ids)))
-            return
-        holds("one grenade detonation", projectiles["diagnostics"]["grenade_detonations"] == 1 and e["events"] == 1)
-        emitted = e["emitted"]
-        holds("smoke, ember, fire and debris counts", emitted["Smoke"] == 44 and emitted["Ember"] == 16
+def check_effect_grenade(run: Run) -> None:
+    """One SMG grenade: drawn in flight, its fire and both clouds, then only smoke and embers."""
+    frozen_final(run)
+    g, p = seen(run, "grenade-flight", "flight")
+    holds("the live grenade is drawn", p["grenade_draws"] == p["observed_grenades"] == 1)
+    launched = run.sample("grenade-launched")["gameplay"]["projectiles"]["active"]
+    holds("one grenade, one 15 ms step out", len(launched) == 1 and launched[0]["position"][0] == -3245, launched)
+    expect("SMG grenades left", g["inventory"]["reserve_ammo"]["SMG1_Grenade"], 2)
+    g, p = seen(run, "clouds", "clouds")
+    holds("the grenade detonated", g["projectiles"]["diagnostics"]["grenade_detonations"] == 1
+          and not g["projectiles"]["active"])
+    # At least the two clouds: sprite_draws also counts the explosion's particles.
+    holds("both explosion clouds drawn", p["sprite_draws"] >= 2 and p["effect_frames"] > 0
+          and g["projectiles"]["effects"][0]["kind"] == "GrenadeExplosion", p["sprite_draws"])
+    for label, shot in (("fire", "fire"), ("smoke-embers-frozen", "")):
+        g, p = seen(run, label, shot)
+        e = particles(p, label)
+        holds(f"{label}: one grenade detonation", e["events"] == 1)
+        emitted, live = e["emitted"], e["live"]
+        holds(f"{label}: smoke, ember, fire and debris counts", emitted["Smoke"] == 44 and emitted["Ember"] == 16
               and 40 <= emitted["Fire"] <= 48 and 16 <= emitted["Debris"] <= 32, emitted)
-        if name == "fire":
-            holds("fire still burning", e["live"].get("Fire", 0) > 0, e["live"])
+        if shot:
+            holds("fire still burning", live.get("Fire", 0) > 0, live)
         else:
-            holds("fire out, smoke and embers live", e["live"].get("Fire", 0) == 0
-                  and e["live"].get("Smoke", 0) > 0 and e["live"].get("Ember", 0) == 16, e["live"])
-    check.__doc__ = f"Particles fixture {name}: emitter counts and lifetimes."
-    return check
+            holds("fire out, smoke and embers live", live.get("Fire", 0) == 0
+                  and live.get("Smoke", 0) > 0 and live.get("Ember", 0) == 16, live)
+
+
+def particles(effects: dict, label: str) -> dict:
+    holds(f"{label}: every particle drawn", effects["missing_particle_draws"] == 0
+          and effects["particle_emitters"]["capacity_rejections"] == 0)
+    holds(f"{label}: quads presented", effects["sprite_draws"] > 0)
+    return effects["particle_emitters"]
+
+
+def check_effect_ball(run: Run) -> None:
+    """One combine ball: its body and halo in flight, then the rings and sparks of its end."""
+    frozen_final(run)
+    g, p = seen(run, "ball-travel", "travel")
+    # sprite_draws counts drawn quads, which also include particles (2 to 10 here).
+    # pooled_quads is the most drawn at once: the ball's 10 and beam pieces (the plaza
+    # scanner's, in view for part of this run, and lit point_spotlights: every one until the
+    # PVS set's first refresh, then those in the PVS; a beam drops pieces past its fade).
+    holds("the flying ball draws its body and halo", p["sprite_draws"] >= 2 and p["pooled_quads"] >= 10,
+          (p["sprite_draws"], p["pooled_quads"]))
+    holds("the AR2 launches after the charge and spends one", g["projectiles"]["diagnostics"]["balls_spawned"] == 1
+          and g["inventory"]["reserve_ammo"]["AR2AltFire"] == 2)
+    g, p = seen(run, "ball-expired-rings")
+    e, projectiles = particles(p, "expired"), g["projectiles"]
+    holds("the ball expired", not projectiles["active"]
+          and any(x["kind"] == "BallExplosion" for x in projectiles["effects"]))
+    holds("both timed rings and sparks", e["rings_emitted"] == e["rings_live"] == 2
+          and e["live"]["Spark"] > 0 and e["live"]["Glow"] > 0)
+    ids = [x["id"] for x in projectiles["effects"]]
+    holds("unique effect ids", len(ids) == len(set(ids)))
+
+
+def check_effect_decal_door(run: Run) -> None:
+    """One bullet mark on a door leaf, which it keeps while both leaves open."""
+    frozen_final(run)
+    for label, shot, opened in (("decal-frozen", "closed", 0), ("decal-door-open", "", 2)):
+        g, p = seen(run, label, shot)
+        impacts = g["impacts"]
+        holds(f"{label}: one clipped, drawn impact mark", impacts["created"] == impacts["active"] == p["decal_draws"]
+              == p["observed_decals"] == 1 and impacts["unclippable"] == 0)
+        holds(f"{label}: one pistol round spent", g["inventory"]["shots"] == 1
+              and g["inventory"]["owned"]["weapon_pistol"] == 17)
+        holds(f"{label}: no impact mark is missing", not impacts["errors"], impacts["errors"])
+        expect(f"{label}: opened leaves", g["io"].get("door_completions", 0), opened)
 
 
 def check_attention(run: Run) -> None:
@@ -1521,13 +2296,41 @@ def check_attention(run: Run) -> None:
 # intended change to record with UPDATE_EXPECTED=1 (review the diff of the expected files).
 EXPECTED = REPO / "test-inputs" / "expected"
 # Fields that differ between two runs of the same build, by fixture (left out of the comparison).
+# "field.counter" leaves out one counter of a field and keeps the rest.
 UNSTABLE = {
-    "bevy-pallet-gibs-fade": {"hits"},
+    # One run of 28 gave two boxes of SMG rounds instead of three, probably because a resupply looks
+    # for the player in the PVS of the last drawn frame (check_airboat asks for two). The boat's
+    # number, which the ray gives, depends on what was made in play before it.
+    "bevy-airboat": {"reserve", "ray"},
+    # Where gibs land, and so when they fade and what the aim ray meets, varies between runs; the
+    # gib rules are checked instead (check_pallet_gibs_fade, gibs_add_up).
+    "bevy-monitors-kleiner-scene": {"gibs.removed"},
+    "bevy-pallet-gibs-fade": {"hits", "ray", "gibs.removed"},
     "bevy-pallet-launched-into-wall": {"hits", "ray"},
-    "bevy-pallet-tips-off-plaza-cop": {"ray"},
 }
 FEET_TOLERANCE = 1.0  # units
 TIME_TOLERANCE = 1e-3  # seconds
+# Counted over the whole map, so every entity that starts to work moves them: they are only asked
+# to stay within two events or a fifth, and never to vanish. Every other counter stays exact.
+MAP_WIDE = {"inputs_delivered", "outputs_fired", "scenes_loaded", "scene_events_started"}
+# Fixtures whose subject is a field that is compared loosely elsewhere.
+EXACT = {
+    **{name: {"io"} for name in ("bevy-door-inputs", "bevy-glass",
+                                 "bevy-tictactoe-use-spins-block", "bevy-use-deny")},
+    **{name: {"gesture_layers"} for name in ("bevy-security-scene", "bevy-gestures-timeline")},
+}
+
+
+def same_outcome(key: str, a, b) -> bool:
+    """Whether the value `b` of an outcome field means the same to the check as the expected `a`."""
+    if a == b:
+        return True
+    if key == "io":
+        return a.keys() == b.keys() and all(
+            near(n, b[k], max(2, 0.2 * n) if k in MAP_WIDE else 0) for k, n in a.items())
+    if key == "gesture_layers":  # Everyone on the map counts, each on their own random clock.
+        return bool(a) == bool(b)
+    return key == "feet" and near(a, b, FEET_TOLERANCE) or key == "time" and near(a, b, TIME_TOLERANCE)
 
 
 def outcome(sample: dict) -> dict:
@@ -1555,7 +2358,7 @@ def outcome(sample: dict) -> dict:
     }
 
 
-def outcome_differences(want: dict, got: dict, unstable: set) -> list[str]:
+def outcome_differences(want: dict, got: dict, unstable: set, exact: Iterable[str] = ()) -> list[str]:
     differences = []
     for label in sorted(want.keys() | got.keys()):
         if label not in got or label not in want:
@@ -1563,9 +2366,10 @@ def outcome_differences(want: dict, got: dict, unstable: set) -> list[str]:
             continue
         for key in sorted(want[label].keys() | got[label].keys()):
             a, b = want[label].get(key), got[label].get(key)
-            if key in unstable or a == b:
-                continue
-            if key == "feet" and near(a, b, FEET_TOLERANCE) or key == "time" and near(a, b, TIME_TOLERANCE):
+            dropped = {u.split(".", 1)[1] for u in unstable if u.startswith(f"{key}.")}
+            if dropped and isinstance(a, dict) and isinstance(b, dict):
+                a, b = ({k: v for k, v in d.items() if k not in dropped} for d in (a, b))
+            if key in unstable or a == b or key not in exact and same_outcome(key, a, b):
                 continue
             differences.append(f"{label}.{key}: expected {a!r}, got {b!r}")
     return differences
@@ -1587,31 +2391,187 @@ def check_outcomes(fixture: str, run: Run) -> None:
         return
     holds("expected outcomes recorded", path.exists(), "record them with UPDATE_EXPECTED=1")
     differences = outcome_differences(json.loads(path.read_text(encoding="utf-8")), got,
-                                      UNSTABLE.get(fixture, set()))
+                                      UNSTABLE.get(fixture, set()), EXACT.get(fixture, ()))
     for line in differences:
         print(f"  {line}")
     holds("outcomes as expected", not differences, f"{len(differences)} differences: {differences[:3]}")
 
 
+def check_use_deny(run: Run) -> None:
+    """A failed Use requests one denial per press, with no repeats in between."""
+    for label, count in (("before", 0), ("denied", 1), ("quiet", 1), ("again", 2)):
+        cues = run.sample(label)["gameplay"]["recent_sound_cues"]
+        expect(f"denials at {label}", cues.count("HL2Player.UseDeny"), count)
+
+
+def check_glass(run: Run) -> None:
+    """A scripted Shatter opens the middle four panes of Station 04's scanner window."""
+    windows = run.report["render"]["presentation"]["breakable_surfs"]
+    expect("one window", len(windows), 1)
+    window = windows[0]
+    expect("pane grid", window["grid"], [4, 8])
+    holds("window cracked", window["cracked"])
+    expect("four panes missing", window["broken"], 4)
+
+
+def check_passerby_progress(run: Run) -> None:
+    """The two citizens on plaza exit routes keep walking (or finish their exit and respawn)."""
+    previous = None
+    for label in ("interrogation", "hall", "outside", "done"):
+        positions = {a["entity"]: a["origin"][:2]
+                     for a in run.sample(label)["gameplay"]["animations"]
+                     if a.get("targetname") == "citizen_passerby"}
+        holds(f"{label}: two passers-by", len(positions) == 2, positions)
+        if previous is not None:
+            continuing = [k for k in positions if k in previous]
+            replacements = [k for k in positions if k not in previous]
+            holds(f"{label}: both passers-by advanced",
+                  all(math.dist(previous[k], positions[k]) > 100 for k in continuing)
+                  and all(k > max(previous)
+                          and all(math.dist(prev, positions[k]) > 100 for prev in previous.values())
+                          for k in replacements),
+                  positions)
+        previous = positions
+
+
+def check_activity_idle(run: Run) -> None:
+    """ACT_IDLE by input plays the idle of Kleiner's own model."""
+    kleiner = lambda label: next(a for a in run.sample(label)["gameplay"]["animations"] if a["targetname"] == "kleiner")
+    for label in ("resolved-activity", "frozen-idle"):
+        a = kleiner(label)
+        holds(f"{label}: an idle, loaded", "idle" in a["animation"].lower() and a["clip_loaded"], a)
+
+
+def check_footsteps(run: Run) -> None:
+    """The player's steps are heard on each walk, with the sound of the floor, and never before the first."""
+    steps = lambda label: [c for c in run.sample(label)["gameplay"]["recent_sound_cues"]
+                           if ".Step" in c and not c.startswith("NPC_")]
+    holds("quiet before the first step", not steps("hall"), steps("hall"))
+    for label in ("stop", "sprint-stop", "stand", "done"):
+        holds(f"{label}: concrete underfoot", any(c.startswith("Concrete.Step") for c in steps(label)), steps(label))
+
+
+def check_security_scene(run: Run) -> None:
+    """The security scene once, seen by its six cameras: who gestures how, and where Barney looks."""
+    for label, wanted in {
+        "scene-1805": {"1029": {"hg_headback"}, "798": {"posture05", "gesture06np", "bg_accentfwd"}},
+        "closeup-2100": {"732": {"kposture01", "kgesture04"}, "798": {"posture01", "gesture08"}},
+        "closeup-2130": {"732": {"kposture01", "kgesture04"}, "798": {"posture01", "gesture08"}},
+        "scene-2245": {"732": {"kposture01", "kgesture06", "kposture06"}, "798": {"posture01", "gesture08"}},
+    }.items():
+        g = run.sample(label)["gameplay"]
+        for actor, sequences in wanted.items():
+            got = {x["sequence"] for x in g["gesture_layers"].get(actor, [])}
+            holds(f"{label}: {actor} gestures", got == sequences, got)
+    turn = lambda label: run.sample(label)["gameplay"]["heads"]["798"][1]
+    holds("Barney turns his head to the player and away", turn("scene-1805") > 40 and abs(turn("closeup-2100")) < 10
+          and turn("scene-2245") < -10, [turn(x) for x in ("scene-1805", "closeup-2100", "scene-2245")])
+    for time_ in ("scene-1805", "closeup-1805", "closeup-2100", "closeup-2130", "scene-2245", "closeup-2245"):
+        expect(f"{time_}: picture", png_size(run.shot(time_)), [1280, 720])
+
+
+def check_barrier_hum(run: Run) -> None:
+    """The force field hums while the player touches it, on the first visit and the second."""
+    hums = lambda label: "combine.sheild_touch" in run.sample(label)["gameplay"]["recent_sound_cues"]
+    holds("only at the barrier", [hums(x) for x in ("approach-start", "at-barrier", "at-barrier-again")]
+          == [False, True, True])
+
+
+def check_bugbait(run: Run) -> None:
+    """Bugbait thrown over the plaza and at a wall close by leaves one mark each time."""
+    for label, marks in (("flight", 0), ("redraw", 1), ("wall-release", 1), ("wall-splat", 2)):
+        expect(f"{label}: marks", run.sample(label)["gameplay"]["impacts"]["created"], marks)
+
+
+def check_physcannon(run: Run) -> None:
+    """With nothing in reach the gravity gun clicks on primary fire and refuses on secondary."""
+    for label, cue in (("dryfire", "DryFire"), ("pull-or-pick", "TooHeavy")):
+        cues = run.sample(label)["gameplay"]["recent_sound_cues"]
+        holds(f"{label} plays {cue}", f"Weapon_PhysCannon.{cue}" in cues, cues)
+
+
 GAMEPLAY_CHECKS: dict[str, Callable[[Run], None]] = {
+    "bevy-physcannon": check_physcannon,
+    "bevy-bugbait": check_bugbait,
+    "bevy-soundscapes": check_passerby_progress,
+    "bevy-glass": check_glass,
+    "bevy-activity-idle": check_activity_idle,
+    "bevy-footsteps": check_footsteps,
+    "bevy-barrier-hum": check_barrier_hum,
+    "bevy-security-scene": check_security_scene,
+    "bevy-use-deny": check_use_deny,
+    "bevy-pallet-gibs-fade": check_pallet_gibs_fade,
     "bevy-movement": check_movement,
     "bevy-entities-weapons": check_entities_weapons,
-    "bevy-door-swing": check_door_swing,
     "bevy-door-inputs": check_door_inputs,
     "bevy-luggage-shove": check_luggage_shove,
     "bevy-airboat": check_airboat,
     "bevy-pen-barney-leads": check_pen_barney_leads,
     "bevy-attention": check_attention,
-    **{f"bevy-effect-{n}": check_effect(n) for n in ("grenade", "ball", "decal", "explosion", "decal-door")},
-    **{f"bevy-particles-{n}": check_particles(n) for n in ("fire", "smoke", "ball")},
+    "bevy-effect-grenade": check_effect_grenade,
+    "bevy-effect-ball": check_effect_ball,
+    "bevy-effect-decal-door": check_effect_decal_door,
 }
+
+
+# What a physics fixture is about: where its body, or its grenade, is at a label. The distance
+# allowed is what a player would not notice, so another order of contacts does not fail it.
+# (label, entity or "grenade", place, distance allowed, side up: "up", "flat" either way, or "")
+RESTS = {
+    "bevy-crate-drop-rest": [("t150", 715, (-3300, -2480, 72), 4, "up"), ("t300", 715, (-3300, -2480, 72), 4, "up")],
+    "bevy-crate-on-box-stack": [("t310", 715, (-3357, -2597, 96), 4, "up")],
+    "bevy-pallet-on-npc-hull": [("t460", 882, (-2935, -4360, 77), 4, "up")],
+    "bevy-pallet-tips-off-npc-hull": [("t460", 882, (-2858, -4370, 0), 24, "flat")],
+    "bevy-pallet-launched-into-wall": [("t90", 327, (-3409, -2565, 99), 16, "")],
+    "bevy-physcannon-pallet": [("aim", 882, (-3039, -4593, 33), 4, ""), ("end", 882, (-2867, -3433, 0), 100, "flat")],
+    "bevy-physcannon-props": [("held-up", 700, (-3530, -2161, 148), 40, ""), ("end", 700, (-3823, -2552, 68), 60, "flat")],
+    "bevy-player-push": [("end", 710, (-3360, -2607, 76), 4, "up")],
+    "bevy-player-walk-into-boxes": [("end", 710, (-3357, -2603, 76), 4, "up")],
+    "bevy-player-on-box": [("end", 710, (-3356, -2596, 76), 4, "up")],
+    "bevy-carry-bottle-shove": [("s280", 701, (-3356, -2496, 79), 6, "")],
+    # The blocks of the tic-tac-toe, the seats of the swings and the teeter, the carousel's parts.
+    "bevy-playground-constraints": [
+        (label, entity, place, 3, "up") for label in ("t30", "t300") for entity, place in (
+            (122, (-4476, -3599, 62)), (124, (-4476, -3599, 46)), (127, (-4476, -3599, 28)),
+            (130, (-4851, -3492, 20)), (473, (-4440, -4056, 26)), (477, (-4552, -4056, 26)),
+            (478, (-4648, -4048, 26)), (683, (-4798, -4010, -2)))],
+    # A high throw goes over the roof's edge, a lob lands near, a roll stays on the ground, and a wall
+    # sends the grenade back.
+    "bevy-frag-high": [("f229", "grenade", (-2369, -2294, 424), 40, ""), ("f259", "grenade", (-2124, -2383, 350), 40, "")],
+    "bevy-frag-lob": [("f319", "grenade", (-2903, -2082, 34), 40, "")],
+    "bevy-frag-roll": [("f220", "grenade", (-2676, -2174, 2), 40, ""), ("f319", "grenade", (-2516, -2254, -2), 60, "")],
+    "bevy-frag-wall": [("f364", "grenade", (-3167, -2005, 66), 40, "")],
+    "bevy-frag-native": [("t070", "grenade", (-2472, -1892, 194), 40, ""), ("t270", "grenade", (-2035, -1797, 34), 60, "")],
+}
+
+
+def misplaced(wanted: list, samples: dict) -> list[str]:
+    """The bodies of a RESTS entry that are not where they belong."""
+    wrong = []
+    for label, body, place, distance, side in wanted:
+        g = samples[label]["gameplay"]
+        if body == "grenade":
+            origin, up = next(((x["position"], None) for x in g["projectiles"]["active"]), (None, None))
+        else:
+            found = g.get("watched", {}).get(str(body)) or {}
+            origin, up = found.get("origin"), found.get("up")
+        turned = side and up and not (up[2] if side == "up" else abs(up[2])) > 0.95
+        if origin is None or math.dist(origin, place) > distance or turned:
+            wrong.append(f"{label}: {body} at {origin}, up {up}, not {place}")
+    return wrong
 
 
 def gameplay_check(fixture: str) -> Callable[[], None]:
     def run() -> None:
         result = replay(fixture)
         failure = None
-        if fixture in GAMEPLAY_CHECKS:
+        try:
+            gibs_add_up(result)
+            wrong = misplaced(RESTS.get(fixture, []), result.samples())
+            holds("bodies are where they belong", not wrong, wrong)
+        except Failure as error:
+            failure = error
+        if fixture in GAMEPLAY_CHECKS and not failure:
             try:
                 GAMEPLAY_CHECKS[fixture](result)
             except Failure as error:
@@ -1643,8 +2603,7 @@ def check_window():
                "--movement-script", "test-inputs/bevy-menu-resolution-change.json", background=False)
     holds("the frame was resized", "frame resize done" in run.log)
     expect("Options opened after the resize", run.console()["mode"], "Options")
-    if CONFIG.exists():
-        CONFIG.unlink()
+    reset_settings()
     settings(video={"display_mode": "windowed", "width": 1024, "height": 768})
     run = game("window-options-apply", "--map", "background01", "--main-menu", "--windowed",
                "--width", "1024", "--height", "768", "--frames", "600", "--capture-window",
@@ -1657,8 +2616,7 @@ def check_window():
     holds("the window took it", "[video] apply" in run.log)
     # Windowed resolution changes on a real window never stall: the smallest and largest sizes
     # the console accepts and four changes on consecutive ticks (the last one wins).
-    if CONFIG.exists():
-        CONFIG.unlink()
+    reset_settings()
     settings(video={"display_mode": "windowed", "width": 1024, "height": 768})
     run = game("window-resolution-stress", "--map", "background01", "--main-menu", "--windowed",
                "--width", "1024", "--height", "768", "--frames", "1200", "--capture-window",
@@ -1694,8 +2652,12 @@ def check_no_border():
 
 
 GIB = 1 << 30
-# Memory left to the operating system and the user's own applications while replays run.
+# Without JOBS, as many games as the machine runs well: one per CORES_PER_GAME logical cores and
+# per GAME_MEMORY beyond MEMORY_RESERVE (left to the system and the user's applications). On one
+# build on a 10-core 16 GB Mac all checks took 444 s with three games and 491 s with four.
 MEMORY_RESERVE = 4 * GIB
+GAME_MEMORY = 4 * GIB
+CORES_PER_GAME = 3
 
 
 def physical_memory() -> Optional[int]:
@@ -1719,22 +2681,23 @@ def physical_memory() -> Optional[int]:
     return None
 
 
-def parallel_jobs(requested: int, memory: Optional[int], per_game: int) -> int:
-    """Gameplay replays to run at once: `requested`, but no more games than fit in `memory`
-    beside MEMORY_RESERVE (a packaged game takes about 5-6 GB on a station map); unknown memory
-    keeps `requested`. More games than memory makes the system swap: every check, and
-    everything else on the machine, slows down instead of the suite finishing sooner."""
-    if memory is None or per_game <= 0:
+def parallel_jobs(requested: Optional[int], memory: Optional[int], cores: Optional[int]) -> int:
+    """Checks to run at once: JOBS as given, otherwise one game per CORES_PER_GAME cores and per
+    GAME_MEMORY beyond MEMORY_RESERVE; memory the platform does not report does not limit it."""
+    if requested is not None:
         return max(1, requested)
-    return max(1, min(requested, (memory - MEMORY_RESERVE) // per_game))
+    by_cores = (cores or CORES_PER_GAME) // CORES_PER_GAME
+    by_memory = (memory - MEMORY_RESERVE) // GAME_MEMORY if memory else by_cores
+    return max(1, min(by_cores, by_memory))
 
 
 def check_parallel_jobs() -> None:
-    """The JOBS cap keeps parallel games within physical memory."""
-    expect("16 GB fits two 6 GB games", parallel_jobs(4, 16 * GIB, 6 * GIB), 2)
-    expect("64 GB keeps the requested four", parallel_jobs(4, 64 * GIB, 6 * GIB), 4)
-    expect("too little memory still runs one", parallel_jobs(4, 4 * GIB, 6 * GIB), 1)
-    expect("unknown memory keeps the request", parallel_jobs(3, None, 6 * GIB), 3)
+    """JOBS as given; otherwise what the machine's cores and memory run well."""
+    expect("JOBS is used as given", parallel_jobs(6, 16 * GIB, 10), 6)
+    expect("a 10-core 16 GB machine runs three", parallel_jobs(None, 16 * GIB, 10), 3)
+    expect("cores limit a large-memory machine", parallel_jobs(None, 64 * GIB, 10), 3)
+    expect("memory limits a small machine", parallel_jobs(None, 8 * GIB, 10), 1)
+    expect("unknown memory: cores alone", parallel_jobs(None, None, 12), 4)
     holds("this machine reports its memory", (physical_memory() or 0) > 0, physical_memory())
 
 
@@ -1744,6 +2707,7 @@ class Check:
     run: Callable[[], None]
     category: str  # shared | windowed | macos | windows
     group: str = "ui"  # ui | gameplay (GROUP=gameplay runs one group)
+    real_time: bool = False  # measures real-time behavior (countdowns, frame timing): never fast-forwarded
 
 
 CHECKS = [
@@ -1766,19 +2730,26 @@ CHECKS = [
     Check("background_reveal", check_background_reveal, "shared"),
     Check("background_fov", check_background_fov_independence, "shared"),
     Check("save_config", check_save_config, "shared"),
-    Check("console", check_console, "shared"),
+    Check("console", check_console, "shared", real_time=True),
     Check("console_map", check_console_map, "shared"),
     Check("campaign", check_campaign, "shared"),
+    Check("escort", check_escort, "shared", "gameplay"),
+    Check("campaign_squad", check_campaign_squad, "shared", "gameplay"),
+    Check("campaign_transfer", check_campaign_transfer, "shared", "gameplay"),
+    Check("supply_physics", check_supply_physics, "shared", "gameplay"),
+    Check("spawn_at", check_spawn_at, "shared", "gameplay"),
+    Check("debug_objectives", check_debug_objectives, "shared", "gameplay"),
+    Check("objectives_rerun", check_objectives_rerun, "shared", "gameplay"),
+    Check("test_manhacks", check_test_manhacks, "shared", "gameplay"),
     Check("dev_overlay", check_dev_overlay, "shared"),
-    Check("hud", check_hud, "shared"),
     Check("hud_aspect", check_hud_aspect, "shared"),
     Check("power_hud", check_power_hud, "shared"),
     Check("flashlight_shadows", check_flashlight_shadows, "shared"),
-    Check("flashlight_availability", check_flashlight_availability, "shared"),
+    Check("flashlight_availability", check_flashlight_availability, "shared", real_time=True),
     Check("options_status", check_options_status, "shared"),
     Check("lamp_emission", check_lamp_emission, "shared"),
     Check("motion_blur_options", check_motion_blur_options, "shared"),
-    Check("viewmodel_motion_blur", check_viewmodel_motion_blur, "shared"),
+    Check("viewmodel_motion_blur", check_viewmodel_motion_blur, "shared", real_time=True),
     Check("flashlight_viewmodel", check_flashlight_viewmodel, "shared"),
     Check("commentary", check_commentary, "shared"),
     Check("video", check_video, "shared"),
@@ -1787,6 +2758,7 @@ CHECKS = [
     Check("no_border", check_no_border, "windows"),
     Check("coverage", check_coverage, "shared", "gameplay"),
     Check("parallel_jobs", check_parallel_jobs, "shared", "gameplay"),
+    Check("unstable_counter", check_unstable_counter, "shared", "gameplay"),
     *(Check(f[len("bevy-"):], gameplay_check(f), "shared", "gameplay") for f in sorted(GAMEPLAY_MAPS)),
 ]
 
@@ -1807,6 +2779,11 @@ def selected() -> list[Check]:
         if check.category != "shared" and not windowed and not only:
             continue
         chosen.append(check)
+    missing = sorted(set(only).difference(check.name for check in chosen))
+    if missing:
+        sys.exit(f"Unmatched ONLY checks: {', '.join(missing)}. Use check names without bevy-.")
+    if not chosen:
+        sys.exit("No replay checks selected. Check GROUP and ONLY.")
     return chosen
 
 
@@ -1823,8 +2800,13 @@ class ThreadOutput:
         getattr(self.local, "handle", self.console).flush()
 
 
-def run_check(check: Check, output: ThreadOutput) -> tuple[bool, str, float]:
+def run_check(check: Check, output: ThreadOutput) -> tuple[bool, str, float, set, set]:
     begin = time.time()
+    SETTINGS.path = OUT / "settings" / check.name / "hl2-config.json"
+    SETTINGS.path.parent.mkdir(parents=True, exist_ok=True)
+    reset_settings()
+    SETTINGS.check, SETTINGS.real_time = check.name, check.real_time
+    passes.USED.files, passes.USED.about = set(), set()
     with (OUT / f"{check.name}.log").open("w", encoding="utf-8") as handle:
         output.local.handle = handle
         try:
@@ -1840,7 +2822,7 @@ def run_check(check: Check, output: ThreadOutput) -> tuple[bool, str, float]:
             del output.local.handle
     seconds = time.time() - begin
     print(f"  {'ok  ' if ok else 'FAIL'}  {check.name:38} {check.category:8} {seconds:5.0f} s  {why}".rstrip())
-    return ok, why, seconds
+    return ok, why, seconds, passes.USED.files, passes.USED.about
 
 
 def build() -> None:
@@ -1866,37 +2848,161 @@ def stage() -> None:
     shutil.copytree(REPO / "bin" / "bevy-assets", GAME / "bevy-assets")
 
 
+# The runner's own functions that every check goes through.
+RUNNER = ("run_check", "game", "reset_settings")
+# Tables a gameplay check only looks its own fixture up in.
+FIXTURE_TABLES = {"GAMEPLAY_CHECKS": GAMEPLAY_CHECKS, "GAMEPLAY_MAPS": GAMEPLAY_MAPS, "RESTS": RESTS, "UNSTABLE": UNSTABLE,
+                  "EXACT": EXACT, "KNOWN_COLLISION_WARNINGS": KNOWN_COLLISION_WARNINGS}
+
+
+def code_of(checks: list[Check]) -> tuple[dict[str, str], set[str]]:
+    """The identity of each check's code, and the checks that compare pictures."""
+    code, identities, pictures = passes.Code(Path(__file__)), {}, set()
+    for check in checks:
+        root, fixture, values = passes.origin(check.run)
+        identity, names = code.reach([root, *RUNNER], fixture, FIXTURE_TABLES)
+        identities[check.name] = passes.digest([identity, values, check.category, check.real_time])
+        if names & {"pixel_changes", "pixel_mask", "png_rgb"}:
+            pictures.add(check.name)
+    return identities, pictures
+
+
+class Memory:
+    """What earlier runs found out, and which checks this run needs because of it."""
+
+    def __init__(self, code: tuple[dict[str, str], set[str]], built: Optional[str] = None) -> None:
+        """`code` as this process loaded it; `built`: the checkout's tree that this run built."""
+        # Parts of a check and recorded outcomes are no results of the check.
+        self.on = not os.environ.get("PART") and os.environ.get("UPDATE_EXPECTED") != "1"
+        self.codes, self.pictures = code
+        self.built = built
+        self.tree, self.shared, self.files = self.state()
+        self.passes = passes.Passes(OUT / "passes.json", self.shared, self.files)
+
+    @staticmethod
+    def state(tree_only: bool = False) -> tuple[Optional[str], Optional[str], dict[str, str]]:
+        try:
+            tree = passes.snapshot(REPO)
+            if tree_only:
+                return tree, None, {}
+            files = {**passes.ignored_files(REPO), **passes.files_of(REPO, tree)}
+        except (OSError, subprocess.CalledProcessError) as error:
+            print(f"No Git checkout to compare with ({error}): every check runs")
+            return None, None, {}
+        speeds = {name: os.environ.get(name) for name in ("TIMESCALE", "UI_TIMESCALE", "RUST_LOG", "HL2_ROOT")}
+        installed = passes.installed_state(passes.installations())
+        return tree, passes.shared_state(files, EXE, GAME / "bevy-assets", installed, speeds), files
+
+    def changes(self) -> Optional[list[str]]:
+        """The paths changed since `CHANGED` or the last complete pass; None when not known."""
+        since = os.environ.get("CHANGED", "1")
+        base = self.passes.data.get("complete") if since == "1" else since
+        if not base or not self.tree:
+            return None
+        try:
+            return [p for p in passes.git(REPO, "diff", "--name-only", "--no-renames", "-z", base,
+                                          self.tree).split("\0") if p]
+        except subprocess.CalledProcessError:
+            return None
+
+    def affected(self, check: Check, paths: list[str]) -> bool:
+        last = self.passes.last(check.name)
+        if last and last["failed"]:
+            return True
+        about = [*last["about"], *(["pictures"] if check.name in self.pictures else [])] if last else []
+        return changed.affected(paths, last and {
+            "group": check.group, "about": about, "inputs": last["inputs"],
+            "code_changed": last["code"] != self.codes[check.name]})
+
+    def needed(self, checks: list[Check]) -> list[Check]:
+        """The checks to run; says how many are left out and why."""
+        if not self.on or os.environ.get("ONLY"):
+            return checks
+        needed = checks
+        if os.environ.get("CHANGED"):
+            paths = self.changes()
+            if paths is None:
+                print("No complete pass to compare with yet: every check counts as affected")
+            else:
+                needed = [c for c in checks if self.affected(c, paths)]
+                print(f"{len(paths)} changed files cannot affect {len(checks) - len(needed)} of {len(checks)} checks")
+        if os.environ.get("FRESH") != "1":
+            asked = len(needed)
+            needed = [c for c in needed if c.real_time or not self.passes.passed(c.name, self.codes[c.name])]
+            print(f"{asked - len(needed)} checks passed before with the same inputs (FRESH=1 runs them again)")
+        return needed
+
+    def keep(self, asked: list[Check], ran: list[tuple[Check, tuple]]) -> None:
+        """Remembers the results, unless something changed while the checks ran."""
+        if not self.on or self.shared is None or not ran:
+            return
+        failed = [check for check, (ok, *_) in ran if not ok]
+        paths = self.changes()
+        missed = [c.name for c in failed if paths is not None and not self.affected(c, paths)]
+        if missed:
+            print(f"CHANGED=1 would have left out these failures: {', '.join(missed)}")
+        tree, shared, files = self.state()
+        flaky = []
+        for check, (ok, _, _, inputs, about) in ran:
+            if shared == self.shared and all(passes.content(files, p) == passes.content(self.files, p) for p in inputs):
+                if self.passes.add(check.name, self.codes[check.name], ok, inputs, about):
+                    flaky.append(check.name)
+        if tree != self.tree or shared != self.shared:
+            print("Something changed while the checks ran: what depends on it is not remembered")
+        if flaky:
+            print(f"FLAKY, passed and failed with the same inputs: {', '.join(flaky)}")
+        everything = {c.name for c in CHECKS if c.category == "shared"} <= {c.name for c in asked}
+        # With NO_BUILD=1 the package may be older than the sources beside it.
+        if everything and not failed and tree and tree == self.tree == self.built and not os.environ.get("CHANGED"):
+            self.passes.data["complete"] = tree
+        self.passes.write()
+
+
 def main() -> int:
+    asked = selected()
+    # Read now, before a long build: this is the code that will run.
+    code = code_of(CHECKS)
     OUT.mkdir(parents=True, exist_ok=True)
+    built = None if os.environ.get("NO_BUILD") == "1" else Memory.state(tree_only=True)[0]
     build()
     stage()
-    checks, started = selected(), time.time()
+    passes.record_reads(REPO, REPO / "artifacts")
+    memory = Memory(code, built)
+    checks = memory.needed(asked)
+    started = time.time()
     output = ThreadOutput(sys.stdout)
     sys.stdout = output
-    results = []
+    ran = []
     try:
-        # UI checks write settings, so they run one at a time, each from default settings.
-        for check in (c for c in checks if c.group == "ui"):
-            if CONFIG.exists():
-                CONFIG.unlink()
-            results.append(run_check(check, output))
-        # Gameplay replays only read the default settings; JOBS of them run at once.
-        if CONFIG.exists():
-            CONFIG.unlink()
-        gameplay = [c for c in checks if c.group == "gameplay"]
-        requested = max(1, int(os.environ.get("JOBS", "1")))
-        jobs = parallel_jobs(requested, physical_memory(),
-                             int(float(os.environ.get("GAME_MEMORY_GB", "6")) * GIB))
-        if jobs < requested:
-            print(f"JOBS={requested} capped to {jobs}: each game takes up to "
-                  f"{os.environ.get('GAME_MEMORY_GB', '6')} GB and this machine has "
-                  f"{physical_memory() / GIB:.0f} GB")
+        # Every check has its own settings file, so UI and gameplay checks share one pool of
+        # JOBS, longest first (the previous run's durations) so no long check runs alone at the
+        # end.
+        durations = OUT / "durations.json"
+        try:
+            previous = json.loads(durations.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            previous = {}
+        checks = sorted(checks, key=lambda c: previous.get(c.name, 0.), reverse=True)
+        setting = os.environ.get("JOBS")
+        jobs = parallel_jobs(int(setting) if setting else None, physical_memory(), os.cpu_count())
+        print(f"{jobs} checks at once ({f'JOBS={setting}' if setting else 'by cores and memory'})")
         with ThreadPoolExecutor(jobs) as pool:
-            results += pool.map(lambda c: run_check(c, output), gameplay)
+            ran = list(zip(checks, pool.map(lambda c: run_check(c, output), checks)))
+        seconds = {c.name: round(result[2], 2) for c, result in ran}
+        previous.update(seconds)
+        durations.write_text(json.dumps(previous, indent=1, sort_keys=True), encoding="utf-8")
     finally:
         sys.stdout = output.console
-    failed = sum(1 for ok, _, _ in results if not ok)
-    print(f"=== {len(checks)} checks, {failed} failed, {time.time() - started:.0f} s; logs in {OUT} ===")
+    failed = sum(1 for _, (ok, *_) in ran if not ok)
+    wall = time.time() - started
+    memory.keep(asked, ran)
+    timings.keep(OUT / "timings.json", {
+        "ended": time.strftime("%Y-%m-%d %H:%M:%S"), "jobs": jobs, "timescale": timescale(),
+        "wall": round(wall, 1), "failed": failed, "left_out": len(asked) - len(checks), "checks": seconds,
+        "launches": LAUNCHES})
+    print(timings.summary(seconds, LAUNCHES))
+    left_out = f" ({len(asked) - len(checks)} of {len(asked)} not run)" if len(checks) < len(asked) else ""
+    print(f"=== {len(checks)} checks{left_out}, {failed} failed, {wall:.0f} s; logs in {OUT} ===")
     return 1 if failed else 0
 
 

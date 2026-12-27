@@ -71,7 +71,7 @@ impl Physics {
         // It moves far in a step: always continuous, never by its thinnest piece.
         self.ccd_gated.remove(&handle);
         // Its pontoons carry it (Source SDK `vehicle_airboat.cpp`, `SetBuoyancyRatio( 0 )`).
-        self.floating.sinks(handle);
+        self.fluids.uncarried.insert(handle);
         true
     }
 

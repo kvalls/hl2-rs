@@ -2,8 +2,7 @@
 //! info_ladder_dismount.
 //!
 //! A ladder is a line. The player glides onto it, moves along it and leaves it at a dismount
-//! point, with Use or with a jump. The first version is @OrbitalMan's (PR #5: 361dc5b4,
-//! df6f9ef7, 01b1d3f8; its license follows), corrected and completed from the Source SDK
+//! point, with Use or with a jump. The rules are the Source SDK's
 //! (`game/shared/hl2/hl_gamemovement.cpp`, `game/shared/func_ladder.cpp`). Brushes with
 //! CONTENTS_LADDER mean nothing to HL2's player: its LadderMove never looks for them.
 //!
@@ -90,6 +89,8 @@ struct Ladder {
     /// sees them, once they are known.
     hangs: bool,
     local: Option<[Vec3; 2]>,
+    /// Its ends stand on the floor below them already.
+    settled: bool,
 }
 
 impl Ladder {
@@ -207,52 +208,64 @@ pub struct PlayerLadders {
     way: Option<Way>,
     used: bool,
     outputs: Vec<(usize, &'static str)>,
-    settled: bool,
+    /// `sv_ladder_useonly`: nobody gets on by walking.
+    pub use_only: bool,
+    next_hint: f64,
 }
 
 impl PlayerLadders {
-    /// The map's ladders. An endpoint and the one it names make one.
+    /// The map's ladders.
     pub(crate) fn spawn(&mut self, entities: &[Entity]) {
-        let mut paired = BTreeSet::new();
-        let mut ladders = Vec::new();
-        for (id, entity) in entities.iter().enumerate() {
-            let Some((a, b)) = ends(entities, id, &mut paired) else {
-                continue;
-            };
-            if !a.is_finite() || !b.is_finite() || a.distance_squared(b) < 1. {
-                continue;
-            }
-            let (top, bottom) = if a.z >= b.z { (a, b) } else { (b, a) };
-            let flags = entity.get("spawnflags").and_then(|f| f.trim().parse().ok());
-            let mut ladder = Ladder {
-                id,
-                top,
-                bottom,
-                enabled: entity.get("startdisabled") != Some("1"),
-                dont_get_on: flags.unwrap_or(0) & DONT_GET_ON != 0,
-                exits: Vec::new(),
-                hangs: has_parent(entity),
-                local: None,
-            };
-            ladder.exits = (entities.iter().enumerate())
-                .filter(|(_, e)| e.class() == "info_ladder_dismount")
-                .filter(|(_, e)| {
-                    (e.get("target").filter(|name| !name.is_empty()))
-                        .is_none_or(|name| entity.is_named(name))
-                })
-                .filter(|(_, e)| ladder.has_near(e.origin()))
-                .map(|(id, e)| Exit {
-                    id,
-                    place: e.origin(),
-                    hangs: has_parent(e),
-                })
-                .collect();
-            ladders.push(ladder);
-        }
         *self = Self {
-            ladders,
+            ladders: lines(entities, |_| true),
+            use_only: self.use_only,
             ..Self::default()
         };
+    }
+
+    /// Follows ladder entities that came or went after the map loaded: those `live` keeps are
+    /// the map's ladders now. One that stayed is as it was, and so is who hangs on it.
+    pub(crate) fn respawn(&mut self, entities: &[Entity], live: impl Fn(usize) -> bool) {
+        let mut ladders = lines(entities, live);
+        let index = |id: usize| ladders.iter().position(|ladder| ladder.id == id);
+        let moved: Vec<_> = self.ladders.iter().map(|ladder| index(ladder.id)).collect();
+        let now = |i: usize| moved.get(i).copied().flatten();
+        if self.current.is_some_and(|i| now(i).is_none()) {
+            self.leave();
+        }
+        self.current = self.current.and_then(now);
+        if let Some(way) = &mut self.way {
+            way.ladder = way.ladder.and_then(now);
+        }
+        for (old, new) in std::mem::take(&mut self.ladders).into_iter().zip(moved) {
+            let Some(new) = new.map(|i| &mut ladders[i]) else {
+                continue;
+            };
+            let exits = std::mem::take(&mut new.exits);
+            *new = Ladder { exits, ..old };
+        }
+        self.ladders = ladders;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn lines(&self) -> Vec<(usize, bool)> {
+        let ladders = self.ladders.iter();
+        ladders.map(|ladder| (ladder.id, ladder.enabled)).collect()
+    }
+
+    /// DisplayLadderHudHint: with `sv_ladder_useonly` a ladder within reach is told of, once a
+    /// minute.
+    fn hint_due(&mut self, player: &Player, world: &impl CollisionWorld, now: f64) -> bool {
+        let due = self.use_only
+            && !player.dead
+            && !self.climbing()
+            && self.way.is_none()
+            && now >= self.next_hint
+            && self.nearest(player, world).is_some();
+        if due {
+            self.next_hint = now + 60.;
+        }
+        due
     }
 
     pub(crate) fn input(&mut self, id: usize, input: &str) -> bool {
@@ -309,8 +322,8 @@ impl PlayerLadders {
     /// stands on it (SetEndPoints), and what has a parent goes with it. `place` tells where an
     /// entity is and how it is turned.
     fn follow(&mut self, world: &impl CollisionWorld, place: impl Fn(usize) -> (Vec3, Quat)) {
-        if !std::mem::replace(&mut self.settled, true) {
-            for ladder in &mut self.ladders {
+        for ladder in &mut self.ladders {
+            if !std::mem::replace(&mut ladder.settled, true) {
                 for end in [&mut ladder.top, &mut ladder.bottom] {
                     let over = *end + Vec3::Z * 4.;
                     let trace = world.trace_hull(over, *end, HULL_MINS, HULL_MAXS);
@@ -438,9 +451,12 @@ impl PlayerLadders {
     ) -> Option<(usize, Vec3)> {
         // Nothing solid keeps the feet on this side of the line: judged from 8 units back.
         let forward = forward.with_z(0.);
+        let least = if self.use_only { -0.99 } else { 0. };
         let from = player.feet - forward * 8.;
-        self.nearest(player, world)
-            .filter(|(_, spot)| (spot - from).with_z(0.).dot(forward) >= 0.)
+        self.nearest(player, world).filter(|(_, spot)| {
+            let to = (spot - from).with_z(0.).normalize_or_zero();
+            to.dot(forward.normalize_or_zero()) >= least
+        })
     }
 
     /// The ladder he walks at, or looks along from its end.
@@ -450,7 +466,7 @@ impl PlayerLadders {
         world: &impl CollisionWorld,
         keys: &Keys,
     ) -> Option<(usize, Vec3)> {
-        if keys.input.forward <= 0. {
+        if self.use_only || keys.input.forward <= 0. {
             return None;
         }
         self.nearest(player, world).filter(|&(i, spot)| {
@@ -554,6 +570,9 @@ impl Scene {
             return false;
         }
         ladders.follow(world, |id| (states[id].origin, states[id].rotation));
+        if ladders.hint_due(player, world, self.time) {
+            self.intro.key_hint = Some(("#Valve_Hint_Ladder".into(), self.time));
+        }
         let climbs = ladders.step(player, world, input, pitch);
         for (id, output) in std::mem::take(&mut ladders.outputs) {
             if output == ON {
@@ -563,6 +582,49 @@ impl Scene {
         }
         climbs
     }
+}
+
+/// The ladders of the entities that `live` keeps. An endpoint and the one it names make one.
+fn lines(entities: &[Entity], live: impl Fn(usize) -> bool) -> Vec<Ladder> {
+    let mut paired = BTreeSet::new();
+    let mut ladders = Vec::new();
+    for (id, entity) in entities.iter().enumerate().filter(|(id, _)| live(*id)) {
+        let Some((a, b)) = ends(entities, id, &mut paired) else {
+            continue;
+        };
+        if !a.is_finite() || !b.is_finite() || a.distance_squared(b) < 1. {
+            continue;
+        }
+        let (top, bottom) = if a.z >= b.z { (a, b) } else { (b, a) };
+        let flags = entity.get("spawnflags").and_then(|f| f.trim().parse().ok());
+        let mut ladder = Ladder {
+            id,
+            top,
+            bottom,
+            enabled: entity.get("startdisabled") != Some("1"),
+            dont_get_on: flags.unwrap_or(0) & DONT_GET_ON != 0,
+            exits: Vec::new(),
+            hangs: has_parent(entity),
+            local: None,
+            settled: false,
+        };
+        ladder.exits = (entities.iter().enumerate())
+            .filter(|(_, e)| e.class() == "info_ladder_dismount")
+            .filter(|(id, _)| live(*id))
+            .filter(|(_, e)| {
+                (e.get("target").filter(|name| !name.is_empty()))
+                    .is_none_or(|name| entity.is_named(name))
+            })
+            .filter(|(_, e)| ladder.has_near(e.origin()))
+            .map(|(id, e)| Exit {
+                id,
+                place: e.origin(),
+                hangs: has_parent(e),
+            })
+            .collect();
+        ladders.push(ladder);
+    }
+    ladders
 }
 
 /// The two ends of the ladder that entity `id` stands for; each pair of endpoints once.

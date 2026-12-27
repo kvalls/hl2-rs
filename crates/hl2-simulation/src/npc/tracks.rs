@@ -394,10 +394,10 @@ mod tests {
         let mut params = rig.default_pose_values();
         let mut legs = |yaw: f32| {
             params[index] = rig.pose_parameters[index].normalize(yaw);
-            rig.local_pose_of(name, 0.2, &params)
+            rig.local_pose_of(name, 0.2, &params, None)
         };
         let ahead = legs(0.);
-        let central = rig.local_pose_of(name, 0.2, &[]);
+        let central = rig.local_pose_of(name, 0.2, &[], None);
         let side = legs(90.);
         let moved = |a: &[modkit_core::animation::Pose], b: &[modkit_core::animation::Pose]| {
             a.iter()

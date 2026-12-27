@@ -150,8 +150,7 @@
         "input": {
           "keys": [
             "tab"
-          ],
-          "shift": true
+          ]
         }
       }
     ]
@@ -164,8 +163,7 @@
         "input": {
           "keys": [
             "tab"
-          ],
-          "shift": true
+          ]
         }
       }
     ]
@@ -178,8 +176,7 @@
         "input": {
           "keys": [
             "tab"
-          ],
-          "shift": true
+          ]
         }
       }
     ]
@@ -192,8 +189,7 @@
         "input": {
           "keys": [
             "tab"
-          ],
-          "shift": true
+          ]
         }
       }
     ]
@@ -206,8 +202,7 @@
         "input": {
           "keys": [
             "tab"
-          ],
-          "shift": true
+          ]
         }
       }
     ]
@@ -220,8 +215,7 @@
         "input": {
           "keys": [
             "tab"
-          ],
-          "shift": true
+          ]
         }
       }
     ]
@@ -234,8 +228,7 @@
         "input": {
           "keys": [
             "tab"
-          ],
-          "shift": true
+          ]
         }
       }
     ]
@@ -248,8 +241,46 @@
         "input": {
           "keys": [
             "tab"
-          ],
-          "shift": true
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "tick": 126,
+    "ui": [
+      {
+        "action": "input",
+        "input": {
+          "keys": [
+            "tab"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "tick": 128,
+    "ui": [
+      {
+        "action": "input",
+        "input": {
+          "keys": [
+            "tab"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "tick": 130,
+    "ui": [
+      {
+        "action": "input",
+        "input": {
+          "keys": [
+            "tab"
+          ]
         }
       }
     ],

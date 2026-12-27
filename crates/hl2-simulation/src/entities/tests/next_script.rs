@@ -31,6 +31,7 @@ fn with_actor(entities: Vec<Entity>) -> World {
             solid: true,
             solid_mode: None,
             entity: Some(2),
+            look: String::new(),
         }],
         rigs: BTreeMap::from([(
             "actor.mdl#0".into(),

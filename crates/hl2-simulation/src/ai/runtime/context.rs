@@ -46,8 +46,7 @@ impl AiRuntime {
             .and_then(|d| d.fire);
         let weapon_range = fire.map(|f| (f.min_range, f.max_range));
         let weapon_burst = fire.map(|f| (f.min_burst, f.max_burst, f.fire_rate));
-        let is_cop = actor.class.cop().is_some();
-        let cop_target = actor.class.cop().and_then(|c| c.target_entity);
+        let target = actor.movement_target(scene, player);
         let airborne = !actor.on_ground();
         let innate_range = matches!(actor.class, AiClass::Headcrab(_))
             .then_some((headcrab::MIN_JUMP_DIST, headcrab::MAX_JUMP_DIST));
@@ -58,12 +57,7 @@ impl AiRuntime {
             now,
             origin: scene.states[id].origin,
             enemy,
-            // SetTarget(player): the cop's target is the player while precriminal; an
-            // NPC enemy after SetTarget(GetEnemy()) in combat.
-            target: match cop_target {
-                Some(t) if t != PLAYER => scene.states.get(t).map(|s| s.origin),
-                _ => (is_cop && !player.noclip).then_some(player.feet),
-            },
+            target,
             best_sound: None,
             player: (!player.noclip).then_some(player.feet),
             yaw: yaw_of(scene, id),

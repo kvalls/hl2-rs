@@ -8,7 +8,10 @@ use modkit_core::{Entity, World};
 
 mod aircraft;
 mod beams;
+mod client;
 mod devices;
+#[cfg(test)]
+mod door_tests;
 mod doors;
 mod env;
 mod lights;
@@ -16,7 +19,9 @@ mod logic;
 mod map_effects;
 mod objects;
 mod player;
+mod render;
 mod scenes;
+mod spawners;
 mod trains;
 mod triggers;
 
@@ -41,6 +46,16 @@ pub(super) type Handler = fn(&mut Scene, &Delivery) -> bool;
 /// Class name -> the handler of the inputs only that class takes.
 const HANDLERS: &[(&str, Handler)] = &[
     ("player", player::input),
+    ("env_fire", beams::fire),
+    ("env_firesource", beams::fire),
+    ("env_firesensor", beams::fire),
+    ("func_breakable_surf", |scene, d| {
+        let (parameter, activator) = (&d.pending.parameter, d.pending.activator);
+        scene.breakable_surf_input(d.id, d.input, parameter, activator)
+    }),
+    ("player_weaponstrip", player::weaponstrip),
+    ("player_speedmod", client::speedmod),
+    ("point_clientcommand", client::client_command),
     ("func_door", doors::door),
     ("func_door_rotating", doors::door),
     ("prop_door_rotating", doors::door),
@@ -67,10 +82,8 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("prop_physics_override", objects::object),
     ("item_item_crate", objects::object),
     ("func_physbox", objects::object),
+    ("func_physbox_multiplayer", objects::object),
     ("func_breakable", objects::breakable),
-    ("func_breakable_surf", |scene, d| {
-        scene.window_input(d.world, d.id, d.input, d.pending.activator)
-    }),
     ("prop_dynamic", objects::breakable),
     ("prop_dynamic_override", objects::breakable),
     ("phys_ballsocket", devices::constraint),
@@ -102,11 +115,17 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("logic_choreographed_scene", scenes::choreographed_scene),
     ("scripted_sequence", scenes::scripted_sequence),
     ("point_template", scenes::template),
-    ("env_entity_maker", scenes::entity_maker),
     ("npc_metropolice", scenes::rappeller),
     ("npc_combine_s", scenes::rappeller),
     ("npc_vortigaunt", scenes::vortigaunt),
+    ("env_entity_maker", spawners::entity_maker),
+    ("env_headcrabcanister", spawners::canister),
+    ("npc_launcher", spawners::launcher),
+    (crate::combine_balls::SPAWNER, spawners::combine_balls),
+    (crate::combine_balls::LAUNCHER, spawners::combine_balls),
+    ("CAI_BaseNPC", scenes::npc),
     ("point_viewcontrol", env::viewcontrol),
+    (super::vehicles::CLASS, super::vehicles::input),
     ("env_zoom", env::zoom),
     ("env_fade", env::fade),
     ("env_fog_controller", env::fog_controller),
@@ -135,9 +154,25 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("light_spot", lights::light),
     ("light_glspot", lights::light),
     ("light_dynamic", lights::dynamic),
-    ("env_beam", beams::beam),
-    ("env_sprite", beams::sprite),
+    ("func_dustcloud", beams::dust),
+    ("func_dustmotes", beams::dust),
     ("env_microphone", super::microphones::input),
+    ("env_beam", beams::beam),
+    ("env_spark", beams::spark),
+    ("env_splash", beams::splash),
+    ("env_shooter", |scene, d| {
+        d.input == "shoot" && scene.env_shooters.shoot(d.id, scene.time)
+    }),
+    ("env_sprite", beams::sprite),
+    ("env_steam", beams::steam_jet),
+    ("env_steamjet", beams::steam_jet),
+    ("env_smokestack", beams::steam_jet),
+    ("env_sun", |scene, d| {
+        scene.suns.input(d.id, d.input, &d.pending.parameter)
+    }),
+    ("env_lightglow", |scene, d| {
+        scene.lightglows.input(d.id, d.input, &d.pending.parameter)
+    }),
     ("ai_sound", super::noises::ai_sound),
     (crate::vehicles::AIRBOAT, |scene, d| {
         scene.vehicle_input(d.world, d.id, d.input, d.value != 0.)
@@ -158,6 +193,11 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("env_dustpuff", map_effects::burst),
     ("env_ar2explosion", map_effects::burst),
     ("env_flare", map_effects::flare),
+    (crate::placed_systems::CLASS, |scene, d| {
+        scene.placed_system_input(d.world, d.id, d.input)
+    }),
+    (crate::scalable_props::CLASS, map_effects::scale_prop),
+    (crate::scalable_props::CORE_BALL, map_effects::scale_prop),
     ("func_smokevolume", map_effects::smoke_volume),
     ("env_particlescript", map_effects::particle_script),
     ("env_effectscript", map_effects::particle_script),
@@ -171,22 +211,29 @@ const HANDLERS: &[(&str, Handler)] = &[
     }),
 ];
 
-pub(super) use lights::spawn_lights;
+pub(super) use render::hidden_by_render;
 
-/// The inputs of the entity's class, and the contexts that every entity can have.
-pub(super) fn of_its_class(scene: &mut Scene, d: &Delivery) -> bool {
-    if matches!(d.input, "addcontext" | "removecontext" | "clearcontext") {
-        scene.context_input(d.world, d.id, d.input, &d.pending.parameter);
-        return true;
-    }
-    handler(d.class).is_some_and(|handle| handle(scene, d))
-}
+pub(super) use lights::{follow_lights, spawn_lights, use_styles};
+
 /// The handler of `class`'s own inputs, if it has any.
 pub(super) fn handler(class: &str) -> Option<Handler> {
     HANDLERS
         .iter()
         .find(|(name, _)| *name == class)
         .map(|&(_, handler)| handler)
+}
+
+/// The inputs of the entity's class, and the contexts that every entity can have. Derived NPCs
+/// also inherit the base inputs, including classes with their own handler.
+pub(super) fn dispatch(scene: &mut Scene, d: &Delivery) -> bool {
+    if matches!(d.input, "addcontext" | "removecontext" | "clearcontext") {
+        scene.context_input(d.world, d.id, d.input, &d.pending.parameter);
+        return true;
+    }
+    handler(d.class).is_some_and(|handle| handle(scene, d))
+        || (crate::npc_makers::is_npc_class(d.class)
+            && handler("CAI_BaseNPC").is_some_and(|handle| handle(scene, d)))
+        || render::input(scene, d)
 }
 
 /// The local player uses a sentinel id rather than an entry in map entity storage.

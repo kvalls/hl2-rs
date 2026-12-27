@@ -198,6 +198,23 @@ pub(super) fn fall_hull(world: &World, id: usize) -> crate::npc_probe::Hull {
         .bounds()
 }
 /// How much of the step the trace allows.
+/// A fall ran into something it did not land on.
+fn note_fall_stop(
+    physics: &Physics,
+    id: usize,
+    (start, end, hull): (Vec3, Vec3, crate::npc_probe::Hull),
+    hit: crate::npc_probe::HullTrace,
+) {
+    use crate::npc_probe::{NpcCollisionWorld, Stop, NPC_SOLID_MASK};
+    let stop = Stop {
+        start,
+        end,
+        hull,
+        contents_mask: NPC_SOLID_MASK,
+        hit,
+    };
+    physics.npc_stopped(id, &stop);
+}
 pub(super) fn step_fraction(hit: &crate::npc_probe::HullTrace) -> f32 {
     if hit.trace.start_solid {
         0.
@@ -270,6 +287,7 @@ impl AiRuntime {
             if fraction < 1. && !landed {
                 let n = hit.trace.normal;
                 velocity -= n * velocity.dot(n).min(0.);
+                note_fall_stop(physics, id, sweep, hit);
             }
             if let (true, Some(player_box)) = (player_hit && hit.trace.normal.z > 0.7, player_box) {
                 if let Some(off) = off_his_head(physics, player_box, position, hull, id) {

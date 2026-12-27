@@ -64,6 +64,7 @@ fn world() -> World {
             kind: "npc".into(),
             solid: false,
             solid_mode: None,
+            look: Default::default(),
             entity: Some(id),
         };
         world.rigs.insert(instance.asset_key(), rig.clone());

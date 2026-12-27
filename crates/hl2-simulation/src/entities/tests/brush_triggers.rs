@@ -1,4 +1,5 @@
-//! trigger_push, trigger_remove and trigger_waterydeath, after @OrbitalMan's tests in PR #5.
+//! What the brush triggers do: trigger_push, trigger_teleport, trigger_gravity, trigger_remove,
+//! trigger_weapon_strip and trigger_waterydeath, and the dust brushes.
 use super::*;
 use crate::entities::brush_triggers::{PlayerPush, WATERY_DEATH_SOUNDS};
 use crate::object_orders::Order;
@@ -7,20 +8,331 @@ use crate::sounds::PatchOp;
 const TICK: f32 = 0.015;
 const FAR: Vec3 = Vec3::new(200., 0., 0.);
 
-/// Triggers of a 64-unit cube around the origin (model *1), and other things.
 fn box_world(entities: Vec<Entity>) -> World {
-    let (mins, maxs) = (Vec3::splat(-32.), Vec3::splat(32.));
     World {
         entities,
         brush_models: vec![modkit_core::BrushModel {
             id: 1,
-            brushes: vec![modkit_core::Brush::cuboid(mins, maxs, 1)],
-            mins,
-            maxs,
+            brushes: vec![modkit_core::Brush {
+                planes: [Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y, Vec3::Z, -Vec3::Z]
+                    .into_iter()
+                    .map(|normal| modkit_core::Plane {
+                        normal,
+                        distance: 32.,
+                    })
+                    .collect(),
+                contents: 1,
+            }],
+            mins: Vec3::splat(-32.),
+            maxs: Vec3::splat(32.),
             ..Default::default()
         }],
         ..Default::default()
     }
+}
+
+#[test]
+fn trigger_teleport_handles_angles_preserve_flag_landmark_filter_and_props() {
+    let world = box_world(vec![
+        entity(
+            "trigger_teleport",
+            "tp",
+            &[("model", "*1"), ("spawnflags", "1"), ("target", "dest")],
+        ),
+        entity(
+            "info_teleport_destination",
+            "dest",
+            &[("origin", "100 200 300"), ("angles", "10 45 0")],
+        ),
+    ]);
+    let mut scene = Scene::new(&world);
+    scene.tick(&world, Vec3::ZERO, 0.015);
+    assert_eq!(
+        scene.trains.teleport,
+        Some(crate::trains::Teleport {
+            feet: Vec3::new(100., 200., 300.),
+            angles: Some(Vec3::new(10., 45., 0.)),
+        })
+    );
+
+    // SF_TELEPORT_PRESERVE_ANGLES (0x20) keeps angles as None.
+    let preserve_world = box_world(vec![
+        entity(
+            "trigger_teleport",
+            "tp",
+            &[("model", "*1"), ("spawnflags", "33"), ("target", "dest")],
+        ),
+        entity(
+            "info_teleport_destination",
+            "dest",
+            &[("origin", "100 200 300"), ("angles", "10 45 0")],
+        ),
+    ]);
+    let mut preserve_scene = Scene::new(&preserve_world);
+    preserve_scene.tick(&preserve_world, Vec3::ZERO, 0.015);
+    assert_eq!(
+        preserve_scene.trains.teleport,
+        Some(crate::trains::Teleport {
+            feet: Vec3::new(100., 200., 300.),
+            angles: None,
+        })
+    );
+
+    // Landmark preserves relative offset and player angles.
+    let landmark_world = box_world(vec![
+        entity(
+            "trigger_teleport",
+            "tp",
+            &[
+                ("model", "*1"),
+                ("spawnflags", "1"),
+                ("target", "dest"),
+                ("landmark", "lm"),
+            ],
+        ),
+        entity(
+            "info_teleport_destination",
+            "dest",
+            &[("origin", "100 200 300"), ("angles", "10 45 0")],
+        ),
+        entity("info_landmark", "lm", &[("origin", "10 0 0")]),
+    ]);
+    let mut lm_scene = Scene::new(&landmark_world);
+    lm_scene.tick(&landmark_world, Vec3::new(12., 5., 0.), 0.015);
+    assert_eq!(
+        lm_scene.trains.teleport,
+        Some(crate::trains::Teleport {
+            feet: Vec3::new(102., 205., 300.),
+            angles: None,
+        })
+    );
+
+    // Filter rejects player and allows matching physics prop, updating both origin and body queue.
+    let filtered_world = box_world(vec![
+        entity(
+            "trigger_teleport",
+            "tp",
+            &[
+                ("model", "*1"),
+                ("spawnflags", "9"), // clients (1) | physics objects (8)
+                ("filtername", "only_box"),
+                ("target", "dest"),
+            ],
+        ),
+        entity(
+            "filter_activator_name",
+            "only_box",
+            &[("filtername", "box")],
+        ),
+        entity("prop_physics", "box", &[("origin", "1 2 3")]),
+        entity(
+            "info_teleport_destination",
+            "dest",
+            &[("origin", "50 60 70"), ("angles", "0 90 0")],
+        ),
+    ]);
+    let mut f_scene = Scene::new(&filtered_world);
+    f_scene.tick(&filtered_world, Vec3::ZERO, 0.015);
+    assert_eq!(f_scene.trains.teleport, None);
+    assert_eq!(f_scene.states[2].origin, Vec3::new(50., 60., 70.));
+    assert_eq!(
+        f_scene.trains.object_orders,
+        vec![(
+            2,
+            crate::object_orders::Order::Move {
+                origin: Vec3::new(50., 60., 70.),
+                rotation: Some(crate::physics::angles(Vec3::new(0., 90., 0.))),
+            }
+        )]
+    );
+}
+
+#[test]
+fn trigger_gravity_scales_the_player_and_zero_is_one() {
+    let grav_world = box_world(vec![
+        entity(
+            "trigger_gravity",
+            "low",
+            &[("model", "*1"), ("spawnflags", "1"), ("gravity", "0.25")],
+        ),
+        entity(
+            "trigger_gravity",
+            "reset",
+            &[("model", "*1"), ("spawnflags", "1"), ("gravity", "0")],
+        ),
+    ]);
+    let mut grav_scene = Scene::new(&grav_world);
+    grav_scene.states[1].enabled = false;
+    grav_scene.tick(&grav_world, Vec3::ZERO, 0.015);
+    assert_eq!(grav_scene.trains.player_gravity, Some(0.25));
+
+    grav_scene.states[0].enabled = false;
+    grav_scene.states[1].enabled = true;
+    grav_scene.tick(&grav_world, Vec3::ZERO, 0.015);
+    assert_eq!(grav_scene.trains.player_gravity, Some(1.0));
+}
+
+#[test]
+fn frozen_dust_uses_brush_volume_and_view_depth() {
+    let world = box_world(vec![entity(
+        "func_dustmotes",
+        "dust",
+        &[
+            ("model", "*1"),
+            ("Frozen", "1"),
+            ("SpawnRate", "5"),
+            ("DistMax", "500"),
+            ("SizeMin", "10"),
+            ("SizeMax", "10"),
+            ("Alpha", "200"),
+            ("Color", "100 50 20"),
+        ],
+    )]);
+    let mut scene = Scene::new(&world);
+    for _ in 0..2 {
+        scene.tick(&world, Vec3::ZERO, 0.015);
+    }
+    let mut out = Vec::new();
+    scene.dust.quads(
+        -Vec3::X * 200.,
+        -Vec3::Y,
+        Vec3::Z,
+        &mut out,
+        &mut Vec::new(),
+    );
+    assert_eq!(out.len(), 5);
+    for q in out {
+        let center = (q.positions[0] + q.positions[2]) * 0.5;
+        assert!(center.abs().max_element() <= 32.);
+        assert_eq!(&q.color[..3], &[100, 50, 20]);
+        assert!((100..140).contains(&q.color[3]));
+    }
+}
+
+#[test]
+fn dust_cloud_start_disabled_turn_on_and_drain() {
+    let world = box_world(vec![entity(
+        "func_dustcloud",
+        "cloud",
+        &[
+            ("model", "*1"),
+            ("StartDisabled", "1"),
+            ("SpawnRate", "20"),
+            ("LifetimeMin", "1"),
+            ("LifetimeMax", "1"),
+            ("DistMax", "500"),
+            ("SizeMin", "10"),
+            ("SizeMax", "10"),
+            ("Color", "100 100 100"),
+            ("Alpha", "240"),
+        ],
+    )]);
+    let mut scene = Scene::new(&world);
+    let count = |scene: &Scene| {
+        let mut out = Vec::new();
+        scene.dust.quads(
+            -Vec3::X * 200.,
+            -Vec3::Y,
+            Vec3::Z,
+            &mut out,
+            &mut Vec::new(),
+        );
+        out.len()
+    };
+    let advance = |scene: &mut Scene, n| {
+        for _ in 0..n {
+            scene.tick(&world, Vec3::ZERO, 0.015);
+        }
+    };
+    advance(&mut scene, 20);
+    assert_eq!(count(&scene), 0);
+    scene.send(0, "TurnOn", "");
+    advance(&mut scene, 30);
+    assert!(count(&scene) > 0);
+    scene.send(0, "TurnOff", "");
+    advance(&mut scene, 5);
+    assert!(count(&scene) > 0);
+    advance(&mut scene, 70);
+    assert_eq!(count(&scene), 0);
+}
+
+#[test]
+fn trigger_weapon_strip_strips_weapons_blocks_pickup_until_exit_and_honors_kill_weapons() {
+    let world = box_world(vec![
+        entity(
+            "trigger_weapon_strip",
+            "strip_keep",
+            &[
+                ("model", "*1"),
+                ("spawnflags", "1"),
+                ("KillWeapons", "No"),
+                ("filtername", "only_player"),
+                ("OnStartTouch", "relay,Trigger,,1000,-1"),
+            ],
+        ),
+        entity(
+            "filter_activator_name",
+            "only_player",
+            &[("filtername", "!player")],
+        ),
+        entity(
+            "trigger_weapon_strip",
+            "strip_kill",
+            &[
+                ("model", "*1"),
+                ("spawnflags", "1"),
+                ("StartDisabled", "1"),
+                ("KillWeapons", "Yes"),
+            ],
+        ),
+        entity("logic_relay", "relay", &[]),
+    ]);
+    let mut scene = Scene::new(&world);
+
+    // Entering `strip_keep` requests weapon strip and holds prevent_weapon_pickup until exit.
+    scene.tick(&world, Vec3::ZERO, 0.015);
+    assert!(std::mem::take(&mut scene.strip_weapons));
+    assert!(scene.prevent_weapon_pickup());
+    assert!(scene
+        .queue
+        .iter()
+        .any(|p| p.target == "relay" && p.activator == crate::entities::PLAYER));
+
+    // Staying inside does not keep re-stripping every tick.
+    scene.tick(&world, Vec3::ZERO, 0.015);
+    assert!(!scene.strip_weapons);
+    assert!(scene.prevent_weapon_pickup());
+
+    // Disabling clears the touch and re-allows pickups (input delivers at end of tick 1,
+    // trigger updates on tick 2).
+    scene.send(0, "Disable", "");
+    scene.tick(&world, Vec3::ZERO, 0.015);
+    scene.tick(&world, Vec3::ZERO, 0.015);
+    assert!(!scene.prevent_weapon_pickup());
+
+    // Re-enabling re-triggers strip, and leaving clears prevent_weapon_pickup.
+    scene.send(0, "Enable", "");
+    scene.tick(&world, Vec3::ZERO, 0.015);
+    scene.tick(&world, Vec3::ZERO, 0.015);
+    assert!(std::mem::take(&mut scene.strip_weapons));
+    assert!(scene.prevent_weapon_pickup());
+    scene.tick(&world, Vec3::new(200., 0., 0.), 0.015);
+    assert!(!scene.prevent_weapon_pickup());
+
+    // remove_entity while touching clears prevent_weapon_pickup cleanly.
+    scene.tick(&world, Vec3::ZERO, 0.015);
+    assert!(std::mem::take(&mut scene.strip_weapons));
+    assert!(scene.prevent_weapon_pickup());
+    scene.send(0, "Kill", "");
+    scene.tick(&world, Vec3::ZERO, 0.015);
+    assert!(!scene.prevent_weapon_pickup());
+
+    // KillWeapons = "Yes" strips weapons without blocking pickups while inside.
+    scene.send(2, "Enable", "");
+    scene.tick(&world, Vec3::ZERO, 0.015);
+    scene.tick(&world, Vec3::ZERO, 0.015);
+    assert!(scene.strip_weapons);
+    assert!(!scene.prevent_weapon_pickup());
 }
 
 fn trigger(class: &str, keys: &[(&str, &str)]) -> Entity {
@@ -131,9 +443,9 @@ fn leeches_bite_harder_and_harder_until_he_is_out() {
     scene.tick(&world, FAR, TICK);
     assert!(heard(&scene, PatchOp::FadeOut { seconds }));
     assert_eq!(bites(&world, &mut scene, 25), [2.], "from the start again");
-    // The skill does not scale it: PlayerDamage takes half of anything on the easiest setting.
+    // The skill does not scale it (`DamageInfo::self_generic`).
     scene.skill.level = 1;
-    assert_eq!(bites(&world, &mut scene, 21), [4. / 0.5]);
+    assert_eq!(bites(&world, &mut scene, 21), [4.]);
     scene.sounds.clear();
     scene.player_dead = true;
     assert!(bites(&world, &mut scene, 30).is_empty());

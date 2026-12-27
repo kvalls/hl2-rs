@@ -11,6 +11,8 @@ use std::collections::{BTreeMap, HashMap};
 pub(super) struct Vox {
     pub(super) sentences: BTreeMap<String, Vec<source_assets::vox::Word>>,
     pub(super) groups: BTreeMap<String, Vec<String>>,
+    /// Each sentence's `closecaption` token and `Len` seconds.
+    pub(super) captions: BTreeMap<String, (String, Option<f32>)>,
     pub(super) words: HashMap<String, std::sync::Arc<[f32]>>,
     pub(super) errors: BTreeMap<String, String>,
     pub(super) played: Vec<String>,
@@ -42,6 +44,9 @@ impl Vox {
                 && !name.starts_with("COMBINE_")
             {
                 continue;
+            }
+            if let Some(caption) = source_assets::vox::caption(&line) {
+                vox.captions.insert(name.clone(), caption);
             }
             let words = source_assets::vox::words(&line);
             for word in &words {
@@ -91,6 +96,12 @@ impl Vox {
         let pcm = self.render_at(&name, channel_pitch)?;
         self.played.push(name.clone());
         Some((format!("!{name}"), pcm))
+    }
+    /// The caption a played sentence (`!NAME`, as [`Vox::render`] returns it) shows: its
+    /// `closecaption` token for its `Len` seconds (the rendered length when it has none).
+    pub(super) fn caption(&self, path: &str, rendered: f32) -> Option<(String, f32)> {
+        let (token, length) = self.captions.get(path.get(1..)?)?;
+        Some((token.to_ascii_lowercase(), length.unwrap_or(rendered)))
     }
     pub(super) fn render_at(&mut self, name: &str, channel_pitch: i32) -> Option<Vec<f32>> {
         let words = self.sentences.get(name)?.clone();

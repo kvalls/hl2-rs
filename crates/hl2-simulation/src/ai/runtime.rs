@@ -2,7 +2,7 @@
 //! GatherConditions (sight of the player and hated NPCs, hearing, enemy memory and
 //! COND_NEW_ENEMY/SEE_ENEMY/ENEMY_OCCLUDED/LOST_ENEMY) and MaintainSchedule (with
 //! SelectIdealState) through the class behavior. Switched by `enabled` (the host's
-//! `ai_enable`, on by default like Source's ai_disabled 0). NPCs owned by a
+//! `ai_disable`, on by default like Source's ai_disabled 0). NPCs owned by a
 //! scripted_sequence or a choreographed scene are NPC_STATE_SCRIPT and the AI leaves
 //! them alone. Simplified from the SDK: every NPC thinks every 0.1 s (no PVS/efficiency
 //! throttling, no think staggering). Each class's own layer is in `class`.
@@ -10,8 +10,8 @@ use super::conditions::{
     clear_range_complaints, COND_CAN_MELEE_ATTACK1, COND_CAN_RANGE_ATTACK1, COND_ENEMY_DEAD,
     COND_ENEMY_OCCLUDED, COND_ENEMY_UNREACHABLE, COND_ENEMY_WENT_NULL, COND_HEAVY_DAMAGE,
     COND_LIGHT_DAMAGE, COND_LOST_ENEMY, COND_LOW_PRIMARY_AMMO, COND_NEW_ENEMY, COND_NONE,
-    COND_NOT_FACING_ATTACK, COND_NO_PRIMARY_AMMO, COND_NO_SECONDARY_AMMO, COND_PROVOKED,
-    COND_SEE_ENEMY, COND_SEE_FEAR, COND_SEE_HATE, COND_SEE_PLAYER, COND_TOO_CLOSE_TO_ATTACK,
+    COND_NOT_FACING_ATTACK, COND_NO_PRIMARY_AMMO, COND_NO_SECONDARY_AMMO, COND_SEE_ENEMY,
+    COND_SEE_FEAR, COND_SEE_HATE, COND_SEE_PLAYER, COND_TOO_CLOSE_TO_ATTACK,
     COND_TOO_FAR_TO_ATTACK, COND_WEAPON_HAS_LOS, COND_WEAPON_SIGHT_OCCLUDED,
 };
 use super::headcrab::{self, Headcrab};
@@ -38,6 +38,7 @@ use serde::Serialize;
 use source_assets::vpk::Vfs;
 use std::collections::BTreeMap;
 mod actbusy_host;
+mod aim;
 mod answers;
 mod apcs;
 mod awake;
@@ -48,6 +49,8 @@ mod cameras;
 mod class;
 mod context;
 mod crabs;
+mod decisions;
+mod diagnostics;
 mod dropships;
 mod equipment;
 mod events;
@@ -64,6 +67,7 @@ mod requests;
 mod scanners;
 mod script_conditions;
 mod setup;
+mod sleep;
 mod speech;
 mod squads;
 mod toss;
@@ -257,6 +261,9 @@ pub struct AiActor {
     pub class: AiClass,
     pub next_think: f64,
     pub last_think: f64,
+    pub decisions: decisions::DecisionClock,
+    #[serde(skip)]
+    sleep: sleep::Sleep,
     /// The active weapon (Weapon_Equip of `additionalequipment`; DESIGN 14w).
     pub weapon: Option<NpcWeapon>,
     /// The F4 per-spawn disposition toward the player (an ai_relationship aimed at
@@ -288,6 +295,9 @@ pub struct AiActor {
     /// The last think interval: the weapon's m_flAnimTime - m_flPrevAnimTime, which
     /// Operator_FrameUpdate advances once per think (WeaponSoundRealtime's estimate).
     think_dt: f32,
+    /// bits_CAP_AIM_GUN: AimGun after each think (`aim::post_movement`).
+    #[serde(skip)]
+    aims_gun: bool,
     /// CAI_MoveAndShootOverlay.
     pub move_shoot: super::moveshoot::MoveShoot,
     /// The soldier's GetShotRegulator() for move and shoot (CNPC_Combine has no
@@ -343,49 +353,10 @@ pub struct AiActor {
     /// burning zombie's walk.
     pub panic_locomotion: bool,
 }
-#[derive(Clone, Debug, Default, Serialize)]
-pub struct Diagnostics {
-    pub thinks: u64,
-    /// Barnacle tongues that took hold, bites at the mouth and prey let go.
-    pub barnacle_grabs: u32,
-    pub barnacle_bites: u32,
-    pub barnacle_releases: u32,
-    /// NPC falls that ended (entity, z, what the trace hit, start solid, fraction); the
-    /// last 16.
-    pub fall_landings: Vec<(usize, f32, Option<usize>, bool, f32)>,
-    /// Falling NPCs pushed out of the player's box before their step (tick-order overlap).
-    pub player_box_pushouts: u32,
-    /// SCHED_ZOMBIE_ATTACKITEM claws that struck their obstructor.
-    pub obstructor_swats: u32,
-    /// CNPC_Combine flush-grenade checks by outcome (out_of_range, moving, no_toss, ready).
-    pub grenade_checks: BTreeMap<String, u32>,
-    /// Melee swings that struck an NPC.
-    pub npc_melee_hits: u64,
-    pub scripted_skips: u64,
-    pub sentences: u64,
-    /// Sentences FOkToMakeSound refused (equal or lower priority while speaking).
-    pub culled_sentences: u64,
-    pub player_hits: u64,
-    pub unknown_goals: BTreeMap<String, u32>,
-    /// AI move requests the npc Controller refused, by reason.
-    pub blocked_moves: BTreeMap<String, u32>,
-    /// NPC weapon shots fired and pellets that struck the player (host-counted).
-    pub shots_fired: u64,
-    pub bullet_hits_on_player: u64,
-    /// Player-ally concepts by outcome ("TLK_WOUND:spoken", "TLK_STARTCOMBAT:semaphore").
-    pub ally_speech: BTreeMap<String, u32>,
-    /// Sentence groups spoken, and those MatchesCriteria refused (e.g. IN_SQUAD lines of
-    /// an NPC without a squad of two).
-    pub sentence_groups: BTreeMap<String, u32>,
-    pub criteria_refused: BTreeMap<String, u32>,
-    /// Squad events: joins, deaths, SquadNewEnemy enemies given, memories shared.
-    pub squad_events: BTreeMap<String, u32>,
-    /// g_interactionHitByPlayerThrownPhysObj dispatches.
-    pub thrown_object_hits: u64,
-}
+pub use diagnostics::Diagnostics;
 #[derive(Serialize)]
 pub struct AiRuntime {
-    /// The `ai_enable` switch (the host turns it on by default, like Source).
+    /// The AI switch (`ai_disable`; the host turns it on by default, like Source).
     pub enabled: bool,
     #[serde(skip)]
     schedules: Schedules,
@@ -395,6 +366,9 @@ pub struct AiRuntime {
     pub actors: BTreeMap<usize, AiActor>,
     /// ai_goal_police entities by id.
     pub goals: BTreeMap<usize, PoliceGoal>,
+    /// Developer fixture posts (`fixture_station`): cop -> post origin and yaw.
+    #[serde(skip)]
+    fixture_posts: BTreeMap<usize, (Vec3, f32)>,
     serial: usize,
     /// weapon_stunstick script SoundData (melee_hit, melee_miss).
     stunstick_sounds: (Option<String>, Option<String>),
@@ -418,17 +392,17 @@ pub struct AiRuntime {
     /// AE_ZOMBIE_POISON_THROW_CRAB this tick for the host: (zombie, EyePosition, yaw, the
     /// enemy's eyes); the host creates the black crab and calls `thrown_headcrab`.
     pub crab_throws: Vec<(usize, Vec3, f32, Option<Vec3>)>,
-    /// NPC weapon definitions (installed scripts and skill.cfg).
+    /// NPC weapon definitions and per-tick muzzle-flash / shell-ejection events for the host.
     #[serde(skip)]
     weapon_defs: BTreeMap<String, NpcWeaponDef>,
     /// FireBullets requests from NPC weapons this tick, for the host's bullet path.
     pub shots: Vec<NpcShot>,
-    /// AE_NPC_MUZZLEFLASH events (NPC, options) for the host's effects.
     #[serde(skip)]
     pub muzzle_flashes: Vec<(usize, String)>,
-    /// Operators whose weapon called DoMuzzleFlash this tick (CBaseCombatCharacter ->
-    /// the active weapon's world model: every NPC gun except the AR2).
+    /// Operators whose weapon called DoMuzzleFlash this tick (every gun except AR2).
     pub weapon_muzzle_flashes: Vec<usize>,
+    #[serde(skip)]
+    pub shell_ejects: Vec<(usize, crate::shells::ShellKind)>,
     /// Hits on the player for the host to apply.
     pub player_hits: Vec<PlayerHit>,
     /// Melee hits on NPCs this tick (stunstick swings).
@@ -437,8 +411,7 @@ pub struct AiRuntime {
     pub grenade_tosses: Vec<(usize, Vec3, Vec3, Vec3)>,
     /// Elite combine balls (CreateCombineBall at 1000 units/s).
     ball_launches: Vec<(usize, Vec3, Vec3)>,
-    /// Zombie swats this tick for the host's physics: (object entity, velocity in/s, local
-    /// angular deg/s), IPhysicsObject::AddVelocity.
+    /// Zombie swats this tick for host physics: (object entity, vel in/s, ang vel deg/s).
     pub prop_swats: Vec<(usize, Vec3, Vec3)>,
     /// Barnacles (`barnacles`), which sit beside the schedule actors.
     barnacles: BTreeMap<usize, barnacles::BarnacleActor>,
@@ -463,7 +436,6 @@ pub struct AiRuntime {
     /// schedules a machine gun's second sound ahead of the next think).
     #[serde(skip)]
     delayed_sounds: Vec<(f64, crate::sounds::SoundRequest)>,
-    /// The enabled ai_script_conditions entities (script_conditions.rs).
     #[serde(skip)]
     script_conditions: script_conditions::ScriptConditions,
     /// The companions the player pushed.
@@ -496,6 +468,7 @@ pub struct AiRuntime {
     /// StartActive ai_goal_assault entities were activated.
     #[serde(skip)]
     goals_started: bool,
+    escorts: goal_inputs::escort::Goals,
     #[serde(skip)]
     scripted: goal_inputs::scripted::ScriptedSchedules,
     #[serde(skip)]
@@ -514,6 +487,9 @@ pub struct AiRuntime {
     applied_relationships: goal_inputs::AppliedRelationships,
     /// CAI_SquadManager: squads by name.
     pub squads: BTreeMap<String, super::squad::Squad>,
+    /// CHL2_Player commander mode (impulse 50 queue/anchor/update timer).
+    #[serde(skip)]
+    commander: squads::CommanderState,
     /// scripts/actbusy.txt busy animations (activity entries).
     #[serde(skip)]
     busy_anims: Vec<super::actbusy::BusyAnim>,
@@ -750,6 +726,7 @@ impl AiRuntime {
             rally_locks: BTreeMap::new(),
             assault_used: BTreeMap::new(),
             goals_started: false,
+            escorts: Default::default(),
             scripted: Default::default(),
             map_goals: Default::default(),
             allegiances: BTreeMap::new(),
@@ -757,6 +734,7 @@ impl AiRuntime {
             relationship_overrides: BTreeMap::new(),
             applied_relationships: Default::default(),
             squads: BTreeMap::new(),
+            commander: Default::default(),
             busy_anims,
             busy_hints,
             hint_locks: BTreeMap::new(),
@@ -768,6 +746,7 @@ impl AiRuntime {
             sounds: SoundEnt::default(),
             actors,
             goals,
+            fixture_posts: BTreeMap::new(),
             serial: 0,
             stunstick_sounds,
             stunstick_damage: skill.stunstick,
@@ -782,6 +761,7 @@ impl AiRuntime {
             shots: Vec::new(),
             muzzle_flashes: Vec::new(),
             weapon_muzzle_flashes: Vec::new(),
+            shell_ejects: Vec::new(),
             player_hits: Vec::new(),
             melee_hits: Vec::new(),
             grenade_tosses: Vec::new(),
@@ -846,12 +826,13 @@ impl AiRuntime {
         transients: &[ActorHull],
         player: PlayerState,
     ) {
+        let _span = crate::profile_span!("npc_ai", actors = self.actors.len());
         self.take_reports(world, scene, physics, player);
         if let Some(value) = self.stunstick_damage {
             super::metropolice::STUNSTICK_DAMAGE.with(|d| d.set(value));
         }
         self.exchange_sounds(scene);
-        self.inputs(world, scene, controller, player.feet);
+        self.map_inputs(world, scene, controller, player);
         self.think_script_conditions(world, scene, physics, player);
         // PhysicsStep's gravity runs whether or not the NPC thinks (ai_disable).
         self.step_falls_and_links(world, scene, controller, physics, player);
@@ -867,31 +848,20 @@ impl AiRuntime {
         let now = scene.time;
         self.sounds.purge(now);
         let precriminal = scene.globals.is_on("gordon_precriminal");
-        self.update_squads(world, scene);
+        self.update_squads(world, scene, physics, controller, player);
         self.note_pushes(world, scene, player, precriminal);
         self.tick_fixtures(world, scene, controller, physics, player);
         let ids: Vec<usize> = self.actors.keys().copied().collect();
+        let sight = PhysicsSight { physics, world };
         for id in ids {
-            // NPC_STATE_SCRIPT: scripts own the actor; the AI yields.
-            if self.out_of_play(id, scene, controller)
+            if !self.actor_runs_ai(id, scene, controller, &sight, player)
                 || self.yields_to_script(id, world, scene, controller)
             {
                 continue;
             }
-            let think_at = self.actors[&id].next_think;
-            // Animation events of the AI's sequence since the last tick.
-            let current = (
-                scene.states[id].animation.clone(),
-                scene.states[id].animation_started,
-            );
-            let actor = self.actors.get_mut(&id).expect("actor");
-            let since = event_window_start(
-                actor.events_until.min(now),
-                actor.events_sequence.as_ref(),
-                &current,
-            );
-            actor.events_until = now;
-            actor.events_sequence = Some(current);
+            let _span = crate::profile_span!("npc", id);
+            let decision_due = self.decision_due(id, scene, player);
+            let since = self.advance_event_window(id, scene, now);
             let mut events = scene.ai_events(world, id, since, now);
             self.weapon_events((id, controller), world, now, &mut events);
             if !events.is_empty() {
@@ -1056,7 +1026,7 @@ impl AiRuntime {
                 self.weapon_sounds(id, def.as_ref(), shots, scene, now);
                 self.apply_requests(id, world, scene, physics, player);
             }
-            if now + 1e-9 < think_at {
+            if !decision_due {
                 continue;
             }
             self.think(
@@ -1167,17 +1137,7 @@ impl AiRuntime {
                 cop.chase_until = 0.;
             }
         }
-        // Policing goal state (the goal entity can change through inputs).
-        let goal_entity = self.actors[&id]
-            .class
-            .cop()
-            .and_then(|cop| cop.policing.as_ref().map(|p| p.goal.entity));
-        let goal = goal_entity.and_then(|g| {
-            let mut goal = self.goals.get(&g)?.clone();
-            let target = Self::goal_target(world, scene, g);
-            goal.target = target.map(|t| t.0);
-            Some((goal, target))
-        });
+        let goal = self.policing_goal(world, scene, id);
         let player_override = self.relationship_overrides.get(&(id, PLAYER)).copied();
         let attacker_disposition = self.actors[&id]
             .damaged_by
@@ -1207,7 +1167,7 @@ impl AiRuntime {
                 .chain(seen_npcs.iter().map(|&(e, _)| e))
                 .chain(actor.damaged_by)
                 .filter(|&e| e != PLAYER)
-                .filter(|&e| scene.states.get(e).is_some_and(|s| !s.killed && s.visible))
+                .filter(|&e| scene.states.get(e).is_some_and(|s| s.is_visible()))
                 .map(|e| {
                     let class = self.npc_class(world, e, precriminal);
                     (
@@ -1226,15 +1186,7 @@ impl AiRuntime {
             .1;
         let spared = self.spared(id, (world, scene), transients, &player, precriminal);
         let actor = self.actors.get_mut(&id).expect("actor");
-        // The gather leaves a provocation from between two thinks (a forced busy, an assault
-        // cue) for a new schedule to clear.
-        let assault = actor.class.assault_mut().as_mut();
-        let cued = assault.is_some_and(|a| std::mem::take(&mut a.provoke));
-        let mut kept = actor.npc.unfinished_business();
-        if cued {
-            kept.set(COND_PROVOKED);
-        }
-        actor.npc.conditions = kept;
+        gather::start_gather(actor);
         if pushed {
             push::hear(&mut actor.npc, controller.slows_for_goal(id));
         }
@@ -1406,7 +1358,7 @@ impl AiRuntime {
             };
             let initial = actor.npc.enemy;
             let went_null = initial.is_some_and(|e| {
-                e != PLAYER && scene.states.get(e).is_none_or(|s| s.killed || !s.visible)
+                e != PLAYER && scene.states.get(e).is_none_or(|s| !s.is_visible())
             });
             let eluded = went_null
                 || initial
@@ -1906,7 +1858,6 @@ impl AiRuntime {
         }
         actor.origin = origin.to_array();
         actor.yaw = yaw_of(scene, id);
-        actor.next_think = now + THINK_INTERVAL;
         // CZombie::PrescheduleThink's idle moans.
         let room = (controller.actor_hull(id), physics);
         HintSearch::new(&self.busy_hints, &self.busy_anims, &self.hint_locks, room).offer(
@@ -1916,28 +1867,20 @@ impl AiRuntime {
             roll,
         );
         zombies::think_sounds(actor, id, world, scene, &player, now);
+        zombies::face_near_enemy(actor, id, scene, &player, now);
         zombies::poison_stage(actor, id, world, scene, &player, now);
         // MaxYawSpeed and NPC_TranslateActivity's ACT_IDLE_ANGRY by class.
         let weapon_drawn = actor.weapon.is_some();
-        let (yaw_speed, idle_angry) = match &actor.class {
-            AiClass::Metropolice(cop) => (
-                if actor.npc.activity.starts_with("ACT_WALK") {
-                    25.
-                } else if actor.npc.activity.starts_with("ACT_RUN") {
-                    15.
-                } else {
-                    45.
-                },
-                weapon_drawn && (actor.npc.state == NpcState::Combat || cop.baton_active),
-            ),
-            AiClass::Humanoid(h) => (
-                h.kind.max_yaw_speed(&actor.npc.activity),
-                weapon_drawn && h.idle_angry(actor.npc.state, now),
-            ),
-            AiClass::Zombie(z) => (z.yaw_speed(&actor.npc.activity), false),
-            AiClass::Headcrab(h) => (h.max_yaw_speed(&actor.npc.activity), false),
-            _ => (bird::MAX_YAW_SPEED, false),
-        };
+        let yaw_speed = super::turn::Turn::for_class(world.entities[id].class())
+            .max_yaw_speed(&actor.npc.activity, false);
+        let idle_angry = weapon_drawn
+            && match &actor.class {
+                AiClass::Metropolice(cop) => {
+                    actor.npc.state == NpcState::Combat || cop.baton_active
+                }
+                AiClass::Humanoid(h) => h.idle_angry(actor.npc.state, now),
+                _ => false,
+            };
         if let AiClass::Headcrab(crab) = &mut actor.class {
             crab.sees_enemy = actor.npc.conditions.has(COND_SEE_ENEMY);
         }
@@ -2131,48 +2074,9 @@ impl AiRuntime {
             actbusy_host::settle(busy, id, &mut self.hint_locks, scene);
         }
         self.gunner_orders(id, world, scene, physics, player);
+        self.post_movement(id, world, scene, player);
         self.apply_requests(id, world, scene, physics, player);
     }
-}
-
-/// CZombieSwatEntitiesEnum over UTIL_EntitiesInBox(origin -+ half): entities whose VPhysics
-/// body is at most ZOMBIE_MAX_PHYSOBJ_MASS, asleep and moveable, with what
-/// FindNearestPhysicsObject then reads (center, BoundingRadius from the world bounds, AABB
-/// top, FVisible from the eyes, ragdoll classes).
-fn swat_candidates(
-    physics: &Physics,
-    world: &World,
-    sight: &PhysicsSight,
-    zombie: usize,
-    origin: Vec3,
-    eye: Vec3,
-    half: Vec3,
-) -> Vec<zombie::SwatCandidate> {
-    let (lo, hi) = (origin - half, origin + half);
-    physics
-        .dynamic
-        .iter()
-        .filter_map(|(&entity, &body)| {
-            let (mass, asleep, moveable) = physics.entity_rest_state(entity)?;
-            if mass > zombie::MAX_PHYSOBJ_MASS || !asleep || !moveable {
-                return None;
-            }
-            let (mins, maxs) = physics.entity_world_bounds(entity)?;
-            if maxs.cmplt(lo).any() || mins.cmpgt(hi).any() {
-                return None;
-            }
-            let center = physics.bounds_center(body)?;
-            let class = world.entities.get(entity).map_or("", |e| e.class());
-            Some(zombie::SwatCandidate {
-                entity,
-                center,
-                radius: (maxs - mins).length() * 0.5,
-                top: maxs.z,
-                visible: sight.visible(eye, center, &[zombie, entity]),
-                ragdoll: matches!(class, "physics_prop_ragdoll" | "prop_ragdoll"),
-            })
-        })
-        .collect()
 }
 
 #[cfg(test)]

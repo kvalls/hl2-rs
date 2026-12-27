@@ -1,19 +1,18 @@
-//! Grass and weeds: the map's detail sprites (Source SDK `game/client/detailobjectsystem.cpp`), one
-//! mesh a leaf, that stand upright and turn to whoever looks. From @OrbitalMan's PR #5; the sprites
-//! that switchable lights reach (`style_count`) are lit here as if those lights were on. Not drawn:
-//! the cattail models of the canals.
+//! Worldspawn detail atlas and static batches for upright grass and weeds. The sprites that
+//! switchable lights reach (`style_count`) are lit as if those lights were on.
 use anyhow::Context;
 use bevy::{
-    app::App,
     asset::{Asset, Assets, Handle, RenderAssetUsages},
     camera::{primitives::Aabb, visibility::VisibilityRange},
-    ecs::system::Commands,
+    ecs::{entity::Entity, schedule::IntoScheduleConfigs, system::Commands},
     image::Image,
     light::NotShadowCaster,
-    material::AlphaMode,
     math::{Vec2, Vec3, Vec4},
-    mesh::{Indices, Mesh, Mesh3d, PrimitiveTopology},
-    pbr::{Material, MaterialPlugin, MeshMaterial3d},
+    mesh::{Indices, Mesh, Mesh3d, PrimitiveTopology, VertexAttributeValues},
+    pbr::{Material, MeshMaterial3d},
+    prelude::{
+        Added, AlphaMode, Component, DetectChangesMut, Local, Query, Res, ResMut, Visibility, With,
+    },
     reflect::TypePath,
     render::render_resource::AsBindGroup,
     shader::ShaderRef,
@@ -25,10 +24,6 @@ use source_assets::{
     vtf,
 };
 use std::collections::BTreeMap;
-
-pub(crate) fn plugin(app: &mut App) {
-    app.add_plugins(MaterialPlugin::<DetailMaterial>::default());
-}
 
 /// The default distance where detail starts fading is 800 units; it ends at 1200.
 const DETAIL_DIST: f32 = 1200.;
@@ -93,6 +88,13 @@ impl PreparedDetails {
         prepared.report.leaves = leaves.len();
         prepared.batches = leaves.into_values().map(Leaf::into_batch).collect();
         prepared
+    }
+
+    /// Keeps the meshes where `clear_bare_ground` reads them, for a map that extensions may change.
+    pub(crate) fn follow_edits(&mut self) {
+        for batch in &mut self.batches {
+            batch.mesh.asset_usage = RenderAssetUsages::default();
+        }
     }
 
     fn with_error(error: String) -> Self {
@@ -255,7 +257,7 @@ impl Leaf {
             PrimitiveTopology::TriangleList,
             RenderAssetUsages::RENDER_WORLD,
         );
-        let indices = quads(self.positions.len() / 4);
+        let indices = quads(&self.positions, centre, &[]);
         mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, self.positions);
         mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, self.uvs);
         mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, self.offsets);
@@ -270,12 +272,85 @@ impl Leaf {
     }
 }
 
-/// The triangles of the sprites, four vertices each.
-fn quads(sprites: usize) -> Vec<u32> {
-    (0..sprites as u32)
-        .map(|sprite| sprite * 4)
-        .flat_map(|n| [n, n + 1, n + 2, n, n + 2, n + 3])
+/// The triangles of the sprites, four vertices each at their origin less `centre`, that grow
+/// outside the `bare` boxes (Source units).
+fn quads(positions: &[[f32; 3]], centre: Vec3, bare: &[[glam::Vec3; 2]]) -> Vec<u32> {
+    let grows = |at: &[f32; 3]| {
+        let at = crate::coords::bevy_to_source(Vec3::from_array(*at) + centre);
+        let at = glam::Vec3::from_array(at.to_array());
+        let inside = |[min, max]: &[glam::Vec3; 2]| at.cmpge(*min).all() && at.cmple(*max).all();
+        !bare.iter().any(inside)
+    };
+    let sprites = positions.iter().step_by(4).enumerate();
+    sprites
+        .filter(|(_, at)| grows(at))
+        .flat_map(|(quad, _)| {
+            let n = quad as u32 * 4;
+            [n, n + 1, n + 2, n, n + 2, n + 3]
+        })
         .collect()
+}
+
+/// A leaf's sprites in the world.
+#[derive(Component)]
+pub(crate) struct DetailBatch;
+
+/// Keeps the sprites in step with the map's ground.
+pub(crate) fn plugin(app: &mut bevy::app::App) {
+    app.add_systems(
+        bevy::app::PostUpdate,
+        clear_bare_ground
+            .after(crate::world_swap::poll)
+            .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),
+    );
+}
+
+/// Takes out the sprites on ground a map edit changed, and puts back those of an edit undone.
+/// It only compares the boxes while they stay the same.
+fn clear_bare_ground(
+    game: Option<Res<crate::gameplay::Gameplay>>,
+    batches: Query<(Entity, &Mesh3d, &Transform, &mut Visibility), With<DetailBatch>>,
+    new: Query<(), Added<DetailBatch>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut last: Local<Vec<[glam::Vec3; 2]>>,
+    mut commands: Commands,
+) {
+    let Some(game) = game else {
+        return;
+    };
+    let bare = &game.world.bare;
+    if *last == *bare && (bare.is_empty() || new.is_empty()) {
+        return;
+    }
+    last.clone_from(bare);
+    for (batch, mesh, place, mut visible) in batches {
+        let Some(VertexAttributeValues::Float32x3(positions)) = meshes
+            .get(&mesh.0)
+            .and_then(|m| m.attribute(Mesh::ATTRIBUTE_POSITION))
+        else {
+            continue;
+        };
+        let left = quads(positions, place.translation, bare);
+        // A mesh without triangles is not drawn at all, wherever it is seen from.
+        if left.is_empty() {
+            visible.set_if_neq(Visibility::Hidden);
+            commands
+                .entity(batch)
+                .remove::<crate::visibility::PvsDraw>();
+        } else {
+            visible.set_if_neq(Visibility::Inherited);
+            commands
+                .entity(batch)
+                .insert_if_new(crate::visibility::PvsDraw::default());
+        }
+        let shown = meshes.get(&mesh.0).and_then(Mesh::indices);
+        if left.is_empty() || matches!(shown, Some(Indices::U32(shown)) if *shown == left) {
+            continue;
+        }
+        if let Some(mut mesh) = meshes.get_mut(&mesh.0) {
+            mesh.insert_indices(Indices::U32(left));
+        }
+    }
 }
 
 struct Batch {
@@ -311,6 +386,7 @@ pub(crate) fn install(
             let mesh = world.resource_mut::<Assets<Mesh>>().add(batch.mesh);
             world.spawn((
                 crate::campaign::MapOwned,
+                DetailBatch,
                 Mesh3d(mesh),
                 MeshMaterial3d(material.clone()),
                 Transform::from_translation(batch.centre),
@@ -361,6 +437,28 @@ mod tests {
     }
 
     #[test]
+    fn grass_goes_from_bare_ground_and_comes_back() {
+        // Source (10, 20, 0) and (40, 20, 0), four vertices each, less the batch's centre.
+        let centre = Vec3::new(25., 0., -20.);
+        let sprite = |x: f32| [[x - 25., 0., 0.]; 4];
+        let positions = [sprite(10.), sprite(40.)].concat();
+        assert_eq!(
+            quads(&positions, centre, &[]),
+            [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]
+        );
+        let around = |x: f32| {
+            [
+                glam::Vec3::new(x, 19., -1.),
+                glam::Vec3::new(x + 2., 21., 1.),
+            ]
+        };
+        assert_eq!(quads(&positions, centre, &[around(9.)]), [4, 5, 6, 4, 6, 7]);
+        assert!(quads(&positions, centre, &[around(9.), around(39.)]).is_empty());
+        let below = [glam::Vec3::splat(-100.), glam::Vec3::new(100., 100., -2.)];
+        assert_eq!(quads(&positions, centre, &[below]).len(), 12);
+    }
+
+    #[test]
     fn fast_lighting_round_trips_through_gamma_bytes() {
         // 128 * 2^0 / 255 is about 0.502 linear; the byte round trip keeps it within 1%.
         let light = |rgbexp| drawn_color(linear_light(rgbexp));
@@ -372,5 +470,39 @@ mod tests {
         assert_eq!(light([255, 255, 255, 2])[0], 1.);
         // A negative exponent darkens.
         assert!(light([200, 200, 200, (-2i8) as u8])[0] < 0.2);
+    }
+
+    #[test]
+    fn a_switchable_light_in_reach_brightens_a_sprite() {
+        let style = source_assets::details::DetailStyle {
+            lighting: [64, 0, 0, 0],
+            style: 32,
+        };
+        let details = DetailProps {
+            styles_ldr: vec![style],
+            ..Default::default()
+        };
+        let mut instance = DetailInstance {
+            origin: glam::Vec3::ZERO,
+            angles: glam::Vec3::ZERO,
+            index: 0,
+            leaf: 0,
+            lighting: [64, 64, 64, 0],
+            style_first: 0,
+            style_count: 0,
+            sway: 0,
+            shape_angle: 0,
+            shape_size: 0,
+            orientation: 0,
+            kind: 1,
+            scale: 1.,
+        };
+        let own = sprite_color(&details, &instance);
+        instance.style_count = 1;
+        let lit = sprite_color(&details, &instance);
+        assert!(
+            (lit[0] / own[0] - 2.).abs() < 0.05 && lit[1..] == own[1..],
+            "{own:?} {lit:?}"
+        );
     }
 }

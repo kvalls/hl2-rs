@@ -1,7 +1,8 @@
 //! The local player moved by map entities before its own move: a point_teleport, and a
 //! func_tracktrain it stands on or that moved into it (SDK CPhysicsPushedEntities: a player on
-//! a pusher or on what hangs on it, or one CPushBlockerEnum::IntersectsPushers finds inside its new pose,
-//! moves with it, and FinishRotPushedEntity turns its view by the pusher's yaw). The scene
+//! a pusher or on what hangs on it, or one CPushBlockerEnum::IntersectsPushers finds inside its
+//! new pose, moves with it, and FinishRotPushedEntity turns its view by the pusher's yaw), or a door
+//! that pushed it aside. The scene
 //! also learns whether the player is off the ground (UTIL_ScreenShake skips such a player).
 //! Then that move itself, unless a barnacle or a ladder has the player.
 
@@ -17,29 +18,36 @@ pub(super) fn step(
     mut input: Input,
     mut game: Option<&mut Gameplay>,
 ) -> Vec3 {
+    let _span = hl2_simulation::profile_span!("player_move");
     let feet = sim.player.feet;
     let depth = sim.player.water;
     input.pitch = sim.pitch;
     if let Some(game) = game.as_deref_mut() {
         apply(sim, game);
-        let keys = !sim.scripted() || sim.route.is_some();
+        // A script's keys are a person's as soon as there is a suit to decide.
+        let keys = !sim.scripted() || sim.route.is_some() || game.inventory.suit;
         input = game.before_move(input, &sim.player, &sim.physics, keys);
+        game.scene.player_mods.mask(&mut input);
     }
     let carried = sim.player.feet;
     sim.physics.carry_player_shadow(carried - feet);
+    let before = sim.player.velocity;
     own_move(sim, input, game.as_deref_mut());
     if let Some(game) = game {
-        (game.body.wet).after_move(depth, &sim.player, &mut game.scene.sounds);
+        game.after_move(depth, before, &sim.player);
     }
     carried
 }
 
 fn own_move(sim: &mut Simulation, mut input: Input, game: Option<&mut Gameplay>) {
+    let mut dt = TICK;
     if let Some(game) = game {
+        // player_speedmod: CGameMovement scales the frame time by the lagged movement value.
+        dt *= game.scene.player_mods.time_scale();
         let (player, physics) = (&mut sim.player, &sim.physics);
         if let Some(by) = game.ai.barnacle_hold() {
             game.scene.trains.player_ladders.cancel();
-            player.carried(by, physics, TICK);
+            player.carried(by, physics, dt);
             return;
         }
         if (game.scene).climb_ladder(player, physics, &input, sim.pitch) {
@@ -47,7 +55,7 @@ fn own_move(sim: &mut Simulation, mut input: Input, game: Option<&mut Gameplay>)
         }
         input.leash = game.scene.leash(player.feet);
     }
-    sim.player.step(input, &sim.physics, TICK);
+    sim.player.step(input, &sim.physics, dt);
 }
 
 /// What this tick's trigger_pushes do; on a ladder only those that take the player off it.
@@ -66,27 +74,38 @@ fn push_player(sim: &mut Simulation, game: &mut Gameplay) {
 
 fn apply(sim: &mut Simulation, game: &mut Gameplay) {
     game.scene.shakes.player_airborne = !sim.player.grounded;
-    if let Some(teleport) = game.scene.trains.teleport.take() {
-        // CBasePlayer::Teleport with angles snaps the view; the velocity stays.
+    if let Some(g) = game.scene.trains.player_gravity.take() {
+        sim.player.gravity_scale = g;
+    }
+    let teleport = game.scene.trains.teleport.take();
+    let teleported = teleport.is_some();
+    if let Some(teleport) = teleport {
         game.scene.trains.player_ladders.cancel();
+        sim.player.grounded = false;
+        // CBasePlayer::Teleport with angles snaps the view; the velocity stays.
         sim.player.feet = teleport.feet;
         sim.eye = sim.player.eye();
+        sim.physics.remove_player_shadow();
         if let Some(angles) = teleport.angles {
             sim.pitch = (-angles.x).to_radians().clamp(-1.53, 1.53);
             sim.yaw = angles.y.to_radians();
         }
     }
+    let pushed = game.scene.pushers.player.take();
     if sim.player.dead {
+        sim.player.base_velocity = Vec3::ZERO;
         return;
+    }
+    if let Some(push) = pushed.filter(|_| !teleported) {
+        sim.player.feet += push.moved;
+        sim.eye = sim.player.eye();
+        sim.yaw += push.yaw.to_radians();
     }
     push_player(sim, game);
     let time = game.scene.time;
-    let trains = &game.scene.trains;
-    let pushes = (trains.pushes.iter().map(|push| (push, true)))
-        .chain(trains.lifts.iter().map(|push| (push, false)))
-        .filter(|(push, _)| push.time == time);
+    let pushes = game.scene.trains.pushes.iter().filter(|p| p.time == time);
     let (mins, maxs) = (HULL_MINS, sim.player.hull_maxs());
-    for (push, train) in pushes {
+    for push in pushes {
         let ground = sim
             .physics
             .ground_ray(sim.player.feet + Vec3::Z * 2., Vec3::NEG_Z, 8.)
@@ -95,13 +114,9 @@ fn apply(sim: &mut Simulation, game: &mut Gameplay) {
         let standing = ground.is_some_and(|hit| hit.entity == push.entity)
             || sim.player.grounded
                 && (game.scene).stands_on(&sim.physics, (None, feet, maxs.x), push.entity);
-        // Only a train takes along whom it runs into: a door that comes down on somebody is
-        // another matter.
         let taken = || {
-            train
-                && sim
-                    .physics
-                    .hull_overlaps_entity(feet, mins, maxs, push.entity)
+            let physics = &sim.physics;
+            physics.hull_overlaps_entity(feet, mins, maxs, push.entity)
         };
         if !standing && !taken() {
             continue;
@@ -110,5 +125,30 @@ fn apply(sim: &mut Simulation, game: &mut Gameplay) {
         sim.player.feet = feet;
         sim.eye = sim.player.eye();
         sim.yaw += yaw.to_radians();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// d1_trainstation_05: rings that are not solid turn around whoever rides the lift, which
+    /// presses on with a point of damage a tick where something stops it.
+    #[test]
+    #[ignore = "requires an owned installed Half-Life 2 copy"]
+    fn owned_teleporter_lift_takes_the_player_up_unhurt() {
+        let root = source_assets::install::discover().unwrap();
+        let mut map = crate::assets::load(&root, "hl2", "d1_trainstation_05").unwrap();
+        let eye = Vec3::new(-7186.7, -1167.3, 71.);
+        let mut sim = Simulation::new(&Default::default(), eye, 0., 0., false, vec![]);
+        sim.physics = map.physics.take().unwrap();
+        sim.transition = false;
+        let game = &mut map.gameplay;
+        (0..60).for_each(|_| sim.step(Some(game), None));
+        let start = sim.player.feet.z;
+        (game.scene).send_named("kleiner_teleport_lift_1", "Close", "", 0.);
+        (0..190).for_each(|_| sim.step(Some(game), None));
+        assert!(sim.player.feet.z > start + 80., "{}", sim.player.feet);
+        assert_eq!(game.inventory.health, 100.);
     }
 }

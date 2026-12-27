@@ -12,6 +12,10 @@
         "action": "loadout"
       }
     ],
+    "label": "initial-inventory"
+  },
+  {
+    "tick": 2,
     "ui": [
       {
         "action": "toggle_console"
@@ -24,7 +28,7 @@
     "label": "direct-map-request"
   },
   {
-    "tick": 2,
+    "tick": 3,
     "label": "direct-map-arrival"
   },
   {

@@ -1,0 +1,9 @@
+[
+  {"tick":1,"pitch":85,"ui":[{"action":"command","command":"sv_cheats 1; notarget"}]},
+  {"tick":10,"label":"before"},
+  {"tick":15,"actions":[{"action":"use"}]},
+  {"tick":22,"label":"denied"},
+  {"tick":32,"label":"quiet"},
+  {"tick":38,"actions":[{"action":"use"}]},
+  {"tick":46,"label":"again"}
+]

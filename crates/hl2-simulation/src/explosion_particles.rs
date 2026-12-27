@@ -10,6 +10,8 @@ use glam::Vec3;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
+pub mod glass;
+
 pub const MATERIALS: &[&str] = &[
     "particle/particle_noisesphere",
     "effects/fire_cloud2",
@@ -78,13 +80,29 @@ struct Particle {
     near_clip: bool,
     /// SporeEffect UpdateColor/UpdateAlpha: start alpha x sin(pi x age) on both.
     sine: bool,
+    /// The effect that emitted it and that effect's origin: an effect draws as one translucent
+    /// object, its particles grouped by material (CParticleEffectBinding).
+    effect: u64,
+    origin: Vec3,
 }
 struct Ring {
     center: Vec3,
     born: f64,
     life: f32,
-    diameter: f32,
+    /// Its first and last diameter.
+    diameter: (f32, f32),
+    width: f32,
     alpha: f32,
+}
+impl Ring {
+    /// Its radius at this part of its life.
+    fn radius(&self, age: f32) -> f32 {
+        (self.diameter.0 + (self.diameter.1 - self.diameter.0) * age) * 0.5
+    }
+    /// The pieces its circle is drawn in.
+    fn segments(diameter: f32) -> usize {
+        (((diameter * 0.075 + 3.) * std::f32::consts::PI) as usize).clamp(6, 1024)
+    }
 }
 #[derive(Default, Serialize)]
 pub struct Diagnostics {
@@ -98,6 +116,7 @@ pub struct Diagnostics {
 }
 #[derive(Default)]
 pub struct Particles {
+    glass_serial: u64,
     particles: Vec<Particle>,
     rings: Vec<Ring>,
     seen: BTreeSet<u64>,
@@ -124,13 +143,26 @@ impl Random {
 }
 impl Particle {
     fn new(kind: Kind, material: &'static str, effect: &Effect, life: f32) -> Self {
+        Self::at(
+            kind,
+            material,
+            (effect.id, effect.at, effect.position),
+            life,
+        )
+    }
+    fn at(
+        kind: Kind,
+        material: &'static str,
+        (id, at, position): (u64, f64, Vec3),
+        life: f32,
+    ) -> Self {
         Self {
             kind,
             material,
-            position: effect.position,
+            position,
             velocity: Vec3::ZERO,
-            born: effect.at,
-            updated: effect.at,
+            born: at,
+            updated: at,
             life,
             sizes: [1.; 2],
             alpha: [1., 0.],
@@ -141,6 +173,8 @@ impl Particle {
             trail: 0.,
             near_clip: false,
             sine: false,
+            effect: id,
+            origin: position,
         }
     }
     fn update(&mut self, dt: f32, physics: &Physics) -> bool {
@@ -230,6 +264,28 @@ impl Particles {
         *self.diagnostics.emitted.entry(p.kind).or_default() += 1;
         self.particles.push(p);
     }
+    /// A flat ring around an effect: how long it lives and how opaque it starts, its first and
+    /// last diameter and its width.
+    fn ring(
+        &mut self,
+        effect: &Effect,
+        (life, alpha): (f32, f32),
+        (diameter, width): ((f32, f32), f32),
+    ) {
+        if self.rings.len() >= 64 {
+            self.diagnostics.capacity_rejections += 1;
+            return;
+        }
+        self.rings.push(Ring {
+            center: effect.position,
+            born: effect.at,
+            life,
+            diameter,
+            width,
+            alpha,
+        });
+        self.diagnostics.rings_emitted += 1;
+    }
     pub fn sync(&mut self, effects: &[Effect], time: f64, physics: &Physics) {
         if !time.is_finite() {
             return;
@@ -252,20 +308,12 @@ impl Particles {
                 EffectKind::BallImpact => self.electric(effect, 2, &mut rng),
                 EffectKind::BallExplosion => {
                     self.electric(effect, 4, &mut rng);
-                    for (life, alpha) in [(0.2, 32. / 255.), (0.5, 64. / 255.)] {
-                        if self.rings.len() >= 64 {
-                            self.diagnostics.capacity_rejections += 1;
-                            continue;
-                        }
-                        self.rings.push(Ring {
-                            center: effect.position,
-                            born: effect.at,
-                            life,
-                            diameter: effect.radius,
-                            alpha,
-                        });
-                        self.diagnostics.rings_emitted += 1;
-                    }
+                    let sizes = ((effect.radius, 1024.), 64.);
+                    self.ring(effect, (0.2, 32. / 255.), sizes);
+                    self.ring(effect, (0.5, 64. / 255.), sizes);
+                }
+                EffectKind::BallFizzle => {
+                    self.ring(effect, (0.25, 64. / 255.), ((128., 384.), 48.));
                 }
                 EffectKind::SporeExplosion => self.spores(effect, &mut rng),
                 EffectKind::Flecks => self.debris_flecks(effect, false, &mut rng),
@@ -582,13 +630,7 @@ impl Particles {
     pub fn draw(&self, eye: Vec3, direction: Vec3, time: f64, physics: &Physics) -> Vec<Quad> {
         let mut result = Vec::new();
         let (right, up) = crate::projectile_visuals::basis(direction);
-        let mut sorted: Vec<_> = self.particles.iter().collect();
-        sorted.sort_by(|a, b| {
-            (b.position - eye)
-                .dot(direction)
-                .total_cmp(&(a.position - eye).dot(direction))
-        });
-        for p in sorted {
+        for p in draw_order(&self.particles, eye, direction) {
             if time < p.born {
                 continue;
             }
@@ -658,11 +700,10 @@ impl Particles {
         }
         for ring in &self.rings {
             let age = ((time - ring.born).max(0.) as f32 / ring.life).clamp(0., 1.);
-            let radius = (ring.diameter + (1024. - ring.diameter) * age) * 0.5;
+            let radius = ring.radius(age);
             let color = rgba(Vec3::new(1., 1., 225. / 255.), ring.alpha * (1. - age));
             let diameter = radius * 2.;
-            let segments =
-                (((diameter * 0.075 + 3.) * std::f32::consts::PI) as usize).clamp(6, 1024);
+            let segments = Ring::segments(diameter);
             let texture_length = (diameter * 0.01 * std::f32::consts::PI).max(0.5) / 8.;
             let point = |n: usize| {
                 let angle = std::f32::consts::TAU * n as f32 / segments as f32;
@@ -680,7 +721,8 @@ impl Particles {
                     let tangent = screen(p) - screen(previous);
                     // Adjacent beam segments share their edge, as in the native triangle strip.
                     // DrawRing width is a half-width; unlike Tracer_Draw it is not halved.
-                    let side = (up * tangent.x - right * tangent.y).normalize_or_zero() * 64.;
+                    let side =
+                        (up * tangent.x - right * tangent.y).normalize_or_zero() * ring.width;
                     [p - side, p + side]
                 })
                 .collect();
@@ -703,6 +745,29 @@ impl Particles {
 fn rgba(color: Vec3, alpha: f32) -> [u8; 4] {
     [color.x, color.y, color.z, alpha].map(|v| (v.clamp(0., 1.) * 255.).round() as u8)
 }
+/// Back-to-front draw order as Source draws particle effects: each effect is one translucent
+/// object sorted by its origin, and draws its particles by material, each material's particles
+/// back to front. Neighbouring particles of one material stay adjacent, so they share a draw.
+fn draw_order(particles: &[Particle], eye: Vec3, direction: Vec3) -> Vec<&Particle> {
+    let depth = |p: Vec3| (p - eye).dot(direction);
+    let mut keyed: Vec<_> = particles
+        .iter()
+        .map(|p| {
+            (
+                (depth(p.origin), p.effect, p.material, depth(p.position)),
+                p,
+            )
+        })
+        .collect();
+    keyed.sort_by(|(a, _), (b, _)| {
+        b.0.total_cmp(&a.0)
+            .then(a.1.cmp(&b.1))
+            .then(a.2.cmp(b.2))
+            .then(b.3.total_cmp(&a.3))
+    });
+    keyed.into_iter().map(|(_, p)| p).collect()
+}
+
 pub fn force_direction(origin: Vec3, magnitude: f32, physics: &Physics) -> Vec3 {
     let magnitude = magnitude.max(0.);
     let mut direction = Vec3::ZERO;
@@ -790,6 +855,32 @@ mod tests {
         assert!(p.diagnostics.live[&Kind::Spark] > 0);
         p.sync(&[event], 8.01, &physics);
         assert!(p.particles.is_empty());
+    }
+    #[test]
+    fn effects_draw_far_to_near_with_each_material_contiguous_and_back_to_front() {
+        let physics = Physics::new(&World::default());
+        let mut p = Particles::default();
+        let mut near = event(1, EffectKind::GrenadeExplosion);
+        near.position = Vec3::new(200., 0., 0.);
+        let mut far = event(2, EffectKind::GrenadeExplosion);
+        far.position = Vec3::new(600., 0., 0.);
+        p.sync(&[near, far], 0.05, &physics);
+        let order = draw_order(&p.particles, Vec3::ZERO, Vec3::X);
+        assert_eq!(order.len(), p.particles.len());
+        // Effects in one block each, the far one first.
+        let effects: Vec<u64> = order.iter().map(|q| q.effect).collect();
+        let switch = effects.iter().position(|&e| e == 1).unwrap();
+        assert!(effects[..switch].iter().all(|&e| e == 2));
+        assert!(effects[switch..].iter().all(|&e| e == 1));
+        // Inside an effect each material is one run, its particles back to front.
+        for block in [&order[..switch], &order[switch..]] {
+            let mut seen = BTreeSet::new();
+            for run in block.chunk_by(|a, b| a.material == b.material) {
+                assert!(seen.insert(run[0].material), "{} split", run[0].material);
+                assert!(run.windows(2).all(|w| w[0].position.x >= w[1].position.x));
+            }
+            assert!(seen.len() > 1);
+        }
     }
     #[test]
     fn repeated_paused_frames_do_not_reemit_or_advance_particles() {

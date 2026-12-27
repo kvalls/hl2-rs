@@ -18,6 +18,13 @@ pub(super) struct Window {
 }
 
 impl Window {
+    /// All of a picture of `size` pixels.
+    pub fn whole(size: u32) -> Self {
+        Self {
+            at: UVec2::ZERO,
+            size: UVec2::splat(size),
+        }
+    }
     /// What a mirror's picture of `size` pixels has to show for a flat surface with these corners,
     /// looked at through `clip_from_world`, whose waves bend it by `bend` of the picture at most.
     /// None: nothing of the surface is in sight.
@@ -59,6 +66,16 @@ impl Window {
             physical_position: self.at,
             physical_size: self.size,
             ..Default::default()
+        }
+    }
+
+    /// The part that holds both.
+    pub fn join(self, other: Self) -> Self {
+        let low = self.at.min(other.at);
+        let high = (self.at + self.size).max(other.at + other.size);
+        Self {
+            at: low,
+            size: high - low,
         }
     }
 
@@ -131,5 +148,15 @@ mod tests {
         assert_eq!((window.at.x, window.size.x), (0, SIZE));
         let (corners, clip) = water(Vec2::new(-400., 500.), Vec2::new(400., 900.), eye);
         assert_eq!(Window::of(corners, clip, 0.1, SIZE), None);
+    }
+
+    #[test]
+    fn two_parts_join_into_one_that_holds_both() {
+        let part = |x, y, w, h| Window {
+            at: UVec2::new(x, y),
+            size: UVec2::new(w, h),
+        };
+        let both = part(0, 64, 32, 32).join(part(128, 16, 16, 64));
+        assert_eq!(both, part(0, 16, 144, 80));
     }
 }

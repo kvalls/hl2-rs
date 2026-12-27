@@ -6,7 +6,23 @@ pub(super) fn input(scene: &mut Scene, delivery: &Delivery) -> bool {
     match delivery.input {
         "enableflashlight" => scene.flashlight.request_enabled(true),
         "disableflashlight" => scene.flashlight.request_enabled(false),
+        "setdamagefilter" => {
+            let filter = delivery.pending.parameter.trim().to_owned();
+            let key = (usize::MAX, "damagefilter".to_owned());
+            scene.keyvalue_overrides.insert(key, filter);
+        }
         "setfogcontroller" => return scene.fog.select_by_name(delivery.pending.parameter.trim()),
+        _ => return false,
+    }
+    true
+}
+
+/// CStripWeapons (triggers.cpp): `Strip` removes weapons and ammo; `StripWeaponsAndSuit`
+/// also removes the suit and armor.
+pub(super) fn weaponstrip(scene: &mut Scene, delivery: &Delivery) -> bool {
+    match delivery.input {
+        "strip" => scene.strip_player = Some(scene.strip_player.unwrap_or(false)),
+        "stripweaponsandsuit" => scene.strip_player = Some(true),
         _ => return false,
     }
     true
@@ -36,7 +52,6 @@ mod tests {
         scene.send(42, "DisableFlashlight", "");
         scene.tick(&world, Vec3::ZERO, 0.015);
         let state = scene.flashlight.step(
-            true,
             1,
             true,
             None,
@@ -64,14 +79,58 @@ mod tests {
             suit: true,
             ..Default::default()
         };
-        scene.flashlight.step(true, 1, true, None, context);
+        scene.flashlight.step(1, true, None, context);
         scene.fire(0, "OnTrigger", 0); // The relay, rather than the player, is activator.
         scene.tick(&world, Vec3::ZERO, 0.015);
-        let state = scene.flashlight.step(true, 0, true, None, context);
+        let state = scene.flashlight.step(0, true, None, context);
         assert!(state.disabled && !state.on);
         assert!(scene.send_named("!player", "EnableFlashlight", "", 0.));
         scene.tick(&world, Vec3::ZERO, 0.015);
-        assert!(scene.flashlight.step(true, 1, true, None, context).on);
+        assert!(scene.flashlight.step(1, true, None, context).on);
         assert_eq!(scene.diagnostics.inputs_delivered, 2);
+    }
+
+    #[test]
+    fn a_filter_that_nothing_passes_keeps_the_player_unhurt() {
+        let filter = [
+            ("classname", "filter_activator_class"),
+            ("targetname", "nobody"),
+            ("filterclass", "!invulnerable"),
+            ("Negated", "Allow entities that match criteria"),
+        ];
+        let world = World {
+            entities: vec![Entity {
+                properties: filter.map(|(k, v)| (k.into(), v.into())).to_vec(),
+            }],
+            ..Default::default()
+        };
+        let mut scene = Scene::new(&world);
+        assert!(scene.player_takes(&world, 1));
+        for (name, takes) in [("nobody", false), ("", true)] {
+            assert!(scene.send_named("!player", "SetDamageFilter", name, 0.));
+            scene.tick(&world, Vec3::ZERO, 0.015);
+            assert_eq!(scene.player_takes(&world, 1), takes);
+        }
+    }
+
+    #[test]
+    fn player_weaponstrip_requests_weapon_and_optional_suit_removal() {
+        let world = World {
+            entities: vec![Entity {
+                properties: vec![
+                    ("classname".into(), "player_weaponstrip".into()),
+                    ("targetname".into(), "strip".into()),
+                ],
+            }],
+            ..Default::default()
+        };
+        let mut scene = Scene::new(&world);
+        assert!(scene.send_named("strip", "Strip", "", 0.));
+        scene.tick(&world, Vec3::ZERO, 0.015);
+        assert_eq!(scene.strip_player.take(), Some(false));
+
+        assert!(scene.send_named("strip", "StripWeaponsAndSuit", "", 0.));
+        scene.tick(&world, Vec3::ZERO, 0.015);
+        assert_eq!(scene.strip_player, Some(true));
     }
 }

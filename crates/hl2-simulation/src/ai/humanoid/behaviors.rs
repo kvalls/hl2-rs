@@ -12,7 +12,8 @@ impl Humanoid {
         matches!(self.kind, Kind::Companion { .. })
     }
     /// BehaviorSelectSchedule in CreateBehaviors' order: the actbusy behavior, the assault, the
-    /// standoff, then the mounted guns (their base selection is CAI_BaseNPC's).
+    /// standoff, the follow behavior, then the mounted guns (their base selection is
+    /// CAI_BaseNPC's).
     pub(super) fn behavior_select(&mut self, npc: &mut AiNpc, ctx: &Context) -> Option<String> {
         if let Some(schedule) = self.busy_or_assault(npc, ctx) {
             standoff::make_way(&mut self.standoff, npc);
@@ -25,7 +26,15 @@ impl Humanoid {
                 self.standoff.as_mut()?.sentences.clear();
                 schedule
             }
-            None => self.gunner.turn(npc, ctx)?,
+            None => {
+                let follow = self.follow.as_mut();
+                if let Some(schedule) = follow.and_then(|follow| follow.select(npc, ctx)) {
+                    self.running_follow = true;
+                    self.gunner.stop(ctx.now);
+                    return Some(schedule);
+                }
+                self.gunner.turn(npc, ctx)?
+            }
         };
         Some(schedule.map_or_else(|| base_select_schedule(npc, ctx, self.armed), String::from))
     }
@@ -79,6 +88,14 @@ impl Humanoid {
         }
         if let Some(status) = super::combine::signal_task(run, npc, (task, arg), ctx, motor) {
             return Some(status);
+        }
+        if self.running_follow
+            && npc
+                .schedule
+                .as_deref()
+                .is_some_and(|s| s.starts_with("SCHED_FOLLOWER_"))
+        {
+            return self.follow.as_ref()?.task(run, task, ctx, motor);
         }
         if self.actbusy.running {
             return if run {

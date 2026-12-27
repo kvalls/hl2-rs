@@ -1,120 +1,128 @@
-//! Water surfaces (Source SDK `materialsystem/stdshaders/water.cpp`, `water_ps2x.fxc`,
-//! `game/client/viewrender.cpp`): the scene behind one, bent by its waves and lost in the water's
-//! color, and over it what it mirrors, the more the flatter one looks at it. One plane a frame, the
-//! nearest in sight, has a mirror picture ([`mirror`]) and lets the scene's shader tell how deep
-//! under it things lie. After @OrbitalMan's PR #5.
-use super::SourceMaterial;
-use crate::{
-    FlyCamera, assets::water::Water, gameplay::Gameplay, simulation::Simulation, ui_host::Console,
-    visibility::PvsDraw,
-};
+//! Water surface material: the opaque scene behind it, the planar reflection ([`reflection`])
+//! or the map's cubemap.
+use crate::assets::water::PreparedWater;
 use bevy::{
-    camera::CameraProjection,
-    camera::{primitives::Aabb, primitives::Frustum},
+    app::{App, Plugin, Update},
+    asset::{Asset, Assets, Handle},
+    camera::visibility::RenderLayers,
+    ecs::system::Commands,
+    image::Image,
     light::NotShadowCaster,
+    material::AlphaMode,
+    math::{Vec3, Vec4},
+    mesh::{Mesh, Mesh3d, MeshVertexBufferLayoutRef},
     pbr::{
-        DistanceFog, FogFalloff, Material, MaterialPipeline, MaterialPipelineKey, MaterialPlugin,
+        Material, MaterialPipeline, MaterialPipelineKey, MaterialPlugin, MeshMaterial3d,
+        ScreenSpaceTransmission,
     },
-    prelude::{
-        Added, AlphaMode, App, Asset, Assets, Camera, Commands, Component, Entity, GlobalTransform,
-        Handle, Image, IntoScheduleConfigs, LinearRgba, MeshMaterial3d, Plugin, PostUpdate,
-        Projection, Query, Res, ResMut, Transform, TransformSystems, TypePath, Vec3, Vec4, With,
-        Without,
-    },
+    prelude::Camera3d,
+    reflect::TypePath,
     render::render_resource::{
-        AsBindGroup, Extent3d, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
-        TextureDimension, TextureFormat, TextureViewDescriptor, TextureViewDimension,
+        AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
     },
     shader::ShaderRef,
 };
-use hl2_ui::config::{Filtering, WaterDetail};
-use modkit_core::movement::CollisionWorld;
-use std::{collections::HashMap, sync::Arc};
 
-pub(crate) mod mirror;
+pub(crate) mod overlay;
+mod reflection;
 mod window;
+pub(crate) use reflection::{REFLECT_WORLD_LAYER, WATER_LAYER, WaterReflection, WaterSurface};
 
-/// Water is on a layer of its own, which its mirror's camera does not see.
-pub(crate) const LAYER: usize = 7;
-
-/// A surface of water among the map's draws.
-#[derive(Component)]
-pub(crate) struct WaterDraw(pub Arc<Water>);
-
-#[derive(Clone, Copy, Debug, ShaderType)]
-struct Look {
-    /// w: 1 from under the surface.
-    color: Vec4,
-    /// Start and end of the color, how far waves bend what is behind and what is mirrored.
+#[derive(Clone, Debug, ShaderType)]
+struct Params {
+    fog: Vec4,
+    refract: Vec4,
+    reflect: Vec4,
+    scroll: Vec4,
     range: Vec4,
-    /// w: 1 if it mirrors.
-    tint: Vec4,
-    layers: Vec4,
-    /// The waves' way a second, frames a second and how many there are; negative: only one layer.
-    waves: Vec4,
-}
-
-impl Look {
-    fn new(water: &Water, mirrors: bool) -> Self {
-        let [near, far] = water.layers.unwrap_or_default();
-        let count = water.waves.len().max(1) as f32;
-        let frames = if water.layers.is_some() {
-            count
-        } else {
-            -count
-        };
-        Self {
-            color: water.color.extend(f32::from(water.beneath)),
-            range: Vec4::new(
-                water.range[0],
-                water.range[1],
-                water.bends[0],
-                water.bends[1],
-            ),
-            tint: water.reflect_tint.extend(f32::from(mirrors)),
-            layers: Vec4::new(near.x, near.y, far.x, far.y),
-            waves: Vec4::new(water.flow.x, water.flow.y, water.rate, frames),
-        }
-    }
+    /// An AnimatedTexture on `$normalmap`: x frames a second, y frame count (1: none); z 1 with
+    /// a cubemap; w 1 while this surface shows the planar reflection.
+    anim: Vec4,
+    /// x `$fogstart`, y `$fogend`, z 1 for `$abovewater`, w 1 for `$fogenable`.
+    fog_range: Vec4,
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
-pub(crate) struct WaterMaterial {
+#[bind_group_data(WaterKey)]
+struct WaterMaterial {
     #[uniform(0)]
-    look: Look,
-    #[texture(1, dimension = "2d_array")]
+    params: Params,
+    #[texture(1)]
     #[sampler(2)]
-    waves: Handle<Image>,
-    #[texture(3)]
+    normal: Handle<Image>,
+    #[texture(3, dimension = "cube")]
     #[sampler(4)]
-    mirror: Handle<Image>,
+    reflected: Handle<Image>,
+    /// The animated normal map's frames as array layers, else a one-layer placeholder.
+    #[texture(5, dimension = "2d_array")]
+    #[sampler(6)]
+    frames: Handle<Image>,
+    /// The shared material rows, for their scene clock ([`crate::material_slots`]).
+    #[storage(7, read_only, visibility(fragment))]
+    rows: Handle<bevy::render::storage::ShaderBuffer>,
+    /// The planar reflection target (a placeholder on maps without reflecting water).
+    #[texture(8)]
+    #[sampler(9)]
+    reflection: Handle<Image>,
+    /// `$refracttexture` without `$forcecheap`: refraction at every Water detail setting.
+    refractive: bool,
+    /// `$forcecheap`: opaque, fog colour and cubemap mixed by Fresnel.
+    force_cheap: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct WaterKey(bool, bool);
+impl From<&WaterMaterial> for WaterKey {
+    fn from(material: &WaterMaterial) -> Self {
+        Self(material.refractive, material.force_cheap)
+    }
 }
 
 impl Material for WaterMaterial {
     fn fragment_shader() -> ShaderRef {
         "shaders/water.wesl".into()
     }
-    fn alpha_mode(&self) -> AlphaMode {
-        AlphaMode::Opaque
-    }
-    /// Drawn after everything solid, whose picture it reads.
+
     fn reads_view_transmission_texture(&self) -> bool {
-        true
+        self.refractive
     }
-    fn enable_prepass() -> bool {
-        false
+
+    fn alpha_mode(&self) -> AlphaMode {
+        if self.refractive || self.force_cheap {
+            AlphaMode::Opaque
+        } else {
+            AlphaMode::Blend
+        }
     }
+
     fn enable_shadows() -> bool {
         false
     }
+
+    fn enable_prepass() -> bool {
+        false
+    }
+
     fn specialize(
         _: &MaterialPipeline,
         descriptor: &mut RenderPipelineDescriptor,
-        _: &bevy::mesh::MeshVertexBufferLayoutRef,
-        _: MaterialPipelineKey<Self>,
+        _: &MeshVertexBufferLayoutRef,
+        key: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
-        // A surface and its underside lie in one plane, each seen from its own side only.
+        // Back faces stay culled, as retail's Water shader culls them outside the editor
+        // (Source SDK `materialsystem/stdshaders/water.cpp`): vbsp writes each water surface
+        // twice on one plane, up-facing with the top material and down-facing with
+        // `$bottommaterial`, and drawing both made them z-fight.
         descriptor.primitive.front_face = bevy::render::render_resource::FrontFace::Ccw;
+        if let Some(fragment) = &mut descriptor.fragment {
+            if key.bind_group_data.0 {
+                fragment.shader_defs.push("SOURCE_WATER_REFRACT".into());
+            }
+            if key.bind_group_data.1 {
+                fragment.shader_defs.push("SOURCE_WATER_FORCE_CHEAP".into());
+            }
+        }
+        crate::rendering::shader_variants::tag(descriptor);
         Ok(())
     }
 }
@@ -122,188 +130,337 @@ impl Material for WaterMaterial {
 pub(crate) struct WaterPlugin;
 impl Plugin for WaterPlugin {
     fn build(&self, app: &mut App) {
+        let _ = app.try_register_required_components::<Camera3d, ScreenSpaceTransmission>();
+        use bevy::ecs::schedule::IntoScheduleConfigs;
         app.add_plugins(MaterialPlugin::<WaterMaterial>::default())
+            .add_plugins(overlay::Plugin)
             .add_systems(
-                PostUpdate,
-                (dress, present.after(crate::fog::present))
-                    .chain()
-                    .before(TransformSystems::Propagate),
+                Update,
+                reflection::present
+                    .after(crate::fog::present)
+                    .after(crate::sky::present)
+                    .run_if(
+                        bevy::ecs::schedule::common_conditions::resource_exists::<crate::sky::Sky>,
+                    ),
             );
     }
 }
 
-/// The height of a surface as a number: the draws of a material's pools are kept apart by it.
-pub(super) fn level(vertex: &modkit_core::Vertex) -> usize {
-    (vertex.position.z + 65536.).max(0.) as usize
+/// The store a map with water installs into, for tests without the plugin.
+#[cfg(test)]
+pub(crate) fn init_assets(app: &mut App) {
+    app.init_resource::<Assets<WaterMaterial>>();
 }
 
-/// Every frame of the waves, a layer each.
-fn waves(water: &Water, filtering: Filtering) -> Image {
-    let top = water.waves.first().and_then(|mips| mips.first());
-    let (width, height) = top.map_or((1, 1), |top| (top.width, top.height));
-    let mut image = super::material::image_filtered(1, 1, vec![128, 128, 255, 0], true, filtering);
-    if let Some(first) = water.waves.first() {
-        let mips = water.waves.iter().flat_map(|frame| frame.iter());
-        image.data = Some(mips.flat_map(|mip| mip.rgba.iter().copied()).collect());
-        image.texture_descriptor.mip_level_count = first.len() as u32;
-        image.texture_descriptor.size = Extent3d {
-            width: width.into(),
-            height: height.into(),
-            depth_or_array_layers: water.waves.len() as u32,
-        };
+fn water_params(spec: crate::assets::water::Water, has_cube: bool) -> Params {
+    Params {
+        fog: Vec3::from_array(spec.fog).extend(if spec.above_water {
+            spec.density
+        } else {
+            -spec.density
+        }),
+        refract: Vec3::from_array(spec.refract_tint).extend(spec.distortion),
+        reflect: Vec3::from_array(spec.reflect_tint).extend(spec.reflect),
+        scroll: Vec4::new(
+            spec.scroll.x,
+            spec.scroll.y,
+            spec.layers[0].x,
+            spec.layers[0].y,
+        ),
+        range: Vec4::new(
+            spec.cheap[0],
+            spec.cheap[1],
+            spec.layers[1].x,
+            spec.layers[1].y,
+        ),
+        anim: Vec4::new(spec.frame_rate, 1., f32::from(u8::from(has_cube)), 0.),
+        fog_range: Vec4::new(
+            spec.fog_range[0],
+            spec.fog_range[1],
+            f32::from(u8::from(spec.above_water)),
+            f32::from(u8::from(spec.fog_enable)),
+        ),
     }
-    image.texture_descriptor.dimension = TextureDimension::D2;
-    image.texture_descriptor.format = TextureFormat::Rgba8Unorm;
+}
+
+/// Equal-sized frames as one array texture (linear, repeating, one level as the static normal
+/// map is uploaded).
+fn frames_image(frames: &[source_assets::vtf::Image]) -> Option<Image> {
+    use bevy::render::render_resource::{
+        Extent3d, TextureDimension, TextureFormat, TextureViewDescriptor, TextureViewDimension,
+    };
+    let first = frames.first()?;
+    if frames
+        .iter()
+        .any(|f| (f.width, f.height) != (first.width, first.height))
+    {
+        return None;
+    }
+    let mut image = Image::new(
+        Extent3d {
+            width: first.width.into(),
+            height: first.height.into(),
+            depth_or_array_layers: u32::try_from(frames.len()).ok()?,
+        },
+        TextureDimension::D2,
+        frames.iter().flat_map(|f| f.rgba.iter().copied()).collect(),
+        TextureFormat::Rgba8Unorm,
+        bevy::asset::RenderAssetUsages::RENDER_WORLD,
+    );
     image.texture_view_descriptor = Some(TextureViewDescriptor {
         dimension: Some(TextureViewDimension::D2Array),
         ..Default::default()
     });
-    image
+    image.sampler = bevy::image::ImageSampler::Descriptor(super::material::sampler_descriptor(
+        true,
+        hl2_ui::config::Filtering::Trilinear,
+    ));
+    Some(image)
 }
 
-/// Gives the surfaces of a new map their material.
-fn dress(
-    fresh: Query<(Entity, &WaterDraw), Added<WaterDraw>>,
-    console: Option<Res<Console>>,
-    mut images: ResMut<Assets<Image>>,
-    mut materials: ResMut<Assets<WaterMaterial>>,
-    mut commands: Commands,
+/// Each animated normal map's array texture and frame count, by texture path.
+type FrameArrays = std::collections::BTreeMap<String, (Handle<Image>, u32)>;
+
+/// Each animated normal map's array texture and frame count, and the placeholder the other
+/// water binds.
+fn frame_arrays(
+    world: &mut bevy::ecs::world::World,
+    frames: &crate::assets::water::NormalFrames,
+) -> (FrameArrays, Handle<Image>) {
+    let mut images = world.resource_mut::<Assets<Image>>();
+    let arrays = frames
+        .iter()
+        .filter_map(|(path, frames)| {
+            let image = frames_image(frames)?;
+            Some((path.clone(), (images.add(image), frames.len() as u32)))
+        })
+        .collect();
+    let flat = source_assets::vtf::Image {
+        width: 1,
+        height: 1,
+        rgba: vec![128, 128, 255, 255],
+        format: 0,
+        translucent: false,
+        mips: Vec::new(),
+    };
+    let placeholder = frames_image(std::slice::from_ref(&flat)).map(|image| images.add(image));
+    (arrays, placeholder.unwrap_or_default())
+}
+
+pub(super) fn install(
+    prepared: PreparedWater,
+    (uploaded, cubes, black_cube, plain_materials): (
+        &super::material::UploadedTextures,
+        &super::cubemaps::ModelCubemaps,
+        &Handle<Image>,
+        bool,
+    ),
+    commands: &mut Commands,
 ) {
-    if fresh.is_empty() {
+    overlay::install(prepared.overlays, commands);
+    if prepared.draws.is_empty() {
         return;
     }
-    // Ripples seen at a flat angle live from the player's own filtering.
-    let filtering = console.map_or(Filtering::Trilinear, |ui| {
-        ui.source.config.video.advanced.filtering
+    let draws: Vec<_> = prepared
+        .draws
+        .into_iter()
+        .map(|draw| {
+            let spec = draw.spec;
+            let cube = (spec.has_envmap && !plain_materials)
+                .then(|| {
+                    uploaded
+                        .envmaps
+                        .get(&draw.name)
+                        .cloned()
+                        .or_else(|| cubes.pick(draw.centre).map(|(_, h)| h))
+                })
+                .flatten();
+            let has_normal = uploaded
+                .bases
+                .get(&draw.name)
+                .filter(|_| draw.has_normal)
+                .cloned();
+            let params = water_params(spec, cube.is_some());
+            (
+                draw,
+                has_normal,
+                cube.unwrap_or_else(|| black_cube.clone()),
+                params,
+            )
+        })
+        .collect();
+    commands.queue(move |world: &mut bevy::ecs::world::World| {
+        let reflection = if draws.iter().any(|(draw, ..)| reflects_ever(draw)) {
+            reflection::spawn(world, prepared.picmip)
+        } else {
+            world
+                .resource_mut::<Assets<Image>>()
+                .add(super::image(1, 1, vec![0; 4], true))
+        };
+        let mut fallback = None;
+        let (arrays, placeholder) = frame_arrays(world, &prepared.frames);
+        for (draw, normal, reflected, mut params) in draws {
+            let (frames, count) = draw
+                .frames
+                .as_ref()
+                .and_then(|path| arrays.get(path))
+                .cloned()
+                .unwrap_or_else(|| (placeholder.clone(), 1));
+            params.anim.y = count as f32;
+            let normal = normal.unwrap_or_else(|| {
+                fallback
+                    .get_or_insert_with(|| {
+                        world.resource_mut::<Assets<Image>>().add(super::image(
+                            1,
+                            1,
+                            vec![128, 128, 255, 255],
+                            true,
+                        ))
+                    })
+                    .clone()
+            });
+            let material = world
+                .resource_mut::<Assets<WaterMaterial>>()
+                .add(WaterMaterial {
+                    params,
+                    normal,
+                    reflected,
+                    frames,
+                    rows: crate::material_slots::MATERIAL_ROWS,
+                    reflection: reflection.clone(),
+                    refractive: draw.spec.refract && !draw.background,
+                    force_cheap: draw.spec.force_cheap,
+                });
+            spawn_draw(world, draw, material);
+        }
     });
-    let mirror = if fresh.iter().any(|(_, water)| water.0.mirrors) {
-        mirror::spawn(&mut commands, &mut images)
+}
+
+/// Whether a surface can ever show the planar reflection (at Reflect all).
+fn reflects_ever(draw: &crate::assets::water::WaterDraw) -> bool {
+    !draw.background && reflection::mode(&draw.spec, hl2_ui::config::WaterDetail::All).reflect
+}
+
+/// One water surface: the 3D skybox's on the miniature-sky layer, the rest on the water layer
+/// with their spec and bounds for the reflection.
+fn spawn_draw(
+    world: &mut bevy::ecs::world::World,
+    draw: crate::assets::water::WaterDraw,
+    material: Handle<WaterMaterial>,
+) {
+    let mesh = world.resource_mut::<Assets<Mesh>>().add(draw.mesh);
+    let mut entity = world.spawn((
+        crate::campaign::MapOwned,
+        Mesh3d(mesh),
+        MeshMaterial3d(material),
+        NotShadowCaster,
+    ));
+    if draw.background {
+        entity.insert((RenderLayers::layer(4), crate::sky::SkyDraw));
     } else {
-        images.add(super::image(1, 1, vec![0; 4], true))
-    };
-    let mut made = HashMap::<*const Water, Handle<WaterMaterial>>::new();
-    for (draw, WaterDraw(water)) in &fresh {
-        let material = made.entry(Arc::as_ptr(water)).or_insert_with(|| {
-            materials.add(WaterMaterial {
-                look: Look::new(water, water.mirrors),
-                waves: images.add(waves(water, filtering)),
-                mirror: mirror.clone(),
-            })
-        });
-        commands
-            .entity(draw)
-            .remove::<MeshMaterial3d<SourceMaterial>>()
-            .insert((MeshMaterial3d(material.clone()), NotShadowCaster));
+        entity.insert((
+            RenderLayers::layer(WATER_LAYER),
+            reflection::WaterSurface {
+                spec: draw.spec,
+                min: draw.bounds.0,
+                max: draw.bounds.1,
+            },
+        ));
     }
 }
 
-/// A surface in the world: what it is made of, its height and the place on it nearest to the eye.
-struct Surface<'a> {
-    water: &'a Water,
-    height: f32,
-    near: Vec3,
-    corners: [Vec3; 4],
-    seen: bool,
-}
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::assets::water::Water;
+    use bevy::math::Vec2;
 
-type Eye<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static Transform,
-        &'static Projection,
-        &'static Frustum,
-        &'static mut DistanceFog,
-    ),
-    With<FlyCamera>,
->;
-type Surfaces<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static WaterDraw,
-        &'static Aabb,
-        &'static GlobalTransform,
-        &'static PvsDraw,
-    ),
->;
+    pub(crate) fn sample_spec(above_water: bool) -> Water {
+        Water {
+            overlay: None,
+            fog_range: [0., 256.],
+            fog_enable: true,
+            fog: [0.02, 0.015, 0.008],
+            refract_tint: [1.; 3],
+            reflect_tint: [1.; 3],
+            scroll: Vec2::ZERO,
+            layers: [Vec2::ZERO; 2],
+            distortion: 0.05,
+            reflect: 0.4,
+            swing: 0.5,
+            density: 0.25,
+            cheap: [1000., 2000.],
+            refract: true,
+            force_cheap: false,
+            force_expensive: false,
+            reflect_texture: true,
+            reflect_entities: false,
+            lod_proxy: false,
+            above_water,
+            has_envmap: above_water,
+            frame_rate: 0.,
+        }
+    }
 
-/// Picks the surface that is mirrored, tells the scene's shader its height and the time of the
-/// waves, and under water fills the view with its color.
-fn present(
-    (game, simulation): (Res<Gameplay>, Res<Simulation>),
-    console: Option<Res<Console>>,
-    surfaces: Surfaces,
-    skies: Query<(&crate::sky::SkyCamera, &Camera), Without<mirror::MirrorCamera>>,
-    mut eye: Eye,
-    mut mirrors: mirror::Cameras,
-) {
-    if surfaces.is_empty() {
-        return;
+    #[test]
+    fn frames_stack_into_one_array_texture() {
+        let frame = |v: u8| source_assets::vtf::Image {
+            width: 2,
+            height: 2,
+            rgba: vec![v; 16],
+            format: 0,
+            translucent: false,
+            mips: Vec::new(),
+        };
+        let image = frames_image(&[frame(1), frame(2), frame(3)]).expect("array");
+        assert_eq!(image.texture_descriptor.size.depth_or_array_layers, 3);
+        assert_eq!(image.data.as_ref().map(Vec::len), Some(48));
+        let mut odd = frame(4);
+        odd.width = 4;
+        assert!(
+            frames_image(&[frame(1), odd]).is_none(),
+            "frames must share a size"
+        );
     }
-    let Ok((at, Projection::Perspective(lens), frustum, mut fog)) = eye.single_mut() else {
-        return;
-    };
-    let detail = console.map_or(WaterDetail::World, |ui| {
-        ui.source.config.video.advanced.water_detail
-    });
-    let looks_from = crate::bevy_to_source(at.translation).to_array();
-    let under = simulation
-        .physics
-        .liquid(glam::Vec3::from_array(looks_from))
-        .is_some();
-    let nearest = (surfaces.iter())
-        .map(|(WaterDraw(water), bounds, place, pvs)| {
-            let center = place.transform_point(bounds.center.into());
-            let half = Vec3::from(bounds.half_extents);
-            let corner = |x: f32, z: f32| center + half * Vec3::new(x, 1., z);
-            Surface {
-                water,
-                height: center.y + half.y,
-                corners: [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)].map(|(x, z)| corner(x, z)),
-                near: at.translation.clamp(center - half, center + half),
-                seen: !pvs.culled && frustum.intersects_obb(bounds, &place.affine(), true, false),
-            }
-        })
-        .filter(|surface| {
-            let above = at.translation.y > surface.height;
-            surface.water.beneath == under && above != under && (surface.seen || under)
-        })
-        .min_by(|a, b| {
-            let away = |surface: &Surface| surface.near.distance_squared(at.translation);
-            away(a).total_cmp(&away(b))
-        });
-    let seconds = (game.scene.time % 3600.) as f32;
-    let scene_fog = fog.clone();
-    let mut depth = LinearRgba::new(0., 0., 0., seconds);
-    if let Some(surface) = nearest.as_ref() {
-        let [start, end] = surface.water.range;
-        let side = if under { -1. } else { 1. };
-        depth = LinearRgba::new(side, surface.height, 1. / (end - start), seconds);
+
+    #[test]
+    fn blend_modes_and_params_follow_the_material_not_the_setting() {
+        let top = water_params(sample_spec(true), true);
+        assert!(top.fog.w > 0.);
+        assert_eq!(top.reflect.w, 0.4, "$reflectamount is the lookup shift");
+        assert_eq!(top.anim, Vec4::new(0., 1., 1., 0.), "one frame, a cubemap");
+        let bottom = water_params(sample_spec(false), false);
+        assert!(bottom.fog.w < 0.);
+        assert_eq!(bottom.anim.z, 0., "no cubemap");
+
+        let refractive = WaterMaterial {
+            params: top,
+            normal: Handle::default(),
+            reflected: Handle::default(),
+            frames: Handle::default(),
+            rows: Handle::default(),
+            reflection: Handle::default(),
+            refractive: true,
+            force_cheap: false,
+        };
+        assert_eq!(refractive.alpha_mode(), AlphaMode::Opaque);
+        let cheap = WaterMaterial {
+            refractive: false,
+            ..refractive.clone()
+        };
+        assert_eq!(
+            cheap.alpha_mode(),
+            AlphaMode::Blend,
+            "cubemap blended by alpha"
+        );
+        let forced = WaterMaterial {
+            force_cheap: true,
+            ..cheap
+        };
+        assert_eq!(
+            forced.alpha_mode(),
+            AlphaMode::Opaque,
+            "$forcecheap is opaque"
+        );
     }
-    fog.directional_light_color = depth.into();
-    if let Some(surface) = nearest.as_ref().filter(|_| under) {
-        let [start, end] = surface.water.range;
-        let [r, g, b] = surface.water.color.to_array();
-        fog.color = LinearRgba::rgb(r, g, b).into();
-        fog.directional_light_exponent = 0.;
-        fog.falloff = FogFalloff::Linear { start, end };
-    }
-    let plan = nearest
-        .filter(|s| !under && s.water.mirrors)
-        .filter(|s| s.water.always || detail != WaterDetail::Simple)
-        .and_then(|surface| {
-            let clip = lens.get_clip_from_view() * at.to_matrix().inverse();
-            let bend = surface.water.bends[1] * surface.water.swing;
-            Some(mirror::Plan {
-                height: surface.height,
-                near: surface.near,
-                window: window::Window::of(surface.corners, clip, bend, mirror::SIZE)?,
-                entities: surface.water.entities || detail == WaterDetail::All,
-                sky: skies
-                    .iter()
-                    .any(|(sky, camera)| sky.is_2d() && camera.is_active),
-            })
-        });
-    mirror::aim(plan.as_ref(), (at, lens, &scene_fog), &mut mirrors);
 }

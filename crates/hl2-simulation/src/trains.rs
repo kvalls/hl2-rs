@@ -18,7 +18,7 @@ pub const FIXED_ORIENTATION: u32 = 0x10;
 const PATH_DISABLED: u32 = 0x1;
 /// SF_PATH_DISABLE_TRAIN: a train reaching it loses its controls (NOCONTROL).
 pub const PATH_DISABLE_TRAIN: u32 = 0x8;
-/// SF_PATH_TELEPORT: a train that reaches the node before it is put there at once.
+/// SF_PATH_TELEPORT: a train arriving at the preceding node teleports here immediately.
 pub const PATH_TELEPORT: u32 = 0x10;
 
 /// One `func_tracktrain`'s state.
@@ -139,6 +139,7 @@ impl Links {
 /// The trains and ladders of a map, the player moves of this tick and what else it moves.
 #[derive(Clone, Debug, Default)]
 pub struct Trains {
+    pub water: modkit_core::BrushSet,
     pub trains: BTreeMap<usize, Train>,
     /// path_track links, built when a train first needs them.
     pub links: Option<Links>,
@@ -148,13 +149,12 @@ pub struct Trains {
     pub path_alternate: BTreeMap<usize, bool>,
     /// The pushers that moved in the latest scene tick.
     pub pushes: Vec<Push>,
-    /// The sliding doors and linear movers that rose or sank in the latest scene tick: lifts for
-    /// the NPCs on them (the player's own move follows the floor).
-    pub lifts: Vec<Push>,
     /// A point_teleport of the local player, applied before its next move.
     pub teleport: Option<Teleport>,
     /// What this tick's trigger_pushes do to the local player.
     pub player_push: crate::entities::brush_triggers::PlayerPush,
+    /// Player gravity multiplier from trigger_gravity, applied once and cleared.
+    pub player_gravity: Option<f32>,
     /// func_rotating state, created at each one's first tick (rotating.rs).
     pub rotating: BTreeMap<usize, crate::rotating::Rotating>,
     pub player_ladders: crate::player_ladders::PlayerLadders,

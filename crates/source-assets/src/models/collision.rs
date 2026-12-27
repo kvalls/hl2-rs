@@ -1,9 +1,9 @@
 //! A prop's VPhysics collision as the map loader reads it.
-use std::collections::{BTreeMap, BTreeSet};
-
+use super::{read_physics, ModelReport};
 use crate::vpk::Vfs;
 use anyhow::{Context, Result};
-use modkit_core::{ConvexPiece, ModelInstance, World};
+use modkit_core::{ConvexPiece, Entity, ModelInstance, World};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Props that collide through their model's collision file (solid 6, also the editor's default)
 /// collide with nothing when the model has none: VPhysicsInitStatic makes no object. The front
@@ -29,25 +29,6 @@ pub(super) fn free_shapeless_props(world: &mut World, missing: impl Fn(&str) -> 
     }
 }
 
-/// Notes a static prop whose solid mode has no collision of its own here yet, once per model.
-pub(super) fn warn_unsupported_mode(
-    instance: &ModelInstance,
-    reported: &mut BTreeSet<(String, Option<u8>)>,
-    report: &mut super::ModelReport,
-) {
-    if instance.solid
-        && instance.kind == "static_prop"
-        && !instance.background
-        && instance.solid_mode != Some(6)
-        && reported.insert((instance.asset_key(), instance.solid_mode))
-    {
-        report.collision_warnings.push(format!(
-            "{}: static-prop solid mode {:?} is unsupported; using render collision fallback",
-            instance.model, instance.solid_mode
-        ));
-    }
-}
-
 /// A static prop's convex pieces (identity root) and its first solid's surfaceprop (the .phy
 /// "solid" block, "default" without one): the static prop's VPhysics object reports it to
 /// traces, whatever texture is drawn where the hull is hit.
@@ -69,32 +50,66 @@ pub fn read_static_collision(
     Ok(Some((pieces, surfaceprop)))
 }
 
-/// The convex pieces of a prop that stays where it is put, and for a static prop what its
-/// collision file says it is made of. A dynamic prop's pieces are taken as they are stored
-/// (PhysModelCreateUnmoveable: whatever its root bone does); a file with several solids is not
-/// read yet, and such a prop goes on colliding as it looks.
-pub(super) fn compiled(
+/// The collision a map instance takes from its `.phy` as it loads
+/// (`ModelInstance::solid_as_compiled`). A static prop takes its pieces and surfaceprop; other
+/// solid modes warn once. A rotating door and a dynamic prop take their pieces as they are stored
+/// (PhysModelCreateUnmoveable: whatever the root bone does), so hardware drawn on a panel, such
+/// as handles, does not block. A file with one solid per bone is `bone_followers`' part, and
+/// without a readable file a prop goes on colliding as it looks.
+pub(super) fn append_map_collision(
+    collision: &mut BTreeMap<String, Vec<ConvexPiece>>,
+    surfaceprops: &mut BTreeMap<String, String>,
     vfs: &Vfs,
-    instance: &ModelInstance,
-    (collision, surfaceprops): (
-        &mut BTreeMap<String, Vec<ConvexPiece>>,
-        &mut BTreeMap<String, String>,
-    ),
-    report: &mut super::ModelReport,
+    (instance, entities): (&ModelInstance, &[Entity]),
+    report: &mut ModelReport,
+    collision_modes_reported: &mut BTreeSet<(String, Option<u8>)>,
+    collision_attempted: &mut BTreeSet<String>,
 ) {
+    if !instance.solid || instance.background {
+        return;
+    }
+    let fixed = instance.kind == "static_prop";
+    if !instance.solid_as_compiled(entities) {
+        if fixed && collision_modes_reported.insert((instance.asset_key(), instance.solid_mode)) {
+            report.collision_warnings.push(format!(
+                "{}: static-prop solid mode {:?} is unsupported; using render collision fallback",
+                instance.model, instance.solid_mode
+            ));
+        }
+        return;
+    }
     let key = instance.asset_key();
-    if instance.kind == "static_prop" {
+    if !collision_attempted.insert(key.clone()) {
+        return;
+    }
+    if fixed {
         if let Some((pieces, prop)) = static_collision(vfs, &instance.model, report) {
             collision.insert(key.clone(), pieces);
             surfaceprops.insert(key, prop);
         }
         return;
     }
-    let read = super::read_physics(vfs, &instance.model);
+    let read = read_physics(vfs, &instance.model);
     if let Some((_, Ok(pieces))) = read.ok().flatten() {
         report.collision_models_loaded += 1;
         report.collision_pieces_loaded += pieces.len();
         collision.insert(key, pieces);
+    }
+}
+
+/// What a model's shape is for the map compiler (Source SDK `utils/vrad/vradstaticprops.cpp`): its
+/// collision's pieces, or without collision the hull of each of its meshes.
+impl modkit_core::world_extension::ModelShapes for Vfs {
+    fn pieces(&self, model: &str) -> Vec<modkit_core::ConvexPiece> {
+        if let Ok(Some((pieces, _))) = read_static_collision(self, model) {
+            return pieces;
+        }
+        let meshes = super::read_model(self, model, 0).unwrap_or_default();
+        let hulls = meshes.iter().filter_map(|mesh| {
+            let points: Vec<_> = mesh.vertices.iter().map(|v| v.position).collect();
+            super::hull::of(&points)
+        });
+        hulls.collect()
     }
 }
 
@@ -129,22 +144,92 @@ mod tests {
     use modkit_core::{Entity, ModelInstance, World};
 
     #[test]
+    #[ignore = "requires installed Half-Life 2"]
+    fn a_door_collides_with_its_panel_not_its_handles() {
+        use super::{append_map_collision, ModelInstance, ModelReport, Vfs};
+        use std::collections::{BTreeMap, BTreeSet};
+        let root = crate::install::discover().unwrap();
+        let vfs = Vfs::mount_game(&root, "hl2").unwrap();
+        let door = ModelInstance {
+            kind: "prop_door_rotating".into(),
+            model: "models/props_c17/door01_left.mdl".into(),
+            solid: true,
+            ..Default::default()
+        };
+        let mut collision = BTreeMap::new();
+        append_map_collision(
+            &mut collision,
+            &mut BTreeMap::new(),
+            &vfs,
+            (&door, &[]),
+            &mut ModelReport::default(),
+            &mut BTreeSet::new(),
+            &mut BTreeSet::new(),
+        );
+        let thickness = collision[&door.asset_key()]
+            .iter()
+            .flat_map(|piece| &piece.vertices)
+            .fold(0f32, |most, vertex| most.max(vertex.x.abs()));
+        assert!((0.9..1.1).contains(&thickness), "{thickness}");
+    }
+
+    #[test]
+    #[ignore = "requires installed Half-Life 2"]
+    fn an_attached_model_takes_its_pieces_or_keeps_its_mesh() {
+        use super::{append_map_collision, Entity, ModelInstance, ModelReport, Vfs};
+        let root = crate::install::discover().unwrap();
+        let vfs = Vfs::mount_game(&root, "hl2").unwrap();
+        let part = |model: &str| ModelInstance {
+            kind: "prop_dynamic".into(),
+            model: model.into(),
+            solid: true,
+            entity: Some(0),
+            ..Default::default()
+        };
+        let keys = |solid: &str| Entity {
+            properties: [
+                ("classname", "prop_dynamic"),
+                ("parentname", "lift"),
+                ("solid", solid),
+            ]
+            .map(|(key, value)| (key.into(), value.into()))
+            .into(),
+        };
+        let read = |model: &str, solid: &str| {
+            let parent = keys(solid);
+            let (part, mut collision) = (part(model), Default::default());
+            let mut report = ModelReport::default();
+            append_map_collision(
+                &mut collision,
+                &mut Default::default(),
+                &vfs,
+                (&part, std::slice::from_ref(&parent)),
+                &mut report,
+                &mut Default::default(),
+                &mut Default::default(),
+            );
+            assert!(report.collision_warnings.is_empty(), "{model}");
+            collision
+                .remove(&part.asset_key())
+                .map(|pieces| pieces.len())
+        };
+        assert_eq!(read("models/props_lab/elevatordoor.mdl", "6"), None);
+        let panel = "models/props_debris/metal_panel01a.mdl";
+        assert!(read(panel, "6") > Some(0));
+        assert_eq!(read(panel, "2"), None);
+    }
+
+    #[test]
     fn a_prop_without_a_collision_file_collides_with_nothing() {
         let prop = |kind: &str, model: &str, solid: Option<&str>| {
             let mut properties = vec![("classname".into(), kind.into())];
             properties.extend(solid.map(|s| ("solid".into(), s.into())));
             let model = ModelInstance {
-                background: false,
                 model: model.into(),
-                origin: glam::Vec3::ZERO,
-                angles: glam::Vec3::ZERO,
-                skin: 0,
-                body: 0,
                 scale: 1.,
                 kind: kind.into(),
                 solid: true,
-                solid_mode: None,
-                entity: None,
+                ..Default::default()
             };
             (Entity { properties }, model)
         };

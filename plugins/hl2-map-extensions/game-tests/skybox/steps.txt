@@ -1,0 +1,24 @@
+# The 3D skybox from the roofs: python3 .agents/skills/hl2-map-ext/scripts/map_test.py <this file>
+load sky_ext.jsonc
+do sv_cheats 1
+look -2208,-1072,613,0,0
+wait 2
+shot tower
+look -2220,-1100,700,-20,-5
+wait 1
+shot tower-aside
+
+# A brush command on what the crosshair is on, in the skybox.
+look -2208,-1072,613,2,-16
+wait 1
+do brush_info look
+
+do map_ext reload two
+wait 6
+shot style-two
+do map_ext reload
+wait 6
+shot style-off
+do map_ext clear
+wait 6
+shot cleared

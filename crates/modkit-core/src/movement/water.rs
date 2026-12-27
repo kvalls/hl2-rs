@@ -60,6 +60,28 @@ impl Player {
         };
     }
 
+    /// A bobbing hull can move into a swimmer between two ticks. Puts him out along a clear
+    /// axis, before the slow search for a free place holds him.
+    pub(super) fn leave_contact(&mut self, world: &impl CollisionWorld) {
+        let maxs = self.hull_maxs();
+        let inside = |feet: Vec3| world.trace_hull(feet, feet, HULL_MINS, maxs).start_solid;
+        if self.water < WAIST || !inside(self.feet) {
+            return;
+        }
+        for axis in Vec3::AXES.into_iter().rev().flat_map(|axis| [axis, -axis]) {
+            let outside = self.feet + axis * 2.;
+            let back = world.trace_hull(outside, self.feet, HULL_MINS, maxs);
+            if !back.start_solid && back.fraction < 1. && back.normal.dot(axis) > 0.7 {
+                let free = outside.lerp(self.feet, back.fraction);
+                if !inside(free) {
+                    self.feet = free;
+                    self.stuck_last = 0;
+                    return;
+                }
+            }
+        }
+    }
+
     /// ReduceTimers, as far as swimming goes.
     pub(super) fn rest_from_stroke(&mut self, dt: f32) {
         self.stroke = false;
@@ -75,7 +97,7 @@ impl Player {
     pub(super) fn swim(&mut self, input: &Input, world: &impl CollisionWorld, dt: f32) {
         if let Some(hop) = self.swim.hop {
             if self.water < WAIST {
-                self.velocity.z -= 300. * dt;
+                self.velocity.z -= self.half_gravity(dt);
             }
             self.velocity = hop.along.extend(self.velocity.z);
             let left = hop.left - dt * 1000.;
@@ -185,6 +207,7 @@ impl Player {
         self.carried_along((world, dt), Self::swim_along);
     }
 
+    /// The rest of WaterMove: where the velocity takes him.
     fn swim_along(&mut self, world: &impl CollisionWorld, dt: f32) {
         self.swept_velocity = self.velocity;
         let (from, maxs) = (self.feet, self.hull_maxs());

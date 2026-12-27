@@ -91,6 +91,17 @@ impl WeaponHud {
 }
 /// The default crosshair of scripts/hud_textures.txt: its texture, its rectangle and whether it
 /// draws additively.
+pub(super) fn load_color(scheme: &Entry, settings: &Entry) -> source_ui::canvas::Color {
+    let mut c = super::color(
+        scheme.get("Colors").unwrap_or(settings),
+        "Normal",
+        source_ui::canvas::Color::from_rgba(255, 208, 64, 255),
+    );
+    // C_BaseCombatWeapon::DrawCrosshair explicitly makes the normal color opaque.
+    c.a = 1.;
+    c
+}
+
 pub(super) fn load_default(vfs: &Vfs) -> Result<(Texture2D, Rect, bool)> {
     let hud_textures = keyvalues::parse_resource(
         &vfs.read("scripts/hud_textures.txt")?

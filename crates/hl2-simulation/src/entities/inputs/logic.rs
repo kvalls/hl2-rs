@@ -5,6 +5,29 @@ use super::{Delivery, Scene};
 use crate::entities::number;
 use std::collections::BTreeSet;
 
+/// The internal input name of CLogicRelay::Think, which rides the input queue: its leading NUL
+/// keeps `ent_fire` and map outputs from reaching it.
+pub(in crate::entities) const RELAY_THINK: &str = "\0relaythink";
+
+impl Scene {
+    /// CLogicRelay::Activate: a relay with OnSpawn outputs thinks 0.01 s after it comes to be,
+    /// with the map or out of a template (Source SDK game/server/logicrelay.cpp).
+    pub(in crate::entities) fn spawn_relay(&mut self, id: usize) {
+        let mut outputs = self.states[id].outputs.iter();
+        if outputs.any(|o| o.name.eq_ignore_ascii_case("OnSpawn")) {
+            self.send_delayed(id, RELAY_THINK, "", 0.01);
+        }
+    }
+}
+
+/// CLogicRelay::Think: OnSpawn, disabled or not; a relay that fires once is gone after it.
+fn relay_think(scene: &mut Scene, d: &Delivery) {
+    scene.fire(d.id, "OnSpawn", d.id);
+    if number(d.entity, "spawnflags", 0.) as u32 & 1 != 0 {
+        scene.remove_now(d.id);
+    }
+}
+
 /// Trigger, CancelPending. A relay that stays does not fire again before its last delayed
 /// output is out (CLogicRelay::InputTrigger's EnableRefire), unless it allows fast retriggers
 /// (spawnflag 2).
@@ -25,9 +48,12 @@ pub(super) fn relay(scene: &mut Scene, d: &Delivery) -> bool {
         }
         // CLogicRelay::InputCancelPending: g_EventQueue.CancelEvents(this).
         "cancelpending" => {
-            scene.queue.retain(|q| q.caller != id);
+            scene
+                .queue
+                .retain(|q| q.caller != id || q.input == RELAY_THINK);
             scene.states[id].timer_at = 0.;
         }
+        RELAY_THINK => relay_think(scene, d),
         _ => return false,
     }
     true

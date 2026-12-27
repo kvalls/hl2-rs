@@ -226,7 +226,7 @@ impl Operator {
     }
 }
 /// A DmeParticleSystemDefinition.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ParticleSystem {
     pub name: String,
     pub material: Option<String>,
@@ -243,6 +243,30 @@ pub struct ParticleSystem {
     pub constraints: Vec<Operator>,
     /// DmeParticleChild: the child system's name and its delay.
     pub children: Vec<(String, f32)>,
+}
+impl ParticleSystem {
+    fn property(&self, name: &str) -> Option<&Value> {
+        let mut all = self.properties.iter();
+        all.find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v)
+    }
+    pub fn float(&self, name: &str) -> Option<f32> {
+        match self.property(name)? {
+            Value::Float(v) => Some(*v),
+            _ => None,
+        }
+    }
+    pub fn int(&self, name: &str) -> Option<i32> {
+        match self.property(name)? {
+            Value::Int(v) => Some(*v),
+            Value::Bool(v) => Some(i32::from(*v)),
+            _ => None,
+        }
+    }
+    /// "group id": which of its parent's operators are meant for it.
+    pub fn group(&self) -> i32 {
+        self.int("group id").unwrap_or(0)
+    }
 }
 /// The particle system definitions of a PCF file.
 pub fn particle_systems(data: &[u8]) -> Result<Vec<ParticleSystem>> {

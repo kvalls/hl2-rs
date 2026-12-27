@@ -1,1 +1,0 @@
-[{"tick": 1, "label": "aim", "eye": [-4200, -224, 1], "yaw": 180, "pitch": 0, "actions": [{"action": "loadout"}, {"action": "slot", "slot": 5}]}, {"tick": 2, "actions": [{"action": "confirm"}]}, {"tick": 3}, {"tick": 100, "label": "haulback", "primary": true}, {"tick": 160, "label": "release"}, {"tick": 190, "label": "splat"}, {"tick": 260, "label": "end"}]

@@ -2,7 +2,7 @@
 use crate::{bytes, f32le, i32le, u16le, u32le, vec3, vpk::Vfs};
 use anyhow::{bail, Context, Result};
 use glam::{Mat3, Vec3};
-use modkit_core::{parse_vec3, ModelInstance, Surface, Vertex, World};
+use modkit_core::{parse_vec3, ModelInstance, Surface, World};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -115,81 +115,6 @@ pub fn studio_submodels(data: &[u8]) -> Result<Vec<Vec<StudioSubmodel>>> {
         })
         .collect()
 }
-/// An entity's starting body value: the `body` keyvalue (m_nBody), then the class's
-/// Spawn bodygroups. Zombies wear their headcrab (CZombie/CFastZombie/CNPC_PoisonZombie
-/// SetBodygroup(ZOMBIE_BODYGROUP_HEADCRAB = 1, !m_fIsHeadless)); the poison zombie also
-/// enables its back crabs (ZOMBIE_BODYGROUP_NEST_BASE 2 + i) from `crabcount` (0 = all
-/// three; one or two pick a mask, here by entity index instead of RandomInt).
-pub fn entity_body(vfs: &Vfs, entity: &modkit_core::Entity, entity_id: usize, model: &str) -> i32 {
-    let mut body = entity
-        .get("body")
-        .and_then(|b| b.trim().parse().ok())
-        .unwrap_or(0);
-    let class = entity.class();
-    if !matches!(
-        class,
-        "npc_zombie"
-            | "npc_zombie_torso"
-            | "npc_fastzombie"
-            | "npc_fastzombie_torso"
-            | "npc_poisonzombie"
-            // CItem_AmmoCrate::Spawn shows what is in it.
-            | "item_ammo_crate"
-    ) {
-        return body;
-    }
-    let Some(parts) = vfs
-        .read(&model.replace('\\', "/"))
-        .ok()
-        .flatten()
-        .and_then(|data| body_parts(&data).ok())
-    else {
-        return body;
-    };
-    body = set_bodygroup(&parts, body, 1, 1);
-    if class == "npc_poisonzombie" {
-        let crabs = entity
-            .get("crabcount")
-            .and_then(|c| c.trim().parse::<i32>().ok())
-            .filter(|c| *c > 0)
-            .unwrap_or(3)
-            .min(3);
-        let mask = match crabs {
-            1 => [0x01, 0x02, 0x04][entity_id % 3],
-            2 => [0x03, 0x05, 0x06][entity_id % 3],
-            _ => 7,
-        };
-        for i in 0..3 {
-            body = set_bodygroup(&parts, body, 2 + i, i32::from(mask & (1 << i) != 0));
-        }
-    }
-    body
-}
-/// CBaseAnimating::SetBodygroup -> ::SetBodygroup: the body value with `group` set to
-/// `value` (unknown groups or values leave `body` unchanged).
-pub fn set_bodygroup(parts: &[BodyPart], body: i32, group: usize, value: i32) -> i32 {
-    let Some(part) = parts.get(group) else {
-        return body;
-    };
-    set_body_value((part.models, part.base), body, value)
-}
-/// ::SetBodygroup for one body part given as (submodel count, base).
-pub fn set_body_value((models, base): (usize, i32), body: i32, value: i32) -> i32 {
-    let models = models as i32;
-    if value < 0 || value >= models || base <= 0 {
-        return body;
-    }
-    let current = (body / base) % models;
-    body - current * base + value * base
-}
-/// ::GetBodygroup for one body part given as (submodel count, base).
-pub fn body_value((models, base): (usize, i32), body: i32) -> i32 {
-    if models <= 1 || base <= 0 {
-        0
-    } else {
-        (body / base).rem_euclid(models as i32)
-    }
-}
 /// The submodel a body value selects in each body part (::GetBodygroup).
 pub fn body_selection(parts: &[BodyPart], body: i32) -> Vec<usize> {
     parts
@@ -214,29 +139,20 @@ fn eye_position(data: &[u8]) -> Result<Vec3> {
     vec3(data, 80)
 }
 
-#[cfg(test)]
-mod eye_position_tests {
-    use super::*;
-    #[test]
-    fn studio_eye_rejects_truncated_mismatched_and_nonfinite_metadata() {
-        let mut data = vec![0u8; 92];
-        data[..4].copy_from_slice(b"IDST");
-        data[4..8].copy_from_slice(&44i32.to_le_bytes());
-        data[76..80].copy_from_slice(&92i32.to_le_bytes());
-        data[88..92].copy_from_slice(&70f32.to_le_bytes());
-        assert_eq!(eye_position(&data).unwrap(), Vec3::new(0., 0., 70.));
-        assert!(eye_position(&data[..91]).is_err());
-        data[88..92].copy_from_slice(&f32::NAN.to_le_bytes());
-        assert!(eye_position(&data).is_err());
-        data[88..92].copy_from_slice(&70f32.to_le_bytes());
-        data[4..8].copy_from_slice(&43i32.to_le_bytes());
-        assert!(eye_position(&data).is_err());
-    }
+pub fn static_props(bsp: &[u8], lump: &[u8]) -> Result<Vec<ModelInstance>> {
+    Ok(read_static_props(bsp, lump)?.instances)
 }
 
-pub fn static_props(bsp: &[u8], lump: &[u8]) -> Result<Vec<ModelInstance>> {
+#[derive(Default)]
+pub(crate) struct StaticPropTable {
+    pub instances: Vec<ModelInstance>,
+    pub lighting_origins: BTreeMap<usize, Vec3>,
+    pub(crate) shadowless: BTreeSet<usize>,
+}
+
+pub(crate) fn read_static_props(bsp: &[u8], lump: &[u8]) -> Result<StaticPropTable> {
     if lump.is_empty() {
-        return Ok(Vec::new());
+        return Ok(StaticPropTable::default());
     }
     let count = u32le(lump, 0)? as usize;
     bytes(
@@ -256,9 +172,9 @@ pub fn static_props(bsp: &[u8], lump: &[u8]) -> Result<Vec<ModelInstance>> {
         let data = bytes(bsp, u32le(record, 8)? as usize, u32le(record, 12)? as usize)?;
         return parse_static(data, version);
     }
-    Ok(Vec::new())
+    Ok(StaticPropTable::default())
 }
-fn parse_static(data: &[u8], version: u16) -> Result<Vec<ModelInstance>> {
+fn parse_static(data: &[u8], version: u16) -> Result<StaticPropTable> {
     let stride = match version {
         4 => 56,
         5 => 60,
@@ -288,7 +204,17 @@ fn parse_static(data: &[u8], version: u16) -> Result<Vec<ModelInstance>> {
         count.checked_mul(stride).context("prop count overflow")?,
     )?;
     let mut props = Vec::with_capacity(count);
-    for record in records.chunks_exact(stride) {
+    let mut lighting_origins = BTreeMap::new();
+    let mut shadowless = BTreeSet::new();
+    for (index, record) in records.chunks_exact(stride).enumerate() {
+        // StaticPropLump_t stores m_LightingOrigin in world coordinates.
+        if record[31] & 0x02 != 0 {
+            lighting_origins.insert(index, vec3(record, 44)?);
+        }
+        // STATIC_PROP_NO_SHADOW (Source SDK public/gamebspfile.h).
+        if record[31] & 0x10 != 0 {
+            shadowless.insert(index);
+        }
         let name = bytes(dictionary, u16le(record, 24)? as usize * 128, 128)?;
         let name = std::str::from_utf8(&name[..name.iter().position(|&b| b == 0).unwrap_or(128)])?;
         props.push(ModelInstance {
@@ -303,32 +229,56 @@ fn parse_static(data: &[u8], version: u16) -> Result<Vec<ModelInstance>> {
             solid: record[30] != 0,
             solid_mode: Some(record[30]),
             entity: None,
+            look: String::new(),
         });
     }
-    Ok(props)
+    Ok(StaticPropTable {
+        instances: props,
+        lighting_origins,
+        shadowless,
+    })
 }
 mod bodygroups;
 mod chunks;
 mod collision;
-pub use bodygroups::{body_variants, GivenBodies, RUNTIME_BODYGROUPS};
-pub use chunks::used_chunk_models;
+pub use bodygroups::{
+    body_value, body_variants, entity_body, set_body_value, set_bodygroup, GivenBodies,
+    RUNTIME_BODYGROUPS,
+};
+pub use chunks::{
+    brush_break_sound, brush_chunk_set, brush_material, has_prop_data, ragdoll_gibs, shoot_model,
+    shooter_models, used_chunk_models,
+};
+use collision::append_map_collision;
 pub mod ai_activities;
+mod entity_rigs;
 mod geometry;
 mod header;
-pub mod pickups;
+mod hull;
+mod pickups;
+mod prefetch;
+pub use pickups::{
+    canister_model, charger_model, crate_model, physical_pickup, supply_model,
+    BROKEN_CANISTER_MODEL, CANISTER_MODEL, SKYBOX_CANISTER_MODEL,
+};
+pub use prefetch::parallel_map;
 mod prop_data;
 mod root_motion;
+mod runtime_skins;
+pub use runtime_skins::runtime_skins;
+mod static_props;
 pub use ai_activities::{
     class_ai_activities, HUMANOID_AI_ACTIVITIES, METROPOLICE_AI_ACTIVITIES, NPC_BASE_AI_ACTIVITIES,
     ZOMBIE_AI_ACTIVITIES,
 };
 pub use geometry::{read_model_levels, read_model_variant, root_lod_index, ModelLevels};
-pub use pickups::{charger_model, crate_model, supply_model};
-pub use prop_data::resolve_prop_data;
+pub use prop_data::{brush_prop_data, resolve_prop_data, FUNC_BREAKABLE_DAMAGE};
 pub(crate) use root_motion::clip_root_motion;
 #[cfg(test)]
 use root_motion::{animation_motion, model_motion, MotionBudget};
 pub use root_motion::{read_root_motion, MotionSequence};
+use static_props::{append_static_prop_surfaces, PropBatchKey};
+pub use static_props::{lit_color, read_illumination};
 
 pub fn read_model(vfs: &Vfs, path: &str, skin: usize) -> Result<Vec<Surface>> {
     read_model_variant(vfs, path, skin, 0, 0)
@@ -368,25 +318,36 @@ pub fn append_models(world: &mut World, vfs: &Vfs) -> ModelReport {
 
 /// The model instances of the map's point entities: their own model, a weapon script's, an
 /// item's or the class's default.
+/// Whether an entity of this class has its `model` drawn or held for later.
+fn has_entity_model(entity: &modkit_core::Entity) -> bool {
+    let class = entity.class();
+    entity.is_actor()
+        || class.starts_with("weapon_")
+        || class.starts_with("item_")
+        || matches!(
+            class,
+            "env_headcrabcanister"
+                | "prop_physics"
+                | "prop_physics_multiplayer"
+                | "prop_physics_override"
+                | "prop_dynamic"
+                | "prop_dynamic_override"
+                | "prop_door_rotating"
+                | "prop_ragdoll"
+                | "prop_scalable"
+                | "prop_coreball"
+                | "prop_vehicle_airboat"
+                | "prop_vehicle_apc"
+                | "prop_dropship_container"
+                | "raggib"
+                | "prop_vehicle_choreo_generic"
+        )
+}
+
 fn append_entity_models(world: &mut World, vfs: &Vfs) {
+    let mut has_dynamic_phy = BTreeMap::new();
     for (entity_id, entity) in world.entities.iter().enumerate() {
-        if !entity.is_actor()
-            && !entity.class().starts_with("weapon_")
-            && !entity.class().starts_with("item_")
-            && !matches!(
-                entity.class(),
-                "prop_physics"
-                    | "prop_physics_multiplayer"
-                    | "prop_dynamic"
-                    | "prop_dynamic_override"
-                    | "prop_door_rotating"
-                    | "prop_ragdoll"
-                    | "prop_vehicle_airboat"
-                    | "prop_vehicle_apc"
-                    | "prop_dropship_container"
-                    | "raggib"
-            )
-        {
+        if !has_entity_model(entity) {
             continue;
         }
         let default_model = crate::npc_models::map_default_model(entity.class());
@@ -402,19 +363,32 @@ fn append_entity_models(world: &mut World, vfs: &Vfs) {
         } else {
             None
         };
-        let item_model = supply_model(entity.class())
-            .or_else(|| charger_model(entity.class()))
-            .or_else(|| crate_model(entity));
         if let Some(model) = entity
             .get("model")
-            .filter(|m| m.ends_with(".mdl"))
+            .filter(|m| chunks::has_mdl_ext(m))
             .or(script_model.as_deref())
-            .or(item_model)
+            .or_else(|| supply_model(entity.class()))
+            .or_else(|| charger_model(entity.class()))
+            .or_else(|| crate_model(entity))
+            .or_else(|| canister_model(entity.class()))
             .or(default_model)
         {
+            let model_path = model.replace('\\', "/");
+            let background = world.background_entities.contains(&entity_id);
+            let solid = entity.get("solid");
+            // VPhysics dynamic props need model collision data for their static body.
+            let missing_phy = !background
+                && matches!(entity.class(), "prop_dynamic" | "prop_dynamic_override")
+                && solid == Some("6")
+                && !*has_dynamic_phy
+                    .entry(model_path.to_ascii_lowercase())
+                    .or_insert_with(|| {
+                        let stem = chunks::strip_mdl_ext(&model_path);
+                        !matches!(vfs.read_prefix(&format!("{stem}.phy"), 1), Ok(None))
+                    });
             world.model_instances.push(ModelInstance {
-                background: world.background_entities.contains(&entity_id),
-                model: model.replace('\\', "/"),
+                background,
+                model: model_path,
                 origin: entity.origin(),
                 angles: parse_vec3(entity.get("angles").unwrap_or("0 0 0")).unwrap_or(Vec3::ZERO),
                 skin: entity.get("skin").and_then(|s| s.parse().ok()).unwrap_or(0),
@@ -426,17 +400,134 @@ fn append_entity_models(world: &mut World, vfs: &Vfs) {
                     .unwrap_or(1.),
                 kind: pickups::model_kind(entity.class()).into(),
                 // A prop_ragdoll collides through its ragdoll solids, not a model collider.
-                solid: (!entity.class().starts_with("item_") || pickups::solid_item(entity.class()))
-                    && !entity.class().starts_with("weapon_")
+                solid: (!(entity.class().starts_with("item_") || entity.class().starts_with("weapon_"))
+                    || physical_pickup(entity.class())
+                    || charger_model(entity.class()).is_some()
+                    || crate_model(entity).is_some())
+                    // Dormant canisters are SOLID_NONE until launched (SDK Spawn).
+                    && entity.class() != "env_headcrabcanister"
                     && entity.class() != "prop_ragdoll"
+                    // CPropScalable::Spawn makes no solid.
+                    && !matches!(entity.class(), "prop_scalable" | "prop_coreball")
                     // CRagGib::Spawn: FSOLID_NOT_SOLID, then a client ragdoll.
                     && entity.class() != "raggib"
-                    && entity.get("solid").is_none_or(|s| s != "0"),
+                    && solid != Some("0")
+                    && !missing_phy,
                 solid_mode: None,
                 entity: Some(entity_id),
+                look: entity
+                    .get(modkit_core::look::KEY)
+                    .and_then(|changes| modkit_core::look::of(&format!("?{changes}")))
+                    .map(|look| look.name(""))
+                    .unwrap_or_default(),
             });
         }
     }
+}
+
+fn load_surface_materials(world: &mut World, vfs: &Vfs, warnings: &mut Vec<String>) {
+    match crate::surfaceprops::read(vfs) {
+        Ok(table) => world.surface_materials = table,
+        Err(error) => warnings.push(format!("surfaceproperties: {error:#}")),
+    }
+}
+
+fn has_model_physics(kind: &str) -> bool {
+    modkit_core::moves_by_physics(kind)
+        || physical_pickup(kind)
+        || charger_model(kind).is_some()
+        || matches!(kind, "item_ammo_crate" | "item_item_crate")
+}
+
+fn record_npc_mass(
+    entities: &[modkit_core::Entity],
+    model_mass: &mut std::collections::BTreeMap<String, f32>,
+    instance: &ModelInstance,
+    mass: Option<f32>,
+) {
+    let Some(mass) = mass else {
+        return;
+    };
+    let is_npc = instance
+        .entity
+        .and_then(|id| entities.get(id))
+        .is_some_and(modkit_core::Entity::is_actor);
+    if is_npc && !model_mass.contains_key(&instance.asset_key()) {
+        model_mass.insert(instance.asset_key(), mass);
+    }
+}
+
+/// VPhysics props (CPhysicsProp::CreateVPhysics): authored solid parameters and
+/// the authored convex pieces as stored (PhysModelCreate: entity space, any root).
+fn append_instance_physics(
+    physics: &mut BTreeMap<String, modkit_core::PhysicsSolid>,
+    collision: &mut BTreeMap<String, Vec<modkit_core::ConvexPiece>>,
+    vfs: &Vfs,
+    instance: &ModelInstance,
+    report: &mut ModelReport,
+    physics_attempted: &mut BTreeSet<String>,
+    physics_report: &mut (usize, Vec<String>),
+) {
+    if !has_model_physics(&instance.kind)
+        || physics.contains_key(&instance.asset_key())
+        || !physics_attempted.insert(instance.asset_key())
+    {
+        return;
+    }
+    match read_physics(vfs, &instance.model) {
+        Ok(Some((solid, pieces))) => {
+            physics_report.0 += 1;
+            physics.insert(instance.asset_key(), solid);
+            match pieces {
+                Ok(pieces) => {
+                    report.collision_models_loaded += 1;
+                    report.collision_pieces_loaded += pieces.len();
+                    collision.insert(instance.asset_key(), pieces);
+                }
+                Err(error) => physics_report.1.push(format!(
+                    "{}: {error:#}; dynamic prop uses its render hull",
+                    instance.model
+                )),
+            }
+        }
+        Ok(None) if physical_pickup(&instance.kind) => (),
+        Ok(None) => report.collision_models_missing += 1,
+        Err(error) => physics_report
+            .1
+            .push(format!("{}: {error:#}", instance.model)),
+    }
+}
+
+/// Reads every model the world places, removed static props aside.
+fn read_placed(
+    world: &World,
+    vfs: &Vfs,
+    root_lod: usize,
+    report: &mut ModelReport,
+) -> BTreeMap<prefetch::ModelKey, ModelLevels> {
+    let mut seen = BTreeSet::new();
+    let keys: Vec<prefetch::ModelKey> = (world.model_instances.iter().enumerate())
+        .filter(|(index, _)| !world.removed_static_props.contains(index))
+        .map(|(_, i)| (i.model.to_lowercase(), i.skin, i.body))
+        .filter(|key| seen.insert(key.clone()))
+        .collect();
+    let mut cache = BTreeMap::new();
+    for (key, read) in keys.iter().zip(prefetch::read_all(vfs, &keys, root_lod)) {
+        match read {
+            Ok(levels) => drop(cache.insert(key.clone(), levels)),
+            Err(error) => report
+                .errors
+                .push(format!("{} skin {}: {error}", key.0, key.1)),
+        }
+    }
+    report.unique_models = cache.len();
+    cache
+}
+
+/// The skins and bodies that instances can switch to while the game runs.
+fn append_runtime_looks(world: &mut World, vfs: &Vfs, report: &mut ModelReport) {
+    runtime_skins::append(world, vfs, report);
+    bodygroups::append_variants(world, vfs, report);
 }
 
 pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> ModelReport {
@@ -447,13 +538,8 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
         .flatten()
         .and_then(|data| crate::keyvalues::parse(&String::from_utf8_lossy(&data)).ok())
         .unwrap_or_default();
-    world.breakable_chunks = breakable_chunks(&prop_data);
-    match crate::surfaceprops::read(vfs) {
-        Ok(table) => world.surface_materials = table,
-        Err(error) => physics_report
-            .1
-            .push(format!("surfaceproperties: {error:#}")),
-    }
+    prop_data::record_tables(world, &prop_data);
+    load_surface_materials(world, vfs, &mut physics_report.1);
     // VBSP gives each world collision triangle its brush side's $surfaceprop
     // (ivp.cpp ConvertWorldBrushesToPhysCollide); resolve each side material once.
     let side_materials: std::collections::BTreeSet<String> = world
@@ -472,157 +558,70 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
     }
     append_entity_models(world, vfs);
     collision::free_shapeless_props(world, |model| matches!(vfs.read(model), Ok(None)));
-    let mut cache: BTreeMap<(String, usize, i32), Option<ModelLevels>> = BTreeMap::new();
     let mut report = ModelReport::default();
+    let cache = read_placed(world, vfs, root_lod, &mut report);
     let mut collision_attempted = BTreeSet::new();
+    let mut breaks_read = BTreeSet::new();
+    let mut physics_attempted = BTreeSet::new();
     let mut ragdolls_read = BTreeSet::new();
     let mut collision_modes_reported = BTreeSet::new();
-    let mut batches = Surface::batch(world.surfaces.drain(..));
-    for instance in &world.model_instances {
+    // Placed instances only: one whose model failed to read is skipped below.
+    let mut rigs = entity_rigs::load(world, vfs, |i| {
+        cache.contains_key(&(i.model.to_lowercase(), i.skin, i.body))
+    });
+    let mut batches: BTreeMap<PropBatchKey, Surface> = Surface::batch(world.surfaces.drain(..))
+        .into_iter()
+        .map(|((material, lightmap, background), surface)| {
+            ((material, lightmap, background, None), surface)
+        })
+        .collect();
+    let gone = world.removed_static_props.clone();
+    let instances = world.model_instances.iter().enumerate();
+    for (index, instance) in instances.filter(|(index, _)| !gone.contains(index)) {
         let key = (instance.model.to_lowercase(), instance.skin, instance.body);
-        let model = cache.entry(key.clone()).or_insert_with(|| {
-            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                read_model_levels(vfs, &key.0, key.1, key.2, root_lod)
-            })) {
-                Ok(Ok(s)) => {
-                    report.unique_models += 1;
-                    Some(s)
-                }
-                result => {
-                    report.errors.push(format!(
-                        "{} skin {}: {}",
-                        key.0,
-                        key.1,
-                        match result {
-                            Ok(Err(e)) => format!("{e:#}"),
-                            _ => "model reader panicked".into(),
-                        }
-                    ));
-                    None
-                }
-            }
-        });
-        let Some(model) = model else {
+        let Some(model) = cache.get(&key) else {
             continue;
         };
         model.store(instance, (&mut world.model_assets, &mut world.model_lods));
-        collision::warn_unsupported_mode(instance, &mut collision_modes_reported, &mut report);
-        if instance.solid
-            && !instance.background
-            && instance.solid_as_compiled(&world.entities)
-            && collision_attempted.insert(instance.asset_key())
-        {
-            let known = (&mut world.model_collision, &mut world.model_surfaceprops);
-            collision::compiled(vfs, instance, known, &mut report);
+        append_map_collision(
+            &mut world.model_collision,
+            &mut world.model_surfaceprops,
+            vfs,
+            (instance, &world.entities),
+            &mut report,
+            &mut collision_modes_reported,
+            &mut collision_attempted,
+        );
+        record_npc_mass(&world.entities, &mut world.model_mass, instance, model.mass);
+        if let Some(sight) = model.sight {
+            let known = world.model_sight.entry(instance.asset_key());
+            known.or_insert(sight);
         }
-        let known = (&mut world.model_mass, &mut world.model_sight);
-        header::note(vfs, instance, &world.entities, known);
-        // Breakable props: prop_data health from the MDL keyvalues.
-        if instance.kind.starts_with("prop_physics")
-            && !world.model_prop_health.contains_key(&instance.asset_key())
-        {
-            if let Some(data) = vfs
-                .read(&instance.model)
-                .ok()
-                .flatten()
-                .and_then(|mdl| studio_keyvalues(&mdl).ok().flatten())
-                .and_then(|text| resolve_prop_data(&prop_data, &text))
-            {
-                let health = data.health;
-                world.model_prop_health.insert(instance.asset_key(), health);
-                world.model_prop_data.insert(instance.asset_key(), data);
-                // PropBreakableCreateAll's gib list (BuildGibList: the .phy break
-                // blocks); `append_break_physics` preloads the gibs' physics.
-                if health > 0. {
-                    let gibs = crate::phy::read_breaks(vfs, &instance.model);
-                    if !gibs.is_empty() {
-                        world.model_breaks.insert(instance.asset_key(), gibs);
-                    }
-                }
-            }
-        }
-        // VPhysics props (CPhysicsProp::CreateVPhysics): authored solid parameters and
-        // the authored convex pieces as stored (PhysModelCreate: entity space, any root).
-        if modkit_core::moves_by_physics(&instance.kind)
-            && !world.model_physics.contains_key(&instance.asset_key())
-        {
-            match read_physics(vfs, &instance.model) {
-                Ok(Some((solid, pieces))) => {
-                    physics_report.0 += 1;
-                    world.model_physics.insert(instance.asset_key(), solid);
-                    match pieces {
-                        Ok(pieces) => {
-                            report.collision_models_loaded += 1;
-                            report.collision_pieces_loaded += pieces.len();
-                            world.model_collision.insert(instance.asset_key(), pieces);
-                        }
-                        Err(error) => physics_report.1.push(format!(
-                            "{}: {error:#}; dynamic prop uses its render hull",
-                            instance.model
-                        )),
-                    }
-                }
-                Ok(None) => report.collision_models_missing += 1,
-                Err(error) => physics_report
-                    .1
-                    .push(format!("{}: {error:#}", instance.model)),
-            }
-        }
+        // Breakable props: prop_data from the MDL keyvalues, plus .phy break blocks.
+        chunks::record_prop_breaks(
+            (
+                &mut world.model_prop_health,
+                &mut world.model_prop_data,
+                &mut world.model_breaks,
+                &mut breaks_read,
+            ),
+            vfs,
+            &prop_data,
+            instance,
+            model.keyvalues.as_deref(),
+        );
+        append_instance_physics(
+            &mut world.model_physics,
+            &mut world.model_collision,
+            vfs,
+            instance,
+            &mut report,
+            &mut physics_attempted,
+            &mut physics_report,
+        );
         report.instances_loaded += 1;
-        if instance.entity.is_some() && !world.rigs.contains_key(&instance.asset_key()) {
-            let mut wanted = [
-                "ACT_IDLE",
-                // Weapon-translated metrocop idles (weapon_pistol/smg1 acttables).
-                "ACT_IDLE_PISTOL",
-                "ACT_IDLE_SMG1",
-                // Stunstick acttable results for the metrocop shove/baton chain.
-                "ACT_MELEE_ATTACK_SWING",
-                "ACT_IDLE_ANGRY_MELEE",
-                "idle_subtle",
-                "idle_baton",
-                "walk_all",
-                "run_all",
-                "idle",
-                "idle01",
-                "fire",
-                "reload",
-                "draw",
-                "swing",
-                "attack",
-                "death1",
-            ]
-            .into_iter()
-            .map(String::from)
-            .collect::<BTreeSet<_>>();
-            // npc_metropolice AI activities (hl2-simulation ai::metropolice/police and the
-            // weapon acttables): the cloud AI branch requested them at runtime only, so
-            // their sequences were never loaded and every task using them failed.
-            if instance.kind == "npc_metropolice" {
-                wanted.extend(METROPOLICE_AI_ACTIVITIES.iter().map(|a| a.to_lowercase()));
-            }
-            if matches!(
-                instance.kind.as_str(),
-                "npc_citizen" | "npc_barney" | "npc_alyx" | "npc_combine_s"
-            ) {
-                wanted.extend(HUMANOID_AI_ACTIVITIES.iter().map(|a| a.to_lowercase()));
-            }
-            if modkit_core::is_actor_class(&instance.kind) {
-                wanted.extend(NPC_BASE_AI_ACTIVITIES.iter().map(|a| a.to_lowercase()));
-            }
-            wanted.extend(
-                ai_activities::instance_ai_sequences(world, instance)
-                    .iter()
-                    .map(|a| a.to_lowercase()),
-            );
-            // A raggib ragdolls from its sequence 0 (cycle 0).
-            if instance.kind == "raggib" {
-                if let Ok(Some(first)) = crate::animation::first_sequence_name(vfs, &instance.model)
-                {
-                    wanted.insert(first.to_lowercase());
-                }
-            }
-            wanted.extend(ai_activities::placed_sequences(world));
-            match crate::animation::load(vfs, &instance.model, &wanted) {
+        if let Some((model, loaded)) = rigs.remove(&index) {
+            match loaded {
                 Ok(rig) => {
                     report.rigs_loaded += 1;
                     report.clips_loaded += rig.clips.len();
@@ -631,9 +630,7 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
                         .extend(rig.warnings.iter().cloned());
                     world.rigs.insert(instance.asset_key(), rig);
                 }
-                Err(e) => report
-                    .animation_warnings
-                    .push(format!("{}: {e:#}", instance.model)),
+                Err(e) => report.animation_warnings.push(format!("{model}: {e:#}")),
             }
         }
         // NPC deaths become ragdolls (C_BaseAnimating::BecomeRagdollOnClient); map
@@ -662,87 +659,35 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
         let illumination = *world
             .illumination
             .entry(instance.asset_key())
-            .or_insert_with(|| read_illumination(vfs, &instance.model).unwrap_or_default());
+            .or_insert(model.illumination);
         if instance.entity.is_some() {
             continue;
         }
-        let rotate = rotation(instance.angles);
-        // Static props without baked vertex lighting use the light cache at their
-        // illumination origin; evaluate it once per vertex here.
-        let light = world.lighting.as_deref().map(|data| {
-            let origin = instance.origin + rotate * (illumination.position * instance.scale);
-            let mut state = data.state_at(origin);
-            if illumination.ambient_boost() {
-                data.boost(&mut state, origin);
-            }
-            state
-        });
-        for surface in &model.root {
-            let out = batches
-                .entry((
-                    surface.material.clone(),
-                    surface.lightmap,
-                    instance.background,
-                ))
-                .or_insert_with(|| Surface {
-                    flex_source: None,
-                    background: instance.background,
-                    material: surface.material.clone(),
-                    lightmap: surface.lightmap,
-                    vertices: Vec::new(),
-                    indices: Vec::new(),
-                });
-            let base = out.vertices.len() as u32;
-            out.vertices.extend(surface.vertices.iter().map(|v| {
-                let position = instance.origin + rotate * (v.position * instance.scale);
-                let normal = (rotate * v.normal).normalize_or_zero();
-                Vertex {
-                    position,
-                    normal,
-                    color: light
-                        .as_ref()
-                        .map_or(v.color, |state| lit_color(state, position, normal)),
-                    ..v.clone()
-                }
-            }));
-            out.indices.extend(surface.indices.iter().map(|i| base + i));
-        }
+        let geometry = static_props::StaticPropGeometry {
+            illumination,
+            checksum: model.checksum,
+            vfs,
+            root: &model.root,
+        };
+        append_static_prop_surfaces(world, index, instance, geometry, &mut batches);
     }
-    world.surfaces = batches.into_values().collect();
-    bodygroups::append_variants(world, vfs, &mut report);
+    world.surface_cubemap_probes.clear();
+    world.surfaces = Vec::with_capacity(batches.len());
+    for ((_, _, _, cubemap), surface) in batches {
+        let surface_index = world.surfaces.len();
+        if let Some(origin) = cubemap.and_then(|c| world.cubemap_origins.get(c).copied()) {
+            world.surface_cubemap_probes.insert(surface_index, origin);
+        }
+        world.surfaces.push(surface);
+    }
+    if !world.removed_static_props.is_empty() {
+        static_props::drop_removed(world);
+    }
+    append_runtime_looks(world, vfs, &mut report);
     report.physics_solids_loaded = physics_report.0;
     report.surface_materials_loaded = world.surface_materials.len();
     report.collision_warnings.extend(physics_report.1);
     report
-}
-/// Linear vertex lighting as a gamma-encoded byte color (the world shader
-/// multiplies gamma-space texels, then linearizes).
-pub fn lit_color(
-    state: &modkit_core::lighting::LightState,
-    position: Vec3,
-    normal: Vec3,
-) -> [u8; 4] {
-    let light = if normal == Vec3::ZERO {
-        state.ambient.iter().copied().sum::<Vec3>() / 6.
-    } else {
-        state.vertex_light(position, normal, false)
-    };
-    let byte = |c: f32| (c.max(0.).powf(1. / 2.2) * 255.).round().min(255.) as u8;
-    [byte(light.x), byte(light.y), byte(light.z), 255]
-}
-/// studiohdr_t illumposition (offset 92) and flags (offset 152).
-pub fn read_illumination(
-    vfs: &Vfs,
-    model: &str,
-) -> Result<modkit_core::lighting::ModelIllumination> {
-    let mdl = vfs.read(model)?.context("model missing")?;
-    if mdl.get(..4) != Some(b"IDST") {
-        bail!("not a studio model");
-    }
-    Ok(modkit_core::lighting::ModelIllumination {
-        position: crate::vec3(&mdl, 92)?,
-        flags: u32le(&mdl, 152)?,
-    })
 }
 /// Preloads every listed gib model's .phy (skin-0 key) so breaking a prop reads nothing.
 /// Gibs the PHY adapter cannot read (e.g. the cardboard_box00*_gib01 non-identity roots)
@@ -757,6 +702,7 @@ pub fn append_break_physics(world: &mut World, vfs: &Vfs) -> Vec<String> {
         .flatten()
         .map(|gib| gib.model.clone())
         .chain(used_chunk_models(world))
+        .chain(shooter_models(world).into_iter().map(|(model, _)| model))
         .collect();
     for model in models {
         if world.model_physics.contains_key(&format!("{model}#0")) {
@@ -883,7 +829,7 @@ pub fn read_physics(
         Result<Vec<modkit_core::ConvexPiece>>,
     )>,
 > {
-    let stem = model.trim_end_matches(".mdl");
+    let stem = chunks::strip_mdl_ext(model);
     let Some(phy) = vfs.read(&format!("{stem}.phy"))? else {
         return Ok(None);
     };
@@ -905,7 +851,7 @@ pub fn read_ragdoll(
     model: &str,
     rig: &modkit_core::animation::Rig,
 ) -> Result<Option<modkit_core::RagdollModel>> {
-    let stem = model.trim_end_matches(".mdl");
+    let stem = chunks::strip_mdl_ext(model);
     let Some(phy) = vfs.read(&format!("{stem}.phy"))? else {
         return Ok(None);
     };
@@ -922,6 +868,42 @@ pub fn read_ragdoll(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dynamic_props_without_physics_data_keep_the_model_without_vphysics_collision() {
+        let root = std::env::temp_dir().join(format!("hl2rs-model-phy-{}", std::process::id()));
+        let models = root.join("hl2/models");
+        std::fs::create_dir_all(&models).unwrap();
+        std::fs::write(models.join("has.phy"), [1]).unwrap();
+        let vfs = Vfs::mount(&root).unwrap();
+        let prop = |kind: &str, model: &str, solid: &str| modkit_core::Entity {
+            properties: vec![
+                ("classname".into(), kind.into()),
+                ("model".into(), format!("models/{model}.mdl")),
+                ("solid".into(), solid.into()),
+            ],
+        };
+        let mut world = World {
+            entities: vec![
+                prop("prop_dynamic", "missing", "6"),
+                prop("prop_dynamic_override", "has", "6"),
+                prop("prop_dynamic", "missing", "2"),
+                prop("prop_physics", "missing", "6"),
+            ],
+            ..Default::default()
+        };
+        append_entity_models(&mut world, &vfs);
+        std::fs::remove_dir_all(root).unwrap();
+        assert_eq!(
+            world
+                .model_instances
+                .iter()
+                .map(|i| i.solid)
+                .collect::<Vec<_>>(),
+            [false, true, true, true]
+        );
+    }
+
     /// A pistol lying on the map must not leave the cops' pistols without their shot.
     #[test]
     #[ignore = "reads the installed game (HL2_ROOT)"]
@@ -1258,13 +1240,14 @@ mod tests {
         );
         assert!(!levels.lower.is_empty());
         for (i, level) in levels.lower.iter().enumerate() {
-            // A model with a face has no root below the low one, but coarser levels from afar.
-            let alone = read_model_lod(&vfs, "models/barney.mdl", 0, i + 1).unwrap();
-            let (level_count, alone) = (count(&level.surfaces), count(&alone));
-            if i < 2 {
-                assert_eq!(level_count, alone, "level {}", i + 1);
+            // A face's root level stops at Low (`FACE_MAX_ROOT_LOD`), so a root read deeper than
+            // that returns Low; the distance levels keep the coarser geometry.
+            let root = (i + 1).min(2);
+            let alone = read_model_lod(&vfs, "models/barney.mdl", 0, root).unwrap();
+            if root == i + 1 {
+                assert_eq!(count(&level.surfaces), count(&alone), "level {}", i + 1);
             } else {
-                assert!(level_count < alone, "level {}", i + 1);
+                assert!(count(&level.surfaces) < count(&alone), "level {}", i + 1);
             }
             assert!(level.switch_point > 0.);
         }
@@ -1341,6 +1324,32 @@ mod tests {
             .contains_key("idle_subtle"));
     }
     #[test]
+    #[ignore = "requires an owned Half-Life 2 installation"]
+    fn owned_prison_static_prop_probe_origin() {
+        let install = crate::install::discover().unwrap();
+        let vfs = Vfs::mount_game(&install, "hl2").unwrap();
+        let map = vfs.read("maps/d2_prison_03.bsp").unwrap().unwrap();
+        let world = crate::bsp::Bsp::parse(&map)
+            .unwrap()
+            .world("d2_prison_03")
+            .unwrap();
+        for index in [0, 1] {
+            let prop = &world.model_instances[index];
+            let rotate = rotation(prop.angles);
+            let illumination = read_illumination(&vfs, &prop.model).unwrap();
+            let probe =
+                static_props::prop_probe_origin(&world, index, rotate, illumination.position);
+            let model_point = prop.origin + rotate * (illumination.position * prop.scale);
+            if index == 1 {
+                assert_ne!(model_point, probe);
+                assert_eq!(probe, Vec3::new(-2896., 5448., 9.));
+            } else {
+                assert_eq!(probe, model_point);
+            }
+        }
+    }
+
+    #[test]
     fn truncated_static_dictionary_is_rejected() {
         assert!(parse_static(&[1, 0, 0, 0], 6).is_err());
     }
@@ -1352,13 +1361,13 @@ mod tests {
         d[136] = 1;
         d[140..144].copy_from_slice(&42f32.to_le_bytes());
         d[172] = 2;
-        let props = parse_static(&d, 6).unwrap();
+        let props = parse_static(&d, 6).unwrap().instances;
         assert_eq!(props[0].model, "models/test.mdl");
         assert_eq!(props[0].origin.x, 42.);
         assert_eq!(props[0].skin, 2);
     }
     #[test]
-    fn static_prop_solid_modes_are_preserved_in_every_supported_version() {
+    fn static_prop_flags_and_solid_modes_in_every_supported_version() {
         for (version, stride) in [(4, 56), (5, 60), (6, 64)] {
             let mut data = vec![0u8; 140 + 3 * stride];
             data[0] = 1;
@@ -1367,7 +1376,17 @@ mod tests {
             for (i, mode) in [0, 2, 6].into_iter().enumerate() {
                 data[140 + i * stride + 30] = mode;
             }
-            let props = parse_static(&data, version).unwrap();
+            // An unflagged record can contain stale coordinates. A flagged zero is valid.
+            data[140 + 44..140 + 48].copy_from_slice(&59f32.to_le_bytes());
+            data[140 + stride + 31] = 2;
+            data[140 + 2 * stride + 31] = 0x42;
+            let z = 140 + 2 * stride + 52;
+            data[z..z + 4].copy_from_slice(&(-17f32).to_le_bytes());
+            let table = parse_static(&data, version).unwrap();
+            assert_eq!(table.lighting_origins.len(), 2);
+            assert_eq!(table.lighting_origins[&1], Vec3::ZERO);
+            assert_eq!(table.lighting_origins[&2], Vec3::new(0., 0., -17.));
+            let props = table.instances;
             assert_eq!(
                 props.iter().map(|p| p.solid_mode).collect::<Vec<_>>(),
                 vec![Some(0), Some(2), Some(6)]
@@ -1680,5 +1699,157 @@ mod body_tests {
             );
             assert!(triangles(path, 1) > triangles(path, 0), "{path}");
         }
+    }
+    #[test]
+    fn nearest_cubemap_picks_closest_and_breaks_ties_for_earlier() {
+        assert_eq!(static_props::nearest_cubemap(&[], Vec3::ZERO), None);
+        let origins = [Vec3::ZERO, Vec3::X * 100., Vec3::X * 200.];
+        assert_eq!(
+            static_props::nearest_cubemap(&origins, Vec3::X * 120.),
+            Some(1)
+        );
+        assert_eq!(
+            static_props::nearest_cubemap(&origins, Vec3::X * 50.),
+            Some(0)
+        );
+    }
+    #[test]
+    fn append_static_prop_surfaces_splits_by_nearest_cubemap_and_keeps_world_unprobed() {
+        let tri = |material: &str| Surface {
+            background: false,
+            material: material.into(),
+            vertices: vec![modkit_core::Vertex {
+                position: Vec3::ZERO,
+                uv: glam::Vec2::ZERO,
+                color: [255; 4],
+                light_uv: glam::Vec2::ZERO,
+                skin: None,
+                normal: Vec3::Z,
+            }],
+            indices: vec![0, 0, 0],
+            lightmap: Some(0),
+            flex_source: None,
+        };
+        let mut world = World {
+            cubemap_origins: vec![Vec3::ZERO, Vec3::X * 200.],
+            surfaces: vec![tri("concrete/floor01")],
+            model_instances: vec![
+                ModelInstance {
+                    background: false,
+                    model: "models/wall.mdl".into(),
+                    origin: Vec3::X * 10.,
+                    angles: Vec3::ZERO,
+                    skin: 0,
+                    body: 0,
+                    scale: 1.,
+                    kind: "static_prop".into(),
+                    solid: false,
+                    solid_mode: None,
+                    entity: None,
+                    look: String::new(),
+                },
+                ModelInstance {
+                    background: false,
+                    model: "models/wall.mdl".into(),
+                    origin: Vec3::X * 190.,
+                    angles: Vec3::ZERO,
+                    skin: 0,
+                    body: 0,
+                    scale: 1.,
+                    kind: "static_prop".into(),
+                    solid: false,
+                    solid_mode: None,
+                    entity: None,
+                    look: String::new(),
+                },
+            ],
+            ..Default::default()
+        };
+        let root = [Surface {
+            lightmap: None,
+            ..tri("models/props_combine/combine_innerwall001")
+        }];
+        let mut batches: BTreeMap<PropBatchKey, Surface> = Surface::batch(world.surfaces.drain(..))
+            .into_iter()
+            .map(|((m, l, b), s)| ((m, l, b, None), s))
+            .collect();
+        for index in 0..world.model_instances.len() {
+            append_static_prop_surfaces(
+                &world,
+                index,
+                &world.model_instances[index],
+                static_props::StaticPropGeometry {
+                    illumination: Default::default(),
+                    checksum: 0,
+                    vfs: &Vfs::default(),
+                    root: &root,
+                },
+                &mut batches,
+            );
+        }
+        world.surface_cubemap_probes.clear();
+        world.surfaces = Vec::with_capacity(batches.len());
+        for ((_, _, _, cubemap), surface) in batches {
+            let idx = world.surfaces.len();
+            if let Some(origin) = cubemap.and_then(|c| world.cubemap_origins.get(c).copied()) {
+                world.surface_cubemap_probes.insert(idx, origin);
+            }
+            world.surfaces.push(surface);
+        }
+        assert_eq!(world.surfaces.len(), 3);
+        let world_idx = world
+            .surfaces
+            .iter()
+            .position(|s| s.material == "concrete/floor01")
+            .unwrap();
+        assert!(!world.surface_cubemap_probes.contains_key(&world_idx));
+        let mut probes: Vec<_> = world
+            .surfaces
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.material == "models/props_combine/combine_innerwall001")
+            .map(|(i, _)| world.surface_cubemap_probes[&i])
+            .collect();
+        probes.sort_by(|a, b| a.x.total_cmp(&b.x));
+        assert_eq!(probes, vec![Vec3::ZERO, Vec3::X * 200.]);
+    }
+
+    #[test]
+    fn an_entity_gives_its_model_the_look_it_names() {
+        let entity = |look: &str| modkit_core::Entity {
+            properties: vec![
+                ("classname".into(), "prop_dynamic".into()),
+                ("model".into(), "models/m.mdl".into()),
+                ("materiallook".into(), look.into()),
+            ],
+        };
+        let mut world = World {
+            entities: vec![entity("glow=1&tint=1,2,3"), entity("shine=1")],
+            ..Default::default()
+        };
+        append_entity_models(&mut world, &Vfs::default());
+        let looks: Vec<_> = world.model_instances.iter().map(|i| &i.look).collect();
+        assert_eq!(looks, ["?tint=1,2,3&glow=1", ""]);
+    }
+}
+
+#[cfg(test)]
+mod eye_position_tests {
+    use super::*;
+
+    #[test]
+    fn studio_eye_rejects_truncated_mismatched_and_nonfinite_metadata() {
+        let mut data = vec![0u8; 92];
+        data[..4].copy_from_slice(b"IDST");
+        data[4..8].copy_from_slice(&44i32.to_le_bytes());
+        data[76..80].copy_from_slice(&92i32.to_le_bytes());
+        data[88..92].copy_from_slice(&70f32.to_le_bytes());
+        assert_eq!(eye_position(&data).unwrap(), Vec3::new(0., 0., 70.));
+        assert!(eye_position(&data[..91]).is_err());
+        data[88..92].copy_from_slice(&f32::NAN.to_le_bytes());
+        assert!(eye_position(&data).is_err());
+        data[88..92].copy_from_slice(&70f32.to_le_bytes());
+        data[4..8].copy_from_slice(&43i32.to_le_bytes());
+        assert!(eye_position(&data).is_err());
     }
 }

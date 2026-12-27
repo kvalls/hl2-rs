@@ -149,7 +149,7 @@ impl Default for FastState {
     }
 }
 
-/// CFastZombie::MaxYawSpeed.
+/// MaxYawSpeed of CFastZombie.
 pub fn max_yaw_speed(activity: &str) -> f32 {
     match activity {
         "ACT_TURN_LEFT" | "ACT_TURN_RIGHT" => 120.,
@@ -771,7 +771,6 @@ mod tests {
         );
         assert_eq!(cue("Zombie.ScuffLeft"), "");
         assert_eq!(alert_cue(Some(600.)), "NPC_FastZombie.AlertFar");
-        assert_eq!(max_yaw_speed("ACT_RUN"), 160.);
     }
 
     #[test]

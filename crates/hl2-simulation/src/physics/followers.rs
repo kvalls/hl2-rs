@@ -1,8 +1,8 @@
 //! Animated props that are solid bone by bone (`World::bone_followers`; SDK CBoneFollower): each
 //! solid's collider moves with its bone.
 
-use super::{angles, mat4_pose, solids::piece_shape, Physics};
-use glam::Mat4;
+use super::{angles, mat4_pose, solids::piece_shape, Physics, SCALE};
+use glam::{Mat4, Vec3};
 use modkit_core::{ModelInstance, World};
 use rapier3d::prelude::{ColliderBuilder, ColliderHandle};
 
@@ -17,7 +17,12 @@ impl Physics {
     /// Whether the instance is one of these; it has its colliders then. Furniture among the NPCs is
     /// solid in no other way (CNPC_Furniture, genericmonster.cpp): a door without followers stops
     /// nobody, d1_canals_01 has a clip brush in it.
-    pub(super) fn add_followers(&mut self, world: &World, instance: &ModelInstance) -> bool {
+    pub(super) fn add_followers(
+        &mut self,
+        world: &World,
+        instance: &ModelInstance,
+        runtime: bool,
+    ) -> bool {
         let key = instance.asset_key();
         let (Some(id), Some(followers), Some(rig)) = (
             instance.entity,
@@ -38,6 +43,9 @@ impl Physics {
                     .position(mat4_pose(base * bind));
                 let handle = self.colliders.insert(collider);
                 self.npc_collider_contents.insert(handle, 1);
+                if runtime {
+                    self.changed_entity_colliders.push(handle);
+                }
                 parts.push((handle, *bone, bind));
             }
         }
@@ -50,6 +58,30 @@ impl Physics {
     pub(crate) fn follower_props(&self) -> Vec<(usize, String)> {
         let props = self.followers.iter();
         props.map(|(id, f)| (*id, f.asset_key.clone())).collect()
+    }
+
+    /// The entities with followers.
+    pub(crate) fn follower_ids(&self) -> impl Iterator<Item = usize> + '_ {
+        self.followers.keys().copied()
+    }
+
+    pub(super) fn follower_colliders(
+        &self,
+        id: usize,
+    ) -> impl Iterator<Item = ColliderHandle> + '_ {
+        let parts = self.followers.get(&id).map(|f| f.parts.iter());
+        parts.into_iter().flatten().map(|part| part.0)
+    }
+
+    /// Whether the bounds of a solid follower meet a box.
+    pub(crate) fn followers_meet(&self, id: usize, mins: Vec3, maxs: Vec3) -> bool {
+        let mut parts = self.follower_colliders(id);
+        parts.any(|handle| {
+            let part = self.colliders.get(handle).filter(|c| c.is_enabled());
+            part.map(|c| c.compute_aabb()).is_some_and(|b| {
+                (b.mins / SCALE).cmple(maxs).all() && (b.maxs / SCALE).cmpge(mins).all()
+            })
+        })
     }
 
     /// Moves a prop's followers with its skinning matrices in its `frame`.

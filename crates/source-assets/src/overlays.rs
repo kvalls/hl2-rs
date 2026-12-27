@@ -1,5 +1,5 @@
 //! BSP lump 45 info_overlay records (SDK bspfile.h doverlay_t, 352 bytes) and their fragments
-//! on brush faces (retail COverlayMgr brush path; displacement faces are not handled yet).
+//! on brush faces and the raised triangles of displacement faces.
 use crate::{f32le, i16le, i32le, records, u16le, vec3};
 use anyhow::{bail, Result};
 use glam::{Vec2, Vec3};
@@ -67,6 +67,8 @@ pub fn read(lump: &[u8]) -> Result<Vec<Overlay>> {
 pub struct FragmentVertex {
     pub position: Vec3,
     pub uv: Vec2,
+    /// Displacements use the receiver triangle's atlas coordinates.
+    pub light_uv: Option<Vec2>,
 }
 
 /// Distance the engine pushes fragments off their face (retail engine.dll 0x1031d910).
@@ -125,6 +127,7 @@ impl Overlay {
                         let position = on_plane - n * ((normal.dot(on_plane) - distance) / along)
                             + normal * SURFACE_OFFSET;
                         FragmentVertex {
+                            light_uv: None,
                             position,
                             uv: Vec2::new(
                                 self.u[0] + (self.u[1] - self.u[0]) * s,
@@ -137,6 +140,43 @@ impl Overlay {
         }
         out
     }
+    /// Reuse the BSP's checkerboard splits. The projected decal UV and
+    /// the receiving triangle's baked lighting have independent mappings.
+    pub(crate) fn terrain_fragments(
+        &self,
+        surface: &modkit_core::Surface,
+        face_normal: Vec3,
+    ) -> Vec<Vec<FragmentVertex>> {
+        let mut result = Vec::new();
+        for ids in surface.indices.as_chunks::<3>().0 {
+            let [a, b, c] = ids.map(|id| &surface.vertices[id as usize]);
+            let ab = b.position - a.position;
+            let ac = c.position - a.position;
+            let cross = ab.cross(ac);
+            let Some(mut normal) = cross.try_normalize() else {
+                continue;
+            };
+            if normal.dot(face_normal) < 0. {
+                normal = -normal;
+            }
+            let weights = cross / cross.length_squared();
+            for mut polygon in self.fragments(&[a.position, b.position, c.position], normal) {
+                for vertex in &mut polygon {
+                    let hit = vertex.position - normal * SURFACE_OFFSET;
+                    let local = hit - a.position;
+                    let u = local.cross(ac).dot(weights);
+                    let v = ab.cross(local).dot(weights);
+                    vertex.light_uv = Some(
+                        a.light_uv + (b.light_uv - a.light_uv) * u + (c.light_uv - a.light_uv) * v,
+                    );
+                    // Use one offset direction across the grid to keep adjacent edges together.
+                    vertex.position = hit + face_normal * SURFACE_OFFSET;
+                }
+                result.push(polygon);
+            }
+        }
+        result
+    }
 }
 
 fn cross2(a: Vec2, b: Vec2) -> f32 {
@@ -145,6 +185,16 @@ fn cross2(a: Vec2, b: Vec2) -> f32 {
 
 /// Sutherland-Hodgman clip of a polygon by a triangle (either winding).
 fn clip_to_triangle(polygon: &[Vec2], tri: [Vec2; 3]) -> Vec<Vec2> {
+    // Displacements can have hundreds of triangles outside this overlay.
+    let min = tri[0].min(tri[1]).min(tri[2]);
+    let max = tri[0].max(tri[1]).max(tri[2]);
+    if polygon.iter().all(|p| p.x < min.x)
+        || polygon.iter().all(|p| p.y < min.y)
+        || polygon.iter().all(|p| p.x > max.x)
+        || polygon.iter().all(|p| p.y > max.y)
+    {
+        return Vec::new();
+    }
     let winding = cross2(tri[1] - tri[0], tri[2] - tri[0]).signum();
     let mut out = polygon.to_vec();
     for i in 0..3 {
@@ -157,7 +207,8 @@ fn clip_to_triangle(polygon: &[Vec2], tri: [Vec2; 3]) -> Vec<Vec2> {
             if dp >= 0. {
                 out.push(p);
             }
-            if (dp >= 0.) != (dq >= 0.) {
+            // Endpoints on the clip line are already kept as vertices.
+            if (dp < 0. && dq > 0.) || (dp > 0. && dq < 0.) {
                 out.push(p.lerp(q, dp / (dp - dq)));
             }
         }
@@ -264,6 +315,68 @@ mod tests {
         ]
     }
     #[test]
+    fn raised_overlay_interpolates_height_and_lightmap_independently() {
+        let o = flat_overlay([0., 1.], [0., 1.], false);
+        let surface = modkit_core::Surface {
+            background: false,
+            material: String::new(),
+            lightmap: Some(1),
+            flex_source: None,
+            indices: vec![0, 1, 2, 2, 3, 0],
+            vertices: square(16., 0.)
+                .into_iter()
+                .map(|p| modkit_core::Vertex {
+                    position: p + Vec3::Z * (10. + p.x * 0.5),
+                    uv: Vec2::ZERO,
+                    normal: Vec3::Z,
+                    skin: None,
+                    color: [255; 4],
+                    light_uv: Vec2::new(0.25 + p.y / 64., 0.5 - p.x / 64.),
+                })
+                .collect(),
+        };
+        let parts = o.terrain_fragments(&surface, Vec3::Z);
+        assert_eq!(parts.len(), 2);
+        for v in parts.into_iter().flatten() {
+            let p = v.position;
+            assert!((p.z - 10. - p.x * 0.5 - SURFACE_OFFSET).abs() < 1e-4);
+            assert!(v
+                .light_uv
+                .unwrap()
+                .abs_diff_eq(Vec2::new(0.25 + p.y / 64., 0.5 - p.x / 64.), 1e-5));
+            assert!((v.uv.x - (p.x + 8.) / 16.).abs() < 1e-4);
+        }
+    }
+
+    #[test]
+    #[ignore = "requires the owned Half-Life 2 installation"]
+    fn owned_coast_tracks_follow_terrain() {
+        let vfs = crate::vpk::Vfs::mount(&crate::install::discover().unwrap()).unwrap();
+        let bytes = vfs.read("maps/d2_coast_01.bsp").unwrap().unwrap();
+        let world = crate::bsp::Bsp::parse(&bytes)
+            .unwrap()
+            .world("d2_coast_01")
+            .unwrap();
+        let mut min = f32::INFINITY;
+        let mut max = f32::NEG_INFINITY;
+        for track in world
+            .overlays
+            .iter()
+            .filter(|s| s.material == "overlays/dirttrack01a")
+        {
+            assert!(track
+                .lightmap
+                .is_some_and(|page| page < world.lightmaps.len()));
+            for v in &track.vertices {
+                assert!(v.light_uv.is_finite() && v.uv.is_finite());
+                min = min.min(v.position.z);
+                max = max.max(v.position.z);
+            }
+        }
+        assert!(max - min > 32.);
+    }
+
+    #[test]
     fn overlay_inside_one_face_keeps_its_quad_and_texcoords() {
         let o = flat_overlay([0., 1.], [0., 1.], false);
         assert_eq!(o.basis_v(), Vec3::Y);
@@ -298,6 +411,18 @@ mod tests {
         // Tiny or edge-on faces produce nothing.
         assert!(o.fragments(&square(0.5, 0.), Vec3::Z).is_empty());
         assert!(o.fragments(&square(100., 0.), Vec3::X).is_empty());
+    }
+    #[test]
+    fn touching_a_face_edge_or_corner_produces_no_fragment() {
+        let overlay = flat_overlay([0., 1.], [0., 1.], false);
+        let face = square(8., 0.);
+        for offset in [Vec3::new(16., 0., 0.), Vec3::new(16., 12., 0.)] {
+            let touching_face: Vec<_> = face.iter().map(|p| p + offset).collect();
+            assert!(
+                overlay.fragments(&touching_face, Vec3::Z).is_empty(),
+                "zero-area contact at {offset:?} produced geometry"
+            );
+        }
     }
     #[test]
     fn flipped_basis_negates_v_and_quads_map_bilinearly() {

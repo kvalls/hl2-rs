@@ -108,6 +108,8 @@ pub fn class_hull(class: &str) -> Option<HullType> {
         "npc_helicopter" | "npc_combinedropship" => Some(HullType::LargeCentered),
         // CNPC_Vortigaunt::Spawn (SDK hl2/npc_vortigaunt_episodic.cpp, HL2's vortigaunt too).
         "npc_vortigaunt" => Some(HullType::WideHuman),
+        // CNPC_Dog::Spawn.
+        "npc_dog" => Some(HullType::WideHuman),
         _ => None,
     }
 }

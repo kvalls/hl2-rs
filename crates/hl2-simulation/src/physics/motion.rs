@@ -1,13 +1,12 @@
 //! Objects whose motion is off (IPhysicsObject::EnableMotion): props and boxes the map starts that
 //! way, what an input stopped and what a launch stuck in a wall; and what sets them moving: the
 //! map's inputs, a pickup or a punt, a blow, damage (Source SDK server/props.cpp CPhysicsProp,
-//! server/physobj.cpp CPhysBox). Such an object stands on a fixed body, as @OrbitalMan built it in
-//! PR #5, and follows its entity; [`Physics::dynamic`] holds only those that may move.
+//! server/physobj.cpp CPhysBox). Such an object stands on a fixed body and follows its entity; [`Physics::dynamic`] holds only those that may move.
 
 use super::{Physics, DEBRIS_GROUPS, INTERACTIVE_DEBRIS_GROUPS, SCALE};
 use glam::{Quat, Vec3};
 use modkit_core::{Entity, World};
-use rapier3d::prelude::{Pose, RigidBodyBuilder, RigidBodyHandle, RigidBodyType};
+use rapier3d::prelude::{MassProperties, Pose, RigidBodyBuilder, RigidBodyHandle, RigidBodyType};
 use std::collections::{BTreeMap, HashMap};
 
 /// What sets an object moving whose motion is off.
@@ -47,7 +46,7 @@ impl Hold {
     }
 
     /// The hold of an object the map starts with its motion off; `None` when it may move.
-    pub(super) fn of(e: &Entity) -> Option<Self> {
+    pub(crate) fn of(e: &Entity) -> Option<Self> {
         let (hold, starts) = Self::read(e);
         starts.then_some(hold)
     }
@@ -86,6 +85,85 @@ pub(super) fn builder(hold: Option<Hold>) -> RigidBodyBuilder {
 }
 
 impl Physics {
+    /// A motion controller's step on an object: `change` gives what is added to its velocity and
+    /// to its own angular velocity in degrees. An object at rest stays so unless it is woken.
+    pub fn move_in_field(
+        &mut self,
+        id: usize,
+        wake: bool,
+        change: impl Fn(Vec3, Vec3) -> (Vec3, Vec3),
+    ) {
+        let Some(handle) = self.dynamic.get(&id).copied() else {
+            return;
+        };
+        let asleep = self.bodies.get(handle).is_none_or(|b| b.is_sleeping());
+        let Some(state) = self.body_state(handle).filter(|_| wake || !asleep) else {
+            return;
+        };
+        let (added, turned) = change(state.velocity, state.local_angular_degrees);
+        if wake || added != Vec3::ZERO || turned != Vec3::ZERO {
+            self.add_entity_velocity(id, added, turned);
+        }
+    }
+
+    /// Whether an object's motion is off, by the map, an input or a launch that stuck it.
+    pub fn is_motion_disabled(&self, id: usize) -> bool {
+        self.motion.still.contains_key(&id) || self.motion.stuck.contains_key(&id)
+    }
+
+    /// IPhysicsObject::SetVelocity: world units/s and rad/s; the body wakes.
+    pub(crate) fn launch_body(&mut self, body: RigidBodyHandle, velocity: Vec3, spin: Vec3) {
+        if let Some(b) = self.bodies.get_mut(body) {
+            b.set_linvel(super::vector(velocity), true);
+            b.set_angvel(spin, true);
+        }
+    }
+
+    /// Authored mass (kg) even while the body is temporarily `RigidBodyType::Fixed`
+    /// (`body.mass()` returns 0 for Fixed bodies).
+    pub fn authored_mass(&self, id: usize) -> Option<f32> {
+        let body = self.bodies.get(self.object_body(id)?)?;
+        let local = body.mass_properties().local_mprops;
+        if local.inv_mass > 0. {
+            Some(local.mass())
+        } else {
+            let mass = body.mass();
+            (mass > 0.).then_some(mass)
+        }
+    }
+
+    /// IPhysicsObject::SetMass on an entity's body: the inertia goes with the mass. False when
+    /// the entity has no body.
+    pub(crate) fn set_entity_mass(&mut self, id: usize, mass: f32) -> bool {
+        let Some(handle) = self.object_body(id) else {
+            return false;
+        };
+        let Some(body) = self.bodies.get_mut(handle) else {
+            return false;
+        };
+        let props = body.mass_properties().local_mprops;
+        let scale = mass / props.mass().max(1e-6);
+        let changed = MassProperties::with_principal_inertia_frame(
+            props.local_com,
+            mass,
+            props.principal_inertia() * scale,
+            props.principal_inertia_local_frame,
+        );
+        // The colliders carry no density: their mass is the authored additional mass.
+        body.set_additional_mass_properties(changed, true);
+        body.recompute_mass_properties_from_colliders(&self.colliders);
+        self.drag_geometry.remove(&handle);
+        true
+    }
+
+    /// Moves a body's velocity toward `velocity` (units/s) by `share`.
+    pub(crate) fn blend_velocity(&mut self, body: RigidBodyHandle, velocity: Vec3, share: f32) {
+        if let Some(body) = self.bodies.get_mut(body).filter(|b| b.is_dynamic()) {
+            let blended = (velocity * super::SCALE).lerp(body.linvel(), 1. - share);
+            body.set_linvel(blended, true);
+        }
+    }
+
     /// Takes in the body of a prop or box of the map.
     pub(super) fn add_object(&mut self, id: usize, body: RigidBodyHandle, hold: Option<Hold>) {
         match hold {
@@ -105,6 +183,15 @@ impl Physics {
         self.dynamic.get(&id).copied().or_else(still)
     }
 
+    /// Forgets the object whose body goes out of the simulation.
+    pub(super) fn forget_object(&mut self, handle: RigidBodyHandle) {
+        self.motion.still.retain(|_, (body, _)| *body != handle);
+        let own = self.dynamic.iter().find(|(_, body)| **body == handle);
+        if let Some(id) = own.map(|(id, _)| *id) {
+            self.motion.stuck.remove(&id);
+        }
+    }
+
     /// The entity a body belongs to.
     pub(super) fn entity_of_body(&self, body: RigidBodyHandle) -> Option<usize> {
         let collider = *self.bodies.get(body)?.colliders().first()?;
@@ -115,11 +202,11 @@ impl Physics {
     /// An object that may not move stands where its entity is.
     pub(super) fn place_still(&mut self, id: usize, target: Option<Pose>, enabled: bool) {
         let still = self.motion.still.get(&id).map(|(body, _)| *body);
-        let (Some(still), Some(target)) = (still, target) else {
+        let (Some(handle), Some(target)) = (still, target) else {
             return;
         };
-        self.set_body_enabled(still, enabled);
-        let Some(body) = self.bodies.get_mut(still) else {
+        self.set_body_enabled(handle, enabled);
+        let Some(body) = self.bodies.get_mut(handle) else {
             return;
         };
         if *body.position() != target {
@@ -186,12 +273,9 @@ impl Physics {
     /// CanBePickedUpByPhyscannon for an object whose motion is off: the mass (kg) of one that a
     /// pickup or a punt sets moving.
     pub(crate) fn waiting_mass(&self, id: usize) -> Option<f32> {
-        let (body, _) = self
-            .motion
-            .still
-            .get(&id)
-            .filter(|(_, hold)| hold.by_hand)?;
-        Some(self.bodies.get(*body)?.mass())
+        let held = self.motion.still.get(&id);
+        held.filter(|(_, hold)| hold.by_hand)?;
+        self.authored_mass(id)
     }
 
     /// The objects a pickup would set moving.

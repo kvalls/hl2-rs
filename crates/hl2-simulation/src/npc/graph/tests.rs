@@ -1,4 +1,5 @@
-//! Routes over the installed game's maps.
+//! Routes, most of them over the installed game's maps.
+use super::super::tests::{key, make_controller, pose, request, world};
 use super::super::*;
 use crate::entities::Scene;
 use crate::npc_probe::ActorHull;
@@ -12,10 +13,13 @@ struct Map {
     controller: Controller,
 }
 impl Map {
-    fn after(name: &str, (target, input): (&str, &str), seconds: f32) -> Self {
+    fn after(name: &str, input: (&str, &str), seconds: f32) -> Self {
+        Self::of("hl2", name, input, seconds)
+    }
+    fn of(folder: &str, name: &str, (target, input): (&str, &str), seconds: f32) -> Self {
         let game = source_assets::install::discover().unwrap();
-        let vfs = source_assets::vpk::Vfs::mount(&game).unwrap();
-        let data = std::fs::read(game.join(format!("hl2/maps/{name}.bsp"))).unwrap();
+        let vfs = source_assets::vpk::Vfs::mount_game(&game, folder).unwrap();
+        let data = std::fs::read(game.join(format!("{folder}/maps/{name}.bsp"))).unwrap();
         let mut world = (source_assets::bsp::Bsp::parse(&data).unwrap())
             .world(name)
             .unwrap();
@@ -191,4 +195,24 @@ fn owned_graph_older_than_its_map_leads_barney_to_the_railing() {
     let how = (MoveStyle::parse("ACT_RUN").unwrap(), Tolerance::Event);
     let way = map.go("barney", feet, "hint_railing", how);
     assert!(way.is_moving(), "{way:?}");
+}
+
+#[test]
+fn a_mark_over_the_floor_is_walked_to_and_one_on_a_ledge_is_not() {
+    // The mark of Alyx's climb in ep1_citadel_00 hangs over the rubble; half a hull's height
+    // (36) is the most a goal may hang.
+    let physics = Physics::new(&world(vec![]));
+    for (height, arrives) in [(16., true), (35., true), (40., false)] {
+        let mut controller = make_controller(None);
+        let mut feet = Vec3::ZERO;
+        let mark = Vec3::new(74., 0., height);
+        controller.request(key(1), request(mark), pose(feet), &physics, &[]);
+        for _ in 0..200 {
+            for moved in controller.tick(&physics, &[pose(feet)], &[], 0.015, false) {
+                feet = moved.feet;
+            }
+        }
+        let state = controller.status(key(1)).unwrap();
+        assert_eq!(state.is_arrived(), arrives, "{height} {state:?} {feet}");
+    }
 }

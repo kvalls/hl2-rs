@@ -266,7 +266,6 @@ pub fn max_yaw_speed(activity: &str) -> f32 {
         _ => 45.,
     }
 }
-
 /// CNPC_BaseZombie::MeleeAttack1Conditions from the enemy's distance and the facing dot
 /// (GatherAttackConditions: origin to origin, 2D facing) and whether the claw hull
 /// (the zombie's hull made a cube, along the facing for the reach) meets the enemy.

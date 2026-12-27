@@ -1,0 +1,6 @@
+[
+  {"tick":1,"ui":[{"action":"command","command":"sv_cheats 1; notarget"}]},
+  {"tick":20,"label":"whole"},
+  {"tick":30,"ui":[{"action":"command","command":"ent_fire scanner_window Shatter \"0.5 0.5 14\""}]},
+  {"tick":50,"label":"cracked"}
+]

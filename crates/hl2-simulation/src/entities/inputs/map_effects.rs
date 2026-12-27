@@ -16,6 +16,11 @@ pub(super) fn flare(scene: &mut Scene, d: &Delivery) -> bool {
     flares.input((d.id, d.input, d.value), now, &mut scene.sounds)
 }
 
+/// prop_scalable and prop_coreball SetScaleX, SetScaleY and SetScaleZ.
+pub(super) fn scale_prop(scene: &mut Scene, d: &Delivery) -> bool {
+    scene.scalable_prop_input(d.id, d.input, &d.pending.parameter)
+}
+
 /// func_smokevolume's three settings.
 pub(super) fn smoke_volume(scene: &mut Scene, d: &Delivery) -> bool {
     scene.map_effects.smoke.input(d.id, d.input, d.value)

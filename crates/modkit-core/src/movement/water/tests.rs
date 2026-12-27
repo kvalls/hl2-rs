@@ -180,3 +180,96 @@ fn he_wades_ashore_and_stands_on_the_ground_under_water() {
     assert!(player.feet.x > 320., "{}", player.feet);
     assert_eq!((player.water, player.grounded), (WAIST, true));
 }
+
+#[test]
+fn a_shallow_contact_lets_go_without_passing_through_the_wall() {
+    let mut world = basin(900., 0., 0x20);
+    let wall = block(Vec3::new(16., -100., -600.), Vec3::new(24., 100., -300.), 1);
+    world.brushes.push(wall);
+    let mut player = at(Vec3::new(0.5, 0., -500.));
+    player.water = EYES;
+    let aside = Input {
+        side: 1.,
+        ..Input::default()
+    };
+    player.step(aside, &world, TICK);
+    assert!(player.feet.x <= 0. && player.feet.y < 0. && !player.stuck);
+    let ahead = Input {
+        forward: 1.,
+        ..Input::default()
+    };
+    run(&mut player, ahead, &world, 24);
+    assert!(player.feet.x <= 0., "{}", player.feet);
+}
+
+#[test]
+fn the_vertical_keys_and_sprinting_count_in_the_water() {
+    let world = basin(900., 0., 0x20);
+    let swims = |input: Input| {
+        let mut player = at(Vec3::new(-900., 0., -500.));
+        run(&mut player, input, &world, 100);
+        player.velocity
+    };
+    let vertical = |up: f32| {
+        swims(Input {
+            up,
+            ..Input::default()
+        })
+    };
+    assert!(vertical(1.).z > 50. && vertical(-1.).z < -100.);
+    let sprint = swims(Input {
+        forward: 1.,
+        sprint: true,
+        ..Input::default()
+    });
+    assert!((sprint.x - 256.).abs() < 0.1, "{sprint}");
+}
+
+#[test]
+fn a_crouch_in_deep_water_draws_the_feet_up_and_needs_room_to_end() {
+    let mut world = basin(900., 0., 0x20);
+    let mut player = at(Vec3::Z * -500.);
+    let crouch = Input {
+        crouch: true,
+        ..Input::default()
+    };
+    let eye = player.eye().z;
+    run(&mut player, crouch, &world, 2);
+    assert!(player.crouched && !player.grounded && (player.eye().z - eye).abs() < 3.);
+    let feet = player.feet.z;
+    let box_at = |low: f32| {
+        block(
+            Vec3::new(-64., -64., low),
+            Vec3::new(64., 64., low + 16.),
+            1,
+        )
+    };
+    world.brushes.push(box_at(feet + 40.));
+    world.brushes.push(box_at(feet - 30.));
+    run(&mut player, Input::default(), &world, 20);
+    assert!(player.crouched);
+    world.brushes.truncate(2);
+    run(&mut player, Input::default(), &world, 20);
+    assert!(!player.crouched);
+}
+
+#[test]
+fn what_carries_him_carries_him_under_water_too() {
+    let world = basin(900., 0., 0x20);
+    let mut player = at(Vec3::Z * -500.);
+    player.check_water(&world);
+    player.base_velocity = Vec3::new(120., 0., 0.);
+    player.step(Input::default(), &world, TICK);
+    assert!((player.feet.x - 120. * TICK).abs() < 1e-3 && player.velocity.x.abs() < 1e-3);
+    // On the ground, against a step.
+    let world = basin(200., -190., 0x20);
+    let mut player = at(Vec3::new(283., 0., -200.));
+    run(&mut player, Input::default(), &world, 3);
+    assert!(player.grounded);
+    player.base_velocity = Vec3::new(200., 0., 0.);
+    player.step(Input::default(), &world, TICK);
+    assert!(
+        player.feet.x > 283. && player.velocity.x.abs() < 1.,
+        "{player:?}"
+    );
+}

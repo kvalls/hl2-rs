@@ -16,8 +16,10 @@ use rapier3d::prelude::{ColliderBuilder, ColliderHandle, RigidBodyBuilder, Rigid
 pub(super) struct NpcShadow {
     pub collider: ColliderHandle,
     body: RigidBodyHandle,
-    mins: Vec3,
-    maxs: Vec3,
+    pub(super) mins: Vec3,
+    pub(super) maxs: Vec3,
+    /// What last ended a move of it (`npc_contacts`).
+    pub(super) stop: super::npc_contacts::LastStop,
 }
 
 /// The hull box of an instance's entity: its class's, or the one a plain actor names.
@@ -76,17 +78,22 @@ impl Physics {
                 body,
                 mins,
                 maxs,
+                stop: Default::default(),
             },
         );
         collider
     }
 
-    /// The NPCs whose boxes the player's moves go through until this is called again
+    /// The NPCs whose boxes and bones the player's moves go through until this is called again
     /// (COLLISION_GROUP_NPC_ACTOR).
     pub fn player_passes(&mut self, npcs: impl Iterator<Item = usize>) {
         self.player_passes.clear();
-        let hulls = npcs.filter_map(|id| self.npc_hulls.get(&id));
-        self.player_passes.extend(hulls.map(|hull| hull.collider));
+        for id in npcs {
+            self.player_passes
+                .extend(self.npc_hulls.get(&id).map(|hull| hull.collider));
+            let bones: Vec<_> = self.follower_colliders(id).collect();
+            self.player_passes.extend(bones);
+        }
     }
 
     /// Queries see the hull at `origin` at once; what physics moves meets it on its way there

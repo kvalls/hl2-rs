@@ -256,9 +256,12 @@ impl Motor for SceneMotor<'_> {
             }
         };
         let current = yaw_of(self.scene, self.entity);
-        let next = clamp_yaw(self.yaw_speed * 10., current, ideal, self.dt.min(0.2));
+        let rate = self.yaw_speed * 10.;
+        // The think's step, as retail's server takes it, decides whether the NPC faces its ideal;
+        // the body itself turns over the next ticks at the same rate (`Scene::ai_turn`).
+        let next = clamp_yaw(rate, current, ideal, self.dt.min(0.2));
         if next != current {
-            self.scene.ai_set_yaw(self.entity, next);
+            self.scene.ai_turn(self.entity, ideal, rate);
         }
         angle_diff(ideal, next).abs() <= 0.006
     }
@@ -390,6 +393,7 @@ impl Motor for SceneMotor<'_> {
         let fits = |feet: Vec3| sees(feet) && shoots(feet);
         let place = (origin, forward);
         let beside = (self.controller).find_lateral_los(self.physics, me, place, here, query, fits);
+
         let in_range = |place: &Vec3| (min..max).contains(&place.distance(threat_eye));
         beside
             .filter(in_range)
@@ -489,6 +493,9 @@ fn flight_reach(physics: &Physics, leg: (Vec3, Vec3), hull: HullType, id: usize)
     }
 }
 
+/// What stops a flight.
+pub const FLIGHT_MASK: u32 = NPC_SOLID_MASK & !CONTENTS_MONSTER;
+
 /// A hull trace that only the world and props stop: birds pass through NPCs, each other and the
 /// player (HL2COLLISION_GROUP_CROW). NPC colliders are CONTENTS_MONSTER, so the mask leaves them
 /// out in one trace (tracing again past each NPC met cost up to nine sweeps in a swarm).
@@ -513,7 +520,7 @@ pub fn flight_trace_past(
         to,
         hull,
         Query {
-            contents_mask: NPC_SOLID_MASK & !CONTENTS_MONSTER,
+            contents_mask: FLIGHT_MASK,
             excluded_entities: past,
             ..Default::default()
         },
@@ -534,7 +541,7 @@ impl PhysicsSight<'_> {
 }
 impl SightWorld for PhysicsSight<'_> {
     fn visible(&self, from: Vec3, to: Vec3, ignore: &[usize]) -> bool {
-        self.first_solid(from, to, ignore).is_none()
+        !self.physics.sight_blocked(from, to, ignore)
     }
 }
 
@@ -627,6 +634,155 @@ mod tests {
             !sight.visible(Vec3::ZERO, Vec3::X * 200., &[]),
             "wall blocks"
         );
+    }
+    #[test]
+    fn visible_and_first_solid_agree_across_npc_hitbox_supply_and_wall() {
+        use rapier3d::prelude::*;
+        let scale = 1. / 39.37;
+        let world = World {
+            brushes: vec![wall(Vec3::new(150., -50., -50.), Vec3::new(160., 50., 50.))],
+            entities: vec![
+                modkit_core::Entity {
+                    properties: vec![("classname".into(), "npc_citizen".into())],
+                },
+                modkit_core::Entity {
+                    properties: vec![("classname".into(), "item_healthkit".into())],
+                },
+            ],
+            ..Default::default()
+        };
+        let mut physics = Physics::new(&world);
+        // Trace-only NPC hitbox (`NPC_GROUP` / `Group::GROUP_3`) and supply prop at x=50 and x=80.
+        physics.colliders.insert(
+            ColliderBuilder::cuboid(10. * scale, 10. * scale, 10. * scale)
+                .translation(Vec3::new(50. * scale, 0., 0.))
+                .collision_groups(InteractionGroups::new(
+                    Group::GROUP_3,
+                    Group::NONE,
+                    InteractionTestMode::Or,
+                ))
+                .user_data(1),
+        );
+        physics.colliders.insert(
+            ColliderBuilder::cuboid(8. * scale, 8. * scale, 8. * scale)
+                .translation(Vec3::new(80. * scale, 0., 0.))
+                .user_data(2),
+        );
+        physics.refresh_queries();
+        let sight = PhysicsSight {
+            physics: &physics,
+            world: &world,
+        };
+        assert!(sight.visible(Vec3::ZERO, Vec3::X * 120., &[]));
+        assert_eq!(sight.first_solid(Vec3::ZERO, Vec3::X * 120., &[]), None);
+        assert!(!sight.visible(Vec3::ZERO, Vec3::X * 200., &[]));
+        assert!(sight
+            .first_solid(Vec3::ZERO, Vec3::X * 200., &[])
+            .is_some_and(|p| (p.x - 150.).abs() < 0.5));
+    }
+    #[test]
+    fn model_backed_non_npc_blocks_sight_while_model_backed_npc_does_not() {
+        fn mesh_box(min: Vec3, max: Vec3) -> modkit_core::Surface {
+            let vertices = (0..8)
+                .map(|i| modkit_core::Vertex {
+                    normal: Default::default(),
+                    position: Vec3::new(
+                        if i & 1 == 0 { min.x } else { max.x },
+                        if i & 2 == 0 { min.y } else { max.y },
+                        if i & 4 == 0 { min.z } else { max.z },
+                    ),
+                    uv: glam::Vec2::ZERO,
+                    light_uv: glam::Vec2::ZERO,
+                    color: [255; 4],
+                    skin: None,
+                })
+                .collect();
+            modkit_core::Surface {
+                flex_source: None,
+                background: false,
+                material: "synthetic".into(),
+                lightmap: None,
+                vertices,
+                indices: vec![
+                    0, 2, 3, 0, 3, 1, 4, 5, 7, 4, 7, 6, 0, 1, 5, 0, 5, 4, 2, 6, 7, 2, 7, 3, 0, 4,
+                    6, 0, 6, 2, 1, 3, 7, 1, 7, 5,
+                ],
+            }
+        }
+        let npc_inst = modkit_core::ModelInstance {
+            background: false,
+            model: "synthetic_npc_mesh.mdl".into(),
+            origin: Vec3::new(50., 0., 0.),
+            angles: Vec3::ZERO,
+            skin: 0,
+            body: 0,
+            scale: 1.,
+            kind: "npc_citizen".into(),
+            solid: true,
+            solid_mode: Some(2),
+            entity: Some(0),
+            look: String::new(),
+        };
+        let prop_inst = modkit_core::ModelInstance {
+            background: false,
+            model: "synthetic_blocker_prop.mdl".into(),
+            origin: Vec3::new(150., 0., 0.),
+            angles: Vec3::ZERO,
+            skin: 0,
+            body: 0,
+            scale: 1.,
+            kind: "prop_dynamic".into(),
+            solid: true,
+            solid_mode: Some(6),
+            entity: Some(1),
+            look: String::new(),
+        };
+        let mut model_assets = std::collections::BTreeMap::new();
+        model_assets.insert(
+            npc_inst.asset_key(),
+            vec![mesh_box(Vec3::splat(-12.), Vec3::new(12., 12., 72.))],
+        );
+        model_assets.insert(
+            prop_inst.asset_key(),
+            vec![mesh_box(
+                Vec3::new(-10., -24., -24.),
+                Vec3::new(10., 24., 72.),
+            )],
+        );
+        let world = World {
+            entities: vec![
+                modkit_core::Entity {
+                    properties: vec![("classname".into(), "npc_citizen".into())],
+                },
+                modkit_core::Entity {
+                    properties: vec![("classname".into(), "prop_dynamic".into())],
+                },
+            ],
+            model_assets,
+            model_instances: vec![npc_inst, prop_inst],
+            ..Default::default()
+        };
+        let mut physics = Physics::new(&world);
+        physics.refresh_queries();
+        let sight = PhysicsSight {
+            physics: &physics,
+            world: &world,
+        };
+        assert!(
+            sight.visible(Vec3::new(0., 0., 36.), Vec3::new(100., 0., 36.), &[]),
+            "model-backed NPC collider must not block sight"
+        );
+        assert_eq!(
+            sight.first_solid(Vec3::new(0., 0., 36.), Vec3::new(100., 0., 36.), &[]),
+            None
+        );
+        assert!(
+            !sight.visible(Vec3::new(0., 0., 36.), Vec3::new(220., 0., 36.), &[]),
+            "model-backed non-NPC blocker must stop sight"
+        );
+        assert!(sight
+            .first_solid(Vec3::new(0., 0., 36.), Vec3::new(220., 0., 36.), &[])
+            .is_some_and(|p| (p.x - 140.).abs() < 1.0));
     }
     #[test]
     fn placement_drops_to_the_floor_and_rejects_a_wall() {

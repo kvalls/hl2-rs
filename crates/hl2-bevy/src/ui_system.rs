@@ -8,6 +8,8 @@ use bevy::{
     window::{CursorGrabMode, CursorOptions, PrimaryMonitor, PrimaryWindow, Window},
 };
 
+mod native_text;
+
 /// Maps a window cursor position in logical window coordinates to UI canvas coordinates
 /// (game-frame pixels), offsetting for letterbox/pillarbox black stripes, scaling from the
 /// presented size to the frame resolution and filtering out positions outside the frame.
@@ -68,6 +70,11 @@ pub struct UiPlugin;
 impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Update, refresh_display_modes);
+        #[cfg(target_os = "macos")]
+        app.add_systems(
+            Last,
+            native_text::end_composition_on_close.before(bevy::window::close_when_requested),
+        );
         app.add_systems(
             RunFixedMainLoop,
             update_ui
@@ -81,66 +88,53 @@ impl Plugin for UiPlugin {
 type UiInputDevices<'w, 's> = (
     Res<'w, ButtonInput<KeyCode>>,
     Res<'w, ButtonInput<MouseButton>>,
-    MessageReader<'w, 's, bevy::input::keyboard::KeyboardInput>,
+    MessageReader<'w, 's, bevy::window::WindowEvent>,
     MessageReader<'w, 's, bevy::input::mouse::MouseWheel>,
-    Option<Res<'w, Time<Real>>>,
+    (Option<Res<'w, Time<Real>>>, Option<Res<'w, Time<Virtual>>>),
     Option<ResMut<'w, bevy::clipboard::Clipboard>>,
 );
 
 type UiWindow<'w, 's> =
-    Query<'w, 's, (&'static mut Window, &'static mut CursorOptions), With<PrimaryWindow>>;
+    Query<'w, 's, (Entity, &'static mut Window, &'static mut CursorOptions), With<PrimaryWindow>>;
 
 #[allow(clippy::too_many_arguments)]
 pub fn update_ui(
-    (keys, buttons, mut characters, mut wheels, real_time, mut clipboard): UiInputDevices,
+    (keys, buttons, mut characters, mut wheels, (real_time, game_time), mut clipboard): UiInputDevices,
     mut windows: UiWindow,
     video_viewport: Option<Res<VideoViewport>>,
     mut sim: ResMut<crate::simulation::Simulation>,
     mut game: Option<ResMut<crate::gameplay::Gameplay>>,
     mut exit: MessageWriter<AppExit>,
     mut ui: Option<ResMut<crate::ui_host::Console>>,
-    global_volume: Option<ResMut<bevy::audio::GlobalVolume>>,
+    mut global_volume: Option<ResMut<bevy::audio::GlobalVolume>>,
 ) {
-    if keys.just_pressed(KeyCode::F10) {
-        if let Some(ui) = ui.as_deref_mut() {
-            ui.quit_requested = true;
-        }
-        exit.write(AppExit::Success);
-    }
-    let Ok((window, mut cursor)) = windows.single_mut() else {
+    let Ok((window_id, mut window, mut cursor)) = windows.single_mut() else {
         return;
     };
-    let text: String = characters
-        .read()
-        .filter(|e| e.state == bevy::input::ButtonState::Pressed)
-        .filter_map(|e| e.text.as_ref())
-        .map(|s| s.as_str())
-        .collect();
+    let text = native_text::read(characters.read(), window_id, window.ime_enabled);
     let wheel = crate::ui_host::wheel_steps(wheels.read());
     // The UI clock runs every frame, also while a script drives the input (a keep-video
     // confirmation reverts at its timeout).
     if let (Some(ui), Some(game), Some(now)) = (
         ui.as_deref_mut(),
         game.as_deref_mut(),
-        real_time.as_deref().map(Time::elapsed_secs_f64),
+        ui_clock(sim.scripted(), real_time.as_deref(), game_time.as_deref()),
     ) {
-        let effects = ui.source.tick(now);
-        if !effects.is_empty() {
-            sim.console_effects(ui, game, effects);
-        }
+        tick_console(&mut sim, ui, game, now);
+        sync_master_volume(global_volume.as_mut(), &ui.source.config);
     }
     if sim.scripted() {
         return;
     }
     sim.transition = false;
-    sim.focused = window.focused;
     let cancel_selection = keys.just_pressed(KeyCode::Escape)
         && !sim.paused
         && game.as_ref().is_some_and(|g| g.selection.pending.is_some());
     if cancel_selection && let Some(game) = game.as_deref_mut() {
         game.actions.push(crate::gameplay::Action::Cancel);
     }
-    sim.input_claims = Default::default();
+    sim.input_claims = crate::extensions::InputClaims::of_console(ui.as_deref());
+    let pointer = cursor_to_canvas(window.cursor_position(), video_viewport.as_deref(), &window);
     macro_rules! extension_input {
         () => {
             crate::extensions::UiInput {
@@ -149,7 +143,7 @@ pub fn update_ui(
                 text: &text,
                 wheel,
                 delta: real_time.as_deref().map_or(0., |time| time.delta_secs()),
-                window: &window,
+                pointer,
                 cursor: &cursor,
                 selection_cancelled: cancel_selection,
             }
@@ -169,7 +163,7 @@ pub fn update_ui(
     let cancel_selection = cancel_selection || sim.input_claims.escape;
     let overlay_open = sim.input_claims.pointer;
     if let Some(ui) = ui.as_deref_mut() {
-        let before = ui.source.mode();
+        let before = (ui.source.mode(), ui.source.live_console_open());
         resize_canvas(&ui.source.canvas, video_viewport.as_deref(), &window);
         if keys.just_pressed(KeyCode::Escape) && !cancel_selection {
             ui.source.escape_pressed();
@@ -180,14 +174,9 @@ pub fn update_ui(
         if keys.just_pressed(KeyCode::Backquote) {
             ui.source.toggle();
         }
-        if !window.focused && !ui.source.paused() {
-            ui.source.set_mode(hl2_ui::console::Mode::Pause);
-        }
-        if ui.source.mode() == before
+        if (ui.source.mode(), ui.source.live_console_open()) == before
             && let Some(game) = game.as_deref_mut()
         {
-            let pointer =
-                cursor_to_canvas(window.cursor_position(), video_viewport.as_deref(), &window);
             if buttons.just_pressed(MouseButton::Left) {
                 debug!(
                     "[ui] click cursor={:?} window={}x{} (scale {}) focused={} viewport={:?} -> canvas {:?} mode={:?}",
@@ -202,11 +191,10 @@ pub fn update_ui(
                 );
             }
             let modifiers = crate::ui_host::modifiers(&keys);
-            // A clipboard that answers later (not the desktop backends) is not waited for.
-            let paste = modifiers
-                .paste
-                .then(|| clipboard.as_deref_mut()?.fetch_text().poll_result()?.ok())
-                .flatten();
+            let wants_paste = modifiers.paste
+                || buttons.just_released(MouseButton::Left)
+                    && ui.source.clipboard_paste_at(pointer);
+            let paste = read_clipboard(clipboard.as_deref_mut(), wants_paste);
             let bg_debug = ui.source.presentation.capture_menu_navigation
                 && ui.source.mode() != hl2_ui::console::Mode::Console;
             let input = prepare_ui_input(UiInputContext {
@@ -227,62 +215,21 @@ pub fn update_ui(
             {
                 warn!("[ui] console copy failed: {error:?}");
             }
-            let has_apply = effects
-                .iter()
-                .any(|e| matches!(e, hl2_ui::console::Effect::ApplyConfig(_)));
             sim.console_effects(ui, game, effects);
-            if has_apply && let Some(mut gv) = global_volume {
-                *gv = bevy::audio::GlobalVolume::from(bevy::audio::Volume::Linear(
-                    ui.source.config.audio.volume,
-                ));
-            }
+            sync_master_volume(global_volume.as_mut(), &ui.source.config);
         }
         // Applied video settings (`sim.pending_video_config`) are carried out by
         // `video::apply_video_settings`.
-        sim.transition = ui.source.mode() != before;
+        native_text::sync_console_focus(&mut window, &ui.source);
+        sim.transition = ui.source.mode() != before.0;
         sim.paused = ui.source.paused();
-        let cfg = Some(&ui.source.config);
-        if sim.transition || sim.paused {
-            cursor.grab_mode = if sim.paused {
-                CursorGrabMode::None
-            } else {
-                CursorGrabMode::Locked
-            };
-            cursor.visible = sim.paused;
-            sim.jump_suppressed |= crate::input::action_pressed("+jump", &keys, &buttons, cfg);
-        } else if !sim.paused
-            && !overlay_open
-            && buttons.just_pressed(MouseButton::Left)
-            && cursor.grab_mode == CursorGrabMode::None
-        {
-            sim.transition = true;
-            cursor.grab_mode = CursorGrabMode::Locked;
-            cursor.visible = false;
-            sim.jump_suppressed |= crate::input::action_pressed("+jump", &keys, &buttons, cfg);
-        }
-        if !sim.paused && window.focused {
-            if overlay_open {
-                let grab = if buttons.pressed(MouseButton::Right) {
-                    CursorGrabMode::Locked
-                } else {
-                    CursorGrabMode::None
-                };
-                if cursor.grab_mode != grab {
-                    cursor.grab_mode = grab;
-                    cursor.visible = grab == CursorGrabMode::None;
-                }
-            } else if sim.pointer_capture_was_active {
-                cursor.grab_mode = CursorGrabMode::Locked;
-                cursor.visible = false;
-            }
-        }
-        sim.pointer_capture_was_active = overlay_open;
+        capture_pointer(&mut sim, ui, (&mut cursor, &window), (&keys, &buttons));
         if ui.quit_requested {
             exit.write(AppExit::Success);
         }
     } else {
         let cfg = ui.as_ref().map(|u| &u.source.config);
-        if keys.just_pressed(KeyCode::Escape) && !cancel_selection || !window.focused {
+        if keys.just_pressed(KeyCode::Escape) && !cancel_selection {
             sim.transition = !sim.paused;
             sim.paused = true;
             cursor.grab_mode = CursorGrabMode::None;
@@ -311,6 +258,57 @@ pub fn update_ui(
     });
 }
 
+/// Locks the cursor for play and frees it for a menu, or for what claimed the pointer: there the
+/// right button locks it to look around, unless the live console has it (its Edit menu). The
+/// game goes on without the window focus: the cursor is free until the focus is back.
+fn capture_pointer(
+    sim: &mut crate::simulation::Simulation,
+    ui: &crate::ui_host::Console,
+    (cursor, window): (&mut CursorOptions, &Window),
+    (keys, buttons): (&ButtonInput<KeyCode>, &ButtonInput<MouseButton>),
+) {
+    let live = ui.source.live_console_open();
+    let overlay_open = live || sim.input_claims.pointer;
+    let cfg = Some(&ui.source.config);
+    if sim.transition || sim.paused {
+        cursor.grab_mode = if sim.paused {
+            CursorGrabMode::None
+        } else {
+            CursorGrabMode::Locked
+        };
+        cursor.visible = sim.paused;
+        sim.jump_suppressed |= crate::input::action_pressed("+jump", keys, buttons, cfg);
+    } else if !sim.paused
+        && !overlay_open
+        && buttons.just_pressed(MouseButton::Left)
+        && cursor.grab_mode == CursorGrabMode::None
+    {
+        sim.transition = true;
+        cursor.grab_mode = CursorGrabMode::Locked;
+        cursor.visible = false;
+        sim.jump_suppressed |= crate::input::action_pressed("+jump", keys, buttons, cfg);
+    }
+    let free = overlay_open || !window.focused;
+    if !sim.paused {
+        if free {
+            let look = window.focused && !live && buttons.pressed(MouseButton::Right);
+            let grab = if look {
+                CursorGrabMode::Locked
+            } else {
+                CursorGrabMode::None
+            };
+            if cursor.grab_mode != grab {
+                cursor.grab_mode = grab;
+                cursor.visible = grab == CursorGrabMode::None;
+            }
+        } else if sim.pointer_capture_was_active {
+            cursor.grab_mode = CursorGrabMode::Locked;
+            cursor.visible = false;
+        }
+    }
+    sim.pointer_capture_was_active = free;
+}
+
 struct UiInputContext<'a> {
     keys: &'a ButtonInput<KeyCode>,
     buttons: &'a ButtonInput<MouseButton>,
@@ -321,6 +319,62 @@ struct UiInputContext<'a> {
     paste: Option<String>,
     time: Option<f64>,
     bg_debug: bool,
+}
+
+/// The UI clock in seconds: real time for a person, whatever the game's speed; a script's own
+/// time while one plays, so a timeout comes at the same tick however fast the replay runs.
+fn ui_clock(
+    scripted: bool,
+    real: Option<&Time<Real>>,
+    game: Option<&Time<Virtual>>,
+) -> Option<f64> {
+    match (scripted, game) {
+        (true, Some(game)) => Some(game.elapsed_secs_f64()),
+        _ => real.map(Time::elapsed_secs_f64),
+    }
+}
+
+/// One console tick: the UI clock and the command buffer's due commands, plus a finished
+/// `exec` read (its file's commands run before the commands it held).
+fn tick_console(
+    sim: &mut crate::simulation::Simulation,
+    ui: &mut crate::ui_host::Console,
+    game: &mut crate::gameplay::Gameplay,
+    now: f64,
+) {
+    let mut effects = ui.source.tick(now);
+    if let Some(result) = ui.take_finished_exec() {
+        effects.extend(ui.source.complete_exec(result));
+    }
+    if !effects.is_empty() {
+        sim.console_effects(ui, game, effects);
+    }
+}
+
+/// Bevy's master gain follows the stored `volume`, whichever path changed it (the Options
+/// dialog, a typed command, a buffered or exec'd one). It compares through a read so an
+/// unchanged volume does not mark the resource changed.
+fn sync_master_volume(
+    global: Option<&mut ResMut<bevy::audio::GlobalVolume>>,
+    config: &hl2_ui::config::Config,
+) {
+    let want = bevy::audio::Volume::Linear(config.audio.volume);
+    if let Some(global) = global
+        && global.volume != want
+    {
+        **global = bevy::audio::GlobalVolume::from(want);
+    }
+}
+
+fn read_clipboard(
+    clipboard: Option<&mut bevy::clipboard::Clipboard>,
+    requested: bool,
+) -> Option<String> {
+    if !requested {
+        return None;
+    }
+    // Desktop clipboards answer immediately. Do not wait on an asynchronous backend.
+    clipboard?.fetch_text().poll_result()?.ok()
 }
 
 fn prepare_ui_input(ctx: UiInputContext) -> source_ui::input::Input {
@@ -352,8 +406,11 @@ fn prepare_ui_input(ctx: UiInputContext) -> source_ui::input::Input {
         ctrl: ctx.modifiers.ctrl,
         shift: ctx.modifiers.shift,
         alt: ctx.modifiers.alt,
+        command: ctx.modifiers.command,
         paste: ctx.paste,
         copy: ctx.modifiers.copy,
+        cut: ctx.modifiers.cut,
+        undo: ctx.modifiers.undo,
         select_all: ctx.modifiers.select_all,
         keys: ui_keys,
         held_keys: ui_held_keys,
@@ -361,11 +418,15 @@ fn prepare_ui_input(ctx: UiInputContext) -> source_ui::input::Input {
         click: ctx.buttons.just_pressed(MouseButton::Left),
         held: ctx.buttons.pressed(MouseButton::Left),
         released: ctx.buttons.just_released(MouseButton::Left),
+        right_click: ctx.buttons.just_pressed(MouseButton::Right),
         wheel: ctx.wheel,
         binding_keys: crate::ui_host::binding_keys(ctx.keys, ctx.buttons, ctx.wheel),
         time: ctx.time,
     }
 }
+
+#[cfg(test)]
+mod live_console_tests;
 
 #[cfg(test)]
 mod tests {
@@ -459,6 +520,17 @@ mod tests {
     }
 
     #[test]
+    fn the_ui_clock_follows_the_script_only_while_one_plays() {
+        let mut real = Time::<Real>::default();
+        let mut game = Time::<Virtual>::default();
+        real.advance_by(std::time::Duration::from_secs(2));
+        game.advance_by(std::time::Duration::from_secs(32));
+        assert_eq!(ui_clock(false, Some(&real), Some(&game)), Some(2.));
+        assert_eq!(ui_clock(true, Some(&real), Some(&game)), Some(32.));
+        assert_eq!(ui_clock(false, None, Some(&game)), None);
+    }
+
+    #[test]
     fn update_ui_system_resizes_canvas_and_syncs_mode() {
         let mut app = App::new();
         app.insert_resource(crate::simulation::Simulation::new(
@@ -486,7 +558,7 @@ mod tests {
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<ButtonInput<MouseButton>>()
         .add_message::<AppExit>()
-        .add_message::<bevy::input::keyboard::KeyboardInput>()
+        .add_message::<bevy::window::WindowEvent>()
         .add_message::<bevy::input::mouse::MouseWheel>();
 
         app.world_mut().spawn((
@@ -559,7 +631,7 @@ mod tests {
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<ButtonInput<MouseButton>>()
         .add_message::<AppExit>()
-        .add_message::<bevy::input::keyboard::KeyboardInput>()
+        .add_message::<bevy::window::WindowEvent>()
         .add_message::<bevy::input::mouse::MouseWheel>();
 
         app.world_mut().spawn((
@@ -604,7 +676,7 @@ mod tests {
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<ButtonInput<MouseButton>>()
         .add_message::<AppExit>()
-        .add_message::<bevy::input::keyboard::KeyboardInput>()
+        .add_message::<bevy::window::WindowEvent>()
         .add_message::<bevy::input::mouse::MouseWheel>();
         app.world_mut().spawn((
             Window {

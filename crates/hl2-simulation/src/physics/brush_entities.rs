@@ -7,7 +7,8 @@ use modkit_core::Trace;
 use modkit_core::World;
 use rapier3d::prelude::{ActiveHooks, ColliderBuilder};
 
-mod pushers;
+pub(super) mod pushers;
+mod strikes;
 
 impl Physics {
     /// One collider per brush of each solid brush entity, at its spawn pose. A brush with no
@@ -18,45 +19,76 @@ impl Physics {
     /// dynamic body instead (physbox.rs).
     pub(super) fn add_brush_entity_colliders(&mut self, world: &World) {
         self.add_vehicle_clips(world);
-        for (id, e) in world.entities.iter().enumerate() {
-            self.note_entity_sight(id, e);
-            let model = e
-                .get("model")
-                .and_then(|m| m.strip_prefix('*'))
-                .and_then(|s| s.parse::<usize>().ok())
-                .and_then(|model| world.brush_models.iter().find(|m| m.id == model));
-            let Some(model) = model.filter(|_| solid(e)) else {
+        for id in 0..world.entities.len() {
+            self.add_brush_entity_with(world, id);
+        }
+    }
+
+    /// A brush entity created after the map loaded (its `BrushModel` already in the world):
+    /// the colliders a map entity of the same keys gets. Queries see them after the next
+    /// `refresh_entity_queries`.
+    pub fn add_brush_entity(&mut self, world: &World, id: usize) {
+        self.add_brush_entity_with(world, id);
+        let added = self.entity_colliders.get(&id).cloned().unwrap_or_default();
+        self.changed_entity_colliders.extend(added);
+    }
+
+    /// Frees a brush entity's fixed colliders (its entity is killed by the caller). A
+    /// func_physbox simulated as a dynamic body is left whole: the kill disables its body as
+    /// for any killed prop (`set_entity`), so its body, motion and material tables stay
+    /// consistent.
+    pub fn remove_brush_entity(&mut self, id: usize) {
+        if self.object_body(id).is_some() {
+            return;
+        }
+        for c in self.entity_colliders.remove(&id).unwrap_or_default() {
+            self.forget_fixed_collider(c);
+        }
+    }
+
+    fn add_brush_entity_with(&mut self, world: &World, id: usize) {
+        let e = &world.entities[id];
+        self.note_entity_sight(id, e);
+        let model = e
+            .get("model")
+            .and_then(|m| m.strip_prefix('*'))
+            .and_then(|s| s.parse::<usize>().ok())
+            .and_then(|model| world.brush_models.iter().find(|m| m.id == model));
+        let Some(model) = model.filter(|_| solid(e)) else {
+            return;
+        };
+        let spawn = modkit_core::parse_vec3(e.get("angles").unwrap_or("0 0 0"));
+        let position = pose(e.origin(), angles(spawn.unwrap_or(Vec3::ZERO)));
+        if self.add_physbox(world, id, e, model, position) {
+            return;
+        }
+        let passed = crate::entities::pushers::passes_player(e);
+        for b in &model.brushes {
+            let Some(shape) = brush_shape(b) else {
                 continue;
             };
-            let spawn = modkit_core::parse_vec3(e.get("angles").unwrap_or("0 0 0"));
-            let position = pose(e.origin(), angles(spawn.unwrap_or(Vec3::ZERO)));
-            if self.add_physbox(world, id, e, model, position) {
-                continue;
-            }
-            for b in &model.brushes {
-                let Some(shape) = brush_shape(b) else {
-                    continue;
-                };
-                let clip = b.contents & MASK_SOLID == 0;
-                let builder = ColliderBuilder::new(shape)
-                    .position(position)
-                    .user_data(id as u128 + 1)
-                    .friction(0.8);
-                let c = self.colliders.insert(if clip {
-                    builder.active_hooks(ActiveHooks::FILTER_CONTACT_PAIRS)
-                } else {
-                    builder
-                });
-                if clip {
-                    self.world_sides.clip_brushes.insert(c);
-                    self.world_brush_contents.insert(c, b.contents);
-                    if b.contents & PLAYER_BRUSH_MASK != 0 {
-                        self.entity_player_clips.push(c);
-                    }
+            let clip = b.contents & MASK_SOLID == 0;
+            let builder = ColliderBuilder::new(shape)
+                .position(position)
+                .user_data(id as u128 + 1)
+                .friction(0.8);
+            let c = self.colliders.insert(if clip {
+                builder.active_hooks(ActiveHooks::FILTER_CONTACT_PAIRS)
+            } else {
+                builder
+            });
+            if clip {
+                self.world_sides.clip_brushes.insert(c);
+                self.world_brush_contents.insert(c, b.contents);
+                if b.contents & PLAYER_BRUSH_MASK != 0 {
+                    self.entity_player_clips.push(c);
                 }
-                self.entity_colliders.entry(id).or_default().push(c);
-                self.npc_collider_contents.insert(c, b.contents);
             }
+            if passed {
+                self.hidden.passed.insert(c);
+            }
+            self.entity_colliders.entry(id).or_default().push(c);
+            self.npc_collider_contents.insert(c, b.contents);
         }
     }
 
@@ -78,6 +110,9 @@ impl Physics {
             let Some(collider) = self.colliders.get(handle).filter(|c| c.is_enabled()) else {
                 continue;
             };
+            if self.is_trace_only(handle) {
+                continue;
+            }
             let aabb = collider.compute_aabb();
             let (lo, hi) = (aabb.mins / super::SCALE, aabb.maxs / super::SCALE);
             if lo.x > high.x || lo.y > high.y || lo.z > high.z {

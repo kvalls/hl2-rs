@@ -53,7 +53,7 @@
     "label": "enter-episode-two"
   },
   {
-    "tick": 700,
+    "tick": 83,
     "ui": [
       {
         "action": "command",
@@ -63,7 +63,7 @@
     "label": "map-hl2"
   },
   {
-    "tick": 2000,
+    "tick": 143,
     "ui": [
       {
         "action": "escape"
@@ -72,7 +72,7 @@
     "label": "pause"
   },
   {
-    "tick": 2002,
+    "tick": 145,
     "ui": [
       {
         "action": "input",
@@ -85,7 +85,7 @@
     ]
   },
   {
-    "tick": 2003,
+    "tick": 146,
     "ui": [
       {
         "action": "input",
@@ -98,7 +98,7 @@
     ]
   },
   {
-    "tick": 2004,
+    "tick": 147,
     "ui": [
       {
         "action": "input",
@@ -112,7 +112,7 @@
     "label": "return-to-main-menu"
   },
   {
-    "tick": 2010,
+    "tick": 153,
     "ui": [
       {
         "action": "input",
@@ -126,17 +126,17 @@
     "label": "confirm"
   },
   {
-    "tick": 2800,
+    "tick": 213,
     "ui": [
       {
         "action": "command",
-        "command": "background_map"
+        "command": "echo"
       }
     ],
     "label": "settle"
   },
   {
-    "tick": 2808,
+    "tick": 221,
     "ui": [
       {
         "action": "input",
@@ -149,7 +149,7 @@
     ]
   },
   {
-    "tick": 2810,
+    "tick": 223,
     "ui": [
       {
         "action": "input",
@@ -162,7 +162,7 @@
     ]
   },
   {
-    "tick": 2811,
+    "tick": 224,
     "ui": [
       {
         "action": "input",
@@ -175,7 +175,7 @@
     ]
   },
   {
-    "tick": 2812,
+    "tick": 225,
     "ui": [
       {
         "action": "input",
@@ -188,7 +188,7 @@
     ]
   },
   {
-    "tick": 2900,
+    "tick": 285,
     "label": "chapters-after-return"
   }
 ]

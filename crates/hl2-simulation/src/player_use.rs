@@ -1,7 +1,7 @@
 //! What the player's Use key reaches, after `CBasePlayer::FindUseEntity` (Source SDK
 //! `game/shared/baseplayer_shared.cpp`): the thing under the crosshair, else what boxes swept
 //! below and above it meet, else a usable thing near the line of view. Props, buttons, doors,
-//! wheels and characters all go through this one search. By @OrbitalMan (PR #5, 03ec2e68).
+//! chargers and characters all go through this one search.
 use crate::{
     entities::{buttons, number, Scene},
     grab,
@@ -9,12 +9,14 @@ use crate::{
     player_pickup::can_pickup,
 };
 use glam::Vec3;
-use modkit_core::{Entity, World};
+use modkit_core::{movement::Player, Entity, World};
 
 /// CHL2_Player::PlayerUse: something to use is there (a character answers for himself), or nothing.
 pub const SOUNDS: [&str; 2] = ["HL2Player.Use", "HL2Player.UseDeny"];
 /// PLAYER_USE_RADIUS (baseplayer_shared.h).
 pub const USE_RADIUS: f32 = 80.;
+/// VEC_VIEW.
+const EYE_HEIGHT: f32 = 64.;
 /// FindUseEntity's down tangents after the forward line (45, 30, 20, 15, 10, -10, -15).
 const TANGENTS: [f32; 7] = [
     1.,
@@ -47,6 +49,8 @@ pub(crate) const ALLIES: &[&str] = &[
 ];
 /// Usable too, but no allies: not through rails, nor picked out of a group.
 const OTHER_USABLE_NPCS: &[&str] = &["npc_metropolice", "npc_turret_floor"];
+/// The ones with an OnPlayerUse output.
+const NPCS_THAT_TELL_USE: &[&str] = &["npc_citizen", "npc_alyx", "npc_barney", "npc_vortigaunt"];
 
 /// Where the player looks from.
 #[derive(Clone, Copy, Debug)]
@@ -58,6 +62,15 @@ pub struct UseView {
 }
 
 impl UseView {
+    /// The view of a player who stands or, in `fly`, hangs in the air with the feet that
+    /// go with the eye.
+    pub fn of(player: &Player, eye: Vec3, forward: Vec3, fly: bool) -> Self {
+        match fly {
+            true => Self::new(eye, forward, eye - Vec3::Z * EYE_HEIGHT, false),
+            false => Self::new(eye, forward, player.feet, player.crouched),
+        }
+    }
+
     pub fn new(eye: Vec3, forward: Vec3, feet: Vec3, crouched: bool) -> Self {
         let height = if crouched { 36. } else { 72. };
         Self {
@@ -167,6 +180,7 @@ impl Scene {
             "func_door" | "func_door_rotating" => when(flags & DOOR_USABLE != 0, Caps::NEAR),
             "prop_door_rotating" => when(flags & DOOR_IGNORES_USE == 0, Caps::NEAR),
             "item_ammo_crate" | crate::vehicles::AIRBOAT => Caps::NEAR,
+            crate::entities::vehicles::CLASS => Caps::PRESS,
             class if crate::func_tank::CLASSES.contains(&class) => Caps::NEAR,
             "func_brush" | "func_monitor" => when(flags & BRUSH_IGNORES_USE == 0, Caps::PRESS),
             // FCAP_DIRECTIONAL_USE: it takes the press, though no one drives it here.
@@ -350,6 +364,18 @@ impl Scene {
         hit.map(|hit| hit.entity)
             .filter(|other| self.ally(world, *other))
             .unwrap_or(id)
+    }
+
+    /// OnPlayerUse of the props, physics boxes and characters that have it.
+    pub fn tell_use(&mut self, world: &World, id: usize) {
+        let tells = world.entities.get(id).is_some_and(|e| match e.class() {
+            "func_physbox" => flags(e) & PHYSBOX_TELLS_USE != 0,
+            class if class.starts_with("prop_physics") => flags(e) & PROP_TELLS_USE != 0,
+            class => NPCS_THAT_TELL_USE.contains(&class),
+        });
+        if tells {
+            self.fire(id, "OnPlayerUse", usize::MAX);
+        }
     }
 }
 

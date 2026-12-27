@@ -46,13 +46,6 @@ pub struct DetailStyle {
     pub style: u8,
 }
 
-impl crate::bsp::Bsp {
-    /// Moves the map's detail props out; why they could not be read, as an error.
-    pub fn take_detail_props(&mut self) -> Result<DetailProps, String> {
-        std::mem::replace(&mut self.details, Ok(DetailProps::default()))
-    }
-}
-
 const DPRP: u32 = 0x6470_7270;
 const DPLT: u32 = 0x6470_6c74;
 const DPLH: u32 = 0x6470_6c68;

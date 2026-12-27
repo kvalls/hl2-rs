@@ -1,31 +1,13 @@
+mod bench;
+mod constraints;
+mod hitboxes;
 mod ragdolls;
+mod rays;
+mod runtime_spawns;
+mod shadow;
 mod sight;
 use super::*;
-use modkit_core::movement::CollisionWorld;
-#[test]
-fn a_spawned_npc_hull_blocks_rays_and_follows_its_state() {
-    let world = World::default();
-    let mut physics = Physics::new(&world);
-    physics.add_entity_hull(
-        7,
-        Vec3::new(-13., -13., 0.),
-        Vec3::new(13., 13., 72.),
-        Vec3::new(100., 0., 0.),
-    );
-    physics.refresh_entity_queries();
-    let hit = physics.projectile_ray(Vec3::new(0., 0., 36.), Vec3::new(200., 0., 36.), &[]);
-    assert_eq!(hit.map(|h| h.entity), Some(7));
-    assert!(
-        (hit.unwrap().position.x - 87.).abs() < 0.5,
-        "front face at 100 - 13"
-    );
-    physics.set_entity(7, Vec3::new(100., 200., 0.), Quat::IDENTITY, true);
-    physics.refresh_entity_queries();
-    assert!(physics
-        .projectile_ray(Vec3::new(0., 0., 36.), Vec3::new(200., 0., 36.), &[])
-        .is_none());
-}
-use modkit_core::movement::{Input, Player, TICK};
+use modkit_core::movement::{CollisionWorld, Input, Player, TICK};
 fn box_surface(min: Vec3, max: Vec3) -> Surface {
     let vertices = (0..8)
         .map(|i| modkit_core::Vertex {
@@ -70,6 +52,7 @@ fn door_world() -> World {
         solid: true,
         solid_mode: None,
         entity: Some(0),
+        look: String::new(),
     };
     let idle = Pose {
         position: Vec3::new(-1., -1., 0.),
@@ -255,6 +238,7 @@ fn runtime_spawn_copies_a_template_npc_with_hull_and_trace_shape() {
         solid: true,
         solid_mode: Some(2),
         entity: Some(0),
+        look: String::new(),
     };
     let key = instance.asset_key();
     let mut world = World {
@@ -327,6 +311,7 @@ fn furniture_without_followers_stops_nobody() {
             solid: true,
             solid_mode: Some(6),
             entity: Some(0),
+            look: String::new(),
         };
         let door = box_surface(Vec3::new(-2., -50., 0.), Vec3::new(2., 50., 100.));
         let world = World {
@@ -362,6 +347,7 @@ fn npc_hull_box_carries_the_player_while_traces_hit_the_model_shape() {
         solid: true,
         solid_mode: Some(2),
         entity: Some(0),
+        look: String::new(),
     };
     let key = instance.asset_key();
     let world = World {
@@ -432,9 +418,8 @@ fn npc_hull_box_carries_the_player_while_traces_hit_the_model_shape() {
             .any(|c| c.entities.contains(&Some(0)));
     }
     assert!(struck);
-    // The model-shaped hitboxes never form contact pairs with props (Rapier
-    // enables a pair when either side's collision types allow it): a box placed
-    // across the model column's face touches only the hull.
+    // The model-shaped hitboxes are trace-only, without any contact pair: a box
+    // placed across the model column's face touches only the hull.
     let inside = physics.bodies.insert(
         RigidBodyBuilder::dynamic()
             .translation(Vec3::new(4. * SCALE, 0., 30. * SCALE))
@@ -447,9 +432,7 @@ fn npc_hull_box_carries_the_player_while_traces_hit_the_model_shape() {
     );
     physics.tick(TICK);
     assert!(physics.narrow.contact_pairs().all(|pair| {
-        !physics.npc_hitboxes.contains(&pair.collider1)
-            && !physics.npc_hitboxes.contains(&pair.collider2)
-            || !pair.has_any_active_contact()
+        !physics.is_trace_only(pair.collider1) && !physics.is_trace_only(pair.collider2)
     }));
     physics.remove_body(inside);
     let x = physics.bodies[body].translation().x / SCALE;
@@ -478,6 +461,7 @@ pub(crate) fn native_prop_world() -> World {
         solid: true,
         solid_mode: Some(6),
         entity: None,
+        look: String::new(),
     };
     let piece = |min, max| {
         let surface = box_surface(min, max);
@@ -564,28 +548,6 @@ fn invalid_native_piece_falls_back_as_a_whole_and_dynamic_props_keep_prior_polic
     assert_eq!(dynamic.bodies.len(), 1);
     assert_eq!(dynamic.native_shape_count, 0);
     assert_eq!(dynamic.native_shape_fallbacks, 0);
-}
-/// The synthetic prop (body z 20..60 around (100, 200)) as a named prop_physics
-/// plus one constraint entity (synthetic keyvalues, not game data).
-fn constrained_prop(constraint: &[(&str, &str)]) -> (Physics, RigidBodyHandle) {
-    let mut world = native_prop_world();
-    world.model_instances[0].kind = "prop_physics".into();
-    world.model_instances[0].entity = Some(0);
-    world.entities.push(modkit_core::Entity {
-        properties: vec![
-            ("classname".into(), "prop_physics".into()),
-            ("targetname".into(), "block".into()),
-        ],
-    });
-    world.entities.push(modkit_core::Entity {
-        properties: constraint
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect(),
-    });
-    let physics = Physics::new(&world);
-    let body = physics.dynamic[&0];
-    (physics, body)
 }
 #[test]
 fn debris_props_let_the_player_through_but_stop_picks() {
@@ -775,44 +737,6 @@ fn a_prop_created_asleep_stays_asleep_on_fixed_geometry() {
     }
 }
 #[test]
-fn hinged_prop_keeps_its_pivot() {
-    let (mut physics, body) = constrained_prop(&[
-        ("classname", "phys_hinge"),
-        ("attach1", "block"),
-        ("origin", "100 200 60"),
-        ("hingeaxis", "100 210 60"),
-        ("hingefriction", "0.05"),
-        ("spawnflags", "1"),
-    ]);
-    assert_eq!(
-        (physics.constraints, physics.constraint_errors.len()),
-        (1, 0)
-    );
-    let pivot = physics.bodies[body]
-        .position()
-        .inverse_transform_point(vector(Vec3::new(100., 200., 60.)));
-    // A push off the hinge axis: it swings about it instead of falling.
-    physics.bodies[body].set_linvel(Vec3::new(2., 0., 0.), true);
-    for _ in 0..200 {
-        physics.tick(TICK);
-    }
-    let held = physics.bodies[body].position() * pivot;
-    let held = Vec3::new(held.x, held.y, held.z) / SCALE;
-    assert!(held.distance(Vec3::new(100., 200., 60.)) < 0.5, "{held}");
-    let state = physics.body_state(body).unwrap();
-    assert!(state.position.z > 10., "fell: {}", state.position);
-    // Unknown attachments are reported, not joined.
-    let (physics, _) = constrained_prop(&[
-        ("classname", "phys_ballsocket"),
-        ("attach1", "nothing"),
-        ("origin", "0 0 0"),
-    ]);
-    assert_eq!(
-        (physics.constraints, physics.constraint_errors.len()),
-        (0, 1)
-    );
-}
-#[test]
 fn authored_vphysics_props_use_phy_mass_pieces_damping_and_surface_material() {
     // Synthetic parameters (not read from a game file).
     let mut world = native_prop_world();
@@ -874,6 +798,82 @@ fn authored_vphysics_props_use_phy_mass_pieces_damping_and_surface_material() {
     // 2x mass and a 0.5 / 2 inertia multiplier: half the tensor.
     assert!((scaled_inertia - inertia * 0.5).length() < inertia.length() * 1e-3);
 }
+#[test]
+fn a_vehicle_that_ignores_the_player_stops_only_the_use_trace() {
+    for ignores in [false, true] {
+        let mut world = native_prop_world();
+        let class = crate::entities::vehicles::CLASS;
+        let instance = &mut world.model_instances[0];
+        instance.kind = class.into();
+        instance.entity = Some(0);
+        world.entities.push(modkit_core::Entity {
+            properties: vec![
+                ("classname".into(), class.into()),
+                ("ignoreplayer".into(), i32::from(ignores).to_string()),
+            ],
+        });
+        let mut physics = Physics::new(&world);
+        physics.tick(0.015);
+        let (mins, maxs) = physics.entity_world_bounds(0).expect("vehicle collider");
+        let center = (mins + maxs) / 2.;
+        let start = center - Vec3::X * (maxs.x - mins.x + 40.);
+        let hit = physics.use_ray(start, Vec3::X, 1000.);
+        assert_eq!(hit.map(|h| h.entity), Some(0));
+        let half = Vec3::splat(4.);
+        let moved = physics.trace_hull(start, center, -half, half);
+        assert_eq!(moved.fraction == 1., ignores, "{moved:?}");
+    }
+}
+#[test]
+fn loose_pickups_use_the_weapon_collision_group_and_disable_when_collected() {
+    for class in [
+        "item_battery",
+        "item_healthkit",
+        "item_ammo_ar2",
+        "weapon_ar2",
+    ] {
+        let mut world = native_prop_world();
+        let instance = &mut world.model_instances[0];
+        instance.kind = class.into();
+        instance.entity = Some(0);
+        world.model_physics.insert(
+            instance.asset_key(),
+            modkit_core::PhysicsSolid {
+                mass: 3.,
+                ..Default::default()
+            },
+        );
+        world.entities.push(modkit_core::Entity {
+            properties: vec![("classname".into(), class.into())],
+        });
+
+        let mut physics = Physics::new(&world);
+        let handle = physics.entity_body(0).expect("pickup rigid body");
+        assert!((physics.entity_mass(0).unwrap() - 3.).abs() < 0.001);
+        assert_eq!(
+            crate::player_pickup::can_pickup(&world, &physics, 0),
+            class.starts_with("item_"),
+        );
+        let colliders = physics.bodies[handle].colliders().to_vec();
+        assert_eq!(colliders.len(), 2);
+        assert!(colliders
+            .iter()
+            .all(|&h| physics.colliders[h].collision_groups() == WEAPON_GROUPS));
+        physics.set_entity(0, Vec3::ZERO, Quat::IDENTITY, false);
+        assert!(!physics.bodies[handle].is_enabled());
+        assert!(colliders
+            .iter()
+            .all(|&h| !physics.colliders[h].is_enabled()));
+
+        world.entities[0]
+            .properties
+            .push(("spawnflags".into(), "1".into()));
+        let constrained = Physics::new(&world);
+        assert!(constrained.entity_body(0).is_none());
+        assert_eq!(constrained.entity_colliders[&0].len(), 2);
+    }
+}
+
 #[test]
 fn world_brush_sides_use_their_own_surfaceprop() {
     // Synthetic: one floor brush whose top side is "synthetic/ice" (friction 0.1)
@@ -1864,74 +1864,6 @@ fn stacked_props_keep_one_margin_like_a_prop_on_the_floor() {
     );
     assert!((stack_gap - 0.5).abs() < 0.1, "stack gap {stack_gap}");
 }
-/// A standing player held at `feet` who walks toward +x.
-fn walking(feet: Vec3, speed: f32, held: Option<usize>) -> ShadowMove {
-    ShadowMove {
-        old_feet: feet,
-        feet,
-        velocity: Vec3::ZERO,
-        swept: Vec3::new(speed, 0., 0.),
-        crouched: false,
-        grounded: true,
-        step_height: 0.,
-        wish_velocity: Vec3::new(speed, 0., 0.),
-        held,
-    }
-}
-#[test]
-fn player_shadow_shoves_light_props_but_not_heavy_ones() {
-    for (mass, moves) in [(20., true), (500., false)] {
-        let (mut physics, body) = shadow_scene(mass, true, 8.);
-        // The player stands against the box (hull edge x 16, box edge x 32) and
-        // keeps walking into it; movement leaves the feet where they are.
-        let feet = Vec3::new(15.9, 0., 0.);
-        for _ in 0..40 {
-            physics.update_player_shadow(&walking(feet, 190., None), TICK);
-            physics.tick(TICK);
-        }
-        let x = physics.bodies[body].translation().x * 39.37;
-        assert_eq!(x > 41., moves, "{mass} kg box at x {x}");
-        // The shadow follows the player and never wanders into the world.
-        let (shadow, _) = physics.player_shadow.unwrap();
-        let s = physics.bodies[shadow].translation() * 39.37;
-        assert!((s.z - 36.).abs() < 1. && s.x < 20., "{s:?}");
-    }
-}
-#[test]
-fn player_shadow_does_not_push_the_held_object_or_sink_the_prop_it_stands_on() {
-    let (mut physics, body) = shadow_scene(20., true, 8.);
-    physics.dynamic.insert(7, body);
-    let feet = Vec3::new(15.9, 0., 0.);
-    for _ in 0..40 {
-        physics.update_player_shadow(&walking(feet, 190., Some(7)), TICK);
-        physics.tick(TICK);
-    }
-    assert!(physics.bodies[body].translation().x * 39.37 < 40.5);
-    // Landing on and standing on a light box on the floor: the shadow neither rams
-    // it into the floor nor lifts it into the player's hull (owner report: stuck on
-    // top of props). Feet fall onto the box top (z 16) and stay there.
-    let (mut physics, body) = shadow_scene(5., true, 8.);
-    for tick in 0..80 {
-        let z = (40. - tick as f32 * 6.).max(16.);
-        let feet = Vec3::new(40., 0., z);
-        let old = Vec3::new(40., 0., (46. - tick as f32 * 6.).max(16.));
-        let standing = ShadowMove {
-            old_feet: old,
-            grounded: z <= 16.,
-            ..walking(feet, 0., None)
-        };
-        physics.update_player_shadow(&standing, TICK);
-        physics.tick(TICK);
-    }
-    let z = physics.bodies[body].translation().z * 39.37;
-    assert!((z - 8.).abs() < 0.2, "box sank or rose to z {z}");
-    let feet = Vec3::new(40., 0., 16.);
-    assert!(
-        physics.hull_contacts(feet, 72.).iter().all(|c| c.2 < 0.05),
-        "{:?}",
-        physics.hull_contacts(feet, 72.)
-    );
-}
 pub(super) fn npc_floor_world() -> World {
     World {
         brushes: vec![bounds_brush(
@@ -1947,4 +1879,56 @@ fn a_barnacle_body_is_a_small_box_under_its_origin_not_its_tongue() {
     let (mins, maxs) = npc_hull("npc_barnacle").unwrap();
     assert_eq!((mins.z, maxs.z), (-40., 0.));
     assert_eq!((mins.x, maxs.x), (-16., 16.));
+}
+
+#[test]
+fn fast_frag_cylinder_does_not_tunnel_through_thin_wall() {
+    // 12-sided prism like w_grenade.phy (radius 1.808, length 8.9) fired at 1200 u/s
+    // into a 2-unit-thick door-like wall at x = -100: CCD must stop it on the +X side.
+    let mut vertices = Vec::new();
+    for i in 0..12 {
+        let a = i as f32 * std::f32::consts::TAU / 12.;
+        for z in [-4.45, 4.45] {
+            vertices.push(Vec3::new(1.808 * a.cos(), 1.808 * a.sin(), z));
+        }
+    }
+    let key = "models/weapons/w_grenade.mdl#0".to_owned();
+    let world = World {
+        model_collision: BTreeMap::from([(
+            key.clone(),
+            vec![modkit_core::ConvexPiece {
+                vertices,
+                indices: Vec::new(),
+            }],
+        )]),
+        model_physics: BTreeMap::from([(
+            key.clone(),
+            modkit_core::PhysicsSolid {
+                mass: 1.,
+                inertia: 1.,
+                ..Default::default()
+            },
+        )]),
+        ..Default::default()
+    };
+    let mut physics = Physics::new(&world);
+    physics.colliders.insert(
+        ColliderBuilder::cuboid(1. * SCALE, 64. * SCALE, 64. * SCALE)
+            .translation(vector(Vec3::new(-100., 0., 0.))),
+    );
+    physics.refresh_queries();
+    let handle = physics.add_projectile_body(
+        &world,
+        &key,
+        Vec3::splat(4.),
+        Vec3::ZERO,
+        Quat::IDENTITY,
+        Vec3::new(-1200., 0., 0.),
+        Vec3::ZERO,
+    );
+    for _ in 0..15 {
+        physics.tick(0.015);
+    }
+    let x = physics.body_state(handle).unwrap().position.x;
+    assert!(x > -100., "frag tunneled past thin wall at x=-100 to x={x}");
 }

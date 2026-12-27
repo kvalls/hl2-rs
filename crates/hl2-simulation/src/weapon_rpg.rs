@@ -121,6 +121,14 @@ pub struct RpgState {
     pub beam_brightness: f32,
     pub muzzle_scale: f32,
 }
+impl RpgState {
+    /// Rebase RPG idle timing across changelevel and drop old-world missile/dot handles.
+    pub(crate) fn rebase_clock(&mut self, delta: f64) {
+        self.idle_at += delta;
+        self.missile_out = false;
+        self.dot = None;
+    }
+}
 
 /// What happened to the player's missile this tick (CMissile -> NotifyRocketDied).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -282,7 +290,7 @@ impl Inventory {
                 hit.position,
                 hit.normal,
                 (hit.entity != usize::MAX
-                    && (physics.dynamic.contains_key(&hit.entity)
+                    && (physics.object_body(hit.entity).is_some()
                         || world.entities.get(hit.entity).is_some_and(|e| {
                             e.class().starts_with("npc_")
                                 || crate::brush_solidity::takes_non_npc_damage(e)
@@ -313,7 +321,7 @@ impl Inventory {
         scene: &mut Scene,
         physics: &Physics,
         eye: Vec3,
-        direction: Vec3,
+        direction: crate::autoaim::PlayerAim<'_>,
     ) {
         let time = scene.time;
         if self.ammo(&weapon.ammo_type) <= 0 {
@@ -327,11 +335,16 @@ impl Inventory {
             }
             return;
         }
-        if self.rpg.missile_out || self.rpg.activity == "ACT_VM_RELOAD" {
+        if self.rpg.missile_out
+            || self.rpg.activity == "ACT_VM_RELOAD"
+            || self.blocked_underwater_primary(weapon, world, scene)
+        {
             return;
         }
         self.next_attack = time + 0.5;
-        let forward = direction.normalize_or_zero();
+        let forward = direction
+            .resolve(world, scene, physics, eye, &self.active)
+            .normalize_or_zero();
         let (right, up) = basis(forward);
         let muzzle = eye + forward * 12. + right * 6. - up * 3.;
         // A grace period (non-solid) only when the first 128 units are clear.
@@ -340,20 +353,20 @@ impl Inventory {
         } else {
             0.
         };
-        self.projectile_spawns.push(ProjectileSpawn {
-            angles: None,
-            kind: ProjectileKind::RpgMissile,
-            position: muzzle,
+        self.projectile_spawns.push(ProjectileSpawn::basic(
+            ProjectileKind::RpgMissile,
+            muzzle,
             // CMissile::Create: forward x 300 + 128 up until IgniteThink.
-            velocity: forward * 300. + Vec3::Z * 128.,
-            angular_velocity: Vec3::ZERO,
-            at: time,
-            damage: MISSILE_DAMAGE,
-            radius: EXPLOSION_RADIUS,
-            mass: 0.,
-            // Used as the grace period for missiles.
-            lifetime: grace,
-        });
+            forward * 300. + Vec3::Z * 128.,
+            time,
+            crate::projectiles::Ballistics {
+                damage: MISSILE_DAMAGE,
+                radius: EXPLOSION_RADIUS,
+                mass: 0.,
+                // Used as the grace period for missiles.
+                lifetime: grace,
+            },
+        ));
         self.rpg.missile_out = true;
         let ammo = self.ammo(&weapon.ammo_type);
         self.set_ammo(&weapon.ammo_type, ammo - 1);
@@ -684,6 +697,13 @@ mod tests {
                 radius: EXPLOSION_RADIUS,
                 mass: 0.,
                 lifetime: grace,
+                model: None,
+                path: Vec::new(),
+                speed: 0.,
+                fly_sound: None,
+                homing: None,
+                target: None,
+                gravity_scale: 1.,
             },
             &mut scene,
         );

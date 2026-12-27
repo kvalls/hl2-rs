@@ -1,0 +1,14 @@
+{
+  "id": "door.sliding.leaf",
+  "kind": "leaf",
+  "classname": "func_door",
+  "thickness": 4,
+  "edge": "trim.metal",
+  "picture": {
+    "material": "metal/metaldoor033a",
+    "texture_px": [256, 512],
+    "face_px": [15.5, 80, 208.5, 512]
+  },
+  "motion": { "slide": "left" },
+  "keyvalues": { "speed": "100", "wait": "-1", "lip": "4", "spawnflags": "288" }
+}

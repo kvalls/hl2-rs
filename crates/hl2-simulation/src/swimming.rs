@@ -9,7 +9,13 @@ const WADE: &str = "Player.Wade";
 const SWIM: &str = "Player.Swim";
 const UNDER_WATER: &str = "Player.AmbientUnderWater";
 /// All a player in the water can be heard with.
-pub const SOUNDS: [&str; 4] = [WADE, SWIM, UNDER_WATER, "Player.DrownStart"];
+pub const SOUNDS: [&str; 5] = [
+    WADE,
+    SWIM,
+    UNDER_WATER,
+    "Player.DrownStart",
+    "Player.DrownContinue",
+];
 
 #[derive(Debug, Default)]
 pub struct Wet {

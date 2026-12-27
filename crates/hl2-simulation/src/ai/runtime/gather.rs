@@ -3,7 +3,7 @@
 //! whether the NPC may take another enemy.
 use super::super::assault;
 use super::super::conditions::{
-    COND_LOST_ENEMY, COND_NEW_ENEMY, COND_NO_PRIMARY_AMMO, COND_SEE_ENEMY,
+    COND_LOST_ENEMY, COND_NEW_ENEMY, COND_NO_PRIMARY_AMMO, COND_PROVOKED, COND_SEE_ENEMY,
 };
 use super::super::host::{PhysicsSight, SceneMotor};
 use super::super::humanoid::{self, Humanoid};
@@ -14,8 +14,8 @@ use super::super::senses::{self, SightWorld, Viewer};
 use super::super::squad::Squad;
 use super::super::state::NpcState;
 use super::{
-    swat_candidates, vec_check_throw, vec_check_toss, zombie, AiActor, AiClass, Diagnostics,
-    PlayerState, PLAYER,
+    vec_check_throw, vec_check_toss, zombie, zombies::swat_candidates, AiActor, AiClass,
+    Diagnostics, PlayerState, PLAYER,
 };
 use crate::entities::Scene;
 use crate::npc_weapons::{self, FireSpec, NpcWeaponDef};
@@ -39,6 +39,18 @@ pub(super) struct ThinkView<'a> {
     pub viewer: &'a Viewer,
     pub player: PlayerState,
     pub precriminal: bool,
+}
+
+/// The gather sets every condition anew except a provocation from between two thinks (a forced
+/// busy, an assault cue), which waits for a new schedule to clear it.
+pub(super) fn start_gather(actor: &mut AiActor) {
+    let assault = actor.class.assault_mut().as_mut();
+    let cued = assault.is_some_and(|a| std::mem::take(&mut a.provoke));
+    let mut kept = actor.npc.unfinished_business();
+    if cued {
+        kept.set(COND_PROVOKED);
+    }
+    actor.npc.conditions = kept;
 }
 
 /// Whether this think may change the enemy.

@@ -9,11 +9,19 @@ use modkit_core::{Entity, World};
 const DEEPEST: usize = 8;
 const FILTERS: [&str; 5] = ["Filter01", "Filter02", "Filter03", "Filter04", "Filter05"];
 
-/// Whom a filter judges, and the kind of damage they do when it is a damage filter.
+/// Whom a filter judges (an entity may be a combine ball, which no list of the map's entities
+/// holds), and the kind of damage they do when it is a damage filter.
 #[derive(Clone, Copy)]
 struct Judged {
     who: Attacker,
     damage: Option<u32>,
+}
+
+fn ball(who: Attacker) -> Option<usize> {
+    match who {
+        Attacker::Entity(id) if crate::physics::is_projectile_entity(id) => Some(id),
+        _ => None,
+    }
 }
 
 /// A key's text without its blanks, None when nothing is left of it.
@@ -43,7 +51,7 @@ impl Scene {
 
     /// CBaseFilter::PassesFilter for triggers and microphones (`other` usize::MAX is the player);
     /// a filter that is not there lets everybody pass.
-    pub(super) fn passes_filter(&self, world: &World, filter: &str, other: usize) -> bool {
+    pub(crate) fn passes_filter(&self, world: &World, filter: &str, other: usize) -> bool {
         let who = match other {
             usize::MAX => Attacker::Player,
             id => Attacker::Entity(id),
@@ -58,6 +66,12 @@ impl Scene {
             damage: Some(kind & !FROM_MISSILE),
         };
         (self.damage_filter(world, id)).is_none_or(|filter| self.judge(world, filter, judged, 0))
+    }
+
+    /// The player's own damage filter, which maps give him with `SetDamageFilter` (the van ride of
+    /// ep1_citadel_00). Who hurts him is not known here.
+    pub fn player_takes(&self, world: &World, kind: u32) -> bool {
+        self.passes_damage_filter(world, usize::MAX, Attacker::None, kind)
     }
 
     fn filter_named<'a>(&self, world: &'a World, name: &str) -> Option<&'a Entity> {
@@ -76,6 +90,10 @@ impl Scene {
         let passes = match filter.class() {
             "filter_activator_name" => self.name_matches(world, filter, judged.who),
             "filter_activator_class" => self.class_matches(world, filter, judged.who),
+            "filter_combineball_type" => {
+                let kind = whole(filter, "balltype");
+                ball(judged.who).is_some_and(|id| self.ball_is_type(id, kind))
+            }
             "filter_damage_type" => {
                 let kind = whole(filter, "damagetype") as u32;
                 judged.damage.is_none_or(|damage| damage == kind)
@@ -106,6 +124,9 @@ impl Scene {
         let Attacker::Entity(id) = who else {
             return false;
         };
+        if ball(who).is_some() {
+            return false;
+        }
         let theirs = self.ent(world, id).get("targetname");
         theirs.is_some_and(|theirs| !theirs.is_empty() && glob(name, theirs))
     }
@@ -113,6 +134,7 @@ impl Scene {
     fn class_matches(&self, world: &World, filter: &Entity, who: Attacker) -> bool {
         let class = match who {
             Attacker::Player => "player",
+            Attacker::Entity(_) if ball(who).is_some() => crate::combine_balls::CLASS,
             Attacker::Entity(id) => self.ent(world, id).class(),
             Attacker::None => return false,
         };

@@ -1,6 +1,6 @@
 //! Where water and slime are now: the map's own liquid brushes, and the volumes that move with a
 //! `func_water_analog` (Source SDK `func_movelinear.cpp`, FSOLID_VOLUME_CONTENTS). Such a volume is
-//! solid to nobody. What floats rises with it (`buoyancy`).
+//! solid to nobody, and what floats rises with it.
 
 use crate::entities::triggers::brush_model_of;
 use glam::Vec3;
@@ -12,8 +12,6 @@ pub struct Waters {
     map: Liquids,
     /// By entity: its volume around its origin, and where that is.
     moving: BTreeMap<usize, (Liquids, Vec3)>,
-    /// One of them moved since `take_moved`.
-    moved: bool,
 }
 
 impl Waters {
@@ -29,17 +27,7 @@ impl Waters {
             moving: (world.entities.iter().enumerate())
                 .filter_map(volume)
                 .collect(),
-            moved: false,
         }
-    }
-
-    pub(super) fn is_empty(&self) -> bool {
-        self.map.is_empty() && self.moving.is_empty()
-    }
-
-    /// Whether water moved since the last question: what sleeps in it has to wake.
-    pub(super) fn take_moved(&mut self) -> bool {
-        std::mem::take(&mut self.moved)
     }
 
     pub(super) fn at(&self, point: Vec3) -> Option<Liquid> {
@@ -67,13 +55,22 @@ impl Waters {
     }
 
     /// The entity is at `origin` now; one that was removed takes its water with it.
-    pub(super) fn put(&mut self, id: usize, origin: Vec3, there: bool) {
+    /// True when its water moved.
+    pub(super) fn put(&mut self, id: usize, origin: Vec3, there: bool) -> bool {
         if !there {
-            self.moving.remove(&id);
-        } else if let Some((_, at)) = self.moving.get_mut(&id) {
-            self.moved |= *at != origin;
-            *at = origin;
+            return self.moving.remove(&id).is_some();
         }
+        let Some((_, at)) = self.moving.get_mut(&id) else {
+            return false;
+        };
+        std::mem::replace(at, origin) != origin
+    }
+
+    /// The height of the moving water's surface over a point in it.
+    fn moving_surface(&self, point: Vec3) -> Option<f32> {
+        let depths = (self.moving.values()).map(|(volume, at)| volume.depth(point - *at));
+        let depth = depths.fold(0., f32::max);
+        (depth > 0.).then_some(point.z + depth)
     }
 }
 
@@ -82,17 +79,43 @@ impl super::Physics {
     pub(crate) fn meets_liquid(&self, start: Vec3, end: Vec3) -> bool {
         self.waters.at(start).is_some() || self.waters.enter(start, end).is_some()
     }
+
+    /// The height of a func_water_analog's surface over a point in it, for its fluid controller.
+    pub(crate) fn moving_surface(&self, point: Vec3) -> Option<f32> {
+        self.waters.moving_surface(point)
+    }
+
+    pub(crate) fn has_moving_water(&self) -> bool {
+        !self.waters.moving.is_empty()
+    }
+
+    /// Water that rises lifts what sleeps in it, and what floats sinks with it.
+    pub(super) fn wake_in_moving_water(&mut self) {
+        for handle in self.dynamic.values() {
+            let body = self.bodies.get_mut(*handle).filter(|b| b.is_sleeping());
+            if let Some(body) = body {
+                let boxes = body.colliders().iter();
+                let bottom = boxes
+                    .filter_map(|c| Some(self.colliders.get(*c)?.compute_aabb().mins.z))
+                    .fold(body.translation().z, f32::min);
+                let at = body.translation().with_z(bottom) / super::SCALE;
+                if self.waters.moving_surface(at).is_some() {
+                    body.wake_up(true);
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+mod tests {
     use crate::entities::Scene;
     use crate::physics::Physics;
     use glam::{Quat, Vec3};
     use modkit_core::{movement::CollisionWorld, Brush, BrushModel, Entity, Liquid, Plane, World};
 
     /// A pool of 200 by 200 units, 40 deep, that rises by 420 at 20 a second.
-    pub(in crate::physics) fn pool() -> World {
+    fn pool() -> World {
         let half = Vec3::new(100., 100., 20.);
         let planes = (Vec3::AXES.into_iter())
             .flat_map(|axis| [axis, -axis])
@@ -154,5 +177,71 @@ pub(super) mod tests {
         assert!(physics.colliders.is_empty());
         physics.set_entity(0, Vec3::ZERO, Quat::IDENTITY, false);
         assert_eq!(physics.liquid(Vec3::ZERO), None);
+    }
+
+    /// A box of 20 units and 20 kg in the pool, asleep, its middle at the surface.
+    fn sleeping_box(physics: &mut Physics, density: f32) -> rapier3d::prelude::RigidBodyHandle {
+        use rapier3d::prelude::{ColliderBuilder, RigidBodyBuilder};
+        let body = physics.bodies.insert(RigidBodyBuilder::dynamic());
+        let half = 10. * crate::physics::SCALE;
+        let collider = ColliderBuilder::cuboid(half, half, half).mass(20.);
+        let bodies = &mut physics.bodies;
+        (physics.colliders).insert_with_parent(collider, body, bodies);
+        physics.dynamic.insert(1, body);
+        physics.fluids.densities.insert(body, density);
+        physics.tick(0.015);
+        physics.bodies[body].sleep();
+        body
+    }
+
+    #[test]
+    fn what_sleeps_on_moving_water_goes_with_it_as_deep_as_its_material() {
+        for density in [250., 500., 800.] {
+            let world = pool();
+            let mut scene = Scene::new(&world);
+            let mut physics = Physics::new(&world);
+            let body = sleeping_box(&mut physics, density);
+            let mut run = |scene: &mut Scene, input: &str| {
+                scene.send_named("water", input, "", 0.);
+                for _ in 0..2500 {
+                    scene.tick(&world, Vec3::ZERO, 0.015);
+                    let state = &scene.states[0];
+                    physics.set_entity(0, state.origin, state.rotation, state.collides());
+                    physics.apply_fluids(&scene.env_splashes.fluid.immersed, 0.015);
+                    physics.tick(0.015);
+                    scene.fluid_splashes(&mut physics);
+                }
+                let at = physics.bodies[body].center_of_mass().z / crate::physics::SCALE;
+                physics.bodies[body].sleep();
+                at
+            };
+            // Its middle is this much over the surface, which goes from 0 to 420 and back.
+            let over = 10. - 20. * density / 1000.;
+            let (high, low) = (run(&mut scene, "Open"), run(&mut scene, "Close"));
+            assert!((high - 420. - over).abs() < 2., "{density}: {high}");
+            assert!((low - over).abs() < 2., "{density}: {low}");
+        }
+    }
+
+    /// Source SDK `vehicle_airboat.cpp`, `SetBuoyancyRatio( 0 )`.
+    #[test]
+    fn water_does_not_carry_the_hull_of_a_vehicle() {
+        let sinks = |vehicle: bool| {
+            let world = pool();
+            let mut scene = Scene::new(&world);
+            let mut physics = Physics::new(&world);
+            let body = sleeping_box(&mut physics, 500.);
+            physics.bodies[body].wake_up(true);
+            let script = source_assets::vehicle_script::VehicleBody::default();
+            assert!(!vehicle || physics.set_up_vehicle(1, &script, 600.));
+            for _ in 0..60 {
+                physics.apply_fluids(&scene.env_splashes.fluid.immersed, 0.015);
+                physics.tick(0.015);
+                scene.fluid_splashes(&mut physics);
+            }
+            physics.bodies[body].center_of_mass().z / crate::physics::SCALE
+        };
+        assert!(sinks(false) > -10.);
+        assert!(sinks(true) < -200.);
     }
 }

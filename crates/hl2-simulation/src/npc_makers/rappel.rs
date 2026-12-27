@@ -45,14 +45,19 @@ fn speed(height: f32) -> f32 {
     }
 }
 
+pub(super) fn hang(
+    roped: &mut std::collections::BTreeMap<usize, Roped>,
+    world: &World,
+    scene: &mut Scene,
+    id: usize,
+) {
+    roped.insert(id, Roped::default());
+    scene.animate_activity_if_present(world, id, "ACT_RAPPEL_LOOP");
+}
+
 impl NpcMakers {
     pub fn roped(&self, id: usize) -> bool {
         self.roped.contains_key(&id)
-    }
-
-    pub(super) fn hang(&mut self, world: &World, scene: &mut Scene, id: usize) {
-        self.roped.insert(id, Roped::default());
-        scene.animate_activity_if_present(world, id, "ACT_RAPPEL_LOOP");
     }
 
     /// The NPC's BeginRappel; it may come in the tick the NPC is made in.

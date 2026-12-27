@@ -74,20 +74,15 @@ impl Canals {
 
     fn make_copies(&mut self) {
         let source = self.boat;
-        for copy in std::mem::take(&mut self.scene.makers.copies) {
-            let mut entity = self.world.entities[copy.source].clone();
+        for copy in std::mem::take(&mut self.scene.entity_makers.requests) {
+            let next = self.world.entities.len();
+            let (entity, instance) = copy.instantiate(&self.world, next);
             if entity.class().starts_with("weapon_") {
                 continue;
             }
-            let at = format!("{} {} {}", copy.origin.x, copy.origin.y, copy.origin.z);
-            (entity.properties).retain(|(key, _)| !key.eq_ignore_ascii_case("origin"));
-            entity.properties.push(("origin".into(), at));
             let id = self.scene.spawn_entity(&mut self.world, entity);
-            let instances = &mut self.world.model_instances;
-            let own = instances.iter().find(|i| i.entity == Some(copy.source));
-            if let Some(mut instance) = own.cloned() {
-                (instance.entity, instance.origin) = (Some(id), copy.origin);
-                instances.push(instance.clone());
+            if let Some(instance) = instance {
+                self.world.model_instances.push(instance.clone());
                 self.physics.add_spawned_instance(&self.world, &instance);
             }
             self.scene.copy_vehicle(&self.world, copy.source, id);
@@ -166,6 +161,13 @@ impl Canals {
     fn tick(&mut self) -> Option<Ride> {
         self.scene.follow_objects(&self.physics);
         self.scene.tick(&self.world, self.feet, TICK);
+        crate::entities::entity_maker::tick(
+            &self.world,
+            &mut self.scene,
+            &self.physics,
+            None,
+            TICK,
+        );
         for (id, state) in self.scene.states.iter().enumerate() {
             let at = (state.origin, state.rotation);
             self.physics.set_entity(id, at.0, at.1, state.collides());

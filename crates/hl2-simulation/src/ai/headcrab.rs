@@ -143,7 +143,7 @@ pub fn jump_flinch(forward: Option<Vec3>, rolls: [f32; 3]) -> Vec3 {
     };
     direction * (40. + 40. * rolls[2])
 }
-/// CFastHeadcrab::MaxYawSpeed: 150 running or walking, else 120.
+/// MaxYawSpeed of CFastHeadcrab.
 pub fn fast_max_yaw_speed(activity: &str) -> f32 {
     match activity {
         "ACT_RUN" | "ACT_WALK" => 150.,
@@ -245,7 +245,7 @@ impl RunState {
 pub fn fast_sees_height(combat: bool, own_z: f32, other_z: f32) -> bool {
     combat || (other_z - own_z).abs() < 150.
 }
-/// CHeadcrab::MaxYawSpeed; CBlackHeadcrab::MaxYawSpeed (`black`: 10 moving, else 30).
+/// MaxYawSpeed of CHeadcrab / CBlackHeadcrab.
 pub fn max_yaw_speed(activity: &str, black: bool) -> f32 {
     match (activity, black) {
         ("ACT_RUN" | "ACT_WALK", false) => 20.,
@@ -377,14 +377,6 @@ impl Headcrab {
             (false, "Bite") => "NPC_HeadCrab.Bite",
             (false, "Pain") => "NPC_HeadCrab.Pain",
             (false, _) => "NPC_HeadCrab.Die",
-        }
-    }
-    /// MaxYawSpeed by class.
-    pub fn max_yaw_speed(&self, activity: &str) -> f32 {
-        if self.fast {
-            fast_max_yaw_speed(activity)
-        } else {
-            max_yaw_speed(activity, self.black)
         }
     }
     /// CBlackHeadcrab::Panic: hide for `duration` seconds.
@@ -622,8 +614,6 @@ mod tests {
         assert!(fast_sees_height(false, 0., 149.));
         assert!(!fast_sees_height(false, 0., -150.));
         assert!(fast_sees_height(true, 0., 400.));
-        assert_eq!(crab.max_yaw_speed("ACT_RUN"), 150.);
-        assert_eq!(crab.max_yaw_speed("ACT_IDLE"), 120.);
         assert_eq!(crab.sound("Bite"), "NPC_FastHeadcrab.Bite");
         assert_eq!(crab.sound("Die"), "NPC_FastHeadcrab.Die");
         // Its leap schedule has no interrupts.
@@ -776,10 +766,6 @@ mod tests {
             }),
             Some(COND_TOO_CLOSE_TO_ATTACK)
         );
-        assert_eq!(max_yaw_speed("ACT_RUN", false), 20.);
-        assert_eq!(max_yaw_speed("ACT_IDLE", false), 30.);
-        assert_eq!(max_yaw_speed("ACT_RUN", true), 10.);
-        assert_eq!(max_yaw_speed("ACT_TURN_LEFT", true), 30.);
         // Poison bites leave one health: 5 then 94 of 100; a 3-health victim 2 then 0;
         // a 5-damage bite on 5 health is cut to 4; nothing at one health.
         assert_eq!(poison_bite(5., 100.), Some((5., 94.)));

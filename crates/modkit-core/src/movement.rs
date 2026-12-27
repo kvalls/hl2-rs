@@ -113,6 +113,8 @@ pub struct Player {
     stuck_last: usize,
     /// m_flStuckCheckTime (server slot), in simulated seconds.
     stuck_check_time: f64,
+    /// Gravity multiplier (1.0 normal, modified by trigger_gravity).
+    pub gravity_scale: f32,
     /// m_nWaterLevel: how deep he is in (`water::FEET`, `WAIST`, `EYES`), and in what.
     pub water: u8,
     pub liquid: Option<Liquid>,
@@ -186,6 +188,7 @@ impl Player {
             no_steps: false,
             stuck_last: 0,
             stuck_check_time: f64::NEG_INFINITY,
+            gravity_scale: 1.,
             water: 0,
             liquid: None,
             stroke: false,
@@ -335,6 +338,7 @@ impl Player {
         self.step_height = 0.;
         (self.wish_velocity, self.swept_velocity) = (Vec3::ZERO, Vec3::ZERO);
         let mins = HULL_MINS;
+        self.leave_contact(world);
         self.stuck = !self.dead && self.check_stuck(world, mins, self.hull_maxs(), dt);
         if self.stuck {
             // "Can't move, we're stuck."
@@ -356,6 +360,7 @@ impl Player {
         }
         // Source starts the first gravity half-step before checking for a jump,
         // including while grounded. Ground walking clears it again below.
+        let half_gravity = self.half_gravity(dt);
         self.start_gravity(dt);
         let forward = Vec3::new(input.yaw.cos(), input.yaw.sin(), 0.);
         let right = Vec3::new(input.yaw.sin(), -input.yaw.cos(), 0.);
@@ -404,30 +409,13 @@ impl Player {
                 } else {
                     addition
                 };
-            self.velocity.z -= 300. * dt;
+            self.velocity.z -= half_gravity;
         }
         if self.grounded {
             self.rub(input.surface.player_friction(), dt);
             self.wish_velocity += wishdir * wishspeed;
         }
-        let cap = if self.grounded {
-            wishspeed
-        } else {
-            wishspeed.min(30.)
-        };
-        let add = cap - self.velocity.dot(wishdir);
-        if add > 0. {
-            let friction = if self.grounded {
-                input.surface.player_friction()
-            } else {
-                self.surface_friction
-            };
-            let gained = wishdir * (10. * wishspeed * dt * friction).min(add);
-            self.velocity += gained;
-            if !self.grounded {
-                self.wish_velocity += gained;
-            }
-        }
+        self.accelerate(wishdir, wishspeed, input.surface.player_friction(), dt);
         let walks = self.grounded;
         self.carried_along((world, dt), Self::step_move);
         if walks {
@@ -438,13 +426,34 @@ impl Player {
         // In particular, walking off a ledge must not retain the old ground flag.
         // Whoever got in up to the waist meanwhile falls no faster.
         if self.water < water::WAIST {
-            self.velocity.z -= 300. * dt;
+            self.velocity.z -= half_gravity;
         }
         if self.grounded {
             self.velocity.z = 0.;
             self.feet -= Vec3::Z * 2. * gap;
             if fall_speed > 0. {
                 self.landed = Some(fall_speed);
+            }
+        }
+    }
+    /// Accelerate, AirAccelerate: `friction` is the ground's.
+    fn accelerate(&mut self, wishdir: Vec3, wishspeed: f32, friction: f32, dt: f32) {
+        let cap = if self.grounded {
+            wishspeed
+        } else {
+            wishspeed.min(30.)
+        };
+        let add = cap - self.velocity.dot(wishdir);
+        if add > 0. {
+            let friction = if self.grounded {
+                friction
+            } else {
+                self.surface_friction
+            };
+            let gained = wishdir * (10. * wishspeed * dt * friction).min(add);
+            self.velocity += gained;
+            if !self.grounded {
+                self.wish_velocity += gained;
             }
         }
     }
@@ -471,7 +480,7 @@ impl Player {
         {
             let up = world.trace_hull(before, before + Vec3::Z * 18.03125, mins, maxs);
             if !up.start_solid {
-                let (raised, _) = slide(
+                let (raised, raised_velocity) = slide(
                     world,
                     before + Vec3::Z * 18.03125 * up.fraction,
                     old_velocity,
@@ -491,12 +500,16 @@ impl Player {
                         let height = stepped.z - before.z;
                         self.step_height = if height > 0.03125 { height } else { 0. };
                         self.feet = stepped;
-                        self.velocity = old_velocity;
+                        self.velocity = raised_velocity;
                         self.velocity.z = flat_velocity.z;
                     }
                 }
             }
         }
+    }
+    /// Half a tick of sv_gravity, as strong as trigger_gravity left it.
+    fn half_gravity(&self, dt: f32) -> f32 {
+        300. * self.gravity_scale * dt
     }
 }
 fn slide(
@@ -543,6 +556,12 @@ fn slide(
             break;
         }
         remaining *= 1. - hit.fraction;
+        // The same face again, its normal a hair off: away from it, or he would stick there.
+        if planes.iter().any(|p| p.dot(hit.normal) > 0.999) {
+            velocity = clip_velocity(segment_velocity, hit.normal) + hit.normal * 0.25;
+            segment_velocity = velocity;
+            continue;
+        }
         planes.push(hit.normal);
         if planes.len() == 1 && !grounded {
             // Default WALK has no bounce. Surface-dependent sv_bounce and slide
@@ -1519,5 +1538,73 @@ mod tests {
         }
         assert_eq!(a.feet, b.feet);
         assert_eq!(a.velocity, b.velocity);
+    }
+    #[test]
+    fn base_velocity_pushes_and_clears_and_gravity_scale_adjusts_fall() {
+        let mut p = Player::new(Vec3::new(0., 0., 164.));
+        p.base_velocity = Vec3::new(120., 0., 600.);
+        p.step(Input::default(), &floor(), 1. / 60.);
+        assert!((p.feet.x - 2.).abs() < 1e-4, "planar push: {:?}", p.feet);
+        assert!(
+            (p.velocity.x).abs() < 1e-4,
+            "base subtracted: {:?}",
+            p.velocity
+        );
+        assert_eq!(p.base_velocity.z, 0.);
+        assert!((p.velocity.z).abs() < 1e-4, "vertical push matches gravity");
+
+        let mut low_g = Player::new(Vec3::new(0., 0., 164.));
+        low_g.gravity_scale = 0.5;
+        low_g.step(Input::default(), &floor(), 1. / 60.);
+        assert!((low_g.velocity.z + 5.).abs() < 1e-4);
+    }
+    #[test]
+    fn slide_step_against_angled_wall_preserves_clipped_velocity() {
+        let mut w = floor();
+        // 4u step at x = 24, plus a 45-deg wall (x + y >= 42, z >= 4) blocking flat forward at y = 16.
+        w.brushes.push(solid_box(
+            Vec3::new(24., -64., 0.),
+            Vec3::new(128., 64., 4.),
+        ));
+        let inv_sqrt2 = std::f32::consts::FRAC_1_SQRT_2;
+        w.brushes.push(Brush {
+            contents: 1,
+            planes: vec![
+                Plane {
+                    normal: Vec3::new(-inv_sqrt2, -inv_sqrt2, 0.),
+                    distance: -42. * inv_sqrt2,
+                },
+                Plane {
+                    normal: Vec3::X,
+                    distance: 128.,
+                },
+                Plane {
+                    normal: Vec3::Y,
+                    distance: 64.,
+                },
+                Plane {
+                    normal: -Vec3::Y,
+                    distance: 64.,
+                },
+                Plane {
+                    normal: Vec3::Z,
+                    distance: 64.,
+                },
+                Plane {
+                    normal: -Vec3::Z,
+                    distance: -4.,
+                },
+            ],
+        });
+        let mut p = Player::new(Vec3::new(7.5, 0., 64.1));
+        p.step(Input::default(), &w, TICK);
+        p.velocity = Vec3::new(190., 0., 0.);
+        p.step_move(&w, TICK);
+        assert!(p.step_height > 0., "expected step up onto slab: {p:?}");
+        assert!(
+            p.velocity.y < -40. && (p.velocity.x + p.velocity.y).abs() < 5.,
+            "raised velocity should stay clipped along the angled wall: {:?}",
+            p.velocity
+        );
     }
 }

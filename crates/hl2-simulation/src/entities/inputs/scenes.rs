@@ -3,6 +3,30 @@
 use super::{Delivery, Scene};
 use crate::entities::ScenePause;
 
+/// Map scripting is independent of scripted_sequence ownership.
+pub(super) fn npc(scene: &mut Scene, d: &Delivery) -> bool {
+    use crate::ai::humanoid::Kind;
+    let state = &mut scene.states[d.id];
+    match d.input {
+        "startscripting" => state.in_script = true,
+        "stopscripting" => state.in_script = false,
+        "turnbonefollowersoff" | "turnbonefollowerson" if d.class == "npc_dog" => {
+            state.bones_off = d.input == "turnbonefollowersoff";
+        }
+        "disableplayercollision" | "enableplayercollision" if d.class == "npc_furniture" => {
+            state.player_goes_through = d.input == "disableplayercollision";
+        }
+        "enablespeakwhilescripting" | "disablespeakwhilescripting"
+            if matches!(Kind::for_class(d.class), Some(Kind::Companion { .. })) =>
+        {
+            state.speak_while_scripting = d.input == "enablespeakwhilescripting";
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// Start, Pause, Resume, Cancel.
 /// Start, Pause, Resume, Cancel, InterjectResponse.
 pub(super) fn choreographed_scene(scene: &mut Scene, d: &Delivery) -> bool {
     let id = d.id;
@@ -40,7 +64,7 @@ pub(super) fn scripted_sequence(scene: &mut Scene, d: &Delivery) -> bool {
     match d.input {
         "beginsequence" => scene.begin_sequence(d.world, d.id),
         "movetoposition" => scene.move_to_position(d.world, d.id),
-        "scriptthink" => scene.script_think(d.world, d.id),
+        crate::entities::sequences::SCRIPT_THINK => scene.script_think(d.world, d.id),
         "cancelsequence" => scene.end_sequence(d.world, d.id, true),
         _ => return false,
     }
@@ -67,19 +91,6 @@ pub(super) fn rappeller(scene: &mut Scene, d: &Delivery) -> bool {
     begins
 }
 
-/// ForceSpawn of an env_entity_maker, as often as it is asked.
-pub(super) fn entity_maker(scene: &mut Scene, d: &Delivery) -> bool {
-    if d.input != "forcespawn" {
-        return false;
-    }
-    let copies = crate::npc_makers::entity_makers::copy_template(d.world, scene, d.id);
-    if !copies.is_empty() {
-        scene.makers.copies.extend(copies);
-        scene.fire(d.id, "OnEntitySpawned", d.id);
-    }
-    true
-}
-
 impl Scene {
     /// Brings one entity of a template into the world by itself: the one that comes with the
     /// player from the last map. The template does not make it again.
@@ -99,19 +110,17 @@ pub(super) fn template(scene: &mut Scene, d: &Delivery) -> bool {
     if d.input != "forcespawn" {
         return false;
     }
-    // Templates spawn copies; each authored child is created once here. Repeat
-    // spawns would need new entity instances, which are not implemented.
+    // The first spawn releases the held originals; later ones create copies.
     if let Some(children) = scene.templates.remove(&d.id) {
-        for (child, visible, enabled) in children {
-            let state = &mut scene.states[child];
-            state.killed = false;
-            state.visible = visible;
-            state.enabled = enabled;
+        scene.release_template_children(d.world, &children);
+        for &(child, ..) in &children {
             scene.start_script_on_spawn(d.world, child);
         }
         scene.fire(d.id, "OnEntitySpawned", d.pending.activator);
     } else {
-        scene.unsupported_input("point_template", "ForceSpawn:repeat");
+        let mut makers = std::mem::take(&mut scene.entity_makers);
+        makers.copy_template(scene, d.world, d.id);
+        scene.entity_makers = makers;
     }
     true
 }

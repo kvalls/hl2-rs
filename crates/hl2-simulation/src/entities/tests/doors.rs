@@ -64,6 +64,26 @@ fn a_door_starts_open_back_or_ajar_by_its_spawn_position() {
     assert_eq!(counts(&ajar), [1., 0., 0., 0.]);
 }
 
+/// CBasePropDoor::OnUse opens a door that stands ajar, even one that Use closes: the way out of
+/// d1_trainstation_01.
+#[test]
+fn use_opens_a_door_that_stands_ajar() {
+    let keys = [
+        ("spawnpos", "3"),
+        ("ajarangles", "0 165 0"),
+        ("spawnflags", "8192"),
+    ];
+    let (world, mut ajar) = door(&keys);
+    let user = Some(Vec3::new(-50., 0., 0.));
+    ajar.use_prop_door(&world, 0, user, crate::entities::pushers::Blocker::Player);
+    run(&world, &mut ajar, 2.);
+    assert_eq!(counts(&ajar), [1., 0., 0., 0.]);
+    // Open, it closes.
+    ajar.use_prop_door(&world, 0, user, crate::entities::pushers::Blocker::Player);
+    run(&world, &mut ajar, 2.);
+    assert_eq!(counts(&ajar), [1., 1., 1., 0.]);
+}
+
 /// InputOpen on a locked or open door, InputClose on a closed one: nothing, no output either.
 #[test]
 fn inputs_without_effect_fire_nothing() {

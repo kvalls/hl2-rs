@@ -1,0 +1,488 @@
+// Units are map units; z is height. "corner", "min", "max" and "origin" are map coordinates.
+// On a wall, x and y start at its bottom left corner as you face it: x to the right, y up.
+// x and y give a door's or window's bottom left corner, and a lamp's middle. y is 0 if left out.
+// Everything you can place, with its keys and their defaults, is listed in docs/map_ext.md.
+{
+  "game": "hl2",
+  "map": "d1_trainstation_02",
+  // The map's own entities, by Hammer ID. This is Dr. Breen, who is filmed for the screens.
+  "entities": [
+    { "hammerid": 944514, "op": "remove" },
+    // The city scanners' makers: each still makes its one scanner, but no replacement (32, infinite children, dropped).
+    { "hammerid": 607408, "keys": { "spawnflags": "16" } },
+    { "hammerid": 609109, "keys": { "spawnflags": "16" } },
+    // The poplar's ivy decal, a little out from the wall: the frames keep it outside, not on their room side.
+    { "hammerid": 674063, "op": "remove" },
+    { "op": "add", "class": "infodecal", "origin": [-1287.36, -1180.88, 127.437], "keys": { "texture": "decals/ivy03" } },
+    // Barney in the round room of the bay.
+    { "op": "add", "class": "npc_barney", "origin": [-1040, -1296, 66], "angles": [0, 180, 0],
+      "keys": { "targetname": "barney_bay", "additionalequipment": "weapon_smg1" } },
+    // // He follows the player.
+    // { "op": "add", "class": "ai_goal_follow", "origin": [-1040, -1296, 66],
+    //   "keys": { "targetname": "barney_bay_follow", "actor": "barney_bay", "goal": "!player", "SearchType": "0", "StartActive": "1" } },
+    // He is friendly to the city scanners.
+    { "op": "add", "class": "logic_auto", "origin": [-1040, -1296, 66],
+      "keys": { "targetname": "barney_bay_likes_scanners", "OnMapSpawn": "barney_bay,SetRelationship,npc_cscanner D_LI 99,1,-1" } },
+    // Metrocops ignore him, those spawned later too.
+    { "op": "add", "class": "logic_timer", "origin": [-1040, -1296, 66],
+      "keys": { "targetname": "cops_ignore_barney", "RefireTime": "1", "OnTimer": "npc_metropolice,SetRelationship,barney_bay D_NU 99,0,-1" } },
+    // He ignores the Combine cameras and the metrocops.
+    { "op": "add", "class": "logic_auto", "origin": [-1040, -1296, 66],
+      "keys": { "targetname": "barney_bay_ignores_cameras", "OnMapSpawn": "barney_bay,SetRelationship,npc_combine_camera D_NU 99,1,-1" } },
+    { "op": "add", "class": "logic_auto", "origin": [-1040, -1296, 66],
+      "keys": { "targetname": "barney_bay_ignores_metrocops", "OnMapSpawn": "barney_bay,SetRelationship,npc_metropolice D_NU 99,1,-1" } },
+    // The TV evening in the hall: tv_viewer walks to the plasma TV, presses it on, sits on the couch
+    // for half a minute, gets up, walks back and presses it off; every 90 s again. Seats that are
+    // taken are passed over for another of the group; the timer starts the evening over.
+    { "op": "add", "class": "npc_citizen", "origin": [-3200, -848, 64], "angles": [0, 180, 0],
+      "keys": { "targetname": "tv_viewer", "hintgroup": "tv_seats" } },
+    { "op": "add", "class": "logic_timer", "origin": [-3200, -848, 120],
+      "keys": { "targetname": "tv_timer", "RefireTime": "90", "StartDisabled": "0",
+                "OnTimer": "tv_press_start,BeginSequence,,0,-1" } },
+    { "op": "add", "class": "logic_auto", "origin": [-3200, -848, 130],
+      "keys": { "OnMapSpawn": "tv_press_start,BeginSequence,,8,-1" } },
+    { "op": "add", "class": "scripted_sequence", "origin": [-3428, -800, 64], "angles": [0, 90, 0],
+      "keys": { "targetname": "tv_press_start", "m_iszEntity": "tv_viewer", "m_iszPlay": "hl2rs_press", "m_fMoveTo": "1",
+                "OnBeginSequence": "tv_on,Trigger,,0.6,-1",
+                "OnEndSequence": "tv_goal,ForceNPCToActBusy,tv_viewer tv_sofa_seat0 30,0.5,-1" } },
+    { "op": "add", "class": "ai_goal_actbusy", "origin": [-3200, -848, 140],
+      "keys": { "targetname": "tv_goal", "actor": "tv_viewer", "busysearchrange": "512", "StartActive": "0",
+                "OnNPCFinishedBusy": "tv_press_stop,BeginSequence,,1,-1" } },
+    { "op": "add", "class": "scripted_sequence", "origin": [-3428, -800, 64], "angles": [0, 90, 0],
+      "keys": { "targetname": "tv_press_stop", "m_iszEntity": "tv_viewer", "m_iszPlay": "hl2rs_press", "m_fMoveTo": "1",
+                "OnBeginSequence": "tv_off,Trigger,,0.6,-1",
+                "OnEndSequence": "tv_goal,Deactivate,,0,-1" } },
+    // Citizens who sit down by themselves wherever a seat of their group is free.
+    { "op": "add", "class": "npc_citizen", "origin": [-3400, -975, 64],
+      "keys": { "targetname": "sitter_sauna", "hintgroup": "sauna_seats" } },
+    { "op": "add", "class": "npc_citizen", "origin": [-3150, -820, 320],
+      "keys": { "targetname": "sitter_attic", "hintgroup": "attic_seats" } },
+    { "op": "add", "class": "ai_goal_actbusy", "origin": [-3200, -848, 150],
+      "keys": { "targetname": "sitters", "actor": "sitter_*", "busysearchrange": "400", "StartActive": "1" } }
+  ],
+  // Reflection strength of the map's own materials, per lowercase path. 0 turns reflections
+  // off, 1 preserves authored strength, >1 boosts it. Positive values also enable nearby cubemap
+  // reflections on plain surfaces and props. What this file places has "gloss" in its look.
+  "reflections": {
+    // The approach and the adjacent original slab share this exact cubemap.
+    "maps/d1_trainstation_02/concrete/concretefloor019a_-2790_-988_73": 1
+  },
+  "descriptors": [
+    // Over the plasma TV's screen: its whole square picture, as the widescreen image is squeezed into it.
+    { 
+      "id": "tv.screen.whole", 
+      "kind": "fixture", 
+      "parts": [
+        { 
+          "min": [-52, 2, 3.5], "max": [52, 61, 3.6], 
+          "material": "tools/toolsblack",
+          "picture": { 
+            "material": { 
+              "base": "vgui/appchooser/background_hl2_widescreen", 
+              "gloss": 0.02, 
+              "glow": 0.9 
+            },
+            "texture_px": [1024, 1024], 
+            "face_px": [0, 0, 1024, 1024] 
+          } 
+        }
+      ] 
+    },
+    // Cap the street surface just inside the doors, up to the first riser.
+    { "id": "entry.tile", "kind": "fixture", "parts": [
+      { "min": [0, 0, -6], "max": [72, 128, 1], "material": "tile/tilefloor011a" }
+    ] },
+    // Pull handles over those painted on the entrance door: a grip on two posts, with room for fingers behind it.
+    { "id": "handle.square.painted", "kind": "fixture", "parts": [
+      { "min": [-0.7, -4, 0], "max": [0.7, 4, 0.25], "material": "metal/metalpipe009a" },
+      { "min": [-0.45, 2.6, 0.25], "max": [0.45, 3.6, 2.1], "material": "metal/metalpipe009a" },
+      { "min": [-0.45, -3.6, 0.25], "max": [0.45, -2.6, 2.1], "material": "metal/metalpipe009a" },
+      { "min": [-0.5, -3.6, 2.1], "max": [0.5, 3.6, 3], "material": "metal/metalpipe009a" }
+    ] },
+    { "id": "door.square", "use": "hinged", "paired": true,
+      "handle": { "fixture": "handle.square.painted", "at": 61.55, "inset": 1.29 },
+      "picture": { "material": "building_template/building_template014i",
+                   "texture_px": [512, 512], "face_px": [384, 64, 128, 512], "painted_handle": "right" } }
+    ,
+    // Breakable panes of the square windows where the poplar stood: clear, with its ivy on the glass itself.
+    { "id": "glass.poplar", "kind": "glass", "classname": "func_breakable", "thickness": 0.4,
+      "material": { "base": "decals/ivy03", "gloss": 0 },
+      // One 256-unit ivy across both windows, where the poplar's decal had it.
+      "texture": { "repeat": 256, "offset": [-65, 255] },
+      "keyvalues": { "material": "0", "health": "1", "spawnflags": "0" } }
+  ],
+  // The lock on the diagonal entrance has a separate invisible use and collision brush.
+  "remove_brush_doors": [1023548],
+  "remove_static_props": [
+    { "model": "models/props_combine/combine_lock01.mdl", "origin": [-1416, -1028, 54] },
+    { "model": "models/props_foliage/tree_deciduous_03b.mdl", "origin": [-3008, -832, 0] },
+    { "model": "models/props_foliage/tree_deciduous_03b.mdl", "origin": [-3008, -1040, 0] }
+  ],
+  "circuits": { "corridor": { "on": true }, "hall": { "on": true }, "bathroom": { "on": true }, "tv": { "on": false } },
+  "buildings": [
+    {
+      "building_id": "station_west",
+      "kit": "room.basic",
+
+      // Parts of the map's own outer wall, with every door and window onto the street.
+      "facades": [
+        {
+          "facade_id": "main",
+          "corner": [-3072, -912, 0],
+          "facing": 0, // degrees: 0 = +x, 90 = +y, 180 = -x, 270 = -y
+          "width": 128,
+          "height": 448,
+          "thickness": 16, // of this wall: the rooms its openings lead to start right behind it
+          // "repaint": { "panel": "wall.outdoor.brick", "y": 64 }, // from 64 up; optional
+          "openings": [
+            // "to" is the room behind. Optional: "width" and "height" (needed where the opening has no size of
+            // its own), "depth" from this face to the middle of the door or window (default: mid-wall),
+            // "hinge" and "turn", the edge a door or window
+            // turns about and how far, "glass", that of a window, and "windows", the panes in a door.
+            {
+              "opening": "door.hinged", 
+              "x": 44, "y": 64, "width": 40, "height": 111, "depth": 2.25,
+              "opens": "both",
+              "to": "hall",
+              // In place of the two boards painted on the door.
+              "windows": [
+                { "x": 5.6, "y": 45.3, "width": 28.5, "height": 30.6, "glass": "glass.frosted" },
+                { "x": 5.6, "y": 78.4, "width": 28.5, "height": 24.4, "glass": "glass.frosted" }
+              ],
+              // Up along the wall from the left, to a landing at the door.
+              "stairs": {
+                "style": "solid", // or "hollow"
+                "from": "left", "width": 80, "height": 8, "depth": 12, "landing": 100,
+                "side": "building_template/building_trainstation_template002j",
+                "riser": "stone/stonestair001a",
+                "tread": "stone/stonestair001a"
+              }
+            },
+            {
+              // As the window painted there, its bars with the paint of the original.
+              "opening": "window.tilting.station",
+              "x": 44, "y": 199.5, "depth": 5,
+              "to": "front"
+            },
+            { 
+              "opening": "glass.window", 
+              "x": 47, "y": 330.25, "width": 34, "height": 97.25, "depth": 1, 
+              "to": "attic" 
+            }
+          ]
+        },
+        {
+          "facade_id": "side",
+          "corner": [-3088, -1056, 64],
+          "facing": 0,
+          "width": 128,
+          "height": 256,
+          // "repaint": { "panel": "wall.outdoor.brick", "y": 64 }, // from 64 up; optional
+          "openings": [
+            { 
+              "opening": "window.tilting.narrow",
+              "x": 47, "y": 138.25, "width": 34, "height": 97.25, "depth": 5, 
+              "turn": 10, 
+              "to": "side2" 
+            },
+            {
+              // As the window painted there, in frosted glass, its bars with the paint of the original.
+              "opening": "window.tilting.station",
+              "x": 44, "y": 7.5, "depth": 5,
+              "to": "bathroom",
+              "glass": "glass.frosted", "angle": 90
+            }
+          ]
+        },
+        {
+          // The next bay to the left of "side".
+          "facade_id": "side_left",
+          "corner": [-3088, -1184, 64],
+          "facing": 0,
+          "width": 128,
+          "height": 256,
+          "openings": [
+            {
+              // As the window painted there, its bars with the paint of the original.
+              "opening": "window.tilting.station",
+              "x": 44, "y": 135.5, "depth": 5,
+              "to": "side2"
+            }
+          ]
+        },
+        {
+          // The end of the station's corridor, on the other side of the hall.
+          "facade_id": "back",
+          "corner": [-3520, -688, 64],
+          "facing": 180,
+          "width": 240,
+          "height": 128,
+          "thickness": 32,
+          "openings": [
+            {
+              "opening": "door.hinged",
+              "x": 160, "width": 48, "height": 108, "depth": 4,
+              "hinge": "right",
+              "opens": "both",
+              "to": "hall"
+            }
+          ]
+        }
+      ],
+
+      "storeys": [
+        {
+          "storey_id": "ground",
+          "z": [64, 184], // floor, ceiling
+          "style": { "walls": "wall.indoor.wood", "ceiling": "floor.wood.planks" },
+          "rooms": [
+            {
+              "room_id": "hall",
+              "min": [-3488, -928],
+              "max": [-3088, -768],
+              // Room walls list only doors to other rooms, once per door.
+              "wall_min_y": {
+                "openings": [{ "opening": "door.sliding", "x": 88, "to": "bathroom" }],
+                "fixtures": [{ "fixture": "lamp.wall.cage", "x": 182, "y": 80, "circuit": "hall" }, { "fixture": "couch", "x": 290, "y": 0, "seat_name": "tv_sofa", "seat_group": "tv_seats" }]
+              },
+              // By the front door: switches the hall lamp.
+              "wall_max_x": { "fixtures": [{ "fixture": "switch.wall", "x": 45, "y": 60, "controls": ["hall"] }] },
+              "wall_min_x": { "fixtures": [{ "fixture": "heater", "x": 111, "y": 0 }] },
+              "wall_max_y": { "fixtures": [{ "fixture": "suitcase", "x": 235, "y": 0 }, { "fixture": "tv.plasma", "x": 60, "y": 45, "circuit": "tv", "controls": ["tv"], "switch": true }, { "fixture": "tv.screen.whole", "x": 60, "y": 45, "circuit": "tv", "controls": ["tv"], "switch": true }] },
+              // On a floor or ceiling, x and y start at the room's "min".
+              "links": [{ "link_id": "main", "link": "stairs.wood", "x": 300, "y": 136, "yaw": 180, "style": "hollow", "beam": 2 }]
+            },
+            {
+              "room_id": "bathroom",
+              "min": [-3324, -1064],
+              "max": [-3104, -936],
+              "style": { "walls": "wall.indoor.tile" },
+              "floor": { "panel": "floor.tile", "fixtures": [{ "fixture": "bathtub", "x": 52, "y": 15 }, { "fixture": "toilet", "x": 207, "y": 20 }] },
+              "ceiling": { "panel": "ceiling.plaster.worn", "fixtures": [{ "fixture": "lamp.ceiling.dome", "circuit": "bathroom" }] },
+              "wall_min_x": {
+                "openings": [{
+                  "opening": "door.hinged",
+                  "x": 72,
+                  "hinge": "right",
+                  "opens": "both",
+                  "to": "sauna",
+                  "windows": [{ "x": 7, "y": 43, "width": 34, "height": 56, "glass": "glass.frosted" }]
+                }]
+              },
+              "wall_min_y": { "fixtures": [{ "fixture": "washing.machine", "x": 76, "y": 0 }] },
+              "wall_max_y": { "fixtures": [{ "fixture": "switch.wall", "x": 89, "y": 56, "controls": ["bathroom"] }, { "fixture": "sink.pedestal", "x": 179, "y": 22.8 }] }
+            },
+            {
+              "room_id": "sauna",
+              "min": [-3488, -1064],
+              "max": [-3332, -936],
+              "style": { "walls": "wall.indoor.wood", "ceiling": "floor.wood.planks" },
+              "floor": { "panel": "floor.wood.planks", "fixtures": [{ "fixture": "stove.sauna", "x": 15, "y": 104 }, { "fixture": "bucket", "x": 66, "y": 114 }] },
+              "wall_max_x": { "fixtures": [{ "fixture": "lamp.wall.cage.dim", "x": 68, "y": 86 }] },
+              "wall_min_x": { "fixtures": [{ "fixture": "doll.hula", "x": 12, "y": 48 }] },
+              "wall_max_y": { "fixtures": [
+                { "fixture": "clock.wall", "x": 79, "y": 93 },
+                { "fixture": "thermometer", "x": 102, "y": 93 }
+              ] },
+              "wall_min_y": { "fixtures": [{ "fixture": "bench.sauna", "x": 78, "y": 0, "seat_group": "sauna_seats" }] }
+            }
+          ]
+        },
+        {
+          "storey_id": "upper",
+          "z": [192, 312],
+          "style": { "walls": "wall.indoor.plaster", "floor": "floor.wood.planks", "ceiling": "floor.metal" },
+          "rooms": [
+            {
+              "room_id": "front", "wall_min_x": { "fixtures": [{ "fixture": "switch.wall", "x": 132, "y": 52, "controls": ["corridor"] }] },
+              "min": [-3424, -928],
+              "max": [-3088, -768],
+              "style": { "walls": "wall.indoor.plaster.faded" },
+              "ceiling": { "fixtures": [{ "fixture": "lamp.ceiling.dome", "circuit": "corridor" }] },
+              "wall_min_y": { "fixtures": [{ "fixture": "switch.wall", "x": 40, "y": 52, "controls": ["corridor"] }], "openings": [{ "opening": "door.frosted", "x": 82, "to": "side2" }] },
+              "links": [{ "link_id": "attic", "link": "ladder.metal", "x": 0, "y": 48 }]
+            },
+            {
+              "room_id": "side2",
+              "min": [-3424, -1180],
+              "max": [-3104, -936],
+              "style": { "walls": "wall.indoor.plaster.wallpaper" },
+              "ceiling": { "panel": "ceiling.metal", "fixtures": [{ "fixture": "lamp.ceiling.dome" }] },
+              // Furniture on a wall faces into the room.
+              "floor": { "fixtures": [{ "fixture": "table.plain", "x": 82, "y": 122 }] },
+              "wall_min_x": { "fixtures": [{ "fixture": "couch", "x": 122, "y": 0 }, { "fixture": "lamp.floor", "x": 18, "y": 0 }, { "fixture": "picture", "x": 122, "y": 80 }] },
+              "wall_min_y": { "fixtures": [{ "fixture": "armchair", "x": 232, "y": 0 }, { "fixture": "shelf", "x": 160, "y": 0 }, { "fixture": "drawers", "x": 95, "y": 0 }] },
+              "wall_max_x": { "fixtures": [{ "fixture": "tv", "x": 118, "y": 0 }] }
+            }
+          ]
+        },
+        {
+          "storey_id": "attic",
+          "z": [320, 464],
+          "style": { "floor": "floor.metal", "ceiling": "ceiling.wood" },
+          "rooms": [
+            {
+              "room_id": "attic",
+              "min": [-3424, -928],
+              "max": [-3088, -768],
+              "ceiling": { "fixtures": [{ "fixture": "lamp.ceiling.dome" }] },
+              "wall_min_y": { "fixtures": [{ "fixture": "lounge.set", "x": 200, "y": 0, "seat_group": "attic_seats" }] }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "building_id": "square_entry",
+      "kit": "room.basic",
+      "pose": [-1409.84, -1030.49, 45],
+      "facades": [{
+        "facade_id": "square_door", "corner": [0, 64, 0], "facing": 180,
+        "width": 128, "height": 256, "thickness": 20,
+        "openings": [
+          { "opening": "door.square", "x": 31.848, "y": 0, "width": 64, "height": 112,
+            "depth": 1.35, "opens": "both", "to": "entry_hall" }
+        ]
+      }],
+      "style": { "walls": "wall.indoor.plaster.twotone", "floor": "floor.tile", "ceiling": "ceiling.plaster.worn" },
+      "storeys": [
+        { "storey_id": "street", "z": [0, 184], "rooms": [{
+          "room_id": "entry_hall", "min": [20, -64], "max": [272, 64],
+          "floor": { "fixtures": [{ "fixture": "entry.tile", "x": 0, "y": 0 }] },
+          "ceiling": { "fixtures": [
+            { "fixture": "lamp.ceiling.dome", "x": 52, "y": 64 },
+            { "fixture": "lamp.ceiling.dome.dim", "x": 204, "y": 64 }
+          ] }
+        }] }
+      ]
+    },
+    {
+      "building_id": "square_bay",
+      "kit": "room.basic",
+      "pose": [-1040, -1296, 11.25],
+      "facades": [{
+        "facade_id": "bay_arch", "corner": [-96, 56, 64], "facing": 180,
+        // Measured brick faces as [distance right, depth from the facade plane].
+        "profile": [[2.349,15.928], [37.27,1.845], [74.926,1.492], [109.429,16.041]],
+        "width": 112, "height": 128,
+        "openings": [
+          { "opening": "window.arched", "x": 19, "y": 32, "width": 61, "depth": 1.35, "to": "bay_room" }
+        ]
+      }, {
+        // The second window, over the one painted on the south side. The same brick faces as bay_arch,
+        // turned 67.5 degrees about the round room, so here they slant away from a -y wall.
+        "facade_id": "bay_arch_south", "corner": [-82.56, -96, 64], "facing": 270,
+        "profile": [[2.349,42.55], [29.22,16.18], [63.88,1.44], [101.32,1.68]],
+        "width": 104, "height": 128,
+        "openings": [
+          { "opening": "window.arched", "x": 25.4, "y": 32, "width": 58, "depth": 1.35, "to": "bay_room" }
+        ]
+      }],
+      "storeys": [{
+        "storey_id": "bay", "z": [64, 184],
+        "rooms": [{
+          "room_id": "bay_room", "min": [-78.3, -78.3], "max": [78.3, 78.3],
+          "style": { "floor": "floor.wood", "walls": "wall.indoor.plaster", "thickness": 0 },
+          // Follow the bay's facets 16 units inside the brick. bay_passage opens it to the corridor.
+          "wall_max_y": { "thickness": 4 },
+          "outline": [
+            [-66.4,-44.4], [-44.4,-66.4], [-15.6,-78.3],
+            [15.6,-78.3], [44.4,-66.4], [66.4,-44.4], [78.3,-15.6],
+            [78.3,15.6], [66.4,44.4], [44.4,66.4], [15.6,78.3],
+            [-15.6,78.3], [-44.4,66.4],
+            [-66.4,44.4], [-78.3,15.6], [-78.3,-15.6]
+          ],
+          "ceiling": { "fixtures": [{ "fixture": "lamp.ceiling.dome.dim" }] }
+        }]
+      }]
+    },
+    {
+      "building_id": "square_window",
+      "kit": "room.basic",
+      "pose": [-1409.84, -1030.49, 45],
+      "facades": [{
+        "facade_id": "square_arch", "corner": [-16.8, -174, 64], "facing": 180,
+        "width": 132, "height": 128, "thickness": 24,
+        "openings": [
+          { "opening": "window.arched", "x": 50, "y": 32, "depth": 1.35, "to": "window_room", "glass": "glass.poplar" }
+        ]
+      }, {
+        // The next bay toward the door, over the window painted behind the poplar.
+        "facade_id": "square_arch_left", "corner": [-16.8, -64, 64], "facing": 180,
+        "width": 110, "height": 128, "thickness": 24,
+        "openings": [
+          { "opening": "window.arched", "x": 32, "y": 32, "depth": 1.35, "to": "cross_hall", "glass": "glass.poplar" }
+        ]
+      }, {
+        // The stair runs inside the vestibule. Its top step is the full landing.
+        "facade_id": "hall_passage", "corner": [272, -63.875, 0], "facing": 90,
+        "width": 252, "height": 184, "thickness": 8.125,
+        "openings": [{
+          "opening": "passage", "x": 12, "y": 64, "to": "cross_hall",
+          "stairs": { "from": "right", "width": 127.875, "height": 8, "depth": 12, "landing": 96,
+                      "side": "wood/woodfloor005a", "riser": "wood/woodfloor005a", "tread": "wood/woodfloor005a" }
+        }]
+      }, {
+        // The corridor stops outside the round room, which it opens into.
+        "facade_id": "bay_passage", "corner": [32.248, -384, 64], "facing": 270,
+        "profile_of": "bay_room",
+        "width": 84.79, "height": 120, "thickness": 26,
+        "openings": [{ "opening": "passage", "x": 31.752, "width": 52, "to": "bay_link" }]
+      }],
+      "style": { "walls": "wall.indoor.plaster.twotone", "floor": "floor.wood", "ceiling": "ceiling.plaster.worn" },
+      "storeys": [
+        { "storey_id": "ground", "z": [64, 184], "rooms": [
+          {
+            "room_id": "cross_hall", "min": [20, -166], "max": [272, -72],
+            "wall_min_y": { "openings": [{ "opening": "passage", "x": 136, "to": "window_room" }] },
+            "ceiling": { "fixtures": [{ "fixture": "lamp.ceiling.dome" }] }
+          },
+          {
+            "room_id": "window_room", "min": [7.2, -306], "max": [192, -174],
+            "wall_min_y": { "openings": [{ "opening": "passage", "x": 56, "to": "bay_link" }] },
+            "ceiling": { "fixtures": [{ "fixture": "lamp.ceiling.dome" }] }
+          },
+          {
+            // The brick outside stands at x = 51 here.
+            "room_id": "bay_link", "min": [60, -358], "max": [152, -314]
+          }
+        ] }
+      ]
+    },
+    {
+      "building_id": "square_stair", "kit": "room.basic",
+      "pose": [-1409.84, -1030.49, 45],
+      "facades": [{
+        "facade_id": "stair_passage", "corner": [272, 64, 64], "facing": 180,
+        "width": 128, "height": 120, "thickness": 8,
+        "openings": [{ "opening": "passage", "x": 28, "to": "stair_hall" }]
+      }],
+      "style": { "walls": "wall.indoor.plaster.twotone", "floor": "floor.wood", "ceiling": "ceiling.plaster.worn" },
+      "storeys": [
+        { "storey_id": "ground", "z": [64, 184], "rooms": [{
+          "room_id": "stair_hall", "min": [280, -64], "max": [564, 64],
+          "links": [{ "link_id": "up", "link": "stairs.wood", "x": 32, "y": 64, "yaw": 0 }]
+        }] },
+        { "storey_id": "flats", "z": [192, 312], "rooms": [{
+          "room_id": "entry_landing", "min": [280, -64], "max": [564, 64],
+          "partitions": [
+            { "from": [248, 0], "to": [284, 36], "panel": "wall.indoor.plaster.twotone" },
+            { "from": [284, 92], "to": [248, 128], "panel": "wall.indoor.plaster.twotone" }
+          ],
+          "ceiling": { "fixtures": [
+            { "fixture": "lamp.ceiling.dome", "x": 220, "y": 64 },
+            { "fixture": "lamp.ceiling.dome", "x": 64, "y": 64 }
+          ] }
+        }] }
+      ]
+    }
+  ],
+  "brushes": [
+    // The pavement goes on to the station wall at the hall door: the flower bed is parted there by a cut under
+    // it, so the near part keeps its baked light, and painted.
+    { "op": "cut", "brush": [[-3072, -1280, -16], [-2944, -768, 0]], "hole": [[-3072, -1024, -16], [-2944, -768, -15]], "material": "tools/toolsnodraw" },
+    { "op": "paint", "brush": [[-3072, -1024, -15], [-2944, -768, 0]], "side": "+z",
+      // A little darker, to match the slabs beside it.
+      "material": { "base": "maps/d1_trainstation_02/concrete/concretefloor019a_-2790_-988_73", "tint": [225, 225, 225] } }
+  ]
+}

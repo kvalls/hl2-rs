@@ -1,11 +1,20 @@
-//! What the player takes on touch (CItem::ItemTouch, CBaseCombatWeapon::DefaultTouch), after
-//! @OrbitalMan's PR #5, and what an item or a weapon does once he has it (OnPickedUp).
+//! What the player takes on touch (CItem::ItemTouch, CBaseCombatWeapon::DefaultTouch), and what
+//! an item or a weapon does once he has it (OnPickedUp).
 
 use super::{Inventory, Weapon};
-use crate::entities::Scene;
-use crate::sounds::SoundRequest;
+use crate::{entities::Scene, sounds::SoundRequest};
 use modkit_core::Entity;
 use std::collections::BTreeMap;
+
+/// Client pickup history notifications (Source SDK `ItemPickup`, `AmmoDenied`,
+/// weapon pickup and ammo delta events for `CHudHistoryResource`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PickupEvent {
+    Weapon(String),
+    Ammo { ammo_type: String, count: i32 },
+    AmmoDenied { ammo_type: String },
+    Item(String),
+}
 
 /// What lies about to be taken: a supply, or a weapon the player can have.
 pub(super) fn loose(class: &str, weapons: &BTreeMap<String, Weapon>) -> bool {
@@ -13,50 +22,41 @@ pub(super) fn loose(class: &str, weapons: &BTreeMap<String, Weapon>) -> bool {
 }
 
 impl Inventory {
+    /// Whether touching a weapon entity of `class` picks it up: a player weapon whose assets
+    /// the host has loaded. One whose viewmodel is still loading stays where it lies, so the
+    /// player never holds a weapon that cannot be drawn or heard (retail precaches every weapon
+    /// entity's viewmodel when it is created, `CBaseCombatWeapon::Precache`).
+    pub(super) fn takes_weapon(&self, class: &str, weapons: &BTreeMap<String, Weapon>) -> bool {
+        weapons.contains_key(class) && !self.pickup_blocked.contains(class)
+    }
+
     /// Collects a world weapon entity (`weapon_*`) or refills reserve ammo from it.
     pub(super) fn take_weapon(
         &mut self,
-        entity: &Entity,
+        entity: &modkit_core::Entity,
         weapons: &BTreeMap<String, Weapon>,
-        time: f64,
+        scene: &crate::entities::Scene,
     ) -> bool {
         let class = entity.class();
-        let Some(w) = weapons.get(class) else {
+        if scene.prevent_weapon_pickup() || !self.takes_weapon(class, weapons) {
             return false;
-        };
+        }
+        let w = &weapons[class];
         let own_clip = entity.get("ammo").and_then(|v| v.parse::<i32>().ok());
         if self.owned.contains_key(class) {
             let ammo = own_clip.unwrap_or(w.default_clip);
             return self.give_ammo(&w.ammo_type, ammo, weapons) > 0;
         }
-        self.own(class, w, weapons);
+        self.insert_owned(class, weapons);
         // Weapon_Equip keeps the weapon's own clip (an NPC's drop was refilled by Weapon_Drop).
         if let Some(clip) = own_clip.filter(|_| w.magazine > 0) {
             let clip = clip.clamp(0, w.magazine);
             self.owned.insert(class.to_owned(), clip);
         }
         if self.is_better(w, weapons) {
-            self.give(class, weapons, time);
+            self.give(class, weapons, scene.time);
         }
         true
-    }
-
-    /// CBaseCombatCharacter::Weapon_Equip: the weapon is his, with its default ammunition.
-    pub(super) fn own(&mut self, class: &str, w: &Weapon, weapons: &BTreeMap<String, Weapon>) {
-        if self.owned.contains_key(class) {
-            return;
-        }
-        // CBaseCombatWeapon::GiveDefaultAmmo: a clipless weapon's default clip is reserve
-        // ammunition; one larger than the clip fills it and gives the rest (crossbow 5 = 1 + 4).
-        let (clip, reserve) = if w.magazine < 0 && w.ammo_max > 0 {
-            (-1, w.default_clip.max(0))
-        } else if w.magazine > 0 && w.default_clip > w.magazine {
-            (w.magazine, w.default_clip - w.magazine)
-        } else {
-            (w.default_clip, 0)
-        };
-        self.owned.insert(class.to_owned(), clip);
-        self.give_ammo(&w.ammo_type, reserve, weapons);
     }
 
     /// CSingleplayRules::FShouldSwitchWeapon: a weapon he picks up comes into his hand if it has
@@ -69,37 +69,77 @@ impl Inventory {
         self.has_any_ammo(w) && held.is_none_or(beats)
     }
 
-    /// An item (not a weapon) the player takes: ammunition, the suit, health and batteries (the
-    /// SDK items' MyTouch). `Some(false)` when he does not need it, so it stays where it lies;
-    /// `None` when `class` is not such an item.
-    pub(super) fn take_item(
+    /// An item (not a weapon) the player takes on touch or through `give`: ammunition, the
+    /// suit, health and batteries (the SDK items' MyTouch). `Some(false)` when the player does
+    /// not need it, so it stays where it lies; `None` when `class` is not such an item.
+    /// `ammo_scale` is the skill's share of the ammunition (ITEM_GiveAmmo).
+    pub fn take_item(
         &mut self,
         class: &str,
         weapons: &BTreeMap<String, Weapon>,
         ammo_scale: f32,
     ) -> Option<bool> {
         if let Some((ammo, amount)) = ammo_pickup(class) {
-            // ITEM_GiveAmmo: by skill, and never less than one.
             let amount = (amount as f32 * ammo_scale).max(1.) as i32;
             return Some(self.give_ammo(ammo, amount, weapons) > 0);
         }
-        let (gauge, amount, needs_suit) = match class {
-            "item_suit" => return Some(!std::mem::replace(&mut self.suit, true)),
-            "item_healthkit" => (&mut self.health, 25., false),
-            "item_healthvial" => (&mut self.health, 10., false),
-            "item_battery" => (&mut self.armor, 15., true),
+        let (gauge, limit, amount, needs_suit) = match class {
+            "item_suit" => {
+                let taken = !self.suit;
+                self.suit = true;
+                return Some(taken);
+            }
+            "item_healthkit" => (&mut self.health, 100., 25., false),
+            "item_healthvial" => (&mut self.health, 100., 10., false),
+            "item_battery" => (&mut self.armor, 100., 15., true),
             _ => return None,
         };
-        if *gauge >= 100. || (needs_suit && !self.suit) {
+        if *gauge >= limit || (needs_suit && !self.suit) {
             return Some(false);
         }
-        *gauge = (*gauge + amount).min(100.);
+        *gauge = (*gauge + amount).min(limit);
+        self.pickup_events.push(PickupEvent::Item(class.into()));
         Some(true)
+    }
+
+    pub fn give_ammo(
+        &mut self,
+        ammo_type: &str,
+        amount: i32,
+        weapons: &BTreeMap<String, Weapon>,
+    ) -> i32 {
+        let Some((canonical, maximum)) = weapons.values().find_map(|w| {
+            if w.ammo_type.eq_ignore_ascii_case(ammo_type) && w.ammo_max > 0 {
+                Some((&w.ammo_type, w.ammo_max))
+            } else if w.secondary_ammo_type.eq_ignore_ascii_case(ammo_type)
+                && w.secondary_ammo_max > 0
+            {
+                Some((&w.secondary_ammo_type, w.secondary_ammo_max))
+            } else {
+                None
+            }
+        }) else {
+            return 0;
+        };
+        let old = self.ammo(canonical);
+        let added = amount.max(0).min((maximum - old).max(0));
+        self.set_ammo(canonical, old + added);
+        if added > 0 {
+            self.pickup_events.push(PickupEvent::Ammo {
+                ammo_type: canonical.clone(),
+                count: added,
+            });
+        } else if amount > 0 {
+            self.pickup_events.push(PickupEvent::AmmoDenied {
+                ammo_type: canonical.clone(),
+            });
+        }
+        added
     }
 }
 
 /// The quantities and names of Source SDK items.h and item_ammo.cpp.
-fn ammo_pickup(class: &str) -> Option<(&'static str, i32)> {
+pub(super) fn ammo_pickup(class: &str) -> Option<(&'static str, i32)> {
     Some(match class {
         "item_ammo_pistol" | "item_box_srounds" => ("Pistol", 20),
         "item_ammo_pistol_large" | "item_large_box_srounds" => ("Pistol", 100),
@@ -155,7 +195,88 @@ fn suit_logon(suit: &Entity) -> SoundRequest {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{loose, Inventory, PickupEvent, Weapon};
+    use modkit_core::Entity;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn take_item_follows_the_touch_rules() {
+        let weapons = BTreeMap::new();
+        let mut inv = Inventory {
+            health: 100.,
+            ..Inventory::default()
+        };
+        // A battery needs the suit; a second suit is not taken.
+        assert_eq!(inv.take_item("item_battery", &weapons, 1.), Some(false));
+        assert_eq!(inv.take_item("item_suit", &weapons, 1.), Some(true));
+        assert_eq!(inv.take_item("item_suit", &weapons, 1.), Some(false));
+        assert!(inv.pickup_events.is_empty());
+        for _ in 0..7 {
+            assert_eq!(inv.take_item("item_battery", &weapons, 1.), Some(true));
+        }
+        assert_eq!(inv.armor, 100.);
+        assert_eq!(inv.pickup_events.len(), 7);
+        assert!(inv
+            .pickup_events
+            .iter()
+            .all(|e| *e == PickupEvent::Item("item_battery".into())));
+        inv.pickup_events.clear();
+        assert_eq!(inv.take_item("item_battery", &weapons, 1.), Some(false));
+        assert_eq!(inv.take_item("item_healthkit", &weapons, 1.), Some(false));
+        assert!(inv.pickup_events.is_empty());
+        assert_eq!(inv.take_item("weapon_357", &weapons, 1.), None);
+        assert_eq!(inv.take_item("npc_manhack", &weapons, 1.), None);
+
+        inv.health = 50.;
+        assert_eq!(inv.take_item("item_healthkit", &weapons, 1.), Some(true));
+        assert_eq!(inv.take_item("item_healthvial", &weapons, 1.), Some(true));
+        assert_eq!(
+            inv.pickup_events,
+            [
+                PickupEvent::Item("item_healthkit".into()),
+                PickupEvent::Item("item_healthvial".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn ammo_and_weapon_pickups_emit_history_events() {
+        let mut weapons = BTreeMap::new();
+        weapons.insert(
+            "weapon_pistol".into(),
+            Weapon {
+                class: "weapon_pistol".into(),
+                ammo_type: "Pistol".into(),
+                ammo_max: 20,
+                magazine: 18,
+                default_clip: 18,
+                ..Weapon::default()
+            },
+        );
+        let mut inv = Inventory::default();
+        inv.give("weapon_pistol", &weapons, 1.0);
+        inv.give("weapon_pistol", &weapons, 2.0);
+        assert_eq!(inv.give_ammo("pistol", 15, &weapons), 15);
+        assert_eq!(inv.give_ammo("pistol", 10, &weapons), 5);
+        assert_eq!(inv.give_ammo("pistol", 10, &weapons), 0);
+        assert_eq!(
+            inv.pickup_events,
+            [
+                PickupEvent::Weapon("weapon_pistol".into()),
+                PickupEvent::Ammo {
+                    ammo_type: "Pistol".into(),
+                    count: 15
+                },
+                PickupEvent::Ammo {
+                    ammo_type: "Pistol".into(),
+                    count: 5
+                },
+                PickupEvent::AmmoDenied {
+                    ammo_type: "Pistol".into()
+                },
+            ]
+        );
+    }
 
     fn gun(class: &str, ammo_type: &str, ammo_max: i32) -> (String, Weapon) {
         let weapon = Weapon {
@@ -167,29 +288,6 @@ mod tests {
             ..Weapon::default()
         };
         (class.into(), weapon)
-    }
-
-    /// After PR #5's test of the same name.
-    #[test]
-    fn take_item_follows_the_touch_rules() {
-        let weapons = BTreeMap::new();
-        let mut inv = Inventory::default();
-        (inv.health, inv.suit) = (100., false);
-        // A battery needs the suit; a second suit is not taken.
-        assert_eq!(inv.take_item("item_battery", &weapons, 1.), Some(false));
-        assert_eq!(inv.take_item("item_suit", &weapons, 1.), Some(true));
-        assert_eq!(inv.take_item("item_suit", &weapons, 1.), Some(false));
-        for _ in 0..7 {
-            assert_eq!(inv.take_item("item_battery", &weapons, 1.), Some(true));
-        }
-        assert_eq!(inv.armor, 100.);
-        assert_eq!(inv.take_item("item_battery", &weapons, 1.), Some(false));
-        assert_eq!(inv.take_item("item_healthkit", &weapons, 1.), Some(false));
-        assert_eq!(inv.take_item("weapon_357", &weapons, 1.), None);
-        inv.health = 50.;
-        assert_eq!(inv.take_item("item_healthkit", &weapons, 1.), Some(true));
-        assert_eq!(inv.take_item("item_healthvial", &weapons, 1.), Some(true));
-        assert_eq!(inv.health, 85.);
     }
 
     #[test]
@@ -235,6 +333,7 @@ mod tests {
             worth(gun("weapon_pistol", "Pistol", 150), 2),
             worth(gun("weapon_smg1", "SMG1", 225), 3),
         ]);
+        let scene = crate::entities::Scene::default();
         let mut inv = Inventory::default();
         let mut takes = |class: &str, clip: &str| {
             let weapon = Entity {
@@ -243,7 +342,7 @@ mod tests {
                     ("ammo".into(), clip.into()),
                 ],
             };
-            assert!(inv.take_weapon(&weapon, &weapons, 0.) && inv.owned.contains_key(class));
+            assert!(inv.take_weapon(&weapon, &weapons, &scene) && inv.owned.contains_key(class));
             inv.active.clone()
         };
         assert_eq!(takes("weapon_pistol", "1"), "weapon_pistol");
@@ -259,7 +358,7 @@ mod tests {
         let pistol = Entity {
             properties: vec![("classname".into(), "weapon_pistol".into())],
         };
-        assert!(inv.take_weapon(&pistol, &weapons, 0.));
+        assert!(inv.take_weapon(&pistol, &weapons, &scene));
         assert_eq!(inv.active, "weapon_pistol");
     }
 }

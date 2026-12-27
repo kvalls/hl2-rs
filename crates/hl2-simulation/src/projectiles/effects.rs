@@ -7,6 +7,8 @@ pub enum EffectKind {
     GrenadeExplosion,
     BallImpact,
     BallExplosion,
+    /// A ball whose bounces are used up: one small ring.
+    BallFizzle,
     /// The crossbow bolt's glow sprite, turned on where it stuck and faded over 3 s.
     BoltGlow,
     /// g_pEffects->Sparks: where a bolt hit the world, and a scanner breaking up.
@@ -62,6 +64,7 @@ impl Effect {
             EffectKind::BallImpact => 4.,
             EffectKind::GrenadeExplosion => 3.,
             EffectKind::BallExplosion => 8.,
+            EffectKind::BallFizzle => 0.25,
             EffectKind::BoltGlow => crate::weapon_crossbow::STUCK_GLOW_TIME,
             EffectKind::Sparks | EffectKind::GaussSparks | EffectKind::MetalSpark => 0.5,
             EffectKind::Flecks | EffectKind::WoodFlecks => 3.,

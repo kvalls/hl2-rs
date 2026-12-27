@@ -12,7 +12,11 @@ impl Gameplay {
         player: &Player,
         (eye, direction): (glam::Vec3, glam::Vec3),
         fly: bool,
+        performance: Option<&crate::performance::Performance>,
     ) {
+        for _ in 0..std::mem::take(&mut self.commander_presses) {
+            self.ai.queue_commander_press(self.scene.time);
+        }
         let operator = func_tank::Operator {
             feet: player.feet,
             eye,
@@ -24,14 +28,16 @@ impl Gameplay {
         let at_gun = &mut self.body.at_gun;
         (self.inventory).hands_on_gun(at_gun, &self.weapons, &self.scene);
         let state = self.ai_player_state(player, fly, direction);
-        self.ai.tick(
-            &self.world,
-            &mut self.scene,
-            &mut self.npcs,
-            physics,
-            &[],
-            state,
-        );
+        super::timed(performance, "sim_ai", || {
+            self.ai.tick(
+                &self.world,
+                &mut self.scene,
+                &mut self.npcs,
+                physics,
+                &[],
+                state,
+            );
+        });
         self.scene.npc_knows_player = self.ai.npcs_knowing_player();
         let guns = &mut self.scene.tanks.out;
         self.ai.shots.append(&mut guns.shots);
@@ -66,27 +72,22 @@ impl Gameplay {
         fly: bool,
     ) -> Vec<super::Action> {
         let mut actions = std::mem::take(&mut self.actions);
+        let seated = self.scene.in_vehicle();
         let ladders = &mut self.scene.trains.player_ladders;
-        if fly {
-            ladders.cancel();
-        }
-        let uses = |action: &super::Action| matches!(action, super::Action::Use);
-        let pressed = actions.iter().any(uses);
-        let seated = self.scene.vehicles.occupied();
-        if seated && pressed {
-            self.scene.vehicles.use_from_seat();
-        }
         // HIDEHUD_WEAPONSELECTION: neither here nor at a mounted gun does he choose a weapon.
         if seated || self.body.at_gun {
             actions.retain(|action| !action.of_weapons());
         }
-        let taken = seated
-            || self.ai.player_held()
-            || (!fly && !player.dead) && pressed && ladders.press_use(player, physics, facing);
-        actions.retain(|action| !(taken && uses(action)));
-        if self.use_held && !pressed && !taken {
-            actions.push(super::Action::HoldUse);
+        let elsewhere = fly || seated;
+        if elsewhere {
+            ladders.cancel();
         }
+        let uses = |action: &super::Action| matches!(action, super::Action::Use);
+        let taken = self.ai.player_held()
+            || (!elsewhere && !player.dead)
+                && actions.iter().any(uses)
+                && ladders.press_use(player, physics, facing);
+        actions.retain(|action| !(taken && uses(action)));
         actions
     }
     /// Props on a barnacle's tongue follow its tip.
@@ -145,11 +146,11 @@ impl Gameplay {
             if hit.damage > 0. {
                 self.scene
                     .player_damage
-                    .push(hl2_simulation::player_damage::DamageInfo {
-                        amount: hit.damage,
-                        kind: hl2_simulation::player_damage::DMG_CLUB,
-                        inflictor: self.scene.states[hit.attacker].origin,
-                    });
+                    .push(hl2_simulation::player_damage::DamageInfo::new(
+                        hit.damage,
+                        hl2_simulation::player_damage::DMG_CLUB,
+                        self.scene.states[hit.attacker].origin,
+                    ));
             }
             self.player_impulse += hit.impulse;
             if let Some(fade) = hit.fade {
@@ -157,29 +158,7 @@ impl Gameplay {
             }
             // ViewPunch needs the punch-angle path of the arsenal branch (not here).
         }
-        // Combine grenade tosses: Fraggrenade_Create (NPC damage, 3.5 s fuse; the soldier
-        // is the thrower and the blast's attacker).
-        for (thrower, position, velocity, spin) in std::mem::take(&mut self.ai.grenade_tosses) {
-            let damage = self.scene.skill.get("sk_npc_dmg_fraggrenade", 75.);
-            let radius = self.scene.skill.get("sk_fraggrenade_radius", 250.);
-            let at = self.scene.time;
-            self.projectiles.spawn_npc(
-                hl2_simulation::projectiles::ProjectileSpawn {
-                    angles: Some(glam::Vec3::ZERO),
-                    kind: hl2_simulation::projectiles::ProjectileKind::FragGrenade,
-                    position,
-                    velocity,
-                    angular_velocity: spin,
-                    at,
-                    damage,
-                    radius,
-                    mass: 0.,
-                    lifetime: 3.5,
-                },
-                thrower,
-                &mut self.scene,
-            );
-        }
+        self.throw_ai_frags();
         // NPC melee (stunstick swings on hated NPCs): DMG_CLUB through the shared hit path.
         for melee in std::mem::take(&mut self.ai.melee_hits) {
             let mut blood = Vec::new();
@@ -219,20 +198,50 @@ impl Gameplay {
             let Some(ar2) = self.weapons.get("weapon_ar2") else {
                 continue;
             };
-            let launch = hl2_simulation::projectiles::ProjectileSpawn {
-                angles: None,
-                kind: hl2_simulation::projectiles::ProjectileKind::CombineBall,
+            let launch = hl2_simulation::projectiles::ProjectileSpawn::basic(
+                hl2_simulation::projectiles::ProjectileKind::CombineBall,
                 position,
                 velocity,
-                angular_velocity: glam::Vec3::ZERO,
-                at: self.scene.time,
-                damage: ar2.secondary_damage,
-                radius: ar2.secondary_radius,
-                mass: ar2.secondary_mass,
-                lifetime: ar2.secondary_lifetime,
-            };
+                self.scene.time,
+                hl2_simulation::projectiles::Ballistics {
+                    damage: ar2.secondary_damage,
+                    radius: ar2.secondary_radius,
+                    mass: ar2.secondary_mass,
+                    lifetime: ar2.secondary_lifetime,
+                },
+            );
             self.projectiles
                 .spawn_npc_ball(launch, owner, &mut self.scene);
+        }
+    }
+
+    /// Combine grenade tosses: Fraggrenade_Create (NPC damage, 3.5 s fuse; the soldier
+    /// is the thrower and the blast's attacker).
+    fn throw_ai_frags(&mut self) {
+        for (thrower, position, velocity, spin) in std::mem::take(&mut self.ai.grenade_tosses) {
+            let damage = self.scene.skill.get("sk_npc_dmg_fraggrenade", 75.);
+            let radius = self.scene.skill.get("sk_fraggrenade_radius", 250.);
+            let at = self.scene.time;
+            self.projectiles.spawn_npc(
+                hl2_simulation::projectiles::ProjectileSpawn {
+                    angles: Some(glam::Vec3::ZERO),
+                    angular_velocity: spin,
+                    ..hl2_simulation::projectiles::ProjectileSpawn::basic(
+                        hl2_simulation::projectiles::ProjectileKind::FragGrenade,
+                        position,
+                        velocity,
+                        at,
+                        hl2_simulation::projectiles::Ballistics {
+                            damage,
+                            radius,
+                            mass: 0.,
+                            lifetime: 3.5,
+                        },
+                    )
+                },
+                thrower,
+                &mut self.scene,
+            );
         }
     }
 }

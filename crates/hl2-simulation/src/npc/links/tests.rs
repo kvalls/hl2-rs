@@ -34,6 +34,7 @@ fn caps() -> MoveCaps {
         climb: Some(Arc::new(ClimbClips {
             up: clip("climbloop", rising(15, Vec3::Z * 45.)),
             dismount: Some(clip("climbdismount", rising(53, Vec3::new(53., 0., 106.)))),
+            ladder: None,
         })),
     }
 }

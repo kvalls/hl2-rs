@@ -1,12 +1,11 @@
 //! Rockets in flight: those of an RPG follow their owner's laser dot, those of the Combine's APCs
 //! find their own way (`apc::missile`).
 
-use super::{Damage, Projectile, ProjectileKind, ProjectileSpawn, Projectiles, FROM_MISSILE};
+use super::{Ballistics, Damage, Projectile, ProjectileKind, ProjectileSpawn, Projectiles};
 use crate::apc::missile::{self, Guidance, Mark, Steering};
 use crate::entities::Scene;
 use crate::physics::{Physics, ProjectileHull};
-use crate::sounds::{projectile_emitter, SoundRequest};
-use crate::weapon_rpg::{missile_tick, MissileEvent, MissileOutcome, POINT_HALF_SIZE};
+use crate::weapon_rpg::{missile_tick, MissileOutcome, POINT_HALF_SIZE};
 use glam::Vec3;
 use modkit_core::World;
 
@@ -50,24 +49,23 @@ impl Projectiles {
         for rocket in std::mem::take(&mut scene.parts.apcs.rockets) {
             let velocity = rocket.launch.velocity;
             let guidance = Guidance::new(&rocket.launch, scene.time);
-            let launch = ProjectileSpawn {
-                angles: Some(crate::weapon_crossbow::velocity_angles(velocity)),
-                kind: ProjectileKind::RpgMissile,
-                position: rocket.from,
-                velocity,
-                angular_velocity: Vec3::ZERO,
-                at: scene.time,
+            let blast = Ballistics {
                 damage: missile::DAMAGE,
                 radius: missile::RADIUS,
                 mass: 0.,
                 lifetime: 0.,
+            };
+            let (kind, at) = (ProjectileKind::RpgMissile, scene.time);
+            let launch = ProjectileSpawn {
+                angles: Some(crate::weapon_crossbow::velocity_angles(velocity)),
+                ..ProjectileSpawn::basic(kind, rocket.from, velocity, at, blast)
             };
             if self.spawn_npc(launch, rocket.apc, scene).is_none() {
                 continue;
             }
             if let Some(projectile) = self.active.last_mut() {
                 projectile.ignited = true;
-                projectile.homing = Some(guidance);
+                projectile.guidance = Some(guidance);
             }
         }
     }
@@ -81,7 +79,7 @@ impl Projectiles {
         dt: f32,
         damage: &mut Vec<Damage>,
     ) -> bool {
-        if let Some(homing) = projectile.homing.take() {
+        if let Some(homing) = projectile.guidance.take() {
             let place = (world, scene, physics);
             return self.tick_homing((projectile, homing), place, player, dt, damage);
         }
@@ -94,20 +92,7 @@ impl Projectiles {
         if matches!(outcome, MissileOutcome::Flying) {
             return true;
         }
-        // Explode: StopSound("Missile.Ignite"), DoExplosion (ExplosionCreate 200/200) through the
-        // shared blast, then NotifyRocketDied.
-        let emitter = projectile_emitter(projectile.id);
-        scene
-            .sounds
-            .push(SoundRequest::stop("Missile.Ignite", emitter));
-        let before = damage.len();
-        self.explode(projectile, (world, scene, physics), player, damage);
-        let blast = damage[before..].iter_mut();
-        blast.for_each(|d| d.kind |= FROM_MISSILE);
-        match projectile.npc_owner() {
-            Some(owner) => self.npc_missiles_died.push(owner),
-            None => self.missile_events.push(MissileEvent::Died),
-        }
+        self.detonate_missile(projectile, world, scene, physics, player, damage);
         false
     }
 
@@ -148,7 +133,7 @@ impl Projectiles {
             projectile.position = hit.unwrap_or(end);
             flies = hit.is_none();
         }
-        projectile.homing = Some(homing);
+        projectile.guidance = Some(homing);
         if !flies && !physics.meets_liquid(projectile.position, projectile.position) {
             self.explode(projectile, (world, scene, physics), player, damage);
         }

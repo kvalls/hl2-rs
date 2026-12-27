@@ -10,7 +10,8 @@ from pathlib import Path
 import statistics
 import time
 import replays as r
-from bench_environment import Monitor, known_interference
+from bench_environment import pair_environment, read_environment
+from benchmark_host import capture
 
 SCENES = [('hl2', 'background01', True), ('ep2', 'ep2_background01', True),
           ('gameplay', 'd1_trainstation_02', False)]
@@ -33,9 +34,8 @@ def sample(kind, folder, scene, repeat):
     args = ['--map', map_name, '--width', '1024', '--height', '768', '--frames', '240', '--profile']
     if background:
         args += ['--main-menu']
-    with Monitor(r.EXE, 0.5) as monitor:
-        blocked = known_interference(monitor.baseline)
-        r.holds('no known competing workload', not blocked, blocked)
+    env_path = r.OUT / (name + '.environment.json')
+    with capture(r.EXE, env_path, r.OUT / (name + '.json'), whole_workload=True):
         started = time.monotonic()
         run = r.game(name, *args, capture=False)
         wall_ms = (time.monotonic() - started) * 1000
@@ -45,7 +45,7 @@ def sample(kind, folder, scene, repeat):
     audio = run.report['render']['presentation']['audio']
     r.holds('audio fully prepared', audio.get('ready', True))
     r.holds('world running after readiness', run.report['render']['simulation']['world_running'])
-    environment = monitor.finish(r.OUT / (name + '.environment.json'), frame, (1024, 768))
+    environment = read_environment(env_path)
     result = {'package': kind, 'scene': label, 'repeat': repeat, 'wall_ms': wall_ms,
               'loading_ms': run.report['render']['map_metadata']['loading_ms'],
               'audio_preparation_ms': audio.get('preparation_ms'),
@@ -68,8 +68,13 @@ def summarize(raw):
                             'range_ms': [min(installed), max(installed)],
                             'wall_ms': [v['wall_ms'] for v in rows],
                             'frame_ms': [v['frame']['mean_frame_ms'] for v in rows]}
-        groups['paired_current_over_baseline'] = [b / a for a, b in
+        first, second = ([v['environment'] for v in raw if v['scene'] == scene and v['package'] == kind]
+                         for kind in ('baseline', 'current'))
+        groups['environment_pairs'] = checks = [pair_environment(a, b) for a, b in zip(first, second)]
+        groups['observed_paired_current_over_baseline'] = ratios = [b / a for a, b in
             zip(groups['baseline']['installed_ms'], groups['current']['installed_ms'])]
+        groups['paired_current_over_baseline'] = [
+            ratio if check['comparable'] else None for check, ratio in zip(checks, ratios)]
         out[scene] = groups
     return out
 

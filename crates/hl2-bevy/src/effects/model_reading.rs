@@ -50,3 +50,26 @@ fn pose_sequence_zero(vfs: &Vfs, path: &str, surfaces: &mut [Surface]) -> anyhow
     }
     Ok(())
 }
+
+pub(super) fn load_panes(
+    vfs: &Vfs,
+    root_lod: usize,
+    loaded: &mut std::collections::BTreeMap<String, Vec<Surface>>,
+    errors: &mut Vec<String>,
+) {
+    use hl2_simulation::breakable_surf::falling::{BODIES, MODEL};
+    for body in 0..BODIES {
+        let key = hl2_simulation::gibs::render_key(MODEL, body);
+        let result =
+            models::read_model_variant(vfs, MODEL, 0, body, root_lod).and_then(|mut surfaces| {
+                pose_sequence_zero(vfs, MODEL, &mut surfaces)?;
+                Ok(surfaces)
+            });
+        match result {
+            Ok(parts) => {
+                loaded.insert(key, parts);
+            }
+            Err(e) => errors.push(format!("{key}: {e:#}")),
+        }
+    }
+}

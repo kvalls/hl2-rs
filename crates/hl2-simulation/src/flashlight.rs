@@ -1,36 +1,29 @@
-//! The HEV flashlight: `impulse 100` toggling it, its power (Source SDK `game/server/hl2/hl2_player.cpp`:
-//! the legacy flashlight is a suit power device of HL2, Episode One and Lost Coast; Episode Two's has its own
-//! battery) and where its light is each frame (`game/client/flashlighteffect.cpp` `UpdateLightNew`). The host
+//! The HEV flashlight: `impulse 100` toggling it, its own battery (Source SDK
+//! `game/server/hl2/hl2_player.cpp`: `Flashlight_UseLegacyVersion` puts it on suit power only when the running
+//! mod directory is `hl2`, `episodic`, `lostcoast` or `hl1`; the installed release runs every game from
+//! `hl2_complete`, so none does) and where its light is each frame (`game/client/flashlighteffect.cpp` `UpdateLightNew`). The host
 //! draws the light and plays the sounds this module asks for.
 
 mod controller;
 pub use controller::PlayerFlashlight;
 
-use crate::suit_power::{Device, SuitPower};
+use crate::suit_power::SuitPower;
 use glam::Vec3;
 use serde::Serialize;
 
-/// Suit power drain of the flashlight, percent per second: HL2's, and with `hl2_episodic`.
-const DRAIN: f32 = 2.222;
-const EPISODIC_DRAIN: f32 = 1.111;
-/// The legacy flashlight turns off a little below one bar notch (5 %).
-const LEGACY_CUTOFF: f32 = 4.8;
-/// Episode Two's battery, percent per second.
+/// The flashlight's battery, percent per second.
 const BATTERY_DRAIN: f32 = 1.1111;
 const BATTERY_CHARGE: f32 = 50.;
 
 pub const SOUND_ON: &str = "HL2Player.FlashLightOn";
 pub const SOUND_OFF: &str = "HL2Player.FlashLightOff";
-
 /// What the flashlight's rules depend on.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Context {
     /// The player wears the suit.
     pub suit: bool,
-    /// `hl2_episodic` (Episode One and Two).
-    pub episodic: bool,
-    /// Skill level 1.
-    pub easy: bool,
+    /// `sv_infinite_aux_power`: auxiliary power and flashlight battery do not drain.
+    pub infinite_aux_power: bool,
     pub now: f64,
 }
 
@@ -39,38 +32,31 @@ pub struct Flashlight {
     pub on: bool,
     /// `DisableFlashlight` input.
     pub disabled: bool,
-    /// Episode Two's own battery (0..100); `None`: the legacy suit power device.
-    pub battery: Option<f32>,
+    /// The flashlight's own battery (0..100).
+    pub battery: f32,
     pub suit_power: SuitPower,
     /// Sounds to play (soundscript names), drained by the host.
     #[serde(skip)]
     pub sounds: Vec<&'static str>,
 }
 
-impl Flashlight {
-    /// A flashlight on suit power (`legacy`) or with its own battery.
-    pub fn new(legacy: bool) -> Self {
+impl Default for Flashlight {
+    fn default() -> Self {
         Self {
             on: false,
             disabled: false,
-            battery: (!legacy).then_some(100.),
+            battery: 100.,
             suit_power: SuitPower::default(),
             sounds: Vec::new(),
         }
     }
+}
 
-    fn drain_rate(context: Context) -> f32 {
-        match (context.episodic, context.easy) {
-            (true, true) => EPISODIC_DRAIN * 0.5,
-            (true, false) => EPISODIC_DRAIN,
-            _ => DRAIN,
-        }
-    }
-
+impl Flashlight {
     /// `impulse 100`.
     pub fn toggle(&mut self, context: Context) {
         if self.on {
-            self.turn_off(context);
+            self.turn_off();
         } else {
             self.turn_on(context);
         }
@@ -80,64 +66,37 @@ impl Flashlight {
         if self.disabled || !context.suit {
             return;
         }
-        if self.battery.is_none()
-            && !self
-                .suit_power
-                .add(Device::Flashlight, Self::drain_rate(context))
-        {
-            return;
-        }
         self.on = true;
         self.sounds.push(SOUND_ON);
     }
 
-    pub fn turn_off(&mut self, context: Context) {
-        if self.battery.is_none()
-            && !self
-                .suit_power
-                .remove(Device::Flashlight, Self::drain_rate(context), context.now)
-        {
-            return;
-        }
+    pub fn turn_off(&mut self) {
         if std::mem::take(&mut self.on) {
             self.sounds.push(SOUND_OFF);
         }
     }
 
     /// `DisableFlashlight` / `EnableFlashlight`.
-    pub fn set_enabled(&mut self, enabled: bool, context: Context) {
+    pub fn set_enabled(&mut self, enabled: bool) {
         if !enabled && self.on {
-            self.turn_off(context);
+            self.turn_off();
         }
         self.disabled = !enabled;
     }
 
-    /// One frame of power (`SuitPower_Update`, Episode Two's battery in `UpdateClientData`).
+    /// One frame of power (`SuitPower_Update`, the battery in `UpdateClientData`).
     pub fn update(&mut self, dt: f32, context: Context) {
-        match &mut self.battery {
-            None => {
-                let ok = self.suit_power.update(dt, context.now);
-                if self.on && (!ok || self.suit_power.power < LEGACY_CUTOFF) {
-                    self.turn_off(context);
-                }
+        self.suit_power.infinite = context.infinite_aux_power;
+        if self.on && !context.infinite_aux_power {
+            self.battery -= BATTERY_DRAIN * dt;
+            if self.battery < 0. {
+                self.battery = 0.;
+                self.turn_off();
             }
-            Some(battery) if self.on => {
-                *battery -= BATTERY_DRAIN * dt;
-                if *battery < 0. {
-                    *battery = 0.;
-                    self.turn_off(context);
-                }
-            }
-            Some(battery) => *battery = (*battery + BATTERY_CHARGE * dt).min(100.),
+        } else {
+            self.battery = (self.battery + BATTERY_CHARGE * dt).min(100.);
         }
-        if self.battery.is_some() {
-            self.suit_power.update(dt, context.now);
-        }
-    }
-
-    /// The power the light's low-power flicker reads: the battery, else suit power.
-    pub fn power(&self) -> f32 {
-        self.battery.unwrap_or(self.suit_power.power)
+        self.suit_power.update(dt, context.now);
     }
 }
 

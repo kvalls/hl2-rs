@@ -16,6 +16,13 @@ use crate::entities::Scene;
 use crate::npc_probe::{self, Hull, Query};
 use crate::physics::Physics;
 
+impl super::AiRuntime {
+    /// Map-authored clips needed by NPCs that can use the current ActBusy hints.
+    pub fn actbusy_sequences(&self, world: &World) -> std::collections::BTreeSet<String> {
+        super::super::actbusy::hint_sequences(world, &self.busy_anims)
+    }
+}
+
 impl AiClass {
     /// The hosted CAI_ActBusyBehavior: metrocops, player companions and soldiers (the SDK's
     /// zombies and stalkers host it too).
@@ -153,7 +160,10 @@ impl<'a> HintSearch<'a> {
             NpcState::Alert => 2,
             _ => 1,
         };
-        let free = |hint: &usize| self.locks.get(hint).is_none_or(|&holder| holder == id);
+        // A hint taken off the running map is gone.
+        let gone = |hint: usize| scene.states.get(hint).is_some_and(|s| s.killed);
+        let free =
+            |hint: &usize| !gone(*hint) && self.locks.get(hint).is_none_or(|&holder| holder == id);
         let room = |hint: &HintCandidate| hint.has_room(|at| self.clear(id, player, at));
         busy.candidate = if busy.leaving {
             find_exit_hint(self.hints, state, room, roll)
@@ -175,6 +185,15 @@ impl<'a> HintSearch<'a> {
     }
 }
 
+/// CAI_Hint::Unlock for the hints a behavior has let go of.
+pub(super) fn unlock_released(busy: &mut ActBusy, id: usize, locks: &mut BTreeMap<usize, usize>) {
+    for hint in busy.released.drain(..) {
+        if locks.get(&hint) == Some(&id) {
+            locks.remove(&hint);
+        }
+    }
+}
+
 /// After a think: CAI_Hint::Lock/Unlock (exit points are never locked), goal outputs, and
 /// the SUB_Remove of an NPC that reached its exit (makers see it through DeathNotice).
 pub(super) fn settle(
@@ -183,11 +202,7 @@ pub(super) fn settle(
     locks: &mut BTreeMap<usize, usize>,
     scene: &mut Scene,
 ) {
-    for hint in busy.released.drain(..) {
-        if locks.get(&hint) == Some(&id) {
-            locks.remove(&hint);
-        }
-    }
+    unlock_released(busy, id, locks);
     if let Some(hint) = busy.hint.as_ref().filter(|h| !h.exit) {
         locks.insert(hint.entity, id);
     }

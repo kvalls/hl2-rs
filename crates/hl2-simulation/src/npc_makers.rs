@@ -8,7 +8,6 @@
 //! `adopt`ed). An npc_maker names a class instead: its NPCs are all copies, of that class's
 //! hidden entity (`ai::spawn`). StartNPC runs once per NPC on its first live tick.
 pub mod brought;
-pub mod entity_makers;
 pub mod rappel;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -85,6 +84,8 @@ pub fn template_npcs(world: &World) -> Vec<usize> {
         .map(|(id, _)| id)
         .collect()
 }
+
+mod live;
 
 #[derive(Clone, Debug)]
 pub struct Maker {
@@ -181,6 +182,9 @@ pub struct NpcMakers {
     /// Template targetname (lowercase) -> held entity.
     templates: BTreeMap<String, usize>,
     held: BTreeSet<usize>,
+    /// Actor ids in spawn order. Runtime entities append to the same world as map entities.
+    npc_ids: Vec<usize>,
+    indexed_entities: usize,
     /// NPCs whose StartNPC ran.
     started: BTreeSet<usize>,
     /// MOVETYPE_STEP NPCs off the ground: vertical speed.
@@ -194,8 +198,8 @@ pub struct NpcMakers {
     pub diagnostics: MakerDiagnostics,
     /// Copies waiting for the host this tick.
     pub copy_requests: Vec<CopyRequest>,
-    /// What env_entity_maker wants copied this tick.
-    pub copies: Vec<entity_makers::Copy>,
+    /// Templates that are used up and wanted again (`Scene::bring_template`).
+    pub copies: Vec<brought::Copy>,
 }
 #[derive(Clone, Debug, Default, serde::Serialize)]
 pub struct MakerDiagnostics {
@@ -794,9 +798,21 @@ impl NpcMakers {
 
     /// StartNPC on each NPC's first live tick.
     fn start_npcs(&mut self, world: &World, scene: &mut Scene, physics: &Physics) {
-        for (id, e) in world.entities.iter().enumerate() {
+        for (id, e) in world
+            .entities
+            .iter()
+            .enumerate()
+            .skip(self.indexed_entities)
+        {
+            if is_npc_class(e.class()) {
+                self.npc_ids.push(id);
+            }
+        }
+        self.indexed_entities = world.entities.len();
+        for &id in &self.npc_ids {
+            let e = &world.entities[id];
             let s = &scene.states[id];
-            if !is_npc_class(e.class()) || s.killed || !s.visible || self.started.contains(&id) {
+            if s.killed || !s.visible || self.started.contains(&id) {
                 continue;
             }
             self.started.insert(id);
@@ -811,7 +827,7 @@ impl NpcMakers {
                 continue;
             }
             if rappel::waits(e) {
-                self.hang(world, scene, id);
+                rappel::hang(&mut self.roped, world, scene, id);
                 continue;
             }
             if flags(e) & SF_NPC_FALL_TO_GROUND != 0 {

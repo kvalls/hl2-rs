@@ -30,6 +30,7 @@ fn a_standing_character_changes_its_idle_every_wait() {
         solid: true,
         solid_mode: None,
         entity: Some(id),
+        ..Default::default()
     };
     let world = World {
         entities: vec![

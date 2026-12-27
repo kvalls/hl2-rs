@@ -108,14 +108,14 @@ impl OptionsDialog {
             .unwrap_or_default();
         let related = support::related_binding(panel, widget.control);
         let development = related
-            .and_then(support::development)
-            .or_else(|| {
-                let motion_blur = super::Binding::Choice(super::settings::Choice::Advanced(
-                    super::settings::AdvancedChoice::MotionBlur,
-                ));
-                (related == Some(motion_blur))
-                    .then(|| self.draft.config.video.policy.0.blur_status())
-                    .flatten()
+            .and_then(|binding| {
+                let policy_status = match binding {
+                    super::Binding::Choice(super::settings::Choice::Advanced(choice)) => {
+                        self.draft.config.video.policy.0.advanced_status(choice)
+                    }
+                    _ => None,
+                };
+                policy_status.or_else(|| support::development(binding))
             })
             .map(|token| self.res.localization.text(token));
         if text.is_empty() && development.is_none() {

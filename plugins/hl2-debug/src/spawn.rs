@@ -32,7 +32,7 @@ pub enum OverlayCommand {
     SpawnProp(String),
     /// Toggle notarget (the AI does not sense the player).
     ToggleNotarget,
-    /// Toggle the AI think loop (ai_enable).
+    /// Toggle the AI think loop (ai_disable).
     ToggleAi,
     ToggleFriendlyFire,
 }
@@ -631,7 +631,7 @@ impl Overlay {
             .collect();
         Panel {
             title: format!(
-                "F4 spawn: NPCs ({}/{total}): click: select, again: spawn / toggle; Enter spawns",
+                "Spawn: NPCs ({}/{total}): click: select, again: spawn / toggle; Enter spawns",
                 self.class + 1
             ),
             tabs,
@@ -674,7 +674,7 @@ impl Overlay {
         let count: usize = self.installed_folders().iter().map(|f| f.1.len()).sum();
         Panel {
             title: format!(
-                "F4 Props ({count} models): folder {}/{}, model {}/{}  click: select, again: spawn",
+                "Spawn: props ({count} models): folder {}/{}, model {}/{}  click: select, again: spawn",
                 self.folder + 1,
                 folders.len(),
                 self.model + 1,

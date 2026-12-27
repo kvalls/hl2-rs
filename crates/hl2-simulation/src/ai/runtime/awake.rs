@@ -72,18 +72,16 @@ impl AiRuntime {
         precriminal: bool,
         sees_height: impl Fn(f32) -> bool,
     ) -> Vec<(usize, Vec3)> {
-        let npc_ids = self
-            .npc_ids
-            .get_or_insert_with(|| {
-                let npcs = world.entities.iter().enumerate();
-                npcs.filter(|(_, e)| e.class().starts_with("npc_"))
-                    .map(|(i, _)| i)
-                    .collect()
-            })
-            .clone();
+        self.npc_ids.get_or_insert_with(|| {
+            let npcs = world.entities.iter().enumerate();
+            npcs.filter(|(_, e)| e.class().starts_with("npc_"))
+                .map(|(i, _)| i)
+                .collect()
+        });
         let (id, eye) = (viewer.entity, viewer.eye);
-        npc_ids
-            .into_iter()
+        let far = viewer.look_distance * viewer.look_distance;
+        let npc_ids = self.npc_ids.as_deref().unwrap_or_default();
+        (npc_ids.iter().copied())
             .filter(|&other| {
                 let Some(state) = scene.states.get(other) else {
                     return false;
@@ -91,12 +89,12 @@ impl AiRuntime {
                 let center = state.origin + Vec3::Z * 36.;
                 other != id
                     && !state.dead()
-                    && state.visible
-                    && !(self.actors.get(&other)).is_some_and(|a| a.attention.unseen)
+                    && state.is_visible()
                     && sees_height(state.origin.z)
-                    && center.distance(eye) <= viewer.look_distance
-                    && self.npc_disposition(world, id, other, precriminal) == Disposition::HT
+                    && center.distance_squared(eye) <= far
                     && senses::in_view_cone(viewer, center)
+                    && !(self.actors.get(&other)).is_some_and(|a| a.attention.unseen)
+                    && self.npc_disposition(world, id, other, precriminal) == Disposition::HT
                     && sight.visible(eye, center, &[id, other])
             })
             .map(|other| (other, scene.states[other].origin))

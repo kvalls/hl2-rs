@@ -1,0 +1,38 @@
+# Wall switches: python3 .agents/skills/hl2-map-ext/scripts/map_test.py <this file>
+# The wall y -768 has the switches at x -3428, -3398, -3368, -3338 and -3298; the light is that of
+# the opposite wall. Use reaches 80 units.
+load switches_ext.jsonc
+
+# Two switches of one circuit stay in step, and a locked one does nothing.
+look -3428,-820,112,90,0
+use
+wait 0.7
+look room
+light < 60
+look -3398,-820,112,90,0
+use
+wait 0.7
+look room
+light > 100
+look -3338,-820,112,90,0
+use
+wait 0.7
+look room
+light > 100
+
+# So does a clock that is a switch.
+look -3298,-820,112,90,0
+use
+wait 0.7
+look room
+light < 60
+shot switches-off
+
+# The push button lights its own circuit and lets it go out again.
+look -3368,-820,112,90,0
+use
+look room
+wait 0.5
+light > 25
+wait 5
+light < 20

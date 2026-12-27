@@ -16,6 +16,7 @@ fn plate(world: &mut World, kind: &str, x: f32, sight: ModelSight) {
         kind: kind.into(),
         solid: true,
         solid_mode: None,
+        look: String::new(),
         entity,
     };
     let (min, max) = (Vec3::new(-1., -40., -40.), Vec3::new(1., 40., 40.));

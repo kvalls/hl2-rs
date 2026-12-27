@@ -1,0 +1,21 @@
+// One room of the station with every kind of switch, for steps.txt beside it.
+{
+  "game": "hl2",
+  "map": "d1_trainstation_02",
+  "circuits": { "hall": {}, "wall": { "on": false } },
+  "buildings": [{
+    "building_id": "test", "kit": "room.basic",
+    "storeys": [{ "storey_id": "ground", "z": [64, 184], "rooms": [{
+      "room_id": "room", "min": [-3488, -928], "max": [-3232, -768],
+      "ceiling": { "fixtures": [{ "fixture": "lamp.ceiling.dome", "circuit": "hall" }] },
+      "wall_min_y": { "fixtures": [{ "fixture": "lamp.wall.cage", "circuit": "wall" }] },
+      "wall_max_y": { "fixtures": [
+        { "fixture": "switch.wall", "x": 60, "y": 48, "controls": ["hall"] },
+        { "fixture": "switch.wall", "x": 90, "y": 48, "controls": ["hall"] },
+        { "fixture": "button.wall", "x": 120, "y": 48, "controls": ["wall"], "switch": { "delay": 4 } },
+        { "fixture": "switch.wall", "x": 150, "y": 48, "controls": ["hall"], "switch": { "locked": true } },
+        { "fixture": "clock.wall", "x": 190, "y": 48, "controls": ["hall"], "switch": true }
+      ] }
+    }] }]
+  }]
+}

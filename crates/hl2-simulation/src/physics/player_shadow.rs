@@ -112,6 +112,9 @@ pub(super) struct ShadowState {
     /// The velocity the shadow entered the step with, and the step's length.
     driven: Vec3,
     dt: f32,
+    /// Where `update_player_shadow` last saw `player.feet`; an external teleport before the
+    /// next feedback pass invalidates the stale shadow state so it cannot snap the player back.
+    feet: Option<Vec3>,
     /// How fast the player fell onto that ground, and for how many ticks more the shadow may
     /// first touch it.
     fall: (f32, u8),
@@ -173,9 +176,9 @@ impl Physics {
         let handle = self.shadow_body(player);
         self.foresee_hits(player.center(player.feet), half_hull(player.crouched));
         let held = player.held.and_then(|id| self.dynamic.get(&id).copied());
-        self.world_sides.shadow_excluded = held.into_iter().collect();
         let half = half_hull(player.crouched);
         let ground = self.physics_ground(player, held);
+        self.world_sides.shadow_excluded = self.shadow_exclusions(held, ground);
         let swept = player.swept * dt;
         let swept = swept + swept.normalize_or_zero() * DIST_EPSILON;
         let touched = self
@@ -243,12 +246,10 @@ impl Physics {
             sunk: 0.,
             driven: velocity,
             dt,
+            feet: Some(player.feet),
             fall,
         };
-        if let Some(body) = self.bodies.get_mut(handle) {
-            body.set_translation(vector(position), true);
-            body.set_linvel(vector(velocity), true);
-        }
+        self.sync_player_shadow_body(handle, position, velocity);
     }
 
     /// The shadow meets what the player lands on as fast as he fell: the retail controller
@@ -274,6 +275,13 @@ impl Physics {
             return;
         }
         let state = self.shadow;
+        if state
+            .feet
+            .is_some_and(|last| player.feet.distance(last) > 1.)
+        {
+            self.shadow = ShadowState::default();
+            return;
+        }
         let touched = state.touched || self.shadow_touches();
         if !touched && state.ground.is_none() {
             return;
@@ -345,6 +353,9 @@ impl Physics {
             let at = body.translation();
             body.set_translation(at + vector(by), true);
         }
+        if let Some(feet) = &mut self.shadow.feet {
+            *feet += by;
+        }
     }
 
     /// A flying player has no shadow (VPHYS_NOCLIP turns its collisions off).
@@ -354,6 +365,7 @@ impl Physics {
             self.drag_disabled.remove(&handle);
             self.world_sides.shadow.clear();
         }
+        self.shadow = ShadowState::default();
     }
 
     pub fn player_shadow_center(&self) -> Option<Vec3> {
@@ -390,8 +402,7 @@ impl Physics {
                 .lock_rotations()
                 .gravity_scale(0.)
                 .additional_mass(PLAYER_SHADOW_MASS)
-                .can_sleep(false)
-                .ccd_enabled(true)
+                .ccd_enabled(false)
                 .soft_ccd_prediction(LOOK_AHEAD * SCALE),
         );
         let collider = self.colliders.insert_with_parent(
@@ -413,6 +424,7 @@ impl Physics {
         );
         self.world_sides.shadow = vec![collider];
         self.drag_disabled.insert(handle);
+        self.ccd_gated.insert(handle, 0.);
         self.player_shadow = Some((handle, player.crouched));
         handle
     }

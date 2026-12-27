@@ -91,6 +91,7 @@ fn shotgun_secondary_consumes_two_shells_and_spreads_all_twelve_pellets() {
     inv.secondary_attack(&defs, &world, &mut scene, &mut physics, Vec3::ZERO, Vec3::X);
     assert_eq!(inv.owned["weapon_shotgun"], 4);
     assert_eq!(inv.reserve_for("weapon_shotgun", &defs), 10);
+    assert!(inv.suit_updates.is_empty());
     assert_eq!(inv.shots, 1);
     assert_eq!(inv.bullets, 12);
     assert_eq!(inv.impacts.len(), 12);

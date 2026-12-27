@@ -203,7 +203,10 @@ impl Value {
                 SliderRange::new(0.5, 2.)
             }
             Self::Gamma => SliderRange::new(1.6, 2.6),
-            Self::Fov => SliderRange::new(75., 110.),
+            Self::Fov => {
+                let (min, max) = crate::extensions::RETAIL_FOV_RANGE;
+                SliderRange::new(min, max)
+            }
             Self::Custom(_) => SliderRange::new(0., 0.),
         }
     }

@@ -1,0 +1,6 @@
+{
+  "id": "lamp.ceiling.dome.model",
+  "kind": "entity",
+  "classname": "prop_dynamic",
+  "keyvalues": { "model": "models/props_c17/light_domelight02_on.mdl", "solid": "0", "disableshadows": "1" }
+}

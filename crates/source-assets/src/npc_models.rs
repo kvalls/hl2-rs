@@ -182,14 +182,18 @@ fn class_gibs(models: &[&str]) -> Vec<modkit_core::BreakModel> {
         .collect()
 }
 
-/// The class model of a map entity without a `model` key. Only classes with AI here: the rest of
-/// `default_model` would stand on the map as statues.
+/// The class model of a map entity without a `model` key. Only classes with AI here, and Dog, whom
+/// the maps' scripts move: the rest of `default_model` would stand on the map as statues.
 pub fn map_default_model(class: &str) -> Option<&'static str> {
-    let has_ai = matches!(
+    if class == "prop_coreball" {
+        return Some("models/props_combine/coreball.mdl");
+    }
+    let moves = matches!(
         class,
         "npc_barney"
             | "npc_metropolice"
             | "npc_citizen"
+            | "npc_dog"
             | "npc_combine_camera"
             | "npc_barnacle"
             | "npc_cscanner"
@@ -208,7 +212,7 @@ pub fn map_default_model(class: &str) -> Option<&'static str> {
             | "npc_headcrab_black"
             | "npc_headcrab_poison"
     );
-    has_ai.then(|| default_model(class)).flatten()
+    moves.then(|| default_model(class)).flatten()
 }
 
 #[cfg(test)]
@@ -218,6 +222,14 @@ mod tests {
     #[test]
     fn a_placed_manhack_gets_its_class_model() {
         assert_eq!(map_default_model("npc_manhack"), Some("models/manhack.mdl"));
+        // CNPC_Dog::Spawn sets the model itself; maps name none.
+        assert_eq!(map_default_model("npc_dog"), Some("models/dog.mdl"));
+    }
+
+    #[test]
+    fn the_citadels_core_ball_has_a_model_without_a_key() {
+        let model = Some("models/props_combine/coreball.mdl");
+        assert_eq!(map_default_model("prop_coreball"), model);
     }
 
     #[test]
@@ -636,6 +648,38 @@ mod tests {
                     rig.sequences.iter().any(|s| s.activity == activity),
                     "{model} has no {activity}"
                 );
+            }
+        }
+    }
+
+    /// The gun-aiming pose parameters (CAI_BaseNPC::PopulatePoseParameters) on the models of
+    /// the NPCs that aim their guns, with the ranges SetPoseParameter clamps to.
+    #[test]
+    #[ignore = "requires an installed owned HL2 copy; reads the soldier, cop and citizen models"]
+    fn owned_gun_aim_pose_parameters() {
+        let game = crate::install::discover().unwrap();
+        let vfs = crate::vpk::Vfs::mount(&game).unwrap();
+        for model in [
+            "models/combine_soldier.mdl",
+            "models/police.mdl",
+            "models/humans/group01/male_07.mdl",
+            "models/humans/group03/female_01.mdl",
+            "models/barney.mdl",
+            "models/alyx.mdl",
+        ] {
+            let names = crate::animation::sequence_names(&vfs, model)
+                .unwrap()
+                .into_iter()
+                .collect();
+            let rig = crate::animation::load(&vfs, model, &names).unwrap();
+            for parameter in ["aim_pitch", "aim_yaw"] {
+                let index = rig.pose_parameter(parameter);
+                let range = index.map(|i| {
+                    let p = &rig.pose_parameters[i];
+                    (p.start, p.end, p.looping)
+                });
+                println!("{model} {parameter} {range:?}");
+                assert!(index.is_some(), "{model} {parameter}");
             }
         }
     }

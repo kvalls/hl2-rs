@@ -1,7 +1,15 @@
 use super::*;
+use crate::ai::conditions::COND_PROVOKED;
 use modkit_core::Entity;
 mod danger;
 mod goal_members;
+
+mod escort;
+mod manhack_throw;
+mod noticing;
+mod scripting;
+mod squad_recall;
+mod squad_use;
 
 fn entity(pairs: &[(&str, &str)]) -> Entity {
     Entity {
@@ -9,6 +17,26 @@ fn entity(pairs: &[(&str, &str)]) -> Entity {
             .iter()
             .map(|(k, v)| ((*k).into(), (*v).into()))
             .collect(),
+    }
+}
+
+#[test]
+fn a_gun_aims_at_a_manhacks_centered_body() {
+    let mut world = world();
+    let manhack = world.entities.len();
+    world.entities.push(entity(&[
+        ("classname", "npc_manhack"),
+        ("origin", "120 0 100"),
+    ]));
+    let scene = Scene::new(&world);
+    let mut ai = AiRuntime::new(&world, None);
+    ai.actors.get_mut(&0).unwrap().npc.enemy = Some(manhack);
+    for _ in 0..32 {
+        let (_, target, _) = ai
+            .weapon_aim(0, (&world, &scene), PlayerState::default(), 0.)
+            .unwrap();
+        assert_eq!(target.truncate(), glam::vec2(120., 0.));
+        assert!((100. ..=100. + crate::ai::manhack::EYE_HEIGHT).contains(&target.z));
     }
 }
 /// A cop at the origin facing +X, a police goal with the player as its target and a
@@ -79,6 +107,178 @@ fn player_at(x: f32) -> PlayerState {
         feet: Vec3::new(x, 0., 0.),
         on_ground: true,
         ..Default::default()
+    }
+}
+
+fn npc_rig(class: &str, settings: &[(&str, &str)]) -> Rig {
+    let mut properties = vec![("classname", class), ("origin", "0 0 0")];
+    properties.extend_from_slice(settings);
+    let world = World {
+        entities: vec![entity(&properties)],
+        ..Default::default()
+    };
+    let mut ai = AiRuntime::new(&world, None);
+    ai.enabled = true;
+    Rig {
+        scene: Scene::new(&world),
+        physics: Physics::new(&world),
+        controller: Controller::new(None, Default::default()),
+        world,
+        ai,
+    }
+}
+
+#[test]
+fn quiet_distant_actor_decides_less_often_and_recovers_on_approach() {
+    let mut r = npc_rig("npc_combine_s", &[]);
+    r.scene.look_targets.set_pvs(Default::default(), 0.001);
+    let far = PlayerState {
+        noclip: true,
+        ..player_at(2000.)
+    };
+    run(&mut r, 80, far);
+    assert_eq!(r.ai.actors[&0].decisions.interval, 0.6);
+    let distant = r.ai.actors[&0].decisions.count;
+    assert!(distant <= 3);
+    let near = PlayerState {
+        noclip: true,
+        ..player_at(100.)
+    };
+    run(&mut r, 8, near);
+    assert!(r.ai.actors[&0].decisions.count > distant);
+    assert_eq!(r.ai.actors[&0].decisions.interval, THINK_INTERVAL);
+    run(&mut r, 80, near);
+    assert!(r.ai.actors[&0].decisions.count - distant >= 10);
+}
+
+#[test]
+fn untracked_always_think_and_threatened_actors_keep_full_decision_cadence() {
+    let far = PlayerState {
+        noclip: true,
+        ..player_at(2000.)
+    };
+    let mut r = npc_rig("npc_combine_s", &[]);
+    run(&mut r, 15, far);
+    assert_eq!(r.ai.actors[&0].decisions.interval, THINK_INTERVAL);
+    r.scene.look_targets.set_pvs(Default::default(), 0.001);
+    run(&mut r, 8, far);
+    assert_eq!(r.ai.actors[&0].decisions.interval, 0.6);
+    let before = r.ai.actors[&0].decisions.count;
+    r.ai.actors.get_mut(&0).unwrap().damage_taken = 5.;
+    run(&mut r, 1, far);
+    assert_eq!(r.ai.actors[&0].decisions.count, before + 1);
+
+    let mut always = npc_rig("npc_combine_s", &[("spawnflags", "1024")]);
+    always.scene.look_targets.set_pvs(Default::default(), 0.001);
+    run(&mut always, 15, far);
+    assert_eq!(always.ai.actors[&0].decisions.interval, THINK_INTERVAL);
+}
+
+#[test]
+fn civilians_and_active_actbusy_goals_keep_their_decision_cadence() {
+    let far = PlayerState {
+        noclip: true,
+        ..player_at(2000.)
+    };
+    let mut citizen = npc_rig("npc_citizen", &[]);
+    citizen
+        .scene
+        .look_targets
+        .set_pvs(Default::default(), 0.001);
+    run(&mut citizen, 30, far);
+    assert_eq!(citizen.ai.actors[&0].decisions.interval, THINK_INTERVAL);
+
+    let mut soldier = npc_rig("npc_citizen", &[("citizentype", "3")]);
+    soldier
+        .scene
+        .look_targets
+        .set_pvs(Default::default(), 0.001);
+    soldier
+        .ai
+        .actors
+        .get_mut(&0)
+        .unwrap()
+        .class
+        .actbusy_mut()
+        .unwrap()
+        .enabled = true;
+    run(&mut soldier, 30, far);
+    assert_eq!(soldier.ai.actors[&0].decisions.interval, THINK_INTERVAL);
+}
+
+#[test]
+fn authored_pvs_sleep_preserves_collision_and_wakes_when_visible() {
+    let mut r = npc_rig(
+        "npc_combine_s",
+        &[
+            ("sleepstate", "2"),
+            ("OnSleep", "relay,Trigger,,0,-1"),
+            ("OnWake", "relay,Trigger,,0,-1"),
+        ],
+    );
+    let far = PlayerState {
+        noclip: true,
+        ..player_at(2000.)
+    };
+    r.scene.look_targets.set_pvs(Default::default(), 0.001);
+    run(&mut r, 20, far);
+    assert!(r.scene.states[0].ai_sleeping);
+    assert!(r.scene.states[0].collides());
+    assert_eq!(r.ai.actors[&0].decisions.count, 0);
+    assert_eq!(r.scene.diagnostics.outputs_fired, 1);
+    r.scene.look_targets.set_pvs([0].into(), 0.3);
+    run(&mut r, 1, far);
+    assert!(!r.scene.states[0].ai_sleeping);
+    assert_eq!(r.ai.actors[&0].decisions.count, 1);
+    assert_eq!(r.scene.diagnostics.outputs_fired, 2);
+    r.scene.look_targets.set_pvs(Default::default(), 0.315);
+    run(&mut r, 1, far);
+    assert!(!r.scene.states[0].ai_sleeping);
+}
+
+#[test]
+fn authored_radius_respects_notarget_and_wake_input_resumes_ai() {
+    let mut r = npc_rig(
+        "npc_combine_s",
+        &[("sleepstate", "3"), ("wakeradius", "160")],
+    );
+    let near = player_at(80.);
+    r.ai.ignore_player = true;
+    run(&mut r, 2, near);
+    assert!(r.scene.states[0].ai_sleeping);
+    r.ai.ignore_player = false;
+    run(&mut r, 1, near);
+    assert!(!r.scene.states[0].ai_sleeping);
+
+    let mut r = npc_rig("npc_combine_s", &[("sleepstate", "3")]);
+    run(&mut r, 2, near);
+    r.scene.ai_inputs.push((0, "wake".into(), String::new(), 0));
+    run(&mut r, 1, near);
+    assert!(!r.scene.states[0].ai_sleeping);
+    assert_eq!(r.ai.actors[&0].decisions.count, 1);
+}
+
+#[test]
+fn authored_auto_pvs_after_seen_sleeps_only_after_first_visibility() {
+    let mut r = npc_rig("npc_combine_s", &[("sleepstate", "5")]);
+    let far = PlayerState {
+        noclip: true,
+        ..player_at(2000.)
+    };
+    for (tick, visible, sleeping) in [
+        (1, false, false),
+        (2, true, false),
+        (3, false, true),
+        (4, true, false),
+    ] {
+        let pvs = if visible {
+            [0].into()
+        } else {
+            Default::default()
+        };
+        r.scene.look_targets.set_pvs(pvs, f64::from(tick) * 0.015);
+        run(&mut r, 1, far);
+        assert_eq!(r.scene.states[0].ai_sleeping, sleeping);
     }
 }
 
@@ -1348,46 +1548,6 @@ fn soldier_and_rebel_spawns_fight_each_other_with_their_class_schedules() {
         .all(|k| !k.starts_with("schedule ")));
 }
 #[test]
-fn start_active_actbusy_goals_enable_their_actors_at_spawn() {
-    let world = World {
-        entities: vec![
-            entity(&[
-                ("classname", "npc_metropolice"),
-                ("targetname", "plaza_cop"),
-                ("origin", "0 0 0"),
-            ]),
-            entity(&[
-                ("classname", "npc_metropolice"),
-                ("targetname", "other_cop"),
-                ("origin", "300 0 0"),
-            ]),
-            entity(&[
-                ("classname", "ai_goal_actbusy"),
-                ("actor", "plaza_cop"),
-                ("StartActive", "1"),
-                ("busysearchrange", "9999"),
-            ]),
-        ],
-        ..Default::default()
-    };
-    let scene = Scene::new(&world);
-    let physics = Physics::new(&world);
-    let ai = AiRuntime::new(&world, None);
-    let mut r = Rig {
-        world,
-        scene,
-        physics,
-        controller: Controller::new(None, Default::default()),
-        ai,
-    };
-    r.ai.enabled = true;
-    run(&mut r, 1, player_at(-3000.));
-    let busy = |id: usize| &r.ai.actors[&id].class.cop().unwrap().actbusy;
-    assert!(busy(0).enabled);
-    assert_eq!((busy(0).goal, busy(0).search_range), (Some(2), 9999.));
-    assert!(!busy(1).enabled);
-}
-#[test]
 fn relationships_naming_the_player_class_reach_the_player() {
     let relationship = |subject: &'static str, target: &'static str| {
         entity(&[
@@ -1631,6 +1791,226 @@ fn leaping_headcrabs_stop_at_the_player_box_instead_of_entering_it() {
 }
 
 #[test]
+fn citizen_autosquads_to_a_close_player_and_gains_follow_state() {
+    let mut r = npc_rig("npc_citizen", &[]);
+    run(&mut r, 10, player_at(50.));
+    assert_eq!(r.ai.actors[&0].squad.as_deref(), Some("player_squad"));
+    assert!(r.ai.squads["player_squad"].members.contains(&0));
+    let AiClass::Humanoid(h) = &r.ai.actors[&0].class else {
+        panic!("humanoid");
+    };
+    let follow = h.follow.as_ref().expect("follow state");
+    assert!(follow.joined_at > 0. && follow.was_in_squad);
+    // The follow point is supplied as the think's target.
+    let ctx =
+        r.ai.context(0, &r.world, &r.scene, player_at(50.), r.scene.time, 0.);
+    assert_eq!(ctx.target, Some(Vec3::new(50., 0., 0.)));
+}
+
+#[test]
+fn citizen_beyond_join_range_never_joins() {
+    let mut world = World {
+        entities: vec![entity(&[
+            ("classname", "npc_citizen"),
+            ("origin", "2000 0 0"),
+        ])],
+        ..Default::default()
+    };
+    let mut ai = AiRuntime::new(&world, None);
+    ai.enabled = true;
+    let mut r = Rig {
+        scene: Scene::new(&world),
+        physics: Physics::new(&world),
+        controller: Controller::new(None, Default::default()),
+        world: std::mem::take(&mut world),
+        ai,
+    };
+    run(&mut r, 200, player_at(0.));
+    assert_eq!(r.ai.actors[&0].squad, None);
+}
+
+#[test]
+fn sf_citizen_follow_follows_without_membership() {
+    let mut world = World {
+        entities: vec![entity(&[
+            ("classname", "npc_citizen"),
+            ("origin", "500 0 0"),
+            ("spawnflags", "65536"),
+        ])],
+        ..Default::default()
+    };
+    let mut ai = AiRuntime::new(&world, None);
+    ai.enabled = true;
+    let mut r = Rig {
+        scene: Scene::new(&world),
+        physics: Physics::new(&world),
+        controller: Controller::new(None, Default::default()),
+        world: std::mem::take(&mut world),
+        ai,
+    };
+    run(&mut r, 200, player_at(0.));
+    assert_eq!(
+        r.ai.actors[&0].squad, None,
+        "follow-only: no membership at 500 units"
+    );
+    let AiClass::Humanoid(h) = &r.ai.actors[&0].class else {
+        panic!("humanoid");
+    };
+    assert!(h.follow.as_ref().is_some_and(|f| f.sf_follow));
+    let ctx =
+        r.ai.context(0, &r.world, &r.scene, player_at(0.), r.scene.time, 0.);
+    assert_eq!(ctx.target, Some(Vec3::ZERO));
+}
+
+fn squad_rig() -> Rig {
+    let ground = modkit_core::Brush {
+        contents: 1,
+        planes: [
+            (Vec3::X, 10000.),
+            (-Vec3::X, 10000.),
+            (Vec3::Y, 10000.),
+            (-Vec3::Y, 10000.),
+            (Vec3::Z, 0.),
+            (-Vec3::Z, 10000.),
+        ]
+        .into_iter()
+        .map(|(normal, distance)| modkit_core::Plane { normal, distance })
+        .collect(),
+    };
+    let world = World {
+        entities: vec![
+            entity(&[("classname", "worldspawn"), ("origin", "0 0 0")]),
+            entity(&[("classname", "npc_citizen"), ("origin", "0 0 0")]),
+        ],
+        brushes: vec![ground],
+        ..Default::default()
+    };
+    let mut ai = AiRuntime::new(&world, None);
+    ai.enabled = true;
+    // SEND now interrupts the standing schedule and actually requests a path.
+    let mut controller = Controller::new(None, Default::default());
+    let ground = crate::npc::ground_for_hull(crate::ai_hull::HullType::Human, 1., 18., 1.).unwrap();
+    controller
+        .register_ai_actor(
+            1,
+            1.,
+            ground,
+            crate::npc::tests::named_locomotion("walk_all"),
+        )
+        .unwrap();
+    Rig {
+        scene: Scene::new(&world),
+        physics: Physics::new(&world),
+        controller,
+        world,
+        ai,
+    }
+}
+
+fn player_aiming_down() -> PlayerState {
+    PlayerState {
+        feet: Vec3::new(50., 0., 0.),
+        facing: Vec3::new(0.7, 0., -0.7).normalize(),
+        on_ground: true,
+        ..Default::default()
+    }
+}
+
+fn command_goal_of(r: &Rig, id: usize) -> Option<Vec3> {
+    let AiClass::Humanoid(h) = &r.ai.actors[&id].class else {
+        panic!("humanoid");
+    };
+    h.follow.as_ref().and_then(|f| f.command_goal)
+}
+
+#[test]
+fn player_squad_rejects_hidden_hostile_and_obstructed_citizens() {
+    let mut hidden = npc_rig("npc_citizen", &[]);
+    hidden.scene.states[0].visible = false;
+    run(&mut hidden, 1, player_at(50.));
+    assert_eq!(hidden.ai.actors[&0].squad, None);
+
+    let mut hostile = npc_rig("npc_citizen", &[]);
+    hostile.ai.set_player_disposition(0, Some(Disposition::HT));
+    run(&mut hostile, 1, player_at(50.));
+    assert_eq!(hostile.ai.actors[&0].squad, None);
+
+    let mut wall = squad_rig();
+    let planes = &mut wall.world.brushes[0].planes;
+    planes[0].distance = 30.;
+    planes[1].distance = -20.;
+    planes[4].distance = 128.;
+    wall.physics = Physics::new(&wall.world);
+    run(&mut wall, 1, player_at(50.));
+    assert_eq!(wall.ai.actors[&1].squad, None);
+}
+
+#[test]
+fn autosquad_transfers_a_citizen_out_of_the_original_group() {
+    let mut r = npc_rig("npc_citizen", &[("squadname", "old")]);
+    run(&mut r, 1, player_at(50.));
+    assert!(r.ai.squads["old"].members.is_empty());
+    assert_eq!(r.ai.squads["player_squad"].members, [0]);
+}
+
+#[test]
+fn uncommandable_authored_member_is_absent_from_hud_and_orders() {
+    let mut r = npc_rig(
+        "npc_citizen",
+        &[("squadname", "player_squad"), ("spawnflags", "1048576")],
+    );
+    r.ai.queue_commander_press(0.);
+    run(&mut r, 30, player_aiming_down());
+    assert_eq!(r.ai.player_squad_status(&r.scene), (0, 0, true));
+    assert!(r.scene.sounds.iter().any(|s| s.name == "HL2Player.UseDeny"));
+}
+
+#[test]
+fn first_squad_press_at_map_start_is_a_send() {
+    let mut r = squad_rig();
+    r.ai.queue_commander_press(0.);
+    run(&mut r, 10, player_aiming_down());
+    assert_eq!(command_goal_of(&r, 1), None);
+    run(&mut r, 8, player_aiming_down());
+    assert!(command_goal_of(&r, 1).is_some());
+}
+
+#[test]
+fn impulse50_sends_the_squad_to_the_aimed_ground() {
+    let mut r = squad_rig();
+    run(&mut r, 70, player_aiming_down());
+    assert_eq!(r.ai.actors[&1].squad.as_deref(), Some("player_squad"));
+    r.ai.queue_commander_press(r.scene.time);
+    run(&mut r, 30, player_aiming_down());
+    assert!(
+        r.ai.diagnostics.blocked_moves.is_empty(),
+        "{:?}",
+        r.ai.diagnostics.blocked_moves
+    );
+    assert!(r.ai.actors[&1].goal.is_some(), "the squad started moving");
+    let goal = command_goal_of(&r, 1).expect("squad sent to the aimed ground");
+    assert!(goal.x > 90. && goal.x < 150. && goal.z.abs() < 1., "{goal}");
+}
+
+#[test]
+fn impulse50_double_press_recalls_the_squad() {
+    let mut r = squad_rig();
+    run(&mut r, 70, player_aiming_down());
+    r.ai.queue_commander_press(r.scene.time);
+    run(&mut r, 30, player_aiming_down());
+    assert!(command_goal_of(&r, 1).is_some());
+    r.ai.queue_commander_press(r.scene.time);
+    run(&mut r, 2, player_aiming_down());
+    r.ai.queue_commander_press(r.scene.time);
+    run(&mut r, 5, player_aiming_down());
+    assert_eq!(
+        command_goal_of(&r, 1),
+        None,
+        "double press recalls to follow"
+    );
+}
+
+#[test]
 fn a_scripted_path_leads_from_corner_to_corner() {
     let corner = |name: &str, origin: &str, target: &str, on_pass: &str| {
         entity(&[
@@ -1740,137 +2120,42 @@ fn a_script_makes_the_player_an_enemy_and_a_run_that_nothing_interrupts() {
 }
 
 #[test]
-fn an_npc_placed_to_wait_for_a_script_waits_until_it_is_hurt() {
-    let soldier = |flags: &str| {
-        let soldier = entity(&[
-            ("classname", "npc_combine_s"),
-            ("origin", "450 0 0"),
-            ("spawnflags", flags),
-        ]);
-        let world = World {
-            entities: vec![soldier],
-            ..Default::default()
-        };
-        let mut r = Rig {
-            scene: Scene::new(&world),
-            physics: Physics::new(&world),
-            controller: Controller::new(None, Default::default()),
-            ai: AiRuntime::new(&world, None),
-            world,
-        };
-        r.ai.enabled = true;
-        run(&mut r, 60, player_at(900.));
-        let waiting = r.ai.actors[&0].npc.schedule.clone().unwrap_or_default();
-        r.ai.actors.get_mut(&0).unwrap().damage_taken = 5.;
-        run(&mut r, 20, player_at(900.));
-        let after = r.ai.actors[&0].npc.schedule.clone().unwrap_or_default();
-        [waiting, after]
-    };
-    let [waiting, hurt] = soldier("128");
-    assert_eq!(waiting, "SCHED_WAIT_FOR_SCRIPT");
-    assert_ne!(hurt, "SCHED_WAIT_FOR_SCRIPT");
-    assert_ne!(soldier("0")[0], "SCHED_WAIT_FOR_SCRIPT");
+fn impulse50_without_a_squad_is_denied() {
+    let mut r = npc_rig("npc_citizen", &[("spawnflags", "1048576")]);
+    run(&mut r, 70, player_aiming_down());
+    assert_eq!(r.ai.actors[&0].squad, None);
+    r.ai.queue_commander_press(r.scene.time);
+    run(&mut r, 30, player_aiming_down());
+    assert!(
+        r.scene.sounds.iter().any(|s| s.name == "HL2Player.UseDeny"),
+        "denied without a representative: {:?}",
+        r.scene.sounds
+    );
+    assert_eq!(command_goal_of(&r, 0), None);
 }
 
-fn rig_of(entities: Vec<Entity>) -> Rig {
-    let world = World {
-        entities,
-        ..Default::default()
-    };
-    let (scene, physics) = (Scene::new(&world), Physics::new(&world));
-    let mut ai = AiRuntime::new(&world, None);
-    ai.enabled = true;
-    Rig {
-        world,
-        scene,
-        physics,
-        controller: Controller::new(None, Default::default()),
-        ai,
+#[test]
+fn squad_status_counts_members_medics_and_follow_mode() {
+    let mut r = npc_rig(
+        "npc_citizen",
+        &[("spawnflags", "131072"), ("squadname", "player_squad")],
+    );
+    run(&mut r, 5, player_at(2000.));
+    assert_eq!(r.ai.player_squad_status(&r.scene), (1, 1, true));
+    // A command goal flips the representative out of follow mode.
+    if let Some(AiClass::Humanoid(h)) = r.ai.actors.get_mut(&0).map(|a| &mut a.class) {
+        h.follow.as_mut().unwrap().command_goal = Some(Vec3::X * 300.);
     }
-}
-#[test]
-fn who_waits_to_be_seen_notices_nobody_until_the_player_looks() {
-    // A pigeon beside a cop it would fly from; nothing stands in the way.
-    let bird = |flags| {
-        entity(&[
-            ("classname", "npc_pigeon"),
-            ("origin", "300 0 0"),
-            ("angles", "0 180 0"),
-            ("spawnflags", flags),
-        ])
-    };
-    let cop = entity(&[("classname", "npc_metropolice"), ("origin", "200 0 0")]);
-    let scared = |r: &Rig| {
-        r.ai.actors[&0].npc.enemy.is_some()
-            || r.ai.actors[&0].npc.schedule.as_deref() == Some("SCHED_CROW_FLY_AWAY")
-    };
-    let mut r = rig_of(vec![bird("4"), cop.clone()]);
-    run(&mut r, 30, player_at(-900.));
-    assert!(scared(&r));
-    let mut r = rig_of(vec![bird("5"), cop]);
-    let mut player = player_at(-900.);
-    player.facing = Vec3::NEG_X;
-    run(&mut r, 100, player);
-    assert!(!scared(&r));
-    player.facing = Vec3::X;
-    run(&mut r, 30, player);
-    assert!(scared(&r));
-}
-#[test]
-fn nobody_out_of_the_players_pvs_looks_or_listens_unless_he_fights() {
-    let mut r = rig_of(vec![entity(&[
-        ("classname", "npc_metropolice"),
-        ("origin", "0 0 0"),
-        ("additionalequipment", "weapon_pistol"),
-    ])]);
-    r.scene.look_targets.set_pvs(Default::default(), 0.01);
-    run(&mut r, 40, player_at(400.));
-    assert_eq!(r.ai.actors[&0].npc.enemy, None);
-    r.scene.look_targets.set_pvs([0].into(), 0.01);
-    run(&mut r, 20, player_at(400.));
-    assert_eq!(r.ai.actors[&0].npc.enemy, Some(PLAYER));
-    assert_eq!(r.ai.actors[&0].npc.state, NpcState::Combat);
-    r.scene.look_targets.set_pvs(Default::default(), 0.01);
-    run(&mut r, 20, player_at(400.));
-    assert!(r.ai.actors[&0].npc.conditions.has(COND_SEE_ENEMY));
+    assert_eq!(r.ai.player_squad_status(&r.scene), (1, 1, false));
 }
 
-/// A cop with a manhack in his hand lets go: it flies up, falls until its engine starts, and is
-/// after his enemy with his squad. When he dies with it in his hand it drops.
 #[test]
-fn a_thrown_manhack_goes_up_and_after_the_cops_enemy() {
-    for dies in [false, true] {
-        let mut r = rig();
-        r.ai.enabled = true;
-        let flags = crate::ai::manhack::carried_flags(&r.world.entities[0]);
-        let manhack = entity(&[
-            ("classname", "npc_manhack"),
-            ("origin", "0 0 400"),
-            ("spawnflags", &flags.to_string()),
-        ]);
-        let id = r.scene.spawn_entity(&mut r.world, manhack.clone());
-        r.ai.add_actor(id, &manhack);
-        let cop = r.ai.actors.get_mut(&0).unwrap();
-        cop.npc.set_enemy(Some(PLAYER), 0.);
-        cop.squad_name = Some("cops".into());
-        r.ai.hand_manhack(&r.world, &mut r.scene, 0, id);
-        run(&mut r, 1, player_at(300.));
-        let height = |r: &Rig| r.scene.states[id].origin.z;
-        let before = height(&r);
-        r.scene.set_parent(&r.world, id, 0, None, true);
-        if dies {
-            r.scene.states[0].killed = true;
-        } else {
-            r.ai.throw_manhack(&mut r.scene, 0);
-        }
-        run(&mut r, 14, player_at(300.));
-        let AiClass::Manhack(m) = &r.ai.actors[&id].class else {
-            panic!("no manhack")
-        };
-        assert!(!m.carried && m.falls && !m.waits);
-        assert_eq!(height(&r) > before + 20., !dies, "{}", height(&r));
-        assert!(r.scene.states[id].parent.is_none());
-        assert_eq!(r.ai.actors[&id].npc.enemy, Some(PLAYER));
-        assert_eq!(r.ai.actors[&id].squad.as_deref(), Some("cops"));
-    }
+fn authored_player_squad_member_gains_follow_at_once() {
+    let mut r = npc_rig("npc_citizen", &[("squadname", "player_squad")]);
+    run(&mut r, 5, player_at(2000.));
+    assert_eq!(r.ai.actors[&0].squad.as_deref(), Some("player_squad"));
+    let AiClass::Humanoid(h) = &r.ai.actors[&0].class else {
+        panic!("humanoid");
+    };
+    assert!(h.follow.as_ref().is_some_and(|f| f.joined_at > 0.));
 }

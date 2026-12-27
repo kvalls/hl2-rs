@@ -9,8 +9,7 @@ pub(crate) fn visible_entity(world: &World, id: usize) -> bool {
     })
 }
 
-pub(super) fn rendered_material_names(world: &World) -> BTreeSet<String> {
-    let given = source_assets::models::GivenBodies::of(world);
+pub(crate) fn rendered_material_names(world: &World) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
     let mut append = |surfaces: &[modkit_core::Surface]| {
         names.extend(
@@ -37,15 +36,24 @@ pub(super) fn rendered_material_names(world: &World) -> BTreeSet<String> {
             append(&brush.surfaces);
         }
     }
+    let skins = source_assets::models::runtime_skins(world);
+    let switched = source_assets::models::GivenBodies::of(world);
     for instance in &world.model_instances {
         if !instance.entity.is_some_and(|id| visible_entity(world, id)) {
             continue;
         }
         // Every body it can switch to is loaded with the map, so are their materials (a manhack's
         // blur is only in the bodies SpinBlades switches to).
-        for body in given.drawable(world, instance) {
+        let bodies = switched.drawable(world, instance).into_iter();
+        let given = instance.entity.and_then(|id| skins.get(&id));
+        let given = given.into_iter().flatten();
+        for (body, skin) in bodies
+            .map(|body| (body, instance.skin))
+            .chain(given.map(|skin| (instance.body, *skin)))
+        {
             let key = modkit_core::ModelInstance {
                 body,
+                skin,
                 ..instance.clone()
             }
             .asset_key();
@@ -64,6 +72,8 @@ pub(super) fn map_material_names(
     gameplay: &crate::gameplay::Gameplay,
 ) -> BTreeSet<String> {
     let mut names = rendered_material_names(world);
+    // Keep overrides ready even when the first user is spawned by a live edit.
+    names.extend(world.reflections.keys().cloned());
     names.insert(crate::shadows::BLOB_MATERIAL.to_owned());
     if gameplay.scene.commentary.enabled {
         names.insert(hl2_simulation::commentary::SPEECH_MAT_USED.to_owned());
@@ -83,7 +93,10 @@ pub(super) fn map_material_names(
             names.extend(surfaces.iter().map(|s| s.material.clone()));
         }
     }
-    for weapon in gameplay.weapons.values() {
+    for class in &gameplay.precached_weapons {
+        let Some(weapon) = gameplay.weapons.get(class) else {
+            continue;
+        };
         for skin in 0..2 {
             if let Some(surfaces) = world
                 .model_assets

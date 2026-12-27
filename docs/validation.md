@@ -1,5 +1,1911 @@
 # Local validation — 2026-10-05
 
+## Checks for the next canals comparison (RY–SI)
+
+1. **Build and regression coverage.** Record the release process result,
+   source revision, package and shader hashes. With the reviewed registry,
+   the shared groups comprise 75 gameplay checks including two inventory
+   and scheduling checks, and 35 UI checks. Require the exact names,
+   completed summaries and actual return codes. Keep owned-file tests
+   separate. A filtered repeat can select zero checks.
+2. **Weapons and effects.** Four stored outcomes have positive projectile
+   damage counts. Start with effect-grenade and entities-weapons. Compare the first changed label
+   before attributing a change to an effect. The RPG fixture has a
+   detonation and missile without a recorded grenade spawn. Counters
+   alone do not identify a thrown weapon.
+3. **Movement.** Check actual crossing near the rubble, the tunnel,
+   ladder dismount, hop height and crouch clearance. One planned hop
+   lies 30 units from the previous goal, within the 40-unit passing
+   radius. A same-tick advance may bypass the input. The older partial
+   walk had 100 health and finished all 18 indices, yet its maximum
+   sampled y was 5498.84 before the near edge at 5504.
+4. **Gallery.** Log the chosen destination, child ID and name, active
+   goal, squad and enemy. Confirm actual player control of the gun,
+   firing and release. Separate the gallery count and natural driver
+   start from the direct vehicle fixture. Check the target's death,
+   barrier, controls and subsequent player targeting individually.
+5. **Water and visibility.** At the shaft, compare the same camera
+   with cropped and full reflection targets. A synthetic numerical
+   counterexample shows that the maximum product at individual texels
+   need not bound a product after filtering. Check the visible edge,
+   mirror activity and cost together. No on-screen error is confirmed.
+6. **Sound.** Match requests and sink observations within one clock
+   segment, using the queued frame and event order. In two older
+   isolated traces, using the next request time displaced 16 starts by
+   735–765 ms. In an earlier walk, that rule assigned two starts to
+   the next map. Zero recorded output volume alongside positive spatial
+   gain cannot demonstrate audible playback. Preserve ambiguous matches.
+7. **Transfer.** Confirm the forward edge from d1_canals_01a to
+   d1_canals_02 and the canals_trans_01a02 landmark. Exclude direct loads
+   and spawn fallback. Compare player state, weapons and reserves.
+   The two earlier walks into 01a retained step 173 with zero movement
+   keys and fixed rounded feet for 8,484 and 5,484 complete destination
+   rows. Both recordings end mid-record. Test old timeouts and combat
+   state across the reset without assuming a cause or clean termination.
+
+## Comparing three-cell scalar choices (RT–RW)
+
+The isolated Windows x64 test used the unchanged scalar methods and
+cell picker from Rust revision 40f8c4b2. The grid was supplied directly.
+The six candidate key tables came from file evidence. Each of 39
+complete prior stops supplied six normalized inputs and their canonical
+descriptors. The 150 missing pairs were excluded.
+
+| Result | Rust first interval | Rust second interval |
+| --- | ---: | ---: |
+| Stored-key comparison stays in first interval | 117 | 39 |
+| Stored-key comparison advances | 71 | 7 |
+
+The 110 differences include 96 in the first series and 14 in the
+second. Both methods advance 14 times in the second series, on
+different samples. Aggregates alone hide those differences. None
+of the 110 differing Rust rows collapsed to one cell. The 78 rows
+that picked the middle cell alone were separate agreeing cases.
+There were no midpoint ties. The comparison is conditional on the
+file mapping and later use of the recorded values. It cannot count
+visible errors, retail lookups or independent frames.
+
+A second numerical test used 50 rows over six candidate and four
+invented axes. Three of the six candidates mixed neighboring cells
+at physical zero and at the stored middle key. The first verifier
+incorrectly expected positive zero at every start. Preserving the
+directed quotient reproduced negative zero at all six descending
+starts, including two controls. No integrated build or frame-time
+comparison was run.
+
+## Continuation and guard evidence (RQ–RS)
+
+The earlier retail trace has 94 events after the getter caller-resume
+stop. The next two are debug-string notifications on the same thread
+lifetime. Under the checked observer loop the next event implies that
+continuation returned success. No subsequent selected instruction
+sample identifies what the caller did. In the rejected trace the last
+pre-call has no later event and even the attempt remains unknown.
+
+The failed ownership predicate ran before the window and final identity
+checks. A separate data-only test found eleven individual changes
+distinguishing the narrower final list and child comparison from a full
+repeat of the earlier checks. Those later checks did not run in the
+rejected observation. A future review should require a fresh full sample
+and retain both evaluated and skipped terms on refusal.
+
+## Rechecking handoff identity and scope (RM–RP)
+
+An inventory through RL checked 128 evidence sets with 1,440 local
+entries and 4,808 external references. Resolving repeated paths gave
+2,139 distinct files. This is an integrity check. Semantic review
+remains separate.
+
+For the eight authored traces, 332 of 340 stops are selected. Across
+36 phases, 139 calls returned 3,904 bytes in total, including one
+deliberate zero-byte failure. Forty-one of 43 applicable comparisons
+agree. The two expected differences are the changed pose samples at
+publication and before the initializer. The nine later events per
+fixture include a worker exit. There is no direct sample of the next
+selected instruction.
+
+The retail comparison separately checked both copies of 13 samples
+against their events, addresses, read kinds, sizes, results and bytes.
+All 26 calls succeeded and returned 744 bytes in total. The nine
+shared comparisons and the separate thirteen prefix checks use
+different lists. The replay refused 1,232 changes to rows and diagnostic
+lists. The retained retail interval still fails process acceptance.
+
+Replacing one case in one of six fixture reports while holding the
+others fixed failed all 336 checks. Coordinated replacement was not
+tested. Full worker-file comparisons covered 49,152 byte positions.
+Of the 25,632 additional positions beyond previous checks, 25,408
+were zero. Unused and reserved bytes do not establish register semantics.
+
+A separate replay of 22 fictional startup histories distinguished the
+adapter from the stricter address check in the independent review.
+Two histories with a fresh reuse of a retired, unclassified address
+would fail that stricter check. Neither occurred in the recording.
+Eighty altered records were refused. No new retail trial was made.
+
+## Self-read boundaries, ceilings and the two clocks (2026-12-26)
+
+The Windows test made 5,062 calls. Of the 4,750 exact successes,
+2,297 retained a deliberately supplied nonzero error word. The 312
+failures comprise 78 with no readable prefix and 234 with some readable
+bytes. No failed request returned a positive transferred count. These
+observations are specific to the self-read test.
+
+Both legs of all 13 paired fields were tested. Another 39 cases
+changed the last byte between two successful reads. The clock inputs
+were synthetic. The 369 cases produced 1,536 phase rows. Six on-time
+completions and 117 on-time refusals were preserved. The other 246
+reached or exceeded the deadline. They include 234 underlying failures,
+ten intermediate states and two otherwise complete results.
+
+Separate accounting of the recording code bounds the selected streams
+at 849 stops, 1,617 context triples and 16,336 read rows under its
+lifetime and generation rules. Each bounded stream fits below 16 MiB.
+After the actual last record, 34 outstanding owners and four possible
+reloads constrain how many further records could have appeared.
+None was observed. External stream peaks remain unknown.
+
+At least 14.906 sampled seconds remained on the supervisor clock
+when the ownership check refused. A 2.532-second upper bound from
+the final phase to refusal would require the same clock origin and
+rate across the two sources. Those conditions are unverified.
+
+## Comparing scalar calculations with a register residue (2026-12-26)
+
+The signed 16-bit turn grid produced two matching sine words. Only
+step −16,019 also met the cosine sign constraint. Neither corresponding
+unsigned step matched. Each rounded result was one binary32 step away.
+The integer-degree sweep had no matches. Four smaller neighborhoods
+gave 14 distinct inputs satisfying both conditions across the study.
+The input ranges were selected after inspecting the value.
+
+The independent calculator used binary32 scaling, the processor's
+paired trigonometric operation and binary32 result stores. A separate
+check verified 201,808 results using bounded integer arithmetic. It
+bounded each series through degree 85, including truncation and the
+remainder. Every nonzero-input interval lay strictly inside the
+rounding cell for its recorded output. Zero was checked exactly.
+All 544 altered fields in the sensitivity checks were rejected.
+
+These are scalar tests on one Windows machine. No recorded instruction
+establishes that these inputs were used. The result cannot determine
+a unique angle or identify an entity.
+
+## Register comparisons at different points in the call path (2026-12-26)
+
+The two getter records show agreement of the legacy and extended
+copies of the residual through the first four stages. Each run then
+has eleven post-store residuals matching the copied scalar. Nine
+payloads changed in each run. Repeated inputs explain why observing
+a change is insufficient for counting these transfers.
+
+The earlier initializer-return sample set covers four runs of 32.
+In all 128 contexts, XMM0's low word equals the sampled cycle.
+No other lane equals that cycle. None of the 4,096 lane comparisons
+matches the sampled time. All 1,024 x87 tags are empty. No decoded
+finite residual matches either scalar. Three unsupported encodings
+remain uninterpreted.
+
+The static setup graph has 35 two-way branch points. Removing each
+eligible vertex individually confirmed which calls must occur on
+paths to the dispatch. The optional helper has 71 instructions and
+one ordinary return. A check of all paths to that return confirms
+the order of matrix call, fourth-argument reload and scalar store.
+Ninety-six predicate combinations cover eight trails for context
+reuse, creation and bypass. The combinations are structural tests.
+They do not estimate how often a path runs.
+
+The header study checked 128 complete root prefixes and 39 cached
+first-include prefixes. Their chain counts agree but table offsets
+differ. The alleged setup state and the pointed-to context were
+outside the recorded samples.
+
+## Address and worker accounting (2026-12-26)
+
+Before the six phases, 45 data transfers covered 172 byte addresses.
+During the phases 26 transfers covered 152, including 108 seen earlier.
+The union contains 216 data addresses. A further 308 code addresses
+give 524 in the selected interval. These are virtual addresses within
+one process and generation. No physical mapping or uninterrupted
+stability follows.
+
+Each of the eight fixture notifications has nine later events. In
+each case the first is the selected worker's exit. The remaining
+eight involve other lifetimes. A later worker even reports a nonzero
+publication in the run where the selected slot is null. No suffix
+contains a direct sample of the next selected instruction.
+
+Across the earlier cycle recordings 71 of the 96 fitting samples
+match exactly. The other 25 pass the curve tolerance selected after
+exploration. The separate 32-stop test still has zero successes.
+Rereading the recorded values confirmed that equal cycle words occur
+under different stored ordinals. Matching them supplied no time for
+the rejected run.
+
+## Verifying the disputed return and the time comparisons (2026-12-26)
+
+A fresh import exceeded its 330-second startup limit. The second import
+completed with a temporary 900-second allowance. The saved results include
+the timeout, provider health, 15 decoded instructions and three procedure
+views. Original settings were restored after export and closure.
+
+Both renderings omit the stack arguments at one call and display zero
+at return. The instruction check follows the fourth argument back to
+the caller and distinguishes the two frame pointers. Five cases under
+each of two extrapolation settings cover no history, the zero sentinel,
+an older sample, equality and a newer sample. The static check rejected
+92 altered bytes and 40 altered or omitted records. Separate inspection
+of maintenance found no nested calls and no possible history truncation
+in the one-entry case. No target code was run for these checks.
+
+Of 128 historical observations, 124 pairs of absolute setup time and
+stored ordinal are distinct. Only stops 1 and 2 repeat within each
+series, with equal cycle words. No two series share an exact absolute
+time word. The closest same-ordinal comparisons are 333 and 2,154
+binary32 steps apart. One series declines on six consecutive intervals
+while time increases. The other three rise across their own observed
+samples in that interval.
+
+The failed forecast rejects one proposed rule. These inputs provide
+no identical absolute-time pair with conflicting measurements across
+runs. They cannot rule out every possible rule.
+
+## A timing hypothesis that failed outside its fitting set (2026-12-26)
+
+A constant unwrapped slope fails in each of the three exploratory
+series even when both sampled coordinates have independent binary32
+rounding uncertainty. Allowing whole turns still excludes slopes up
+to 279 in magnitude per supplied time unit. With unrestricted slopes
+and rounding uncertainty in time, a mathematical alias exists. The
+bounded test cannot rule out every wrapped model.
+
+After inspecting the series, the review selected a level, a short
+rise and a cubic ending. In a local search of 432 combinations per
+series, the weighted rise matched all rising words. The fitted curve
+had errors up to 53 representable steps. The formula, acceptance
+rules and choice of fourth recording were fixed before this test.
+Individual predictions used that recording's sampled inputs. The
+recording had been used for other research. The level and rise required
+exact words. The curve allowed absolute error up to 0.000002. All
+32 test points were supported.
+
+| Segment | Exact in fitting series | Met rule in separate series | Largest test error |
+|---|---:|---:|---:|
+| Level | 23 of 23 | 0 of 8 | 0.02100001 |
+| Rise | 40 of 40 | 0 of 4 | 0.01894820 |
+| Curve | 8 of 33 | 0 of 20 | 0.00861922 |
+
+Errors in the final column are rounded upward. Even the closest
+curve prediction missed by over 45 times the tolerance. A separate
+rational calculation reproduced all 32 predictions. There was no
+refit or replacement test. Selection of the earlier series, parameter
+choices and tolerance were exploratory. A separate process does not
+guarantee independent experimental conditions. No retail run was added.
+
+## Frame arithmetic and timing coverage (2026-12-26)
+
+All 96 earlier records contain the root count of 14 and the offset
+of the local animation table. No same-stop sample reaches a candidate
+cell, frame count or rate field. In the two runs with stored sequence
+one, the initial cycle stays constant through seven and eight stops
+respectively. In the run with stored sequence zero it is unchanged
+through stop eight, rises to stop 26 and then decreases six times as
+the supplied time increases.
+
+Six static windows covering 1,338 bytes supported the descriptor and
+frame paths. The review rejected 176 altered instructions, constants
+or relocation records. A separate 32-bit calculator tested numeric
+inputs alone. Exact rational predictions agreed with the calculated
+words and masked status in all 723 cases on Windows.
+
+| Inputs | Cases | Result |
+|---|---:|---|
+| Earlier cycle words with 150 hypothetical intervals | 96 | No changed integer from product rounding |
+| Internal boundaries and their binary32 neighbors | 447 | 79 integers differed from truncating the exact product |
+| Other counts, rates and scales | 180 | Five reciprocal results differed from rounding the exact span directly |
+
+For example, the binary32 word 0x3ca3d70a lies just below 0.02.
+Multiplication by 150 rounds to exactly three before truncation.
+Truncating the unrounded product would instead give two. These cases
+do not establish that the calculator's inputs were used together
+by the client.
+
+## Three observations per virtual address (2026-12-26)
+
+The comparison covers only the first three initializer returns from
+each of three earlier processes. Each key retains its own process,
+thread lifetime, generation, instruction and stop number. The word
+reader used one leg of each pair. A separate byte map used the other.
+
+| Role at the outside stops | Equal outside, different middle | Three distinct words |
+|---|---:|---:|
+| Frame | 12 | 9 |
+| Pose prefix | 24 | 9 |
+| Unclassified tail | 1 | 38 |
+| Quaternion | 139 | 24 |
+| Total | 176 | 80 |
+
+All middle words were quaternion samples. Of the 1,024 byte positions,
+732 had equal outside values only, 256 had three distinct values,
+24 had three equal values, seven differed only at the end and five
+only at the start. In the frame and pose portion, 731 of 744 adjacent
+byte comparisons differed. A fourth, separate output check is excluded
+from this table.
+
+On the first return, the mask left three bone indices unselected.
+Eight of those quaternion word addresses also appear at the second
+return under different indices. On the third return, all 21 formerly
+unselected output words differ from their first values. The other
+469 agree across the outside pair. Output equality does not supply
+a missing preimage or prove that any specific instruction wrote it.
+
+## Isolated receipt and closure cases (2026-12-26)
+
+Each of 33 toy children used only invented numbers and private files.
+The reader sampled each announced fact, then checked the final file
+inventory, diagnostics and the real child exit. A separate decoder
+compared 186 notices and 185 files with the expected case matrix.
+
+| Evidence that looked sufficient in isolation | Histories still rejected |
+|---|---:|
+| Six valid leading notices and samples | 5 |
+| Expected final inventory | 8 |
+| Zero child exit code | 29 |
+
+These sets overlap. After six valid notices, a trailing line, nonzero
+exit, error message, changed file and unexpected file each caused
+one refusal. A notice preceding its file also failed even though
+the final inventory was complete. A transient change restored before
+the last sample matched at both endpoints. The recorded values cannot
+prove uninterrupted contents or the truth of the invented facts.
+
+The test observed one process ID reused across separate children and
+ties in sample timestamps. Joining by case and ordinal preserved their
+separation. The reader rejected 192 coherent single-byte changes and
+six shortened histories in memory. An independent review rejected 12
+altered records. Windows only. No desktop, game or debugger integration.
+
+## Repeated masks and conditional cache histories (2026-12-26)
+
+Three separate 32-stop series agreed on the mask pattern. Each had
+31 distinct incoming times. A standalone 32-bit test crossed 28 numeric
+words with each other at three masked x87 precision settings, then
+compared the maximum finite word with the 96 incoming samples at all
+three settings. All 2,640 comparisons matched integer predictions for
+load status, final status and arithmetic flags. The historical words
+served as examples. No stored setup time was recovered. Unmasked
+exceptions and other platforms were not tested.
+
+For a separate counting test, start with empty previous, accumulated
+and readable masks. Allow effective requests 0x200, 0x400 and 0x600.
+Between calls either retain state or move accumulated to previous and
+clear accumulated and readable. Accumulate the new request. Require
+each observed blend to miss on a requested bit and publish the union
+of readable, previous and requested bits. Exclude hidden calls,
+independent clears and a redundant change before the first call.
+
+| Decision before call two | Compatible histories per series |
+|---|---:|
+| Retain state | 734,592,086,398 |
+| Rotate and clear | 627,013,566,048 |
+| Total | 1,361,605,652,446 |
+
+After publishing 0x600 every allowed request would hit. The restricted
+model therefore needs rotation before calls 3 through 32. Independent
+clears can remove this requirement and hidden hits can change the
+accumulated mask. These are counts of possibilities, without
+probabilities or an assertion that the recorded calls were consecutive.
+
+## Aligned frame test and a false match across stops (2026-12-26)
+
+For each of three earlier processes, 32 initializer returns have the
+same relative parent return. The positions pointer is always 0x800
+above the quaternion pointer. The lower pointer's offset from the
+base blend frame varies.
+
+| Predicted offset | Recorded stops |
+|---|---:|
+| 0x11c | 31 |
+| 0x120 | 31 |
+| 0x124 | 34 |
+| 0x128 | 0 |
+
+Only 31 pairs are 16-byte aligned. The second stop in each process
+reads a quaternion range that overlaps the other 31 stops' frame
+addresses. Using addresses without the stop key would suggest 93
+additional matches. No same-stop sample contains that next link.
+
+The setup graph contains 471 reachable instructions. Of those, 336
+can reach the virtual call. Under the assumed cleanup at 33 earlier
+call sites, the paths yield one stack height. All 39 nonnegative
+single-word variations broke a join or the expected final height.
+This checks consistency. A four-byte shift before parent alignment
+still explains all 96 output pairs. The first operand parser missed
+a typed memory source by splitting its spaces. Retaining the operand
+as a unit resolved the failed destination check.
+
+Separately, 32 earlier list records pair one full index with its
+serial and handle. Even restricting a hypothetical return to 12 bits
+leaves 1,920 of 4,096 possibilities under the saved arithmetic flags.
+No live entry constraint follows. All checks ran on Windows.
+
+## Independent stop counts and missing comparison inputs (2026-12-26)
+
+| Selected interval | Stops | Read calls | Bytes | Code checks included |
+|---|---:|---:|---:|---:|
+| Accepted getter through caller resume | 38 | 275 | 8,640 | 228 |
+| Rejected interval through initializer pre-call | 43 | 501 | 27,624 | 430 |
+
+These are selected-event counts. They exclude earlier image checks.
+The 26 handoff data reads and 744 bytes are part of the second row.
+A separate view matched the independent table at all 81 stops.
+Ten browser checks covered navigation, switching histories and word
+comparison. Direct file navigation was refused in the test browser.
+The identical document was checked in a temporary local preview.
+
+The 90 occurrences of the setting-cell address in the rejected record
+were instruction operands. None was an addressed read of the cell.
+The adjusted receiver's table, slot and full index were also unobserved.
+An earlier process recorded the three compatible table values and
+index 0x301 at all 32 stops. It did not supply the dispatch slot.
+For an assumed left input of zero, both 0x301 and its separate handle
+0x1b3301 produce the observed arithmetic bits 0x95. The equality of
+flags cannot transfer the earlier object's identity.
+
+Seven selected exports, six file windows covering 427 bytes and
+22 relocation links supported the candidate return and gate. All
+56 directed changes to the links and selected instructions were
+rejected. Windows only. No new native observation.
+
+## Deliberate failure cases with no live target (2026-12-26)
+
+The header review interpreted the archived predicates on 9,482 invented
+inputs. An independent calculation agreed on both the decision and the
+ordered byte accesses. An offset of 428 fits the last required field
+exactly in a 512-byte input. Offset 429 refuses before the signature
+read. Another 126 range checks passed.
+
+In 20 of 38 fictional peer histories the newer ownership check stops
+before retiring a conflicting peer. The earlier rules would have reached
+the end in 19 and stopped later in one. Earlier peers could already be
+retired. Four hidden changes were indistinguishable from unchanged
+ownership at the sample points. This test cannot detect activity between
+observations.
+
+A standalone 32-bit test exercised the isolated handoff decisions with
+fixed values and a synthetic clock. Its preparation initially expected
+twelve textual macro occurrences. There were eleven including the
+definition. Three sites serve two phases, giving thirteen logical pairs.
+The independent comparison checked 5,218 sample rows and 1,587 phase
+records across 381 cases.
+
+| Completion time | Histories | Outcomes |
+|---|---:|---|
+| One tick before the limit | 127 | Six completions, one null, 120 pair failures |
+| Exactly at the limit | 127 | All late |
+| One tick beyond the limit | 127 | All late |
+
+The 120 on-time pair failures comprised three invalid ranges, 52 first
+leg failures, 52 second leg failures and thirteen mismatches. Underlying
+outcomes remained visible when late. This tests the decision in isolation.
+It does not measure a real clock, operating-system transfer or shutdown.
+
+The record comparison rejected 26 changes affecting only one leg.
+Archive checks preserved both failed and successful evidence. All of
+these tests were run on Windows. Other platforms were not tested.
+
+## Conditions behind the return-path comparison (2026-12-26)
+
+In both getter dispatch records, the stopped image and the image before
+the context request agree. At both dispatches and at the rejected run's
+later constructor pre-call, the six arithmetic bits survive the request
+and readback. The latter clears a reserved bit outside that mask. These
+are correlated copies of a stop. The test rejected 72 single-bit edits.
+
+The arithmetic review examined all 64 subsets of the six bits. For the
+getter, 16 subsets separate the recorded value from all listed setter
+returns. They all contain carry and sign. For the later constructor,
+60 subsets distinguish the proposed diagnostic cleanup. Carry, parity,
+auxiliary carry or sign would each suffice for that recorded stack.
+The two tests concern different segments of the trace.
+
+A second review traced the last writers of carry and sign backwards
+through 145 instruction starts and 153 edges. Six suffixes remain under
+the selected dispatch assumptions. Ten earlier calls can have arbitrary
+flag effects without changing this result. A different target at any
+of the three critical calls restores an unconstrained path. The review
+rejected 157 changes. This test cannot establish which route ran.
+
+A separate direct-path review found no independent discriminator in
+the retained registers or stack. The expected earlier register state
+was not sampled. The stored argument now occupies a position used by
+an earlier return. The file-based three-position comparison rejected
+30 changed cases. No execution of the analyzed code was required.
+
+## Completeness of the header comparison (2026-12-26)
+
+The read-coverage review checked 8,836 same-stop intervals in the two
+earlier runs and 812 intervals in the two getter observations. There
+were 128 full root observations in 64 pairs. The 308-byte reads stop
+28 bytes before the include count. Missing cached children stayed
+unavailable at 25 stops. No getter read reached its root header.
+The sampled virtual pose count of eleven is distinct from the missing
+autoplay list size.
+
+The header comparison rejected an edit to each byte of either distinct
+observed span and either corresponding file span, 1,432 changes. It also
+rejected 14 truncated, misplaced or incorrectly equal comparisons.
+An edit just beyond each sampled span was intentionally invisible to
+that comparison. Complete archive regions are verified separately.
+
+The version study checked 249 instruction starts and seven relocations.
+It rejected 396 changed instruction bytes and 109 changed file assumptions.
+Twenty-eight changes in the gap between two stores did not affect the
+tested conditions. These are conditional paths through static evidence.
+They do not demonstrate execution. Independent coverage, SDK and
+activation checks rejected 52, 47 and 51 altered cases respectively.
+
+## What an event record can prove (2026-12-26)
+
+In all eight authored runs the last selected stop was followed by the
+same worker's exit and a matching post-call receiver result. Together
+these support later progress. Only four reached the final pre-call
+stop. The checked loop and ending support continuation of the process
+exit event by inference. No explicit return record exists for either
+continuation. The rejected retail trace lacks the later worker and
+ending evidence. Its final readback leaves later execution unknown.
+
+A fictional decision table separated selected continuation, subsequent
+progress, peer retirement, process-exit continuation and normal closure.
+It rejected 112 altered cases. A separate replay rejected 13 changes
+to retained evidence. An armed thread exit ends a lifetime without
+demonstrating restoration of its debug state.
+
+The stricter fictional sample test checked all distinct addresses,
+overlapping bytes at each instant, the selector and mapping explanation,
+and earlier visits. It rejected 14,480 changes, including 448 selector
+swaps and 2,016 omitted visits. It allowed 864 address reuses across
+different instants. The additional evidence was authored from the same
+examples. Replacing it coherently could reproduce all 448 projected
+outcomes. Independent provenance is still needed.
+
+The list check verified ten instruction records and three direct reference
+queries against the image. A computed jump lacked direct destinations in
+the decoder. The relocated six-entry table supplied the dispatch evidence.
+A second comparison covered 119 instruction starts and 24 table bytes.
+It rejected 262 changed bytes and 28 altered analysis records. A separate
+condition review rejected 130 changes. One missing indexed initializer
+was checked directly against the image.
+
+## Separating guard evidence from shutdown (2026-12-26)
+
+A review of eleven obligations rejected 106 altered checks. It compared
+source safeguards with authored trials and the retained retail prefix.
+Malformed loaded headers, ordinary read failures, late completion and
+changed ownership at unload lack live coverage. The capture signal
+follows terminal readback but comes before continuation of the last
+event. Neither the signal nor eventual process removal certifies that
+continuation. No later experiment recovers the missing refusal reason.
+
+The first file-only journal trial refused 33 of 34 synthetic decisions.
+The remaining result still required further checks. An independent
+review found that a late case also moved time backwards and that an
+initial file collision obscured the checks for later positions.
+
+A second trial used a monotonic clock with 15.625 ms nominal resolution.
+It tested an existing file at each of four positions and expiry after
+each of four writes. All eight refused, including expiry after a terminal
+record already existed. Two concurrent writers competed for one record.
+One completed it. These tests establish neither durable recovery from
+power loss nor a bound on live supervision delay. No control request
+was issued.
+
+The standalone scalar test covered 16 input bit patterns, two initial
+low words, three upper patterns and three control words. It rejected
+4,896 altered fields. An initial fictional test expected 31 address
+pairs. The corrected count of 32 includes both setup words. The later
+independent substitution test exposed why this count is insufficient
+without checking each distinct address and its time.
+
+## Numerical controls for the candidate interval (2026-12-26)
+
+All 64 earlier initializer-return stops have MXCSR 0x1fbf. The rounding
+mode is nearest with ties to even. Exceptions are masked, gradual underflow
+is enabled and subnormal inputs are preserved. All six sticky flags are
+set. Their origin is unknown. A matching mode at a later calculation was
+not observed. No later scalar-site sample appeared in 112 retirement
+records.
+
+A standalone 32-bit test started each operation with the same control
+bits and clear status flags. The 724 distinct inputs comprised 177 adds,
+189 subtractions, 181 multiplications and 177 divisions. Exact rational
+rounding agreed with the output bits and flags for 361 exact and 363
+inexact results. The reviewer rejected 3,620 altered fields. An independent
+calculation agreed on every strict decision for the stored, zero and
+midpoint cases. In the zero substitution, 60 exact ratios below one
+rounded to equality. The strict comparison did not change for them.
+
+A separate set of 102 synthetic inputs tested the nearest representable
+boundary and eight neighbors on each side per axis. Four rounded ratios
+equaled one. None equaled one in exact arithmetic. No strict outcome
+changed in this limited set. The test does not bound arbitrary inputs
+or reproduce any observed native scalar calculation.
+
+The SDK comparison rejected 34 perturbations. The branch review rejected
+1,020 and the saved-context review rejected 32. The scope of these checks
+is independent of the earlier retail failure.
+
+## Comparing autoplay predictions with retained inputs (2026-12-26)
+
+The client review checked the callback boundaries, list and descriptor
+gates, stack origins, grid call and later return route. The cache update
+review checked 210 instructions, 13 calls and 19 branches against five
+procedure records. The provider review checked four more records, five
+static table slots and 15 relocated operands or table entries across
+three images. Its argument review used the tail transfer itself. These
+are Windows static checks with no evidence of loaded interface identity.
+
+An independent rank calculation agreed on all six candidate slots.
+All 24 choices of owner for repeated labels leave those particular
+dimension conclusions unchanged. Flags and layer counts can differ.
+The rank review rejected 79 changes. The selected key checks rejected
+84, the list update checks 258 and the provider review 114.
+
+In one earlier run all 32 initializer-return stops had the six paired
+parameter records. In the other, only stops 2 and 27–32 did. The first
+two stops of the latter run had identical eleven-word domains and the
+same recorded cache generation value. Only the second had the first
+child's records. Equality cannot recover a missing sample.
+
+The availability check rejected 28 changes and covered 8,836 same-stop
+read intervals. None reached either the virtual sequence vector header
+or the virtual autoplay vector header. The separate fallback list was
+not established. No records from independent processes were joined to
+manufacture a live call.
+
+## Checking bounded sequence candidates (2026-12-26)
+
+The client count and lookup review matched 345 instructions in 1,124 bytes
+and rejected 1,884 changes. A separate cache review matched 14 procedure
+records and 1,446 instructions in 4,267 bytes. It rejected 73 changes.
+Both use static images. Neither establishes that a cache was constructed.
+
+For each of four identified model members verify the directory identity,
+archive stamp, offset, length, checksum and digest. Require each signed
+back reference to resolve to its own header. Check both grid dimensions
+and the span of their product. In these files each axis larger than one
+has an in-range selector. The check rejected 1,421 malformed variants.
+All 459 separate timing-bit changes failed the region hash. Eight examples
+also show why structural plausibility alone cannot authenticate a member.
+
+Of the 459 records, 159 contain auto-layers. Across 244 layers, 27 are
+local. Among the others, 92 have equal endpoints and 125 use the alternate
+comparison path if the comparison completes. One pair is unordered.
+No layer sets the pose-selection flag. A zero numeric selector without
+that flag cannot establish a read of slot zero. Eighteen alterations
+and thirteen classification cases were checked. No loaded layer was
+identified by these file tests.
+
+## Checking alternative consumers and missing table coverage (2026-12-26)
+
+| Windows check | Coverage | Rejected alterations |
+|---|---|---:|
+| Direct path, dimension and mapper | 333 instruction starts in 1,065 bytes, 132 operand checks, 17 calls | 846 |
+| Optional rate route | 353 starts in 1,071 bytes, 20 calls and 18 selected branches | 445 |
+| Descriptor resolution | Five exact procedure records and 376 instructions | 15 |
+| SDK field and call comparison | Twelve spans per revision, three revisions | 42 |
+| Existing metadata review | Two sets of 32 stops from different processes | 29 |
+
+These scopes overlap. No instruction or control totals are combined.
+The bounded direct graph checks eight alternatives after setup, two
+dimension outcomes up to a load or early return, and three mapper returns.
+It assumes ordinary returns from calls. The SDK layout check uses desktop
+fields, a 212-byte sequence and a 20-byte pose descriptor.
+
+Of 8,836 saved read records, none intersected an available sequence
+descriptor table, the virtual sequence vector header or the group
+sequence remap headers in its own sample. Only the root and some first
+child headers were available. Missing cache slots do not mean an absent
+sequence or a skipped read.
+
+### Recording a refused control decision
+
+A synthetic data test separated twelve prerequisites and checks. Of 4,096
+Boolean combinations only the all-positive case with a matching receipt
+advanced to further checks. Another 204 input variations and 105 recording
+or replay failures were refused. Two different synthetic failures produce
+the same old error. This cannot identify the original failure. The test
+has no action interface and exercises neither live providers nor durable
+storage.
+
+## Testing conditional branch evidence (2026-12-26)
+
+Compare the carry, parity, auxiliary carry, zero, sign and overflow flags
+for addition and comparison. Exclude auxiliary carry for a zero test
+because its value is undefined. Check the recorded request and readback
+with the same masks. The retained pre-call sample has masked value 0x95.
+The stack adjustment would give zero. The sampled return flags agree
+with the zero test for each recorded publication, including a controlled
+null result.
+
+A standalone 32-bit arithmetic test agreed on 4,055 pairs and rejected
+20,275 altered outputs. Thirty changes to return flags were detected.
+A separate review across 42 stops rejected 256 changes. In the controlled
+runs the diagnostic and three skip cases had identical pre-call arithmetic
+flags despite different diagnostic counters. A compatible sample alone
+does not identify the path taken.
+
+The argument review covered 688 listing rows in eight bounded spans,
+28 calls, 20 control transfers, 14 argument layouts and 33 selected SDK
+spans across three revisions. It rejected 86 perturbations. It relied on
+earlier authenticated listings. These are Windows file checks. No target
+process was running as part of either replay.
+
+## Replaying a rejected retail handoff (2026-12-26)
+
+Two prelaunch checks were clear. The control check after capture failed.
+A valid earlier foreground or cursor observation cannot substitute for the
+missing command-time snapshot. The supervisor recorded an ownership error
+and forced cleanup. Both exit codes were 52. The elapsed reading after
+cleanup was 55.094 seconds. The individual exit times are unknown. The
+70-second watchdog did not fire. Six selected setting entries and cursor
+bounds matched. There were no remaining job members. The evidence cannot
+identify a specific competing program or prove clean application shutdown.
+
+| Recorded boundary | Evidence |
+|---|---|
+| Startup | Two first-chance breaks inside the expected executable loader mappings |
+| Client loads | Two intervals at one base, only the first with a recorded unload |
+| Event prefix | 478 events, 46 thread lifetimes and 125 context triples |
+| Debug ownership | 59 acquisitions, 23 idle restorations, one selected restoration, one armed exit and 34 outstanding at cutoff |
+| Read results | 523 complete transfers totaling 29,880 bytes, including 450 code reads |
+| Selected interval | Events 436–478, with 13 pairs totaling 744 bytes at the six handoff stops |
+| Missing conclusion | No final continuation witness, process-exit event, end summary or visual check |
+
+Replay only the original records and stop at the last event. Keep the
+selected lifetime and generation fixed. Check frame and activation
+against each stage. The first dispatch stop and reads 23 through 32
+precede activation assignment. Reads 33 through 42 already carry it.
+The getter's inner frame pointer is 0x10f0 below the caller frame at
+the count and copy stops. Event 472 samples a 12-byte stack tuple at
+the return instruction. The 96-byte span is sampled at caller resume
+in event 473.
+
+Keep thread exits separate from restorations. Independently join
+each pointer, count, byte length, result and recorded payload.
+Compare both representations of the floating-point registers.
+All six phase rows share a tick. The elapsed time within that tick
+cannot be resolved.
+
+The chronology review rejected 209 altered inputs, the endpoint review
+rejected 502 and the closure review rejected 51. These checks reproduce a
+rejected run. They do not restore the missing observations.
+
+### Preflight controls
+
+An empty 32-bit test program provided two live loader observations.
+Its observer separately ran 44 in-memory predicate checks. The revised
+supervisor tests required explicit stream forwarding,
+verified process handles and an empty final job. Both ordinary exit and
+forced termination passed. A review caught a path that could accept command
+completion after the deadline. The corrected supervisor applied the time
+remaining to the launch, commands and wait. Nine boundary cases and a
+quarter-second timeout test passed before the retail attempt.
+
+Future command checks should record the decision before invoking a helper,
+including each failed or skipped condition. Preserve the refusal if any
+ownership check fails.
+
+## Controlled animation handoff replay (2026-12-26)
+
+The Windows test recorded 570 events, 340 stops, 402 context triples and
+10,789 reads. Of the stops, 332 belong to the eight selected calls. The
+remaining eight are earlier filtered calls. All twelve signed count returns
+in each selected call were 11. Each call copied eleven sampled words.
+
+| Test | Last recorded point | Calls |
+|---|---|---:|
+| Ordinary, same base, changed data, diagnostics | Initializer call site | 4 |
+| Null allocation | Constructor return | 1 |
+| Early cap | Cycle store | 1 |
+| Deadline and deliberate failed probe | Cycle load | 2 |
+
+The 36 recorded phases contain 138 successful paired-read members totaling
+3,904 bytes. Each retained a nonzero last-error value. A separate deliberate
+probe failed with zero bytes transferred. It did not test failure of an
+ordinary endpoint read. Each complete call had 13 pairs totaling 744 bytes.
+
+All eight load stops show the expected cycle in the low word of XMM0 and
+zero in the upper 96 bits. Six store stops show the same register and matching
+stack samples. In the diagnostic test, the payload of an empty x87 register
+changed before construction. Its tag remained empty.
+
+To check the result, replay the events in order, identify each thread by
+creation and each module by its load interval, then join each stop and
+read to its activation. Compare both relocated caller operands and all
+sampled windows. Check the two members of each pair independently before
+comparing values. Compare seeded and final floating-point images to the
+corresponding unobserved control. The endpoint replay rejected 363 altered
+records. A separate event review rejected 468 changes. An independent
+endpoint review rejected 860 changes. These suites overlap.
+
+The first launch stopped at event 20 before selection. Eight later runs
+recorded 23 load intervals across 16 logical loads. Seven extra intervals
+ended before selection. All 39 ownership acquisitions had matching
+retirements. No retail run or other platform was tested in this experiment.
+
+## Playtest queue views (2026-12-25)
+
+44 pairs with a native reference run: a recompiled Linux build, **not Windows retail**, drawing
+through Direct3D 9 on macOS (a prebuilt library). HL2-RS: release build with `--plugins none`,
+Metal. Apple M1 Pro. Both read the same installed game folder, at 1920x1080, `--mute` or a dummy audio driver, `god`, `noclip`,
+`notarget`, HUD off, `ai_disable` except in the shield and Combine wall views (NPCs hold their lights), 4 s after each move for exposure.
+
+A check passed all 44 pairs: both saved images 1920x1080, eye and angles read back with `getpos`
+in each game within 0.1 unit and 0.1 degree, and every setting read back and equal: FOV 75, weapon
+FOV 54, `r_rootlod` 0, `mat_picmip` -1, `mat_reducefillrate` 0, forced expensive water and entity
+reflections, `r_shadowrendertotexture` 1, `r_flashlightdepthtexture` 1, color correction, MSAA 4
+(`mat_aaquality` 0), anisotropy 16, trilinear, HDR 2, motion blur 1, gamma 2.2. HL2-RS has no
+weapon FOV or gamma command without plugins: the first is read from the run report's camera, the
+second from the settings file in use. Vsync does not change the picture and is not compared.
+
+| Row | Eyes and angles (yaw/replay pitch, positive looks up) | Seen in the stills at normal size |
+|---|---|---|
+| Canals water, pistol | (703, -600, -38) 70, 90, 110/-14; (704, -600, -30) 90/-20 | Water looks close. A square buttress on the left wall in the reference is not drawn by HL2-RS; floating props differ |
+| Coast, .357 | (0, -5888, Z) 180: Z 48/-14, 8/-5, -36/14, -36 yaw 160/14, 48/-14 | Under water the reference is dark murky water with fish, HL2-RS a bright sky and a flat teal island. Above water HL2-RS has a white band of trees on the horizon and a greyer sky |
+| Shield | (-1856, -800, 60) 80, 90, 100, 110/0 | Close, green light included. Distortion needs motion |
+| Door glass | (-5088.68, -4635.38, 64.03) plus (-48,-12), (-24,-6), (0,0), (24,6); 283.95/-1.65 | Close; reference panes a little brighter |
+| Drum, crowbar | (704, -5876, 540) 270 to (748, -5892, 540) 225, four steps, -5 | Shading looks close, but the drum stands closer in HL2-RS, a wall graffiti shows only there and a fence post differs |
+| Plaza, pistol | (-3125, -2048, 128) 150, 165, 180, 215/0; (-3125, -2024, 128) 198/0 | Door wood visibly glossier in HL2-RS |
+| Combine wall, pistol | (-1856, -800, 60) 80, 100/0 | Close, green light included |
+
+Four poses (Canals yaw 90, coast 36 below the surface, shield yaw 90, glass at its middle step)
+also have four frames 0.5 s apart. Judging motion in play, frame cost and Windows are
+**not tested**. No row is marked as matching: the owner judges.
+
+## Studio tangents and reflections (2026-12-18)
+
+`cargo test --locked -p hl2-bevy --lib -- station_studio_lighting_references studio_tangent weapon_draw_positions level_switches_and_template static_prop_cubemaps owned_station_static_props_bind_nearest_cubemap --include-ignored --test-threads=1`
+
+Seven tests passed on macOS. The two installed doors exercise mesh-local VVD
+indices and the absence of tangents on the plain control. A rotated bone test
+checks handedness after a triangle reorder. The other checks cover draw-space
+rotation, LOD data and static cubemap selection.
+
+Repeat [both Canals angles](#canals-studio-normals-2026-12-14) and the
+[Station doors](#station-02-studio-lighting-references-2026-12-14). Also use
+the first 40 ticks of `test-inputs/bevy-studio-decal-cop.json` on
+`d1_trainstation_02` and hold until tick 75. A separate diagnostic shader
+marked nonzero interpolated tangent signs by material variant. It confirmed
+the diffuse path on the drum and gloves and the reflective path on the
+double door and pistol. The officer's uniform did not exercise this path.
+Merged static props retain the derivative fallback.
+
+A second diagnostic rendered the normalized cubemap direction as RGB.
+With the same loadout, turn from yaw 90 to 180 at tick 60 and capture at
+tick 125. The pistol's direction colors changed with the view. These two
+endpoints check the direction change only. Weapon pose and exposure vary.
+
+The green Station sprite `sprite_lights` at (-5248, -4265, 117) sits by
+a similarly tinted BSP spot. Views from (-5028, -4265, 95) and
+(-5248, -4500, 88) expose interior geometry. Reject these as evidence for
+the exterior plaza door. The light's identity remains open.
+Continuous native seam, brightness and cubemap comparisons are **not tested**.
+
+## Companion goals (2026-12-17)
+
+Apple M1 Pro CPU/GPU, macOS Metal, release from `0424e8dd` plus this change.
+Use the default packaged plugins and an owned installation.
+
+```sh
+cargo test --locked -p hl2-simulation runtime::tests::escort -- --include-ignored
+bash scripts/checks/validate.sh
+bash scripts/checks/check_windows.sh
+bash scripts/build-bevy.sh --no-clean
+NO_BUILD=1 ONLY='escort campaign_squad campaign_transfer campaign coverage' python3 -u scripts/checks/replays.py
+```
+
+Workspace validation passed 2,675 Rust tests (213 ignored), 169 Python
+tests, all four plugin selections, strict Clippy, formatting and architecture.
+Windows cross-target Clippy and all five packaged checks passed.
+Seven focused checks passed, including a ground sweep on `d3_c17_10b`.
+The isolated test uses the installed self-targeting `barney_lead_exit` and
+relay with a synthetic actor placed at the route end. One arrival and four
+relay connections fire, including the Deactivate that clears movement.
+The initial assertion counted only two outputs and missed three relay branches.
+
+The `escort` replay on `d3_c17_09` cancels the opening sequence and places
+Barney once at (7904, 7168, 1). Compare the idle control at tick 87 to the
+follow run at 140 and stop at 240 near x=8082, about 158 units from the
+player. Cancellation returns him to idle at 260. After lead activation he
+moves back toward (7808, 7232.46, 36) and stands within 64 horizontal units
+by 540. Manual success and explicit follow activation restore follow at 575.
+The replay moves the player in steps and suppresses enemy targeting.
+
+Rejected setups left Barney scripted, put the player outside at x=8360,
+started the gate scene at x=7840 or blocked the NPC hull near (7920, 7232).
+A ground sweep gave a clear start at y=7168. Ordinary play, native retail
+timing, full formation slots, speech, line-of-sight recovery and Windows
+runtime are **not tested**. No speech is queued, so OnArrivalDone fires with OnArrival.
+The packaged log still reports unrelated `point_hurt.Hurt`,
+`prop_dynamic.animation:idle_open` and `npc_sniper.EnableSniper` gaps
+and Bevy resource and audio probe warnings.
+
+## Campaign entity transfer (2026-12-17)
+
+Apple M1 Pro CPU/GPU, macOS Metal, release build from `c3382375` plus this change.
+Reproduce with the default packaged plugins and an owned installation.
+
+```sh
+cargo test --locked -p hl2-simulation campaign::
+bash scripts/checks/validate.sh
+bash scripts/checks/check_windows.sh
+bash scripts/build-bevy.sh --no-clean
+NO_BUILD=1 ONLY='campaign_squad campaign_transfer campaign console_map coverage spawn_at' python3 -u scripts/checks/replays.py
+```
+
+Workspace validation passed 2,669 Rust tests (212 ignored), 169 Python tests,
+all four plugin selections, strict Clippy, formatting and architecture. Windows
+cross-target Clippy passed. The six campaign unit tests include matching brush
+union, unavailable visibility, missing landmarks, exclusion of dead actors,
+global matching, separate template children and a same-name prop round trip
+with damage, rotation, velocity, spin and disabled motion.
+
+All six selected checks passed. Read `render.presentation.campaign.history`
+for the installed entities and the labelled samples for subsequent AI state.
+
+- Station 01 to 02 at tick 100 moved the player and entities by (-1152, 0, 0).
+  The ordinary scripted route carried 38 authored props. None followed through
+  the distant station 03 exit. Direct console loads had no arrivals.
+  The controlled run added a citizen at (-3156, 4, -55) and a crate at
+  (-3080, 12, -40). They settled and arrived near (-4308, 4, -64) and
+  (-4232, 12, -44). The citizen retained 17 health and 45 SMG rounds through
+  tick 160. Both outside controls spawned and stayed behind. The final image
+  shows the armed citizen and crate.
+- City 17 used the map's own new-game template. At tick 54 the player entered
+  the exit at eye (-4192, 6788, 65) on `d3_c17_10a`. The squad moved from slots
+  258–260 to 1280–1282 on `d3_c17_09`. Barney moved from 849 to 74.
+  Crossing back at (9232, 7108, 65) on tick 82 restored the original slots.
+  At tick 140 the squad still had three members. Citizen 1 retained 19 health
+  and Barney 29. The image shows the three-member follow panel.
+
+Rejected evidence included a blurred station capture, two invalid spawn
+coordinates and an unsupported squad option that prevented the citizen spawn.
+The first City exit at tick 12 preceded the map's 0.2 s startup logic. Delaying
+it revealed all four actors stayed dormant on return until template release was
+fixed. The final fixtures allow startup and camera settling. Existing startup
+resource and unsupported animation and `point_hurt.Hurt` warnings remain.
+
+These were muted, scripted Rust runs. Native retail, interactive campaign play,
+Windows runtime, audible continuity and O49 performance measures **not tested**.
+The installed macOS retail launcher is 32-bit. Static server evidence and Source
+SDK `game/server/triggers.cpp` informed selection. Special outside-volume
+companion routing, parent graphs, arbitrary AI schedules and persistent changes
+to entities left behind are outside this implementation.
+
+## NPC scripting and review follow-up (2026-12-17)
+
+On Apple M1 Pro CPU/GPU, macOS Metal, release package from `f01198b5`
+with the follow-up changes. Reproduce with
+
+```sh
+bash scripts/checks/validate.sh
+bash scripts/checks/check_windows.sh
+cargo test --locked -p hl2-simulation --lib -- runtime::tests::scripting squad_recall launchers::tests physics::tests::hitboxes
+cargo test --locked -p hl2-ui squad -- --include-ignored
+cargo test --locked -p hl2-bevy --lib -- --ignored --test-threads=1 owned_canals05_canisters_open_and_release owned_canals06_crate_maker_spawns_its_template owned_trainstation_phong_materials_parse owned_late_phong_materials_parse owned_set_piece_cues_are_in_the_map_audio_plan
+bash scripts/build-bevy.sh --no-clean
+NO_BUILD=1 ONLY='console_map campaign hud test_manhacks supply_physics spawn_at lamp_emission flashlight_viewmodel' python3 -u scripts/checks/replays.py
+```
+
+Workspace validation passed 2,664 Rust tests (212 ignored), 169 Python
+tests including 17 replay evidence controls, all four plugin selections,
+strict Clippy, formatting and architecture. The first sandboxed Python run
+could not bind loopback sockets. All five affected tests passed with local
+sockets available. Windows cross-target Clippy, 27 focused simulation tests,
+three squad HUD tests including the owned layout, five owned Bevy checks
+and eight packaged checks passed. Windows runtime **not tested**.
+
+Repeat the two [scripts below](#squad-recall-and-launcher-impacts-2026-12-17)
+with `--profile --io-trace <path>`. For a third run on `d1_eli_02`, use
+only labels at ticks 1, 45 and 400, without camera or console actions.
+The player remained at feet (-534.88, 1110.28, -2688) for six seconds.
+Both lab traces show the map firing at 0.21 s and delivering
+`alyx.StartScripting` at 0.42 s. The launcher replay went from one
+unsupported input on `6e084555` to zero. It still showed one missile at
+tick 95 and one detonation by tick 480 through 1050. The flight camera
+looks outside the playable space. The normal spawn faces a closed door.
+Neither image demonstrates ally speech or a completed encounter.
+
+At tick 620 of the squad replay the leader remained at (-4271.4, 6896,
+0.09). At tick 1470 the three distances were 153.4, 158.7 and 158.6 units
+in both packages. The final image shows the lower-right follow panel
+with three members including one medic. The missing LOOKAT target persists.
+
+All three new scripting tests failed before implementation. They exercise
+sleep, wake and the response-rule gate with synthetic actors. A blocked
+walk initially failed a test expecting the order to survive. Squad review
+extends grace first, then `Follow::note_failure` releases the failed order
+on the same tick. The test checks both outcomes. A commanded walk is
+synthetic because current selection prefers running for command goals.
+An earlier draft fired a capacity failure output. The integrated template
+test verifies a silent rejection per Source SDK `game/server/env_entity_maker.cpp`.
+Live combat, audible speech and native runtime comparison **not tested**.
+
+## Squad recall and launcher impacts (2026-12-17)
+
+On macOS, Apple M1 Pro CPU/GPU, Metal, from `e0306f8e` with the follow-up fixes
+
+```sh
+cargo test --locked -p hl2-simulation --lib -- launchers::tests squad_recall
+bash scripts/build-bevy.sh --no-clean
+NO_BUILD=1 ONLY='supply_physics spawn_at campaign hud' python3 -u scripts/checks/replays.py
+```
+
+All 15 focused tests and four shared replays passed. Four recall tests
+initially failed, as did the new high-speed contact and firing cadence
+tests. The thin-wall test measured x=136 for a sphere sweep and x=140
+for a point ray through the generated convex hull. A direct trace against
+the original brush planes reached the entrance at x=130 within 0.1 unit.
+The player behind it received no damage.
+
+Two additional muted background runs used `bin/hl2-bevy --no-setup
+--background --mute --width 1024 --height 768` with `--map`,
+`--movement-script`, `--capture` and `--report`. Inputs and reports are
+local artifacts. For reproduction use these script steps.
+
+- `d3_c17_10a` starts at eye (-4352, 6896, 64), yaw 0 and pitch -35 with
+  `loadout` at tick 1. Toggle the console at ticks 60 and 62 and issue
+  `impulse 50` at 61. At tick 1230 move the eye to (-4560, 6896, 64).
+  At tick 1470 the three distances to the player changed from
+  288.6 / 157.2 / 157.1 to 153.4 / 158.7 / 158.6 units, all inside the
+  168-unit follow tolerance. Actor 258 was still at the command point
+  near (-4271, 6896, 0) at tick 620 in both runs.
+- `d1_eli_02` starts in flight at eye (-1500, 0, -800), yaw -62 and
+  pitch -13. Open and close the console at ticks 30 and 32. At tick 31
+  issue `sv_cheats 1; ent_fire rocketlauncher_A_1 FireOnce`. The report
+  shows one path missile in flight at tick 95 near (-697, -2091, -1200),
+  one detonation by tick 480 and no duplicate through tick 1050.
+
+These are scripted checks. Direct hits on a standing player, crouching,
+noclip, target selection and combat recall were checked in simulation.
+Retail timing comparisons, ordinary gameplay and Windows are **not tested**.
+
+## Review of 5d3a24a4 through 4b806ceb (2026-12-17)
+
+Run `bash scripts/checks/validate.sh` for the architecture, placement,
+Python and plugin checks, locked workspace tests, strict Clippy and formatting.
+The 12 replay evidence tests include ten negative controls. They reject
+absent terminal fields and inventory, two absent player snapshots and
+a rejected load that moves the player. The console script grants the
+loadout one tick before changing maps so inventory reset is observable.
+
+Additional checks for an owned installation on macOS (Apple M1 Pro, Metal)
+
+```sh
+cargo test --locked -p hl2-bevy --lib -- --ignored --test-threads=1 owned_canals05_canisters_open_and_release owned_canals06_crate_maker_spawns_its_template owned_trainstation_phong_materials_parse owned_late_phong_materials_parse owned_set_piece_cues_are_in_the_map_audio_plan
+cargo test --locked -p hl2-ui squad -- --include-ignored
+bash scripts/build-bevy.sh --no-clean
+NO_BUILD=1 python3 scripts/checks/check_cutout_alpha.py
+NO_BUILD=1 python3 scripts/checks/check_weapon_edges.py
+NO_BUILD=1 ONLY='console_map campaign hud test_manhacks supply_physics spawn_at lamp_emission flashlight_viewmodel' python3 -u scripts/checks/replays.py
+```
+
+The workspace run passed 2,644 Rust and 164 Python tests, with 212 Rust
+tests ignored by default. All eight selected packaged replays passed.
+The five Bevy tests and two squad HUD tests (one owned) passed.
+The cutout control produced 7,201 partial-alpha pixels. The corrected
+tree views (no AA and 4x) and fence (4x) had zero. The old divisor lost
+coverage at 6,195 pixels. All eight SMG and shotgun fire/reload cases
+(no AA and 4x) exercised the edge diagnostic with zero lost coverage.
+These counts test a shader invariant. They do not establish a visible
+difference in ordinary play.
+
+For the squad check, launch the muted background package at 1280×720
+on `d3_c17_10a` with a movement script granting `loadout` at tick 1 and
+ending at tick 60. At the default start near (-3936, 6801, 0), the capture
+showed three icons including a medic and localized following text at
+lower right. This checks installed layout and rendering only. Native
+comparison, ordinary playthrough and Windows are **not tested**.
+
+## Running the checks
+
+- `python3 scripts/checks/brief.py <command>` runs any of these and prints only what failed, or one line with the totals; the whole output goes to `artifacts/logs/`.
+- `scripts/checks/all.sh` runs every local check.
+- `scripts/checks/validate.sh`: architecture check, tests, strict Clippy, fmt.
+- `scripts/checks/check_windows.sh`: strict Clippy for the Windows target from macOS/Linux.
+- `python3 .agents/skills/hl2-map-ext/scripts/map_test.py <steps>`: loads map extension files live in a hidden game, presses Use, runs commands, and checks brightness and console text. Tests of features are in `plugins/hl2-map-extensions/game-tests/<name>/steps.txt`, each with a small map file of its own, which lights in about a second.
+- `scripts/checks/replays.py`: packaged checks (muted, each check from its own settings; `ONLY=`, `JOBS=`, `WINDOWED=1`; `PART=` plays one part of a check whose parts share a launch, such as `ONLY=options PART=drag`).
+- The replay checks remember their passes: one whose executable, assets, code, fixtures and installed game are unchanged is not run again, and the last line says how many were not run. `FRESH=1` runs all of them; `CHANGED=1` runs only those the changes since the last complete pass can affect. A check named FLAKY passed and failed with the same inputs: fix it.
+- What to run when (owner's question, 2026-12-27). For each commit: the unit tests of the crates it changes and, with `ONLY=`, the replays that assert the changed behavior. For each push, which may hold several commits: `scripts/checks/validate.sh` and the full replay suite, once. After a push CI runs the lints and unit tests again, not the replays, because it has no installed game. Frame-time benchmarks belong to performance work and are never part of a commit's checks.
+- `--ticks N` ends a run after N 15 ms ticks of the loaded map; prefer it to `--frames`, which gives a slower machine less game time.
+- A movement script can take pictures on the way (`shot`) and edit a loaded shader for a control picture (`shader`): docs/DESIGN.md "Faster checks and replays without less coverage".
+- Run replays before and after merging main. A changed outcome is a regression to fix, or an intended change via `UPDATE_EXPECTED=1` after review.
+- New replays go into `test-inputs/` with assertions on the report and in-bounds positions (`replay_coords.py`).
+
+## Canister skybox flight phase (2026-12-16)
+
+Expected retail behavior: a canister whose flight doesn't fit inside
+`FlightTime` first streaks through the 3D skybox in miniature
+(`InitInSkybox`), converts to the world course at the entry point, and
+impacts at `FlightTime`; canisters authored inside the skybox fly the
+whole miniature parabola and refire on a count.
+
+Evidence on Apple M1 Pro (Metal):
+
+- Synthetic tests: phase engages only when the entry trace stops near
+  (SDK gate), miniature pose + skybox model swap at launch, conversion +
+  world model swap at the enter time, landing at `FlightTime`; skybox-only
+  refire count and stop.
+- Owned (`owned_canals05_canisters_open_and_release`, `--ignored`):
+  `cannister_shanty_1` reports `skybox_launches=1`,
+  `skybox_conversions=1` and still lands, opens and releases crabs; the
+  skybox model rig/surfaces are precached.
+- Packaged: muted release run on `d1_canals_05` firing
+  `cannister_shanty_1` from a sky vantage shows the miniature canister
+  streaking in the clouds during the segment
+  (`artifacts/canister_skybox4.png`; report diagnostics
+  `launched=1, skybox_launches=1, skybox_conversions=0` at capture).
+
+Remaining unknowns: smoke trails/landed smoke, player impulse, parented
+crawl-out, detonation effects, parabola orientation basis; Windows
+**not tested**.
+
+## Canister broken-model swap and hatch animation (2026-12-16)
+
+Expected retail behavior: `Landed()` swaps the canister to
+`headcrabcannister01b` (SDK `SetLanded`), then `OpenCanister` plays that
+model's `open` sequence to `idle_open`. The unbroken `01a` model has only
+an `idle` sequence, so the swap is required for the hatch to move.
+
+Evidence on Apple M1 Pro (Metal):
+
+- Owned (`owned_canals05_canisters_open_and_release`, `--ignored`): the
+  precached 01b rig carries `open` and `idle_open` clips; both the
+  pre-landed `cannister_shanty_3` and the flown `cannister_shanty_1`
+  queue the model swap to 01b.
+- Packaged: muted release run on `d1_canals_05` (`ent_fire
+  cannister_shanty_3 SpawnHeadcrabs`) shows the opened hatch fins on the
+  broken model in the shanty (`artifacts/canister_swap2.png`).
+- Canister darkness check (owner report): fin pixels in the shanty
+  measure (5,5,3); the base texture's mean albedo is 26/255 sRGB and the
+  ambient cube at `cannister_shanty_3` averages 0.058, so faces turned
+  from every light are near-black in the same math retail uses. The same
+  canister in direct sun measures (66–133) with panel detail visible, so
+  the lighting/material path is intact; no code change followed from this
+  check.
+
+Remaining unknowns: skybox phase/refires, trails and landed smoke,
+landed static collision, player impulse, parented crawl-out, detonation
+effects; Windows **not tested**.
+
+## Flashlight specular on $phong materials (2026-12-16)
+
+Expected retail behavior: the skin shader's flashlight pass
+(`DoSpecularFlashlight`, Source SDK `common_flashlight_fxc.h`) adds
+`diffuseLighting · pow(saturate(R·L), exponent)` to the specular term,
+scaled by the same spec mask, fresnel ranges and boost as the direct
+lights, so `$phong` surfaces sheen in the HEV beam.
+
+Evidence on Apple M1 Pro (Metal): matched muted release captures on
+`d1_trainstation_02` (eye `[-3104,-2018,128]`, yaw 180, pitch −8, SMG1
+raised, `impulse 100`, 150 ticks) before/after by shader stash cycle. The
+amplified diff localizes the new specular to the viewmodel (rail, sight
+and receiver highlights); the remaining frame diff is flashlight shadow
+jitter between runs. `frame_total` mean 44.78 → 44.45 ms, p95 50.33 →
+50.68 ms (32–33 samples), unchanged within noise. Workspace validation
+passes. Native side-by-side comparison and Windows **not tested**;
+`$phongwarptexture`, `$rimlight` and `$lightwarptexture` remain
+unimplemented (no installed base material sets them).
+
+## env_headcrabcanister flights, landings and crab release (2026-12-16)
+
+Expected retail behavior (Source SDK `game/server/hl2/
+env_headcrabcanister.cpp` + shared flight): FireCanister places the
+canister at the world-entry point and flies the parametric course to the
+traced impact in FlightTime (spin 90°/s, incoming whistle inside one
+second, swept entity strikes), detonates (`OnImpacted`, blast damage with
+the 0.25 inner-radius falloff, physics force, shake), lands (broken
+model, static, smoke), plays `open` to `idle_open` (`OnOpened`), and
+releases headcrabs from the `headcrab` attachment after 3 s, then every
+1–2 s. START_IMPACTED canisters are already landed; WAIT_FOR_INPUT flags
+gate opening and crab release behind map inputs.
+
+Evidence on Apple M1 Pro (Metal):
+
+- Unit tests (`headcrab_canisters`, 2/2): FlightTime-1 s flight from z 800
+  lands on the traced ground impact with OnImpacted counted, opens after
+  the sequence-length fallback, and releases both crabs (class
+  npc_headcrab); the START_IMPACTED | WAIT_FOR_INPUT_TO_SPAWN test holds
+  its crab until the input.
+- Owned (`owned_canals05_canisters_open_and_release`, `--ignored`):
+  `d1_canals_05` loads 14 canisters, all with the world model instance;
+  pre-landed `cannister_shanty_3` is visible and releases a crab on
+  SpawnHeadcrabs; `cannister_shanty_1` completes
+  FireCanister→land→Open→SpawnHeadcrabs with launched/detonated counted.
+- Packaged: muted release runs on `d1_canals_05` from eye
+  `[5068,900,-200]`, yaw 90, pitch −20, with and without
+  `sv_cheats 1; ent_fire cannister_shanty_3 SpawnHeadcrabs` (220 ticks):
+  the ent_fire run queues and creates both crabs (diagnostics crabs=2,
+  runtime ids allocated) and the landed canister is visible in the shanty;
+  `frame_total` mean 20.61 → 20.57 ms, p95 25.50 → 25.17 ms on 17–19
+  samples (inconclusive beyond no large regression).
+
+Remaining unknowns: the skybox flight phase and skybox-only refires are
+not implemented (canisters pop in at the entry point); smoke trails and
+landed smoke, the broken-model swap (the `open` sequences live on
+`headcrabcannister01b.mdl`, so the hatch animation is not yet shown —
+opening still runs on the timing fallback), landed static collision, the
+player velocity impulse, the parented CrawlFromCanister (crabs spawn at
+the attachment instead), and detonation effects; native side-by-side and
+Windows **not tested**.
+
+## env_entity_maker template spawns (2026-12-16)
+
+Expected retail behavior (Source SDK `game/server/env_entity_maker.cpp`):
+`ForceSpawn` creates the named `point_template`'s entities at the maker's
+pose (template `CreateInstance` transform), gated by CHECK_FOR_SPACE
+(0x8, hull trace with the first instance's relative bounds; an unmoved
+current instance blocks) and CHECK_PLAYER_LOOKING (0x10), firing
+`OnEntitySpawned`/`OnEntityFailedSpawn`; `ForceSpawnAtEntityOrigin` spawns
+at a named entity's pose ungated; AUTOSPAWN (0x1) additionally respawns
+every 0.5 s when the instance is gone or moved and the player is not
+looking (IGNORE_FACING 0x4 overrides); a maker with no `EntityTemplate`
+removes itself at Activate.
+
+Evidence on Apple M1 Pro (Metal):
+
+- Unit tests (`entities::entity_maker`, 6/6): two-child transform (offsets
+  and yaw sums), looking gate with the failed output counted at a
+  `math_counter`, at-entity-origin ignoring the gate, post-spawn velocity
+  (100 u/s along +X bare, +Y with inherit-angles at maker yaw 90),
+  autospace respawn after killing the adopted instance while the unmoved
+  instance blocks, and template-less removal.
+- Owned (`owned_canals06_crate_maker_spawns_its_template`, `--ignored`):
+  the real `eem_crate` maker in `d1_canals_06` queues the `pt_crate` copy
+  at the independently recomputed transform.
+- Packaged: muted release runs on `d1_canals_06` from eye
+  `[-235,3592,231]`, yaw 0, pitch −32, with and without
+  `sv_cheats 1; ent_fire eem_crate ForceSpawn` at tick 1 (150 ticks). The
+  ent_fire run creates 16 runtime entities against the control's 15 (both
+  camera pairs), and the spawned supply crate rests on the steel frame
+  below the maker in the final capture (`artifacts/maker_after2.png`).
+  `frame_total` mean 8.62 → 8.62 ms, p95 9.74 → 9.56 ms (113/118 samples).
+- The `d1_trainstation_05` physgun maker's template exists only in
+  `d3_breen_01`, so it is inert in retail and here (diagnosed, not a gap).
+
+Remaining unknowns: CHECK_FOR_SPACE's trace-negative path is not staged
+(the blocker shortcut and the trace reuse are unit-covered; the five
+installed check-space makers are Citadel elevator soldiers); template
+internal I/O between copies is not remapped (copy targetnames are cleared
+unless the template preserves names, where retail assigns unique names);
+the VScript spawn functions have no campaign user; Windows **not tested**.
+
+## Phong specular on lit models (2026-12-16)
+
+Expected retail behavior: a VertexLitGeneric material with `$phong 1` adds
+per-light specular (Source SDK `skin_ps20b.fxc` via
+`vertexlitgeneric_dx9_helper.cpp`): `pow(saturate(R·L), exponent) ·
+saturate(N·L) · lightColor · atten` summed over the local lights, scaled by
+the spec mask (bump alpha, or base alpha with `$basemapalphaphongmask` or no
+bump map), the `$phongfresnelranges` ramp, `$phongboost` and the resolved
+`$phongtint` (albedo-tinted through the exponent texture's green channel when
+`$phongalbedotint` is set). The exponent comes from `$phongexponent`, else
+`1 + 149·r` (or `1 + factor·r`) of `$phongexponenttexture`, and the texture is
+ignored on the no-bump fast path.
+
+Evidence on Apple M1 Pro (Metal), muted release captures on
+`d1_trainstation_02` from eye `[-3104,-2018,128]` with the dev loadout's SMG1
+raised (`v_smg1_sheet`: exponent 45, boost 2; `v_hand_sheet`: exponent 25):
+
+- Sun-facing door view (yaw 200, pitch −5): before/after amplified diff
+  (256,690 of 6,836,928 pixels differ by more than 2, the rest temporal noise)
+  concentrates the change on the SMG viewmodel — rail, sight, receiver edges
+  and the hand gain the specular highlight; the door and walls are unchanged
+  apart from grain.
+- Plaza view (yaw 12, pitch 10): the same viewmodel edges change, but the
+  frame diff is dominated by the sky's scroll between the two runs, so it is
+  not used as pixel evidence.
+- Owned census (`owned_trainstation_phong_materials_parse`, `--ignored`):
+  Station 02 loads exactly four `$phong` materials with the constants above;
+  `striderdecalsheet` (exponent −1, boost 5) decodes its exponent texture.
+- Unit tests: `assets::phong` 3/3 (helper sentinels and defaults),
+  `phong_uniforms_and_exponent_binding_follow_the_definition` 1/1; workspace
+  validation, isolation and `bg_compare` + `hud` replays pass.
+
+Remaining unknowns: native side-by-side comparison **not tested** (no native
+macOS build); flashlight specular, `$phongwarptexture`, `$rimlight` and
+`$lightwarptexture` are unimplemented (no base-war materials set the last
+three); exponent-textured character sheets in motion have no capture.
+
+## HEV suit pickup lighting in darkness (2026-12-15)
+
+Owner report (card 17, `god`): the suit at the `d1_canals_01` spawn looks
+bright in a dark corridor, unlike other props, and `give item_suit` looks
+non-idempotent. Investigation on Apple M1 Pro (Metal), muted packaged
+captures from fly eye `(1050,-8382,170)`, yaw 117, pitch -45
+(`artifacts/suit_final.png`, `artifacts/battery_view2.png`):
+
+- `give item_suit` is idempotent in HL2-RS as in retail. Retail special-cases
+  it to `EquipSuit(false)` (Source SDK `game/server/client.cpp`); HL2-RS only
+  sets the suit flag through `Inventory::take_item`, which returns
+  `Some(false)` when already suited (`take_item_follows_the_touch_rules`
+  covers the second call). No entity is spawned. The plan now keeps only its
+  plan-level give; the 17 per-card repeats are removed (the plan-level line
+  reruns on respawn/reload, and `trigger_weapon_strip` preserves the suit).
+  The visible suit is the map-authored pickup: with the suit equipped at
+  spawn, touch refuses it, exactly like retail `CItemSuit::MyTouch`.
+- The suit's diffuse lighting is dark where it should be: the illumination
+  point `(1003,-8291,41)` has up-facing vertex light ≈0.00005, and the new
+  owned test `owned_canals_item_suit_draw_gets_dark_lighting` asserts the
+  presented ambient mean <0.05 (measured 0.0007) through the real
+  `present_lighting` path. Both map and `ent_create` suits present dark.
+- Remaining visibility is retail self-illumination: `hevsuit_sheet` is
+  VertexLitGeneric with `$selfillum 1` and no mask texture, so the SDK mask
+  is the base alpha (`vertexlit_and_unlit_generic_ps2x.fxc`:
+  `lerp(diffuse, tint*albedo, baseAlpha)`). Installed alpha over 512x512:
+  buckets `[0-63, 64-127, 128-191, 192-255]` = `[228189, 15816, 6940, 11199]`,
+  mean 25/255 — a faint lift overall, full albedo only on sparse armor
+  highlights. A temporary mask-debug capture confirmed the sampled mask
+  follows that alpha. An `item_battery` control in the same corridor renders
+  dim (no self-illum), as expected.
+- The recompiled retail build's textureless dark suit is broken-materials
+  evidence and was not used as a reference. Native side-by-side comparison
+  and Windows **not tested**.
+
+## Baked static-prop vertex lighting (2026-12-15)
+
+Reference: Source SDK `utils/vrad/vradstaticprops.cpp` writes one VHV record
+per VTX strip group, in body part -> submodel -> LOD -> mesh -> strip group
+order, with colours indexed by the strip-group vertex. The geometry reader
+now records that ordinal and index for every emitted vertex; the loader reads
+`sp_<n>.vhv` from the pak and applies its gamma-space RGB bytes.
+
+Association was checked before rendering: `owned_vhv_ordinals_match_installed_vhv_records`
+walks every VTX strip group of six `ep1_background01` props and asserts the
+computed ordinal equals the file order and that the VHV record count matches.
+`owned_background_static_prop_baked_colors_reach_batch_vertices` recomputes
+each emitted vertex's expected colour from the VHV and asserts the batch
+vertices carry exactly those colours. All three owned VHV tests pass (3/3).
+
+Packaged evidence on Apple M1 Pro Metal, `ep1_background01` menu background,
+1024x768, FOV 75, 307 frames, muted, one build per side with matched settings:
+`ONLY="bg_compare" python3 scripts/checks/replays.py` passed before and after.
+Captures are in `artifacts/baked_prop_before.png` and `artifacts/baked_prop_after.png`.
+`pixel_changes(threshold=8)` reports 90,439 of 786,432 pixels changed
+(78,620 darker, 11,820 brighter, maximum channel delta 100), spread over the
+Citadel prop and sky geometry; the menu text and HUD stayed legible. The
+change is a visible, mostly darkening shift on the static-prop surfaces, which
+is the expected effect of baked vertex lighting on this map.
+
+Map-load timing from the same two reports: `model_props` 14.30 -> 10.91 ms,
+`install_draws` 61.95 -> 63.31 ms, `world` 7.01 -> 6.20 ms, `total`
+154.62 -> 212.56 ms. The increase is a +50.48 ms `materials` outlier in the
+after run, which VHV does not touch; the VHV-bearing stage did not regress.
+There is no per-frame VHV work: reads, parsing and colour lookup happen at
+map load. One run per build, so repeated-load variance is **not measured**.
+Native side-by-side comparison and Windows **not tested**.
+
+## Canals studio normals (2026-12-14)
+
+Fidelity pilot 1 of 3. The sunlit yard drum in `d1_canals_01` uses
+`models/props_c17/Oil_Drum001c` with a normal map and no envmap or Phong.
+With native specular disabled, switching mat_bumpmap from 1 to 0 changed
+the shading of dents and the light across the cylinder. This isolates a
+diffuse contribution better than the dim Station 02 monitor housing or
+the obscured drum near (120, -3528, 265). The switch affects the whole scene.
+
+Use the [Station 02 settings](#station-02-door-comparison-2026-12-14).
+Run `bash scripts/build-bevy.sh --no-clean`, then the packaged executable
+with `--map d1_canals_01 --background --mute --no-setup --profile --width 1280 --height 720`,
+a separate settings file, `--movement-script`, `--report` and `--capture`.
+Set fly, eye, yaw and pitch at tick 1 and label tick 240. For the Natif
+OpenGL reference use noclip, setpos 64 below each eye and verify getpos.
+
+| View | Eye | Yaw | Replay pitch | Native pitch |
+|---|---|---|---|---|
+| Front | 704, -5876, 540 | 270 | -5 | 5 |
+| Offset | 748, -5892, 540 | 225 | -5 | 5 |
+
+Rejected the first replay pitch (+5) because the framing pointed up.
+Rejected the initial shared tangent frame because the highlight across
+the lower dent faced the wrong way. The final shader derives increasing
+U and checks V orientation. At both angles the new shading follows the
+surface relief. The offset face is still brighter than native. Object
+placement, shadows and viewmodel visibility differ. The plain Station 02
+skin 7 control retained its appearance. No global lighting adjustment.
+See [timing limits](performance.md#canals-studio-normals-2026-12-14).
+
+On macOS, `cargo test --locked -p hl2-bevy --lib -- assets::blend::tests rendering::material::tests rendering::mesh_build::envmap_tests rendering::model_cache::tests --include-ignored`
+passed 27/27. `cargo clippy --locked -p hl2-bevy --all-targets -- -D warnings`,
+`cargo fmt --all -- --check` and `python3 scripts/checks/architecture.py` passed.
+Animated seams, mirrored UV fixtures, continuous motion, full replays and
+Windows **not tested**. Derivatives approximate authored tangent frames.
+
+## Station 02 hardware and glow (2026-12-14)
+
+Rebuild with `bash scripts/build-bevy.sh --no-clean`. On macOS, M1 Pro, Metal,
+release SHA-256 prefix `2636e5ca635b` (98fe4f17 with the loader change),
+repeat the [four views](#station-02-door-comparison-2026-12-14) at tick 100.
+All four reported eyes matched. Both entrance leaves now show outward levers
+as in the Natif reference. The skin 7 control stays handle-free.
+
+Repeat both lamp views with a tick 30 UI command
+`sv_cheats 1; ent_fire env_sprite HideSprite`. Each report went from 15 sprite
+draws to zero. The white core and halo disappeared, revealing the cage.
+The bright patch on the door persisted. Hiding all sprites is a diagnostic
+only. It also removes their contribution to bloom.
+
+The BSP places a mode 9 light_glow03 sprite at (-4557, -124, 54) with scale
+0.55, render amount 180, proxy size 2 and HDRColorScale 0.7. Source SDK
+game/client/c_sprite.cpp forwards the scale when the material supports it.
+Our env_sprite path ignores it. Check the actual material and native
+modulation, then isolate scale and proxy visibility independently before
+changing exposure. Study the door's model lighting separately.
+
+- `cargo test --locked -p source-assets --lib bodygroups -- --include-ignored` passed 3/3, including the installed model with hardware 1, 0 and out of range.
+- `cargo test --locked -p hl2-bevy --lib assets::blend::tests -- --include-ignored` passed 7/7.
+- `cargo clippy --locked -p source-assets --all-targets -- -D warnings` and `cargo fmt --all -- --check` passed.
+- Door motion, ordinary play, other maps and Windows **not tested**.
+
+## Station 02 door comparison (2026-12-14)
+
+Release `5bb1a95f` (SHA-256 prefix `a60f2edad688`, Metal) against owned
+retail content running through Natif (OpenGL) on macOS, Apple M1 Pro.
+Use [the original two eyes](#station-02-studio-lighting-references-2026-12-14)
+and two additional settled views, entrance (-3125, -2024, 128) yaw 198° and
+lamp (-4497, -52, 38) yaw 259°. All pitch 0°. Use 1280×720, FOV 75°, full
+HDR, gamma 2.2, color correction, 4× MSAA, 16× anisotropic filtering and
+picmip -1. These are requested settings. Driver sampling equivalence is unknown.
+
+Build with `bash scripts/build-bevy.sh --no-clean`. Use a separate settings
+profile and a muted background capture per eye. Set fly, eye, yaw and pitch
+at tick 1 and sample at tick 100. Check the report's map, unpaused state and
+feet plus eye height. On the reference side, wait for the map to load, enable
+noclip, place the player 64 units below each eye and verify with `getpos`.
+The initial startup script captured loading blur and was rejected. The first
+rewrite run used different filtering and AA defaults and was superseded.
+Native JPEG quality 100 with HUD hidden and rewrite PNG with crosshair are
+suitable for visual review. Ignore the crosshair. Compare each camera to its
+counterpart, since the two skins have different lighting.
+
+- The two entrance leaves show metal lever handles in the reference at both
+  angles. Only the backing plates appear in the rewrite. The owned BSP has
+  `hardware 1` on both leaves at x -3199 and `hardware 0` at the lamp door.
+- The reference keeps the cage visible over the lamp. The rewrite has a much
+  brighter white center that obscures the cage. The control door also appears
+  brighter even though it lacks a normal map. Exposure, glow and lighting
+  contributions have not been separated.
+- On the entrance, compare native defaults to `mat_specular 0`, then compare
+  that result to `mat_specular 0` with `mat_bumpmap 0`. Both settings were
+  queried after the change. The wood differences are subtle at normal size.
+  These global switches do not establish an isolated studio diffuse effect.
+  Use a more strongly side-lit material before judging that feature.
+
+Two fixed viewpoints per door establish spatial differences. Continuous motion,
+Windows retail, exact shader equivalence and frame cost **not tested**.
+
+## Station 02 studio lighting references (2026-12-14)
+
+Run `cargo test --locked -p hl2-bevy --lib station_studio_lighting_references -- --ignored`.
+The owned map test binds each hinge to a nonempty mesh on the same model,
+checks the installed VertexLitGeneric definitions and decodes the positive
+case's normal map. The test now also checks emitted tangent attributes.
+
+Muted package framing check on macOS Metal, Apple M1 Pro, 1280×720, release
+metadata `394ebe92`, executable SHA-256 prefix `4892b1d735e0`. On
+`d1_trainstation_02` set fly mode, eye and yaw at tick 1 with pitch 0, then
+sample at tick 100. Both reports confirmed the requested eye positions.
+
+| Case | Eye | Yaw | Visible reference |
+|---|---|---|---|
+| Normal map | (-3125, -2048, 128) | 180° | Paired entrance doors, door01a_skin3 |
+| Control | (-4513, -52, 38) | 270° | Single door by the lamp, door01a_skin8 |
+
+Rejected (-4465, -212, 38), yaw 90°. The courtyard view obscures the control.
+Compare each view to itself across builds. Lighting and detail textures differ
+between skins. The entrance normal alpha also masks reflections, so moving
+highlights alone cannot establish diffuse relief. Check diffuse shading during
+a lateral camera move with matched retail settings and verify the control
+stays unchanged. Current-build rendering, native comparison, motion and Windows
+**not tested**. These stills establish framing only.
+
+## Canals 01 swimming contacts (2026-12-13)
+
+Run `cargo test --locked -p hl2-bevy --lib canals_swim -- --ignored --nocapture` with installed HL2. The fixed-step test settles the scene for 109 ticks, then checks the named moving colliders below the grounded player. Each approach must get at least five supported ticks. The macOS run counted 60 on wood_pallet001a, 25 on wood_crate001a and 9 on boat001b. A separate deep-water section sinks from eye (610, 90, −178), leaves the bottom at feet Z −256, moves under an obstruction and sinks again on release.
+
+Muted 1280×800 release, d1_canals_01. Fly at (650, 0, −50) from tick 1, then place the walking player at each eye with pitch zero. Hold Forward from the start for the indicated ticks and hold Jump on relative ticks 55–109. Read at relative tick 145.
+
+| Start tick | Eye | Yaw | Forward ticks | Original feet Z | Updated feet Z |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 110 | 870, −272, −85 | 180 | 100 | −75 airborne | −89 grounded |
+| 260 | 608, −436, −85 | 0 | 125 | −149 submerged | −58 grounded |
+| 410 | 655, 200, −85 | 0 | 100 | −84 grounded | −67 grounded |
+| 560 | 608, −436, −80 | 180 | 0 | −150 ungrounded | −150 grounded |
+
+The fourth placement holds Jump on relative ticks 55–104. None of 61 updated samples reported a stuck player. The original boat approach already landed. These are controlled approaches, not a guarantee for arbitrary approach angles or prolonged riding. Initial placements at (440, −864, −85) and (788, −700, −178) started inside solids and were rejected. Unit tests cover a submerged step, a wall overlap and blocked headroom.
+
+A separate script placed the eye at (608, −436, −80) on tick 110 with pitch −75°. Feet settled at Z −150. Holding Forward and Jump from tick 155 yielded vertical speed 95 and feet Z −128 by tick 170. Unit tests check the downward-input stroke in both water and slime.
+
+## Water and moving depth (2026-12-13)
+
+On macOS run `cargo test --locked -q -p hl2-bevy -p hl2-simulation -p modkit-core -p source-assets --lib -- env_lightglow env_sun sprite_modes sun_depth surface_index studio_decals proxy_area water_jump water_volume underwater_fog drowning breather --include-ignored` with the installed game. All 28 passed. The synthetic mesh test translates a weighted triangle out of the ray. The mask test combines scrolling, frame changes and backface rejection. Also run `cargo test --locked -q -p source-assets -p modkit-core -p hl2-bevy -p hl2-simulation` for boundary cues, stroke timing and ordinary regressions. The four crates passed 1,727 tests with 159 ignored. Formatting and strict all-target Clippy passed.
+
+Muted release checks used 1280×800 with a tick 1 eye placement and tick 115 capture. In d1_canals_03 at (−946, −800, −1176), yaw 0°, pitch 0°, the far grate fades into brown fog while the close floor stays visible. Without flight or a suit, a separate 1,600 tick script recorded ten damage per hit, 100 drowning damage and zero health. The first air deadline was 7.015 seconds. At (−768, 2961, −580), pitch 89°, one glow was visible through the grate. Station 02 at yaw −15°, pitch 25° recorded 7/16 samples blocked at (−3100, −2500, 100) and 16/16 miniature samples blocked at (−1175, −900, 100). The miniature diagnostic viewpoint shows disconnected scenery and is unsuitable for judging normal play.
+
+The initial architecture check flagged oversized movement, presentation and install functions. Shared hull bounds and smaller helpers resolved these. Initial compile checks caught a private scene type and a missing fog test field. Windows, native visual matching, audible transitions, live moving actor crossings, powered swimming in a packaged campaign and held-object ledge exclusion were **not tested**.
+
+## Sun mesh visibility and light glow response (2026-12-13)
+
+Use the macOS release with `--map d1_trainstation_02 --no-setup --no-hud --background --mute --width 1280 --height 800 --uncapped --profile`. Fly at tick 1 with yaw −15° and pitch 25°. End at tick 115. All scripts finished. Counts refer to 16 samples per layer.
+
+| Eye | Expected report and interpretation |
+| --- | --- |
+| −2133.5334 −2874.5076 769.28046 | A non-solid rooftop antenna blocks 4 samples. Visibility 0.75 → 0.50 from 205683a0. An initial eye at −2233 −2860 727 missed the antenna. |
+| −3100 −2500 100 | Tree foliage blocks 7. Visibility 1 → 0.5625. The installed test also checks a transparent leaf texel at y = −2575. |
+| −2473 −1256 218 | Solid pole blocks all 16, zero sun quads. |
+| −1175 −900 100 | World blockers 0, miniature blockers 16. The old path credited all 16 to collisions. Outside the playable plaza, diagnostic only. |
+| −3100 −2850 550 | Neither sky flag is set. Rejected the first implementation which drew two sun quads in this diagnostic view. The final package submits zero. |
+
+For `d1_canals_03` use eye (−768, 2961, −580), yaw 0°, pitch 89°. The first light glow reaches visibility 1 and its entity sets HDR scale 0.5. Unit tests check a 2.5 multiplier and partial fade between ticks. Native brightness **not tested**.
+
+```sh
+cargo test --locked -q -p hl2-bevy -p hl2-simulation -p modkit-core --lib -- env_lightglow env_sun sprite_modes sun_depth surface_index studio_decals proxy_area --include-ignored
+cargo test --locked -q -p modkit-core -p hl2-bevy -p hl2-simulation
+cargo clippy --locked -q -p modkit-core -p hl2-bevy -p hl2-simulation --all-targets -- -D warnings
+cargo fmt --all --check
+python3 scripts/checks/architecture.py
+NO_BUILD=1 ONLY='coverage glass movement use-deny flashlight_shadows' python3 -u scripts/checks/replays.py
+```
+
+Expected 22 focused passes including the installed checks, 1,562 regular tests, clean lint, formatting and architecture checks, and five passing replays.
+
+## Sun obstruction and linear HDR (2026-12-13)
+
+Release `d1_trainstation_02`, macOS Metal, 1280×800, `--background --no-setup --mute --no-hud --uncapped --profile`. Fly with yaw −15°, pitch 25°. Start at the plaza eye (−2900, −2050, 660) at tick 1 and move to the listed eye at tick 65. Inspect the report at tick 95. All movement scripts finished.
+
+| Eye | Blocked sight samples after sky test | Visibility | Sun quads |
+| --- | ---: | ---: | ---: |
+| −2473 −1256 218 | 16 | 0 | 0 |
+| −2473 −1250 218 | 10 | 0.375 | 2 |
+| −2473 −1226 218 | 4 | 0.75 | 2 |
+| −4304 −224 1 | 0 (roof rejects sky) | 0 | 0 |
+
+The crossarm still partly covers the third eye. At −2473 −1292 218 all 16 are clear. From there move behind the pole at tick 65, then back at tick 97. Separate captures ending at ticks 67 and 99 reported 0.271 and 0.764 respectively. These intermediate values depend on render timing. Check the direction of the change, with the exact 0.0625 s ramp covered by the unit test.
+
+The installed sun uses `sprites/light_glow02_add_noz` (UnlitGeneric), with scale 0.7 on Station 02 and 0.5 on Coast 01. Source SDK `materialsystem/stdshaders/vertexlitgeneric_dx9_helper.cpp` uses a linear scale for this material family. Tests cover zero through 3.5 including a shared non-sun material. Native radiometric comparison **not tested**.
+
+```sh
+cargo test --locked -q -p hl2-bevy -p hl2-simulation -p modkit-core --lib -- env_sun env_lightglow sprite_modes lighting proxy_area sun_sight --include-ignored
+cargo test --locked -q -p modkit-core -p hl2-bevy -p hl2-simulation
+cargo clippy --locked -q -p modkit-core -p hl2-bevy -p hl2-simulation --all-targets -- -D warnings
+cargo fmt --all --check
+python3 scripts/checks/architecture.py
+NO_BUILD=1 ONLY='coverage glass movement use-deny flashlight_shadows' python3 -u scripts/checks/replays.py
+```
+
+Expect 45 focused passes including installed checks, 1,559 regular passes, clean lint and formatting checks and five packaged passes.
+
+## Sun, sprite axes and terrain overlays (2026-12-13)
+
+Use a muted macOS release with `--no-setup --no-hud --background --width 1280 --height 800 --uncapped --profile`. Fly at tick 1. Coordinates are eye position, yaw and pitch.
+
+| Map | Eye | Angles | Expected |
+| --- | --- | --- | --- |
+| d1_trainstation_02 | -2900 -2050 660 | -15 25 | Disc and glare submitted against bright clouds at tick 125 |
+| d1_trainstation_02 | -4304 -224 1 | -15 25 | Roof blocks both layers |
+| d2_coast_01 | -7440 520 1185 | 0 -40 | Dirt tracks follow the slope at tick 130. The merged baseline shows bare dirt. |
+
+Run the focused checks with installed content. The first three commands passed 39, 1 and 12 tests respectively. The last two suites exercise the merged telemetry and trace helpers (19 and 23 passed).
+
+```sh
+cargo test --locked -q -p hl2-bevy -p hl2-simulation -p modkit-core --lib -- env_sun env_sprite env_lightglow owned_map_sprites lighting --include-ignored
+cargo test --locked -q -p hl2-bevy --lib owned_sprite_orientations -- --ignored
+cargo test --locked -q -p source-assets --lib -- overlay displacement --include-ignored
+python3 -m unittest discover -s scripts/checks -p 'test_bench*.py'
+python3 -m unittest discover -s scripts/checks -p 'test_hl2_performance_trace.py'
+```
+
+The synthetic slope checks projected height and baked UV separately. Installed Coast 01 checks valid atlas pages, finite UVs and over 32 units of height variation in the track geometry. Bright clouds limit visual assessment of glare intensity. Native comparisons and Windows **not tested**.
+
+## Dust, loudspeakers, glow proxies and terrain (2026-12-13)
+
+Use the installed game on macOS and a release package at 1280×800 with `--mute --background --no-setup --uncapped --profile`. Fly to each eye at tick 1. Angles below give yaw then pitch in degrees.
+
+| Map | Eye and angles | Check |
+| --- | --- | --- |
+| d3_c17_08 | -1150 -1580 20, 0 0 | At tick 245 the effects report counts visible dust quads. |
+| d2_prison_08 | 1064 520 1048, 90 0 | Run `ent_fire teleport_assault_door_L_smoke TurnOn` with cheats at tick 1. Check the cloud at tick 245. |
+| d1_trainstation_02 | -3753 -2290 469, -90 0 | Run `ent_fire lcs_tv_breencast Start` with cheats. At tick 275 check two speaker plays under preset 50 and three distances for the same speech wave. |
+| d1_trainstation_05 | -6350 -1606 50, 180 -5 | Inspect the suit sprite at tick 150. Unit tests cover the partial edge fractions. |
+| ep2_outland_06 | 2112 2982 -191, 90 -46 | Use `--no-hud` and `sv_cheats 1; impulse 101; impulse 100`. Inspect the sand and seaweed transition at tick 135. |
+
+Run `cargo test --locked -p hl2-bevy -p hl2-simulation --lib -- --include-ignored owned_terrain_normal_pairs owned_outland_terrain owned_canal_displacement owned_speaker_chains`. Expect active texture pairs to resolve, the Canal and Outland map workers to load both bumps, preset 50 to pass through, 56 to filter and 57 to include delay.
+
+## Message and Use sounds (2026-12-12)
+
+On macOS, `cargo test --locked -p hl2-simulation -p hl2-bevy` passed 1,054 and 379 tests. `cargo test --locked -p hl2-bevy message_wave_is_prepared -- --ignored` verified an installed wave in a synthetic env_message plan. Simulation tests cover default volume, attenuation levels 50/66/75/0, once removal, output delivery, held Use and death.
+
+After a release build, `NO_BUILD=1 ONLY='coverage use-deny use-carry glass crossbow door-swing door-inputs player-hurt pistol-level movement' python3 scripts/checks/replays.py` passed all ten checks. At Station 04 spawn looking up, the cumulative denial counts at ticks 10, 22, 32 and 46 were 0, 1, 1, 2. The carry and door-swing controls requested no denial. Muted runs verify requests and loading. Listening, multiplayer and Windows are **not tested**.
+
+## Glass edges and falling panes (2026-12-12)
+
+Use the four camera setups below. In Canals, substitute `give weapon_crossbow` for the .357, then fire at tick 100. At tick 125 the muted report recorded BoltFly, Glass.Break, two Breakable.MatGlass requests and BoltHitWorld. The window lost 2/70 panes. The .357 control lost 3/70. Ravenholm showed jagged remnants along the cleared attic frame. City 17 lost 150 panes across 15 windows.
+
+On macOS `cargo test --locked -p hl2-simulation breakable_surf -- --include-ignored` passed 18 checks. `cargo test --locked -p hl2-simulation bolt_opens_glass` checked continuation with a simulated collider refresh. `cargo test --locked -p hl2-bevy glass_edges -- --include-ignored` verified all twelve installed alpha masks. Floor impact is a synthetic sweep test. Audible sound and Windows are **not tested**.
+
+## Progressive glass (2026-12-12)
+
+On macOS, `cargo test --locked -p hl2-simulation` passed 1,050 tests with 47 ignored. `cargo test --locked -p hl2-simulation breakable_surf -- --include-ignored` passed 16 including grid checks on 32 installed windows. Strict Clippy passed for hl2-simulation and hl2-bevy with all targets. After a release build, `NO_BUILD=1 ONLY='glass coverage crossbow player-hurt pistol-level' python3 scripts/checks/replays.py` passed all five checks. The first glass run failed on missing preload of glass_cup_break1/2. The fix prepares both damage and Break sounds at load.
+
+Muted 1280×800 captures used fixed flying eyes, pitch 0, notarget, an action at tick 100 and a final label at tick 125. Shatter values are normalized centre (0.5, 0.5) and radius.
+
+| Map | Eye and yaw | Action | Result |
+|---|---|---|---|
+| d1_trainstation_04 | −3584 −3820 670, −90° | scanner_window Shatter 14 | 4/32 panes gone, intact control 0 |
+| d1_canals_01 | 327 −2641 447, 0° | .357 shot | 3/70 gone |
+| d1_town_01a | −2 −316 −3210, 180° | attic_window Shatter 12 | 10/10 gone |
+| d3_c17_10a | −2496 6688 580, 0° | firstmortar1_window_glass Shatter 1000 | 15 of 21 windows cracked |
+
+The City 17 control and changed build both reported unrelated Alyx shotgun and vehicle sound errors. No glass cue errors remained. Player walk-through and grenade damage were covered only by simulation touch and blast tests. Crossbow replay checks existing behavior only. Audible playback, native visual comparison, Windows and ordinary campaign play are **not tested**.
+
+Pending UI, input, timing, plugin, tooling, and Rust/Bevy inspection items are tracked in [qa-backlog.md](qa-backlog.md).
+
+## Replay positions in bounds (2026-11-28)
+
+Replay fixtures place the player (a step's `eye`, a `setpos` command) where the test needs it, and those positions must be playable: the eye inside the sealed map (BSP cluster ≥ 0), the 32×32×72 player hull clear of brushes and displacements (within 1 unit), and ground within 64 units below a walking player. A flying camera keeps its 1-unit near-plane box clear. `scripts/checks/replay_coords.py` checks this outside the game. It reads each map with the game's own `source-assets` BSP and visibility code, through the owned-install test `crates/source-assets/tests/replay_coords.rs`; no game code changed. Positions already judged are listed in `scripts/checks/replay-coords.json`, so the maps are read only for new or changed coordinates. Without coordinate changes the check needs no installation (CI). `RECHECK=1` judges every position again. A failure prints the nearest valid standing eye when one is within 64 units. Placements that leave the playable space on purpose go into its `OUT_OF_BOUNDS` with the reason. For now that is the fatal falls in `bevy-player-death` and `bevy-flashlight-availability`, the bench drop in `bevy-movement` and the drop onto an NPC in `bevy-player-on-npc-hull`. Fixtures run by UI checks need their start map in `UI_MAPS`, and trigger-driven level changes need an entry in `MAP_CHANGES`. Static props are not judged.
+
+The first full run flagged 15 fixtures (125 positions). They were moved by the smallest amount that clears the geometry while keeping each fixture's intent:
+
+- The gravity-gun and use fixtures stood 16 units inside a wall at (-3490, -2110). They moved to -3506 and were re-aimed at the same prop: `use-carry` yaw 247 / pitch -43, `physcannon-props` and `physcannon-npc-impact` yaw 245 / pitch -37.
+- `crate-on-box-stack` now watches the stack from the north (-3356, -2520, yaw 270) instead of from inside the wall.
+- The campaign's station 01 exit is now (-3104, -130, 1), still inside its changelevel trigger.
+- The others were small lifts or slides out of floors and walls, or flying cameras moved from outside the map to the nearest open space: `spawn_at`, `debug_objectives` and its smoke plan's marker, `activity-idle`, `crate-drop-rest`, `studio-decal-bugbait-cop`, `trace-bleed-cop-wall`, `player-hurt`.
+
+Before the move, players inside walls stayed stuck there (`grounded: false`). The affected fixtures with expected reports now record standing players. Their other outcomes are unchanged, apart from the first-tick aim ray of the two gravity-gun pickups, which still grab entity 700. The affected replays passed: 14 checks, 0 failed.
+
+## Runtime collider registration and synchronized wakes (2026-11-25)
+
+Use the everyday release package with `advanced-options,debug-tools`.
+`cargo test --release --locked -p hl2-simulation physics::tests::` checks
+new runtime pickup pieces and NPC studio-slot reuse before and after query
+publication. Run `NO_BUILD=1 ONLY='spawn_at supply_physics campaign
+physcannon-props pallet-on-npc-hull coverage' python3 scripts/checks/replays.py`
+for positioned spawns, carry and collection, contacts, and map lifecycle.
+
+For the O45 sweep, obtain the O44 reference first with
+`python3 scripts/checks/prop_scaling.py --rounds 1 --out artifacts/o45/reference`.
+Then run `python3 scripts/checks/prop_scaling.py --wake-reference
+artifacts/o45/reference --out artifacts/o45/run`. For an A/B comparison,
+use the same reference for both builds and alternate the two packages with
+`--package` and `--case` across the seven populations. A run verifies body
+count, identity, wake height and rest, and reports contacts and phase timings.
+See [O45 results](performance.md#o45--publish-runtime-collider-handles-on-insertion-2026-11-25).
+
+## Station 02 placed spawns and workload locality (2026-11-25)
+
+Build the packaged release with `advanced-options,debug-tools` enabled. Run
+`NO_BUILD=1 ONLY='spawn_at supply_physics coverage' python3 scripts/checks/replays.py`.
+The `spawn_at` replay checks cheats, exact spawn positions for a rebel, a battery and
+a physics crate, NPC equipment and both loose rigid bodies. The helper tests run with
+`python3 -m unittest discover -s scripts/checks -p test_sector_locality.py`.
+
+Run `python3 scripts/checks/sector_locality.py --out artifacts/sector-locality/run`
+for two rounds of all four cases. Each run verifies all coordinates and records the
+same six observation windows. Add `--require-local` to check that each isolated
+crowd makes fewer decisions per actor-second in the room window than when visited.
+The fight fixture also verifies engagements in all three sectors. Body rest is
+recorded separately. Use `--package` for an alternate packaged repository root.
+The `hl2-simulation` runtime tests exercise idle cadence, promotion on approach
+and damage, authored PVS sleep and wake, auto-PVS after first sight, wake radius,
+and the `Wake` input.
+See [O47 measurements](performance.md#o47--separated-workloads-in-station-02-2026-11-25).
+
+## GPU shadow silhouette experiment (2026-11-15)
+
+Run the adapter test with
+`cargo test --locked -p hl2-bevy --lib gpu_shadow_atlas_matches_cpu_on_motion_alpha_and_cell_reuse -- --ignored --nocapture`.
+It reads back a real R8 attachment after four partial updates. It compares opaque and
+texture-alpha triangles in both windings, negative and repeating UVs, changed positions,
+and byte-exact preservation of the neighbouring cell. For the active cell the test allows
+one R8 rounding step in the interior. A larger difference must lie within 1/128 texel of
+the triangle outline. It also reports what sixteen overlapping sub-LSB alpha layers produce.
+
+The packaged camera fixture is `test-inputs/performance-research/shadow-plaza.json`.
+Use `--background --no-setup --mute --map d1_trainstation_02 --width 1280 --height 720
+--tonemap-scale 1.0 --frames 2400` with `--movement-script`, `--capture` and `--report`.
+Compare High shadows from the CPU path (`HL2RS_GPU_SILHOUETTES=0`) and the default GPU path, a second CPU High
+capture and a CPU Low (blob) control. Repeat with the actor's Y changed from -2180 to -2132.
+Require a paused, completed script at tick 440 and GPU cell submissions in the candidate.
+See [the performance research report](performance-research.md#gpu-shadow-silhouettes-on-station02)
+for the pixel counts and paired timings. Fixed camera and scripted gameplay on Metal were tested.
+Windows rendering, other graphics backends and an ordinary campaign playthrough are **not tested**.
+Workspace tests, strict Clippy, formatting, architecture, repository isolation, all plugin
+selections and the Windows cross-target strict Clippy check passed.
+With the GPU path enabled, all 107 shared packaged checks passed on macOS in 1,436 seconds,
+including flashlight shadows, the viewmodel and the campaign gameplay fixtures. Reproduce
+with `NO_BUILD=1 JOBS=2 python3 scripts/checks/replays.py` (GPU silhouettes are the default) after
+building the package. The final build resolves the same embedded shader relative to the
+crate root. Its machine instructions and shader bytes match the timed and replayed package.
+Of the Mach-O sections only the constant data differed, at three source line numbers.
+
+## Exact brush candidate rejection (2026-11-11)
+
+`cargo test --locked -p modkit-core brush_set` passes six synthetic exactness tests.
+`cargo test --locked -p source-assets owned_campaign_brush_set_matches_ordered_full_scan -- --ignored --nocapture`
+passes 18,000 installed-map comparisons across station02, canals01 and coast01. Fraction and
+normal compare by floating-point bits; both solid flags compare exactly. See
+[performance-research.md](performance-research.md) for candidate counts and fallback coverage.
+The owned-file test belongs to the asset crate, keeping core independent of file-system access.
+
+Full validation passes on both the fresh upstream merge and the candidate: architecture,
+55 Python helper tests, all four plugin selections, workspace tests, strict Clippy, formatting
+and repository isolation. Candidate Windows cross-target strict Clippy passes. Windows runtime
+and matched native performance are **not tested**. Packaged benchmark and replay results follow
+in the performance report.
+
+## Effect geometry/glow implementation validation (2026-11-11)
+
+Four effect-pool tests verify exact positions/UV/color/index/normal/UV1 output, storage reuse,
+invalid-storage fallback, material-handle remapping and pool bounds/layers/show-hide behavior.
+Three glow tests compare ordered current attachment output with the old first-model lookup,
+including duplicates, missing records/rigs/attachments, scaled animated poses and hidden/killed/
+corpse/stunned/AI-disabled cases. The 24-case isolated glow timing asserts equivalent output;
+small-case overhead remains reported. `scripts/checks/validate.sh` passes architecture, existing
+Python checks, plugin combinations, crate tests, strict Clippy and fmt.
+`scripts/checks/check_windows.sh` passes cross-target strict Clippy; Windows runtime is not tested.
+
+All 30 paired packaged launches finish host 600 with intended workloads and no GPU/texture/sprite/
+model/pose/missing-particle/capacity errors. All 15 paired full inventory/AI/projectile digests and
+reduced outcomes match. Quiet/frozen/active/crowd/retina cases check actual frames and completed
+scripts. All 6 original particle replays pass assertions, as do 3 baseline-repeat controls and 6
+fixed-exposure controls. Ordinary HDR images are not byte-stable (including same-baseline
+repeats) and report different exposure; failures are retained. Fixed `--tonemap-scale 1.0`
+with 400 host-tick prewarm yields identical fire/smoke images; ball differs 61 pixels / max 1 RGB in
+[1257,841,1286,854]. Exact ball pixel parity and full-campaign/all-camera equivalence remain
+unproven; no tolerance/extra flags promote the failure. Original timing settings are unchanged.
+
+The source-only measurement driver and 11 authored tests cover workload rejection, actual internal
+resolution, weighted complete windows, config restoration/path confinement, config symlink
+rejection and full paired gameplay-state mismatch. Fixture whitelist admits only five JSON
+sources. Root-level final helper/document checks are recorded with the checkpoint; runtime
+binaries/assets and generated reports remain ignored, not distributed.
+
+Separate current-only 1800-tick diagnostic runs finish (crowd 30 Combat, frozen 142 sprites); built-in
+sampled stacks and conservation parser are attribution evidence, not a throughput comparison.
+An overlapping keyword union is not a frame budget; waits/unresolved states are explicit.
+No new third-party patch or runtime prerequisite is introduced. Rejected initial authored test
+setups, invalid-Low config, empty-grenade pilot and failed NPC placement are retained in
+`artifacts/performance-implementation-2026-11-11/rejections.md` and original logs.
+
+Methods/source/package identity/trials/tails/visual limits and reproduction:
+[performance-research.md](performance-research.md). Candidate release SHA256
+51002f989e04e2f8d72dc96bfa0fc55d1ce1c38ce17b7f776b7939f310cd07ab; a22f6a0 plus pinned runtime
+source edits, not an unchanged a22f6a0 build. No end-to-end FPS gain is established.
+
+## Offline protocol and final frozen inventory checks (2026-11-06 MM–MO)
+
+MM: 24 authored cases, 54 malformed-record rejections. MN: independent six-phase/24-read geometry, twelve extra rejections, four retained changed-endpoint diagnostics and three additional positive authored examples; complete original suite replays read-only. Actual ReadProcessMemory, debug events, loaded code and hardware-context integration are not tested by this protocol. MM seals 4 files/5 bindings; MN 3/6.
+
+MO authenticates twenty selected frozen roots: 416 local entries, 792 external binding occurrences, 692 unique files and 84,472,952 bytes. All inventories, sizes and hashes match. It checks both native captures' debugger/child exit and closure fields without executing producers or capture verifiers. MC's aggregate correction, ME/MD comparison-only JSON adapters, MI's rejected armed-exit assumption and prior no-spawn deferrals remain explicit. Documentation-only publication uses an isolated index, exact five-document allowlist, whitespace/whitelist checks and remote-ref verification; no gameplay rebuild is required. No Rust parity or ordinary campaign completion is claimed.
+
+## Conditional getter replay and handoff contract checks (2026-11-06 MJ–MK)
+
+Windows x86 fixture: one process exits 0 in 0.078 seconds; two calls, 50 output words, eight raw FP images. Eleven expected native words reproduce; zero count preserves all 25 sentinel words. Both seeds and immediate original-state restorations match 235 meaningful bytes, all eight XMM registers remain unchanged, and the positive post-state matches both extracted native post-store and caller-resume states. Thirty-two corruptions reject. Sealed carrier/input dependencies and source/executable pins agree before/after. No retail target rerun. The first strict build rejects implicit alignment padding; its source/log remain retained and explicit padding passes the strict build before execution.
+
+MK independently binds caller122/constructor80 with 202 byte-corruption controls and two HIGHLOW relocation fields. Three rebase examples remain conditional static evidence. A missing optional Python disassembler causes a preparation-only failure; the accepted route uses the already installed disassembler without installing dependencies. No current native observation spans getter return through context construction; other platforms, no-intervening-writes, named actor, rendered pose, ordinary campaign completion and Rust parity are not tested.
+
+## Guarded native getter capture and independent review (2026-11-06 MG–MI)
+
+Windows 11: debugger and owned native process both exit 0 in 30.625 seconds. Fresh prelaunch admission precedes immediate clear guards. One selected activation yields 38 raw stops, 289 reads and 151 context triples over 46 thread lifetimes and two same-base module generations. Eleven raw word pairs match with twelve signed count returns of 11; final sampled 24-word prefix/tail endpoints agree. No new ownership is acquired after selection. Fifty-four idle retirements restore saved state; four armed thread exits end ownership without a restoration claim. Seven refusals preserve unchanged raw 716-byte context pairs.
+
+Primary verification, visual receipt and seals pass. Independent MI decoders agree and 47 additional copied corruptions reject; no target is rerun by review. Source/settings/cursor snapshots remain unchanged. The title-card image supplies context only; retained Fontconfig stderr is not hidden. Other platforms, enabled-comparator/TF conflicts, arbitrary active-call unload, numeric TID reuse, unstable native counts, downstream pose consumer, ordinary campaign completion and Rust parity are not tested.
+
+## Single-capture and cleanup checks (2026-11-06 ME–MF)
+
+Normal/controls/budget traces total178raw stops,2427actual reads and214context triples. Exactly three selected histories retain46sampled stores and49signed returns; selector/filter snapshots are not substituted for returned EAX. All60worker records preserve the1500final output words and240raw FP images from the untraced baseline. No new debug ownership is acquired after selection; all later-generation entries remain unarmed. One actual dormant-state control declines unchanged.
+
+ME36copied corruptions and MF21independent selected-context controls reject. MFstrictly replays the complete ME/MD suites through a comparison-only JSON normalization adapter; unchanged original entrypoints fail that representation comparison and remain preserved. No C target producer is rerun. Windows11 tested; other platforms, unstable selector inputs, enabled-comparator/TF conflicts, numeric TID reuse, active-call unload and native getter history not tested.
+
+## Getter carrier and multithread lifecycle validation (2026-11-06 MA–MD)
+
+MA: exact106retail bytes,106single-byte controls, full authored text layout, RX/R/RW-NX/discardable section permissions, one data HIGHLOW and zero final compiler/linker warnings. Build failures and rejected audit drafts are preserved; no failed carrier build was executed. MB: one untraced20worker/two-generation host exits0,500output words checked and all20original FP states restored.
+
+MC: two successful traced hosts,940stops/12462actual reads/988full context triples. Normal20activations/142stores/156signed returns and controls18activations/120stores/132returns. All160raw512-byte FP images match baseline; all40traced workers preserve their own originals. Terminal cases distinguish completed, alternate, budget, unsafe-target and idle-module retirement. Actual dormantDR2state remains unchanged on two refused lifetimes.96copied corruptions reject; reserved bit1 normalization remains a coherent diagnostic. Recorder files stay below16MiB without truncation.
+
+MD independently binds every active exception and context to creation/module intervals, saved ownership and exact code targets;32extra controls reject. Same numerical base does not substitute for generation. Original aggregate916is explicitly superseded by940, with no producer rerun. Windows11 x64 debugger/x86 host tested; other platforms, dynamic-count races, numeric TID reuse, enabled-comparator/TF conflicts, active-call unload and retail history not tested.
+
+## Current model metadata comparison (2026-11-06 LZ)
+
+The admitted KI protocol rereads the four exact owned VPK regions in place and retains its22structural controls/19coherent diagnostics. LZ consumes frozen LW header/VM/object/list indices only after full native verification and five seal checks.39available groups yield39unique bounded matches, zero ambiguous/unmatched records;89unavailable groups stay unavailable. Pair/remap topology matches32/32; root44/loaded48 is explicit, not conversion execution or full-file identity. Nine current-object/root correlation controls reject. No native producer rerun, Rust build or ordinary campaign test.
+
+## Combined native capture validation (2026-11-06 LW–LY)
+
+LX verifies200prelaunch source bindings/38private origins and independently executes the actual combined verifier joins on49normal authored stops:980type/990list/196count reads. Four foreign/unknown phase controls reject; the native OI gate additionally refuses the fixture injection stream. That adapter does not replace native module or cleanup proof.
+
+Fresh guards21:07:52.471189UTC and21:07:53.157638UTC clear. Native debugger5108/process31388 exit0 with32stable stops,43.078seconds, unchanged selected settings/source pins and unconfined cursor.43terminal members partition into1self-disarm/10exits/32generation retirements;56retirement contexts. All32FPimages retain CW027f/SW4037/MXCSR1fbf/empty tag.70source code/stack reads and both loaded module generations pass.15,659selected default words match; no complete pose claim.
+
+Independent LY replay authenticates the complete native seal and rederives32row/object/type relations;154corruptions reject. Header outcomes remain32root successes/seven group1successes/89unavailable,1220reads/88descriptor associations. Screenshot1280x720 shows the title card only; startup Fontconfig error retained. Windows11 tested; other platforms, ordinary campaign, actor lifetime/history and Rust parity not tested. No producer rerun was used to repair verification.
+
+## Independent stopped-type replay (2026-11-06 LQ)
+
+The separate raw interpreter does not call the type parser/join under review. It validates the exact private retail PE, eleven HIGHLOW sites, forward/reverse request order and payloads, active TI phases, stopped20-field identity, loaded generation/extent, dependency refusal and promoted output words. It composes with the unchanged enclosing full module/FP/lifecycle verifier. Caps1/12/36 and controls36 total85stops/1520reads;84extra corruptions reject. All frozen LP/LM/LN local inventories and external bindings authenticate.
+
+Original LP verify, closure and seal checks pass. Review launched no process and modified no producer. Windows11 tested; other platforms not tested. A rejected PC ordinal draft is retained. Conditional outcome9 admission does not prove a complete coherent raw OI/nested capture; current retail RTTI, named actor/lifetime/history, final/rendered pose, campaign completion and Rust parity remain unobserved.
+
+## Authored type observer validation (2026-11-06 LP)
+
+Normalcaps1/12/36 and separate OIcontrols36 exit0:85stops/1520typeRPM. Status partition70type matches/6intentional stable-prefix contracts/9object dependencies; all dependencies have zero reads and zero promoted type words. Normal49stops supply980reads, controls36 supply540. Type and list outcomes remain independently classified. Existing caller-FP, cap/drain/retirement, complete module/code/file, output/count/VM/header and list checks all pass. Fixture prefixes and metadata are authored; seeded identity bytes are never executed. Other platforms and retail loaded type/actor identity not tested. Independent review and final integrity receipts are recorded separately; no producer is rerun to repair offline controls.
+
+## Authored stopped-list and known-type validation (2026-11-06 LG–LN)
+
+LG normal partial1/partial12/full36 and separate OIcontrols36 all exit0.85stops/1540LIreads; nine OI refusals correctly skip all list reads. Original lifecycle/cap/drain/retirement, loaded module/file/code, current output/count/VM/header and caller-FP checks pass.72new LI corruptions reject. LK independently agrees with all raw phases/identities/requests/results, adds22controls and demonstrates full module-proof rejection of a nongeometry header change that the size-only helper accepts. PE section flags are RW/nonexecuting; actual hardware page protection was not separately queried.
+
+LM strict MSVC /W4 /WX build and sole x86 host36044 pass209cases/2458actualRPM:21stable,6range,162API,10changed,10contract.20real fault stages and two exact-boundary unmapped requests;160callback API controls (140refused/20BOOL2),10reverse mutations and40copied corruptions. Original final image-extent control fails as documented; separate correction admits the valid extent diagnostic and rejects below-minimum extent without source/capture edits or producer rerun. LN's independent PE-based interpreter agrees all209cases and rejects31extra controls. Windows tested; other platforms not tested. No retail capture, gameplay build/replay, campaign completion or Rust parity test.
+
+## Passive list reader validation (2026-11-06 LA–LE)
+
+Windows authored x86 self-process host36684 exits0 after237cases/3180actual ReadProcessMemory calls. Strict MSVC /W4 /WX build passes. Status distribution:31nonnull serial matches,4range,177transport,11changed,10contract,1sentinel,2serial mismatches and1equal-serial null.22stage-specific PAGE_NOACCESS faults plus the exact32bit-end unmapped request are actual OS reads.176callback API controls perform RPM first, then inject reported BOOL/count/error fields;154refuse and22BOOL2cases succeed.11reverse mutations change fixture memory.45copied journal/metadata corruptions reject, including coherent case-block relocation with repaired global ordinals. All launch pins remain unchanged; owned fixture closed; no game/cursor control. Other platforms not tested.
+
+LA independently checks17exact windows/334bytes,334one-byte controls,26HIGHLOW sites,40authored endpoints,12288address trials and3range refusals. Authored arithmetic is not native execution or loader validation. LC is a pre-spawn ownership deferral, independently reviewed by LB/LD, not a failed retail read. Frozen LC has no capture/cleanup/success artifacts. No gameplay build/test/replay was run for this research documentation.
+
+## Retail capture deferral and exact handle-consumer boundary (2026-11-06 KS–KW)
+
+The separately reviewed normal-build retail producer is deferred before spawn. At 13:49:30 UTC its fresh guard found a preexisting hl2-bevy process and refused before settings snapshots, launch pins, command construction or debugger/game spawn. Cursor was unconfined. All 180 prelaunch source bindings remain unchanged; independent KU control-flow and absent-artifact checks confirm zero actual native attempts and no retail object-word observation. The existing game and cursor received no control. This root is frozen; another capture requires a new root and fresh guard.
+
+Offline KW binds the selected CClientEntityList consumer to 51 exact retail instruction bytes and static interface/locator evidence. It rejects raw handle ffffffff, uses entry mask fff and unsigned serial shift 12, compares the row serial, then returns the current raw row pointer or zero. The cached SDK constants instead use mask ffff and shift 16; preserve that difference. For the selected complete-list/interface displacement, row pointer and serial are at complete base+4+16*entry and base+8+16*entry. These are static relationships and authored arithmetic, not current loaded list/handle observations or lifetime proof.
+
+Next use a fresh-root passive object-word capture only after ownership clears. Any later entity-list join first needs a byte-bound current loaded list/interface pointer, module-generation and same-stop reader admission. Sentinel, serial mismatch, null pointer and pointer disagreement remain explicit outcomes. No target lookup/cache helper may fill a missing witness. Named actor/entity lifetime, earlier getter history, loaded RTTI, composed/rendered pose, ordinary campaign completion and Rust parity remain open; first_map_finished:false.
+
+## Stopped object-word fixture checks (2026-11-06)
+
+Standalone KP: one authored x86 host exits0; 73 cases/281 actual RPM calls, 16 successes/four range/50 transport/three changed outcomes. Six protected-page and two unmapped faults, three reverse mutations, 42 forced API-refusal controls, six noncanonical TRUE successes and 41 corruptions pass. Strict standalone compile passes.
+
+KQ normal debug/host pairs50088/46772,52564/60948,61592/51792 exit0 at caps1/12/36, with49 stable stops/294 object reads. Separate fixture-control pair31580/53108 exits0 at cap36, with27 stable/six actual NULL-handle API refusals/three postcallback local changes across198 reads. All85 enclosing code/path/generation/lifecycle/output/nested/count/VM/header/caller-FP checks pass. Forty-two object controls cover24 identity/outcome words, ten transport-header words, phase relocation/omission, extra/truncated data and forbidden control mode; three coherent raw diagnostics are retained. KR independently replays85 stops/492 reads with ten more corruptions and two coherent diagnostics. Source closure explicitly includes dynamically loaded and executed prefixes/code inputs. KP18/KQ403/KR7 local seal entries and respective2/65/70 binding occurrences pass.
+
+Range refusals are standalone-only. Actual remote-page failures belong to KP; KQ's API controls intentionally substitute NULL at the Win32 call. Buffer-change controls affect only returned local bytes after successful RPM. No retail object word or Rust test/build is admitted by these authored fixtures; other platforms not tested.
+
+## Passive metadata replay and comparison checks (2026-11-06)
+
+Windows Python research checks pass for the new KK/KM/KN reviews, completed KI comparison and KL static contract. No Rust test, build, packaged rewrite replay or new native game capture was performed. Other platforms are not tested.
+
+KK checks exact recorded local inventories and external binding hashes for KF/KC/KG/KH: 628 local entries and 187 binding occurrences. The single recorded junction, target, mount-point tag, same-file identity and complete captured module bytes are required; replacement resolved-path witnesses, another existing file, an outside path and corrupted module bytes reject. Original lifecycle/module/FP/count/VM/header callables replay 98 authored stops; phase relocation, root-prefix disagreement and all 31 identity/input/result field corruptions per observer reject. Original KF/KG default entrypoints still fail path equality. KH's original seal entrypoint still fails seven local/external classifications; all original 69 local entries and 112 external bindings pass the separate inventory audit.
+
+KH's unchanged raw verifier passes 32 stopped samples, 128 header intervals and 32 independent root-prefix pairs. KI authenticates the original capture seal entries, reruns that raw verifier and compares 128 outcomes against all four owned candidates. Results: 64 available/64 unavailable groups, 64 unique matches, 320 local descriptor observations, 288 observed/64 unavailable canonical occurrences, and all 32 pair/remap topologies matching the retained candidate. KN independently reconstructs correspondence without the comparator and adds 18 controls. KI's original protocol retains its 22 structural rejections and 19 coherent diagnostic cases; unavailable data is never promoted.
+
+KM retains its rejected expected-origin draft and verifies 119 launch pins, 111 admission binding occurrences, 11 directly pinned import paths and two distinct older imported copies with equal pinned bytes. The new report binds all actual imports; three pin corruptions reject. This is current postcapture equivalence, not complete prelaunch direct-path closure. KL binds 32 current prefixes to static relocation/locator and exact instruction evidence with ten controls. Loaded RTTI, handle/index values, named entity identity, earlier getter history, final/rendered pose, ordinary campaign and Rust parity remain untested.
+
+## KC–KE stopped header and integrity validation (2026-11-05)
+
+KC debugger/host pairs34580/9796,61080/15488,40908/29580 exit0 at caps1/12/36.49 stopped contexts retain84 stable groups/1828 header reads/304 bounded associations and49 caller-FP comparisons. Same20-field identity, wrapper/model/VM/group joins, code/module generations, cap partition and cleanup checks pass;33 new corruption controls plus29 inherited VM controls reject. No integrated refusal cases ran. KD independently recomputes152 cases/1555 standalone reads and rejects237 controls. KE checks312 local entries/100 external-binding occurrences/394 unique files/451115671 bytes over six roots; replay and seals pass. No native game attempt, gameplay rebuild, performance test, macOS/Linux test or Rust-parity test occurred.
+
+## KA/KB passive header reader checks (2026-11-05)
+
+KA:185 authenticated static bytes,38 instruction corruptions,13 owned descriptors,20 bounds refusals and nine coherent diagnostics. KB: Windows x86 self-process56000 exits0 with152 cases/1555 RPM calls,11 accepted snapshots, eight actual inaccessible paths, nine reverse mutations,80 authored API controls and36 rejected transcript corruptions. API BOOL, actual byte count and error are checked independently. Zero-count unused offsets, negative names, last-byte NUL, unsupported v44 and raw unusual names/IEEE values are covered. Initial CRT deprecation compile rejection is retained; corrected /W4 /WX build passes before the sole producer run. Read-only replay and source/external-binding seals pass. Native capture, integrated cap/FP behavior, performance, macOS/Linux and Rust parity were not tested by these roots.
+
+## Passive group header slot fixture (2026-11-04)
+
+The Windows x64 self-process uses x86-range authored addresses. All 17 cases and 44 real reads pass, including three actual inaccessible pages and three mutations between forward and reverse reads. The replay rejects six corrupted addresses. Native cache slot or header reads **not tested**.
+
+## Retail VM map and peer schedule evidence (2026-11-04)
+
+The second guarded retail run binds 896 VM reads, 128 independent count reads, 448 nested reads and 128 parent sidecar reads to 32 current initializer-return contexts. It passes the loaded module/path/two-generation and caller-window proofs. The 44 cap members partition into one self-disarm, 10 observed exits and 33 generation retirements. The 57 retirement triples pass and no drain stop occurs. Both processes exit 0 and the selected installed settings and source pins agree. The screenshot matches the earlier title card and the startup Fontconfig error remains in stderr.
+
+Independent replay joins all 20 stopped identity fields and confirms 32 exact pair/remap comparisons against the owned candidate. It rejects 26 mutations. The peer fixture separately passes its selected thread and unarmed peer schedule with 10 corruption controls. The peer test uses a debugger-authored suspend/resume schedule and preserves each run's own FP state. Native getter history, campaign completion and Rust parity **not tested**.
+
+## Getter and virtual-map fixtures (2026-11-04)
+
+JE's first attempt rejected the WOW64 single-step exception variant. Its second attempt recorded the expected getter-entry address before the step-context gate rejected. The failing context was absent from that transcript. JG's different one-slot observer retains a first reserved-EFlags readback rejection. The corrected route admits 215 hardware stops and 286 reads across eight cases, with 66 count returns, 60 stores, identical authored FP images against untraced runs and 25 corruption controls. The separate JI review confirms the stopped thread and phase geometry. Native multi-thread and module-generation integration **not tested**.
+
+JH independently passes 75 transport cases and 506 real Windows reads, including actual inaccessible reads, injected API outcomes, symmetric mutations and 24 rejection controls. JJ's integrated caps 1, 12 and 36 all exit 0. The 49 stopped identities join 811 VM reads and 196 separate count reads. There are 34 stable maps including two raw diagnostic samples, 12 no-VM skips and three bounded count refusals. All 49 caller-FP pairs pass. JK deferred before launch because a preexisting game process was present.
+
+## Native nested and current-count evidence (2026-11-04)
+
+One Windows retail attempt admitted 32 stopped records after fresh process and cursor checks. Both owned processes exited 0. Two module generations, exact loaded code and path, active exception and thread lifetime, cap retirement and selected settings/source pins passed. At the cap, 43 members resolve to one self-disarm, 10 observed exits and 32 generation retirements. The 57 retirement-context comparisons pass. No drain stop was needed. The current FP observations all show x87 control word `0x027f`, status `0x4037`, empty tag and MXCSR `0x1fbf` at the return site.
+
+The count journal passed exact event-phase and independent model-prefix joins. An independent raw replay checked all 32 samples, rejected five altered records and admitted a symmetric trailing NaN diagnostic. Two preflight attempts initially failed because raw Windows line endings reached an older exact-line parser. Universal-newline input and the bounded replay now pass. The title-card screenshot supports startup context only. The native stderr contains the startup Fontconfig error. Campaign completion and Rust parity **not tested**.
+
+
 ## Integrated current-count observer (2026-11-03 HH)
 
 Caps1/12/36:debugger26872/54416/29420 andhosts50100/51096/54980 exit0.49samples/196count reads/686nested reads/196parent-side reads/588model reads/49caller-FP pairs and23new controls pass. Full36 covers local1/virtual2/virtual24 routes. Same stopped identity, model-wrapper prefix, code/file/path/two-generation/cap/cleanup checks pass. Independent review finds no material issue. HH is checked separately from the frozen HF35-root inventory. Native nested/current count/getter history andRust parity **not tested**; no additional native launch orgameplay rebuild.
@@ -276,7 +2182,7 @@ selections, windowed checks, Windows at runtime and frame time before and after.
 `python3 scripts/checks/check_retail_blur.py` captures at a frame count while the camera sweeps around one
 heading, because a finished script's capture lands after the camera stops, when retail blur is zero by design.
 It expects blurred Enabled and Advanced at no AA and 4x, and a plain-read control that must not count as blurred.
-`check_cutout_alpha.py` compares a still fence with Ultra off and on, and `check_weapon_blur.py` compares Ultra's
+`check_cutout_alpha.py` checks accepted fragments on trees and a fence. `check_weapon_blur.py` compares Ultra's
 weapon blur with Advanced's. `BLUR_SCENES=door python3 scripts/checks/check_blur_performance.py` keeps the station
 doors swinging in view. Windows GPU runtime **not tested**.
 
@@ -288,6 +2194,8 @@ packaging is rebuilt. No dependencies added. The architecture baseline shrinks t
 110 long functions/19 large files, with no growth accepted.
 
 ```sh
+scripts/checks/all.sh   # every local check: package build, then validation and the Windows check beside the replays
+
 scripts/checks/validate.sh
 scripts/checks/check_windows.sh
 scripts/build-bevy.sh
@@ -802,6 +2710,15 @@ positive GPU diagnostic execution, zero borrowed-motion pixels and zero covered 
 with no gathered coverage. The positive control prevents a missing/failed pass from passing
 only because it drew no error color. Generated variations reuse the registered viewmodel
 fixture and standard isolated/muted/background runner; no chapter runner/UI files changed.
+
+O24 recheck (2026-11-24, M1 Pro / Metal): the default 4x replay speed reached the pistol
+fire label with zero pose mismatches but all nine screenshots contained zero reconstructed
+pixels. Running these bursts at normal speed restored the positive control at both AA settings.
+The separate Advanced/Ultra swing at tick 107 had bloom values 0.778 and 0.664, and 39,065
+pixels exceeded the RGB threshold. Delaying the attack by 400 fixed ticks at normal speed
+gave bloom 0.400 in both runs and zero pixels above the original threshold of 16 in the
+comparison region. Windows runtime and interactive comparisons are **not tested**.
+
 Run this check separately from replays.py because both stage their own test package.
 
 `NO_BUILD=1 ONLY='viewmodel_motion_blur coverage' python3 -u scripts/checks/replays.py`
@@ -1566,15 +3483,27 @@ The packaged checks are one cross-platform Python script, `scripts/checks/replay
 It builds once (`scripts/build-bevy.sh`, `scripts/build-bevy.ps1` on Windows), copies the packaged
 game to `artifacts/replays/game/`, runs each check as bounded launches of that copy with their own
 `--report`, and asserts on what the reports record. One ok/FAIL line per check; logs, reports and
-captures in `artifacts/replays/`. The copy keeps its own settings next to it, so every check starts
-from default settings and `bin/hl2-config.json` (and a game running from `bin/`) is never touched.
+captures in `artifacts/replays/` (unfiltered, uncompressed RGB PNGs from `source_assets::png`, which the
+suite reads row by row). Each check gets its own settings file (`HL2RS_SETTINGS`, started from `profiles/test.json`), so
+UI and gameplay checks run side by side and `bin/hl2-config.json` (and a game running from `bin/`)
+is never touched. `JOBS` checks run at once, longest first by the previous run's durations
+(`artifacts/replays/durations.json`); checks that edit the staged game's shaders each run their own copy of it. Gameplay replays run
+with `--timescale` (`TIMESCALE`, default 16): the same 15 ms ticks, up to 16 times faster than real time.
+Other launches run `--uncapped --max-fps 240 --timescale 4` (`UI_TIMESCALE`, default 4): frames about
+four times as fast, each covering the game time of a 60 fps frame, capped so a fast game never
+starves the one beside it. Checks marked `real_time` (countdowns, frame-timed blur, sway and HUD
+sampling) never fast-forward; mark a new check that measures real time the same way.
+The line `Times:` before the last gives the launches, the seconds they took together and the dearest
+checks; `artifacts/replays/timings.json` keeps every launch of the last ten runs. `validate.sh` ends
+with the seconds of each stage in the same way, and `brief.py` shows both.
 Environment instead of arguments: `ONLY="console movement"` runs those checks, `GROUP=ui` or
-`GROUP=gameplay` one group, `JOBS=4` up to four gameplay replays at once (never more games than fit in
-physical memory: `GAME_MEMORY_GB` per game, default 6, plus 4 GB for the system; a packaged game
-measured 4.9-5.8 GB on the station maps on 2026-10-23, so a 16 GB machine runs two; the
-`parallel_jobs` check covers the rule), `WINDOWED=1` adds the
-windowed ones of this platform, `NO_BUILD=1` keeps `bin/` as it is, `UPDATE_EXPECTED=1` records the
-gameplay outcomes (below).
+`GROUP=gameplay` one group, `JOBS=4` four checks at once (without `JOBS`: one game per 3 CPU cores
+and per 4 GB of memory beyond 4 GB for the system, three on a 10-core 16 GB Mac, where all checks
+took 444 s with three games and 491 s with four on one build (2026-11-20; two games took 696 s on
+an earlier one; letting only one game load a map at a time queued every launch); the
+`parallel_jobs` check covers the rule),
+`WINDOWED=1` adds the windowed ones of this platform, `NO_BUILD=1` keeps `bin/` as it is,
+`UPDATE_EXPECTED=1` records the gameplay outcomes (below).
 
 UI group: the labelled UI states (console mode and output, the Options dialog's tab / focused
 control / pending changes / sub-dialog), loaded maps, saved settings and captures.
@@ -1591,16 +3520,23 @@ three layers:
    installation lacks, collision models the loader does not support yet, and a body impact sound
    variant that is not preloaded (three pallet fixtures; main shows it too).
 2. Specific assertions: `movement` (bench jumps, air duck, pause, held jump), `entities-weapons`
-   (doors block and open, E use, pistol / SMG grenade / AR2 ball ammo), `door-swing` and
-   `door-inputs` (both leaves swing away from the opener, `OpenAwayFrom`), the five `effect-*`
+   (doors block and open, E use, pistol / SMG grenade / AR2 ball ammo), `door-inputs` (both
+   leaves swing away from the opener, by `OpenAwayFrom` and by hand), the five `effect-*`
    (grenade, ball, decal, explosion, decal on a door), the three `particles-*` (emitter counts and
    lifetimes) and `attention` (Barney's LOOKAT interests through scene pause, UI pause, overlap,
    cancel and tail).
 3. Expected outcomes: each labelled sample's I/O counters, inventory, active scenes, gesture and
    look targets, projectile, gib and impact counters, the player's feet (within 1 unit), state and
-   clock, console mode and forward ray, compared with `test-inputs/expected/<fixture>.json`. Two
-   fields that vary between runs of the same build are left out for two pallet fixtures, and
-   `occluded_blast_targets` everywhere. A difference is either a regression or an intended change;
+   clock, console mode and forward ray, compared with `test-inputs/expected/<fixture>.json`. What
+   everything on the map shifts together is compared loosely (`same_outcome`): the four `MAP_WIDE` I/O
+   counters within two events or a fifth, gesture layers only as some or none, except in the
+   fixtures about them (`EXACT`). Fields
+   that vary between runs of the same build are left out for three pallet fixtures, and
+   `occluded_blast_targets` everywhere; `field.counter` leaves out one counter (`gibs.removed` in
+   `pallet-gibs-fade` and `monitors-kleiner-scene`: tick-exact gib removal shifts with frame
+   timing under load). Gib rules hold instead: in every replay gib counters only grow and never
+   more gibs go than came; `pallet-gibs-fade` checks the debris design (one stable set of 7 gibs,
+   none vanishes while in view or before its fade delay, all gone by the end). A difference is either a regression or an intended change;
    after reviewing it, `UPDATE_EXPECTED=1` records the new outcomes (review the diff of the expected
    files). The outcomes were recorded on macOS; physics on another platform may differ slightly.
 
@@ -1630,7 +3566,6 @@ fixture is never silently left out.
 | `console_map` | shared | `bevy-console-map.json`: two `map` loads, a missing map reported once without losing the player or scene, console state kept across loads |
 | `campaign` | shared | `bevy-campaign.json`: `d1_trainstation_01` > 02 > 03 through their triggers, inventory kept, the clock restarts per map |
 | `dev_overlay` | shared | `bevy-dev-overlay.json`: F1 overlay visible with its five lines and live statistics |
-| `hud` | shared | `bevy-hud.json`: unarmed start, loadout and weapon slots, HUD drawn |
 | `coverage` | shared, gameplay | every `test-inputs` fixture is run by a check |
 | one per gameplay fixture | shared, gameplay | the three layers above |
 | `window` | windowed | `bevy-menu-resolution-change.json`: a console resolution change resizes the frame and Options still opens (window captured, `--capture-window`); `bevy-options-keyboard-apply-resolution.json`: Video > Resolution changed and Apply pressed by keyboard only changes the saved resolution and the window; `bevy-menu-resolution-stress-windowed.json`: windowed-only changes on a real window (1920 x 1080, 320 x 240, four on consecutive ticks, 8192 x 8192, 1024 x 768) each reach the rendered frame and the game keeps running (no exclusive full screen, so the display mode of the desktop is never changed) |
@@ -1641,9 +3576,10 @@ Writing replays: Escape clears the main menu selection, so Down then selects row
 skips spacers; scripted `pointer` positions are UI canvas pixels of the render resolution (pin
 `--width 1024 --height 768`: Keyboard tab (389, 215), Advanced... (464, 537)); script ticks keep
 running while Options is open; end a replay with a settle step so the capture follows a presented
-frame. `bevy-console.json` has one step more than upstream's (tick 17 Escape, `resumed-from-pause`,
-because closing the console returns to the pause menu here); its `menu-resume` step presses Enter
-with no pause-menu row selected, which no longer resumes, so its assertions are left out.
+frame. `bevy-console.json` checks that tilde closes the console and resumes the
+scene and that Escape hides the menu with the console, then restores the
+console when the menu reopens. The scene clock confirms that gameplay
+advances after each shortcut.
 
 Shared checks run in the background (`--background`: no window, nothing takes focus, captures
 read the game frame); windowed ones open a window and take focus. On macOS a windowed run becomes
@@ -2244,7 +4180,7 @@ The walking preview package is SHA256 `3167DB5CAA551628CC0CF07CC9588F5425907BCD8
 
 The collision adapter, private convex implementation and NPC probes moved unchanged into `hl2-simulation`; both hosts import the same modules. Their 25 tests are preserved. The workspace suite passed 243 tests; a final Bevy rerun passed 11, including an additional input-capture regression (244 unique normal tests across the final source). Strict all-target workspace Clippy passes. The Bevy adapter uses an explicit 15 ms fixed timestep, samples look/input before the fixed loop and publishes the eye position afterward. Capture/resume discards transition-frame pointer motion and suppresses held jump until release.
 
-The packaged station02 movement fixture completed all 280 host ticks and passed 26 report assertions. It settled on the bench at feet Z 36.17742157; ordinary and airborne-crouched jumps retain the same eye height and velocity while crouching raises feet by 36 once. Clear air uncrouching restores the matching trajectory. Paused samples preserve the complete player state and tick count; held jump cannot jump again on landing until released. The final 1280Ã—720 capture was visually inspected. This is a controlled shared-player/collision replay, not an original-engine differential replay or campaign proof. Two named dynamic monitor materials remain unsupported; there are no model-load, texture-budget or capture-write failures.
+The packaged station02 movement fixture completed all 280 host ticks and passed 26 report assertions. It settled on the bench at feet Z 36.17742157; ordinary and airborne-crouched jumps retain the same eye height and velocity while crouching raises feet by 36 once. Clear air uncrouching restores the matching trajectory. Paused samples preserve the complete player state and tick count; held jump cannot jump again on landing until released. The final 1280×720 capture was visually inspected. This is a controlled shared-player/collision replay, not an original-engine differential replay or campaign proof. Two named dynamic monitor materials remain unsupported; there are no model-load, texture-budget or capture-write failures.
 
 Evidence stays local: `artifacts/bevy-movement.{json,png}`, `bevy-movement.assertions.json`, `bevy-movement-tests.log`, `bevy-movement-final-bevy-tests.log` and `bevy-movement-final-clippy.log`. Rendering still uses initial entity poses/bind poses. Rigid-body dynamics remain frozen to avoid moving colliders without their visible meshes. Weapons/HUD, interactive pause UI/console, NPC animation/AI, scene/entity I/O, audio and campaign progression have not migrated. See [migration instructions](bevy-migration.md).
 
@@ -2258,8 +4194,8 @@ Both final packaged runs used `launch-bevy.cmd`, completed GPU capture at 188 fr
 
 | Map and capture | Result |
 | --- | --- |
-| `d1_trainstation_01`, borderless 1920Ã—1080, Source camera (-4690, -1186, 32.03125), yaw 165 | 314 shared base textures, 273,979,396 decoded bytes (about 261 MiB). Model clock front restored after correcting the different BSP/model winding. Seven named unsupported texture cases remain: three dynamic monitors and four Vortigaunt eye materials. |
-| `d1_trainstation_02`, 1280Ã—720, Source camera (-4304, -224, 1) | 233 shared base textures, 201,117,696 decoded bytes (about 192 MiB). Stairs, fences, props and walls render; two named dynamic monitor textures remain unsupported. |
+| `d1_trainstation_01`, borderless 1920×1080, Source camera (-4690, -1186, 32.03125), yaw 165 | 314 shared base textures, 273,979,396 decoded bytes (about 261 MiB). Model clock front restored after correcting the different BSP/model winding. Seven named unsupported texture cases remain: three dynamic monitors and four Vortigaunt eye materials. |
+| `d1_trainstation_02`, 1280×720, Source camera (-4304, -224, 1) | 233 shared base textures, 201,117,696 decoded bytes (about 192 MiB). Stairs, fences, props and walls render; two named dynamic monitor textures remain unsupported. |
 
 Neither final report has texture-budget failures, model-load failures or capture-write failures. The 512 MiB cap is the adapter's decoded-base-texture budget, not a Bevy limit or a total memory measurement. An earlier preview failed that budget by decoding aliases separately and loading unused textures; it is retained as rejected evidence. A subsequent preview exposed wrongly culled model fronts and is also superseded. Bevy currently selects texture mips up to 2048 pixels versus the retained viewer's 512, so these are not equivalent performance comparisons.
 
@@ -2316,7 +4252,7 @@ Installed MP3 playback now decodes the trainstation cue to stereo44.1kHz, 3,997,
 
 Current package evidence is under ignored artifacts/iteration13-*; iteration12-* retains the preceding HUD/native-comparison controls. Private native comparisons, cache census and validators stay in ../../work/hl2-decompiled and ../../work/publishing. No installed game data, native code or research database is a build dependency.
 
-## Historical validation â€” 2026-10-03
+## Historical validation — 2026-10-03
 
 This validates a partial Rust reconstruction, not a completed Source translation or playable campaign. The current packaged executable was tested through launch.cmd. Its SHA256 is B8B94759463E387362E6935174DE7CE07608E8218AAAB1956F243E2373622F31, built at 2026-10-03T09:26:51.6771832Z. bin/build-info.json is authoritative after a later rebuild.
 
@@ -2423,7 +4359,7 @@ An actual packaged drop onto the station bench at x=-2206,y=-1669 previously set
 
 Three new movement tests cover crouched jump boost using independent maximum speed, full airborne crouch acceleration, signed backward overspeed and three released chain hops with gravity/landing-friction ordering. These tests use controlled worlds and reviewed retail methods. No complete original-game movement trace over campaign geometry was recorded.
 
-The owned original game confirmed the reported three-shell secondary sequence as 3â†’1â†’0, with reserve unchanged: a double shot followed by a one-shell primary fallback. Accepted screenshots and rejected setup trials are documented in the separate original-oracle/three-shell-check.md. All six stock configuration entries still matched afterward, and the original process was closed.
+The owned original game confirmed the reported three-shell secondary sequence as 3→1→0, with reserve unchanged: a double shot followed by a one-shell primary fallback. Accepted screenshots and rejected setup trials are documented in the separate original-oracle/three-shell-check.md. All six stock configuration entries still matched afterward, and the original process was closed.
 
 The private Database Method audit and exact-byte catalogue are documented in research.md. Full export accounting passes; native/Rust semantic parity is not inferred from it. No database, pseudocode, decompiler tool or game-derived asset was added to this repository.
 
@@ -2468,3 +4404,15 @@ Audio package SHA-256 `389E440B8D3AB58FB22070682EE30E5F4C8BCD1DA295FA8E0725A2506
 The packaged release executable SHA256 is973558A4A9E0D3C2C8B2AEEC28B01A737DE68F67D65719181E4A1F1D6999CF43. The retained executable remains6E379B5184F1D1F41A2D091F4C3D9BC33D7CDEC2C37FDCB8E45A19F794BD820C. All23 affected Bevy tests and strict all-target Bevy Clippy pass; workspace formatting and diff checks pass. Shared code is unchanged from the preceding291 normal/18 owned-install test milestone; those full suites were not repeated for this adapter-only change.
 
 Packaged movement26, weapon/door17 and material/monitor15 assertions pass. Inspected captures retain Barney's player-interest body/eyes and both live camera feeds. Spawn and Breen feed comparisons are pixel-identical; Barney's matching actor crop is exact and his per-actor eye diagnostics agree. An initial comparison against the monitor-interest fixture used a different tick/attention target and was rejected, then replaced with the matching player-interest fixture. Kleiner's feed still shows the unstaged lab wall; broadcast/choreography completion is not inferred from it. Evidence remains in ignored artifacts/material-cache-*, with performance-material-cache.json and material-cache-validation.assertions.json. See performance.md for measured scope and limits.
+
+
+## Loose supply and world-weapon physics (2026-11-25)
+
+`NO_BUILD=1 ONLY="supply_physics coverage" python3 scripts/checks/replays.py` runs
+the station plaza pickup fixture in the packaged game. It checks four classes
+(battery, healthkit, AR2 ammo and AR2), verifies positive body masses and a
+downward displacement after spawn, carries and releases the healthkit with E,
+then collects the battery. The battery gives 15 suit power, is hidden and has
+its collision body disabled. The release replay suite passed 110/110 on Apple
+Silicon / Metal. Windows-target Clippy passed. Native and Windows runtime
+comparisons are **not tested**. See docs/performance.md for the 21 prop scale runs.

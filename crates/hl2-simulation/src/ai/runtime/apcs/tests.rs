@@ -84,7 +84,7 @@ impl Battle {
     }
 
     fn rockets(&self) -> usize {
-        let homing = |p: &&crate::projectiles::Projectile| p.homing.is_some();
+        let homing = |p: &&crate::projectiles::Projectile| p.guidance.is_some();
         self.projectiles.active.iter().filter(homing).count()
     }
 }
@@ -197,7 +197,7 @@ fn owned_apc_shoots_up_the_gun_room_of_the_canals() {
         map.step();
         battle.step(&map.world, &mut map.scene, &mut map.physics);
         let flying = battle.projectiles.active.iter();
-        rockets.extend(flying.filter(|p| p.homing.is_some()).map(|p| p.id));
+        rockets.extend(flying.filter(|p| p.guidance.is_some()).map(|p| p.id));
         if tick % 200 == 0 {
             let at = map.physics.entity_pose(car).unwrap().0;
             let state = &map.scene.states[bullseye];

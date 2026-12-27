@@ -105,7 +105,7 @@ fn read_wheels(rig: &Rig) -> Result<(Vec<Wheel>, [f32; 4])> {
         for name in HEIGHTS {
             rig.set_pose(&mut params, name, height);
         }
-        let mut pose = rig.local_pose_of(REST, 0., &params);
+        let mut pose = rig.local_pose_of(REST, 0., &params, None);
         (rig.accumulate_autoplay(&mut pose, 0., &params)).map_err(|e| anyhow::anyhow!("{e:?}"))?;
         let bones = rig.local_matrices(&pose);
         let mut points = [Vec3::ZERO; 4];

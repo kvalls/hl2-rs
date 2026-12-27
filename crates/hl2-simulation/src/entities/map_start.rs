@@ -63,7 +63,7 @@ impl Scene {
             self.fire(id, load.output(), usize::MAX);
             self.fire(id, "OnMapSpawn", usize::MAX);
             if number(entity, "spawnflags", 0.) as u32 & FIRE_ONCE != 0 {
-                self.remove(id);
+                self.remove_entity(id);
             }
         }
         // Lift the spawn hold; the outputs just fired are delivered in this same tick.

@@ -62,18 +62,6 @@ pub fn can_be_selected(inv: &Inventory, weapons: &BTreeMap<String, Weapon>, name
         || inv.secondary_for(name, weapons) > 0
 }
 
-impl Inventory {
-    /// Every weapon, their ammunition and the suit; the crowbar in hand.
-    pub fn take_all(&mut self, weapons: &BTreeMap<String, Weapon>, time: f64) {
-        for name in weapons.keys() {
-            self.give(name, weapons, time);
-        }
-        self.refill_ammo(weapons);
-        self.suit = true;
-        self.give("weapon_crowbar", weapons, time);
-    }
-}
-
 impl Selection {
     pub fn new() -> Self {
         // The retail cvar hud_showemptyweaponslots defaults to 1.

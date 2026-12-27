@@ -1,0 +1,517 @@
+{
+  "id": "playtest_14_12_26",
+  "title": "14 Dec | 9 previous / 0 skip",
+  "map": "d1_trainstation_02",
+  "map_force_reload": true,
+  "continue_on_failure": true,
+  "on_start": [
+    "sv_cheats 1",
+    "give item_suit"
+  ],
+  "sequence": [
+    {
+      "id": "fonts",
+      "title": "Read HUD and caption text",
+      "on_start": [
+        "caption Sound on. Check upright letters, numbers and descenders: Gordon, oxygen, 0123456789. 9 goes back. Press 0 or run objectives skip to advance."
+      ]
+    },
+    {
+      "id": "handles",
+      "title": "Check both entrance levers",
+      "on_start": [
+        "setpos -3125 -2048 64",
+        "setang 0 180 0",
+        "caption Two handles should point away from the centre seam. Look from the side too."
+      ]
+    },
+    {
+      "id": "open",
+      "title": "Open the double door with %+use%",
+      "on_start": [
+        "caption Walk up and use the door. Rotation advances this step. If stuck, run objectives skip."
+      ],
+      "condition": {
+        "entity_moved": {
+          "targetname": "station_entrance",
+          "min_angle": 40
+        }
+      }
+    },
+    {
+      "id": "plain",
+      "title": "Check the plain door and lamp",
+      "on_start": [
+        "setpos -4513 -52 -26",
+        "setang 0 270 0",
+        "caption No lever on this door. Note how much of the cage is visible. Keep moving after one look."
+      ]
+    },
+    {
+      "id": "reflection",
+      "title": "Strafe past shiny plaza props",
+      "on_start": [
+        "setpos -1856 -920 0",
+        "setang -12 90 0",
+        "caption Face the shield barricade. Strafe and watch the metal plates for moving highlights, black patches or sudden changes."
+      ]
+    },
+    {
+      "id": "zoom",
+      "title": "Hold Z, pan, then release",
+      "on_start": [
+        "caption Look for smooth zoom, the suit overlay, slower aiming and normal view on release."
+      ]
+    },
+    {
+      "id": "toggle",
+      "title": "Check toggle_zoom twice",
+      "on_start": [
+        "caption Run toggle_zoom in the console. Close it and check the view. Repeat to return to normal."
+      ]
+    },
+    {
+      "id": "keys",
+      "title": "Inspect Keyboard actions",
+      "on_start": [
+        "caption Open Options > Keyboard. Check zoom, flashlight, pause, screenshot and phys_swap. Cancel without changing your bindings."
+      ]
+    },
+    {
+      "id": "console",
+      "title": "Check command lookup",
+      "on_start": [
+        "caption Try cvarlist, then bind z to inspect its binding. Check that the console reports the current action."
+      ]
+    },
+    {
+      "id": "wrap_cvar",
+      "title": "Check incrementvar wrapping",
+      "on_start": [
+        "caption Run incrementvar sv_cheats 0 1 1 twice. Check that it wraps off and back on. Leave sv_cheats at 1."
+      ]
+    },
+    {
+      "id": "bind",
+      "title": "Bind and test cvarlist",
+      "on_start": [
+        "caption Check bind F8 first. If free, run bind F8 cvarlist. Close the console, press F8, then reopen it to find the list. Use a free key if F8 is taken."
+      ]
+    },
+    {
+      "id": "unbind",
+      "title": "Remove the temporary binding",
+      "on_start": [
+        "caption Only for the key you just assigned, run unbind F8 then bind F8. Check that it is unbound. Substitute your chosen key."
+      ]
+    },
+    {
+      "id": "hud",
+      "title": "Hide and restore the HUD",
+      "on_start": [
+        "caption Run cl_drawhud 0, close the console, then run cl_drawhud 1 before pressing 0."
+      ]
+    },
+    {
+      "id": "jpeg",
+      "title": "Take one screenshot",
+      "on_start": [
+        "caption Try F5 or jpeg. Check that the console reports a capture."
+      ]
+    },
+    {
+      "id": "light_on",
+      "title": "Turn the flashlight on",
+      "on_start": [
+        "caption Check the beam on a nearby wall. If unavailable use objectives skip."
+      ],
+      "condition": {
+        "flashlight": {
+          "on": true
+        }
+      }
+    },
+    {
+      "id": "light_off",
+      "title": "Turn the flashlight off",
+      "on_start": [
+        "caption Check that the beam disappears."
+      ],
+      "condition": {
+        "flashlight": {
+          "on": false,
+          "require_change": true
+        }
+      }
+    },
+    {
+      "id": "god",
+      "title": "Check god mode feedback",
+      "on_start": [
+        "sv_cheats 1",
+        "caption Run god twice. Check both console messages and leave it off."
+      ],
+      "map": "d1_canals_01",
+      "map_force_reload": true
+    },
+    {
+      "id": "buddha",
+      "title": "Check buddha mode feedback",
+      "on_start": [
+        "caption Run buddha twice. Check both console messages and leave it off."
+      ]
+    },
+    {
+      "id": "yard",
+      "title": "Inspect the sunlit drum",
+      "on_start": [
+        "sv_cheats 1",
+        "setpos 704 -5876 514",
+        "setang 32 270 0",
+        "caption Look between the two rings. Dents should catch the light without plastic shine."
+      ]
+    },
+    {
+      "id": "angle",
+      "title": "Compare the drum from the side",
+      "on_start": [
+        "setpos 748 -5892 514",
+        "setang 32 225 0",
+        "caption Check the same dents from this angle. Watch the bright edge for washed-out detail."
+      ]
+    },
+    {
+      "id": "scrape",
+      "title": "Push a drum along the ground",
+      "on_start": [
+        "caption Listen for a continuous scrape while it slides. It should stop at rest, without repeated impact clicks."
+      ]
+    },
+    {
+      "id": "bank",
+      "title": "Walk straight along the bank",
+      "on_start": [
+        "setpos 742 -1000 -82",
+        "setang 0 90 0",
+        "caption Keep walking forward through shallow water. Check for hitches. If blocked use objectives skip."
+      ],
+      "condition": {
+        "reach": {
+          "pos": [
+            620,
+            80,
+            -90
+          ],
+          "radius": 180
+        }
+      }
+    },
+    {
+      "id": "sprint",
+      "title": "Sprint back along the bank",
+      "on_start": [
+        "setpos 742 -1000 -82",
+        "setang 0 90 0",
+        "caption Compare walking and sprinting. Watch for a catch at shallow steps."
+      ],
+      "condition": {
+        "reach": {
+          "pos": [
+            620,
+            80,
+            -90
+          ],
+          "radius": 180
+        }
+      }
+    },
+    {
+      "id": "wade",
+      "title": "Wade in and back out",
+      "on_start": [
+        "setpos 925 2345 22",
+        "setang 16 244 0",
+        "caption Walk down the bank and back. Look for a small ripple on gentle entry and an exit splash."
+      ]
+    },
+    {
+      "id": "drop",
+      "title": "Watch and listen on landing",
+      "on_start": [
+        "setpos 650 0 56",
+        "setang 60 90 0",
+        "caption A fast drop should produce spray and a splash sound."
+      ]
+    },
+    {
+      "id": "bottom",
+      "title": "Walk across the submerged floor",
+      "on_start": [
+        "setpos 595 420 -85",
+        "setang 20 65 0",
+        "caption Hold crouch to descend. Walk forward and sideways without stuttering. Surface for air."
+      ]
+    },
+    {
+      "id": "rise",
+      "title": "Swim up from the canal bed",
+      "on_start": [
+        "setpos 650. 568 -158",
+        "setang 0 90 0",
+        "caption Hold crouch until you reach the bed. Hold Jump to surface. Check that you rise cleanly and recover oxygen."
+      ]
+    },
+    {
+      "id": "pallet",
+      "title": "Board the pallet",
+      "on_start": [
+        "setpos 870 -272 -149",
+        "setang 0 180 0",
+        "caption Move forward and jump aboard. The pallet should dip and tilt under your weight. Step off and watch it settle."
+      ]
+    },
+    {
+      "id": "crate",
+      "title": "Board the crate",
+      "on_start": [
+        "setpos 608 -436 -149",
+        "setang 0 0 0",
+        "caption Move forward and jump aboard. The crate should give way under your weight. Step off and watch it settle."
+      ]
+    },
+    {
+      "id": "boat",
+      "title": "Board the boat",
+      "on_start": [
+        "setpos 655 200 -149",
+        "setang 0 0 0",
+        "caption Move forward and jump aboard. The boat should stay afloat and tilt under an off-centre load. Step off and watch it settle."
+      ]
+    },
+    {
+      "id": "motion",
+      "title": "Check the boat while fixed",
+      "on_start": [
+        "setpos 655 200 -149",
+        "setang 0 0 0",
+        "ent_fire canal_boat_boat DisableMotion",
+        "caption Try nudging the boat. It should stay fixed until the next step."
+      ]
+    },
+    {
+      "id": "release",
+      "title": "Move the released boat",
+      "on_start": [
+        "setpos 655 200 -149",
+        "setang 0 0 0",
+        "ent_fire canal_boat_boat EnableMotion",
+        "caption Motion is enabled. Nudge the boat until it moves or tilts. If it stays put use objectives skip."
+      ],
+      "condition": {
+        "entity_moved": {
+          "targetname": "canal_boat_boat",
+          "min_dist": 80,
+          "min_angle": 8
+        }
+      }
+    },
+    {
+      "id": "carry",
+      "title": "Carry and release floating debris",
+      "on_start": [
+        "setpos 620 1060 -100",
+        "setang 0 125 0",
+        "give weapon_physcannon",
+        "caption Check Gravity Gun pickup of a crate or box. Held props should follow smoothly. Release and watch buoyancy return."
+      ]
+    },
+    {
+      "id": "density",
+      "title": "Compare floating and sinking props",
+      "on_start": [
+        "sv_cheats 1",
+        "setpos 650 0 -149",
+        "setang 10 90 0",
+        "spawn_at prop_physics model models/props_junk/CinderBlock01a.mdl pos 610 96 -60",
+        "spawn_at prop_physics model models/props_junk/metal_paintcan001a.mdl pos 650 96 -60",
+        "spawn_at prop_physics model models/props_junk/MetalBucket01a.mdl pos 690 96 -60",
+        "caption A cinder block, paint can and bucket drop ahead. They should sink, unlike the floating wood. Check that different props settle at different depths."
+      ]
+    },
+    {
+      "id": "waist",
+      "title": "Check waist-deep game feedback",
+      "on_start": [
+        "setpos 650 0 -149",
+        "setang 0 0 0",
+        "impulse 101",
+        "caption At the surface compare the SMG HUD and sound to dry ground. Remember that result for the submerged check."
+      ]
+    },
+    {
+      "id": "water_gate",
+      "title": "Check submerged action restrictions",
+      "on_start": [
+        "setpos 650 1400 -126",
+        "setang 0 0 0",
+        "caption Compare submerged SMG feedback to waist depth. Blocked actions should not spend ammo. Surface for air."
+      ]
+    },
+    {
+      "id": "water_speed",
+      "title": "Compare underwater projectile timing",
+      "on_start": [
+        "caption Check the in-game crossbow effect in deep and waist-deep water. Travel should look slower underwater. Skip if unavailable."
+      ]
+    },
+    {
+      "id": "swap",
+      "title": "Check phys_swap and return",
+      "on_start": [
+        "caption Try phys_swap twice. Check that the previous selection returns after the temporary physics tool."
+      ]
+    },
+    {
+      "id": "pulse",
+      "title": "Watch the vortigaunt lab's pulsing glow",
+      "on_start": [
+        "setpos 620 2200 -80",
+        "setang -10 85 0",
+        "caption Get inside the boxcar. Watch the small blue glow beside the wall map for several seconds: it should pulse softly rather than show an opaque square."
+      ]
+    },
+    {
+      "id": "wake",
+      "title": "Check the fixed pallet",
+      "on_start": [
+        "setpos 580 2898 -60",
+        "setang 0 0 0",
+        "give weapon_physcannon",
+        "caption Check pickup before and after waking the pallet. It should respond once released from its motion lock."
+      ]
+    },
+    {
+      "id": "geiger",
+      "title": "Listen near the radiation pool",
+      "map": "d1_canals_05",
+      "map_force_reload": true,
+      "on_start": [
+        "sv_cheats 1",
+        "setpos 4224 3880 -473",
+        "setang 20 270 0",
+        "caption Walk to the glowing pool ahead and back away. Clicks should become more frequent nearby and stop at distance."
+      ]
+    },
+    {
+      "id": "flicker",
+      "title": "Watch the small flickering brush",
+      "map": "d3_c17_03",
+      "map_force_reload": true,
+      "on_start": [
+        "sv_cheats 1",
+        "setpos 913 7583 -240",
+        "setang 0 90 0",
+        "caption Look straight ahead for several cycles. Check irregular flicker rather than a solid rectangle. Skip if obscured."
+      ]
+    },
+    {
+      "id": "strip_off",
+      "title": "Check inventory before the field",
+      "map": "d3_citadel_03",
+      "map_force_reload": true,
+      "on_start": [
+        "sv_cheats 1",
+        "setpos 7725 -1337 2153",
+        "setang 0 0 0",
+        "give item_battery",
+        "give weapon_crowbar",
+        "ent_fire weapon_strip Disable",
+        "caption The strip field starts disabled. Confirm that the suit and inventory are visible before continuing."
+      ]
+    },
+    {
+      "id": "strip_on",
+      "title": "Check inventory removal and blocked pickups",
+      "on_start": [
+        "ent_fire weapon_strip Enable",
+        "caption The enabled field should clear inventory while preserving the suit and charge. Stay inside and check that nearby pickups cannot refill the inventory."
+      ]
+    },
+    {
+      "id": "strip_exit",
+      "title": "Check pickup recovery",
+      "on_start": [
+        "setpos 7675 -1800 2140",
+        "setang 0 -90 0",
+        "spawn_at weapon_crowbar pos 7675 -1900 2140",
+        "spawn_at weapon_smg1 pos 7675 -1980 2140",
+        "caption The field is still enabled, but you are outside the strip room. Walk forward and pick up the crowbar and SMG in front of you: pickups work outside the enabled field."
+      ]
+    },
+    {
+      "id": "coast",
+      "title": "Listen for the coastal hazard",
+      "map": "d2_coast_01",
+      "map_force_reload": true,
+      "on_start": [
+        "sv_cheats 1",
+        "setpos -1724 -11804 476",
+        "setang 0 90 0",
+        "caption Listen for the leech loop and watch health. Press 0 promptly to exit the hazard."
+      ]
+    },
+    {
+      "id": "cloud",
+      "title": "Look up at the Citadel cloud",
+      "map": "ep1_background01",
+      "map_force_reload": true,
+      "on_start": [
+        "sv_cheats 1",
+        "ent_fire point_viewcontrol Disable",
+        "ent_fire point_viewcontrol Disable 0 1",
+        "setpos -8798 5772 -192",
+        "setang -70 16.5 0",
+        "caption Look for blended clouds with visible sky detail. No flat solid halo or dark rectangle. If the camera locks, run objectives skip."
+      ]
+    },
+    {
+      "id": "unlit",
+      "title": "Check the distant Citadel",
+      "on_start": [
+        "sv_cheats 1",
+        "ent_fire point_viewcontrol Disable",
+        "setpos -8798 5772 -192",
+        "setang -70 16.5 0",
+        "caption Pan across the skyline. Unlit parts should keep their brightness without local lighting or black patches."
+      ]
+    },
+    {
+      "id": "fx",
+      "title": "Watch the rotating sky glow",
+      "on_start": [
+        "sv_cheats 1",
+        "ent_fire point_viewcontrol Disable",
+        "setpos -8798 5772 -192",
+        "setang -70 16.5 0",
+        "caption Hold the view for several seconds. The glow should pulse while the cloud rotates."
+      ]
+    },
+    {
+      "id": "respawn",
+      "title": "Check recovery after death",
+      "on_start": [
+        "sv_cheats 1",
+        "global_set gordon_invulnerable 0",
+        "caption Run kill, release controls and press Jump to respawn. Check that this card returns and earlier checks stay closed. Then press 0."
+      ],
+      "map": "d1_trainstation_02"
+    },
+    {
+      "id": "wrap",
+      "title": "Finish and note missed checks",
+      "on_start": [
+        "caption Review objectives status. Press 0 to finish. Afterwards try changelevel d1_trainstation_02 and restore sv_cheats 0 if needed."
+      ]
+    }
+  ]
+}

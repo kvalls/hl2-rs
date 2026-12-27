@@ -47,7 +47,6 @@ def measure(scene, advanced, repeat):
         replay.CONFIG.unlink()
     replay.settings(video={"width": width, "height": height, "hdr": "none", "hdr_migrated": True,
                            "advanced": {"motion_blur": True, "motion_blur_viewmodel": advanced,
-                                        "motion_blur_world": advanced and os.environ.get("BLUR_TIER", "ultra") == "ultra",
                                         "antialiasing": aa, "vsync": False}})
     name = f"{scene}-{'advanced' if advanced else 'retail'}-{repeat}"
     path = replay.OUT / (scene + ".input.json")
@@ -73,7 +72,7 @@ def measure(scene, advanced, repeat):
     if not windows.get("dropped_windows"):
         replay.expect("profile window frame count", sum(w["frames"] for w in windows["windows"]), result["measured_frames"])
     monitor.metadata.update(adapter=run.report["render"].get("adapter"), backend=run.report["render"].get("backend"))
-    result["blur_tier"] = (os.environ.get("BLUR_TIER", "ultra") if advanced else "enabled")
+    result["blur_tier"] = ("advanced" if advanced else "enabled")
     result["environment"] = monitor.finish(replay.OUT/(name+".environment.json"), result, (width, height))
     replay.expect("uncapped background profiling", run.report["render"]["presentation"].get("background_profile_interval_ms"), 0.0)
     completion = run.report["render"]["presentation"].get("gpu_completion", {})
@@ -134,6 +133,7 @@ def main():
         median = lambda mode, key: statistics.median(r[key] for r in modes[mode])
         pairs = [pair_environment(a["environment"], b["environment"])
                  for a, b in zip(modes[False], modes[True])]
+        comparable = all(p["comparable"] for p in pairs)
         guards = {"mean": median(True, "mean_frame_ms") <= median(False, "mean_frame_ms")*1.2+0.25,
                   "p95": median(True, "p95_frame_ms_upper_bound") <= median(False, "p95_frame_ms_upper_bound")*1.25+1}
         iteration_stats = {name: {key: {
@@ -144,13 +144,14 @@ def main():
         ratios = [b["mean_frame_ms"]/a["mean_frame_ms"] for a, b in zip(modes[False], modes[True])]
         results[scene] = {"retail": modes[False], "advanced": modes[True], "environment_pairs": pairs,
                           "frame_time_ratio_advanced_to_retail": median(True, "mean_frame_ms")/median(False, "mean_frame_ms"),
-                          "performance_guards": guards, "iteration_statistics": iteration_stats,
+                          "performance_guards": guards if comparable else None,
+                          "observed_threshold_checks": guards, "iteration_statistics": iteration_stats,
                           "paired_frame_time_ratios": ratios, "median_paired_frame_time_ratio": statistics.median(ratios)}
-        if not all(guards.values()) or not all(p["comparable"] for p in pairs):
+        if not comparable or not all(guards.values()):
             failures.append(scene)
         (replay.OUT / "summary.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
         write_resource_report(replay.OUT / "resource-report.md", results)
-        print(scene, "guards", guards, "environment", pairs, flush=True)
+        print(scene, "guards", guards if comparable else "inconclusive", "environment", pairs, flush=True)
     if failures:
         raise replay.Failure("native-resolution blur not qualified: " + ", ".join(failures))
     print("blur performance guard passed for selected scenes:", ", ".join(scenes))

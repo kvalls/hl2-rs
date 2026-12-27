@@ -15,6 +15,7 @@ pub mod default_schedules;
 pub mod dropship;
 pub mod efficiency;
 pub mod enemy_choice;
+pub mod follow_schedules;
 pub mod gunner;
 pub mod headcrab;
 pub mod host;
@@ -37,6 +38,7 @@ pub mod standoff;
 pub mod state;
 pub mod talker;
 pub mod track_pather;
+pub mod turn;
 pub mod zombie;
 
 /// The next number in [0, 1) of a class's own dice.

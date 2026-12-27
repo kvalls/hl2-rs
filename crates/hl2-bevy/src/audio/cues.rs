@@ -1,8 +1,8 @@
 //! Sounds every map preloads besides those its entities, weapons and rigs name: HUD, player, pickup,
 //! impact and effect cues the simulation can ask for at any time.
 
-/// The host's own, by soundscript name or wave path.
-const FIXED: &[&str] = &[
+/// The fixed cues, by soundscript name or wave path.
+pub(super) const FIXED: &[&str] = &[
     "Player.WeaponSelectionMoveSlot",
     "Player.WeaponSelectionClose",
     "Player.WeaponSelected",
@@ -18,6 +18,8 @@ const FIXED: &[&str] = &[
     "HealthKit.Touch",
     "HealthVial.Touch",
     "ItemBattery.Touch",
+    "HL2Player.Use",
+    hl2_simulation::player_pickup::USE_DENY,
     "BaseCombatCharacter.AmmoPickup",
     "Player.FallDamage",
     "Player.FallGib",
@@ -25,8 +27,6 @@ const FIXED: &[&str] = &[
     "ui/buttonrollover.wav",
     "ui/buttonclick.wav",
     "ui/buttonclickrelease.wav",
-    "Grenade.Blip",
-    "Grenade.ImpactHard",
     "HL2Player.BurnPain",
     // hl2_player.cpp FlashlightTurnOn / FlashlightTurnOff.
     hl2_simulation::flashlight::SOUND_ON,
@@ -36,17 +36,6 @@ const FIXED: &[&str] = &[
     "Player.PlasmaDamage",
     "Player.SonicDamage",
     "Flesh.BulletImpact",
-    // weapon_crossbow.cpp CCrossbowBolt::BoltTouch.
-    "Weapon_Crossbow.BoltHitWorld",
-    "Weapon_Crossbow.BoltHitBody",
-    "Weapon_Crossbow.BoltSkewer",
-    // weapon_rpg.cpp CMissile::IgniteThink.
-    "Missile.Ignite",
-    // weapon_physcannon.cpp GetMotorSound (a looping CSoundPatch).
-    hl2_simulation::weapon_physcannon::MOTOR_SOUND,
-    // weapon_bugbait.cpp squeeze, grenade_bugbait.cpp splat.
-    "Weapon_Bugbait.Splat",
-    "GrenadeBugBait.Splat",
     // Metrocop baton hits (weapon_stunstick.txt SoundData melee_hit/melee_miss).
     "Weapon_StunStick.Melee_Hit",
     "Weapon_StunStick.Melee_Miss",
@@ -60,28 +49,3 @@ const FIXED: &[&str] = &[
     // props.cpp CBreakableProp::Break with PROPINTER_PHYSGUN_BREAK_EXPLODE.
     "PropaneTank.Burst",
 ];
-
-/// The fixed cues: the host's and those of every kind of creature and machine.
-pub(super) fn fixed() -> impl Iterator<Item = &'static str> {
-    FIXED
-        .iter()
-        .copied()
-        .chain(hl2_simulation::ai::zombie::SOUNDS.iter().copied())
-        .chain(hl2_simulation::ai::zombie::fast::SOUNDS.iter().copied())
-        .chain(hl2_simulation::ai::headcrab::SOUNDS.iter().copied())
-        .chain(
-            hl2_simulation::ai::attack_helicopter::SOUNDS
-                .iter()
-                .copied(),
-        )
-        .chain(hl2_simulation::ai::barnacle::SOUNDS.iter().copied())
-        .chain(hl2_simulation::ai::bird::SOUNDS.iter().copied())
-        .chain(hl2_simulation::ai::combine_camera::SOUNDS.iter().copied())
-        .chain(hl2_simulation::ai::dropship::sounds::NAMES)
-        .chain(hl2_simulation::ai::manhack::SOUNDS.iter().copied())
-        .chain(hl2_simulation::ai::scanner::SOUNDS.iter().copied())
-        .chain(hl2_simulation::fire::SOUNDS.iter().copied())
-        .chain(hl2_simulation::func_tank::SOUNDS.iter().copied())
-        .chain(hl2_simulation::impact_damage::SOUNDS.iter().copied())
-        .chain(hl2_simulation::vehicles::SOUNDS.iter().copied())
-}

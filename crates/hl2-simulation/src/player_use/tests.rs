@@ -72,18 +72,6 @@ fn a_button_is_found_under_and_beside_the_crosshair() {
 }
 
 #[test]
-fn a_door_is_found_under_and_beside_the_crosshair_but_not_out_of_reach() {
-    let door = |origin: &str, flags: &str| {
-        let door = vec![at("func_door_rotating", "*1", origin, flags)];
-        found(door, Vec3::X).map(|found| found.entity)
-    };
-    assert_eq!(door("60 0 64", "256"), Some(0));
-    assert_eq!(door("60 14 64", "256"), Some(0));
-    assert_eq!(door("100 0 64", "256"), None);
-    assert_eq!(door("60 0 64", "0"), None, "no Use Opens");
-}
-
-#[test]
 fn a_wall_hides_a_button_and_a_wheel_is_held() {
     let wheel = at("momentary_rot_button", "*1", "60 0 64", "1024");
     assert!(found(vec![wheel.clone()], Vec3::X).unwrap().held);
@@ -116,6 +104,57 @@ fn a_cover_passes_the_use_on_to_what_it_hangs_on() {
     assert_eq!(hit.entity, 0);
     // One that hangs on nothing takes the press and does nothing.
     assert_eq!(found(vec![lever, cover("")], Vec3::X).unwrap().entity, 1);
+}
+
+#[test]
+fn only_what_asks_for_it_tells_of_a_use() {
+    let tells = |class: &str, flags: &str| {
+        let output = ("OnPlayerUse", "witness,Kill,,0,-1");
+        let (world, mut scene, _) = map(vec![
+            entity(class, &[("spawnflags", flags), output]),
+            entity("info_target", &[("targetname", "witness")]),
+        ]);
+        scene.tell_use(&world, 0);
+        scene.tick(&world, Vec3::ZERO, 0.015);
+        scene.states[1].killed
+    };
+    assert!(tells("prop_physics", "256") && !tells("prop_physics", "0"));
+    assert!(tells("func_physbox", "524288") && !tells("func_physbox", "0"));
+    assert!(tells("npc_citizen", "0") && !tells("npc_zombie", "0"));
+}
+
+#[test]
+fn only_the_use_search_meets_player_clips() {
+    let slab = |contents| {
+        Brush::cuboid(
+            Vec3::new(40., -20., 40.),
+            Vec3::new(42., 20., 90.),
+            contents,
+        )
+    };
+    for (contents, stops) in [(0x10000, true), (0x20000, false)] {
+        let world = World {
+            brushes: vec![slab(contents)],
+            ..Default::default()
+        };
+        let physics = Physics::new(&world);
+        let half = Vec3::splat(4.);
+        assert_eq!(physics.use_ray(EYE, Vec3::X, 80.).is_some(), stops);
+        assert_eq!(physics.use_hull(EYE, Vec3::X, 80., half).is_some(), stops);
+        assert!(physics.pick_ray(EYE, Vec3::X, 80.).is_none());
+        assert!(physics.pick_hull(EYE, Vec3::X, 80., half).is_none());
+    }
+}
+
+#[test]
+fn a_flying_player_reaches_from_the_eye() {
+    let player = Player::new(Vec3::new(0., 0., -400.));
+    let (world, scene, physics) = map(vec![at("func_brush", "*1", "60 0 64", "0")]);
+    let found = |fly| {
+        let view = UseView::of(&player, EYE, Vec3::X, fly);
+        scene.find_use(&world, &physics, &view).is_some()
+    };
+    assert!(found(true) && !found(false));
 }
 
 #[test]

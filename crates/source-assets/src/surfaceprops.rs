@@ -131,6 +131,24 @@ pub fn impact_sound<'a>(
     Some(hard)
 }
 
+/// Source `PhysFrictionSound` (`physics_shared.cpp`): `scrapeSmooth` when the
+/// hit surface is smoother than `rough_threshold` and `scrapeSmooth` is set;
+/// otherwise `scrapeRough`. Hidden/sky `'X'` surfaces make no noise.
+pub fn scrape_sound<'a>(
+    surface: &'a SurfaceMaterial,
+    hit: Option<&SurfaceMaterial>,
+) -> Option<&'a str> {
+    if surface.game_material == Some('X') || hit.is_some_and(|h| h.game_material == Some('X')) {
+        return None;
+    }
+    if let (Some(hit), Some(smooth)) = (hit, surface.scrape_smooth.as_deref()) {
+        if hit.roughness_factor < surface.rough_threshold {
+            return Some(smooth);
+        }
+    }
+    surface.scrape_rough.as_deref()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -139,8 +157,12 @@ mod tests {
     const SYNTHETIC: &str = r#"
 "default" { "friction" "0.8" "elasticity" "0.25" "density" "2000"
   "audiohardnessfactor" "1.0" "impacthardthreshold" "0.5" "audiohardminvelocity" "0"
+  "audioroughnessfactor" "0.5" "scraperoughthreshold" "0.3"
+  "scrapesmooth" "Synthetic.SmoothDefault" "scraperough" "Synthetic.RoughDefault"
   "impacthard" "Synthetic.HardDefault" "impactsoft" "Synthetic.SoftDefault" "gamematerial" "C" }
 "crate" { "base" "default" "friction" "0.6" "density" "500" "audiohardnessfactor" "0.3"
+  "audioroughnessfactor" "0.2" "scraperoughthreshold" "0.4"
+  "scrapesmooth" "Synthetic.CrateSmooth" "scraperough" "Synthetic.CrateRough"
   "impacthard" "Synthetic.CrateHard" "impactsoft" "Synthetic.CrateSoft"
   "audiohardminvelocity" "300" }
 "crate_child" { "base" "crate" "elasticity" "0.1" }
@@ -184,5 +206,19 @@ mod tests {
             impact_sound(concrete, Some(child), 900.),
             Some("Synthetic.SoftDefault")
         );
+        // Scrape selection: child.roughThreshold is 0.4, concrete.roughness is 0.5 -> rough.
+        assert_eq!(
+            scrape_sound(child, Some(concrete)),
+            Some("Synthetic.CrateRough")
+        );
+        // Default has roughThreshold 0.3, child.roughness is 0.2 -> smooth.
+        assert_eq!(
+            scrape_sound(concrete, Some(child)),
+            Some("Synthetic.SmoothDefault")
+        );
+        // No hit surface falls back to rough; 'X' surfaces stay silent.
+        assert_eq!(scrape_sound(child, None), Some("Synthetic.CrateRough"));
+        assert_eq!(scrape_sound(child, Some(&table["sky"])), None);
+        assert_eq!(scrape_sound(&table["sky"], Some(concrete)), None);
     }
 }

@@ -1,4 +1,4 @@
-//! Auxiliary suit power and Episode Two's separate flashlight battery.
+//! Auxiliary suit power and the flashlight's separate battery.
 use super::font::PreparedText;
 use super::{
     number, HudFont, NumericHudEffects, NumericPanel, NumericProperty, PanelEffects, PanelLayout,
@@ -144,9 +144,8 @@ impl PowerHud {
                 ),
                 &[
                     &loc.text("#Valve_Hud_AUX_POWER"),
-                    &loc.text("#Valve_Hud_OXYGEN"),
-                    &loc.text("#Valve_Hud_FLASHLIGHT"),
                     &loc.text("#Valve_Hud_SPRINT"),
+                    &loc.text("#Valve_Hud_OXYGEN"),
                 ],
             ),
             icons: PreparedText::new(
@@ -176,17 +175,11 @@ impl PowerHud {
     }
 }
 
-/// What runs on the suit's power, in the order the panel names it (breather, flashlight, sprint).
-fn running(light: &Flashlight) -> [bool; 3] {
-    let power = &light.suit_power;
-    [
-        power.on(Device::Breather),
-        light.battery.is_none() && light.on,
-        power.on(Device::Sprint),
-    ]
-}
+/// What runs on the suit's power, in the order the panel names it, and its prepared label.
+const RUNNING: [(Device, usize); 2] = [(Device::Breather, 2), (Device::Sprint, 1)];
 
 impl PowerState {
+    /// What changed since the last frame, as `CHudSuitPower::OnThink` sees it.
     fn observe(
         &mut self,
         hud: &WeaponHud,
@@ -215,12 +208,15 @@ impl PowerState {
             effects.panels[NumericPanel::Flashlight as usize]
                 .set_rect(hud.power.battery_layout.rect_for(viewport));
         }
-        if light.battery.is_some() && !self.battery_initialized {
+        if !self.battery_initialized {
             start("SuitFlashlightOn", effects);
             self.battery_initialized = true;
         }
         let power = light.suit_power.power;
-        let devices = running(light).into_iter().filter(|on| *on).count();
+        let devices = RUNNING
+            .iter()
+            .filter(|(device, _)| light.suit_power.on(*device))
+            .count();
         let (count, enabled) = hud.power.bar.chunks(power);
         for event in self
             .transitions(power, devices, enabled <= count / 4, resized)
@@ -238,6 +234,13 @@ impl PowerState {
         low: bool,
         resized: bool,
     ) -> [Option<&'static str>; 3] {
+        // The display looks at the devices only when the power has changed: one that takes none
+        // (a sprint on the spot, or `sv_infinite_aux_power`) does not show, and need not hide.
+        let devices = if power == self.power {
+            self.devices
+        } else {
+            devices
+        };
         let charge = if power == self.power {
             None
         } else if power >= 100. && self.power < 100. {
@@ -282,13 +285,11 @@ impl WeaponHud {
             .state
             .borrow_mut()
             .observe(self, light, time, &mut effects);
-        if let Some(battery) = light.battery {
-            self.draw_battery(
-                battery,
-                light.on,
-                effects.panels[NumericPanel::Flashlight as usize],
-            );
-        }
+        self.draw_battery(
+            light.battery,
+            light.on,
+            effects.panels[NumericPanel::Flashlight as usize],
+        );
         self.draw_auxiliary(light, effects.panels[NumericPanel::SuitPower as usize]);
     }
     fn draw_auxiliary(&self, light: &Flashlight, panel: PanelEffects) {
@@ -318,10 +319,19 @@ impl WeaponHud {
             ),
             tint,
         );
-        let mut at = vec2(rect.x, rect.y) + self.power.device_pos * scale;
-        for (name, _) in (1..).zip(running(light)).filter(|(_, on)| *on) {
-            self.power.text.draw(name, at, tint);
-            at.y += self.power.device_gap * scale;
+        let mut label = vec2(
+            rect.x + self.power.device_pos.x * scale,
+            rect.y + self.power.device_pos.y * scale,
+        );
+        // The panel has room for the names only once it counts the devices.
+        if self.power.state.borrow().devices == 0 {
+            return;
+        }
+        for (device, name) in RUNNING {
+            if light.suit_power.on(device) {
+                self.power.text.draw(name, label, tint);
+                label.y += self.power.device_gap * scale;
+            }
         }
     }
 
@@ -361,7 +371,7 @@ impl WeaponHud {
         let state = self.power.state.borrow();
         let effects = self.numeric_effects.borrow();
         let panel = effects.panels[NumericPanel::SuitPower as usize];
-        serde_json::json!({"suit_power":state.power,"device":state.devices > 0,"devices":state.devices,"low":state.low,
+        serde_json::json!({"suit_power":state.power,"device":state.devices > 0,"low":state.low,
             "color":panel.color(NumericProperty::AuxPowerColor).to_array(),
             "rect":panel.rect().map(|r| [r.x,r.y,r.w,r.h]),"battery_initialized":state.battery_initialized})
     }

@@ -43,6 +43,39 @@ pub(super) fn ignored<'a, W: NpcCollisionWorld>(
     })
 }
 
+/// CheckStep's way out for a mover that starts inside the floor: a step height higher there is room,
+/// and he lands on what is under it (ep1_citadel_00: Alyx's climb ends 0.8 units inside the
+/// platform). None: he stands clear, or that high there is no room either.
+pub(super) fn lifted<W: NpcCollisionWorld>(
+    world: &W,
+    feet: Vec3,
+    ground: npc_probe::GroundConfig,
+    query: Query<'_>,
+) -> Option<Vec3> {
+    if npc_probe::fits(world, feet, ground.hull, query) {
+        return None;
+    }
+    let top = feet + Vec3::Z * ground.step_height;
+    let down = world.npc_trace_hull(top, feet, ground.hull, query);
+    let lands = !down.trace.start_solid && down.trace.fraction < 1. && !down.transient;
+    lands.then(|| top.lerp(feet, down.trace.fraction))
+}
+
+/// Where an actor starts that waited at `feet`: what it waited for may have left it inside the floor.
+pub(super) fn clear_start<W: NpcCollisionWorld>(
+    world: &W,
+    (actor, feet): (usize, Vec3),
+    ground: npc_probe::GroundConfig,
+    transients: &[npc_probe::ActorHull],
+) -> Vec3 {
+    let query = Query {
+        excluded_entities: &[actor],
+        transients,
+        ..Default::default()
+    };
+    lifted(world, feet, ground, query).unwrap_or(feet)
+}
+
 /// CheckStandPosition at the start of a move: Ok(true) when the start is shaky (hanging over an
 /// edge, with a floor in reach), which the move tolerates. An AI mover with nothing under it
 /// falls, as any MOVETYPE_STEP entity off the ground does (created in the air, or what held it up
@@ -85,8 +118,8 @@ pub(super) fn cannot_stand() -> GoalBlockReason {
 #[cfg(test)]
 mod tests {
     use super::super::tests::{cube, key, locomotion, make_controller, pose, request, world};
-    use super::super::{normal_human, GoalState, AI_SCENE};
-    use super::ignored;
+    use super::super::{normal_human, GoalState, MoveRequest, AI_SCENE};
+    use super::{ignored, lifted};
     use crate::npc_probe::{ground_move, ActorHull, Query};
     use crate::physics::Physics;
     use glam::Vec3;
@@ -154,6 +187,42 @@ mod tests {
         };
         assert_eq!(drops(AI_SCENE), [7]);
         assert!(drops(1).is_empty());
+    }
+
+    #[test]
+    fn an_actor_that_starts_inside_the_floor_steps_out_of_it() {
+        let floor = [cube(
+            Vec3::new(-500., -500., -50.),
+            Vec3::new(500., 500., 0.),
+        )];
+        let physics = Physics::new(&world(floor.to_vec()));
+        let ground = normal_human(1., 18., 1.).unwrap();
+        let lifted = |z: f32| lifted(&physics, Vec3::Z * z, ground, Query::default());
+        let feet = lifted(-0.8).expect("there is room above");
+        assert!(feet.z.abs() < 0.1, "{feet}");
+        assert!(lifted(1.).is_none(), "he stands clear");
+        assert!(lifted(-30.).is_none(), "too deep");
+        let mut controller = make_controller(None);
+        let start = pose(Vec3::Z * -0.8);
+        let status = controller.request(key(1), request(Vec3::X * 200.), start, &physics, &[]);
+        assert_eq!(status, GoalState::Moving);
+    }
+
+    #[test]
+    fn a_script_whose_actor_is_at_its_mark_does_not_ask_for_room() {
+        // Alyx stands against the van in ep1_citadel_00 when her roll begins.
+        let wall = [cube(Vec3::new(5., -500., 0.), Vec3::new(500., 500., 200.))];
+        let physics = Physics::new(&world(wall.to_vec()));
+        let ask = |yaw: Option<f32>, x: f32| {
+            let request = MoveRequest {
+                arrival_yaw: yaw,
+                ..request(Vec3::X * x)
+            };
+            make_controller(None).request(key(1), request, pose(Vec3::ZERO), &physics, &[])
+        };
+        assert_eq!(ask(Some(90.), 0.5), GoalState::Arrived);
+        assert!(matches!(ask(Some(90.), 2.), GoalState::Blocked(_)));
+        assert!(matches!(ask(None, 0.5), GoalState::Blocked(_)));
     }
 
     /// A floor ending at x = 0 above a pit.

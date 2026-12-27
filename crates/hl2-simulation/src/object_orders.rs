@@ -3,7 +3,7 @@
 //! carries them out after the scene's tick (Source SDK server/props.cpp CPhysicsProp,
 //! server/physobj.cpp CPhysBox, server/triggers.cpp CTriggerTeleport).
 
-use crate::entities::Scene;
+use crate::entities::{brush_triggers::motion::Motion, Scene};
 use crate::gameplay::{Inventory, Weapon};
 use crate::physics::{motion::Hold, Physics};
 use glam::{Quat, Vec3};
@@ -36,6 +36,11 @@ pub enum Order {
     Push {
         velocity: Vec3,
         once: bool,
+    },
+    /// CTriggerVPhysicsMotion: how a field changes this tick's motion of what is awake in it.
+    Motion {
+        motion: Motion,
+        wake: bool,
     },
 }
 
@@ -74,13 +79,20 @@ impl Inventory {
                 Order::DamageForces(on) => {
                     physics.motion.damage_forces.insert(id, on);
                 }
-                Order::Drop => self.drop_carried(weapons, physics, scene, world, id),
+                Order::Drop => self.let_go_of(id, weapons, (world, scene), physics),
                 Order::Move { origin, rotation } => physics.teleport_object(id, origin, rotation),
                 Order::Device(input) => scene.device_input(world, physics, id, input),
                 Order::Push { velocity, once } => {
                     let mass = physics.entity_mass(id).unwrap_or(100.).max(1.);
                     let share = if once { 1. } else { 100. * TICK / mass };
                     physics.add_entity_velocity(id, velocity * share, Vec3::ZERO);
+                }
+                Order::Motion { motion, wake } => {
+                    let held = self.physcannon.held == Some(id)
+                        || self.carry.as_ref().is_some_and(|grab| grab.entity == id);
+                    physics.move_in_field(id, wake, |velocity, turn| {
+                        motion.change(velocity, turn, held, TICK)
+                    });
                 }
             }
         }
@@ -98,21 +110,18 @@ impl Inventory {
     }
 
     /// The player lets go of `id`, whether a hand or the gravity gun holds it.
-    fn drop_carried(
+    fn let_go_of(
         &mut self,
-        weapons: &BTreeMap<String, Weapon>,
-        physics: &mut Physics,
-        scene: &mut Scene,
-        world: &World,
         id: usize,
+        weapons: &BTreeMap<String, Weapon>,
+        (world, scene): (&World, &mut Scene),
+        physics: &mut Physics,
     ) {
         if self.carry.as_ref().is_some_and(|grab| grab.entity == id) {
             self.carry_shutdown(weapons, physics, scene, world, false);
         }
         if self.physcannon.held == Some(id) {
-            if let Some(weapon) = weapons.get("weapon_physcannon") {
-                self.detach(physics, scene, weapon, world, true, false);
-            }
+            self.physcannon_release(physics, scene, world, false);
         }
     }
 }

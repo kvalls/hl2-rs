@@ -1,14 +1,16 @@
 //! The default plugin set configured from the command line, the host systems and the final report.
 use super::{
     Options, Status, assets, audio, camera, campaign, canvas_renderer, console_host, effects, eyes,
-    flashlight, material_proxies, monitor, monitors, rendering, runtime_props, save_capture, setup,
+    flashlight, material_proxies, material_slots, monitor, monitors, rendering, runtime_npcs,
+    runtime_props, runtime_weapons, save_capture, setup,
+    simulation::{Simulation, shots},
     sky, studio_decals, tonemap, video, visibility,
 };
 use anyhow::{Result, bail};
 use bevy::app::PluginGroupBuilder;
 use bevy::prelude::{
     App, AppExit, AssetPlugin, DefaultPlugins, IVec2, IntoScheduleConfigs, Last, PluginGroup,
-    PostUpdate, PreUpdate, RunFixedMainLoop, Startup, TransformSystems, Update, Window,
+    PostUpdate, PreUpdate, Res, RunFixedMainLoop, Startup, TransformSystems, Update, Window,
     WindowPlugin, default, resource_exists,
 };
 use bevy::window::WindowResolution;
@@ -18,6 +20,7 @@ pub(super) fn default_plugins(
     asset_root: &std::path::Path,
 ) -> PluginGroupBuilder {
     let default_plugins = DefaultPlugins
+        .set(crate::priority::task_pools())
         .set(bevy::log::LogPlugin {
             custom_layer: console_host::log_layer,
             ..default()
@@ -69,7 +72,12 @@ pub(super) fn default_plugins(
         // runs before AssetEventSystems and so before CalculateBounds) leaves no room for
         // `visibility::present` between CalculateBounds and VisibilityPropagate: PostUpdate
         // would not build.
-        .disable::<bevy::ui_widgets::MenuPlugin>();
+        .disable::<bevy::ui_widgets::MenuPlugin>()
+        // TextInputPlugin sets `Window::ime_enabled` every frame from whether a Bevy
+        // `EditableText` has focus. The game has none (the console is drawn on the CPU canvas),
+        // so it turned macOS composition off each frame and the console lost dead-key quotes;
+        // `ui_system::native_text` owns that flag instead. The setup window keeps the plugin.
+        .disable::<bevy::ui_widgets::TextInputPlugin>();
     // Background runs have no operating-system window: without winit nothing is created on the
     // desktop or activated (winit activates the app on launch). Profiling runs uncapped;
     // ordinary background replays retain the fixed-rate loop.
@@ -149,6 +157,8 @@ pub(super) fn add_video_systems(app: &mut App) {
 }
 
 pub(super) fn add_presentation_systems(app: &mut App) {
+    rendering::drawing::install_previous_transforms(app);
+    app.init_resource::<rendering::actor_poses::ActorPoses>();
     visibility::add_systems(app);
     app.add_systems(
         RunFixedMainLoop,
@@ -159,29 +169,142 @@ pub(super) fn add_presentation_systems(app: &mut App) {
     .add_systems(
         PostUpdate,
         (
-            rendering::present_entities,
+            rendering::present_entities.run_if(crate::isolation::run_animation),
+            rendering::ropes::present_ropes,
             rendering::lod::switch_levels.after(rendering::present_entities),
+            rendering::variant_warmup::warm_hidden_variants.after(rendering::present_entities),
             rendering::present_weapons,
-            effects::present,
-            effects::present_gibs,
+            rendering::variant_warmup::warm_weapon_variants
+                .after(rendering::present_weapons)
+                .before(rendering::sync_viewmodel_camera)
+                .before(rendering::variant_warmup::warm_hidden_variants)
+                .run_if(resource_exists::<rendering::variant_warmup::VariantWarmup>),
+            rendering::variant_warmup::warm_world_variants
+                .before(rendering::variant_warmup::warm_hidden_variants)
+                .run_if(resource_exists::<rendering::variant_warmup::VariantWarmup>),
+            effects::warmup::warm_effect_variants
+                .before(rendering::variant_warmup::warm_hidden_variants)
+                .run_if(resource_exists::<rendering::variant_warmup::VariantWarmup>)
+                .run_if(crate::isolation::run_effects),
+            (
+                effects::present
+                    .after(rendering::present_entities)
+                    .run_if(crate::isolation::run_effects),
+                effects::present_gibs.run_if(crate::isolation::run_effects),
+                effects::present_shells
+                    .in_set(effects::PresentShellsSet)
+                    .run_if(crate::isolation::run_effects),
+            ),
             studio_decals::present,
-            sky::present,
+            sky::present.before(rendering::variant_warmup::warm_hidden_variants),
             monitors::present,
             monitors::present_materials,
+            crate::fog::present
+                .after(rendering::sync_viewmodel_camera)
+                .after(sky::present)
+                .after(monitors::present),
             eyes::attention_pvs,
             (
                 material_proxies::present,
-                material_proxies::present_modified,
+                material_proxies::tag_flipbooks,
+                material_proxies::present_modified.after(material_proxies::tag_flipbooks),
+                material_proxies::present_flipbooks.after(material_proxies::tag_flipbooks),
             ),
-            canvas_renderer::present.after(flashlight::update),
+            canvas_renderer::present
+                .after(flashlight::update)
+                .run_if(crate::isolation::run_hud),
+            canvas_renderer::warmup::warm_hud_variants.run_if(crate::isolation::run_hud),
             tonemap::update,
+            rendering::sync_viewmodel_camera
+                .after(rendering::present_weapons)
+                .after(effects::present)
+                .after(tonemap::update),
         )
             .before(TransformSystems::Propagate),
     )
     .add_systems(
         PostUpdate,
-        runtime_props::poll
-            .run_if(resource_exists::<runtime_props::RuntimeProps>)
+        (
+            runtime_props::poll
+                .run_if(resource_exists::<runtime_props::RuntimeProps>)
+                .before(rendering::present_entities),
+            runtime_weapons::poll
+                .run_if(resource_exists::<runtime_weapons::RuntimeWeapons>)
+                .before(rendering::present_weapons)
+                .before(rendering::present_entities),
+        ),
+    );
+    add_runtime_entity_systems(app);
+    app.add_plugins((rendering::detail_props::plugin, material_slots::plugin));
+    app.add_systems(Startup, setup)
+        .add_systems(
+            PostUpdate,
+            audio::queue
+                .after(canvas_renderer::present)
+                .before(TransformSystems::Propagate)
+                .run_if(crate::isolation::run_audio),
+        )
+        .add_systems(
+            Update,
+            (
+                console_host::sync_sources,
+                console_host::drain_log,
+                console_host::apply_cursor_hint,
+            ),
+        );
+    add_closing_systems(app);
+}
+
+/// What looks at the finished frame.
+fn add_closing_systems(app: &mut App) {
+    app.add_systems(
+        Last,
+        (
+            (effects::observe, audio::observe).before(monitor::monitor),
+            monitor::monitor,
+            video::skip_covered_outputs,
+        ),
+    );
+    if app.world().resource::<Simulation>().scripted() {
+        let asked = |simulation: Res<Simulation>| simulation.shots.busy();
+        app.add_systems(Last, shots::advance.run_if(asked).before(monitor::monitor));
+    }
+}
+
+/// Swaps of the map's content and live edits to it, then the draws that follow them.
+fn add_map_edit_systems(app: &mut App) {
+    app.add_systems(
+        PostUpdate,
+        crate::world_swap::poll
+            .run_if(resource_exists::<crate::world_swap::WorldSwaps>)
+            .before(crate::runtime_materials::poll),
+    )
+    .add_systems(
+        PostUpdate,
+        crate::runtime_materials::poll
+            .run_if(resource_exists::<crate::runtime_materials::RuntimeMaterials>)
+            .before(rendering::refresh_world_draws)
+            .before(rendering::refresh_brush_draws),
+    )
+    .add_systems(
+        PostUpdate,
+        (
+            rendering::refresh_world_draws,
+            rendering::refresh_brush_draws.before(runtime_props::poll),
+            rendering::retune_draws.after(crate::world_swap::poll),
+        )
+            .run_if(resource_exists::<crate::gameplay::Gameplay>)
+            .before(rendering::present_entities),
+    );
+}
+
+fn add_runtime_entity_systems(app: &mut App) {
+    add_map_edit_systems(app);
+    app.add_systems(
+        PostUpdate,
+        runtime_npcs::poll
+            .run_if(resource_exists::<runtime_npcs::RuntimeNpcs>)
+            .before(rendering::spawn_runtime_draws)
             .before(rendering::present_entities),
     )
     .add_systems(
@@ -202,13 +325,19 @@ pub(super) fn add_presentation_systems(app: &mut App) {
     )
     .add_systems(
         PostUpdate,
+        rendering::apply_skybox_layers
+            .after(rendering::swap_runtime_bodies)
+            .before(rendering::present_entities),
+    )
+    .add_systems(
+        PostUpdate,
         rendering::present_ragdoll_fades.after(rendering::present_entities),
     )
     .add_systems(
         PostUpdate,
         (
             rendering::present_render_colors,
-            rendering::apply_lightstyles,
+            rendering::apply_lightstyles.run_if(crate::isolation::run_lightstyles),
         )
             .after(rendering::present_entities),
     )
@@ -217,37 +346,36 @@ pub(super) fn add_presentation_systems(app: &mut App) {
         rendering::present_lighting
             .after(rendering::present_entities)
             .after(effects::present)
-            .before(TransformSystems::Propagate),
+            .before(TransformSystems::Propagate)
+            .run_if(crate::isolation::run_model_lighting),
     )
     .add_systems(
         PostUpdate,
         eyes::present
             .after(rendering::present_entities)
-            .before(TransformSystems::Propagate),
+            .before(TransformSystems::Propagate)
+            .run_if(crate::isolation::run_eyes),
     )
-    .add_systems(Startup, setup)
     .add_systems(
         PostUpdate,
-        audio::queue
-            .after(canvas_renderer::present)
-            .before(TransformSystems::Propagate),
+        rendering::breakable_surf::present
+            .before(bevy::camera::visibility::VisibilitySystems::CalculateBounds),
     )
-    .add_systems(Last, effects::observe.before(monitor::monitor))
-    .add_systems(Last, audio::observe.before(monitor::monitor))
     .add_systems(
-        Update,
+        PostUpdate,
         (
-            console_host::sync_sources,
-            console_host::drain_log,
-            console_host::save_history,
-            console_host::apply_cursor_hint,
-        ),
-    )
-    .add_systems(Last, monitor::monitor)
-    .add_systems(Last, video::skip_covered_outputs);
+            rendering::present_portal_windows,
+            rendering::adopt_render_colors,
+            rendering::present_render_fx,
+        )
+            .chain()
+            .after(visibility::present)
+            .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),
+    );
 }
 
 /// What the startup map reports; the worker replaces it after each map change.
+#[derive(Clone)]
 pub(super) struct MapSummary {
     map_name: String,
     revision: u32,
@@ -268,7 +396,7 @@ impl MapSummary {
                     .base_path
                     .as_ref()
                     .zip(material.base.as_ref())
-                    .map(|(key, image)| (key.clone(), image.bytes()))
+                    .map(|(key, image)| (key.clone(), image.data.len()))
             })
             .collect();
         Self {
@@ -288,6 +416,42 @@ impl MapSummary {
             ),
         }
     }
+}
+
+/// The startup map's summary, for the report written in the exit frame.
+#[derive(bevy::prelude::Resource)]
+pub(super) struct ExitSummary(pub(super) MapSummary);
+
+/// The frame the app exits: writes the run's captures and report ([`finish`]) and ends the process
+/// without dropping the app. Dropping it closes the CoreAudio output, which waits for the mixing
+/// callback to let go of the device lock; after a crowd fight that wait can last forever, the
+/// window gone and a core still busy. The operating system releases the device instead. Both
+/// trace files flush as they write.
+pub(super) fn exit_process(world: &mut bevy::prelude::World) {
+    let exit = world
+        .get_resource::<bevy::ecs::message::Messages<AppExit>>()
+        .and_then(|messages| messages.iter_current_update_messages().next().cloned());
+    let Some(exit) = exit else {
+        return;
+    };
+    if let Some(mut simulation) = world.get_resource_mut::<crate::simulation::Simulation>() {
+        simulation.with_extensions(|extension, _| extension.shutdown());
+    }
+    let status = world.resource::<Status>().clone();
+    let options = world.resource::<Options>().clone();
+    let summary = world.resource::<ExitSummary>().0.clone();
+    // The process exits without dropping resources: finish the trace file first.
+    if let Some(switch) = world.get_resource::<crate::performance::status::TraceSwitch>() {
+        (switch.0)(crate::performance::status::TraceCommand::Finish);
+    }
+    let code = match finish(&status, &options, summary, exit) {
+        Ok(()) => 0,
+        Err(error) => {
+            eprintln!("Error: {error:?}");
+            1
+        }
+    };
+    std::process::exit(code);
 }
 
 pub(super) fn finish(
@@ -360,4 +524,34 @@ pub(super) fn finish(
         bail!("requested monitor screenshot did not complete; inspect report/log");
     }
     Ok(())
+}
+
+/// `--timescale`: the virtual clock runs `scale` times faster, so the fixed 15 ms ticks (and
+/// everything on virtual time) come due that much sooner; one frame may run up to `scale` times
+/// the normal 50 ms of ticks. The ticks themselves, and their order, do not change.
+pub(crate) fn apply_timescale(app: &mut App, scale: f32) {
+    if scale == 1. {
+        return;
+    }
+    let mut time = app
+        .world_mut()
+        .resource_mut::<bevy::time::Time<bevy::time::Virtual>>();
+    time.set_relative_speed(scale);
+    time.set_max_delta(std::time::Duration::from_secs_f32(0.05 * scale));
+}
+
+#[cfg(test)]
+mod tests {
+    /// Bevy's text-input widget plugin would set `Window::ime_enabled` to false every frame
+    /// (no Bevy `EditableText` is focused in the game), which dropped the console's macOS
+    /// dead-key quotes; the game window leaves that flag to `ui_system::native_text`.
+    #[test]
+    fn game_plugins_leave_text_composition_to_the_console() {
+        let (options, _) =
+            super::Options::parse_from(Vec::new(), hl2_ui::config::Config::default()).unwrap();
+        let plugins = super::default_plugins(&options, std::path::Path::new("assets"));
+        assert!(plugins.contains::<bevy::ui_widgets::TextInputPlugin>());
+        assert!(!plugins.enabled::<bevy::ui_widgets::TextInputPlugin>());
+        assert!(plugins.enabled::<bevy::window::WindowPlugin>());
+    }
 }

@@ -69,6 +69,10 @@ pub trait VideoExtension: std::fmt::Debug + Send + Sync {
     fn projection(&self, view: f32, _default: f32, aspect: f32, _vertical: f32) -> f32 {
         2. * ((view.to_radians() / 2.).tan() / aspect.min(4. / 3.)).atan()
     }
+    /// The range `fov_desired` is used and set within.
+    fn fov_range(&self) -> (f32, f32) {
+        RETAIL_FOV_RANGE
+    }
     fn follows_window(&self, _video: &VideoSettings) -> bool {
         false
     }
@@ -86,8 +90,8 @@ pub trait VideoExtension: std::fmt::Debug + Send + Sync {
     fn selected_blur(&self, video: &AdvancedVideoSettings) -> usize {
         usize::from(video.motion_blur)
     }
-    /// A development status token for the motion blur combo.
-    fn blur_status(&self) -> Option<&'static str> {
+    /// A development status token for a Video > Advanced combo, overriding core's default status.
+    fn advanced_status(&self, _choice: AdvancedChoice) -> Option<&'static str> {
         None
     }
     /// The viewmodel framing profiles this policy offers.
@@ -125,6 +129,9 @@ pub trait VideoExtension: std::fmt::Debug + Send + Sync {
         resolution
     }
 }
+/// Retail's `fov_desired` bounds: the installed `FovSlider` (`hl2/resource/optionssubvideoadvanceddlg.res`,
+/// `minvalue` 75, `maxvalue` 110, no out-of-range values).
+pub const RETAIL_FOV_RANGE: (f32, f32) = (75., 110.);
 /// The viewmodel field of view without a policy that changes it.
 pub const RETAIL_VIEWMODEL_FOV: f32 = hl2_simulation::viewmodel_effects::VIEWMODEL_FOV;
 

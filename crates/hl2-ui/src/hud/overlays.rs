@@ -24,18 +24,26 @@ pub(super) struct Overlays {
     pictures: materials::Pictures,
     /// env_message's titles.txt messages (CHudMessage).
     messages: messages::HudMessages,
+    /// HEV suit zoom vignette and reticle (`CHudZoom`).
+    pub(super) zoom: super::zoom::HudZoom,
 }
 
 impl Overlays {
     pub(super) fn load(
         vfs: &Vfs,
-        (fonts, face, icons, loc): (
+        (fonts, face, icons, loc, layout_root, scheme): (
             &Entry,
             FontFace,
             FontFace,
             &crate::gameui::localize::Localization,
+            &Entry,
+            &Entry,
         ),
     ) -> Self {
+        let colors = scheme
+            .get("Colors")
+            .or_else(|| scheme.get("BaseSettings"))
+            .unwrap_or(scheme);
         Self {
             fades: MutexCell::new(Default::default()),
             credits: CreditsParams::load(vfs),
@@ -43,6 +51,7 @@ impl Overlays {
             credits_logo: HudFont::read(fonts, "CreditsIcons", icons, 34.),
             pictures: Default::default(),
             messages: messages::HudMessages::load(vfs, fonts, face, loc),
+            zoom: super::zoom::HudZoom::load(vfs, layout_root, colors),
         }
     }
 }

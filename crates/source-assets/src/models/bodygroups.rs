@@ -1,5 +1,5 @@
 //! Which entities change their body at runtime, and the body values that gives.
-use super::{body_parts, read_model_body, set_body_value, ModelReport};
+use super::{body_parts, read_model_body, runtime_skins::sent_input, BodyPart, ModelReport};
 use crate::vpk::Vfs;
 use modkit_core::{Entity, ModelInstance, World};
 use std::collections::{BTreeMap, BTreeSet};
@@ -43,12 +43,11 @@ impl GivenBodies {
     pub fn of(world: &World) -> Self {
         let mut given = Self::default();
         for (_, value) in world.entities.iter().flat_map(|e| &e.properties) {
-            let mut fields = value.split([',', '\x1b']).map(str::trim);
-            let (Some(target), Some(input)) = (fields.next(), fields.next()) else {
+            let Some((target, input, body)) = sent_input(value) else {
                 continue;
             };
-            let body = fields.next().and_then(|body| body.parse().ok());
-            if let (true, Some(body)) = (input.eq_ignore_ascii_case("SetBodyGroup"), body) {
+            let sets = input.eq_ignore_ascii_case("SetBodyGroup");
+            if let (true, Ok(body)) = (sets, body.parse()) {
                 let bodies = given.0.entry(target.to_lowercase()).or_default();
                 bodies.insert(body);
             }
@@ -125,16 +124,129 @@ pub(super) fn append_variants(world: &mut World, vfs: &Vfs, report: &mut ModelRe
                 continue;
             }
             match read_model_body(vfs, &path, instance.skin, body) {
-                Ok(surfaces) => _ = world.model_assets.insert(key, surfaces),
+                Ok(mut surfaces) => {
+                    modkit_core::look::dress(&instance.look, &mut surfaces);
+                    world.model_assets.insert(key, surfaces);
+                }
                 Err(e) => report.errors.push(format!("{key}: {e:#}")),
             }
         }
     }
 }
 
+/// Apply the class's initial bodygroups before choosing the model asset.
+pub fn entity_body(vfs: &Vfs, entity: &modkit_core::Entity, entity_id: usize, model: &str) -> i32 {
+    let mut body = entity
+        .get("body")
+        .and_then(|b| b.trim().parse().ok())
+        .unwrap_or(0);
+    let class = entity.class();
+    if !matches!(
+        class,
+        "prop_door_rotating"
+            | "npc_zombie"
+            | "npc_zombie_torso"
+            | "npc_fastzombie"
+            | "npc_fastzombie_torso"
+            | "npc_poisonzombie"
+            | "item_ammo_crate"
+    ) {
+        return body;
+    }
+    let group_one = if class == "prop_door_rotating" {
+        let hardware = entity
+            .get("hardware")
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(0);
+        if body == 0 && hardware == 0 {
+            return body;
+        }
+        hardware
+    } else {
+        1
+    };
+    let Some(parts) = vfs
+        .read(&model.replace('\\', "/"))
+        .ok()
+        .flatten()
+        .and_then(|data| body_parts(&data).ok())
+    else {
+        return body;
+    };
+    body = set_bodygroup(&parts, body, 1, group_one);
+    if class == "item_ammo_crate" {
+        return body;
+    }
+    if class == "npc_poisonzombie" {
+        let crabs = entity
+            .get("crabcount")
+            .and_then(|c| c.trim().parse::<i32>().ok())
+            .filter(|c| *c > 0)
+            .unwrap_or(3)
+            .min(3);
+        let mask = match crabs {
+            1 => [0x01, 0x02, 0x04][entity_id % 3],
+            2 => [0x03, 0x05, 0x06][entity_id % 3],
+            _ => 7,
+        };
+        for i in 0..3 {
+            body = set_bodygroup(&parts, body, 2 + i, i32::from(mask & (1 << i) != 0));
+        }
+    }
+    body
+}
+
+/// CBaseAnimating::SetBodygroup -> ::SetBodygroup: the body value with `group` set to
+/// `value` (unknown groups or values leave `body` unchanged).
+pub fn set_bodygroup(parts: &[BodyPart], body: i32, group: usize, value: i32) -> i32 {
+    let Some(part) = parts.get(group) else {
+        return body;
+    };
+    set_body_value((part.models, part.base), body, value)
+}
+
+/// ::SetBodygroup for one body part given as (submodel count, base).
+pub fn set_body_value((models, base): (usize, i32), body: i32, value: i32) -> i32 {
+    let models = models as i32;
+    if value < 0 || value >= models || base <= 0 {
+        return body;
+    }
+    let current = (body / base) % models;
+    body - current * base + value * base
+}
+
+/// ::GetBodygroup for one body part given as (submodel count, base).
+pub fn body_value((models, base): (usize, i32), body: i32) -> i32 {
+    if models <= 1 || base <= 0 {
+        0
+    } else {
+        (body / base).rem_euclid(models as i32)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires installed Half-Life 2"]
+    fn door_hardware_selects_the_authored_group() {
+        let root = crate::install::discover().unwrap();
+        let vfs = Vfs::mount_game(&root, "hl2").unwrap();
+        for (body, hardware, expected) in [("0", "1", 1), ("1", "0", 0), ("1", "99", 1)] {
+            let door = modkit_core::Entity {
+                properties: vec![
+                    ("classname".into(), "prop_door_rotating".into()),
+                    ("body".into(), body.into()),
+                    ("hardware".into(), hardware.into()),
+                ],
+            };
+            assert_eq!(
+                entity_body(&vfs, &door, 0, "models/props_c17/door01_left.mdl"),
+                expected
+            );
+        }
+    }
 
     /// manhack.mdl's body parts as (models, base): Body, Blade (none or the blade) and
     /// BladeBlur (none or the blur). SpinBlades shows the blade alone, both, or the blur
@@ -191,6 +303,7 @@ mod tests {
                 solid: true,
                 solid_mode: None,
                 entity: Some(1),
+                look: Default::default(),
             };
             GivenBodies::of(&world).drawable(&world, &bars)
         };

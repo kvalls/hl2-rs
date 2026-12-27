@@ -1,24 +1,36 @@
 //! Partial HL2 weapon behavior, reconstructed from installed scripts and the singleplayer SDK.
 //! Projectile attacks queue actual moving projectiles, independently of hitscan fire.
+mod ammunition;
+mod pickups;
+mod weapon_script;
 use crate::{
     entities::{NpcDamage, Scene},
     physics::Physics,
     projectiles::{Attacker, ProjectileSpawn},
 };
 use anyhow::{Context, Result};
-use glam::Vec3;
+use glam::{Mat4, Vec3};
 use modkit_core::World;
 use serde::{Deserialize, Serialize};
 use source_assets::{keyvalues, vpk::Vfs};
 use std::collections::BTreeMap;
 
-mod breaking;
 mod health;
-mod hits;
-mod pickups;
-pub use breaking::{brush_break_sound, Breakables};
-pub use health::{npc_health, npc_max_health, npc_spawn_health};
-pub use hits::{breakable_health, prop_data_of};
+pub(crate) mod hits;
+mod melee;
+use melee::melee_trace;
+mod precache;
+mod rebase;
+mod strip;
+mod suit_zoom;
+mod viewmodel;
+pub use health::{fall_damage, npc_health, npc_max_health, npc_spawn_health};
+pub use hits::{blood_color, breakable_health, bullet_impulse, prop_data_of, BloodColor};
+pub use pickups::PickupEvent;
+pub use precache::{extra_sound_cues, projectile_models, required_weapons, thrown_models};
+pub(crate) use viewmodel::activity_sequence;
+pub(crate) use weapon_script::duration;
+use weapon_script::{cone, fallback_duration, fire_rate, is_automatic};
 
 #[derive(Clone, Default)]
 pub struct Weapon {
@@ -29,6 +41,7 @@ pub struct Weapon {
     pub slot_position: usize,
     pub icon: String,
     pub viewmodel: String,
+    pub world_model: String,
     pub magazine: i32,
     pub default_clip: i32,
     pub ammo_type: String,
@@ -48,7 +61,7 @@ pub struct Weapon {
     pub no_autoswitch_to: bool,
     pub no_autoswitch_from: bool,
 }
-const IMPLEMENTED: [&str; 11] = [
+pub const IMPLEMENTED: [&str; 11] = [
     "weapon_crowbar",
     "weapon_pistol",
     "weapon_357",
@@ -98,15 +111,7 @@ pub fn definitions(vfs: &Vfs) -> Result<BTreeMap<String, Weapon>> {
         let script = keyvalues::parse(&String::from_utf8_lossy(&data))?;
         let root = script.first().context("empty weapon script")?;
         let value = |key| root.get(key).and_then(|e| e.text());
-        let sounds = root
-            .get("SoundData")
-            .map(|e| {
-                e.children()
-                    .iter()
-                    .filter_map(|entry| entry.text().map(|sound| (entry.key.clone(), sound.into())))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let sounds = weapon_script::sounds(root);
         let magazine: i32 = value("clip_size").context("clip size absent")?.parse()?;
         let ammo_type = value("primary_ammo").unwrap_or("None");
         let secondary_ammo_type = value("secondary_ammo").unwrap_or("None");
@@ -147,6 +152,10 @@ pub fn definitions(vfs: &Vfs) -> Result<BTreeMap<String, Weapon>> {
                     .unwrap_or_default()
                     .into(),
                 viewmodel: value("viewmodel").context("viewmodel absent")?.into(),
+                world_model: value("playermodel")
+                    .unwrap_or_default()
+                    .replace('\\', "/")
+                    .to_ascii_lowercase(),
                 weight: value("weight").and_then(|s| s.parse().ok()).unwrap_or(0),
                 no_autoswitch_to: value("autoswitchto").is_some_and(|s| s.trim() == "0"),
                 no_autoswitch_from: value("autoswitchfrom").is_some_and(|s| s.trim() == "0"),
@@ -238,75 +247,6 @@ pub(crate) struct EmptyFire {
     pub(crate) next_sound: f64,
 }
 
-/// CSingleplayRules::FlPlayerFallDamage with the HL2_DLL constants: damage grows linearly
-/// from the maximum safe fall speed (526.5) to 100 at the fatal speed (922.5).
-/// BloodColor() of an NPC class (SDK SetBloodColor): red, any other color (drawn with
-/// the YellowBlood decal by UTIL_BloodDecalTrace), or None for DONT_BLEED /
-/// BLOOD_COLOR_MECH.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BloodColor {
-    Red,
-    Yellow,
-}
-pub fn blood_color(class: &str) -> Option<BloodColor> {
-    match class {
-        "npc_cscanner"
-        | "npc_clawscanner"
-        | "npc_manhack"
-        | "npc_rollermine"
-        | "npc_turret_floor"
-        | "npc_turret_ceiling"
-        | "npc_turret_ground"
-        | "npc_combine_camera"
-        | "npc_strider"
-        | "npc_helicopter"
-        | "npc_combinegunship"
-        | "npc_combinedropship"
-        | "npc_dog"
-        | "npc_bullseye"
-        | "npc_enemyfinder"
-        | "npc_apcdriver" => None,
-        "npc_antlion"
-        | "npc_antlionguard"
-        | "npc_headcrab"
-        | "npc_headcrab_fast"
-        | "npc_headcrab_black"
-        | "npc_headcrab_poison"
-        | "npc_zombie"
-        | "npc_zombie_torso"
-        | "npc_fastzombie"
-        | "npc_fastzombie_torso"
-        | "npc_poisonzombie"
-        | "npc_zombine"
-        | "npc_barnacle"
-        | "npc_houndeye"
-        | "npc_vortigaunt" => Some(BloodColor::Yellow),
-        _ => Some(BloodColor::Red),
-    }
-}
-/// CAmmoDef DamageForce of the player's bullet ammo (hl2_gamerules.cpp BULLET_IMPULSE:
-/// ft/s x 12 x the grains' mass in kg x 3.5), kg in/s.
-pub fn bullet_impulse(ammo_type: &str) -> f32 {
-    let impulse = |grains: f32, feet_per_second: f32| {
-        let pounds = 0.002285 * grains / 16.;
-        feet_per_second * 12. * pounds * 0.453_592 * 3.5
-    };
-    match ammo_type.to_ascii_lowercase().as_str() {
-        "357" => impulse(800., 5000.),
-        "buckshot" => impulse(400., 1200.),
-        "airboatgun" => impulse(10., 600.),
-        "helicoptergun" => impulse(400., 1225.),
-        _ => impulse(200., 1225.), // Pistol, SMG1, AR2.
-    }
-}
-/// CBreakable's modifiers: func_breakdmg_bullet 0.5, func_breakdmg_club 1.5,
-/// func_breakdmg_explosive 1.25 (props.cpp convar defaults).
-const FUNC_BREAKABLE_DAMAGE: modkit_core::PropData = modkit_core::PropData {
-    dmg_bullets: 0.5,
-    dmg_club: 1.5,
-    dmg_explosive: 1.25,
-    ..modkit_core::PropData::DEFAULT
-};
 /// GetBreakableDamage (props.cpp) for a breakable with prop data (CBreakableProp,
 /// modifiers default 1): bullets x dmg.bullets (buckshot twice that), clubs x dmg.club,
 /// blasts x dmg.explosive, slash + crush x 10, time-based damage none.
@@ -337,11 +277,6 @@ pub fn breakable_damage(amount: f32, kind: u32, data: Option<&modkit_core::PropD
         damage = 0.;
     }
     damage
-}
-pub fn fall_damage(fall_speed: f32) -> f32 {
-    const MAX_SAFE: f32 = 526.5;
-    const FATAL: f32 = 922.5;
-    ((fall_speed - MAX_SAFE) * (100. / (FATAL - MAX_SAFE))).max(0.)
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -376,6 +311,10 @@ pub struct Inventory {
     pub suit: bool,
     pub active: String,
     pub owned: BTreeMap<String, i32>,
+    /// Player weapons whose assets the host has not loaded: touching one leaves it lying
+    /// (`takes_weapon`) until they are, so no weapon is held without its viewmodel.
+    #[serde(skip)]
+    pub pickup_blocked: std::collections::BTreeSet<String>,
     /// Existing reports/consumers retain this authoritative Pistol reserve.
     pub pistol_ammo: i32,
     pub reserve_ammo: BTreeMap<String, i32>,
@@ -383,6 +322,9 @@ pub struct Inventory {
     pub bullets: u64,
     pub hits: u64,
     pub kills: u64,
+    /// `(weapon class, victim class)` for each kill scored through [`Inventory::hit`].
+    #[serde(skip)]
+    pub kill_log: Vec<(String, String)>,
     #[serde(skip)]
     pub animation: String,
     #[serde(skip)]
@@ -410,9 +352,12 @@ pub struct Inventory {
     /// weapon_crossbow zoom, reload and charger state.
     #[serde(skip)]
     pub crossbow: crate::weapon_crossbow::CrossbowState,
-    /// CBasePlayer::SetFOV state (crossbow zoom); the host draws `view_fov`.
+    /// CBasePlayer::SetFOV state (crossbow/suit zoom); the host draws `view_fov`.
     #[serde(skip)]
     pub fov: crate::weapon_crossbow::FovRamp,
+    /// HEV suit zoom (`+zoom` / `toggle_zoom`).
+    #[serde(skip)]
+    pub suit_zoom: suit_zoom::SuitZoom,
     /// weapon_rpg guiding, laser dot and missile handle.
     #[serde(skip)]
     pub rpg: crate::weapon_rpg::RpgState,
@@ -444,17 +389,26 @@ pub struct Inventory {
     /// forwards them to its suit queue.
     #[serde(skip)]
     pub suit_updates: Vec<(String, f32)>,
+    /// Pickup history events emitted for `CHudHistoryResource`.
+    #[serde(skip)]
+    pub pickup_events: Vec<PickupEvent>,
     /// IN_DUCK for the frag roll, set by the host before tick.
     #[serde(skip)]
     pub ducking: bool,
+    /// Player immersion (0 dry, 1 feet, 2 waist, 3 eyes/underwater), set before weapons.
+    #[serde(skip)]
+    pub water_level: u8,
     burst: usize,
     pub(crate) last_shot: f64,
     penalty: f32,
     rng: u64,
+    /// The viewmodel sequence stream (`viewmodel`), apart from the spread stream.
+    vm_rng: u64,
 }
 impl Default for Inventory {
     fn default() -> Self {
         Self {
+            pickup_blocked: Default::default(),
             tracer_requests: Vec::new(),
             ar2_impacts: Vec::new(),
             tracer_count: 0,
@@ -474,6 +428,7 @@ impl Default for Inventory {
             bullets: 0,
             hits: 0,
             kills: 0,
+            kill_log: Vec::new(),
             animation: "idle01".into(),
             animation_at: 0.,
             delayed_attack: false,
@@ -491,6 +446,7 @@ impl Default for Inventory {
             frag: FragState::default(),
             crossbow: Default::default(),
             fov: Default::default(),
+            suit_zoom: Default::default(),
             rpg: Default::default(),
             bugbait: Default::default(),
             physcannon: Default::default(),
@@ -501,43 +457,18 @@ impl Default for Inventory {
             deferred_sounds: Vec::new(),
             idle_override: None,
             suit_updates: Vec::new(),
+            pickup_events: Vec::new(),
             ducking: false,
+            water_level: 0,
             burst: 0,
             last_shot: -1e30,
             penalty: 0.,
             rng: 1,
+            vm_rng: 1,
         }
     }
 }
 impl Inventory {
-    /// Retain remaining weapon deadlines when the destination map resets scene time.
-    /// Transient hit/spawn queues and held input belong to the old world.
-    pub fn rebase_clock(&mut self, old: f64, new: f64) {
-        let delta = new - old;
-        self.animation_at += delta;
-        self.next_attack += delta;
-        self.owner_attack_until += delta;
-        self.soonest_attack += delta;
-        self.last_shot += delta;
-        for time in self.next_secondary.values_mut() {
-            *time += delta;
-        }
-        for empty in self.empty_fire.values_mut() {
-            empty.next_sound += delta;
-        }
-        if let Some(time) = &mut self.ar2_charge_until {
-            *time += delta;
-        }
-        if let Some(reload) = &mut self.reload {
-            reload.at += delta;
-        }
-        self.impacts.clear();
-        self.blood.clear();
-        self.projectile_spawns.clear();
-        self.attack_input = None;
-        self.holding_attack = false;
-    }
-
     pub fn reserve_for(&self, class: &str, weapons: &BTreeMap<String, Weapon>) -> i32 {
         weapons
             .get(class)
@@ -550,58 +481,7 @@ impl Inventory {
             .map(|w| self.ammo(&w.secondary_ammo_type))
             .unwrap_or(0)
     }
-    pub(crate) fn ammo(&self, ammo_type: &str) -> i32 {
-        if ammo_type.eq_ignore_ascii_case("Pistol") {
-            self.pistol_ammo.max(0)
-        } else {
-            self.reserve_ammo
-                .get(ammo_type)
-                .copied()
-                .unwrap_or(0)
-                .max(0)
-        }
-    }
-    pub(crate) fn set_ammo(&mut self, ammo_type: &str, value: i32) {
-        if ammo_type.eq_ignore_ascii_case("Pistol") {
-            self.pistol_ammo = value.max(0);
-        } else if !ammo_type.eq_ignore_ascii_case("None") && !ammo_type.is_empty() {
-            self.reserve_ammo.insert(ammo_type.into(), value.max(0));
-        }
-    }
-    /// Returns rounds actually accepted, so full pickups remain in the map.
-    pub fn give_ammo(
-        &mut self,
-        ammo_type: &str,
-        amount: i32,
-        weapons: &BTreeMap<String, Weapon>,
-    ) -> i32 {
-        let Some((canonical, maximum)) = weapons.values().find_map(|w| {
-            if w.ammo_type.eq_ignore_ascii_case(ammo_type) && w.ammo_max > 0 {
-                Some((&w.ammo_type, w.ammo_max))
-            } else if w.secondary_ammo_type.eq_ignore_ascii_case(ammo_type)
-                && w.secondary_ammo_max > 0
-            {
-                Some((&w.secondary_ammo_type, w.secondary_ammo_max))
-            } else {
-                None
-            }
-        }) else {
-            return 0;
-        };
-        let old = self.ammo(canonical);
-        let added = amount.max(0).min((maximum - old).max(0));
-        self.set_ammo(canonical, old + added);
-        added
-    }
-    pub fn refill_ammo(&mut self, weapons: &BTreeMap<String, Weapon>) {
-        for w in weapons.values().filter(|w| w.ammo_max > 0) {
-            self.set_ammo(&w.ammo_type, w.ammo_max);
-        }
-        // Both developer loadouts use this path. Retail impulse101 grants these
-        // fixed quantities through GiveAmmo, which clamps them to skill.cfg carry limits.
-        self.give_ammo("SMG1_Grenade", 3, weapons);
-        self.give_ammo("AR2AltFire", 5, weapons);
-    }
+
     pub fn is_reloading(&self) -> bool {
         self.reload.is_some()
     }
@@ -675,8 +555,7 @@ impl Inventory {
         }
     }
     pub fn give(&mut self, class: &str, weapons: &BTreeMap<String, Weapon>, time: f64) {
-        if let Some(w) = weapons.get(class) {
-            self.own(class, w, weapons);
+        if self.insert_owned(class, weapons) {
             if self.active == class {
                 return;
             }
@@ -749,17 +628,6 @@ impl Inventory {
             self.rpg_holster(None);
         }
     }
-    /// Deploy the active weapon again (CPlayerPickupController::Shutdown), keeping the
-    /// last-weapon slot.
-    pub(crate) fn redeploy(&mut self, weapons: &BTreeMap<String, Weapon>, time: f64) {
-        let class = std::mem::take(&mut self.active);
-        if class.is_empty() {
-            return;
-        }
-        let previous = self.previous.clone();
-        self.give(&class, weapons, time);
-        self.previous = previous;
-    }
     pub fn tick(
         &mut self,
         world: &World,
@@ -828,9 +696,9 @@ impl Inventory {
             }
             // Found, whether or not he has a use for it.
             scene.fire(id, "OnCacheInteraction", usize::MAX);
-            let scale = scene.skill.ammo_quantity_scale();
-            let taken = (self.take_item(e.class(), weapons, scale))
-                .unwrap_or_else(|| self.take_weapon(e, weapons, scene.time));
+            let taken = self
+                .take_item(e.class(), weapons, scene.skill.ammo_quantity_scale())
+                .unwrap_or_else(|| self.take_weapon(e, weapons, scene));
             if taken {
                 pickups::taken(scene, id, e);
             }
@@ -1000,14 +868,14 @@ impl Inventory {
             play_sound(scene, w, "reload", world, &animation);
         }
     }
-    pub fn attack(
+    pub fn attack<'a>(
         &mut self,
         weapons: &BTreeMap<String, Weapon>,
         world: &World,
         scene: &mut Scene,
         physics: &mut Physics,
         eye: Vec3,
-        direction: Vec3,
+        direction: impl Into<crate::autoaim::PlayerAim<'a>>,
     ) {
         if self.health <= 0.
             || self.reload.is_some()
@@ -1025,7 +893,7 @@ impl Inventory {
             return;
         };
         if self.active == "weapon_rpg" {
-            self.rpg_fire(w, world, scene, physics, eye, direction);
+            self.rpg_fire(w, world, scene, physics, eye, direction.into());
             return;
         }
         let Some(&clip) = self.owned.get(&self.active) else {
@@ -1033,37 +901,15 @@ impl Inventory {
         };
         self.delayed_attack = false;
         if clip == 0 {
-            if is_automatic(&self.active) {
-                // Retail SMG1/AR2 share HandleFireOnEmpty: the first call
-                // clicks and latches; the next tries reload. Neither changes
-                // the primary deadline nor selects a dry-fire animation.
-                let empty = self.empty_fire.entry(self.active.clone()).or_default();
-                if empty.latched {
-                    self.try_automatic_empty_reload(weapons, scene, world);
-                } else {
-                    if scene.time > empty.next_sound {
-                        play_sound(scene, w, "empty", world, "");
-                        empty.next_sound = scene.time + 0.5;
-                    }
-                    empty.latched = true;
-                }
-            } else if self.ammo(&w.ammo_type) > 0 {
-                self.reload(weapons, scene, world);
-            } else if self.active == "weapon_crossbow" {
-                // HandleFireOnEmpty: the empty click (0.5 s apart); no dry-fire sequence.
-                let empty = self.empty_fire.entry(self.active.clone()).or_default();
-                if scene.time > empty.next_sound {
-                    play_sound(scene, w, "empty", world, "");
-                    empty.next_sound = scene.time + 0.5;
-                }
-            } else {
-                self.soonest_attack = scene.time + 0.2;
-                self.next_attack = scene.time + duration(world, w, "dryfire");
-                self.animate("dryfire", scene.time);
-                play_sound(scene, w, "empty", world, "dryfire");
-            }
+            self.handle_empty_clip(weapons, w, world, scene);
             return;
         }
+        if self.blocked_underwater_primary(w, world, scene) {
+            return;
+        }
+        let direction = direction
+            .into()
+            .resolve(world, scene, physics, eye, &self.active);
         if self.active == "weapon_crossbow" {
             self.crossbow_fire(w, world, scene, eye, direction);
             return;
@@ -1084,11 +930,7 @@ impl Inventory {
                 };
             1
         };
-        if let Some(clip) = self.owned.get_mut(&self.active) {
-            if *clip >= 0 {
-                *clip -= rounds as i32;
-            }
-        }
+        self.spend_clip_rounds(w, rounds as i32);
         let melee = self.active == "weapon_crowbar";
         let shotgun = self.active == "weapon_shotgun";
         if self.active == "weapon_pistol" {
@@ -1109,21 +951,8 @@ impl Inventory {
         ) {
             self.muzzle_flash_count += 1;
         }
-        self.animate(fire_animation(&self.active, self.burst), scene.time);
-        let spread_cone = match self.active.as_str() {
-            "weapon_pistol" => {
-                let ramp = (self.penalty / 1.5).clamp(0., 1.);
-                // Source VectorLerp interpolates cone components, not angles.
-                cone(1.) + (cone(6.) - cone(1.)) * ramp
-            }
-            "weapon_smg1" => cone(5.),
-            "weapon_ar2" => cone(3.),
-            "weapon_shotgun" => cone(10.),
-            _ => 0.,
-        };
-        if self.active == "weapon_pistol" {
-            self.penalty += 0.2;
-        }
+        self.send_fire_animation(world, w, scene.time);
+        let spread_cone = self.primary_spread();
         let direction = direction.normalize_or_zero();
         for _ in 0..rounds {
             play_sound(scene, w, "single_shot", world, "");
@@ -1142,7 +971,7 @@ impl Inventory {
                 let hit = if melee {
                     melee_trace(physics, scene, eye, aim)
                 } else {
-                    physics.bullet_ray(eye, aim, f32::from_bits(0x475db3d7), &[])
+                    scene.player_bullet_ray(physics, eye, aim, f32::from_bits(0x475db3d7))
                 };
                 if !melee
                     && matches!(
@@ -1224,8 +1053,11 @@ impl Inventory {
             self.delayed_attack = delayed_primary;
             return;
         }
+        if self.blocked_underwater_secondary(w, world, scene, true) {
+            return;
+        }
         play_sound(scene, w, "double_shot", world, "");
-        self.owned.insert(self.active.clone(), shells - 2);
+        self.spend_clip_rounds(w, 2);
         self.next_attack = scene.time + duration(world, w, "altfire");
         self.last_shot = scene.time;
         self.shots += 1;
@@ -1238,7 +1070,7 @@ impl Inventory {
         for _ in 0..12 {
             let aim = self.spread(direction, cone(10.));
             self.bullets += 1;
-            let hit = physics.bullet_ray(eye, aim, f32::from_bits(0x475db3d7), &[]);
+            let hit = scene.player_bullet_ray(physics, eye, aim, f32::from_bits(0x475db3d7));
             scene.ragdoll_impacts.push(crate::ragdolls::Impact::Shot {
                 start: eye,
                 end: hit
@@ -1283,6 +1115,9 @@ impl Inventory {
                 .insert(self.active.clone(), scene.time + 0.5);
             self.animate("dryfire", scene.time);
             play_sound(scene, w, "empty", world, "dryfire");
+            return;
+        }
+        if self.blocked_underwater_secondary(w, world, scene, false) {
             return;
         }
         if self.active == "weapon_smg1" {
@@ -1360,30 +1195,36 @@ impl Inventory {
             Vec3::new(self.random(), self.random(), self.random()) * 400.
         };
         self.projectile_spawns.push(ProjectileSpawn {
-            angles: None,
-            kind: if ball {
-                crate::projectiles::ProjectileKind::CombineBall
-            } else {
-                crate::projectiles::ProjectileKind::SmgGrenade
-            },
-            position: eye,
-            velocity: direction.normalize_or_zero() * 1000.,
             angular_velocity,
-            at: scene.time,
-            damage: weapon.secondary_damage,
-            radius: weapon.secondary_radius,
-            mass: weapon.secondary_mass,
-            lifetime: weapon.secondary_lifetime,
+            ..ProjectileSpawn::basic(
+                if ball {
+                    crate::projectiles::ProjectileKind::CombineBall
+                } else {
+                    crate::projectiles::ProjectileKind::SmgGrenade
+                },
+                eye,
+                direction.normalize_or_zero() * 1000.,
+                scene.time,
+                crate::projectiles::Ballistics {
+                    damage: weapon.secondary_damage,
+                    radius: weapon.secondary_radius,
+                    mass: weapon.secondary_mass,
+                    lifetime: weapon.secondary_lifetime,
+                },
+            )
         });
     }
     pub fn apply_projectile_damage(
         &mut self,
-        events: Vec<crate::projectiles::Damage>,
+        mut events: Vec<crate::projectiles::Damage>,
         world: &World,
         scene: &mut Scene,
         physics: &mut Physics,
     ) {
         use crate::projectiles::DamageTarget;
+        // func_breakable_surf windows take theirs first (breakable_surf).
+        scene.breakable_surf_damage(&mut events);
+        crate::breakables::finish(world, scene, physics);
         for damage in scene.parts.dropships.passed_on(events) {
             if !damage.amount.is_finite() || damage.amount < 0. {
                 continue;
@@ -1392,44 +1233,38 @@ impl Inventory {
                 DamageTarget::Player => {
                     // Blasts reach the player through the SDK player damage path
                     // (skill, armor, HUD message); knockback is not modeled.
-                    scene.player_damage.push(crate::player_damage::DamageInfo {
-                        amount: damage.amount,
-                        kind: damage.kind,
-                        inflictor: damage.origin,
-                    });
+                    scene.player_damage.push(damage.into());
                 }
                 DamageTarget::Entity(id) => {
                     let Some(entity) = world.entities.get(id) else {
                         continue;
                     };
+                    if self.damage_breakable(world, scene, physics, (id, &damage)) {
+                        continue;
+                    }
                     if scene.states.get(id).is_none_or(|s| s.killed) {
                         continue;
                     }
-                    // TakeDamage -> PassesDamageFilter: the attacker's friends refuse its
-                    // projectiles, blasts and thrown props (the bolt's force goes too).
-                    if hits::refuse_damage(world, scene, id, damage.blow())
-                        || scene.answers_hit(world, id, &damage)
-                    {
+                    // TakeDamage -> PassesDamageFilter: friends or damagefilter refuse damage.
+                    if hits::refuse_damage(world, scene, id, damage.blow()) {
                         scene.npc_hit_forces.remove(&id);
                         continue;
                     }
+                    hits::wake_on_damage(world, scene, physics, id);
                     let by_character = is_character(world, scene, damage.attacker);
                     let class_health = scene.skill.npc_entity_health(entity);
-                    let state = &mut scene.states[id];
-                    if scene.breakables.is_breaking(id) {
+                    let Some(state) = scene.states.get_mut(id) else {
+                        continue;
+                    };
+                    if state.killed {
                         continue;
                     }
-                    let npc = entity.class().starts_with("npc_");
-                    let data = hits::prop_data_of(world, id);
+                    if !entity.class().starts_with("npc_") {
+                        self.damage_prop(world, scene, physics, (id, &damage));
+                        continue;
+                    }
                     let health = hits::spawn_health(world, entity, id);
-                    if !npc && !hits::takes_damage(world, physics, entity, id) {
-                        continue;
-                    }
                     self.hits += 1;
-                    // CBreakableProp::OnTakeDamage: m_hLastAttacker (combat characters only).
-                    if !npc && by_character {
-                        scene.breakables.attackers.insert(id, damage.attacker);
-                    }
                     if damage.dissolve {
                         // The native dissolver keeps a timed ragdoll and effects.
                         // Here its lethal result removes the live collider while
@@ -1437,54 +1272,14 @@ impl Inventory {
                         state.value = 0.;
                     } else {
                         if state.value <= 0. {
-                            state.value = if npc {
-                                class_health.or(health).unwrap_or(40.)
-                            } else {
-                                health.unwrap_or(40.)
-                            };
+                            state.value = class_health.or(health).unwrap_or(40.);
                         }
-                        // CBreakable (func_breakable, func_physbox) starts from the
-                        // func_breakdmg_* convars instead of 1.
-                        let brush = matches!(entity.class(), "func_breakable" | "func_physbox")
-                            .then_some(&FUNC_BREAKABLE_DAMAGE);
-                        let mut amount = if npc {
-                            damage.amount
-                        } else {
-                            breakable_damage(damage.amount, damage.kind, data.or(brush))
-                        };
-                        // CBreakableProp::OnTakeDamage's fire rules (prop_data
-                        // fire_interactions; *_override props keep their own data out).
-                        if let Some(own) =
-                            data.filter(|_| !npc && !entity.class().ends_with("_override"))
-                        {
-                            let center = physics
-                                .entity_body(id)
-                                .and_then(|b| physics.center_of_mass(b))
-                                .unwrap_or(state.origin);
-                            let size = physics
-                                .entity_extents(id)
-                                .map_or(16., |e| (e.x + e.y) * 0.5);
-                            match scene.fires.prop_damage(
-                                id,
-                                own.into(),
-                                &mut state.value,
-                                health.unwrap_or(40.),
-                                amount,
-                                damage.kind,
-                                damage.origin,
-                                center,
-                                size,
-                                scene.time,
-                            ) {
-                                Some(a) => amount = a,
-                                None => continue,
-                            }
-                        }
+                        let amount = damage.amount;
                         // CNPC_BaseZombie::OnTakeDamage_Alive: burning zombies take only
                         // their own flame's damage; enough burn damage ignites them for
                         // 100 s with health capped to about ten seconds of burning
                         // (FLAME_DIRECT_DAMAGE_PER_SEC x (ZOMBIE_BURN_TIME +- noise)).
-                        let zombie = npc && crate::ai::zombie::is_zombie_class(entity.class());
+                        let zombie = crate::ai::zombie::is_zombie_class(entity.class());
                         let max = scene
                             .npc_max_health
                             .get(&id)
@@ -1492,46 +1287,19 @@ impl Inventory {
                             .or(class_health)
                             .or(health)
                             .unwrap_or(50.);
-                        if zombie {
-                            match scene.fires.zombie_damage(
+                        if zombie
+                            && !hits::apply_zombie_fire_damage(
+                                scene,
+                                entity,
                                 id,
                                 amount,
                                 damage.kind,
                                 max,
-                                scene.time,
-                            ) {
-                                None => continue,
-                                Some(true) => {
-                                    let center = state.origin + Vec3::Z * 36.;
-                                    let roll = crate::fire::roll_public(id, scene.time);
-                                    if scene.fires.ignite(
-                                        id,
-                                        crate::fire::Interactions {
-                                            flammable: true,
-                                            ..Default::default()
-                                        },
-                                        100.,
-                                        16.,
-                                        center,
-                                        scene.time,
-                                    ) {
-                                        state.value = state.value.min(5. * (10. + 4. * roll - 2.));
-                                    }
-                                }
-                                Some(false) => {}
-                            }
-                            // Scorch(ZOMBIE_SCORCH_RATE 8, ZOMBIE_MIN_RENDERCOLOR 50): the
-                            // burn damage it takes blackens it.
-                            if damage.kind & crate::player_damage::DMG_BURN != 0 {
-                                crate::entities::scorch(
-                                    &mut scene.render_colors,
-                                    entity,
-                                    id,
-                                    8,
-                                    50,
-                                );
-                            }
+                            )
+                        {
+                            continue;
                         }
+                        let state = &mut scene.states[id];
                         state.value -= amount;
                         // CAI_BaseNPC::OnTakeDamage_Alive's PainSound and Event_Killed's
                         // DeathSound for every damage kind (flames, blasts, impacts); the AI
@@ -1539,13 +1307,11 @@ impl Inventory {
                         // breathing patches. COND_LIGHT/HEAVY_DAMAGE and the attacker's
                         // memory only come from an FL_NPC or FL_CLIENT attacker (an
                         // entityflame is its own attacker): no damage amount otherwise.
-                        if npc {
-                            let player = matches!(damage.attacker, Attacker::Player);
-                            let felt = if by_character { amount } else { 0. };
-                            let (along, kind) = (damage.direction, damage.kind);
-                            let report = NpcDamage::new(id, player, felt, along, kind);
-                            scene.npc_damage.push(report);
-                        }
+                        let player = matches!(damage.attacker, Attacker::Player);
+                        let felt = if by_character { amount } else { 0. };
+                        let (along, kind) = (damage.direction, damage.kind);
+                        let report = NpcDamage::new(id, player, felt, along, kind);
+                        scene.npc_damage.push(report);
                         // The rest of OnTakeDamage_Alive: a lethal blast releases the crab
                         // (headless, not modeled yet), then ShouldBecomeTorso / BecomeTorso.
                         if zombie {
@@ -1556,15 +1322,11 @@ impl Inventory {
                     hits::fire_damaged(world, scene, id);
                     if dead {
                         let origin = scene.states[id].origin;
-                        hits::flame_out(scene, id, origin, npc);
+                        hits::flame_out(scene, id, origin, true);
                         self.kills += 1;
-                        scene.fire(id, if npc { "OnDeath" } else { "OnBreak" }, usize::MAX);
-                        if npc {
-                            scene.npc_deaths.push(id);
-                            hits::npc_death_force(scene, id, &damage);
-                        } else {
-                            breaking::fall_apart(world, scene, physics, id, damage.attacker);
-                        }
+                        scene.fire(id, "OnDeath", usize::MAX);
+                        scene.record_npc_death(id, damage.attacker);
+                        hits::npc_death_force(scene, id, &damage);
                         hits::remove_killed(scene, entity, id);
                         physics.set_entity(
                             id,
@@ -1573,15 +1335,10 @@ impl Inventory {
                             false,
                         );
                     }
-                    if !npc {
-                        let left = scene.states[id].value;
-                        scene.tell_health(world, id, left, damage.attacker.activator());
-                    }
                     let _ = damage.direction; // Full native damage-force transport is separate.
                 }
             }
         }
-        breaking::finish(world, scene, physics);
     }
     /// One pellet's DispatchTraceAttack: CBaseEntity::TraceAttack adds multidamage only with
     /// m_takedamage, so a hit on the world (CWorld, static props) is applied on its own and
@@ -1654,6 +1411,10 @@ impl Inventory {
         melee: bool,
         eye: Vec3,
     ) {
+        // Swing sends ACT_VM_HITCENTER for any traced hit, a refusing friend included.
+        if melee {
+            self.send_activity(world, weapon, "ACT_VM_HITCENTER", scene.time);
+        }
         // m_fNoDamageDecal: a friend refusing the player's damage gets no impact.
         if player_damage_refused(world, scene, hit.entity) {
             self.hits += 1;
@@ -1688,9 +1449,6 @@ impl Inventory {
             self.ar2_impacts
                 .push((hit.position + hit.normal, hit.normal));
         }
-        if melee {
-            self.animate("hitcenter1", scene.time);
-        }
         self.hits += 1;
         let mut blood = std::mem::take(&mut self.blood);
         let killed = apply_hit(
@@ -1714,6 +1472,10 @@ impl Inventory {
         self.blood = blood;
         if killed {
             self.kills += 1;
+            if let Some(victim) = world.entities.get(hit.entity) {
+                self.kill_log
+                    .push((weapon.class.clone(), victim.class().to_owned()));
+            }
         }
     }
     /// CWeaponFrag::ItemPostFrame with the base attack dispatch: animation events
@@ -1789,22 +1551,7 @@ impl Inventory {
             }
         }
         let ammo = self.ammo(&weapon.ammo_type);
-        let next_secondary = self
-            .next_secondary
-            .get("weapon_frag")
-            .copied()
-            .unwrap_or(0.);
-        // Base ItemPostFrame: attack2 before attack; no ammo is HandleFireOnEmpty.
-        if secondary && next_secondary <= time && ammo > 0 && !self.frag.redraw {
-            self.frag.paused = 2;
-            self.animate("drawbacklow", time);
-            self.next_secondary
-                .insert("weapon_frag".into(), f64::INFINITY);
-        } else if primary && self.next_attack <= time && ammo > 0 && !self.frag.redraw {
-            self.frag.paused = 1;
-            self.animate("drawbackhigh", time);
-            self.next_attack = f64::INFINITY;
-        }
+        self.frag_start_throw(&weapon, world, scene, primary, secondary, ammo);
         // m_bRedraw: once the throw sequence has finished, Reload draws a new grenade.
         if self.frag.redraw && f64::from(elapsed) >= duration(world, &weapon, &self.animation) {
             let next_secondary = self
@@ -1847,17 +1594,21 @@ impl Inventory {
             let (position, throw, angular, angles) =
                 frag_launch(physics, kind, eye, forward, velocity, feet, ground, random);
             self.projectile_spawns.push(ProjectileSpawn {
-                kind: crate::projectiles::ProjectileKind::FragGrenade,
                 angles: Some(angles),
-                position,
-                velocity: throw,
                 angular_velocity: angular,
-                at: time,
-                damage: weapon.damage,
-                radius: weapon.secondary_radius,
-                mass: 0.,
-                // GRENADE_TIMER
-                lifetime: 3.,
+                ..ProjectileSpawn::basic(
+                    crate::projectiles::ProjectileKind::FragGrenade,
+                    position,
+                    throw,
+                    time,
+                    crate::projectiles::Ballistics {
+                        damage: weapon.damage,
+                        radius: weapon.secondary_radius,
+                        mass: 0.,
+                        // GRENADE_TIMER
+                        lifetime: 3.,
+                    },
+                )
             });
         }
     }
@@ -1882,7 +1633,7 @@ impl Inventory {
         {
             activity = "ACT_VM_DRAW".into();
         }
-        self.animation = activity_sequence(world, weapon, &activity);
+        self.animation = self.pick_sequence(world, weapon, &activity);
         if activity.contains("DRAW") {
             let end = self.animation_at + duration(world, weapon, &self.animation);
             self.next_attack = end;
@@ -1923,65 +1674,8 @@ impl Inventory {
         (self.rng as u32 as f32 / u32::MAX as f32) * 2. - 1.
     }
 }
-/// The player's side of `damage_refused` (bullets and clubs: no impact for a friend).
-pub fn player_damage_refused(world: &World, scene: &Scene, id: usize) -> bool {
-    damage_refused(world, scene, id, Attacker::Player)
-}
-/// MyCombatCharacterPointer: the player and live NPCs.
-fn is_character(world: &World, scene: &Scene, attacker: Attacker) -> bool {
-    match attacker {
-        Attacker::Player => true,
-        Attacker::Entity(id) => {
-            world
-                .entities
-                .get(id)
-                .is_some_and(|e| e.class().starts_with("npc_"))
-                && scene.states.get(id).is_some_and(|s| !s.killed)
-        }
-        Attacker::None => false,
-    }
-}
-/// CAI_BaseNPC::PassesDamageFilter's friendly rule (retail server.dll FUN_10057d20): NPCs
-/// with bits_CAP_FRIENDLY_DMG_IMMUNE (player companions and the named characters) refuse
-/// damage from another character that likes them (the attacker's IRelationType toward
-/// them is D_LI in the default relationship table; map ai_relationship overrides are not
-/// consulted). The player's damage passes with the debug option; no attacker, the target
-/// itself, props and dead NPCs (their handle is gone) never refuse.
-pub fn damage_refused(world: &World, scene: &Scene, id: usize, attacker: Attacker) -> bool {
-    use crate::ai::relationships::{classify, Class, Disposition, Relationships};
-    let Some(entity) = world.entities.get(id) else {
-        return false;
-    };
-    let immune = matches!(
-        entity.class(),
-        "npc_citizen"
-            | "npc_alyx"
-            | "npc_barney"
-            | "npc_vortigaunt"
-            | "npc_fisherman"
-            | "npc_kleiner"
-            | "npc_eli"
-            | "npc_mossman"
-            | "npc_monk"
-            | "npc_breen"
-            | "npc_gman"
-            | "npc_dog"
-            | "npc_magnusson"
-    );
-    if !immune || !is_character(world, scene, attacker) {
-        return false;
-    }
-    let precriminal =
-        scene.globals.is_on("gordon_precriminal") || scene.globals.is_on("citizens_passive");
-    let subject = match attacker {
-        Attacker::Player if scene.player_hurts_friendlies => return false,
-        Attacker::Entity(a) if a == id => return false,
-        Attacker::Entity(a) => classify(world.entities[a].class(), precriminal),
-        _ => Class::Player,
-    };
-    let class = classify(entity.class(), precriminal);
-    subject != Class::None && Relationships::default().get(subject, class).0 == Disposition::LI
-}
+use hits::is_character;
+pub use hits::{damage_refused, player_damage_refused};
 /// The struck entity's side of one bullet or club hit, shared by the player's weapons
 /// and NPC operators: VPhysicsTakeDamage's force at the hit point (bullets: the ammo's
 /// CalculateBulletDamageForce impulse; melee: damage x ImpulseScale(75, 4), kg in/s with
@@ -2010,6 +1704,7 @@ pub fn apply_hit(
     } else {
         bullet_impulse(ammo_type)
     };
+    hits::wake_on_damage(world, scene, physics, id);
     physics.damage_push(world, id, direction * (force / 39.37), Some(hit.position));
     let Some(e) = entity else {
         return false;
@@ -2027,13 +1722,17 @@ pub fn apply_hit(
         }
         return false;
     }
-    // FireBullets accumulates every pellet's force in one multidamage before the NPC
-    // dies: pellets traced against it after an earlier pellet of the same shot killed
-    // it add their force to the death force.
-    if scene.states[id].killed {
+    // FireBullets: a pellet after the one that killed the NPC (or hit its corpse: a manhack,
+    // barnacle or scanner stays one, `remove_killed`) adds its force to the death force.
+    if scene.states[id].killed || scene.states[id].corpse {
         if let Some((death_force, _)) = scene.npc_death_forces.get_mut(&id) {
             *death_force += direction * force;
         }
+        return false;
+    }
+    // DispatchTraceAttack -> PassesDamageFilter, before TraceAttack: friends neither bleed nor lose health.
+    let kind = hits::bullet_kind(ammo_type, melee);
+    if hits::refuse_damage(world, scene, id, (attacker.attacker(), kind, damage)) {
         return false;
     }
     hits::record_hit_location(scene, (id, e.class()), hit, melee);
@@ -2080,11 +1779,6 @@ pub fn apply_hit(
         damage
     };
     let damage = hits::club_damage(e, melee, scene.states[id].value, damage);
-    // TakeDamage -> PassesDamageFilter: the shooter's friends keep their health (TraceAttack
-    // already bled; the player's refusal fires OnDamagedByPlayer / OnDamagedByPlayerSquad).
-    if hits::refuse_hit(world, scene, id, attacker, (ammo_type, melee, damage)) {
-        return false;
-    }
     scene.last_npc_hit = Some(NpcHitReport {
         entity: id,
         hitgroup: hit.hitgroup,
@@ -2097,18 +1791,14 @@ pub fn apply_hit(
     let push = direction * force;
     hits::report_hit(world, scene, id, attacker.player, (damage, push), melee);
     if scene.states[id].value <= 0. {
-        scene.fire(id, "OnDeath", usize::MAX);
-        scene.npc_deaths.push(id);
-        scene
-            .npc_death_forces
-            .insert(id, (push, Some(hit.position)));
-        hits::bullet_crab_release(scene, e, id, (damage, push), (melee, headshot));
-        hits::remove_killed(scene, e, id);
-        physics.set_entity(
+        hits::finish_npc_hit_death(
+            scene,
+            physics,
+            e,
             id,
-            scene.states[id].origin,
-            scene.states[id].rotation,
-            false,
+            attacker.attacker(),
+            (damage, push, hit.position),
+            (melee, headshot),
         );
         return true;
     }
@@ -2142,6 +1832,25 @@ pub struct NpcHitReport {
     pub health_after: f32,
     pub distance: f32,
     pub sneak_attack: bool,
+}
+/// Studio hitbox poses for this tick (the entity collider pose stage): every NPC with
+/// hitboxes takes its animated skeleton; dead/hidden ones are disabled.
+pub fn pose_npc_hitboxes(world: &World, scene: &Scene, physics: &mut Physics) {
+    // The map clock only schedules refreshes. Each actor keeps its own sequence clock.
+    physics.pose_studio_hitboxes(
+        (scene.time * 30.).floor() as i64,
+        |id| {
+            let state = scene.states.get(id)?;
+            let frame = Mat4::from_rotation_translation(state.rotation, state.origin);
+            Some((frame, state.collides(), scene.hitbox_pose_token(id)))
+        },
+        |id, key, bones| {
+            world
+                .rigs
+                .get(key)
+                .map(|rig| scene.actor_matrices_of(rig, id, Some(bones)))
+        },
+    );
 }
 /// CBaseEntity::TraceBleed for a bullet/club hit on an NPC: 1/2/4 traces (damage
 /// < 10 / < 25 / more) continuing the shot direction with +/-0.1/0.2/0.3 noise per
@@ -2323,11 +2032,14 @@ pub fn npc_fire_bullets(
             }
         });
         let player_hit = hits::meets_player(scene, shot, player_distance, world_distance);
-        // The impact (or RagdollImpact) strikes client ragdolls along the shot.
+        // The impact (or RagdollImpact) strikes client ragdolls along the shot, which also
+        // crosses cracked windows up to what it hit (TraceAttackToTriggers).
+        let end = shot.origin + direction * player_hit.unwrap_or(world_distance);
         scene.ragdoll_impacts.push(crate::ragdolls::Impact::Shot {
             start: shot.origin,
-            end: shot.origin + direction * player_hit.unwrap_or(world_distance),
+            end,
         });
+        scene.shot_breakable_surfs((shot.origin, end), shot.attacker);
         if let Some(t) = player_hit {
             (out.player_hits).push((shot.origin, hits::strike_player(scene, shot)));
             // CBasePlayer::TraceAttack bleeds before OnTakeDamage (which refuses the damage
@@ -2348,24 +2060,14 @@ pub fn npc_fire_bullets(
                 uniform,
                 &mut out.blood,
             );
-            if shot.tracer {
-                out.tracers.push((
-                    shot.attacker,
-                    shot.origin,
-                    shot.origin + direction * t,
-                    shot.ar2_tracer(),
-                ));
-            }
+            npc_tracer(out, shot, shot.origin + direction * t);
             continue;
         }
-        if shot.tracer {
-            out.tracers.push((
-                shot.attacker,
-                shot.origin,
-                shot.origin + direction * world_distance.min(8192.),
-                shot.ar2_tracer(),
-            ));
-        }
+        npc_tracer(
+            out,
+            shot,
+            shot.origin + direction * world_distance.min(8192.),
+        );
         if let Some(hit) = hit {
             if hits::by_an_npc(world, shot, hit.entity) {
                 out.npc_hits.push((hit.entity, shot.attacker));
@@ -2389,6 +2091,13 @@ pub fn npc_fire_bullets(
                 &mut out.blood,
             );
         }
+    }
+}
+/// The tracer of an NPC shot that draws one: (shooter, start, end, AR2 beam).
+fn npc_tracer(out: &mut NpcBullets, shot: &crate::npc_weapons::NpcShot, end: Vec3) {
+    if shot.tracer {
+        out.tracers
+            .push((shot.attacker, shot.origin, end, shot.ar2_tracer()));
     }
 }
 /// Ray (unit direction) against an axis-aligned box: the entry distance.
@@ -2415,51 +2124,6 @@ pub(crate) fn ray_box(origin: Vec3, direction: Vec3, min: Vec3, max: Vec3) -> Op
         }
     }
     Some(near)
-}
-fn melee_trace(
-    physics: &Physics,
-    scene: &Scene,
-    eye: Vec3,
-    forward: Vec3,
-) -> Option<crate::physics::RayHit> {
-    // CBaseHLBludgeonWeapon::Swing first tries the full-range ray, then a +/-16 hull
-    // shortened by its diagonal radius. The target-origin dot rejects side/back hits.
-    if let Some(hit) = physics.impact_ray(eye, forward, 75.) {
-        return Some(hit);
-    }
-    let hit = physics.impact_hull(eye, forward, 75. - 1.732 * 16., Vec3::splat(16.))?;
-    let target = physics
-        .entity_pose(hit.entity)
-        .map(|(origin, _)| origin)
-        .or_else(|| scene.states.get(hit.entity).map(|state| state.origin))
-        .unwrap_or(Vec3::ZERO);
-    if (target - eye).normalize_or_zero().dot(forward) < 0.70721 {
-        return None;
-    }
-    let extended = (hit.position - eye) * 2.;
-    if let Some(ray) = physics.impact_ray(eye, extended.normalize_or_zero(), extended.length()) {
-        return Some(ray);
-    }
-    // ChooseIntersectionPointAndActivity tries the eight hull corners and keeps the closest ray.
-    let mut closest = None;
-    let mut distance = f32::INFINITY;
-    for x in [-16., 16.] {
-        for y in [-16., 16.] {
-            for z in [-16., 16.] {
-                let delta = extended + Vec3::new(x, y, z);
-                if let Some(ray) =
-                    physics.impact_ray(eye, delta.normalize_or_zero(), delta.length())
-                {
-                    let length = eye.distance_squared(ray.position);
-                    if length < distance {
-                        closest = Some(ray);
-                        distance = length;
-                    }
-                }
-            }
-        }
-    }
-    closest.or(Some(hit))
 }
 pub(crate) fn play_sound(
     scene: &mut Scene,
@@ -2556,100 +2220,7 @@ pub fn frag_launch(
         }
     }
 }
-fn is_automatic(class: &str) -> bool {
-    matches!(class, "weapon_smg1" | "weapon_ar2")
-}
-fn fire_rate(class: &str) -> f64 {
-    match class {
-        // Retail vtable methods corroborate SMG1/AR2. .357 PrimaryAttack loads 0.75.
-        "weapon_smg1" => 0.075f32 as f64,
-        "weapon_ar2" => 0.1f32 as f64,
-        "weapon_357" => 0.75,
-        "weapon_crowbar" => 0.4f32 as f64,
-        _ => 0.5,
-    }
-}
-fn fire_animation(class: &str, burst: usize) -> &'static str {
-    match class {
-        "weapon_crowbar" => "misscenter1",
-        "weapon_shotgun" => "fire01",
-        "weapon_smg1" => ["fire01", "fire02", "fire03", "fire04"][burst.saturating_sub(1).min(3)],
-        "weapon_ar2" => ["ir_fire", "fire2", "fire3", "fire4"][burst.saturating_sub(1).min(3)],
-        "weapon_pistol" => ["fire", "fire1", "fire2", "fire3"][burst.min(3)],
-        _ => "fire",
-    }
-}
-fn cone(degrees: f32) -> f32 {
-    // Source uses these rounded float32 vector constants. In particular retail
-    // AR2/SMG1 GetBulletSpread return bit patterns 3cd67770 / 3d32aae3.
-    match degrees {
-        1. => 0.00873,
-        3. => 0.02618,
-        5. => 0.04362,
-        6. => 0.05234,
-        10. => 0.08716,
-        _ => (degrees.to_radians() * 0.5).sin(),
-    }
-}
-/// The viewmodel sequence for an activity (CBaseAnimating::SelectWeightedSequence with
-/// the first weighted choice), or the lowercase activity name when the rig is absent.
-pub(crate) fn activity_sequence(world: &World, weapon: &Weapon, activity: &str) -> String {
-    world
-        .rigs
-        .get(&format!("{}#0", weapon.viewmodel.to_lowercase()))
-        .and_then(|rig| {
-            rig.lookup_sequence(activity, None, |_| 0)
-                .map(str::to_owned)
-        })
-        .unwrap_or_else(|| activity.to_lowercase())
-}
-pub(crate) fn duration(world: &World, weapon: &Weapon, animation: &str) -> f64 {
-    world
-        .rigs
-        .get(&format!("{}#0", weapon.viewmodel.to_lowercase()))
-        .and_then(|r| r.clips.get(animation))
-        .map(|c| c.duration() as f64)
-        .filter(|v| *v > 0.)
-        .unwrap_or_else(|| fallback_duration(weapon_class(weapon), animation))
-}
-fn weapon_class(weapon: &Weapon) -> &str {
-    if !weapon.class.is_empty() {
-        return &weapon.class;
-    }
-    match weapon.ammo_type.as_str() {
-        "Pistol" => "weapon_pistol",
-        "357" => "weapon_357",
-        "SMG1" => "weapon_smg1",
-        "AR2" => "weapon_ar2",
-        "Buckshot" => "weapon_shotgun",
-        _ => "weapon_crowbar",
-    }
-}
-// Measured installed MDL durations (frames - 1)/fps; loaded clips take precedence.
-fn fallback_duration(class: &str, animation: &str) -> f64 {
-    match (class, animation) {
-        ("weapon_smg1", "draw") | ("weapon_ar2", "ir_draw") => 25. / 30.,
-        ("weapon_357", "draw") => 1.,
-        ("weapon_pistol", "draw") => 24. / 30.,
-        ("weapon_pistol", "drawempty") => 29. / 30.,
-        ("weapon_crowbar", "draw") => 28. / 30.,
-        ("weapon_shotgun", "draw") => 22. / 30.,
-        ("weapon_smg1", "reload") => 1.5,
-        ("weapon_smg1", "altfire") => 16. / 30.,
-        ("weapon_ar2", "ir_fire2") => 21. / 30.,
-        ("weapon_ar2", "shake") => 1.,
-        ("weapon_ar2", "ir_reload") => 47. / 30.,
-        ("weapon_357", "reload") => 110. / 30.,
-        ("weapon_pistol", "reload") => 43. / 30.,
-        ("weapon_shotgun", "reload1") => 0.5,
-        ("weapon_shotgun", "reload2") => 0.4,
-        ("weapon_shotgun", "reload3") => 13. / 30.,
-        ("weapon_shotgun", "pump") => 16. / 30.,
-        ("weapon_shotgun", "fire01" | "dryfire") => 10. / 30.,
-        ("weapon_shotgun", "altfire") => 15. / 30.,
-        (_, "dryfire") => 0.2,
-        _ => 0.5,
-    }
-}
+#[cfg(test)]
+mod kill_log_tests;
 #[cfg(test)]
 mod tests;

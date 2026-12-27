@@ -3,7 +3,7 @@
 //! or in water, ping for two and a half seconds and go off. A body or a loose prop sets them off
 //! at once.
 
-use super::{Damage, Projectile, ProjectileKind, ProjectileSpawn, Projectiles};
+use super::{Ballistics, Damage, Projectile, ProjectileKind, ProjectileSpawn, Projectiles};
 use crate::ai::attack_helicopter::fleet::Drop;
 use crate::entities::Scene;
 use crate::physics::{projectile_entity, Physics, ProjectileHull};
@@ -108,18 +108,14 @@ impl Projectiles {
     }
 
     fn drop_bomb(&mut self, drop: &Drop, scene: &mut Scene) {
-        let launch = ProjectileSpawn {
-            angles: None,
-            kind: ProjectileKind::ChopperBomb,
-            position: drop.from,
-            velocity: drop.velocity,
-            angular_velocity: Vec3::ZERO,
-            at: scene.time,
+        let blast = Ballistics {
             damage: scene.skill.get("sk_helicopter_grenadedamage", 25.),
             radius: scene.skill.get("sk_helicopter_grenaderadius", 275.),
             mass: 0.,
             lifetime: 0.,
         };
+        let kind = ProjectileKind::ChopperBomb;
+        let launch = ProjectileSpawn::basic(kind, drop.from, drop.velocity, scene.time, blast);
         if self.spawn_npc(launch, drop.chopper, scene).is_none() {
             return;
         }

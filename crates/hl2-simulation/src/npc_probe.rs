@@ -4,6 +4,7 @@
 //! no give-way, collision-pair overrides, vehicles, climbing or door opening.
 use glam::Vec3;
 use modkit_core::Trace;
+use rapier3d::prelude::ColliderHandle;
 
 /// Retail MoveLimit uses this mask during ordinary NPC execution.
 pub const NPC_SOLID_MASK: u32 = 0x0202_400b;
@@ -66,6 +67,8 @@ pub struct HullTrace {
     /// None also covers world brushes and terrain.
     pub entity: Option<usize>,
     pub transient: bool,
+    /// The collider met; none for world brushes and actor bounds.
+    pub collider: Option<ColliderHandle>,
 }
 impl HullTrace {
     pub fn clear() -> Self {
@@ -78,6 +81,7 @@ impl HullTrace {
             },
             entity: None,
             transient: false,
+            collider: None,
         }
     }
     pub fn invalid() -> Self {
@@ -98,6 +102,34 @@ impl HullTrace {
 
 pub trait NpcCollisionWorld {
     fn npc_trace_hull(&self, start: Vec3, end: Vec3, hull: Hull, query: Query<'_>) -> HullTrace;
+    /// Something solid ended a move of `npc` (not a probe for a route). A world may remember it.
+    fn npc_stopped(&self, _npc: usize, _stop: &Stop) {}
+}
+
+/// The hull sweep that ended a move, and what it met.
+#[derive(Clone, Copy, Debug)]
+pub struct Stop {
+    pub start: Vec3,
+    pub end: Vec3,
+    pub hull: Hull,
+    pub contents_mask: u32,
+    pub hit: HullTrace,
+}
+impl Stop {
+    fn sweep<W: NpcCollisionWorld>(
+        world: &W,
+        (start, end): (Vec3, Vec3),
+        hull: Hull,
+        query: Query<'_>,
+    ) -> Self {
+        Self {
+            start,
+            end,
+            hull,
+            contents_mask: query.contents_mask,
+            hit: world.npc_trace_hull(start, end, hull, query),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -139,6 +171,8 @@ pub struct GroundMove {
     pub reason: Option<BlockReason>,
     /// The blocker is an actor's hull (an NPC, or the player without an entity).
     pub transient: bool,
+    /// What solid ended the move; none for a missing floor.
+    pub stop: Option<Stop>,
 }
 
 // Pinned ai_moveprobe.cpp: CheckStep/TestGroundMove, not invented motor tuning.
@@ -203,11 +237,12 @@ pub fn stand<W: NpcCollisionWorld>(
 }
 
 /// Retail CanFitAtPosition's 0.01 upward hull check.
+const FIT_LIFT: Vec3 = Vec3::new(0., 0., 0.01);
 pub fn fits<W: NpcCollisionWorld>(world: &W, feet: Vec3, hull: Hull, query: Query<'_>) -> bool {
     feet.is_finite()
         && hull.valid()
         && !world
-            .npc_trace_hull(feet, feet + Vec3::Z * 0.01, hull, query)
+            .npc_trace_hull(feet, feet + FIT_LIFT, hull, query)
             .trace
             .start_solid
 }
@@ -239,6 +274,14 @@ fn failure(end: Vec3, reason: BlockReason, hit: HullTrace) -> GroundMove {
         normal: hit.trace.normal,
         reason: Some(reason),
         transient: hit.transient,
+        stop: None,
+    }
+}
+
+fn stopped(end: Vec3, reason: BlockReason, stop: Stop) -> GroundMove {
+    GroundMove {
+        stop: Some(stop),
+        ..failure(end, reason, stop.hit)
     }
 }
 
@@ -255,9 +298,9 @@ pub fn ground_move<W: NpcCollisionWorld>(
     if !start.is_finite() || !desired_end.is_finite() || !config.valid() {
         return failure(start, BlockReason::InvalidInput, HullTrace::invalid());
     }
-    let initial = world.npc_trace_hull(start, start + Vec3::Z * 0.01, config.hull, query);
-    if initial.trace.start_solid {
-        return failure(start, BlockReason::StartSolid, initial);
+    let initial = Stop::sweep(world, (start, start + FIT_LIFT), config.hull, query);
+    if initial.hit.trace.start_solid {
+        return stopped(start, BlockReason::StartSolid, initial);
     }
     // STEP_ON_INVALID_GROUND: a start hanging over an edge "toughs it out", or an NPC blown into
     // an invalid spot could never walk off it. Its next move, from valid ground, is strict again.
@@ -391,39 +434,39 @@ fn ground_steps<W: NpcCollisionWorld>(
     }
     let count = (distance / LOCAL_STEP_SIZE).ceil() as usize;
     let direction = delta.try_normalize().unwrap_or(Vec3::ZERO);
+    let sweep = |from, to| Stop::sweep(world, (from, to), config.hull, query);
     let mut end = start;
     for i in 0..count {
         let amount = (distance - i as f32 * LOCAL_STEP_SIZE).min(LOCAL_STEP_SIZE);
         let from = end + Vec3::Z * MOVE_HEIGHT_EPSILON;
         let target = from + direction * amount;
-        let forward = world.npc_trace_hull(from, target, config.hull, query);
+        let forward = sweep(from, target);
         let mut horizontal_end = target;
-        if !forward.clear_path() {
+        if !forward.hit.clear_path() {
             // Unlike Source's escape-from-invalid-ground path, starting inside
             // geometry fails explicitly, so no controller can teleport out.
-            if forward.trace.start_solid {
-                return failure(end, BlockReason::StartSolid, forward);
+            if forward.hit.trace.start_solid {
+                return stopped(end, BlockReason::StartSolid, forward);
             }
-            let obstruction = from.lerp(target, forward.trace.fraction);
+            let obstruction = from.lerp(target, forward.hit.trace.fraction);
             let up_target = obstruction + Vec3::Z * config.step_height;
-            let up = world.npc_trace_hull(obstruction, up_target, config.hull, query);
-            if up.trace.start_solid || up.trace.all_solid {
-                return failure(end, BlockReason::Obstructed, up);
+            let up = sweep(obstruction, up_target);
+            if up.hit.trace.start_solid || up.hit.trace.all_solid {
+                return stopped(end, BlockReason::Obstructed, up);
             }
-            let raised = obstruction.lerp(up_target, up.trace.fraction);
+            let raised = obstruction.lerp(up_target, up.hit.trace.fraction);
             let raised_target = Vec3::new(target.x, target.y, raised.z);
-            let across = world.npc_trace_hull(raised, raised_target, config.hull, query);
-            if !across.clear_path() {
-                return failure(end, BlockReason::Obstructed, across);
+            let across = sweep(raised, raised_target);
+            if !across.hit.clear_path() {
+                return stopped(end, BlockReason::Obstructed, across);
             }
             // SDK minimum landing clearance is hull width/3. Check beyond a
             // short substep without moving the actor to that lookahead point.
             let minimum = (config.hull.maxs.y - config.hull.mins.y) / 3.;
             if (raised_target - raised).truncate().length() < minimum {
-                let landing =
-                    world.npc_trace_hull(raised, raised + direction * minimum, config.hull, query);
-                if !landing.clear_path() {
-                    return failure(end, BlockReason::Obstructed, landing);
+                let landing = sweep(raised, raised + direction * minimum);
+                if !landing.hit.clear_path() {
+                    return stopped(end, BlockReason::Obstructed, landing);
                 }
             }
             horizontal_end = raised_target;
@@ -442,8 +485,13 @@ fn ground_steps<W: NpcCollisionWorld>(
             return failure(end, BlockReason::UnsupportedGround, floor);
         }
         let candidate = landed + Vec3::Z * MOVE_HEIGHT_EPSILON;
-        if !fits(world, candidate, config.hull, query) {
-            return failure(end, BlockReason::Obstructed, floor);
+        let fit = sweep(candidate, candidate + FIT_LIFT);
+        if fit.hit.trace.start_solid {
+            // The blocker stays the floor's; what the hull does not fit under or beside is the stop.
+            return GroundMove {
+                stop: Some(fit),
+                ..failure(end, BlockReason::Obstructed, floor)
+            };
         }
         end = candidate;
     }
@@ -454,5 +502,6 @@ fn ground_steps<W: NpcCollisionWorld>(
         normal: Vec3::ZERO,
         reason: None,
         transient: false,
+        stop: None,
     }
 }

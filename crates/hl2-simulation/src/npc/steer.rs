@@ -108,7 +108,12 @@ pub(super) fn walk<W: NpcCollisionWorld>(
     match blocked.steer(world, actor, goal, query, think) {
         Steer::Moved => Walk::Steered(step.consumed),
         Steer::Rerouted => Walk::Steered(0.),
-        Steer::Blocked => Walk::Moved(movement),
+        Steer::Blocked => {
+            if let Some(stop) = &movement.stop {
+                world.npc_stopped(goal.actor, stop);
+            }
+            Walk::Moved(movement)
+        }
     }
 }
 
@@ -284,7 +289,47 @@ fn skip_near_waypoint(actor: &Actor, goal: &mut Goal, feet: Vec3) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::{cube, key, make_controller, pose, request, world};
     use super::*;
+    use crate::npc_probe::{Hull, HullTrace, Stop};
+    use crate::physics::Physics;
+    use std::cell::RefCell;
+
+    /// Physics that keeps what it is told of stopped moves.
+    struct Told(Physics, RefCell<Vec<(usize, Stop)>>);
+    impl NpcCollisionWorld for Told {
+        fn npc_trace_hull(&self, a: Vec3, b: Vec3, hull: Hull, query: Query<'_>) -> HullTrace {
+            self.0.npc_trace_hull(a, b, hull, query)
+        }
+        fn npc_stopped(&self, npc: usize, stop: &Stop) {
+            self.1.borrow_mut().push((npc, *stop));
+        }
+    }
+
+    #[test]
+    fn a_walk_tells_the_world_what_stopped_it_and_nothing_else() {
+        let told = |obstacles| Told(Physics::new(&world(obstacles)), Default::default());
+        let open = told(vec![]);
+        let wall = cube(Vec3::new(60., -300., 0.), Vec3::new(70., 300., 100.));
+        let walled = told(vec![wall]);
+        for (after, stops) in [(&open, 0), (&walled, 1)] {
+            let mut controller = make_controller(None);
+            let mut feet = Vec3::ZERO;
+            let goal = request(Vec3::X * 200.);
+            controller.request(key(1), goal, pose(feet), &open, &[]);
+            // Less than the wait before a blocked walk looks for a new way.
+            for _ in 0..80 {
+                let updates = controller.tick(after, &[pose(feet)], &[], 0.015, false);
+                feet = updates.last().map_or(feet, |u| u.feet);
+            }
+            let told = after.1.borrow();
+            assert_eq!(told.len(), stops, "at {feet}");
+            assert!(told.iter().all(|(npc, stop)| *npc == 7
+                && stop.hit.trace.normal == -Vec3::X
+                && stop.hit.entity.is_none()));
+        }
+        assert!(open.1.borrow().is_empty(), "a route's probes are not told");
+    }
 
     #[test]
     fn the_deflection_slides_along_the_hit_plane_only_at_glancing_angles() {

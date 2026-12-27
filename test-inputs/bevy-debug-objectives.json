@@ -1,0 +1,11 @@
+[
+  {"tick":1,"eye":[-3728,-780,128],"yaw":270,"fly":true,"ui":[{"action":"command","command":"sv_cheats 1; notarget; objectives load test-inputs/objectives/smoke.json"}],"label":"loading"},
+  {"tick":20,"ui":[{"action":"command","command":"objectives status"}],"label":"armed"},
+  {"tick":30,"eye":[-3728,-700,128],"label":"walked"},
+  {"tick":40,"ui":[{"action":"command","command":"impulse 101"}]},
+  {"tick":45,"ui":[{"action":"command","command":"impulse 100"}],"label":"geared"},
+  {"tick":150,"primary":true,"label":"attack"},
+  {"tick":180,"label":"released"},
+  {"tick":300,"ui":[{"action":"command","command":"objectives status"}],"label":"done"},
+  {"tick":320,"label":"complete"}
+]

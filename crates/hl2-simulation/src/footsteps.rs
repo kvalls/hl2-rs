@@ -51,6 +51,8 @@ pub struct Step {
 pub struct Footsteps {
     /// m_flStepSoundTime in milliseconds.
     timer: f32,
+    /// iSkipStep: one wading step in four is not heard.
+    wade_phase: u8,
     /// m_nStepside: 1 plays stepleft, 0 stepright.
     side: bool,
     pub played: u64,
@@ -66,7 +68,10 @@ impl Footsteps {
         if self.timer > 0. {
             self.timer = (self.timer - 1000. * dt).max(0.);
         }
-        if self.timer > 0. || state.noclip {
+        if state.noclip {
+            return None;
+        }
+        if self.timer > 0. || (!state.on_ladder && state.water == water::EYES) {
             return None;
         }
         let speed = state.velocity.length();
@@ -85,17 +90,19 @@ impl Footsteps {
             self.timer = 450.;
             return self.play(&surface, if state.crouched { 0.5 * 0.65 } else { 0.5 });
         }
-        let deep = state.water == water::WAIST;
-        self.timer = match (deep, walking) {
-            (true, _) => 600.,
-            (_, true) => 400.,
-            _ => 300.,
-        };
+        if state.water == water::WAIST {
+            self.wade_phase = (self.wade_phase + 1) % 4;
+            if self.wade_phase == 1 {
+                return None;
+            }
+            self.timer = if state.crouched { 700. } else { 600. };
+            return self.play(&surface, if state.crouched { 0.65 * 0.65 } else { 0.65 });
+        }
+        self.timer = if walking { 400. } else { 300. };
         if state.crouched {
             self.timer += 100.;
         }
         let mut volume = match surface.material {
-            _ if deep => 0.65,
             'D' => {
                 if walking {
                     0.25
@@ -189,6 +196,21 @@ mod tests {
             water: 0,
             noclip: false,
         }
+    }
+
+    #[test]
+    fn three_of_four_wading_steps_are_heard_and_none_under_water() {
+        let mut f = Footsteps::default();
+        let mut state = walking(150.);
+        state.water = water::WAIST;
+        let heard: Vec<_> = (0..200)
+            .filter_map(|tick| f.update(state, 0.015, concrete).map(|step| (tick, step)))
+            .collect();
+        assert_eq!(heard[0].0, 1, "the first is skipped");
+        assert!(heard.iter().all(|(_, step)| step.volume == 0.65));
+        assert_eq!(heard[1].0 - heard[0].0, 40);
+        state.water = water::EYES;
+        assert!((0..200).all(|_| f.update(state, 0.015, concrete).is_none()));
     }
 
     #[test]

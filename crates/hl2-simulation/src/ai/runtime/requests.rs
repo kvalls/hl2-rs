@@ -635,8 +635,9 @@ impl AiRuntime {
         self.diagnostics.thrown_object_hits += 1;
     }
 
-    /// +USE on an AI NPC (npc_metropolice's SetUse(PrecriminalUse), the companions' answers).
-    /// False when the AI is off or `id` is neither, so the host falls back to the ordinary use.
+    /// +USE on an AI NPC (npc_metropolice's SetUse(PrecriminalUse), the companions' answers and a
+    /// citizen who may join the squad). False when the AI is off or `id` is neither, so the host
+    /// falls back to the ordinary use.
     pub fn player_used(
         &mut self,
         id: usize,
@@ -650,6 +651,7 @@ impl AiRuntime {
         };
         if push::companion(&actor.class) {
             self.companion_used(id, world, scene, physics, player);
+            self.commander_use(id, world, scene);
             return true;
         }
         if actor.class.cop().is_none() {
@@ -771,7 +773,25 @@ impl AiRuntime {
                 }
             })
         };
+        // Match GatherConditions: the per-spawn disposition wins over map rules.
+        if target == PLAYER {
+            if let Some(&d) = self.allegiances.get(&subject) {
+                return d;
+            }
+        }
         if let Some(&d) = self.relationship_overrides.get(&(subject, target)) {
+            return d;
+        }
+        // The player sentinel has no entity class: its disposition is the SDK
+        // table row against CLASS_PLAYER (citizens like the player, combines
+        // hate them), with class overrides (`!player` relationships) first.
+        if target == PLAYER {
+            if let Some(d) = self.class_override(subject, Class::Player, precriminal) {
+                return d;
+            }
+            return self.relationships.get(class(subject), Class::Player).0;
+        }
+        if let Some(d) = self.class_override(subject, class(target), precriminal) {
             return d;
         }
         match (
@@ -806,11 +826,7 @@ impl AiRuntime {
         controller: &mut Controller,
     ) {
         for (&id, actor) in self.actors.iter_mut() {
-            if let Some(key) = actor.goal.take() {
-                controller.cancel(key);
-                controller.forget(key);
-                scene.ai_forget_move(key);
-            }
+            actor.stop_navigation(scene, controller);
             actor.npc.schedule = None;
             actor.npc.enemy = None;
             if !scene.ai_scripted(id) {

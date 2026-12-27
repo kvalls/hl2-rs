@@ -62,11 +62,8 @@ impl Vehicles {
             };
             let damage = prop_damage(&TABLE, event.masses[own], 1., side(own), side(1 - own));
             if damage > 0. {
-                found.push(DamageInfo {
-                    amount: damage,
-                    kind: DMG_CRUSH | DMG_VEHICLE,
-                    inflictor: event.origins[own],
-                });
+                let kind = DMG_CRUSH | DMG_VEHICLE;
+                found.push(DamageInfo::new(damage, kind, event.origins[own]));
             }
         }
         found

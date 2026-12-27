@@ -143,11 +143,8 @@ impl Stage<'_> {
         let hit = self.physics.npc_trace_hull(from, down, HEAT, query);
         let inflictor = ship.body().origin;
         if hit.transient && hit.entity.is_none() {
-            scene.player_damage.push(DamageInfo {
-                amount,
-                kind: DMG_BURN,
-                inflictor,
-            });
+            let burn = DamageInfo::new(amount, DMG_BURN, inflictor);
+            scene.player_damage.push(burn);
         } else if let Some(burns) = hit.entity {
             scene.entity_damage.push(Damage {
                 target: DamageTarget::Entity(burns),

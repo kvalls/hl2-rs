@@ -1,6 +1,5 @@
 //! The HEV suit's auxiliary power (`CHL2_Player::SuitPower_*`) and what the speed keys make of it
 //! (`HandleSpeedChanges`, `StartSprinting`, `StopSprinting`, as the installed server has them).
-//! Sprint and breather as devices came with @OrbitalMan's PR #5.
 
 use serde::Serialize;
 
@@ -13,20 +12,19 @@ const SPRINT_NEEDS: f32 = 10.;
 pub const SPRINT_START: &str = "HL2Player.SprintStart";
 pub const SPRINT_NO_POWER: &str = "HL2Player.SprintNoPower";
 
-/// What runs on the suit's power (`bits_SUIT_DEVICE_*`).
+/// What runs on the suit's power (`bits_SUIT_DEVICE_*`); the flashlight has its own battery
+/// (`flashlight.rs`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Device {
     Sprint = 1,
-    Flashlight = 2,
     Breather = 4,
 }
 
 impl Device {
-    /// Percent per second; the flashlight's depends on the game (`flashlight.rs`).
+    /// Percent per second.
     fn drain(self) -> f32 {
         match self {
             Self::Sprint => 12.5,
-            Self::Flashlight => 2.222,
             Self::Breather => 6.7,
         }
     }
@@ -42,6 +40,9 @@ pub struct SuitPower {
     /// Whoever sprints on the spot spends nothing on it.
     #[serde(skip)]
     idle: bool,
+    /// `sv_infinite_aux_power`.
+    #[serde(skip)]
+    pub infinite: bool,
 }
 
 impl Default for SuitPower {
@@ -52,12 +53,13 @@ impl Default for SuitPower {
             load: 0.,
             all_off_at: 0.,
             idle: false,
+            infinite: false,
         }
     }
 }
 
 impl SuitPower {
-    pub(crate) fn add(&mut self, device: Device, rate: f32) -> bool {
+    fn add(&mut self, device: Device, rate: f32) -> bool {
         if self.on(device) {
             return false;
         }
@@ -67,7 +69,7 @@ impl SuitPower {
     }
 
     /// Removing a device costs a tenth of its drain rate (the engine's defence against tapping).
-    pub(crate) fn remove(&mut self, device: Device, rate: f32, now: f64) -> bool {
+    fn remove(&mut self, device: Device, rate: f32, now: f64) -> bool {
         if !self.on(device) {
             return false;
         }
@@ -92,6 +94,9 @@ impl SuitPower {
 
     /// False when the power ran out.
     fn drain(&mut self, amount: f32) -> bool {
+        if self.infinite {
+            return true;
+        }
         self.power -= amount;
         if self.power < 0.01 {
             self.power = 0.;
@@ -204,7 +209,8 @@ impl Pace {
         sound
     }
 
-    fn stop(&mut self, power: &mut SuitPower, now: f64) {
+    /// StopSprinting.
+    pub fn stop(&mut self, power: &mut SuitPower, now: f64) {
         if std::mem::take(&mut self.sprinting) {
             power.set(Device::Sprint, false, now);
         }
@@ -304,6 +310,24 @@ mod tests {
         };
         pace.step(slow, &mut power, 2., || true);
         assert!(pace.walking);
+    }
+
+    #[test]
+    fn infinite_power_and_the_pause_before_it_recharges() {
+        let mut power = SuitPower::default();
+        power.set(Device::Sprint, true, 0.);
+        power.infinite = true;
+        power.update(60., 60.);
+        assert_eq!(power.power, 100.);
+        power.infinite = false;
+        power.update(3., 63.);
+        // Off costs a tenth of the rate, then half a second passes.
+        power.set(Device::Sprint, false, 63.);
+        assert!((power.power - 61.25).abs() < 1e-3, "{}", power.power);
+        power.update(0.25, 63.25);
+        assert!((power.power - 61.25).abs() < 1e-3);
+        power.update(1., 64.25);
+        assert!((power.power - 73.75).abs() < 1e-3);
     }
 
     #[test]

@@ -6,8 +6,9 @@ use crate::physics;
 use glam::Vec3;
 use modkit_core::World;
 
-/// The internal input name of a scripted_sequence's search think.
-pub(super) const SCRIPT_THINK: &str = "ScriptThink";
+/// The internal input name of a scripted_sequence's search think (CAI_ScriptedSequence::ScriptThink is
+/// a think, not an input): its leading NUL keeps `ent_fire` and map outputs from reaching it.
+pub(super) const SCRIPT_THINK: &str = "\0scriptthink";
 /// A scripted move's arrival to TASK_PLANT_ON_SCRIPT: two thinks of the AI (0.1 s each, seven
 /// 15 ms ticks). Native (owned game, npc_task_text with point_proximity_sensor positions,
 /// d1_trainstation_01's vortigaunt): on the mark at 105.96 and 119.17 s, planted (and
@@ -183,6 +184,7 @@ impl Scene {
     pub fn ai_set_yaw(&mut self, id: usize, yaw_degrees: f32) {
         if let Some(state) = self.states.get_mut(id) {
             state.rotation = physics::angles(Vec3::new(0., yaw_degrees, 0.));
+            state.ai_turn = None;
         }
     }
 
@@ -320,7 +322,9 @@ impl Scene {
     /// first think (`ai::combine_camera`).
     pub(super) fn spawn_combine_cameras(&mut self, world: &World) {
         for id in 0..world.entities.len() {
-            if world.entities[id].class() == "npc_combine_camera" {
+            if world.entities[id].class() == "npc_combine_camera"
+                && world.entities[id].get(crate::ai::spawn::POOL_KEY).is_none()
+            {
                 let flags = super::number(&world.entities[id], "spawnflags", 0.) as u32;
                 self.states[id].enabled = flags & 0x80 == 0;
                 self.animate(world, id, "ACT_COMBINE_CAMERA_CLOSED_IDLE", false);
@@ -332,18 +336,18 @@ impl Scene {
     /// (16), starts thinking 1 s after spawn; a named one then waits for BeginSequence.
     pub(super) fn start_scripts_on_spawn(&mut self, world: &World) {
         for id in 0..world.entities.len() {
-            if !self.template_pending(id) {
-                self.start_script_on_spawn(world, id);
-            }
+            self.start_script_on_spawn(world, id);
         }
     }
 
-    /// The same for one entity that a point_template spawns.
+    /// A script without a name, or with "start on spawn", runs by itself.
     pub(super) fn start_script_on_spawn(&mut self, world: &World, id: usize) {
         let e = &world.entities[id];
+        if e.class() != "scripted_sequence" || self.template_pending(id) {
+            return;
+        }
         let named = e.get("targetname").is_some_and(|n| !n.is_empty());
-        if e.class() != "scripted_sequence" || named && number(e, "spawnflags", 0.) as u32 & 16 == 0
-        {
+        if named && number(e, "spawnflags", 0.) as u32 & 16 == 0 {
             return;
         }
         let input = if named {
@@ -432,6 +436,9 @@ impl Scene {
             return;
         }
         self.stop_leftover_walks(actor);
+        // A scene's SEQUENCE is only a layer over the body (CBaseFlex::RequestStartSequenceSceneEvent): the
+        // script does not wait for its end (Alyx's roll away from the van in ep1_citadel_00).
+        self.restore_scene_animation(actor);
         let movement = number(script, "m_fMoveTo", 0.) as i32;
         match movement {
             // CINE_MOVETO_TELEPORT.
@@ -598,7 +605,7 @@ impl Scene {
         }
         let finish = self
             .playing_clip(world, actor)
-            .map_or(0.015, sequence_finish);
+            .map_or(0.015, |clip| next_think(sequence_finish(clip)));
         self.states[actor].scripted_by = Some(id);
         self.states[id].script_actor = Some(actor);
         self.states[id].script_finish = Some(self.time + finish);
@@ -787,6 +794,14 @@ impl Scene {
         }
         true
     }
+}
+
+/// The first of an NPC's thinks (every 0.1 s, so 7 ticks) that sees `seconds` gone by: its script
+/// ends there, moved by the sequence up to then (Alyx's crawl through the rubble of
+/// ep1_citadel_00 would otherwise stop with her shoulder in a clip brush, and she with it).
+fn next_think(seconds: f64) -> f64 {
+    const THINK: f64 = 0.105;
+    (seconds / THINK - 1e-6).ceil().max(1.) * THINK
 }
 
 /// A custom scripted move that walks: no m_iszCustomMove, or ACT_WALK itself.

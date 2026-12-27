@@ -5,7 +5,12 @@ pub(crate) mod commentary;
 pub(crate) mod movie;
 mod ride;
 pub(crate) mod route;
+mod running;
 pub(crate) mod script;
+mod scripts;
+pub(crate) mod shots;
+#[cfg(test)]
+mod swimming;
 mod vehicle;
 mod view;
 use hl2_simulation::physics::Physics;
@@ -24,6 +29,8 @@ struct Sample {
     fly: bool,
     player: Player,
     gameplay: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cpu_stages: Option<serde_json::Value>,
     ray_entity: Option<usize>,
     /// Colliders overlapping the player hull (entity, dynamic).
     hull_contacts: Vec<(Option<usize>, bool, f32, glam::Vec3)>,
@@ -66,6 +73,8 @@ pub struct Simulation {
     pub background_level: bool,
     /// Visuals are installed; defer background script/audio clocks together until audio is ready.
     pub background_audio_pending: bool,
+    /// The map's first logic_auto think is still ahead (its spawn hold): see `running.rs`.
+    spawn_hold: bool,
     /// The active point_viewcontrol's view (from the latest world tick); the player keeps
     /// its own eye, which still selects the soundscape (SDK `EarPosition`).
     pub view_control: Option<hl2_simulation::view_control::View>,
@@ -73,15 +82,18 @@ pub struct Simulation {
     pub camera_turn: Option<hl2_simulation::view_control::Turn>,
     /// The env_zoom field of view (from the latest world tick), overriding `fov`.
     pub zoom_fov: Option<f32>,
+    /// The seat of the vehicle the player is in.
+    vehicle: Option<vehicle::Seat>,
     pub loading: bool,
-    pub focused: bool,
     pub jump_suppressed: bool,
     pub transition: bool,
     pub commands: Vec<Command>,
     /// `--route`: plays the map like a person.
     pub route: Option<route::Walker>,
     next: usize,
-    host_tick: u64,
+    /// Pictures the script asked for; its clock waits for them.
+    pub(crate) shots: shots::Shots,
+    pub(crate) host_tick: u64,
     samples: Vec<Sample>,
     pub finished: bool,
     /// Keep simulating with idle input after the script ends (`--capture-live` bursts).
@@ -106,14 +118,21 @@ pub struct Simulation {
     pub projection_parameter: f32,
     pub video_policy: hl2_ui::extensions::VideoPolicy,
     pub viewmodel_fov: f32,
-    /// Saved menu artwork policy, applied independently of background debug mode.
-    pub background_force_default_blur: bool,
+    /// The menu background keeps its standard (4:3) blur artwork and field of view on wide
+    /// frames (a contributor's `standard_background` rule).
+    pub standard_background: bool,
     /// PlayerDeathThink: every button must be released before one press respawns.
     death_buttons_released: bool,
     /// `impulse 100` presses and commands since the flashlight last read them.
     pub flashlight_toggles: u32,
-    /// In a vehicle: yaw and pitch as its last tick left them.
-    vehicle: Option<(f32, f32)>,
+    /// The Use key is held down by the console (`+use`).
+    pub console_use: bool,
+    /// `impulse 50` presses and commands since the AI last read them.
+    pub commander_toggles: u32,
+    /// Set to finish this run's trace file now; the profiling status finishes it once, as at its
+    /// size limit (no effect without a trace; while the trace waits for gameplay, it finishes on
+    /// its first recording frame).
+    pub finish_trace: bool,
 }
 impl Simulation {
     pub fn new(
@@ -141,16 +160,18 @@ impl Simulation {
             paused: false,
             background_level: false,
             background_audio_pending: false,
+            spawn_hold: false,
             view_control: None,
             camera_turn: None,
             zoom_fov: None,
+            vehicle: None,
             loading: false,
-            focused: true,
             jump_suppressed: false,
             transition: false,
             commands,
             route: None,
             next: 0,
+            shots: Default::default(),
             host_tick: 0,
             samples: vec![],
             finished: false,
@@ -163,16 +184,30 @@ impl Simulation {
             camera_fov: None,
             projection_parameter: 0.,
             video_policy: Default::default(),
-            background_force_default_blur: false,
+            standard_background: false,
             viewmodel_fov: hl2_simulation::viewmodel_effects::VIEWMODEL_FOV,
             death_buttons_released: true,
             flashlight_toggles: 0,
-            vehicle: None,
+            console_use: false,
+            commander_toggles: 0,
+            finish_trace: false,
         }
     }
     /// The player's eye.
     pub fn eye(&self) -> Vec3 {
         Vec3::from_array(self.eye.to_array())
+    }
+    /// Where the feet are; flying moves only the eye.
+    pub fn feet(&self) -> Vec3 {
+        match self.fly {
+            true => self.eye - Vec3::Z * self.player.eye_height,
+            false => self.player.feet,
+        }
+    }
+    /// Moves the player so that the eye is at `eye`.
+    pub fn set_eye(&mut self, eye: Vec3) {
+        self.player.feet = eye - Vec3::Z * self.player.eye_height;
+        self.eye = eye;
     }
     /// Where the view is: the active point_viewcontrol, else the player's eye.
     pub fn view_origin(&self) -> Vec3 {
@@ -212,84 +247,6 @@ impl Simulation {
     pub fn flying(&self) -> bool {
         self.fly
     }
-    pub fn paused(&self) -> bool {
-        self.paused || self.loading
-    }
-    /// Whether the world (entities, sounds, effects, the player) advances: in gameplay, and
-    /// behind the menu of a background level, never while a map loads.
-    pub fn world_running(&self) -> bool {
-        !self.loading
-            && !(self.background_level && self.background_audio_pending)
-            && (!self.paused || self.background_level)
-    }
-    /// One tick of a player on foot: what the physics step did to their shadow, their own
-    /// move and where the shadow goes next. In a vehicle that carries them instead.
-    fn walk(&mut self, mut game: Option<&mut crate::gameplay::Gameplay>) {
-        if (game.as_deref_mut()).is_some_and(|game| vehicle::ride(self, game)) {
-            return;
-        }
-        let before = hl2_simulation::footsteps::State {
-            velocity: self.player.velocity,
-            grounded: self.player.grounded,
-            crouched: self.player.crouched,
-            on_ladder: (game.as_deref())
-                .is_some_and(|game| game.scene.trains.player_ladders.climbing()),
-            water: self.player.water,
-            noclip: false,
-        };
-        self.physics.player_shadow_feedback(&mut self.player);
-        let feet = self.player.feet;
-        // NPC hits push the player (ApplyAbsVelocityImpulse) before the move.
-        if let Some(game) = game.as_deref_mut() {
-            self.player.velocity += std::mem::take(&mut game.player_impulse);
-        }
-        // SetMaxSpeed from the weapons stage (gravity gun load) for this step.
-        self.input.max_speed = game
-            .as_deref()
-            .and_then(|game| game.inventory.player_max_speed());
-        self.input.surface = game
-            .as_deref()
-            .filter(|_| self.player.grounded)
-            .map(|game| game.ground_surface(&self.physics, feet))
-            .unwrap_or_default();
-        // A scripted camera (point_viewcontrol) freezes the player in place.
-        let input = if self.frozen() {
-            Input {
-                yaw: self.yaw,
-                ..Input::default()
-            }
-        } else {
-            // Out of the way of the NPCs that scripts walk through them.
-            game.as_deref().map_or(self.input, |game| {
-                (game.scene).give_way(self.input, &self.player, &self.physics)
-            })
-        };
-        let carried = ride::step(self, input, game.as_deref_mut());
-        self.eye = self.player.eye();
-        // The player's VPhysics shadow pushes and weighs down movable props.
-        let held = game.as_deref().and_then(|game| {
-            game.inventory.physcannon.held.or(game
-                .inventory
-                .carry
-                .as_ref()
-                .map(|carry| carry.entity))
-        });
-        self.physics.update_player_shadow(
-            &hl2_simulation::physics::ShadowMove::new(&self.player, carried, held),
-            TICK,
-        );
-        if let Some(game) = game {
-            commentary::finish_ground_step(self, game, before, feet);
-        }
-    }
-    /// The player takes no input: a menu background level, or a point_viewcontrol with
-    /// `SF_CAMERA_PLAYER_TAKECONTROL`.
-    fn frozen(&self) -> bool {
-        self.background_level || self.view_control.is_some_and(|v| v.freeze_player)
-    }
-    pub fn loading(&self) -> bool {
-        self.loading
-    }
     pub fn loading_failed(&mut self) {
         self.loading = false;
         self.transition = true;
@@ -300,9 +257,9 @@ impl Simulation {
         target: &crate::startup::StartupTarget,
     ) {
         self.video_policy = options.config.video.policy.clone();
-        self.fov = options.config.video.fov;
+        self.fov = options.config.video.effective_fov();
         self.projection_parameter = options.config.video.projection_parameter();
-        self.background_force_default_blur = options.config.video.background_force_default_blur;
+        self.standard_background = !options.config.video.background_uses_widescreen(true);
         self.viewmodel_fov = options.config.video.effective_viewmodel_fov();
         self.applied_detail = Some(options.config.video.load_detail());
         self.applied_window = Some(
@@ -322,12 +279,22 @@ impl Simulation {
     }
 
     pub fn change_map(&mut self, world: &World, eye: glam::Vec3, direct: bool) {
-        self.physics = Physics::new(world);
+        self.change_map_with_physics(world, None, eye, direct);
+    }
+
+    pub fn change_map_with_physics(
+        &mut self,
+        world: &World,
+        physics: Option<Physics>,
+        eye: glam::Vec3,
+        direct: bool,
+    ) {
+        self.physics = physics.unwrap_or_else(|| Physics::new(world));
         self.eye = eye;
         self.player = Player::new(eye);
         self.view_control = None;
-        self.zoom_fov = None;
         self.vehicle = None;
+        self.zoom_fov = None;
         self.with_extensions(|extension, simulation| extension.map_changed(simulation));
         if direct {
             self.fly = false;
@@ -372,6 +339,7 @@ impl Simulation {
         if self.fly != fly {
             self.fly = fly;
             self.player = Player::new(self.eye);
+            self.physics.remove_player_shadow();
         }
     }
 
@@ -382,30 +350,19 @@ impl Simulation {
     ) {
         use hl2_ui::console::Effect;
         match effect {
-            Effect::Getpos => ui.source.log(format!(
-                "setpos {:.6} {:.6} {:.6}; setang {:.6} {:.6} 0",
-                self.eye.x,
-                self.eye.y,
-                self.eye.z,
+            Effect::Getpos => ui.source.log(hl2_ui::console::getpos_text(
+                self.eye.to_array(),
                 -self.pitch.to_degrees(),
-                self.yaw.to_degrees()
+                self.yaw.to_degrees(),
             )),
             Effect::Setpos { x, y, z } => {
-                self.player.feet = glam::Vec3::new(x, y, z.unwrap_or(self.player.feet.z));
+                self.player.feet = glam::Vec3::new(x, y, z.unwrap_or(self.feet().z));
                 self.eye = self.player.eye();
-                ui.source.log(format!(
-                    "Player origin: {} {} {}",
-                    self.player.feet.x, self.player.feet.y, self.player.feet.z
-                ));
+                self.physics.remove_player_shadow();
             }
             Effect::Setang(a) => {
                 self.pitch = -a.x.to_radians().clamp(-1.53, 1.53);
                 self.yaw = a.y.to_radians();
-                ui.source.log(format!(
-                    "View angles: {} {} 0",
-                    -self.pitch.to_degrees(),
-                    self.yaw.to_degrees()
-                ));
             }
             _ => {}
         }
@@ -430,102 +387,21 @@ impl Simulation {
                 ui.source.log(format!("prop_physics_create {model}"));
                 game.prop_requests.push((model, self.eye, self.forward()));
             }
-            Ok(None) => {}
-            Err(e) => ui.source.log(e),
-        }
-    }
-
-    pub fn console_effects(
-        &mut self,
-        ui: &mut crate::ui_host::Console,
-        game: &mut crate::gameplay::Gameplay,
-        effects: Vec<hl2_ui::console::Effect>,
-    ) {
-        use hl2_ui::console::Effect;
-        for effect in effects {
-            match effect {
-                Effect::Extension(event) => {
-                    let mut handled = false;
-                    self.with_extensions(|extension, simulation| {
-                        handled |= extension.effect(
-                            &mut crate::extensions::Context {
-                                simulation,
-                                gameplay: Some(game),
-                                console: Some(ui),
-                            },
-                            &event,
-                        );
-                    });
-                    if !handled {
-                        self.reject_extension_event("effect", &event);
-                    }
-                }
-                Effect::Loadout => grant_loadout(ui, game),
-                Effect::AiEnable(value) => {
-                    let on = set_ai(game, value.unwrap_or(!game.ai.enabled));
-                    ui.source.log(format!("ai_enable {}", u8::from(on)));
-                }
-                // CC_AI_Disable: a toggle; DevMsg "AI Disabled." / "AI Enabled.".
-                Effect::AiDisable => {
-                    let on = set_ai(game, !game.ai.enabled);
-                    ui.source
-                        .log(if on { "AI Enabled." } else { "AI Disabled." });
-                }
-                Effect::Noclip(value) => {
-                    self.fly = value.unwrap_or(!self.fly);
-                    self.player = Player::new(self.eye);
-                    ui.source.log(format!("noclip {}", u8::from(self.fly)));
-                }
-                Effect::Flashlight => self.flashlight_toggles += 1,
-                Effect::Getpos | Effect::Setpos { .. } | Effect::Setang(_) => {
-                    self.apply_pose_effect(ui, effect)
-                }
-                Effect::ChapterMap(target) => {
-                    self.request_gameplay_map(ui, target.map, Some(target.game))
-                }
-                Effect::Map(map) => self.request_gameplay_map(ui, map, None),
-                Effect::MainMenuMap(background) => {
-                    if ui.map_request.is_some() && !ui.background_request {
-                        ui.source
-                            .log("Gameplay map load in progress; ignoring background map request");
-                    } else {
-                        let wide = ui.source.is_widescreen();
-                        for extension in &mut self.extensions {
-                            extension.level_target(&background.map, true, wide);
-                        }
-                        ui.map_request = Some(background.map);
-                        ui.map_request_game = Some(background.game);
-                        ui.background_request = true;
-                        self.loading = true;
-                    }
-                }
-                Effect::Fire {
-                    target,
-                    input,
-                    parameter,
-                    delay,
-                } => {
-                    if game.scene.send_named(&target, &input, &parameter, delay) {
-                        ui.source
-                            .log(format!("Queued {target}.{input} after {delay} seconds."));
-                    }
-                }
-                Effect::NpcCommand(line) => self.apply_npc_command(ui, game, &line),
-                Effect::Quit => ui.quit_requested = true,
-                Effect::ApplyConfig(cfg) => self.apply_config_effect(ui, game, &cfg),
-                Effect::PlaySound(sound) => {
-                    game.sound_requests
-                        .push(hl2_simulation::sounds::SoundRequest::ui(sound));
-                }
-                Effect::PlayVideo {
-                    filename,
-                    exit_command,
-                    width,
-                    height,
-                } => {
-                    movie::play_video(self, ui, game, filename, exit_command, width, height);
+            Ok(Some(hl2_simulation::ai::spawn::Command::SpawnPickup(class, mut properties))) => {
+                properties.insert(0, ("classname".into(), class));
+                if let Err(error) = game.queue_model(
+                    modkit_core::Entity { properties },
+                    crate::runtime_props::ModelPlacement::Aim(self.eye, self.forward()),
+                ) {
+                    ui.source.log(error);
                 }
             }
+            Ok(Some(hl2_simulation::ai::spawn::Command::SpawnPoint { classname, keys })) => {
+                ui.source
+                    .log(game.spawn_point_entity((&classname, keys), &mut self.physics));
+            }
+            Ok(None) => {}
+            Err(e) => ui.source.log(e),
         }
     }
 
@@ -536,9 +412,9 @@ impl Simulation {
         cfg: &hl2_ui::config::Config,
     ) {
         self.video_policy = cfg.video.policy.clone();
-        self.fov = cfg.video.fov;
+        self.fov = cfg.video.effective_fov();
         self.projection_parameter = cfg.video.projection_parameter();
-        self.background_force_default_blur = cfg.video.background_force_default_blur;
+        self.standard_background = !cfg.video.background_uses_widescreen(true);
         self.viewmodel_fov = cfg.video.effective_viewmodel_fov();
         let target = WindowSettings::of(&cfg.video);
         if self.applied_window != Some(target) {
@@ -591,12 +467,23 @@ impl Simulation {
         );
         game.request_spawn(request, &mut self.physics, self.eye, forward)
     }
+
+    #[cfg(test)]
     pub(crate) fn step(
+        &mut self,
+        game: Option<&mut crate::gameplay::Gameplay>,
+        ui: Option<&mut crate::ui_host::Console>,
+    ) {
+        self.step_with(game, ui, crate::isolation::Isolation::default(), None);
+    }
+    pub(crate) fn step_with(
         &mut self,
         mut game: Option<&mut crate::gameplay::Gameplay>,
         mut ui: Option<&mut crate::ui_host::Console>,
+        isolation: crate::isolation::Isolation,
+        performance: Option<&crate::performance::Performance>,
     ) {
-        if (self.finished && !self.run_after_script) || self.loading {
+        if (self.finished && !self.run_after_script) || self.loading || self.shots.busy() {
             return;
         }
         if self.scripted() {
@@ -606,13 +493,27 @@ impl Simulation {
             self.background_level = ui.source.background_level();
         }
         self.host_tick += 1;
-        let label = self.scripted_input(game.as_deref_mut(), ui.as_deref_mut());
+        let mut label = None;
+        let mut profile_window = None;
+        if let Some(c) = self
+            .commands
+            .get(self.next)
+            .filter(|c| c.tick == self.host_tick)
+            .cloned()
+        {
+            profile_window = c.profile_window;
+            label = self.apply_script_command(c, game.as_deref_mut(), ui.as_deref_mut());
+            self.next += 1;
+        } else if self.route.is_some() {
+            label = self.scripted_input(game.as_deref_mut(), ui.as_deref_mut());
+        }
         if (self.paused() || self.transition)
             && let Some(game) = game.as_deref_mut()
         {
             game.consume_attacks();
         }
-        if self.world_running() && (self.focused || self.scripted()) && !self.transition {
+        self.spawn_hold = (game.as_deref()).is_some_and(|g| g.scene.logic_autos_pending());
+        if self.world_running() && !self.transition {
             if let Some(game) = game.as_deref_mut() {
                 commentary::before_gameplay_tick(self, game, ui.as_deref_mut());
             }
@@ -621,28 +522,16 @@ impl Simulation {
                     glam::Vec3::from_array(source_direction(self.yaw, self.pitch).to_array());
                 // GetDefaultFOV for SetFOV ramps (the `fov` command / fixture FOV).
                 game.inventory.fov.default_fov = self.fov;
-                game.tick(
+                game.commander_presses += std::mem::take(&mut self.commander_toggles);
+                game.tick_with(
                     &mut self.physics,
                     &self.player,
-                    self.eye,
-                    direction,
-                    self.fly,
+                    (self.eye, direction, self.fly),
+                    isolation,
+                    performance,
                 );
             }
-            if self.fly {
-                let forward =
-                    glam::Vec3::from_array(source_direction(self.yaw, self.pitch).to_array());
-                let right = glam::Vec3::new(self.yaw.sin(), -self.yaw.cos(), 0.);
-                let vertical = f32::from(self.input.jump) - f32::from(self.input.crouch);
-                let direction = (forward * self.input.forward
-                    + right * self.input.side
-                    + glam::Vec3::Z * vertical)
-                    .normalize_or_zero();
-                self.eye += direction * if self.input.sprint { 900. } else { 300. } * TICK;
-                self.physics.remove_player_shadow();
-            } else {
-                self.walk(game.as_deref_mut());
-            }
+            self.step_player(game.as_deref_mut());
             if let Some(game) = game.as_deref_mut() {
                 commentary::after_gameplay_step(self, game);
             }
@@ -668,37 +557,137 @@ impl Simulation {
             self.loading = true;
         }
         if let Some(label) = label {
-            self.samples.push(Sample {
-                label,
-                host_tick: self.host_tick,
-                paused: self.paused,
-                fly: self.fly,
-                player: self.player.clone(),
-                gameplay: game
-                    .as_deref()
-                    .map(|g| commentary::sample_report(g, &self.physics)),
-                console: ui.as_deref().map(|u| u.report()),
-                hull_contacts: self.physics.hull_contacts(
-                    self.player.feet,
-                    if self.player.crouched { 36. } else { 72. },
-                ),
-                shadow: self.physics.player_shadow_center(),
-                physics_ms: self.physics.last_step_ms,
-                step_ms: self.last_step_ms,
-                awake_bodies: self.physics.awake_bodies(),
-                frame: self.frame_size,
-                camera: self.camera_fov,
-                ray_entity: self
-                    .physics
-                    .ray(
-                        self.eye,
-                        glam::Vec3::from_array(source_direction(self.yaw, self.pitch).to_array()),
-                        128.,
-                    )
-                    .map(|(id, _)| id),
-            });
+            let cpu_stages = match (profile_window, performance) {
+                (Some(script::ProfileWindow::End), Some(performance)) => Some(performance.report()),
+                _ => None,
+            };
+            self.record_sample(label, game.as_deref(), ui.as_deref(), cpu_stages);
+            if let (Some(script::ProfileWindow::Start), Some(performance)) =
+                (profile_window, performance)
+            {
+                performance.restart_stages();
+            }
         }
-        self.finished = self.script_done();
+        self.finished = self.script_done() && !self.shots.busy();
+    }
+
+    fn step_player(&mut self, mut game: Option<&mut crate::gameplay::Gameplay>) {
+        if (game.as_deref_mut()).is_some_and(|game| self.ride_vehicle(game)) {
+            return;
+        }
+        if self.fly {
+            if let Some(game) = game {
+                game.scene.trains.player_ladders.cancel();
+                game.body_rests(&self.player);
+            }
+            let forward = glam::Vec3::from_array(source_direction(self.yaw, self.pitch).to_array());
+            let right = glam::Vec3::new(self.yaw.sin(), -self.yaw.cos(), 0.);
+            let vertical = (f32::from(self.input.jump) - f32::from(self.input.crouch)
+                + self.input.up)
+                .clamp(-1., 1.);
+            let direction =
+                (forward * self.input.forward + right * self.input.side + glam::Vec3::Z * vertical)
+                    .normalize_or_zero();
+            self.eye += direction * if self.input.sprint { 900. } else { 300. } * TICK;
+            self.physics.remove_player_shadow();
+            return;
+        }
+        let before = hl2_simulation::footsteps::State {
+            water: self.player.water,
+            velocity: self.player.velocity,
+            grounded: self.player.grounded,
+            crouched: self.player.crouched,
+            on_ladder: game
+                .as_ref()
+                .is_some_and(|g| g.scene.trains.player_ladders.climbing()),
+            noclip: false,
+        };
+        self.physics.player_shadow_feedback(&mut self.player);
+        let feet = self.player.feet;
+        // NPC hits push the player (ApplyAbsVelocityImpulse) before the move.
+        if let Some(game) = game.as_deref_mut() {
+            self.player.velocity += std::mem::take(&mut game.player_impulse);
+        }
+        // SetMaxSpeed from the weapons stage (gravity gun load) for this step.
+        self.input.max_speed = game
+            .as_deref()
+            .and_then(|game| game.inventory.player_max_speed());
+        self.input.surface = game
+            .as_deref()
+            .filter(|_| self.player.grounded)
+            .map(|game| game.ground_surface(&self.physics, feet))
+            .unwrap_or_default();
+        // A scripted camera (point_viewcontrol) freezes the player in place.
+        let input = if self.frozen() {
+            Input {
+                yaw: self.yaw,
+                ..Input::default()
+            }
+        } else {
+            // Out of the way of the NPCs that scripts walk through them.
+            game.as_deref().map_or(self.input, |game| {
+                (game.scene).give_way(self.input, &self.player, &self.physics)
+            })
+        };
+        let carried = ride::step(self, input, game.as_deref_mut());
+        self.eye = self.player.eye();
+        // The player's VPhysics shadow pushes and weighs down movable props.
+        let held = game.as_deref().and_then(|game| {
+            game.inventory.physcannon.held.or(game
+                .inventory
+                .carry
+                .as_ref()
+                .map(|carry| carry.entity))
+        });
+        self.physics.update_player_shadow(
+            &hl2_simulation::physics::ShadowMove::new(&self.player, carried, held),
+            TICK,
+        );
+        self.physics.apply_player_floating_weight(
+            self.player.feet,
+            self.player.grounded && !self.player.dead,
+            TICK,
+        );
+        if let Some(game) = game {
+            commentary::finish_ground_step(self, game, before, feet);
+        }
+    }
+
+    fn record_sample(
+        &mut self,
+        label: String,
+        game: Option<&crate::gameplay::Gameplay>,
+        ui: Option<&crate::ui_host::Console>,
+        cpu_stages: Option<serde_json::Value>,
+    ) {
+        self.samples.push(Sample {
+            label,
+            host_tick: self.host_tick,
+            paused: self.paused,
+            fly: self.fly,
+            player: self.player.clone(),
+            gameplay: game.map(|g| commentary::sample_report(g, &self.physics)),
+            cpu_stages,
+            console: ui.map(|u| u.report()),
+            hull_contacts: self.physics.hull_contacts(
+                self.player.feet,
+                if self.player.crouched { 36. } else { 72. },
+            ),
+            shadow: self.physics.player_shadow_center(),
+            physics_ms: self.physics.last_step_ms,
+            step_ms: self.last_step_ms,
+            awake_bodies: self.physics.awake_bodies(),
+            frame: self.frame_size,
+            camera: self.camera_fov,
+            ray_entity: self
+                .physics
+                .ray(
+                    self.eye,
+                    glam::Vec3::from_array(source_direction(self.yaw, self.pitch).to_array()),
+                    128.,
+                )
+                .map(|(id, _)| id),
+        });
     }
 }
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
@@ -734,27 +723,38 @@ pub(crate) fn fixed_step(
     mut ui: Option<ResMut<crate::ui_host::Console>>,
     mut exit: MessageWriter<AppExit>,
     performance: Option<Res<crate::performance::Performance>>,
+    isolation: Option<Res<crate::isolation::Isolation>>,
+    runtime_spawns: (
+        Option<Res<crate::runtime_npcs::RuntimeNpcs>>,
+        Option<Res<crate::runtime_props::RuntimeProps>>,
+    ),
 ) {
+    // Scripted runs wait for in-flight runtime NPC/prop loads so delayed entity inputs
+    // remain deterministic under --timescale instead of racing background workers.
+    if sim.scripted()
+        && (runtime_spawns.0.as_deref().is_some_and(|n| n.has_pending())
+            || runtime_spawns.1.as_deref().is_some_and(|p| p.has_pending())
+            || game.as_deref().is_some_and(|g| {
+                !g.npc_requests.is_empty()
+                    || !g.prop_requests.is_empty()
+                    || !g.pickup_requests.is_empty()
+            }))
+    {
+        return;
+    }
     let _timing = crate::performance::scope(performance.as_deref(), "fixed_simulation");
     let started = std::time::Instant::now();
-    sim.step(game.as_deref_mut(), ui.as_deref_mut());
+    sim.step_with(
+        game.as_deref_mut(),
+        ui.as_deref_mut(),
+        isolation.as_deref().copied().unwrap_or_default(),
+        performance.as_deref(),
+    );
     sim.last_step_ms = started.elapsed().as_secs_f64() * 1000.;
     if ui.is_some_and(|u| u.quit_requested) {
         exit.write(AppExit::Success);
     }
 }
-/// `impulse 101`: the implemented weapons, ammunition and the suit.
-fn grant_loadout(ui: &mut crate::ui_host::Console, game: &mut crate::gameplay::Gameplay) {
-    for name in game.weapons.keys() {
-        game.inventory.give(name, &game.weapons, game.scene.time);
-    }
-    game.inventory.refill_ammo(&game.weapons);
-    game.inventory.suit = true;
-    game.inventory
-        .give("weapon_crowbar", &game.weapons, game.scene.time);
-    ui.source.log("Granted the six implemented weapons, ammunition and suit. Remaining HL2 weapons are not implemented.");
-}
-
 /// The part of the video settings that the window carries: resolution and display mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WindowSettings {
@@ -789,8 +789,33 @@ impl WindowSettings {
     }
 }
 
-/// Turns the AI on or off; returns the new state.
-fn set_ai(game: &mut crate::gameplay::Gameplay, on: bool) -> bool {
+/// The console's AI switches and their messages: ai_disable (CC_AI_Disable's DevMsg
+/// "AI Disabled." / "AI Enabled.") and notarget (CC_Notarget_f: FL_NOTARGET hides the player
+/// from NPC senses).
+fn ai_effect(
+    game: &mut crate::gameplay::Gameplay,
+    ui: &mut crate::ui_host::Console,
+    effect: hl2_ui::console::Effect,
+) {
+    use hl2_ui::console::Effect;
+    let message = match effect {
+        Effect::AiDisable => {
+            let on = set_ai_enabled(game, !game.ai.enabled);
+            (if on { "AI Enabled." } else { "AI Disabled." }).to_owned()
+        }
+        Effect::Notarget => {
+            game.ai.ignore_player = !game.ai.ignore_player;
+            let on = game.ai.ignore_player;
+            (if on { "notarget ON" } else { "notarget OFF" }).to_owned()
+        }
+        _ => return,
+    };
+    ui.source.log(message);
+}
+
+/// Turns the NPC AI think loop on or off (`ai_disable`, `--no-ai`, plugins); returns the new
+/// state.
+pub fn set_ai_enabled(game: &mut crate::gameplay::Gameplay, on: bool) -> bool {
     game.ai.enabled = on;
     crate::gameplay::AI_ENABLED.store(on, std::sync::atomic::Ordering::Relaxed);
     on
@@ -831,7 +856,7 @@ mod tests {
             delta: Vec2::new(100., 100.),
         })
         .add_message::<AppExit>()
-        .add_message::<bevy::input::keyboard::KeyboardInput>()
+        .add_message::<bevy::window::WindowEvent>()
         .add_message::<bevy::input::mouse::MouseWheel>();
         app.world_mut().spawn((
             Window {
@@ -887,7 +912,7 @@ mod tests {
             delta: Vec2::splat(100.),
         })
         .add_message::<AppExit>()
-        .add_message::<bevy::input::keyboard::KeyboardInput>()
+        .add_message::<bevy::window::WindowEvent>()
         .add_message::<bevy::input::mouse::MouseWheel>();
         app.world_mut().spawn((
             Window {
@@ -909,55 +934,64 @@ mod tests {
             Mode::Console
         );
         assert!(app.world().resource::<Simulation>().paused);
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .clear();
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::Escape);
-        step_input(&mut app);
-        assert_eq!(
-            app.world()
-                .resource::<crate::ui_host::Console>()
-                .source
-                .mode(),
-            Mode::Console,
-            "the console closes when Escape is released"
-        );
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .clear();
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .release(KeyCode::Escape);
-        step_input(&mut app);
-        assert_eq!(
-            app.world()
-                .resource::<crate::ui_host::Console>()
-                .source
-                .mode(),
-            Mode::Pause,
-            "closing the console leaves the pause menu active"
-        );
-        assert!(app.world().resource::<Simulation>().paused);
-        // Resuming from the pause menu via Escape returns to active gameplay
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .clear();
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::Escape);
-        app.world_mut()
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::Space);
+        {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.reset_all();
+            keys.press(KeyCode::Escape);
+            keys.press(KeyCode::Space);
+        }
         app.world_mut()
             .resource_mut::<ButtonInput<MouseButton>>()
             .press(MouseButton::Left);
         step_input(&mut app);
         let sim = app.world().resource::<Simulation>();
         assert!(!sim.paused && sim.transition && sim.jump_suppressed && !sim.input.jump);
-        assert_eq!((sim.yaw, sim.pitch), (0., 0.));
         assert!(!app.world().resource::<crate::gameplay::Gameplay>().primary);
+        assert!(
+            !app.world()
+                .resource::<crate::ui_host::Console>()
+                .source
+                .console_open()
+        );
+
+        {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.clear_just_pressed(KeyCode::Escape);
+            keys.release(KeyCode::Escape);
+        }
+        step_input(&mut app);
+        let sim = app.world().resource::<Simulation>();
+        assert!(!sim.paused && !sim.input.jump);
+        assert_ne!((sim.yaw, sim.pitch), (0., 0.));
+
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Escape);
+        step_input(&mut app);
+        assert!(app.world().resource::<Simulation>().paused);
+        assert_eq!(
+            app.world()
+                .resource::<crate::ui_host::Console>()
+                .source
+                .mode(),
+            Mode::Console
+        );
+
+        {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.clear();
+            keys.release(KeyCode::Escape);
+            keys.press(KeyCode::Backquote);
+        }
+        step_input(&mut app);
+        assert!(
+            !app.world()
+                .resource::<crate::ui_host::Console>()
+                .source
+                .console_open()
+        );
+        assert!(app.world().resource::<Simulation>().transition);
+        assert!(!app.world().resource::<Simulation>().paused);
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
             .clear();
@@ -1035,6 +1069,20 @@ mod tests {
         assert!((angles[1].parse::<f32>().unwrap() - 90.).abs() < 1e-4);
     }
     #[test]
+    fn the_feet_follow_the_eye_in_flight() {
+        let start = glam::Vec3::Z * 128.;
+        let mut sim = Simulation::new(&World::default(), start, 0., 0., true, vec![]);
+        sim.input.jump = true;
+        (0..10).for_each(|_| sim.step_player(None));
+        assert!(sim.eye.z > start.z + 10., "{}", sim.eye);
+        assert_eq!(sim.feet(), sim.eye - glam::Vec3::Z * 64.);
+        let target = glam::Vec3::new(5., 6., 700.);
+        sim.set_eye(target);
+        assert_eq!((sim.eye, sim.feet().z), (target, 636.));
+        sim.set_fly(false);
+        assert_eq!((sim.feet().z, sim.player.eye()), (636., target));
+    }
+    #[test]
     fn pause_does_not_advance_player_and_resume_retains_fixed_tick() {
         let mut sim = Simulation::new(
             &World::default(),
@@ -1066,6 +1114,8 @@ mod tests {
         .unwrap();
         let mut ui = crate::ui_host::Console::new(Default::default());
         let mut game = crate::gameplay::Gameplay::synthetic(World::default());
+        // A map that has started: past its spawn hold, which runs even under a menu.
+        game.scene.think_logic_autos_now(&game.world);
         let mut sim = Simulation::new(
             &World::default(),
             glam::Vec3::Z * 128.,
@@ -1125,11 +1175,13 @@ mod tests {
         assert_eq!(sim.player.ticks, 20);
         assert_eq!(sim.player.feet.truncate(), glam::Vec2::ZERO);
 
-        // Pause menu over gameplay: nothing advances.
+        // Pause menu over a newly loaded gameplay map: only its spawn hold runs (the logic_auto
+        // think at 0.2 s, so its first frame shows behind the menu), the player stays put, then
+        // nothing advances.
         let (sim, time) = run(false);
         assert!(sim.paused() && !sim.world_running());
-        assert_eq!(time, 0.);
-        assert_eq!(sim.player.ticks, 0);
+        assert!((time - 0.21).abs() < 1e-6, "scene time {time}");
+        assert_eq!(sim.player.feet.truncate(), glam::Vec2::ZERO);
     }
     #[test]
     fn a_frozen_view_ignores_player_actions_but_applies_entity_setup() {
@@ -1155,14 +1207,25 @@ mod tests {
         let mut game = crate::gameplay::Gameplay::synthetic(world.clone());
         let mut sim = Simulation::new(&world, glam::Vec3::Z * 128., 0., 0., false, script);
         sim.view_control = Some(hl2_simulation::view_control::View {
-            origin: glam::Vec3::ZERO,
-            pitch: 0.,
-            yaw: 0.,
             freeze_player: true,
+            ..Default::default()
         });
         sim.step(Some(&mut game), None);
         assert_eq!(game.scene.diagnostics.inputs_delivered, 1);
         assert!(game.inventory.owned.is_empty());
+    }
+    #[test]
+    fn a_scenes_seat_takes_the_keys_but_leaves_the_player_in_control() {
+        let mut sim = Simulation::new(&World::default(), glam::Vec3::Z, 0., 0., false, vec![]);
+        assert!(!sim.frozen() && !sim.held());
+        let mut seat = vehicle::Seat::default();
+        seat.view = Some(vehicle::scene_view(glam::Vec3::Z, glam::Vec3::ZERO));
+        sim.vehicle = Some(seat);
+        sim.refresh_scripted_view(&crate::gameplay::Gameplay::synthetic(World::default()));
+        assert!(sim.view_control.is_some(), "he sees from the seat");
+        assert!(sim.frozen() && !sim.held());
+        sim.background_level = true;
+        assert!(sim.held(), "a menu level holds him wherever he sits");
     }
     #[test]
     fn movement_schedule_uses_fifteen_milliseconds() {
@@ -1177,7 +1240,7 @@ mod tests {
     fn config_key_bindings_and_mouse_sensitivity_are_respected() {
         use bevy::ecs::system::RunSystemOnce;
         let mut app = App::new();
-        let mut sim = Simulation::new(
+        let sim = Simulation::new(
             &World::default(),
             glam::Vec3::Z * 128.,
             0.,
@@ -1185,7 +1248,6 @@ mod tests {
             false,
             vec![],
         );
-        sim.focused = true;
         let mut custom_config = hl2_ui::config::Config::default();
         custom_config.mouse.sensitivity = 6.0;
         custom_config.mouse.invert = true;
@@ -1203,7 +1265,7 @@ mod tests {
                 delta: Vec2::new(50., 50.),
             })
             .add_message::<AppExit>()
-            .add_message::<bevy::input::keyboard::KeyboardInput>()
+            .add_message::<bevy::window::WindowEvent>()
             .add_message::<bevy::input::mouse::MouseWheel>();
 
         app.world_mut().spawn((
@@ -1489,5 +1551,308 @@ mod tests {
         assert_eq!(ui.map_request.as_deref(), Some("ep2_background01"));
         assert_eq!(ui.map_request_game.as_deref(), Some("ep2"));
         assert!(ui.background_request);
+    }
+
+    #[test]
+    fn global_set_toggles_invulnerability_and_player_weaponstrip_strips_suit_and_flashlight() {
+        let mut sim = Simulation::new(&World::default(), glam::Vec3::ZERO, 0., 0., false, vec![]);
+        let mut game = crate::gameplay::Gameplay::synthetic(World::default());
+        let mut ui = crate::ui_host::Console::new(Default::default());
+        game.scene.globals.set_state(
+            "gordon_invulnerable",
+            hl2_simulation::globals::GlobalState::On,
+        );
+        game.inventory.suit = true;
+        game.inventory.armor = 100.;
+        game.inventory.active = "weapon_smg1".into();
+        game.inventory.owned.insert("weapon_smg1".into(), 45);
+        game.inventory.reserve_ammo.insert("SMG1".into(), 90);
+        game.inventory.pistol_ammo = 18;
+        let light = game.scene.flashlight.step(
+            1,
+            true,
+            None,
+            hl2_simulation::flashlight::Context {
+                suit: true,
+                ..Default::default()
+            },
+        );
+        assert!(light.on);
+
+        let info = || hl2_simulation::player_damage::DamageInfo::new(10., 0, glam::Vec3::ZERO);
+        let mut player = Player::new(glam::Vec3::ZERO);
+        game.scene.player_damage.push(info());
+        assert!(!game.player_outcome(&mut player));
+        assert_eq!(game.inventory.health, 100.);
+
+        let effects = ui
+            .source
+            .submit("sv_cheats 1; global_set gordon_invulnerable 0");
+        sim.console_effects(&mut ui, &mut game, effects);
+        game.scene.player_damage.push(info());
+        assert!(!game.player_outcome(&mut player));
+        assert!(game.inventory.health < 100.);
+
+        let health_after_hit = game.inventory.health;
+        let effects = ui.source.submit("global_set gordon_invulnerable 1");
+        sim.console_effects(&mut ui, &mut game, effects);
+        game.scene.player_damage.push(info());
+        assert!(!game.player_outcome(&mut player));
+        assert_eq!(game.inventory.health, health_after_hit);
+
+        let effects = ui.source.submit(
+            "ent_create player_weaponstrip; ent_fire player_weaponstrip StripWeaponsAndSuit",
+        );
+        sim.console_effects(&mut ui, &mut game, effects);
+        let mut physics = hl2_simulation::physics::Physics::default();
+        game.tick(
+            &mut physics,
+            &player,
+            glam::Vec3::ZERO,
+            glam::Vec3::X,
+            false,
+        );
+        assert!(game.inventory.owned.is_empty());
+        assert!(game.inventory.active.is_empty());
+        assert!(game.inventory.reserve_ammo.is_empty());
+        assert_eq!(game.inventory.pistol_ammo, 0);
+        assert!(!game.inventory.suit);
+        assert_eq!(game.inventory.armor, 0.);
+        let light = game.scene.flashlight.step(
+            0,
+            true,
+            None,
+            hl2_simulation::flashlight::Context {
+                suit: game.inventory.suit,
+                ..Default::default()
+            },
+        );
+        assert!(!light.on);
+    }
+
+    #[test]
+    fn impulse_101_and_loadout_action_keep_active_weapon_and_refill_ammo() {
+        use hl2_simulation::gameplay::Weapon;
+
+        let mut sim = Simulation::new(&World::default(), glam::Vec3::ZERO, 0., 0., false, vec![]);
+        let mut game = crate::gameplay::Gameplay::synthetic(World::default());
+        let mut ui = crate::ui_host::Console::new(Default::default());
+        game.weapons.insert(
+            "weapon_crowbar".into(),
+            Weapon {
+                class: "weapon_crowbar".into(),
+                magazine: -1,
+                ammo_type: "None".into(),
+                ..Default::default()
+            },
+        );
+        game.weapons.insert(
+            "weapon_smg1".into(),
+            Weapon {
+                class: "weapon_smg1".into(),
+                magazine: 45,
+                default_clip: 45,
+                ammo_type: "SMG1".into(),
+                ammo_max: 225,
+                secondary_ammo_type: "SMG1_Grenade".into(),
+                secondary_ammo_max: 3,
+                ..Default::default()
+            },
+        );
+        game.precached_weapons.insert("weapon_crowbar".into());
+        game.precached_weapons.insert("weapon_smg1".into());
+
+        // Unarmed: `impulse 101` equips the crowbar, fills weapons and reserve ammo.
+        let effects = ui.source.submit("sv_cheats 1; impulse 101");
+        sim.console_effects(&mut ui, &mut game, effects);
+        assert_eq!(game.inventory.active, "weapon_crowbar");
+        assert!(game.inventory.owned.contains_key("weapon_smg1"));
+        assert_eq!(
+            game.inventory.reserve_for("weapon_smg1", &game.weapons),
+            225
+        );
+
+        // Armed with SMG1: spend clip and reserve ammo, then `impulse 101` refills without
+        // resetting the active weapon back to the crowbar or overwriting `previous`.
+        game.inventory
+            .give("weapon_smg1", &game.weapons, game.scene.time);
+        assert_eq!(game.inventory.active, "weapon_smg1");
+        assert_eq!(game.inventory.previous, "weapon_crowbar");
+        game.inventory.owned.insert("weapon_smg1".into(), 12);
+        game.inventory.reserve_ammo.insert("SMG1".into(), 10);
+        game.inventory.reserve_ammo.insert("SMG1_Grenade".into(), 0);
+
+        let effects = ui.source.submit("impulse 101");
+        sim.console_effects(&mut ui, &mut game, effects);
+        assert_eq!(game.inventory.active, "weapon_smg1");
+        assert_eq!(game.inventory.previous, "weapon_crowbar");
+        assert_eq!(game.inventory.owned.get("weapon_smg1"), Some(&12));
+        assert_eq!(
+            game.inventory.reserve_for("weapon_smg1", &game.weapons),
+            225
+        );
+        assert_eq!(
+            game.inventory.secondary_for("weapon_smg1", &game.weapons),
+            3
+        );
+
+        // `Action::Loadout` (F3) uses the same path and likewise keeps `weapon_smg1` active.
+        game.inventory.reserve_ammo.insert("SMG1".into(), 5);
+        game.inventory.reserve_ammo.insert("SMG1_Grenade".into(), 1);
+        game.actions.push(crate::gameplay::Action::Loadout);
+        let mut physics = hl2_simulation::physics::Physics::default();
+        let player = Player::new(glam::Vec3::ZERO);
+        game.tick(
+            &mut physics,
+            &player,
+            glam::Vec3::ZERO,
+            glam::Vec3::X,
+            false,
+        );
+        assert_eq!(game.inventory.active, "weapon_smg1");
+        assert_eq!(game.inventory.previous, "weapon_crowbar");
+        assert_eq!(
+            game.inventory.reserve_for("weapon_smg1", &game.weapons),
+            225
+        );
+        assert_eq!(
+            game.inventory.secondary_for("weapon_smg1", &game.weapons),
+            3
+        );
+
+        // Uncached crowbar while already holding SMG1: queued without switching away on arrival.
+        game.precached_weapons.remove("weapon_crowbar");
+        game.inventory.owned.remove("weapon_crowbar");
+        game.weapon_requests.clear();
+        assert!(!game.request_loadout());
+        let crowbar_req = game
+            .weapon_requests
+            .iter()
+            .find(|r| r.weapon_id == "weapon_crowbar")
+            .expect("crowbar queued");
+        assert!(!crowbar_req.equip);
+        assert!(!crowbar_req.priority);
+        assert_eq!(game.inventory.active, "weapon_smg1");
+    }
+
+    fn trigger_center(game: &crate::gameplay::Gameplay, class: &str) -> (usize, glam::Vec3) {
+        let id = game
+            .world
+            .entities
+            .iter()
+            .position(|e| e.class() == class)
+            .unwrap_or_else(|| panic!("missing {class}"));
+        let model = game.world.entities[id]
+            .get("model")
+            .and_then(|s| s.strip_prefix('*'))
+            .and_then(|s| s.parse::<usize>().ok())
+            .expect("trigger brush model");
+        let bm = game
+            .world
+            .brush_models
+            .iter()
+            .find(|m| m.id == model)
+            .expect("brush model");
+        let local = bm
+            .brushes
+            .first()
+            .and_then(|brush| {
+                let axis = |dir: glam::Vec3| {
+                    brush
+                        .planes
+                        .iter()
+                        .find(|p| (p.normal - dir).length_squared() < 1e-4)
+                        .map(|p| p.distance)
+                };
+                let (x0, x1) = (-axis(-glam::Vec3::X)?, axis(glam::Vec3::X)?);
+                let (y0, y1) = (-axis(-glam::Vec3::Y)?, axis(glam::Vec3::Y)?);
+                let (z0, z1) = (-axis(-glam::Vec3::Z)?, axis(glam::Vec3::Z)?);
+                Some(glam::Vec3::new(x0 + x1, y0 + y1, z0 + z1) * 0.5)
+            })
+            .unwrap_or_else(|| (bm.mins + bm.maxs) * 0.5);
+        let state = &game.scene.states[id];
+        (id, state.rotation * local + state.origin)
+    }
+
+    fn verify_coast_watery_death(root: &std::path::Path) {
+        let mut coast = crate::assets::load(root, "hl2", "d2_coast_01").unwrap();
+        let game = &mut coast.gameplay;
+        let (_, center) = trigger_center(game, "trigger_waterydeath");
+        game.inventory.suit = true;
+        game.inventory.health = 100.;
+        game.inventory.armor = 0.;
+        game.player_damage.take_scale = 2.0; // Hard skill must NOT double self-DMG_GENERIC.
+        let mut physics = hl2_simulation::physics::Physics::default();
+        let mut player = Player::new(center + glam::Vec3::Z * 28.);
+        let mut saw_play = false;
+        // Bites come 0.3 s after the touch and after each other, on the first tick past that time.
+        for _ in 0..44 {
+            game.sound_requests.clear();
+            game.tick(&mut physics, &player, center, glam::Vec3::X, false);
+            saw_play |= game
+                .sound_requests
+                .iter()
+                .any(|s| s.name == "coast.leech_bites_loop" && s.patch.is_some());
+            game.player_outcome(&mut player);
+        }
+        assert!(
+            saw_play,
+            "leech loop did not start inside trigger_waterydeath"
+        );
+        assert_eq!(game.inventory.health, 94.);
+        player.feet = glam::Vec3::new(0., 0., 2000.);
+        game.sound_requests.clear();
+        game.tick(&mut physics, &player, player.feet, glam::Vec3::X, false);
+        for cue in hl2_simulation::entities::WATERY_DEATH_SOUNDS {
+            assert!(game.sound_requests.iter().any(|s| {
+                s.name == cue
+                    && s.patch == Some(hl2_simulation::sounds::PatchOp::FadeOut { seconds: 0.5 })
+            }));
+        }
+    }
+
+    fn verify_citadel_weapon_strip(root: &std::path::Path) {
+        let mut citadel = crate::assets::load(root, "hl2", "d3_citadel_03").unwrap();
+        let game = &mut citadel.gameplay;
+        let (strip_id, center) = trigger_center(game, "trigger_weapon_strip");
+        game.inventory.suit = true;
+        game.inventory.armor = 50.;
+        game.inventory
+            .give("weapon_smg1", &game.weapons, game.scene.time);
+        game.inventory.reserve_ammo.insert("SMG1".into(), 90);
+        let mut player = Player::new(center + glam::Vec3::Z * 28.);
+        let mut physics = hl2_simulation::physics::Physics::default();
+
+        game.tick(&mut physics, &player, center, glam::Vec3::X, false);
+        assert!(game.inventory.owned.contains_key("weapon_smg1"));
+        assert!(!game.scene.prevent_weapon_pickup());
+
+        game.scene.send(strip_id, "Enable", "");
+        game.tick(&mut physics, &player, center, glam::Vec3::X, false);
+        game.tick(&mut physics, &player, center, glam::Vec3::X, false);
+        assert!(game.inventory.owned.is_empty());
+        assert!(game.inventory.suit);
+        assert_eq!(game.inventory.armor, 50.);
+        assert_eq!(game.inventory.reserve_ammo.get("SMG1"), Some(&90));
+        assert!(game.scene.prevent_weapon_pickup());
+
+        player.feet = glam::Vec3::new(0., 0., -2000.);
+        game.tick(&mut physics, &player, player.feet, glam::Vec3::X, false);
+        assert!(!game.scene.prevent_weapon_pickup());
+    }
+
+    #[test]
+    #[ignore = "requires an owned Half-Life 2 installation"]
+    fn owned_coast_and_citadel_hazard_triggers() {
+        let Ok(root) = source_assets::install::discover() else {
+            return;
+        };
+        if !root.join("hl2/maps/d2_coast_01.bsp").is_file()
+            || !root.join("hl2/maps/d3_citadel_03.bsp").is_file()
+        {
+            return;
+        }
+        verify_coast_watery_death(&root);
+        verify_citadel_weapon_strip(&root);
     }
 }

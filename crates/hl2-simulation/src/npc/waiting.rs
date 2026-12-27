@@ -19,20 +19,6 @@ impl Controller {
         }
     }
 
-    /// Whether another goal than `key` has its actor.
-    pub(super) fn taken(&self, key: GoalKey) -> bool {
-        self.goals.iter().any(|(other, g)| {
-            other.actor == key.actor
-                && *other != key
-                && !matches!(
-                    g.state,
-                    GoalState::Arrived
-                        | GoalState::Canceled
-                        | GoalState::Blocked(GoalBlockReason::ActorBusy)
-                )
-        })
-    }
-
     /// Starts each actor's first waiting walk when its turn has come, and notes who walks.
     pub(super) fn begin_tick<W: NpcCollisionWorld>(
         &mut self,
@@ -43,11 +29,12 @@ impl Controller {
     ) {
         let waits = |(key, goal): (&GoalKey, &Goal)| {
             let busy = goal.state == GoalState::Blocked(GoalBlockReason::ActorBusy);
-            (busy && key.scene != AI_SCENE).then_some(*key)
+            (busy && !goal.superseded && key.scene != AI_SCENE).then_some(*key)
         };
         let waiting: Vec<GoalKey> = self.goals.iter().filter_map(waits).collect();
         for key in waiting {
-            if self.taken(key) {
+            let script = self.goals[&key].request.arrival_yaw.is_some();
+            if self.taken(key, script) {
                 continue;
             }
             let pose = poses.iter().find(|pose| pose.entity == key.actor);

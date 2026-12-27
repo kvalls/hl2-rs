@@ -1,0 +1,17 @@
+# Lamp effects: python3 .agents/skills/hl2-map-ext/scripts/map_test.py <this file>
+load effects_ext.jsonc
+look -3455,-800,128,-42,-20
+wait 1
+console .*
+shot effects-on
+do ent_fire hall_off Trigger
+wait 0.5
+shot effects-off
+do ent_fire hall_on Trigger
+wait 0.5
+shot effects-again
+do ent_fire hall.test_lamp.ceiling.dome_0_glass Break
+wait 0.2
+shot effects-broken
+wait 1
+shot effects-after

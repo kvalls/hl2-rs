@@ -71,6 +71,7 @@ struct Core {
     /// The beam between StartDischarge and Stop.
     beam: Option<usize>,
     next: f64,
+    origin: Vec3,
     particles: Vec<Particle>,
 }
 
@@ -103,6 +104,7 @@ impl EnergyCores {
                 target: named(world, e.get("EndTargetName").unwrap_or("")),
                 beam: None,
                 next: time,
+                origin: e.origin(),
                 particles: Vec::new(),
             };
             self.cores.insert(id, core);
@@ -158,6 +160,7 @@ impl EnergyCores {
                 origin: state.origin,
                 axes: [Vec3::X, Vec3::NEG_Y, Vec3::Z].map(|axis| state.rotation * axis),
             };
+            core.origin = state.origin;
             for particle in &mut core.particles {
                 particle.fly(place.origin, step);
             }
@@ -174,11 +177,19 @@ impl EnergyCores {
         }
     }
 
-    /// What they threw, four corners to a sprite, by core and material.
-    pub fn sprites(&self, view: View) -> BTreeMap<(usize, &'static str), Vec<Corner>> {
+    /// What they threw, four corners to a sprite, by core and material. A core behind a wall, by
+    /// `visible`, shows nothing.
+    pub fn sprites(
+        &self,
+        view: View,
+        visible: impl Fn(Vec3) -> bool,
+    ) -> BTreeMap<(usize, &'static str), Vec<Corner>> {
         let mut sprites = BTreeMap::<_, Vec<Corner>>::new();
         let forward = view.up.cross(view.right);
         for (id, core) in &self.cores {
+            if core.particles.is_empty() || !visible(core.origin) {
+                continue;
+            }
             for particle in &core.particles {
                 // CSimpleEmitter fades what is near the eye, from 64 units to 16.
                 let near = ((particle.position - view.eye).dot(forward) - 16.) / 48.;
@@ -213,6 +224,9 @@ impl EnergyCores {
         }
     }
 }
+
+/// What `env_alyxemp` plays.
+pub const TOOL_SOUNDS: [&str; 3] = ["AlyxEmp.Charge", "AlyxEmp.Discharge", "AlyxEmp.Stop"];
 
 /// What an input sets off beside the glow.
 #[derive(Default)]

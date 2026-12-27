@@ -1,7 +1,7 @@
 //! `func_button`, `func_rot_button` (levers) and `momentary_rot_button` (valve wheels), after
 //! Source SDK `game/server/buttons.cpp`. A button is pressed by the player's Use or touch, by
 //! damage or by an input; it travels in, fires OnIn, waits and comes back out. The wheels, which
-//! turn for as long as they are used, are in [`valve`]. By @OrbitalMan (PR #5, 03ec2e68).
+//! turn for as long as they are used, are in [`valve`].
 //!
 //! Sentences (`locked_sentence`, `unlocked_sentence`) are not spoken: no installed map asks for one.
 
@@ -427,8 +427,9 @@ impl Scene {
             return;
         }
         let half = Vec3::new(16., 16., 36.) + TOUCH_REACH;
-        let touches =
-            !self.player_dead && self.touches(world, id, self.player_feet + Vec3::Z * 36., half);
+        let touches = !self.player_dead
+            && !self.player_noclip
+            && self.touches(world, id, self.player_feet + Vec3::Z * 36., half);
         let button = self.button(id).expect("a button");
         button.touched &= touches;
         if !touches || button.touched || !button.touchable || button.response().is_none() {
@@ -512,18 +513,9 @@ impl Scene {
         self.fire(id, "OnOut", activator);
     }
 
-    /// ButtonSpark: one spark, and the next after 0.1 to 1.6 seconds.
     fn button_sparks(&mut self, world: &World, id: usize) {
-        self.impact_effects.push(crate::projectiles::Effect {
-            id: 0,
-            magnitude: 1.,
-            kind: crate::projectiles::EffectKind::Sparks,
-            position: self.brush_center(world, id),
-            normal: Vec3::ZERO,
-            at: self.time,
-            radius: 0.,
-        });
-        let next = self.time + f64::from(self.random_range(0.1, 1.6));
+        let center = self.brush_center(world, id);
+        let next = self.env_sparks.single(center, self.time);
         if let Some(button) = self.button(id) {
             button.think = Some((next, Think::Spark));
         }

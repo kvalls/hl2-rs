@@ -1,0 +1,1 @@
+{ "id": "door.frosted", "kind": "opening", "width": 60, "height": 108, "entities": ["door.frosted.left", "door.frosted.right"] }

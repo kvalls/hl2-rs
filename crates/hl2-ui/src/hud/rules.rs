@@ -58,3 +58,11 @@ pub(super) fn event_rules(source: &str) -> Result<Vec<EventRule>> {
         })
         .collect())
 }
+
+pub(super) fn load_corners(
+    vfs: &source_assets::vpk::Vfs,
+) -> Result<Vec<source_ui::canvas::Texture2D>> {
+    (1..=4)
+        .map(|number| source_ui::canvas::texture(vfs, &format!("vgui/hud/8x800corner{number}")))
+        .collect()
+}

@@ -7,18 +7,20 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 mod choreography;
+pub mod entity_maker;
+mod filters;
 mod npc_damage;
 pub use npc_damage::NpcDamage;
 pub use parts::MovingParts;
 pub mod brush_triggers;
+mod burning;
 pub mod buttons;
+pub use burning::{allowed_to_ignite, scorch};
 pub mod charging;
 mod color_correction;
 pub(crate) mod contexts;
 mod door_sounds;
-mod door_use;
 mod facing_queue;
-mod filters;
 mod giving_way;
 mod ground_triggers;
 mod hurt_points;
@@ -26,6 +28,7 @@ mod idles;
 mod inputs;
 mod io;
 mod io_trace;
+mod late;
 mod litter;
 mod look_triggers;
 pub mod material_control;
@@ -33,6 +36,9 @@ pub use io_trace::IoTrace;
 mod microphones;
 pub use microphones::Speaker;
 mod movers;
+mod tick_flags;
+pub use choreography::movement::MoveFacing;
+pub use tick_flags::TickFlags;
 mod next_script;
 mod no_steps;
 pub mod noises;
@@ -40,6 +46,7 @@ mod parenting;
 mod parts;
 mod riding;
 pub use parenting::Parent;
+pub mod pushers;
 pub mod screen_overlay;
 mod sequences;
 pub(crate) use sequences::custom_move_walks;
@@ -47,32 +54,20 @@ mod map_start;
 pub use map_start::MapLoad;
 mod startup;
 pub use startup::weapon_idle_activity;
+mod gun_aim;
 mod touch;
 pub(crate) use touch::own_box;
 mod tracktrain;
+pub use brush_triggers::WATERY_DEATH_SOUNDS;
 mod transitions;
 pub(crate) mod triggers;
+pub use gun_aim::GunAim;
 mod turning;
 mod types;
-mod windows;
+pub mod vehicles;
 use turning::{angle_diff, clamp_yaw};
 pub use types::{ChoreographyState, PhysGunPickup, SceneAnimationState};
 
-/// Entity classes that move with VPhysics (MOVETYPE_VPHYSICS) for trigger touches.
-fn is_vphysics_class(class: &str) -> bool {
-    class.starts_with("prop_physics")
-        || class.starts_with("weapon_")
-        || class.starts_with("item_")
-        || matches!(
-            class,
-            "physics_prop"
-                | "func_physbox"
-                | "func_physbox_multiplayer"
-                | "prop_ragdoll"
-                | crate::vehicles::AIRBOAT
-                | crate::apc::CLASS
-        )
-}
 /// A base sequence an actor left that still blends over the new one (an entry of the
 /// client CSequenceTransitioner's m_animationQueue). It keeps advancing while it fades.
 #[derive(Clone, Debug, Serialize)]
@@ -245,22 +240,41 @@ struct Pending {
 #[derive(Clone)]
 pub struct State {
     pub origin: Vec3,
+    /// The per-tick work this entity's class can have, fixed at spawn: the tick
+    /// loop tests bits instead of comparing class strings for every entity.
+    tick_flags: TickFlags,
     pub rotation: Quat,
     pub visible: bool,
+    /// NPC sleep suppresses drawing and sight without changing its solid body.
+    pub ai_sleeping: bool,
     pub enabled: bool,
     pub killed: bool,
     pub animation: String,
     pub default_animation: String,
     pub animation_started: f64,
-    /// Seconds into its sequence that code sets by hand (a charger's gauge, a shut crate).
+    /// Fixed sequence time (seconds) for gauge/pose props driven by simulation cycle (`0..duration`).
     pub animation_time_override: Option<f32>,
     animation_done: Option<f64>,
     scene_animation: Option<SceneAnimation>,
     movement_animation: Option<MovementAnimation>,
+    /// The AI motor's facing target while moving (AddFacingTarget: point, expiry); the
+    /// body turns to it and move_yaw keeps the legs on the path.
+    pub ai_move_facing: Option<MoveFacing>,
+    /// A standing turn in progress (`Scene::ai_turn`); moving clears it.
+    pub ai_turn: Option<turning::AiTurn>,
+    /// The gun aim pose of an NPC with bits_CAP_AIM_GUN (`Scene::aim_gun`).
+    pub gun_aim: Option<GunAim>,
     /// Whom the body turns to while the NPC walks.
     pub facing: facing_queue::FacingQueue,
     script_actor: Option<usize>,
     pub scripted_by: Option<usize>,
+    /// Map I/O can suppress automatic sleep and chatter without taking over the actor.
+    pub(crate) in_script: bool,
+    /// TurnBoneFollowersOff: nothing meets the bones of npc_dog.
+    pub(crate) bones_off: bool,
+    /// DisablePlayerCollision of npc_furniture (COLLISION_GROUP_NPC_ACTOR).
+    pub(crate) player_goes_through: bool,
+    pub(crate) speak_while_scripting: bool,
     /// The scripted_sequence whose post idle holds this actor in NPC_STATE_SCRIPT
     /// (SDK SCRIPT_POST_IDLE: m_hCine stays set until PostIdleDone's CineCleanup; with
     /// SF_SCRIPT_LOOP_IN_POST_IDLE that is never, until cancelled or another script
@@ -302,19 +316,28 @@ pub struct State {
     /// Dead but still in the world, playing its own death (a barnacle on its ceiling): drawn,
     /// not solid and no target.
     pub corpse: bool,
-    /// Code made it something to pass through (FSOLID_NOT_SOLID).
+    /// FSOLID_NOT_SOLID set by the entity itself (a cracked func_breakable_surf): drawn, no collider.
     pub not_solid: bool,
-    /// Solid although it is not drawn: a button that only its `rendermode` hides.
+    /// Solid though its `rendermode` hides it: a button over the model of one.
     pub solid_unseen: bool,
+    /// Solid on an animated attachment too (`vehicles::passes_player`).
+    pub solid_attached: bool,
 }
 impl State {
     /// A door at or going to its closed position (TS_AT_BOTTOM / TS_GOING_DOWN).
     pub fn door_closed(&self) -> bool {
         self.target <= 0.
     }
+    /// How far a door or other mover is from its closed place, as a share of its way: 0 to 1.
+    pub fn opened(&self) -> f32 {
+        self.fraction.clamp(0., 1.)
+    }
     /// Out of play: removed, or a corpse still in the world.
     pub fn dead(&self) -> bool {
         self.killed || self.corpse
+    }
+    pub fn is_visible(&self) -> bool {
+        self.visible && !self.killed && !self.ai_sleeping
     }
     /// The actor plays authored locomotion (IsMoving for look-target choice).
     pub fn is_moving(&self) -> bool {
@@ -328,16 +351,19 @@ impl State {
             && !self.corpse
             && !self.not_solid
             && (self.visible || self.solid_unseen)
-            && self.parent.as_ref().is_none_or(|p| p.attachment.is_none())
+            && (self.solid_attached || self.parent.as_ref().is_none_or(|p| p.attachment.is_none()))
     }
 }
 /// Classes whose own movement code positions them; map-spawn `parentname` is not
 /// applied to them here (moving hierarchies remain unfinished).
 fn self_positioned(class: &str) -> bool {
     // CFuncBrush and triggers have no movement of their own and doors travel in their
-    // parent's frame: parented ones follow it (d1_trainstation_01's car door and triggers).
-    !matches!(class, "func_brush" | "func_vehicleclip")
-        && !movers::travels(class)
+    // parent's frame: parented ones follow it (d1_trainstation_01's car door and triggers). Nor
+    // has CBreakable: the glass of a door moves with it (ep1_c17_02a).
+    !matches!(
+        class,
+        "func_brush" | "func_monitor" | "func_breakable" | "func_vehicleclip"
+    ) && !movers::travels(class)
         && ["func_", "prop_door", "prop_physics", "npc_"]
             .iter()
             .any(|p| class.starts_with(p))
@@ -386,6 +412,8 @@ pub fn metropolice_idle_activity(entity: &Entity) -> &'static str {
 #[derive(Default)]
 pub struct Scene {
     pub states: Vec<State>,
+    /// Original map and slot for entities brought across a landmark.
+    pub arrivals: BTreeMap<usize, (String, usize)>,
     /// KeyValues set at runtime by AddOutput, by (entity, lowercase key).
     pub keyvalue_overrides: BTreeMap<(usize, String), String>,
     /// Bumped by each SetLightingOrigin/SetLightingOriginHack input that changes a model's
@@ -404,8 +432,10 @@ pub struct Scene {
     pub sounds: Vec<crate::sounds::SoundRequest>,
     /// Captions from choreographed speech this tick.
     pub captions: Vec<crate::captions::CaptionRequest>,
-    /// ambient_generic m_fActive after inputs; unset entities keep their spawn state.
-    ambient_active: BTreeMap<usize, bool>,
+    /// Active ambient_generic modulation, inputs and 5 Hz RampThink state.
+    pub ambient: crate::ambient::AmbientManager,
+    pub chargers: crate::chargers::Chargers,
+    pub crates: crate::crates::Crates,
     /// env_soundscape selection for the local player (SDK server soundscape system).
     pub soundscape: crate::soundscapes::Selector,
     /// Damage dealt to the player this tick; negative amounts heal.
@@ -414,6 +444,8 @@ pub struct Scene {
     pub globals: crate::globals::Globals,
     /// Damage dealt to entities by scene logic (trigger_hurt) this tick.
     pub entity_damage: Vec<crate::projectiles::Damage>,
+    /// Breakable brushes and props: what broke, and what touch, pressure and impacts do.
+    pub breakables: crate::breakables::Breakables,
     /// Burning props (CEntityFlame).
     pub fires: crate::fire::Fires,
     /// This tick's bullet impact effects, for the projectile effect list.
@@ -435,6 +467,13 @@ pub struct Scene {
     pub phys_impacts: Vec<usize>,
     /// Set by the host: a dead player no longer takes damage (m_takedamage).
     pub player_dead: bool,
+    /// A flying player has no solid hull for launcher impacts.
+    pub player_noclip: bool,
+    /// `player_weaponstrip` stripped the player this tick (`Some(true)` removes suit and armor).
+    pub strip_player: Option<bool>,
+    /// `trigger_weapon_strip` stripped the player's weapons this tick (preserving suit/ammo).
+    pub strip_weapons: bool,
+    weapon_strip_holders: BTreeSet<usize>,
     pub flashlight: crate::flashlight::PlayerFlashlight,
     /// ScreenFade messages for the local player (env_fade).
     pub screen_fades: Vec<crate::player_damage::ScreenFade>,
@@ -457,27 +496,47 @@ pub struct Scene {
     /// Speech visemes added on top of the scene flex controllers.
     pub lipsync: crate::lipsync::LipSync,
     pub monitors: crate::monitors::Cameras,
+    /// Active world (`env_fog_controller`) and 3D-skybox (`sky_camera`) fog.
+    pub fog: crate::fog::FogState,
     /// env_tonemap_controller auto-exposure limits and rate.
     pub tonemap: crate::tonemap::Control,
     /// color_correction and color_correction_volume entities.
     pub color_correction: crate::color_correction::ColorCorrection,
-    /// The map's fog (env_fog_controller) and that of its 3D skybox (sky_camera).
-    pub fog: crate::fog::FogState,
     /// The point_viewcontrol and env_zoom the local player's view follows.
     pub view_control: crate::view_control::ViewControl,
+    /// The passenger seats that a map's scenes drive (`prop_vehicle_choreo_generic`).
+    pub passenger: vehicles::Vehicles,
     /// func_tracktrain trains and the moves they and point_teleport give the player.
     pub trains: crate::trains::Trains,
+    pub buttons: buttons::Buttons,
+    pub pushers: pushers::Pushers,
     pub lightstyles: crate::lightstyles::LightStyles,
     pub dynamic_lights: crate::dynamic_lights::DynamicLights,
     pub beams: crate::env_beam::EnvBeams,
+    pub env_sparks: crate::env_spark::EnvSparks,
+    pub env_splashes: crate::water_splash::EnvSplashes,
+    pub suns: crate::env_sun::Suns,
+    pub lightglows: crate::env_lightglow::EnvLightGlows,
+    pub dust: crate::dust::Dust,
+    pub steam_jets: crate::steam_jets::SteamJets,
+    pub env_fires: crate::env_fire::EnvFires,
+    /// func_breakable_surf windows (breakable glass).
+    pub breakable_surfs: crate::breakable_surf::BreakableSurfs,
+    pub env_shooters: crate::env_shooter::EnvShooters,
     pub sprites: crate::env_sprite::EnvSprites,
     pub map_effects: crate::map_effects::MapEffects,
+    pub placed_systems: crate::placed_systems::PlacedSystems,
+    pub scalable_props: crate::scalable_props::ScalableProps,
+    /// The balls of the map's generators and launchers.
+    pub combine_balls: crate::combine_balls::CombineBalls,
     pub func_trains: crate::func_train::FuncTrains,
     pub tanks: crate::func_tank::Tanks,
     /// The new game's intro: script_intro and env_credits' logo.
     pub intro: crate::script_intro::Intro,
     /// Developer commentary state and `point_commentary_node` nodes.
     pub commentary: crate::commentary::CommentaryState,
+    /// `player_speedmod` time scale and disabled buttons; `point_clientcommand` lines.
+    pub player_mods: crate::player_mods::PlayerMods,
     /// point_template children that do not exist until ForceSpawn, with their authored
     /// visible/enabled state.
     templates: BTreeMap<usize, Vec<(usize, bool, bool)>>,
@@ -485,6 +544,7 @@ pub struct Scene {
     player_feet: Vec3,
     /// Duration of the latest tick (NPC movement turning runs after the scene tick).
     pub(crate) tick_dt: f32,
+    pose_memo: choreography::pose::PoseMemo,
     /// Inputs for the AI (step 14): (target entity, lowercase input, parameter,
     /// activator). The AI runtime drains them; without it they are dropped.
     pub ai_inputs: Vec<(usize, String, String, usize)>,
@@ -496,6 +556,20 @@ pub struct Scene {
     logic_auto_at: Option<(f64, MapLoad)>,
     /// Template NPCs and npc_template_makers (DESIGN 14s).
     pub makers: crate::npc_makers::NpcMakers,
+    /// env_entity_maker inputs for `entity_maker` (maker, optional spawn point).
+    entity_maker_inputs: Vec<(usize, Option<usize>)>,
+    /// env_entity_makers and their queued template copies.
+    pub entity_makers: entity_maker::EntityMakers,
+    /// env_headcrabcanister inputs for `headcrab_canisters` (target, lowercase input).
+    pub canister_inputs: Vec<(usize, String)>,
+    /// env_headcrabcanisters in flight, landed and opening.
+    pub canisters: crate::headcrab_canisters::HeadcrabCanisters,
+    /// npc_launcher inputs (target, lowercase input, resolved enemy entity).
+    pub launcher_inputs: Vec<(usize, String, Option<usize>)>,
+    /// Missile spawns queued by `launchers` for the host's projectile spawn.
+    pub launcher_shots: Vec<(usize, crate::projectiles::ProjectileSpawn)>,
+    /// npc_launchers and their think state.
+    pub launchers: crate::launchers::Launchers,
     /// point_spotlights: which are lit and their beams (DESIGN 14t).
     pub spotlights: crate::point_spotlight::Spotlights,
     pub shakes: crate::screen_shake::ScreenShakes,
@@ -508,6 +582,8 @@ pub struct Scene {
     /// NPCs killed by damage this tick (CBaseCombatCharacter::Event_Killed, not removal
     /// by Kill inputs): the host drops their active weapons (DESIGN 14r part B).
     pub npc_deaths: Vec<usize>,
+    /// Attacker credited with each NPC's lethal damage. Entity IDs are map-local.
+    pub npc_killers: BTreeMap<usize, crate::projectiles::Attacker>,
     /// The killing damage's force (kg in/s) per NPC killed this tick (CTakeDamageInfo
     /// damage force; the ragdoll's nudge) and the point whose nearest solid takes it
     /// (m_nForceBone; None: the root solid, the server's default force bone 0).
@@ -527,6 +603,11 @@ pub struct Scene {
     /// Studio body values changed at runtime (CBaseAnimating::SetBodygroup), by entity;
     /// the host draws the matching preloaded variant. Others keep their spawn body.
     pub bodies: BTreeMap<usize, i32>,
+    /// Skins changed at runtime (the Skin input), drawn the same way.
+    pub skins: BTreeMap<usize, usize>,
+    /// Runtime model swaps queued by simulation (entity -> model path), applied by the
+    /// host's draw rebuild (canister landing swaps to the broken model).
+    pub model_swaps: BTreeMap<usize, String>,
     /// Render colors changed at runtime (CBaseEntity::SetRenderColor, e.g. a burning
     /// zombie's Scorch), by entity; the host tints the entity's model (and its client
     /// ragdoll, which keeps the entity id) with it. Others keep their keyvalue color.
@@ -552,14 +633,8 @@ pub struct Scene {
     pub ragdoll_impacts: Vec<crate::ragdolls::Impact>,
     /// Debug option (ours, F4 overlay): the player's hits hurt friendly-immune NPCs.
     pub player_hurts_friendlies: bool,
-    /// Breakable props and brushes in the middle of something.
-    pub(crate) breakables: crate::gameplay::Breakables,
-    /// Buttons, levers and valve wheels.
-    pub buttons: buttons::Buttons,
-    /// Health and suit chargers on the walls.
-    pub chargers: crate::chargers::Chargers,
-    /// Supply and ammo crates, and the resupplies that pick what the player needs.
-    pub crates: crate::crates::Crates,
+    /// CBreakableProp m_hLastAttacker: the last player or NPC whose damage a prop took.
+    pub prop_attackers: BTreeMap<usize, crate::projectiles::Attacker>,
     /// CBreakableProp::SetPhysicsAttacker: when the player last picked up or dropped a
     /// prop (+USE, gravity gun pickup/drop/launch/punt; m_flLastPhysicsInfluenceTime).
     pub physics_attackers: BTreeMap<usize, f64>,
@@ -585,47 +660,24 @@ pub struct Scene {
     pub npc_knows_player: std::collections::BTreeSet<usize>,
     /// When the sequence the AI started last ends, per actor.
     ai_sequence_end: BTreeMap<usize, f64>,
+    /// Player Geiger counter proximity state (`CTriggerHurt` / `CHudGeiger`).
+    pub geiger: crate::geiger::Geiger,
+    /// Client-side `renderfx` alpha animation state (`ComputeFxBlend`).
+    pub render_fx: crate::render_fx::RenderFxTable,
+    /// Active VPhysics sliding scrape sound patches (`m_current[4]`).
+    pub scrapes: crate::physics_scrapes::ScrapeTracker,
     /// Who changes his pose, and what follows.
     transitions: transitions::Transitions,
 }
-/// AllowedToIgnite: the NPC classes CBaseAnimating::Ignite sets on fire when no level
-/// designer asked (CNPC_BaseZombie, CNPC_CombineS, CBaseHeadcrab, CNPC_MetroPolice).
-pub fn allowed_to_ignite(class: &str) -> bool {
-    crate::ai::zombie::is_zombie_class(class)
-        || matches!(
-            class,
-            "npc_combine_s"
-                | "npc_metropolice"
-                | "npc_headcrab"
-                | "npc_headcrab_fast"
-                | "npc_headcrab_black"
-                | "npc_headcrab_poison"
-        )
-}
-/// CBaseAnimating::Scorch(rate, floor) on `entity`'s runtime render color (`colors`,
-/// starting from its rendercolor keyvalue, default white): each channel above `floor`
-/// drops by `rate`.
-pub fn scorch(
-    colors: &mut BTreeMap<usize, [u8; 3]>,
-    entity: &modkit_core::Entity,
-    id: usize,
-    rate: u8,
-    floor: u8,
-) {
-    let color = colors.entry(id).or_insert_with(|| {
-        let c = entity
-            .get("rendercolor")
-            .and_then(modkit_core::parse_vec3)
-            .unwrap_or(Vec3::splat(255.));
-        [c.x, c.y, c.z].map(|v| v.clamp(0., 255.) as u8)
-    });
-    for channel in color.iter_mut() {
-        if *channel > floor {
-            *channel = channel.saturating_sub(rate);
-        }
-    }
-}
 impl Scene {
+    pub(crate) fn record_npc_death(
+        &mut self,
+        entity: usize,
+        attacker: crate::projectiles::Attacker,
+    ) {
+        self.npc_deaths.push(entity);
+        self.npc_killers.insert(entity, attacker);
+    }
     /// CBaseAnimating::Ignite on a live NPC for `lifetime` seconds: once (already burning
     /// does nothing), only AllowedToIgnite classes unless a level designer asked
     /// (`designer`: the Ignite inputs); CNPC_BaseZombie::Ignite caps its health to about
@@ -700,6 +752,7 @@ impl Scene {
             let nearest = origin.clamp(at + hull.mins, at + hull.maxs);
             if nearest.distance_squared(origin) > radius * radius
                 || crate::gameplay::damage_refused(world, self, id, attacker)
+                || !self.passes_damage_filter(world, id, attacker, crate::player_damage::DMG_BURN)
             {
                 continue;
             }
@@ -715,13 +768,47 @@ impl Scene {
     /// entity ids never change. Physics, actors, AI and the host register it
     /// separately.
     pub fn spawn_entity(&mut self, world: &mut World, entity: Entity) -> usize {
+        self.spawn_entity_with(world, entity)
+    }
+    fn spawn_entity_with(&mut self, world: &mut World, entity: Entity) -> usize {
         let state = Self::initial_state(world, &entity, &mut self.diagnostics);
         let id = self.states.len();
         debug_assert_eq!(id, world.entities.len());
         self.states.push(state);
         world.entities.push(entity);
+        if self
+            .chargers
+            .spawn_one(world, id, &self.skill, &mut self.states)
+        {
+            self.fire(id, "OnFull", id);
+        }
+        self.crates
+            .spawn_one(world, id, &mut self.states, self.time);
+        self.render_fx.spawn_one(id, &world.entities[id]);
+        self.spawn_set_piece(world, id);
         id
     }
+    pub fn animation_time(&self, id: usize) -> f32 {
+        let Some(state) = self.states.get(id) else {
+            return 0.;
+        };
+        if let Some(time) = state.animation_time_override {
+            return time;
+        }
+        if let Some(movement) = &state.movement_animation {
+            return movement.elapsed;
+        }
+        let event = state.scene_animation.as_ref().and_then(|a| {
+            let scene = self.choreography.get(&a.owner)?;
+            let elapsed = scene.playback.as_ref()?.elapsed;
+            Some((elapsed, scene.data.events[a.event].start))
+        });
+        if let Some((elapsed, start)) = event {
+            return (elapsed - start as f64).max(0.) as f32;
+        }
+        (self.time - state.animation_started).max(0.) as f32
+    }
+
     /// A map or runtime entity by id.
     pub fn entity<'a>(&self, world: &'a World, id: usize) -> Option<&'a Entity> {
         world.entities.get(id)
@@ -744,11 +831,15 @@ impl Scene {
             soundscape: crate::soundscapes::Selector::new(world),
             globals: crate::globals::Globals::spawn(world),
             monitors: crate::monitors::Cameras::new(world),
+            fog: crate::fog::FogState::new(world),
             color_correction: crate::color_correction::ColorCorrection::new(world),
             tanks: crate::func_tank::Tanks::new(world),
-            fog: crate::fog::FogState::new(world),
             ..Default::default()
         }
+    }
+    /// Whether a `trigger_weapon_strip` is currently preventing weapon pickup.
+    pub fn prevent_weapon_pickup(&self) -> bool {
+        !self.weapon_strip_holders.is_empty()
     }
     /// Whether an entity is a point_template child that has not been spawned yet.
     pub fn template_pending(&self, id: usize) -> bool {
@@ -757,17 +848,23 @@ impl Scene {
             .flatten()
             .any(|(child, ..)| *child == id)
     }
-    pub fn tick(&mut self, world: &World, player_feet: Vec3, dt: f32) {
-        self.time += dt as f64;
-        self.tick_dt = dt;
-        if let Some(camera) = self.view_control.expired(world, self.time) {
-            self.view_control.disable(camera);
-            self.fire(camera, "OnEndFollow", usize::MAX);
-        }
-        self.player_feet = player_feet;
-        self.trains.player_push = Default::default();
+    /// ProcessSceneEvents decays every flex controller by 0.95 per NPC think (0.1 s) before scene
+    /// tracks are applied on the next choreography tick.
+    fn decay_flex_controllers(&mut self, dt: f32) {
+        let decay = 0.95f32.powf((dt / 0.1).clamp(0., 2.));
+        self.flex_controllers.retain(|_, values| {
+            values.retain(|_, v| {
+                *v *= decay;
+                v.abs() > 1e-4
+            });
+            !values.is_empty()
+        });
+    }
+
+    fn tick_environment(&mut self, world: &World, dt: f32) {
         self.think_logic_autos(world);
         self.monitors.tick(&self.states, self.time);
+        self.ambient.tick(self.time, &mut self.sounds);
         self.update_color_correction(world);
         self.fog.step(self.time);
         self.look_targets.cleanup(self.time, |id| {
@@ -778,24 +875,29 @@ impl Scene {
             .advance(dt, |id| states.get(id).is_some_and(|s| !s.killed));
         self.tick_choreography(world, dt);
         self.pick_standing_idles(world);
+        self.step_ai_turns(dt);
         self.update_heads(world, dt);
         self.lipsync.cleanup(self.time);
-        // ProcessSceneEvents decays every flex controller by 0.95 per NPC think (0.1 s)
-        // before scene tracks are applied on the next choreography tick.
-        let decay = 0.95f32.powf((dt / 0.1).clamp(0., 2.));
-        self.flex_controllers.retain(|_, values| {
-            values.retain(|_, v| {
-                *v *= decay;
-                v.abs() > 1e-4
-            });
-            !values.is_empty()
-        });
+        self.decay_flex_controllers(dt);
+        self.render_fx.tick(&self.states);
+    }
+
+    pub fn tick(&mut self, world: &World, player_feet: Vec3, dt: f32) {
+        self.trains.player_push = Default::default();
+        self.begin_tick(dt);
+        if let Some(camera) = self.view_control.expired(world, self.time) {
+            self.view_control.disable(camera);
+            self.fire(camera, "OnEndFollow", usize::MAX);
+        }
+        self.player_feet = player_feet;
+        self.tick_environment(world, dt);
+        self.dust.tick(world, &self.states, dt);
         for id in 0..world.entities.len() {
-            let e = self.ent(world, id);
             if self.states[id].killed {
                 continue;
             }
-            if e.class() == "scripted_sequence" {
+            let flags = self.states[id].tick_flags;
+            if flags.scripted_sequence() {
                 self.finish_post_idle(world, id);
                 self.finish_script_move(world, id);
                 self.script_motion(world, id);
@@ -813,17 +915,17 @@ impl Scene {
             {
                 self.animation_played(world, id);
             }
-            if movers::moves(e.class()) {
+            if flags.mover() {
                 self.advance_mover(world, id, dt);
             }
-            self.think_timer(world, id);
-            if e.class().starts_with("trigger_")
-                && (self.states[id].enabled || !self.states[id].touchers.is_empty())
+            self.think_timer(world, id, flags.logic_timer());
+            if flags.trigger() && (self.states[id].enabled || !self.states[id].touchers.is_empty())
             {
                 self.tick_trigger(world, id);
             }
         }
         self.remember_touch_origins();
+        self.geiger.update_range(self.time);
         self.advance_func_trains(world);
         // Parented children follow this tick's parent poses and animated attachments.
         self.follow_parents(world);
@@ -857,11 +959,16 @@ impl Scene {
         self.diagnostics.budget_exhaustions += 1;
     }
 }
+/// Source SDK `game/server/baseentity.cpp` NamesMatch: ASCII case-insensitive, and only a `*`
+/// ends the comparison (whatever follows it is ignored), so `a*` matches every name starting
+/// with `a` and `*` every name.
 pub(crate) fn glob(pattern: &str, value: &str) -> bool {
-    if let Some((first, last)) = pattern.split_once('*') {
-        value.starts_with(first) && value.ends_with(last)
-    } else {
-        pattern == value
+    match pattern.split_once('*') {
+        Some((prefix, _)) => value
+            .as_bytes()
+            .get(..prefix.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(prefix.as_bytes())),
+        None => pattern.eq_ignore_ascii_case(value),
     }
 }
 /// Seconds after its start when CBaseAnimating::StudioFrameAdvanceInternal marks a
@@ -880,5 +987,7 @@ pub fn sequence_finish(clip: &modkit_core::animation::Clip) -> f64 {
     }
 }
 
+#[cfg(test)]
+mod name_match_tests;
 #[cfg(test)]
 mod tests;

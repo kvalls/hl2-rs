@@ -351,6 +351,7 @@ impl AiRuntime {
             angular_velocity: spin * std::f32::consts::PI,
             center_of_mass: at,
             skin: 0,
+            brush_chunks: None,
         });
     }
 }

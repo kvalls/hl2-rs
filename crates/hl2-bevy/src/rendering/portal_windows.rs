@@ -1,250 +1,325 @@
-//! The brushes behind `func_areaportalwindow` (Source SDK `game/server/func_areaportalwindow.cpp`,
-//! `game/client/c_func_areaportalwindow.cpp`): the window draws its target's brush model instead of
-//! the target, as opaque as the viewer is far: `TranslucencyLimit` up to `FadeStartDist`, solid from
-//! `FadeDist` on. After @OrbitalMan's PR #5.
-use super::{SourceEntity, SourceMaterial, entity_modulation};
-use crate::gameplay::Gameplay;
+//! Distance-faded `func_areaportalwindow` target brushes (Source SDK
+//! `game/server/func_areaportalwindow.cpp`, `game/client/c_func_areaportalwindow.cpp`):
+//! draws the target brush at `TranslucencyLimit` up to `FadeStartDist`, ramping linearly
+//! to opaque at `FadeDist`, and hides the draw while its alpha is zero.
+use super::SourceMaterial;
 use bevy::{
-    camera::visibility::RenderLayers,
-    material::AlphaMode,
-    prelude::{
-        App, Assets, Camera, Commands, Component, DetectChanges, Entity, GlobalTransform,
-        IntoScheduleConfigs, MeshMaterial3d, PostUpdate, Query, Res, ResMut, Resource,
-        TransformSystems, Without,
+    asset::Assets,
+    camera::{
+        Camera,
+        visibility::{RenderLayers, Visibility},
     },
+    ecs::{
+        component::Component,
+        query::Without,
+        resource::Resource,
+        system::{Query, Res, ResMut},
+    },
+    pbr::MeshMaterial3d,
+    transform::components::GlobalTransform,
 };
-use glam::{Vec3, Vec4};
-use std::collections::HashMap;
+use modkit_core::{Entity, World};
+use std::collections::BTreeMap;
 
-pub(crate) fn plugin(app: &mut App) {
-    let windows = present.after(TransformSystems::Propagate);
-    app.add_systems(PostUpdate, windows.before(crate::visibility::present));
+/// One `func_areaportalwindow`'s world bounds and fade range in Source coordinates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct PortalWindow {
+    pub mins: glam::Vec3,
+    pub maxs: glam::Vec3,
+    pub fade_start: f32,
+    pub fade_end: f32,
+    pub limit: f32,
 }
 
-/// An entity's color and opacity. A brush that a window draws is as opaque as the window says, and
-/// its own `renderamt`, often 0, does not count.
-pub(super) fn modulation(world: &modkit_core::World, id: usize) -> Vec4 {
-    let own = entity_modulation(world, id);
-    let drawn = |name: &str| {
-        (world.entities.iter())
-            .filter(|e| e.class() == "func_areaportalwindow")
-            .filter_map(|e| e.get("target"))
-            .any(|target| target.eq_ignore_ascii_case(name))
-    };
-    let name = world.entities.get(id).and_then(|e| e.get("targetname"));
-    if own.w < 1. && name.is_some_and(drawn) {
-        return own.truncate().extend(1.);
+impl PortalWindow {
+    /// Distance from `eye` to the target brush's axis-aligned world bounds (`0` inside).
+    pub(crate) fn distance(&self, eye: glam::Vec3) -> f32 {
+        (eye.clamp(self.mins, self.maxs) - eye).length()
     }
-    own
-}
 
-struct Window {
-    mins: Vec3,
-    maxs: Vec3,
-    start: f32,
-    end: f32,
-    limit: f32,
-}
-
-impl Window {
-    /// The opacity for a viewer at `eye`, whose zoom makes the way `zoom` times as long.
-    fn alpha(&self, eye: Vec3, zoom: f32) -> f32 {
-        let distance = eye.distance(eye.clamp(self.mins, self.maxs)) * zoom;
-        let way = if self.end > self.start {
-            ((distance - self.start) / (self.end - self.start)).clamp(0., 1.)
+    /// Alpha at `distance` (`RemapValClamped(dist, FadeStartDist, FadeDist, limit, 1)`).
+    pub(crate) fn alpha(&self, distance: f32) -> f32 {
+        let limit = self.limit.clamp(0., 1.);
+        let t = if self.fade_end > self.fade_start {
+            ((distance - self.fade_start) / (self.fade_end - self.fade_start)).clamp(0., 1.)
+        } else if distance < self.fade_end {
+            0.
         } else {
-            f32::from(distance >= self.end)
+            1.
         };
-        self.limit + (1. - self.limit) * way
+        limit + (1. - limit) * t
     }
 }
 
-/// The active map's windows by the entity whose brush they draw.
-#[derive(Resource, Default)]
-pub(crate) struct PortalWindows(HashMap<usize, Window>);
+/// Target entity IDs driven by a `func_areaportalwindow` in the active map.
+#[derive(Resource, Default, Debug)]
+pub(crate) struct PortalWindows {
+    entries: BTreeMap<usize, PortalWindow>,
+}
 
 impl PortalWindows {
-    pub(crate) fn new(world: &modkit_core::World) -> Self {
-        let windows = world.entities.iter().filter_map(|window| {
-            let target = (window.class() == "func_areaportalwindow")
-                .then(|| window.get("target"))
-                .flatten()?;
-            let number = |key| window.get(key).and_then(|v| v.trim().parse::<f32>().ok());
-            let named = |e: &modkit_core::Entity| {
+    pub(crate) fn from_world(world: &World) -> Self {
+        let mut entries = BTreeMap::new();
+        for entity in &world.entities {
+            if !entity.class().eq_ignore_ascii_case("func_areaportalwindow") {
+                continue;
+            }
+            let Some(target) = entity.get("target").filter(|t| !t.is_empty()) else {
+                continue;
+            };
+            let Some((id, target_ent)) = world.entities.iter().enumerate().find(|(_, e)| {
                 e.get("targetname")
                     .is_some_and(|name| name.eq_ignore_ascii_case(target))
+            }) else {
+                continue;
             };
-            let id = world.entities.iter().position(named)?;
-            let brush = world.entities[id].get("model")?.strip_prefix('*')?;
-            let brush = brush.parse::<usize>().ok()?;
-            let model = world.brush_models.iter().find(|m| m.id == brush)?;
-            let origin = world.entities[id].origin();
-            Some((
+            let (mins, maxs) = target_bounds(world, target_ent);
+            entries.insert(
                 id,
-                Window {
-                    mins: model.mins + origin,
-                    maxs: model.maxs + origin,
-                    start: number("FadeStartDist").unwrap_or(0.),
-                    end: number("FadeDist").unwrap_or(0.),
-                    limit: number("TranslucencyLimit").unwrap_or(0.).clamp(0., 1.),
+                PortalWindow {
+                    mins,
+                    maxs,
+                    fade_start: scalar(entity, "FadeStartDist", 128.),
+                    fade_end: scalar(entity, "FadeDist", 512.),
+                    limit: scalar(entity, "TranslucencyLimit", 0.2).clamp(0., 1.),
                 },
-            ))
-        });
-        Self(windows.collect())
+            );
+        }
+        Self { entries }
+    }
+
+    pub(crate) fn contains(&self, id: usize) -> bool {
+        self.entries.contains_key(&id)
+    }
+
+    pub(crate) fn get(&self, id: usize) -> Option<&PortalWindow> {
+        self.entries.get(&id)
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.entries.is_empty()
     }
 }
 
-/// A draw of a window's brush, with a material of its own.
-#[derive(Component)]
-pub(crate) struct PortalWindowDraw {
-    alpha: f32,
-    /// Its material's own opacity and way of drawing.
-    own: (f32, AlphaMode),
+fn scalar(entity: &Entity, key: &str, default: f32) -> f32 {
+    entity
+        .get(key)
+        .and_then(|v| v.trim().parse::<f32>().ok())
+        .filter(|v| v.is_finite())
+        .unwrap_or(default)
 }
 
-impl PortalWindowDraw {
-    /// Nothing of it shows from here.
-    pub(crate) fn clear(&self) -> bool {
-        self.alpha <= 0.
+fn target_bounds(world: &World, entity: &Entity) -> (glam::Vec3, glam::Vec3) {
+    let origin = entity.origin();
+    let brush = entity
+        .get("model")
+        .and_then(|m| m.strip_prefix('*'))
+        .and_then(|s| s.parse::<usize>().ok())
+        .and_then(|id| world.brush_models.iter().find(|b| b.id == id));
+    let Some(brush) = brush else {
+        return (origin, origin);
+    };
+    let mut mins = glam::Vec3::splat(f32::INFINITY);
+    let mut maxs = glam::Vec3::splat(f32::NEG_INFINITY);
+    let mut any = false;
+    for surface in &brush.surfaces {
+        for v in &surface.vertices {
+            let p = v.position + origin;
+            mins = mins.min(p);
+            maxs = maxs.max(p);
+            any = true;
+        }
     }
+    if any { (mins, maxs) } else { (origin, origin) }
 }
 
-/// Gives the draws of windows their own material when they appear, and every one the opacity for
-/// the nearest camera that shows the world.
-pub(crate) fn present(
-    windows: Option<Res<PortalWindows>>,
-    game: Res<Gameplay>,
-    cameras: Query<(&Camera, &GlobalTransform, Option<&RenderLayers>)>,
-    fresh: Query<
-        (Entity, &SourceEntity, &MeshMaterial3d<SourceMaterial>),
-        Without<PortalWindowDraw>,
+/// Marks a map-spawned draw owned by a `func_areaportalwindow` target entity.
+#[derive(Component, Clone, Copy, Debug)]
+pub(crate) struct PortalWindowDraw(pub usize);
+
+/// Updates `func_areaportalwindow` brush opacity from the nearest active world camera, and
+/// hides fully transparent windows (`alpha <= 0.001`). Runs after [`crate::visibility::present`]
+/// so PVS- or simulation-hidden draws stay hidden.
+pub(crate) fn present_portal_windows(
+    portal_windows: Option<Res<PortalWindows>>,
+    warmup: Option<Res<super::variant_warmup::VariantWarmup>>,
+    cameras: Query<
+        (&Camera, &GlobalTransform, Option<&RenderLayers>),
+        Without<crate::point_view::PointWorldCamera>,
     >,
     mut draws: Query<(
-        &SourceEntity,
+        &PortalWindowDraw,
         &MeshMaterial3d<SourceMaterial>,
-        &mut PortalWindowDraw,
+        &mut Visibility,
     )>,
-    mut materials: ResMut<Assets<SourceMaterial>>,
-    mut commands: Commands,
+    (game, mut materials): (
+        Res<crate::gameplay::Gameplay>,
+        ResMut<Assets<SourceMaterial>>,
+    ),
 ) {
-    let Some(windows) = windows.filter(|w| !w.0.is_empty()) else {
+    let Some(portal_windows) = portal_windows.filter(|w| !w.is_empty()) else {
         return;
     };
-    if windows.is_changed() {
-        for (draw, owner, material) in &fresh {
-            if windows.0.contains_key(&owner.0)
-                && let Some(own) = materials.get(&material.0).cloned()
-            {
-                let window = PortalWindowDraw {
-                    alpha: 1.,
-                    own: (own.tint.w, own.alpha),
-                };
-                let material = MeshMaterial3d(materials.add(own));
-                commands.entity(draw).insert((material, window));
-            }
-        }
+    if warmup.is_some_and(|w| w.active()) {
+        return;
     }
-    let world = RenderLayers::layer(0).with(5);
-    let eyes: Vec<Vec3> = cameras
+    let world_layers = RenderLayers::layer(0).with(5);
+    let eyes: Vec<glam::Vec3> = cameras
         .iter()
-        .filter(|(camera, _, layers)| {
-            camera.is_active
+        .filter(|(cam, _, layers)| {
+            cam.is_active
                 && layers
                     .unwrap_or(&RenderLayers::default())
-                    .intersects(&world)
+                    .intersects(&world_layers)
         })
-        .map(|(_, at, _)| Vec3::from_array(crate::bevy_to_source(at.translation()).to_array()))
+        .map(|(_, transform, _)| {
+            glam::Vec3::from_array(crate::bevy_to_source(transform.translation()).to_array())
+        })
         .collect();
+    if eyes.is_empty() {
+        return;
+    }
+    // GetFOVDistanceAdjustFactor: a zoomed view brings it nearer.
     let zoom = game.inventory.fov.distance_factor(game.scene.time);
-    for (owner, material, mut draw) in &mut draws {
-        let Some(window) = windows.0.get(&owner.0) else {
+    for (&PortalWindowDraw(id), MeshMaterial3d(handle), mut visibility) in &mut draws {
+        if *visibility == Visibility::Hidden {
+            continue;
+        }
+        let Some(window) = portal_windows.get(id) else {
             continue;
         };
-        let alpha = eyes
+        let dist = eyes
             .iter()
-            .map(|eye| window.alpha(*eye, zoom))
-            .fold(1., f32::min);
-        if alpha == draw.alpha {
-            continue;
+            .map(|&eye| window.distance(eye))
+            .fold(f32::INFINITY, f32::min);
+        let alpha = window.alpha(dist * zoom);
+        if alpha <= 0.001 {
+            *visibility = Visibility::Hidden;
+        } else if materials
+            .get(handle)
+            .is_some_and(|m| (m.tint.w - alpha).abs() > 0.002 || (alpha >= 0.999 && m.tint.w < 1.))
+            && let Some(mut mat) = materials.get_mut(handle)
+        {
+            mat.tint.w = alpha;
         }
-        if let Some(mut material) = materials.get_mut(&material.0) {
-            material.tint.w = alpha * draw.own.0;
-            material.alpha = if alpha < 1. {
-                AlphaMode::Blend
-            } else {
-                draw.own.1
-            };
-        }
-        draw.alpha = alpha;
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{PortalWindow, PortalWindows};
+    use modkit_core::{BrushModel, Entity, Surface, Vertex, World};
 
     #[test]
-    fn a_window_is_as_opaque_as_its_viewer_is_far() {
-        let window = Window {
-            mins: Vec3::new(0., 0., 0.),
-            maxs: Vec3::new(10., 100., 100.),
-            start: 100.,
-            end: 300.,
-            limit: 0.2,
-        };
-        let at = |x, zoom| window.alpha(Vec3::new(x, 50., 50.), zoom);
-        assert_eq!(at(5., 1.), 0.2, "inside its box");
-        assert_eq!(at(110., 1.), 0.2);
-        assert!((at(210., 1.) - 0.6).abs() < 1e-5);
-        assert_eq!(at(310., 1.), 1.);
-        // A narrower view brings it nearer (GetFOVDistanceAdjustFactor).
-        assert!((at(410., 0.5) - 0.6).abs() < 1e-5);
-    }
-
-    #[test]
-    fn a_map_names_the_brush_a_window_draws() {
-        let entity = |pairs: &[(&str, &str)]| modkit_core::Entity {
-            properties: pairs
+    fn resolves_target_brush_bounds_and_computes_distance_fade() {
+        let ent = |props: &[(&str, &str)]| Entity {
+            properties: props
                 .iter()
-                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .map(|(k, v)| ((*k).into(), (*v).into()))
                 .collect(),
         };
-        let world = modkit_core::World {
-            entities: vec![
-                entity(&[("classname", "worldspawn")]),
-                entity(&[
-                    ("classname", "func_areaportalwindow"),
-                    ("target", "Pane"),
-                    ("FadeStartDist", "512"),
-                    ("FadeDist", "2500"),
-                    ("TranslucencyLimit", "0"),
-                ]),
-                entity(&[
-                    ("classname", "func_brush"),
-                    ("targetname", "pane"),
-                    ("model", "*7"),
-                    ("origin", "100 0 0"),
-                    ("rendermode", "1"),
-                    ("renderamt", "0"),
-                ]),
-            ],
-            brush_models: vec![modkit_core::BrushModel {
-                id: 7,
-                mins: Vec3::splat(-1.),
-                maxs: Vec3::splat(1.),
-                ..Default::default()
+        let brush = BrushModel {
+            id: 7,
+            surfaces: vec![Surface {
+                material: "dev/dev_windowportal".into(),
+                vertices: [
+                    [-20., 0., -30.],
+                    [20., 0., -30.],
+                    [20., 0., 30.],
+                    [-20., 0., 30.],
+                ]
+                .into_iter()
+                .map(|position| Vertex {
+                    position: position.into(),
+                    normal: glam::Vec3::Y,
+                    uv: Default::default(),
+                    light_uv: Default::default(),
+                    color: [255; 4],
+                    skin: None,
+                })
+                .collect(),
+                indices: vec![0, 1, 2, 0, 2, 3],
+                lightmap: None,
+                background: false,
+                flex_source: None,
             }],
             ..Default::default()
         };
-        let windows = PortalWindows::new(&world);
-        assert_eq!(windows.0.len(), 1);
-        assert_eq!(
-            modulation(&world, 2),
-            Vec4::ONE,
-            "whatever its own renderamt"
-        );
-        let pane = &windows.0[&2];
-        assert_eq!((pane.mins.x, pane.maxs.x), (99., 101.));
-        assert_eq!((pane.start, pane.end, pane.limit), (512., 2500., 0.));
+        let world = World {
+            entities: vec![
+                ent(&[
+                    ("classname", "func_areaportalwindow"),
+                    ("target", "win_fade"),
+                    ("FadeStartDist", "1024"),
+                    ("FadeDist", "2048"),
+                    ("TranslucencyLimit", "0"),
+                ]),
+                ent(&[
+                    ("classname", "func_illusionary"),
+                    ("targetname", "win_fade"),
+                    ("model", "*7"),
+                    ("origin", "100 200 300"),
+                ]),
+            ],
+            brush_models: vec![brush],
+            ..Default::default()
+        };
+        let windows = PortalWindows::from_world(&world);
+        assert!(!windows.contains(0));
+        let win = windows.get(1).expect("target brush registered");
+        assert_eq!(win.mins, glam::Vec3::new(80., 200., 270.));
+        assert_eq!(win.maxs, glam::Vec3::new(120., 200., 330.));
+        // Inside FadeStartDist: completely transparent (limit = 0).
+        assert_eq!(win.distance(glam::Vec3::new(100., 200., 300.)), 0.);
+        assert_eq!(win.alpha(150.), 0.);
+        assert_eq!(win.alpha(1024.), 0.);
+        // Halfway between FadeStartDist and FadeDist: 0.5 alpha.
+        assert!((win.alpha(1536.) - 0.5).abs() < 1e-6);
+        // Past FadeDist: opaque.
+        assert_eq!(win.alpha(2500.), 1.);
+
+        // TranslucencyLimit and degenerate fade range (start >= end).
+        let clamp_win = PortalWindow {
+            mins: glam::Vec3::ZERO,
+            maxs: glam::Vec3::ZERO,
+            fade_start: 512.,
+            fade_end: 512.,
+            limit: 0.25,
+        };
+        assert_eq!(clamp_win.alpha(400.), 0.25);
+        assert_eq!(clamp_win.alpha(512.), 1.);
+    }
+
+    #[test]
+    fn a_zoomed_view_brings_a_window_nearer() {
+        use super::{PortalWindowDraw, SourceMaterial, present_portal_windows};
+        use bevy::{ecs::system::RunSystemOnce, prelude::*};
+        let hidden = |zoomed: bool| {
+            let window = PortalWindow {
+                mins: glam::Vec3::ZERO,
+                maxs: glam::Vec3::ZERO,
+                fade_start: 1024.,
+                fade_end: 2048.,
+                limit: 0.,
+            };
+            let mut game = crate::gameplay::Gameplay::synthetic(modkit_core::World::default());
+            if zoomed {
+                game.inventory.fov.set(20, 0., 0.);
+            }
+            let mut world = bevy::prelude::World::new();
+            world.insert_resource(game);
+            world.insert_resource(PortalWindows {
+                entries: [(1, window)].into_iter().collect(),
+            });
+            world.init_resource::<Assets<SourceMaterial>>();
+            world.spawn((Camera::default(), GlobalTransform::from_xyz(2000., 0., 0.)));
+            let handle = MeshMaterial3d(Handle::<SourceMaterial>::default());
+            let draw = world
+                .spawn((PortalWindowDraw(1), handle, Visibility::Inherited))
+                .id();
+            world.run_system_once(present_portal_windows).unwrap();
+            *world.get::<Visibility>(draw).unwrap() == Visibility::Hidden
+        };
+        assert!(!hidden(false) && hidden(true));
     }
 }

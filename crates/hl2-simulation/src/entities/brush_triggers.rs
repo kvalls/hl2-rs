@@ -3,9 +3,11 @@
 //! `game/server/hl2/hl2_triggers.cpp`. After @OrbitalMan's PR #5. The leeches are heard, not drawn,
 //! and a push does not reach characters.
 
+pub mod motion;
+
 use super::{number, Scene, PLAYER};
 use crate::object_orders::Order;
-use crate::player_damage::{DamageInfo, PlayerDamage};
+use crate::player_damage::DamageInfo;
 use crate::projectiles::{Attacker, Damage, DamageTarget};
 use crate::sounds::{PatchOp, SoundRequest};
 use glam::Vec3;
@@ -88,7 +90,7 @@ impl Scene {
     pub(super) fn trigger_remove(&mut self, id: usize) {
         for other in self.states[id].touchers.clone() {
             if other != PLAYER {
-                self.remove(other);
+                self.remove_entity(other);
             }
         }
     }
@@ -145,19 +147,20 @@ impl Scene {
         }
     }
 
+    /// A trigger that is taken out of the map falls silent.
+    pub(super) fn leeches_gone(&mut self, id: usize) {
+        let own = self.watery_deaths.remove(&id);
+        if own.is_some_and(|own| own.bites.contains_key(&PLAYER)) {
+            self.leeches_heard(id, PatchOp::FadeOut { seconds: 0.5 });
+        }
+    }
+
     /// The victim does it to itself (DMG_GENERIC), so that the player's skill setting does not
-    /// scale it: his share is taken out here again.
+    /// scale it.
     fn bite(&mut self, id: usize, other: usize, amount: f32) {
         if other == PLAYER {
-            let level = self.skill.level;
-            let scale = PlayerDamage::take_scale_for(level, None);
-            let scale = (self.skill).get(&format!("sk_dmg_take_scale{level}"), scale);
-            self.player_damage.push(DamageInfo {
-                amount: amount / scale.max(0.01),
-                kind: 0,
-                inflictor: self.player_feet,
-            });
-            return;
+            let bite = DamageInfo::self_generic(amount, self.player_feet);
+            return self.player_damage.push(bite);
         }
         let origin = self.states[other].origin;
         self.entity_damage.push(Damage {

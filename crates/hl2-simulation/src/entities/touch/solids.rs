@@ -148,4 +148,39 @@ mod tests {
         scene.tick(&world, Vec3::splat(-500.), 0.015);
         assert!(scene.states[1].killed, "it stands in it");
     }
+
+    #[test]
+    fn a_mover_that_its_alpha_hides_still_sets_off_a_trigger() {
+        // ep1_citadel_00: the debris that breaks the ledge falls with an alpha of 0.
+        let mut mover = vec![
+            ("classname", "func_movelinear"),
+            ("model", "*1"),
+            ("origin", "0 0 100"),
+            ("rendermode", "2"),
+            ("renderamt", "0"),
+        ];
+        let trigger = entity(&[
+            ("classname", "trigger_once"),
+            ("model", "*2"),
+            ("spawnflags", "64"),
+            ("OnTrigger", "!self,FireUser1,,0,-1"),
+        ]);
+        let falls = |mover: &[(&str, &str)]| {
+            let world = World {
+                entities: vec![entity(mover), trigger.clone()],
+                brush_models: vec![block(1, Vec3::splat(20.)), block(2, Vec3::splat(10.))],
+                ..Default::default()
+            };
+            let mut scene = Scene::new(&world);
+            scene.tick(&world, Vec3::splat(-500.), 0.015);
+            assert!(!scene.states[1].killed, "it is still above");
+            scene.states[0].origin.z = 0.;
+            scene.tick(&world, Vec3::splat(-500.), 0.015);
+            scene.states[1].killed
+        };
+        assert!(falls(&mover));
+        mover[0].1 = "func_brush";
+        mover.push(("StartDisabled", "1"));
+        assert!(!falls(&mover), "a disabled brush is not there");
+    }
 }

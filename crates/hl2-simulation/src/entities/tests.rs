@@ -12,15 +12,19 @@ use super::*;
 use glam::Mat4;
 use source_assets::scenes::EventType;
 use source_assets::vpk::Vfs;
+mod ai_turns;
+mod ambient;
 mod audit;
 mod brush_triggers;
 mod doors;
 mod filters;
 mod idles;
 mod lifecycle;
+mod move_facing;
 mod next_script;
 mod outputs;
 mod parenting;
+mod root_motion;
 mod scenes;
 mod script_play;
 mod touch;
@@ -77,45 +81,6 @@ fn random_timers_filters_and_cancel_pending_follow_the_sdk() {
     scene.send(4, "CancelPending", "");
     scene.tick(&world, Vec3::ZERO, 0.015);
     assert!(!scene.queue.iter().any(|q| q.caller == 4));
-}
-#[test]
-fn ambient_inputs_follow_sdk_active_state() {
-    use crate::sounds::AmbientControl::{Play, Stop};
-    let world = World {
-        entities: vec![
-            // Looping, start silent, play everywhere: a barrier's touch hum.
-            entity(
-                "ambient_generic",
-                "close",
-                &[("message", "hum"), ("spawnflags", "17")],
-            ),
-            // Not looping: every PlaySound plays it again.
-            entity(
-                "ambient_generic",
-                "once",
-                &[("message", "beep"), ("spawnflags", "48")],
-            ),
-        ],
-        ..World::default()
-    };
-    let mut scene = Scene::new(&world);
-    let run = |scene: &mut Scene, id: usize, input: &str| {
-        scene.send(id, input, "");
-        scene.tick(&world, Vec3::ZERO, 0.015);
-        std::mem::take(&mut scene.sounds)
-            .into_iter()
-            .filter_map(|r| r.ambient)
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(run(&mut scene, 0, "PlaySound"), [Play(0)]);
-    assert_eq!(run(&mut scene, 0, "PlaySound"), []);
-    assert_eq!(run(&mut scene, 0, "StopSound"), [Stop(0)]);
-    assert_eq!(run(&mut scene, 0, "StopSound"), []);
-    assert_eq!(run(&mut scene, 0, "ToggleSound"), [Play(0)]);
-    assert_eq!(run(&mut scene, 0, "ToggleSound"), [Stop(0)]);
-    assert_eq!(run(&mut scene, 1, "PlaySound"), [Play(1)]);
-    assert_eq!(run(&mut scene, 1, "PlaySound"), [Play(1)]);
-    assert_eq!(run(&mut scene, 1, "StopSound"), []);
 }
 #[test]
 fn named_input_uses_deferred_glob_delivery_and_rejects_invalid_delay() {
@@ -295,17 +260,15 @@ fn owned_template_actors_get_scene_gesture_clips_before_force_spawn() {
     ] {
         let id = entity(&world, name);
         world.model_instances.push(modkit_core::ModelInstance {
-            background: false,
             model: model.into(),
             origin: world.entities[id].origin(),
             angles: Vec3::ZERO,
-            skin: 0,
-            body: 0,
             scale: 1.,
             kind: world.entities[id].class().into(),
             solid: true,
             solid_mode: None,
             entity: Some(id),
+            ..Default::default()
         });
     }
     let mut scene = Scene::new(&world);
@@ -519,7 +482,7 @@ fn owned_security_gestures_layer_barney_and_fade_after_cancel() {
     assert!(scene.gestures.layers(barney).is_empty());
 }
 #[test]
-fn point_template_children_wait_for_force_spawn_and_spawn_once() {
+fn point_template_children_wait_for_force_spawn_and_repeat_as_copies() {
     let world = World {
         entities: vec![
             entity(
@@ -556,12 +519,14 @@ fn point_template_children_wait_for_force_spawn_and_spawn_once() {
         scene.diagnostics.outputs_fired > fired,
         "OnEntitySpawned fires"
     );
-    scene.send(0, "ForceSpawn", "");
-    scene.tick(&world, Vec3::ZERO, 0.015);
-    assert!(scene
-        .diagnostics
-        .unsupported
-        .contains_key("point_template.ForceSpawn:repeat"));
+    // Later spawns, and any spawn of a template that keeps its originals, are copies.
+    for template in [0, 3] {
+        scene.send(template, "ForceSpawn", "");
+        scene.tick(&world, Vec3::ZERO, 0.015);
+        let requests = std::mem::take(&mut scene.entity_makers.requests);
+        let sources: Vec<_> = requests.iter().map(|r| (r.maker, r.source)).collect();
+        assert_eq!(sources, [(template, template + 1)]);
+    }
 }
 #[test]
 fn trigger_hurt_follows_sdk_think_timing() {
@@ -660,11 +625,14 @@ fn trigger_hurt_hurts_npc_touchers_and_respects_filters() {
                 ],
             ),
             entity("npc_metropolice", "cop", &[("origin", "0 0 0")]),
+            entity("npc_antlion_maker", "maker", &[("origin", "0 0 0")]),
         ],
         brush_models: vec![cube],
         ..Default::default()
     };
     let mut scene = Scene::new(&world);
+    // Damage considers live NPCs even when hidden. A maker shares the prefix only.
+    scene.states[1].visible = false;
     let fired = scene.diagnostics.outputs_fired;
     scene.tick(&world, Vec3::ZERO, 0.015);
     assert!(scene.player_damage.is_empty());
@@ -762,17 +730,15 @@ fn metrocops_idle_on_their_weapon_translated_idle_activity() {
         ],
         model_instances: (0..3)
             .map(|id| ModelInstance {
-                background: false,
                 model: "police.mdl".into(),
                 origin: Vec3::ZERO,
                 angles: Vec3::ZERO,
-                skin: 0,
-                body: 0,
                 scale: 1.,
                 kind: "npc_metropolice".into(),
                 solid: false,
                 solid_mode: None,
                 entity: Some(id),
+                ..Default::default()
             })
             .collect(),
         rigs: BTreeMap::from([(
@@ -927,17 +893,15 @@ fn setting_default_animation_preserves_playback_and_completion() {
             entity("math_counter", "result", &[]),
         ],
         model_instances: vec![ModelInstance {
-            background: false,
             model: "prop.mdl".into(),
             origin: Vec3::ZERO,
             angles: Vec3::ZERO,
-            skin: 0,
-            body: 0,
             scale: 1.,
             kind: "prop_dynamic".into(),
             solid: false,
             solid_mode: None,
             entity: Some(0),
+            ..Default::default()
         }],
         rigs: BTreeMap::from([(
             "prop.mdl#0".into(),
@@ -1037,17 +1001,15 @@ fn scripted_post_idle_output_waits_for_its_clip() {
             entity("math_counter", "result", &[]),
         ],
         model_instances: vec![ModelInstance {
-            background: false,
             model: "actor.mdl".into(),
             origin: Vec3::ZERO,
             angles: Vec3::ZERO,
-            skin: 0,
-            body: 0,
             scale: 1.,
             kind: "npc_citizen".into(),
             solid: true,
             solid_mode: None,
             entity: Some(1),
+            ..Default::default()
         }],
         rigs: BTreeMap::from([(
             "actor.mdl#0".into(),
@@ -1135,14 +1097,12 @@ fn implicit_idle_and_scripted_activity_use_real_clip_and_deadlines() {
             model: "actor.mdl".into(),
             origin: Vec3::ZERO,
             angles: Vec3::ZERO,
-            skin: 0,
-            body: 0,
             scale: 1.,
             kind: "npc_kleiner".into(),
-            background: false,
             solid: false,
             solid_mode: None,
             entity: Some(1),
+            ..Default::default()
         }],
         rigs: BTreeMap::from([(
             "actor.mdl#0".into(),
@@ -1169,8 +1129,9 @@ fn implicit_idle_and_scripted_activity_use_real_clip_and_deadlines() {
     scene.tick(&world, Vec3::ZERO, 0.015);
     assert_eq!(scene.states[1].animation, "model_idle");
     let finish = scene.states[0].script_finish.unwrap();
-    assert!((finish - scene.time - 2.).abs() < 0.0001);
-    scene.tick(&world, Vec3::ZERO, 2.1);
+    // The clip's 2 s, seen by the NPC's next think (every 7 ticks).
+    assert!((finish - scene.time - 2.1).abs() < 0.0001);
+    scene.tick(&world, Vec3::ZERO, 2.11);
     assert_eq!(scene.states[1].animation, "model_idle");
     assert!(scene.states[1].scripted_by.is_none());
     let post = scene.states[0].post_idle_done.unwrap().0;
@@ -1461,17 +1422,16 @@ fn runtime_bodygroups_change_the_scene_body() {
         properties: vec![("classname".into(), "npc_poisonzombie".into())],
     });
     world.model_instances.push(modkit_core::ModelInstance {
-        background: false,
         model: "models/zombie/Poison.mdl".into(),
         origin: Vec3::ZERO,
         angles: Vec3::ZERO,
-        skin: 0,
         body: 15,
         scale: 1.,
         kind: "npc_poisonzombie".into(),
         solid: true,
         solid_mode: None,
         entity: Some(0),
+        ..Default::default()
     });
     let mut scene = Scene::new(&world);
     // No body part table: SetBodygroup is refused and the spawn body stays.
@@ -1490,13 +1450,13 @@ fn runtime_bodygroups_change_the_scene_body() {
     assert!(!scene.set_bodygroup(&world, 0, 9, 1));
 }
 
-#[test]
-fn idle_reselect_keeps_the_sequence_and_restarts_blend_from_the_old_pose() {
+/// A police model on a one-bone rig whose idle turns 0.01 rad per frame, looping over 300 frames
+/// (10 s); also used by the pose memo tests.
+pub(super) fn turning_police_world() -> World {
     use modkit_core::{
         animation::{Bone, Clip, Pose, Rig, Sequence},
         ModelInstance,
     };
-    // A one-bone idle turning 0.01 rad per frame, looping over 300 frames (10 s).
     let clip = || Clip {
         layer: modkit_core::animation::ClipLayer {
             flags: modkit_core::animation::sequence_flags::LOOPING,
@@ -1516,20 +1476,18 @@ fn idle_reselect_keeps_the_sequence_and_restarts_blend_from_the_old_pose() {
             })
             .collect(),
     };
-    let w = World {
+    World {
         entities: vec![entity("npc_metropolice", "cop", &[])],
         model_instances: vec![ModelInstance {
-            background: false,
             model: "police.mdl".into(),
             origin: Vec3::ZERO,
             angles: Vec3::ZERO,
-            skin: 0,
-            body: 0,
             scale: 1.,
             kind: "npc_metropolice".into(),
             solid: false,
             solid_mode: None,
             entity: Some(0),
+            ..Default::default()
         }],
         rigs: BTreeMap::from([(
             "police.mdl#0".into(),
@@ -1549,7 +1507,12 @@ fn idle_reselect_keeps_the_sequence_and_restarts_blend_from_the_old_pose() {
             },
         )]),
         ..Default::default()
-    };
+    }
+}
+
+#[test]
+fn idle_reselect_keeps_the_sequence_and_restarts_blend_from_the_old_pose() {
+    let w = turning_police_world();
     let mut scene = Scene::new(&w);
     let rig = &w.rigs["police.mdl#0"];
     let angle = |scene: &Scene| {
@@ -1639,6 +1602,41 @@ fn a_parented_mover_rides_its_parent_and_travels_in_its_frame() {
     );
 }
 #[test]
+fn the_glass_of_a_door_moves_with_it_and_stands_for_it_when_used() {
+    // ep1_c17_02a's func_breakables parented to func_door_rotatings: CBreakable has no movement
+    // of its own, and CBasePlayer::FindUseEntity climbs to the parent from what has no use.
+    let door = [
+        ("origin", "0 0 0"),
+        ("distance", "90"),
+        ("speed", "900"),
+        ("wait", "-1"),
+    ];
+    let w = World {
+        entities: vec![
+            entity("func_door_rotating", "door", &door),
+            entity(
+                "func_breakable",
+                "glass",
+                &[("origin", "20 0 0"), ("parentname", "door")],
+            ),
+        ],
+        ..Default::default()
+    };
+    let mut scene = Scene::new(&w);
+    assert!(scene.use_entity_at(&w, 1, Vec3::new(0., -50., 0.)));
+    for _ in 0..20 {
+        scene.tick(&w, Vec3::ZERO, 0.015);
+    }
+    let glass = scene.states[1].origin;
+    assert!(
+        glass.x.abs() < 1e-2 && (glass.y.abs() - 20.).abs() < 1e-2,
+        "{glass}"
+    );
+    // Broken, it leaves the door behind.
+    scene.remove_entity(1);
+    assert!(!scene.states[0].killed);
+}
+#[test]
 fn a_start_on_spawn_script_takes_its_actor_to_the_mark_after_a_second() {
     // SDK CAI_ScriptedSequence::Spawn: SF_SCRIPT_START_ON_SPAWN (16) thinks 1 s after spawn;
     // a named script then holds its NPC on the mark (m_iszIdle) until BeginSequence.
@@ -1694,6 +1692,7 @@ fn a_kill_sent_to_an_npc_weapon_name_removes_that_weapon() {
         .iter()
         .any(|(id, input, ..)| *id == 0 && input == "killweapon"));
 }
+
 #[test]
 fn a_playback_rate_slows_the_sequence_clock_and_its_end() {
     let world = World {
@@ -1831,5 +1830,3 @@ fn door_travel_is_the_compiled_brush_size_less_lip() {
     assert!((scene.states[0].translation - Vec3::new(0., -2., 0.)).length() < 1e-3);
     assert!((scene.states[1].translation - Vec3::new(-55., 0., 0.)).length() < 1e-3);
 }
-
-mod auto_movement;

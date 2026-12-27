@@ -4,10 +4,16 @@ use super::{number, HurtState, Scene, PLAYER};
 use crate::object_orders::Order;
 use crate::trains::Teleport;
 use glam::Vec3;
-use modkit_core::{BrushModel, Entity, World};
+use modkit_core::{parse_vec3, BrushModel, Entity, World};
 
-/// SF_TELEPORT_PRESERVE_ANGLES.
-const PRESERVE_ANGLES: u32 = 0x20;
+fn parse_bool_key(e: &Entity, key: &str) -> bool {
+    e.get(key).is_some_and(|v| {
+        let trimmed = v.trim();
+        trimmed == "1"
+            || trimmed.eq_ignore_ascii_case("yes")
+            || trimmed.eq_ignore_ascii_case("true")
+    })
+}
 
 /// The brush model `e` is made of.
 pub(crate) fn brush_model_of<'a>(world: &'a World, e: &Entity) -> Option<&'a BrushModel> {
@@ -105,11 +111,8 @@ impl Scene {
     pub(super) fn damage_from(&mut self, id: usize, target: usize, amount: f32, kind: u32) {
         let origin = self.states[id].origin;
         if target == PLAYER {
-            self.player_damage.push(crate::player_damage::DamageInfo {
-                amount,
-                kind,
-                inflictor: origin,
-            });
+            let damage = crate::player_damage::DamageInfo::new(amount, kind, origin);
+            self.player_damage.push(damage);
             return;
         }
         self.entity_damage.push(crate::projectiles::Damage {
@@ -123,49 +126,6 @@ impl Scene {
         });
     }
 
-    /// CTriggerTeleport::Touch: whoever touches it goes to its `target`, or as far from there as
-    /// they were from its `landmark`. They keep their speed, and without a landmark they face
-    /// the way the target does (@OrbitalMan built this trigger in PR #5 first).
-    pub(super) fn trigger_teleport(&mut self, world: &World, id: usize) {
-        let e = self.ent(world, id);
-        let named = |key: &str| {
-            let name = e.get(key).map(str::trim).filter(|n| !n.is_empty())?;
-            (0..self.states.len()).find(|&n| {
-                let other = self.ent(world, n).get("targetname");
-                !self.states[n].killed && other.is_some_and(|n| n.eq_ignore_ascii_case(name))
-            })
-        };
-        let Some(target) = named("target") else {
-            return;
-        };
-        let to = self.states[target].origin;
-        let landmark = named("landmark").map(|n| self.states[n].origin);
-        let turns = landmark.is_none() && number(e, "spawnflags", 1.) as u32 & PRESERVE_ANGLES == 0;
-        let rotation = turns.then_some(self.states[target].rotation);
-        let angles = self.ent(world, target).get("angles");
-        let angles = angles.and_then(modkit_core::parse_vec3).unwrap_or_default();
-        for other in self.states[id].touchers.clone() {
-            let from = match other {
-                PLAYER => self.player_feet,
-                _ => self.states[other].origin,
-            };
-            let origin = to + landmark.map_or(Vec3::ZERO, |landmark| from - landmark);
-            if other == PLAYER {
-                self.trains.teleport = Some(Teleport {
-                    feet: origin,
-                    angles: turns.then_some(angles),
-                });
-                continue;
-            }
-            self.states[other].origin = origin;
-            if let Some(rotation) = rotation {
-                self.states[other].rotation = rotation;
-            }
-            let order = Order::Move { origin, rotation };
-            self.trains.object_orders.push((other, order));
-        }
-    }
-
     pub(super) fn player_inside(&self, world: &World, id: usize, feet: Vec3) -> bool {
         self.touches(world, id, feet + Vec3::Z * 36., Vec3::new(16., 16., 36.))
     }
@@ -174,8 +134,29 @@ impl Scene {
         brush_model_of(world, self.ent(world, id))
     }
 
+    /// `CTriggerHurt::RadiationThink`: notifies the player's Geiger counter of `CalcDistanceFromPoint * 3.0`.
+    pub(super) fn trigger_radiation_range(&mut self, world: &World, id: usize) {
+        let kind = number(self.ent(world, id), "damagetype", 0.) as u32;
+        if kind & crate::player_damage::DMG_RADIATION == 0 {
+            return;
+        }
+        let Some(model) = self.brush_model(world, id) else {
+            return;
+        };
+        let state = &self.states[id];
+        let center = self.player_feet + Vec3::Z * 36.;
+        let local = state.rotation.inverse() * (center - state.origin);
+        let dist = (local - local.clamp(model.mins, model.maxs)).length();
+        self.geiger.notify(dist * 3.);
+    }
+
+    /// The player's feet from the latest tick.
+    pub(crate) fn player_feet(&self) -> Vec3 {
+        self.player_feet
+    }
+
     /// A box (center, half extents) overlapping the entity's brush model.
-    pub(super) fn touches(&self, world: &World, id: usize, center: Vec3, half: Vec3) -> bool {
+    pub(crate) fn touches(&self, world: &World, id: usize, center: Vec3, half: Vec3) -> bool {
         let Some(model) = self.brush_model(world, id) else {
             return false;
         };
@@ -187,5 +168,98 @@ impl Scene {
                     normal.dot(center - state.origin) <= p.distance + normal.abs().dot(half)
                 })
         })
+    }
+
+    pub(crate) fn named_alive_entity(&self, world: &World, name: &str) -> Option<usize> {
+        if name.is_empty() {
+            return None;
+        }
+        world.entities.iter().enumerate().find_map(|(i, ent)| {
+            (!self.states[i].killed
+                && ent
+                    .get("targetname")
+                    .is_some_and(|n| n.eq_ignore_ascii_case(name)))
+            .then_some(i)
+        })
+    }
+
+    /// SDK CTriggerTeleport: moves touching entities to `target` (offset from `landmark` if set),
+    /// applying destination angles unless landmark is present or SF_TELEPORT_PRESERVE_ANGLES (0x20).
+    pub(super) fn trigger_teleport(&mut self, world: &World, id: usize) {
+        let e = self.ent(world, id);
+        let Some(dest_id) = e
+            .get("target")
+            .and_then(|t| self.named_alive_entity(world, t.trim()))
+        else {
+            return;
+        };
+        let landmark = e
+            .get("landmark")
+            .and_then(|l| self.named_alive_entity(world, l.trim()));
+        let preserve_angles = number(e, "spawnflags", 1.) as u32 & 0x20 != 0;
+        let dest_origin = self.states[dest_id].origin;
+        let dest_angles = self.ent(world, dest_id).get("angles");
+        let dest_angles = dest_angles.and_then(parse_vec3).unwrap_or_default();
+        let angles = (landmark.is_none() && !preserve_angles).then_some(dest_angles);
+        let landmark_origin = landmark.map(|lm| self.states[lm].origin);
+        let touchers = self.states[id].touchers.clone();
+        for other in touchers {
+            let other_origin = if other == PLAYER {
+                self.player_feet
+            } else if !self.states[other].killed {
+                self.states[other].origin
+            } else {
+                continue;
+            };
+            let dest = dest_origin + landmark_origin.map_or(Vec3::ZERO, |lm| other_origin - lm);
+            if other == PLAYER {
+                self.trains.teleport = Some(Teleport { feet: dest, angles });
+            } else {
+                let rotation = angles.map(crate::physics::angles);
+                self.states[other].origin = dest;
+                if let Some(rotation) = rotation {
+                    self.states[other].rotation = rotation;
+                }
+                let origin = dest;
+                let order = Order::Move { origin, rotation };
+                self.trains.object_orders.push((other, order));
+            }
+        }
+    }
+
+    /// SDK CTriggerGravity: sets player gravity scale while overlapping (0 resets to 1.0).
+    pub(super) fn trigger_gravity(&mut self, world: &World, id: usize) {
+        if self.states[id].touchers.contains(&PLAYER) {
+            let g = number(self.ent(world, id), "gravity", 1.);
+            self.trains.player_gravity = Some(if g == 0. { 1. } else { g });
+        }
+    }
+
+    /// SDK CTriggerWeaponStrip: strips player weapons on entry (keeping suit/ammo unless
+    /// KillWeapons isn't involved—here both remove weapons) and blocks weapon pickup until exit.
+    pub(super) fn trigger_weapon_strip(
+        &mut self,
+        world: &World,
+        id: usize,
+        entered: &[usize],
+        left: &[usize],
+    ) {
+        let kill_weapons = parse_bool_key(self.ent(world, id), "KillWeapons");
+        if entered.contains(&PLAYER) {
+            if kill_weapons {
+                self.strip_weapons = true;
+            } else if !self.prevent_weapon_pickup() {
+                self.strip_weapons = true;
+                self.weapon_strip_holders.insert(id);
+            }
+        }
+        if left.contains(&PLAYER) {
+            self.weapon_strip_holders.remove(&id);
+        }
+    }
+
+    pub(super) fn cleanup_hazard_trigger(&mut self, id: usize) {
+        self.weapon_strip_holders.remove(&id);
+        self.leeches_gone(id);
     }
 }

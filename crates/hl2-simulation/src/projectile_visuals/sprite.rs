@@ -4,9 +4,12 @@ use source_assets::{keyvalues, vmt_vars, vpk::Vfs, vtf};
 
 #[derive(Clone)]
 pub struct Sprite {
+    pub orientation: crate::env_sprite::Orientation,
     pub image: std::sync::Arc<vtf::Image>,
     pub kind: usize,
     pub look: Look,
+    /// `$ignorez` of a particle system's material.
+    pub ignore_z: bool,
 }
 /// What a sprite's material says beside its texture and blending.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -84,6 +87,8 @@ pub fn load_sprite_sized(vfs: &Vfs, material: &str, max_dimension: usize) -> Res
         .context("projectile sprite texture missing")?;
     let image = vtf::decode(&data, max_dimension)?;
     Ok(Sprite {
+        orientation: crate::env_sprite::Orientation::Parallel,
+        ignore_z: false,
         image: std::sync::Arc::new(image),
         look: Look {
             repeats: vtf::repeats(&data),
@@ -99,6 +104,8 @@ pub fn load_sprite_sized(vfs: &Vfs, material: &str, max_dimension: usize) -> Res
                 | "sprites/glow1"
                 | "sprites/redglow1"
                 | "sprites/bluelaser1"
+                // env_spark's glow and the teleporter's sprites (kRenderTransAdd).
+                | "sprites/glow01"
                 | "sprites/light_glow02_noz"
                 | "sprites/blueflare1"
                 // CBeam/CSprite kRenderTransAdd on the RPG and gravity gun.
@@ -111,10 +118,6 @@ pub fn load_sprite_sized(vfs: &Vfs, material: &str, max_dimension: usize) -> Res
                 // env_beam (kRenderTransAdd).
                 | "sprites/plasma"
                 | "sprites/laserbeam"
-                // env_sprite glows (kRenderGlow, kRenderTransAdd, kRenderWorldGlow).
-                | "sprites/flare1"
-                | "sprites/glow01"
-                | "sprites/glow06"
         ) {
             3
         } else {

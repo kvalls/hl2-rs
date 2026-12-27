@@ -13,22 +13,23 @@ pub(super) fn busy_hints(world: &World) -> Vec<HintCandidate> {
         .entities
         .iter()
         .enumerate()
-        .filter(|(_, e)| e.class() == "info_node_hint")
-        .map(|(id, e)| {
-            let int = |k: &str| e.get(k).and_then(|v| v.trim().parse().ok()).unwrap_or(0);
-            HintCandidate {
-                entity: id,
-                origin: e.origin(),
-                yaw: yaw_keyvalue(e),
-                hint_type: int("hinttype"),
-                group: e.get("Group").unwrap_or("").trim().to_owned(),
-                activity: e.get("hintactivity").unwrap_or("").trim().to_owned(),
-                disabled: int("StartHintDisabled") != 0,
-                min_state: int("MinimumState"),
-                max_state: int("MaximumState"),
-            }
-        })
+        .filter_map(|(id, e)| busy_hint(id, e))
         .collect()
+}
+
+pub(super) fn busy_hint(id: usize, e: &Entity) -> Option<HintCandidate> {
+    let int = |k: &str| e.get(k).and_then(|v| v.trim().parse().ok()).unwrap_or(0);
+    (e.class() == "info_node_hint").then(|| HintCandidate {
+        entity: id,
+        origin: e.origin(),
+        yaw: yaw_keyvalue(e),
+        hint_type: int("hinttype"),
+        group: e.get("Group").unwrap_or("").trim().to_owned(),
+        activity: e.get("hintactivity").unwrap_or("").trim().to_owned(),
+        disabled: int("StartHintDisabled") != 0,
+        min_state: int("MinimumState"),
+        max_state: int("MaximumState"),
+    })
 }
 
 /// Every class's schedules.

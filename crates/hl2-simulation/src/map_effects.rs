@@ -24,6 +24,8 @@ pub const MATERIALS: &[&str] = &[
     "effects/muzzleflash3",
     "effects/muzzleflash4",
     "effects/combinemuzzle2",
+    "effects/combinemuzzle2_dark",
+    "effects/strider_muzzle",
 ];
 
 #[derive(Clone, Debug, Default)]

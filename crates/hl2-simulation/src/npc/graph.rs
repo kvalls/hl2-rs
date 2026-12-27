@@ -6,21 +6,47 @@ use super::{
 use crate::ai_hull::HullType;
 use crate::npc_probe::{self, Hull, NpcCollisionWorld, Query};
 use glam::Vec3;
-use source_assets::navigation::{Graph, Node};
+use source_assets::navigation::{Graph, Node, NODE_CLIMB, NODE_GROUND};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) mod triangulate;
 
 /// Usable node feet and each node's usable neighbors.
-/// NODE_GROUND and NODE_CLIMB (ai_node.h).
-const NODE_GROUND: u8 = 2;
-const NODE_CLIMB: u8 = 4;
 /// NODE_CLIMB_OFFSET and the climb node info bits (ai_node.h).
 const NODE_CLIMB_OFFSET: f32 = 8.;
 const CLIMB_OFF_FORWARD: u16 = 1 << 2;
 const CLIMB_OFF_LEFT: u16 = 1 << 3;
 const CLIMB_OFF_RIGHT: u16 = 1 << 4;
 pub(super) type UsableGraph = (Vec<Option<Vec3>>, Vec<Vec<usize>>);
+impl super::Controller {
+    /// Usable node feet and the usable ground links of each node (the graph search's
+    /// filters); None without a graph or beyond the native node limit.
+    pub(super) fn usable_graph(&self) -> Option<UsableGraph> {
+        let hull = HullType::Human;
+        let graph = self.graph.as_ref()?;
+        let restrictions = &self.restrictions;
+        let count = graph.nodes.len();
+        if count == 0 || count > 1500 {
+            return None;
+        }
+        let positions: Vec<_> = (0..count).map(|n| node_feet(graph, n, hull)).collect();
+        let mut adjacent = vec![Vec::new(); count];
+        for (index, link) in graph.links.iter().enumerate() {
+            if link.source < count
+                && link.destination < count
+                && ground_link(link, hull)
+                && !restrictions.unusable_links.contains(&index)
+                && !restrictions.off_links.contains(&index)
+                && positions[link.source].is_some()
+                && positions[link.destination].is_some()
+            {
+                adjacent[link.source].push(link.destination);
+                adjacent[link.destination].push(link.source);
+            }
+        }
+        Some((positions, adjacent))
+    }
+}
 /// NearestNodeToPoint over the usable nodes.
 pub(super) fn nearest_usable(positions: &[Option<Vec3>], point: Vec3) -> Option<usize> {
     positions
@@ -55,6 +81,11 @@ pub(super) fn route_feet(graph: &Graph, node: usize, hull: HullType, climbs: boo
     };
     let feet = origin + Vec3::Z * *value.hull_z_offsets.get(hull.index())?;
     feet.is_finite().then_some(feet)
+}
+/// Half a hull's length and NODE_CLIMB_OFFSET.
+pub(super) fn climb_shift(hull: HullType) -> f32 {
+    let bounds = hull.bounds();
+    0.5 * (bounds.maxs.x - bounds.mins.x) + NODE_CLIMB_OFFSET
 }
 /// Where a hull stands at a climb node: the node marks the ladder, so the hull stands back
 /// from it along the node's yaw by half its length and NODE_CLIMB_OFFSET, ahead of it for a
@@ -488,6 +519,7 @@ pub(super) fn search(
 /// What a route search needs from the controller, with the counters it updates.
 pub(super) struct Planner<'a> {
     pub(super) graph: Option<&'a Graph>,
+    pub(super) extension: Option<&'a super::extend::Extension>,
     pub(super) restrictions: &'a NavRestrictions,
     pub(super) doors: &'a BTreeSet<usize>,
     pub(super) stale: &'a mut BTreeMap<usize, f64>,
@@ -512,7 +544,10 @@ impl Planner<'_> {
         };
         let route = plan(
             world,
-            self.graph,
+            self.extension
+                .filter(|e| e.covers(from) || e.covers(destination.feet))
+                .map(|e| &e.graph)
+                .or(self.graph),
             self.restrictions,
             self.doors,
             actor,

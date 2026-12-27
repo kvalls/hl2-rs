@@ -191,14 +191,23 @@ impl Scene {
                 passing: known.is_some_and(|i| near[i].passing),
             };
             let moves = now.walking || now.velocity != Vec3::ZERO;
-            now.passing = now.meets(player)
+            let body = body(player);
+            let (low, high) = (player.feet + body.mins, player.feet + body.maxs);
+            let bones = physics.followers_meet(pose.entity, low, high);
+            now.passing = (now.meets(player) || bones)
                 && (now.passing || moves && self.player_avoids(world, pose.entity));
             match known {
                 Some(i) => near[i] = now,
                 None => near.push(now),
             }
         }
-        physics.player_passes(near.iter().filter(|n| n.passing).map(|n| n.entity));
+        let mut passed: Vec<usize> = near
+            .iter()
+            .filter(|n| n.passing)
+            .map(|n| n.entity)
+            .collect();
+        passed.extend((physics.follower_ids()).filter(|id| self.states[*id].player_goes_through));
+        physics.player_passes(passed.into_iter());
         self.scene_actors.near = near;
     }
     /// PerformClientSideObstacleAvoidance: the player's input with what it takes to get out of

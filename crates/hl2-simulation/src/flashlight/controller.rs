@@ -5,6 +5,7 @@ use super::{Context, Flashlight};
 pub struct PlayerFlashlight {
     state: Option<Flashlight>,
     enabled_requests: Vec<bool>,
+    infinite_aux_power: bool,
 }
 
 impl PlayerFlashlight {
@@ -17,7 +18,14 @@ impl PlayerFlashlight {
         self.state.as_mut().map(|state| &mut state.suit_power)
     }
 
-    /// Deferred so the host supplies the current game's drain rules, suit and clock.
+    pub fn set_infinite_aux_power(&mut self, infinite: bool) {
+        self.infinite_aux_power = infinite;
+        if let Some(state) = &mut self.state {
+            state.suit_power.infinite = infinite;
+        }
+    }
+
+    /// Deferred so the host supplies the suit and clock.
     pub fn request_enabled(&mut self, enabled: bool) {
         self.enabled_requests.push(enabled);
     }
@@ -25,23 +33,28 @@ impl PlayerFlashlight {
     /// Apply authored inputs, player impulses, death and optionally power progression.
     pub fn step(
         &mut self,
-        legacy: bool,
         toggles: u32,
         alive: bool,
         dt: Option<f32>,
         context: Context,
     ) -> &mut Flashlight {
-        let state = self.state.get_or_insert_with(|| Flashlight::new(legacy));
+        let infinite = self.infinite_aux_power || context.infinite_aux_power;
+        let context = Context {
+            infinite_aux_power: infinite,
+            ..context
+        };
+        let state = self.state.get_or_insert_default();
+        state.suit_power.infinite = infinite;
         for enabled in self.enabled_requests.drain(..) {
-            state.set_enabled(enabled, context);
+            state.set_enabled(enabled);
         }
-        if alive {
+        if alive && context.suit {
             for _ in 0..toggles {
                 state.toggle(context);
             }
         } else if state.on {
-            // CBasePlayer::Event_Killed; dead player input cannot reactivate the light.
-            state.turn_off(context);
+            // Death or losing the HEV suit extinguishes an active flashlight and blocks toggling.
+            state.turn_off();
         }
         if let Some(dt) = dt {
             state.update(dt, context);

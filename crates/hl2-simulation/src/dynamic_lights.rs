@@ -3,15 +3,18 @@
 //! A light with a cone (`_cone` above 0) lights models only (C_DynamicLight::ClientThink adds
 //! DLIGHT_NO_WORLD_ILLUMINATION), and DynamicLightThink aims a light with a `target` at it
 //! every 0.1 s. Model lighting takes it through the retail dlight conversion
-//! ([`modkit_core::lighting::DynamicLight::spot_light`]). Not modeled: world illumination (a
-//! light without a cone, and the spot's end dlight where a ray along the cone meets the world
-//! within `distance`) and the light style's scale.
+//! ([`modkit_core::lighting::DynamicLight::spot_light`]). A light without a cone or
+//! DLIGHT_NO_WORLD_ILLUMINATION also lights the world's surfaces ([`WorldDlight`]). Not
+//! modeled: a spot's end dlight, where a ray along the cone meets the world within
+//! `distance`. Its `style` scales it.
 use crate::entities::{named, number};
 use glam::Vec3;
 use modkit_core::lighting::{DynamicCone, DynamicLight, WorldLight};
 use modkit_core::World;
 use std::collections::BTreeMap;
 
+/// DLIGHT_NO_WORLD_ILLUMINATION.
+const NO_WORLD_ILLUMINATION: u32 = 1;
 /// DLIGHT_NO_MODEL_ILLUMINATION.
 const NO_MODEL_ILLUMINATION: u32 = 2;
 /// DynamicLightThink's interval.
@@ -30,9 +33,22 @@ struct Light {
     cone: DynamicCone,
     /// m_ActualFlags (spawnflags): TurnOn restores them, TurnOff lights nothing.
     flags: u32,
+    /// A counterpart of a compiled light, for models without a baked sample.
+    baked: bool,
     on: bool,
+    /// The light style that scales it; 0: none.
+    style: u16,
     target: Option<usize>,
     next_think: Option<f64>,
+}
+
+/// What a light gives the world's surfaces.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WorldDlight {
+    pub origin: Vec3,
+    pub radius: f32,
+    /// Linear, `rgb * 2^brightness / 255`, scaled by the light's style.
+    pub color: Vec3,
 }
 
 /// Every `light_dynamic` on the map, by entity id.
@@ -59,10 +75,15 @@ impl DynamicLights {
     /// CDynamicLight::KeyValue and Spawn: on, its spawnflags as flags, `pitch` overriding the
     /// angles' pitch (negated) and, with a target, the first think 0.1 s after spawn.
     pub fn spawn(&mut self, world: &World, time: f64) {
-        for (id, e) in world.entities.iter().enumerate() {
-            if e.class() != "light_dynamic" {
-                continue;
-            }
+        for id in 0..world.entities.len() {
+            self.spawn_one(world, id, time);
+        }
+    }
+
+    /// `spawn` for entity `id`, when it is a light_dynamic (one created after the map loaded).
+    pub(crate) fn spawn_one(&mut self, world: &World, id: usize, time: f64) {
+        let e = &world.entities[id];
+        if e.class() == "light_dynamic" {
             let mut angles = triple(e.get("angles").unwrap_or(""));
             let pitch = number(e, "pitch", 0.);
             if pitch != 0. {
@@ -77,6 +98,7 @@ impl DynamicLights {
             self.lights.insert(
                 id,
                 Light {
+                    baked: e.get("_baked") == Some("1"),
                     color,
                     exponent: exponent as i8,
                     radius: number(e, "distance", 0.),
@@ -87,6 +109,7 @@ impl DynamicLights {
                     },
                     flags: number(e, "spawnflags", 0.) as u32,
                     on: true,
+                    style: number(e, "style", 0.) as u16,
                     target: target.and_then(|t| named(world, t)),
                     next_think: target.map(|_| time + THINK),
                 },
@@ -124,6 +147,11 @@ impl DynamicLights {
         }
     }
 
+    /// The light styles they are scaled by.
+    pub(crate) fn styles(&self) -> impl Iterator<Item = u16> + '_ {
+        self.lights.values().map(|l| l.style).filter(|s| *s != 0)
+    }
+
     /// The model lights of the lights that are on, at their entities' origins (`None` for a
     /// removed entity), as world lights for the per-map minlight `floor`.
     pub fn model_lights(
@@ -131,10 +159,42 @@ impl DynamicLights {
         origin: impl Fn(usize) -> Option<Vec3>,
         floor: f32,
     ) -> Vec<WorldLight> {
+        self.collect_lights(origin, floor, (|_| true, |_| 1.))
+            .collect()
+    }
+
+    /// The lights that are on and light surfaces. A lamp's counterpart of a compiled light
+    /// does not: the lightmaps have it.
+    fn world<'a>(
+        &'a self,
+        origin: impl Fn(usize) -> Option<Vec3> + 'a,
+        scale: impl Fn(u16) -> f32 + 'a,
+    ) -> impl Iterator<Item = WorldDlight> + 'a {
+        let lights = self.lights.iter().filter(|(_, l)| {
+            let surfaces = l.flags & NO_WORLD_ILLUMINATION == 0 && l.cone.outer <= 0.;
+            l.on && surfaces && !l.baked && l.radius > 0.
+        });
+        lights.filter_map(move |(&id, l)| {
+            let exponent = 2f32.powi(i32::from(l.exponent)) / 255.;
+            let style = if l.style == 0 { 1. } else { scale(l.style) };
+            Some(WorldDlight {
+                origin: origin(id)?,
+                radius: l.radius,
+                color: Vec3::from_array(l.color.map(f32::from)) * exponent * style,
+            })
+        })
+    }
+
+    fn collect_lights<'a>(
+        &'a self,
+        origin: impl Fn(usize) -> Option<Vec3> + 'a,
+        floor: f32,
+        (include, scale): (impl Fn(bool) -> bool + 'a, impl Fn(u16) -> f32 + 'a),
+    ) -> impl Iterator<Item = WorldLight> + 'a {
         self.lights
             .iter()
-            .filter(|(_, l)| l.on && l.flags & NO_MODEL_ILLUMINATION == 0)
-            .filter_map(|(&id, l)| {
+            .filter(move |(_, l)| l.on && l.flags & NO_MODEL_ILLUMINATION == 0 && include(l.baked))
+            .filter_map(move |(&id, l)| {
                 let light = DynamicLight {
                     origin: origin(id)?,
                     radius: l.radius,
@@ -142,9 +202,12 @@ impl DynamicLights {
                     exponent: l.exponent,
                     minlight: 0.,
                 };
-                Some(light.spot_light(floor, l.cone))
+                let mut light = light.spot_light(floor, l.cone);
+                if l.style != 0 {
+                    light.intensity *= scale(l.style);
+                }
+                Some(light)
             })
-            .collect()
     }
 }
 
@@ -158,6 +221,8 @@ impl crate::entities::Scene {
     /// children moved.
     pub(crate) fn think_effects(&mut self) {
         self.beams.think(self.time);
+        self.think_sparks();
+        self.think_shooters();
         self.lightstyles.animate(self.time);
         let states = &self.states;
         self.dynamic_lights
@@ -165,18 +230,66 @@ impl crate::entities::Scene {
         self.think_map_effects();
     }
 
-    /// The model lights of the map's light_dynamic entities ([`DynamicLights::model_lights`]).
-    pub fn dynamic_model_lights(&self, floor: f32) -> Vec<WorldLight> {
-        let mut lights = self
-            .dynamic_lights
-            .model_lights(|id| live_origin(&self.states, id), floor);
+    /// The dynamic lights on the world's surfaces.
+    pub fn world_dlights(&self) -> impl Iterator<Item = WorldDlight> + '_ {
+        let origin = |id| live_origin(&self.states, id);
+        let scale = |style| self.lightstyles.value(style);
+        self.dynamic_lights.world(origin, scale)
+    }
+
+    /// Append ordinary lights before those already in baked samples.
+    /// Returns the length of the prefix to use with those samples.
+    pub fn append_model_lights(&self, lights: &mut Vec<WorldLight>, floor: f32) -> usize {
+        let origin = |id| live_origin(&self.states, id);
+        let scale = |style| self.lightstyles.value(style);
+        let collect = |baked| {
+            self.dynamic_lights
+                .collect_lights(origin, floor, (move |b| b == baked, scale))
+        };
+        lights.extend(collect(false));
         lights.extend(self.map_effects.flares.lights(self.time, floor));
-        lights
+        let end = lights.len();
+        lights.extend(collect(true));
+        end
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_lights_without_a_cone_that_may_light_surfaces_do() {
+        let light = |extra: &[(&str, &str)]| {
+            let mut keys = vec![
+                ("classname", "light_dynamic"),
+                ("_light", "255 0 0 255"),
+                ("brightness", "1"),
+                ("distance", "100"),
+            ];
+            keys.extend(extra);
+            modkit_core::Entity {
+                properties: (keys.iter())
+                    .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                    .collect(),
+            }
+        };
+        let world = modkit_core::World {
+            entities: vec![
+                light(&[]),
+                light(&[("_cone", "45")]),
+                light(&[("spawnflags", "1")]),
+                light(&[("_baked", "1")]),
+            ],
+            ..Default::default()
+        };
+        let mut lights = super::DynamicLights::default();
+        lights.spawn(&world, 0.);
+        let on: Vec<_> = lights.world(|_| Some(glam::Vec3::ZERO), |_| 1.).collect();
+        assert_eq!(on.len(), 1);
+        assert_eq!(on[0].color, glam::Vec3::new(2., 0., 0.));
+        lights.input(0, "turnoff");
+        assert_eq!(lights.world(|_| Some(glam::Vec3::ZERO), |_| 1.).count(), 0);
+    }
+
     use super::*;
     use modkit_core::lighting::EmitType;
     use modkit_core::Entity;
@@ -215,6 +328,32 @@ mod tests {
             entities,
             ..World::default()
         }
+    }
+
+    #[test]
+    fn compiled_counterparts_only_light_models_without_a_bake() {
+        let mut map = world();
+        map.entities.push(entity(&[
+            ("classname", "light_dynamic"),
+            ("_baked", "1"),
+            ("distance", "100"),
+        ]));
+        let mut lights = DynamicLights::default();
+        lights.spawn(&map, 0.);
+        let origin = |_| Some(Vec3::ZERO);
+        assert_eq!(lights.model_lights(origin, 1.).len(), 2);
+        assert_eq!(
+            lights
+                .collect_lights(origin, 1., (|b: bool| !b, |_| 1.))
+                .count(),
+            1
+        );
+        assert_eq!(
+            lights
+                .collect_lights(origin, 1., (|b: bool| b, |_| 1.))
+                .count(),
+            1
+        );
     }
 
     #[test]

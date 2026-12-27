@@ -309,6 +309,28 @@ pub(super) fn think_sounds(
     z.think_sounds(now, state, enemy_distance);
 }
 
+/// CNPC_BaseZombie::OverrideMoveFacing's enemy, renewed each think.
+pub(super) fn face_near_enemy(
+    actor: &AiActor,
+    id: usize,
+    scene: &mut Scene,
+    player: &PlayerState,
+    now: f64,
+) {
+    if !matches!(actor.class, AiClass::Zombie(_)) {
+        return;
+    }
+    let point = actor.npc.enemy.map(|e| match e {
+        PLAYER => player.center(),
+        _ => scene.states[e].origin,
+    });
+    scene.states[id].ai_move_facing = point.map(|point| crate::entities::MoveFacing {
+        point,
+        until: now + 0.8,
+        zombie: true,
+    });
+}
+
 /// CFastZombie::LeapAttackTouch when a falling fast zombie touched a solid this step (the
 /// player, an NPC, a wall or the floor it lands on): the horizontal motion stops and the
 /// leap's claw swings.
@@ -340,4 +362,44 @@ pub(super) fn record_landing(
         landings.remove(0);
     }
     landings.push((id, z, ground, stuck, fraction));
+}
+
+/// CZombieSwatEntitiesEnum over UTIL_EntitiesInBox(origin -+ half): entities whose VPhysics
+/// body is at most ZOMBIE_MAX_PHYSOBJ_MASS, asleep and moveable, with what
+/// FindNearestPhysicsObject then reads (center, BoundingRadius from the world bounds, AABB
+/// top, FVisible from the eyes, ragdoll classes).
+pub(super) fn swat_candidates(
+    physics: &Physics,
+    world: &World,
+    sight: &PhysicsSight,
+    zombie: usize,
+    origin: Vec3,
+    eye: Vec3,
+    half: Vec3,
+) -> Vec<zombie::SwatCandidate> {
+    let (lo, hi) = (origin - half, origin + half);
+    physics
+        .dynamic
+        .iter()
+        .filter_map(|(&entity, &body)| {
+            let (mass, asleep, moveable) = physics.entity_rest_state(entity)?;
+            if mass > zombie::MAX_PHYSOBJ_MASS || !asleep || !moveable {
+                return None;
+            }
+            let (mins, maxs) = physics.entity_world_bounds(entity)?;
+            if maxs.cmplt(lo).any() || mins.cmpgt(hi).any() {
+                return None;
+            }
+            let center = physics.bounds_center(body)?;
+            let class = world.entities.get(entity).map_or("", |e| e.class());
+            Some(zombie::SwatCandidate {
+                entity,
+                center,
+                radius: (maxs - mins).length() * 0.5,
+                top: maxs.z,
+                visible: sight.visible(eye, center, &[zombie, entity]),
+                ragdoll: matches!(class, "physics_prop_ragdoll" | "prop_ragdoll"),
+            })
+        })
+        .collect()
 }

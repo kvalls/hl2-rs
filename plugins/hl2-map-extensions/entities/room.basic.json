@@ -1,0 +1,1 @@
+{ "id": "room.basic", "kind": "room", "floor": "floor.wood", "ceiling": "ceiling.plaster", "walls": "wall.plaster", "reveal": "reveal.concrete" }

@@ -12,7 +12,7 @@ fn view(time: f64) -> View {
 
 /// How many sprites of each material a core shows.
 fn shown(scene: &Scene, id: usize) -> Vec<(&'static str, usize)> {
-    let sprites = scene.map_effects.cores.sprites(view(scene.time));
+    let sprites = scene.map_effects.cores.sprites(view(scene.time), |_| true);
     let of_core = sprites.iter().filter(|((core, _), _)| *core == id);
     of_core.map(|((_, m), c)| (*m, c.len() / 4)).collect()
 }
@@ -36,6 +36,9 @@ fn a_core_charges_discharges_and_dies_down() {
     assert_eq!(burning.len(), 2, "{burning:?}");
     assert!((26..=30).contains(&burning[0].1) && (12..=15).contains(&burning[1].1));
     assert!(shown(&scene, 1).is_empty());
+    // Behind a wall it shows nothing.
+    let cores = &scene.map_effects.cores;
+    assert!(cores.sprites(view(scene.time), |_| false).is_empty());
     scene.send_delayed(1, "StartCharge", "2", 0.);
     run(&mut scene, &world, 1.);
     let half = shown(&scene, 1);
@@ -67,6 +70,12 @@ fn a_core_charges_discharges_and_dies_down() {
     scene.send_delayed(0, "Kill", "", 0.);
     run(&mut scene, &world, 0.05);
     assert!(shown(&scene, 0).is_empty());
+}
+
+/// The largest cores of the maps have scale 128: SimpleParticle's sizes are bytes.
+#[test]
+fn sizes_wrap_round_at_256() {
+    assert_eq!([12.9, 160., 320., 2048.].map(byte), [12, 160, 64, 0]);
 }
 
 /// The panels of d2_prison_06: charge for half a second, strike for another.
@@ -137,7 +146,7 @@ fn owned_cores_of_the_citadel() {
         cores.think(&scene, &mut seed);
         thought += begun.elapsed().as_secs_f64() / 400.;
         let begun = std::time::Instant::now();
-        let sprites = cores.sprites(view(scene.time));
+        let sprites = cores.sprites(view(scene.time), |_| true);
         drawn += begun.elapsed().as_secs_f64() / 400.;
         most = sprites.values().map(Vec::len).sum::<usize>().max(most) / 4 * 4;
     }

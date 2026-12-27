@@ -94,6 +94,7 @@ fn a_prop_returns_to_its_default_animation() {
         solid: false,
         solid_mode: None,
         entity: Some(0),
+        ..Default::default()
     };
     let clips = [
         ("idle", clip(31, true)),

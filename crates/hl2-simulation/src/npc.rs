@@ -5,19 +5,23 @@
 use crate::ai_hull::HullType;
 use crate::npc_probe::{self, ActorHull, GroundConfig, Hull, NpcCollisionWorld, Query};
 use glam::Vec3;
-use modkit_core::{animation::RootMotion, World};
+use modkit_core::animation::RootMotion;
 use serde::Serialize;
 use source_assets::{models::MotionSequence, navigation::Graph, vpk::Vfs};
 use std::collections::{BTreeMap, BTreeSet};
 mod air;
 mod backaway;
 pub(crate) mod blended;
+mod doors;
 mod embedded;
 mod exclusions;
+mod extend;
 mod graph;
 mod hint_limits;
 mod holding;
 mod move_style;
+pub mod network;
+mod ownership;
 mod restrictions;
 mod simplify;
 mod steer;
@@ -36,10 +40,7 @@ pub mod links;
 mod tactical;
 #[cfg(test)]
 use graph::search;
-use graph::{
-    failed_link, ground_link, nearest_usable, node_feet, probe_doors, Destination, Planner,
-    UsableGraph,
-};
+use graph::{failed_link, nearest_usable, probe_doors, Destination, Planner};
 pub use links::MoveCaps;
 
 /// GoalKey::scene reserved for AI navigation goals (step 14); scenes use entity ids.
@@ -289,6 +290,7 @@ struct Actor {
     carried: Option<(blended::Motor, f64)>,
 }
 struct Goal {
+    actor: usize,
     request: MoveRequest,
     tolerance: f32,
     state: GoalState,
@@ -298,13 +300,14 @@ struct Goal {
     yaw: f32,
     animation_time: f32,
     retry_time: f32,
+    /// A later walk took the actor before this one found a route: it never begins.
+    superseded: bool,
     contact_normal: Vec3,
     simplify: simplify::Timer,
     /// Held by the actor's pause; animation_time counts the pause meanwhile.
     paused: bool,
     /// A jump or climb in progress.
     link: links::GoalLink,
-    /// This tick's start hangs over an edge (STEP_ON_INVALID_GROUND).
     shaky: bool,
     /// The motor's speed and ground (`blended`).
     motor: blended::Motor,
@@ -322,6 +325,7 @@ macro_rules! planner {
     ($controller:expr) => {
         Planner {
             graph: $controller.graph.as_ref(),
+            extension: $controller.extension.as_ref(),
             restrictions: &$controller.restrictions,
             doors: &$controller.doors,
             stale: &mut $controller.stale,
@@ -346,12 +350,15 @@ struct Route {
 }
 pub struct Controller {
     graph: Option<Graph>,
+    extension: Option<extend::Extension>,
     restrictions: NavRestrictions,
     actors: BTreeMap<usize, Actor>,
     goals: BTreeMap<GoalKey, Goal>,
     pending: Vec<MoveUpdate>,
     /// Door entities NPC routes may pass through by opening them.
     doors: BTreeSet<usize>,
+    /// What hangs on a door, such as its window panes.
+    door_parts: BTreeSet<usize>,
     /// Actors in HL2COLLISION_GROUP_HEADCRAB (CHalfLife2::ShouldCollide: never with
     /// each other): their moves pass the other crabs.
     headcrabs: BTreeSet<usize>,
@@ -398,21 +405,6 @@ impl Controller {
     pub fn graph(&self) -> Option<&Graph> {
         self.graph.as_ref()
     }
-    /// Doors that block a graph link do not invalidate it; NPCs open them on contact.
-    pub fn set_doors(&mut self, world: &World) {
-        self.doors = world
-            .entities
-            .iter()
-            .enumerate()
-            .filter(|(_, e)| {
-                matches!(
-                    e.class(),
-                    "prop_door_rotating" | "func_door" | "func_door_rotating"
-                )
-            })
-            .map(|(id, _)| id)
-            .collect();
-    }
     /// info_node_link / info_node_link_controller TurnOn / TurnOff.
     pub fn set_dynamic_link(&mut self, entity: usize, on: bool) -> bool {
         self.restrictions.set_dynamic(entity, on)
@@ -420,11 +412,13 @@ impl Controller {
     pub fn new(graph: Option<Graph>, restrictions: NavRestrictions) -> Self {
         Self {
             graph,
+            extension: None,
             restrictions,
             actors: BTreeMap::new(),
             goals: BTreeMap::new(),
             pending: Vec::new(),
             doors: BTreeSet::new(),
+            door_parts: BTreeSet::new(),
             headcrabs: BTreeSet::new(),
             stats: PathStats::default(),
             clock: 0.,
@@ -473,6 +467,20 @@ impl Controller {
             .get(&entity)
             .is_some_and(|a| a.locomotion.has_aim())
     }
+    /// Weapon_Equip: move with the new weapon's walk/run sequences (unchanged when the
+    /// model has no variant for it). Moves already running keep their track.
+    pub fn set_locomotion(&mut self, entity: usize, weapon: &str) -> bool {
+        let Some(actor) = self.actors.get_mut(&entity) else {
+            return false;
+        };
+        match actor.variants.get(weapon) {
+            Some(locomotion) => {
+                actor.locomotion = locomotion.clone();
+                true
+            }
+            None => false,
+        }
+    }
     /// A runtime spawn of a template's model and class (DESIGN 14r part A): the same
     /// hull, locomotion variants and eye offset, with no goal. False without a
     /// registered template.
@@ -488,45 +496,6 @@ impl Controller {
             self.headcrabs.insert(entity);
         }
         true
-    }
-    pub fn set_locomotion(&mut self, entity: usize, weapon: &str) -> bool {
-        let Some(actor) = self.actors.get_mut(&entity) else {
-            return false;
-        };
-        match actor.variants.get(weapon) {
-            Some(locomotion) => {
-                actor.locomotion = locomotion.clone();
-                true
-            }
-            None => false,
-        }
-    }
-    /// Usable node feet and the usable ground links of each node (the graph search's
-    /// filters); None without a graph or beyond the native node limit.
-    fn usable_graph(&self) -> Option<UsableGraph> {
-        let hull = HullType::Human;
-        let graph = self.graph.as_ref()?;
-        let restrictions = &self.restrictions;
-        let count = graph.nodes.len();
-        if count == 0 || count > 1500 {
-            return None;
-        }
-        let positions: Vec<_> = (0..count).map(|n| node_feet(graph, n, hull)).collect();
-        let mut adjacent = vec![Vec::new(); count];
-        for (index, link) in graph.links.iter().enumerate() {
-            if link.source < count
-                && link.destination < count
-                && ground_link(link, hull)
-                && !restrictions.unusable_links.contains(&index)
-                && !restrictions.off_links.contains(&index)
-                && positions[link.source].is_some()
-                && positions[link.destination].is_some()
-            {
-                adjacent[link.source].push(link.destination);
-                adjacent[link.destination].push(link.source);
-            }
-        }
-        Some((positions, adjacent))
     }
     /// Whether the controller opens route doors for this actor (bits_CAP_DOORS_GROUP).
     pub fn opens_doors(&self, entity: usize) -> bool {
@@ -654,31 +623,6 @@ impl Controller {
             })
             .collect()
     }
-    /// A move request's admission: valid numbers for this actor, no scene owning it and no
-    /// other unfinished goal of the actor.
-    fn admit(
-        &self,
-        key: GoalKey,
-        pose: &ActorPose,
-        request: &MoveRequest,
-    ) -> Result<(), GoalBlockReason> {
-        if pose.entity != key.actor
-            || !pose.feet.is_finite()
-            || !pose.yaw_degrees.is_finite()
-            || !request.target_feet.is_finite()
-            || !request.event_distance.is_finite()
-            || request.event_distance < 0.
-        {
-            return Err(GoalBlockReason::InvalidInput);
-        }
-        if pose.scripted_by.is_some() {
-            return Err(GoalBlockReason::ScriptOwned);
-        }
-        if self.taken(key) {
-            return Err(GoalBlockReason::ActorBusy);
-        }
-        Ok(())
-    }
     pub fn request<W: NpcCollisionWorld>(
         &mut self,
         key: GoalKey,
@@ -692,6 +636,7 @@ impl Controller {
             return goal.state.clone();
         }
         let mut goal = Goal {
+            actor: key.actor,
             request,
             tolerance: 0.1,
             state: GoalState::Moving,
@@ -701,6 +646,7 @@ impl Controller {
             yaw: pose.yaw_degrees,
             animation_time: 0.,
             retry_time: 0.,
+            superseded: false,
             contact_normal: Vec3::ZERO,
             simplify: Default::default(),
             paused: false,
@@ -715,12 +661,20 @@ impl Controller {
         };
         let prepared = (|| {
             self.admit(key, &pose, &goal.request)?;
+            self.supersede(key, goal.request.arrival_yaw.is_some());
             let actor = self
                 .actors
                 .get(&key.actor)
                 .ok_or(GoalBlockReason::MissingActor)?;
             actor.locomotion.track(goal.request.style)?;
             goal.tolerance = tolerance::of(actor, &goal.request);
+            // StartScriptMoveToTargetTask: a script's actor that is within a unit of its mark is
+            // there, whatever it touches.
+            let script = goal.request.arrival_yaw.is_some();
+            if script && pose.feet.distance(goal.request.target_feet) < 1. {
+                goal.state = GoalState::Arrived;
+                return Ok(());
+            }
             let excluded = exclusions::excluded_for(&self.headcrabs, Some(actor), key.actor);
             let query = Query {
                 excluded_entities: &excluded,
@@ -728,17 +682,19 @@ impl Controller {
                 ..Default::default()
             };
             let is_npc = |id| self.actors.contains_key(&id);
-            let ignored = embedded::ignored(world, pose.feet, actor.ground.hull, query, is_npc)?;
+            let feet = embedded::lifted(world, pose.feet, actor.ground, query).unwrap_or(pose.feet);
+            goal.feet = feet;
+            let ignored = embedded::ignored(world, feet, actor.ground.hull, query, is_npc)?;
             let query = Query {
                 excluded_entities: &ignored,
                 ..query
             };
-            embedded::stand(world, key, pose.feet, actor, query, &mut self.drops)?;
-            if tolerance::stands_at_goal(&goal, pose.feet) {
+            embedded::stand(world, key, feet, actor, query, &mut self.drops)?;
+            if tolerance::stands_at_goal(&goal, feet) {
                 goal.state = GoalState::Arrived;
             } else {
                 goal.route =
-                    planner!(self).route(world, actor, key.actor, pose.feet, goal.destination())?;
+                    planner!(self).route(world, actor, key.actor, feet, goal.destination())?;
                 probe_doors(world, actor, key.actor, &mut goal, &self.doors);
             }
             Ok(())
@@ -768,20 +724,16 @@ impl Controller {
         if ui_paused {
             return Vec::new();
         }
-        if dt.is_finite() && dt > 0. {
-            self.clock += f64::from(dt);
-        }
-        let mut updates = std::mem::take(&mut self.pending);
+        let mut updates = self.advance(world, dt);
         self.begin_tick(world, poses, transients, dt);
+        let extended = self.extension.as_ref().map(|e| &e.graph);
+        let routed = extended.or(self.graph.as_ref());
         for (key, goal) in &mut self.goals {
             let busy = matches!(goal.state, GoalState::Blocked(GoalBlockReason::ActorBusy));
             if busy || matches!(goal.state, GoalState::Arrived | GoalState::Canceled) {
                 continue;
             }
-            if matches!(
-                goal.state,
-                GoalState::Blocked(GoalBlockReason::InvalidInput)
-            ) {
+            if goal.state == GoalState::Blocked(GoalBlockReason::InvalidInput) {
                 let name = self
                     .actors
                     .get(&key.actor)
@@ -816,6 +768,8 @@ impl Controller {
                         return Ok(());
                     }
                     goal.retry_time = 0.;
+                    let waited = (key.actor, goal.feet);
+                    goal.feet = embedded::clear_start(world, waited, actor.ground, transients);
                     goal.route = planner!(self).route(
                         world,
                         actor,
@@ -855,7 +809,7 @@ impl Controller {
                 let actor_block = |b: usize| {
                     self.doors.contains(&b) || transients.iter().any(|t| t.entity == Some(b))
                 };
-                if let Some(link) = failed_link(self.graph.as_ref(), goal, &reason, actor_block) {
+                if let Some(link) = failed_link(routed, goal, &reason, actor_block) {
                     self.stale.insert(link, self.clock + STALE_LINK_TIME);
                 }
                 goal.state = GoalState::Blocked(reason);
@@ -991,10 +945,11 @@ fn advance<W: NpcCollisionWorld>(
 pub(crate) mod tests {
     use super::*;
     use crate::physics::Physics;
+    use modkit_core::World;
     use modkit_core::{animation::MovementRecord, Brush, Entity, Plane};
     use source_assets::navigation::{Link, Node};
 
-    pub(super) fn cube(min: Vec3, max: Vec3) -> Brush {
+    pub(crate) fn cube(min: Vec3, max: Vec3) -> Brush {
         Brush {
             contents: 1,
             planes: vec![
@@ -1025,7 +980,12 @@ pub(crate) mod tests {
             ],
         }
     }
-    pub(super) fn world(obstacles: Vec<Brush>) -> World {
+    /// Walls either side of the X axis, one unit clear of a human hull: no room to steer.
+    pub(super) fn corridor() -> Vec<Brush> {
+        let wall = |y0: f32, y1: f32| cube(Vec3::new(-50., y0, 0.), Vec3::new(400., y1, 100.));
+        vec![wall(14., 40.), wall(-40., -14.)]
+    }
+    pub(crate) fn world(obstacles: Vec<Brush>) -> World {
         let mut brushes = vec![cube(
             Vec3::new(-1000., -1000., -50.),
             Vec3::new(1000., 1000., 0.),
@@ -1299,6 +1259,32 @@ pub(crate) mod tests {
         assert!(!controller.status(key(1)).unwrap().is_arrived());
     }
     #[test]
+    fn a_blended_motor_keeps_travel_speed_when_facing_sideways() {
+        let physics = Physics::new(&world(vec![]));
+        let travel = |yaw_degrees| {
+            let mut controller = make_controller(None);
+            controller.set_class(7, "npc_citizen");
+            let mut actor = pose(Vec3::ZERO);
+            actor.yaw_degrees = yaw_degrees;
+            let destination = request(Vec3::X * 400.);
+            controller.request(key(1), destination.clone(), actor, &physics, &[]);
+            for tick in 0..80 {
+                if tick == 40 {
+                    controller.cancel(key(1));
+                    controller.request(key(1), destination.clone(), actor, &physics, &[]);
+                }
+                let updates = controller.tick(&physics, &[actor], &[], 0.015, false);
+                actor.feet = updates.last().unwrap().feet;
+            }
+            actor.feet.x
+        };
+        let forward = travel(0.);
+        let sideways = travel(90.);
+        assert!(forward > 30., "{forward}");
+        assert!((sideways - forward).abs() < 0.01, "{sideways} vs {forward}");
+    }
+
+    #[test]
     fn playback_rate_scales_the_move_and_a_pause_holds_the_goal() {
         let physics = Physics::new(&world(vec![]));
         let distance = |rate: f32| {
@@ -1339,13 +1325,6 @@ pub(crate) mod tests {
         assert!((resumed.animation_time - 0.1).abs() < 1e-4);
         assert!(feet.x > moved.x);
     }
-    /// Walls 20 units either side of the X axis: a human hull fits, no detour does.
-    fn corridor() -> World {
-        world(vec![
-            cube(Vec3::new(-100., 20., 0.), Vec3::new(300., 40., 100.)),
-            cube(Vec3::new(-100., -40., 0.), Vec3::new(300., -20., 100.)),
-        ])
-    }
     #[test]
     fn a_standing_npc_on_the_route_is_walked_around() {
         // OnFailedSteer's PrependLocalAvoidance: d1_trainstation_01's luggage_citizen and
@@ -1374,8 +1353,8 @@ pub(crate) mod tests {
     #[test]
     fn headcrabs_move_through_each_other() {
         // HL2COLLISION_GROUP_HEADCRAB: a crab's move is blocked by another NPC's hull
-        // (entity 8) unless both are crabs (in a corridor too narrow to walk around it).
-        let physics = Physics::new(&corridor());
+        // (entity 8) unless both are crabs. The corridor leaves no room to steer around it.
+        let physics = Physics::new(&world(corridor()));
         let blocker = [ActorHull {
             entity: Some(8),
             feet: Vec3::X * 50.,
@@ -1403,7 +1382,7 @@ pub(crate) mod tests {
     }
     #[test]
     fn an_npc_the_player_gives_way_to_walks_on_through_them() {
-        let physics = Physics::new(&corridor());
+        let physics = Physics::new(&world(corridor()));
         let mut controller = make_controller(None);
         controller.overlook_player(7, true);
         let mut feet = Vec3::ZERO;
@@ -1429,8 +1408,8 @@ pub(crate) mod tests {
     }
     #[test]
     fn player_obstruction_holds_idle_then_retries_actual_ground_travel() {
-        // In a corridor too narrow to walk around the player.
-        let physics = Physics::new(&corridor());
+        // In the open the mover steers around the player (`steer`); the corridor prevents that.
+        let physics = Physics::new(&world(corridor()));
         let mut controller = make_controller(None);
         let mut feet = Vec3::ZERO;
         controller.request(key(1), request(Vec3::X * 200.), pose(feet), &physics, &[]);
@@ -1634,7 +1613,7 @@ pub(crate) mod tests {
         let mut invalid = graph(&points, &[(0, 1), (1, 2), (2, 3)]);
         invalid.nodes[1].node_type = 3;
         invalid.nodes[1].hull_z_offsets[0] = -500.;
-        assert!(node_feet(&invalid, 1, HullType::Human).is_none());
+        assert!(super::graph::node_feet(&invalid, 1, HullType::Human).is_none());
         assert!(search(
             &invalid,
             &NavRestrictions::default(),

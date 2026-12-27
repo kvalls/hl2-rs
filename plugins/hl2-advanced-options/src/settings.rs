@@ -45,13 +45,13 @@ pub fn set_viewmodel_fov(video: &mut VideoSettings, degrees: f32) {
 pub fn blur_viewmodel(video: &AdvancedVideoSettings) -> bool {
     video.extensions.bool(BLUR_VIEWMODEL).unwrap_or(false)
 }
-/// Ultra-only camera, world and independent projectile reconstruction.
-pub fn blur_world(video: &AdvancedVideoSettings) -> bool {
+/// Legacy world-blur preference preserved only to migrate old Ultra saves to Advanced.
+pub fn legacy_blur_world(video: &AdvancedVideoSettings) -> bool {
     video.extensions.bool(BLUR_WORLD).unwrap_or(false)
 }
-pub fn set_blur_tier(video: &mut AdvancedVideoSettings, viewmodel: bool, world: bool) {
+pub fn set_blur_tier(video: &mut AdvancedVideoSettings, viewmodel: bool) {
     video.extensions.set_bool(BLUR_VIEWMODEL, viewmodel);
-    video.extensions.set_bool(BLUR_WORLD, world);
+    video.extensions.set_bool(BLUR_WORLD, false);
 }
 
 /// The combos with a Potato item, below retail's lowest, and where each is saved.

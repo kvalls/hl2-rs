@@ -2,91 +2,42 @@
 mod frame_quads;
 mod gibs;
 mod initial;
+mod marks;
 mod material;
 mod model_reading;
 mod playing;
+mod prepared;
 mod quads;
+mod shells;
 mod shots;
 mod smoke;
 mod sprite_modes;
+pub(crate) mod sun_depth;
+mod sun_sprites;
+pub(crate) mod warmup;
 use crate::{assets::LoadedMap, gameplay::Gameplay, rendering, simulation::Simulation};
-use bevy::{prelude::*, render::render_resource::AsBindGroup};
+use bevy::{
+    asset::RenderAssetUsages,
+    mesh::Indices,
+    prelude::*,
+    render::render_resource::{AsBindGroup, PrimitiveTopology},
+};
 pub use gibs::{gib_models, present_gibs};
 use hl2_simulation::{
-    map_effects::{path_effects, scripted_effects::ScriptedEffects, smoke_volume},
-    projectile_visuals::{self, ProjectileVisuals},
+    map_effects::scripted_effects::ScriptedEffects, projectile_visuals::ProjectileVisuals,
     projectiles::ProjectileKind,
 };
 pub(crate) use model_reading::read_effect_model_lod;
 use modkit_core::Surface;
-use quads::{QuadDraw, draw_pool, mesh};
-use source_assets::vpk::Vfs;
-use sprite_modes::{glows, shading, sprite_image};
+pub use prepared::PreparedEffects;
+pub(crate) use quads::QuadDraw;
+use quads::QuadLayer;
+pub use quads::install_quad_buffer;
+pub use shells::{PresentShellsSet, ShellDraw, present_shells};
 use std::collections::BTreeMap;
+pub(crate) use sun_sprites::LoadedSprites;
 
-/// What the miniature sky's camera draws.
-const SKY_LAYER: usize = 4;
 const TRILINEAR: hl2_ui::config::Filtering = hl2_ui::config::Filtering::Trilinear;
-
-pub struct PreparedEffects {
-    pub sprites: ProjectileVisuals,
-    pub scripted: ScriptedEffects,
-    /// Rendered projectile and gib models (SMG grenade, frag grenade, the map's
-    /// breakable-prop gibs) by model path.
-    pub models: BTreeMap<String, Vec<Surface>>,
-    model_errors: Vec<String>,
-}
-
-impl PreparedEffects {
-    #[allow(dead_code)]
-    pub fn load(vfs: &Vfs, world: &modkit_core::World) -> Self {
-        Self::load_with_lod(vfs, world, 0)
-    }
-
-    pub fn load_with_lod(vfs: &Vfs, world: &modkit_core::World, root_lod: usize) -> Self {
-        let mut model_errors = Vec::new();
-        let mut loaded = BTreeMap::new();
-        let gibs = gib_models(world);
-        let fixed = [
-            hl2_simulation::projectiles::GRENADE_MODEL,
-            hl2_simulation::projectiles::FRAG_MODEL,
-            hl2_simulation::projectiles::chopper_bomb::MODEL,
-            hl2_simulation::weapon_crossbow::BOLT_MODEL,
-            hl2_simulation::weapon_rpg::MISSILE_LAUNCH_MODEL,
-            hl2_simulation::weapon_rpg::MISSILE_MODEL,
-            hl2_simulation::weapon_bugbait::BAIT_MODEL,
-        ]
-        .into_iter()
-        .map(|path| (path.to_string(), 0));
-        for (path, skin) in fixed.chain(gibs) {
-            let key = hl2_simulation::gibs::render_key(&path, skin);
-            if loaded.contains_key(&key) {
-                continue;
-            }
-            match read_effect_model_lod(vfs, &path, skin, root_lod) {
-                Ok(surfaces) => {
-                    loaded.insert(key, surfaces);
-                }
-                Err(e) => model_errors.push(format!("{key}: {e:#}")),
-            }
-        }
-        let mut sprites = ProjectileVisuals::new(vfs);
-        for name in smoke_volume::materials(world) {
-            sprites.add_sprite(vfs, &name);
-        }
-        let scripted = ScriptedEffects::load(vfs, world, &mut model_errors);
-        let scripts = scripted.materials().into_iter().map(str::to_owned);
-        for name in path_effects::materials(world).into_iter().chain(scripts) {
-            sprites.add_animated_sprite(vfs, &name);
-        }
-        Self {
-            sprites,
-            scripted,
-            models: loaded,
-            model_errors,
-        }
-    }
-}
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
 #[bind_group_data(EffectKey)]
@@ -94,28 +45,27 @@ pub struct EffectMaterial {
     #[texture(0)]
     #[sampler(1)]
     texture: Handle<Image>,
+    /// The alpha test's bound; the alpha's factor, or 2 where the texture's does not count,
+    /// negative without fog; the colour's factor; how it is shaded (`sprite_modes::shading`, 1
+    /// and 2 for marks).
     #[uniform(2)]
-    /// The alpha test's bound; the alpha's factor, or 2 where the texture's does not count; the
-    /// colour's factor; how it is shaded ([`shading`], 1 and 2 for marks).
     parameters: Vec4,
+    #[storage(3, read_only, visibility(vertex))]
+    quad_rows: Handle<bevy::render::storage::ShaderBuffer>,
     kind: usize,
     /// kRenderGlow: no depth test or write.
     ignore_z: bool,
-    /// Whether distance fog takes it: particles (SpriteCard) have none.
-    fogged: bool,
 }
 #[derive(Clone, Copy, Hash, PartialEq, Eq)]
 pub struct EffectKey {
     kind: usize,
     ignore_z: bool,
-    fogged: bool,
 }
 impl From<&EffectMaterial> for EffectKey {
     fn from(m: &EffectMaterial) -> Self {
         Self {
             kind: m.kind,
             ignore_z: m.ignore_z,
-            fogged: m.fogged,
         }
     }
 }
@@ -129,6 +79,57 @@ pub(crate) struct GrenadeDraw {
 }
 /// One projectile model surface: mesh and material.
 pub(crate) type ModelPart = (Handle<Mesh>, Handle<rendering::SourceMaterial>);
+
+pub(crate) fn part_material(
+    material_name: &str,
+    cache: &rendering::ModelCache,
+    materials: &mut Assets<rendering::SourceMaterial>,
+) -> Handle<rendering::SourceMaterial> {
+    let fallback = crate::assets::MaterialData::default();
+    let definition = cache.definitions.get(material_name).unwrap_or(&fallback);
+    let base = cache
+        .base_texture(definition)
+        .unwrap_or(&cache.white)
+        .clone();
+    let mut mat = rendering::make_material(
+        definition,
+        base,
+        cache.white.clone(),
+        None,
+        (&cache.white, &cache.black_cube, &cache.flashlight),
+    );
+    mat.lightmap_bump = cache.white_bump_array.clone();
+    materials.add(mat)
+}
+
+/// Build gib/projectile meshes on a worker thread before main-thread installation.
+pub(crate) fn prebuild_models(
+    models: BTreeMap<String, Vec<Surface>>,
+    new_defs: &BTreeMap<String, crate::assets::MaterialData>,
+    known_defs: &BTreeMap<String, crate::assets::MaterialData>,
+) -> BTreeMap<String, Vec<(String, Mesh)>> {
+    let fallback = crate::assets::MaterialData::default();
+    models
+        .into_iter()
+        .map(|(key, surfaces)| {
+            let parts = surfaces
+                .iter()
+                .map(|surface| {
+                    let definition = new_defs
+                        .get(&surface.material)
+                        .or_else(|| known_defs.get(&surface.material))
+                        .unwrap_or(&fallback);
+                    (
+                        surface.material.clone(),
+                        rendering::mesh_from_surface(surface, definition),
+                    )
+                })
+                .collect();
+            (key, parts)
+        })
+        .collect()
+}
+
 impl Effects {
     /// Gib models loaded after the map (DESIGN 14r part B) by render key, textured from
     /// the model cache like the map's gibs.
@@ -139,33 +140,27 @@ impl Effects {
         meshes: &mut Assets<Mesh>,
         materials: &mut Assets<rendering::SourceMaterial>,
     ) {
+        let prebuilt = prebuild_models(models, &BTreeMap::new(), &cache.definitions);
+        self.add_prebuilt_models(prebuilt, cache, meshes, materials);
+    }
+
+    /// Install gib/projectile meshes that were already built on a background worker.
+    pub(crate) fn add_prebuilt_models(
+        &mut self,
+        models: BTreeMap<String, Vec<(String, Mesh)>>,
+        cache: &rendering::ModelCache,
+        meshes: &mut Assets<Mesh>,
+        materials: &mut Assets<rendering::SourceMaterial>,
+    ) {
         for (key, surfaces) in models {
             if self.grenade_meshes.contains_key(&key) {
                 continue;
             }
             let parts = surfaces
-                .iter()
-                .map(|surface| {
-                    let fallback = crate::assets::MaterialData::default();
-                    let definition = cache
-                        .definitions
-                        .get(&surface.material)
-                        .unwrap_or(&fallback);
-                    let base = cache
-                        .base_texture(definition)
-                        .unwrap_or(&cache.white)
-                        .clone();
-                    let material = materials.add(rendering::make_material(
-                        definition,
-                        base,
-                        cache.white.clone(),
-                        None,
-                        (&cache.white, &cache.black_cube, &cache.flashlight),
-                    ));
-                    (
-                        meshes.add(rendering::mesh_from_surface(surface, definition)),
-                        material,
-                    )
+                .into_iter()
+                .map(|(material_name, mesh)| {
+                    let material = part_material(&material_name, cache, materials);
+                    (meshes.add(mesh), material)
                 })
                 .collect();
             self.grenade_meshes.insert(key, parts);
@@ -176,9 +171,10 @@ impl Effects {
 pub struct Effects {
     source: ProjectileVisuals,
     materials: BTreeMap<String, Handle<EffectMaterial>>,
-    quads: Vec<QuadDraw>,
-    /// Quads of the miniature sky, on its camera's layer.
-    sky_quads: Vec<QuadDraw>,
+    /// Names of the materials that blend by pure addition: their quads share a mesh.
+    additive: std::collections::BTreeSet<String>,
+    quads: QuadLayer,
+    sky_quads: QuadLayer,
     smoke: smoke::Smoke,
     marks: BTreeMap<usize, (Entity, Handle<Mesh>)>,
     grenade_meshes: BTreeMap<String, Vec<ModelPart>>,
@@ -192,8 +188,15 @@ pub struct Effects {
     /// Stuck crossbow bolt model instances by StuckBolt id.
     stuck: BTreeMap<u64, Vec<Entity>>,
     /// Viewmodel-space sprite/beam quads on the viewmodel camera's layer.
-    viewmodel_quads: Vec<QuadDraw>,
+    viewmodel_quads: QuadLayer,
+    quad_gpu: quads::QuadGpu,
     viewmodel_draws: usize,
+    shell_tracker: hl2_simulation::shells::ShellEjectTracker,
+    shells: Vec<shells::ActiveShell>,
+    shell_time: f64,
+    shell_shot_serial: u64,
+    shells_ejected: usize,
+    shell_draws: usize,
     rng: u64,
     /// The viewmodel's bob and lag, and the viewmodel camera's position in viewmodel space
     /// (Source axes) that its sway gives (`camera::present_player_view`).
@@ -211,8 +214,21 @@ pub struct Effects {
     player_muzzle_lights: u64,
     /// Scene time of the last elight decay (CL_DecayLights runs once per frame).
     elight_time: f64,
+    /// env_steam and env_smokestack puffs.
+    jets: hl2_simulation::steam_jets::particles::JetParticles,
+    /// FX_GunshotSplash drops, gouts and ripples.
+    splashes: hl2_simulation::water_splash::particles::SplashParticles,
     model_errors: Vec<String>,
     draws: usize,
+    sun_quads: usize,
+    sun_visibility: hl2_simulation::env_lightglow::Visibility,
+    light_visibility: hl2_simulation::env_lightglow::Visibility,
+    sun_blocked_samples: usize,
+    sun_time: f64,
+    pub(crate) sun_depth: sun_depth::Depth,
+    sky_blocked_samples: usize,
+    dust_quads: std::ops::Range<usize>,
+    dust_materials: Vec<String>,
     grenade_draws: usize,
     mark_draws: usize,
     pose_mismatches: usize,
@@ -225,53 +241,14 @@ impl Effects {
         self.materials.get(name).cloned()
     }
     pub fn report(&self) -> serde_json::Value {
-        serde_json::json!({"sprite_draws":self.draws,"pooled_quads":self.quads.len(),
+        serde_json::json!({"sun_quads":self.sun_quads,"sky_blocked_samples":self.sky_blocked_samples,"sun_visibility":self.sun_visibility.fractions,"lightglow_visibility":self.light_visibility.fractions,"sun_blocked_samples":self.sun_blocked_samples,"dust_quads":self.dust_quads.len(),"smoke_quads":self.smoke.quads.shown().len(),"sprite_draws":self.draws,"pooled_quads":self.quads.counts().0,"batched_quads":self.quads.counts().1,
             "viewmodel_sprite_draws":self.viewmodel_draws,"stuck_bolt_draws":self.stuck.len(),
-            "grenade_draws":self.grenade_draws,"gib_draws":self.gib_draws,"decal_draws":self.mark_draws,"pose_mismatches":self.pose_mismatches, "observed_decals":self.observed_decals,"observed_grenades":self.observed_grenades,
+            "grenade_draws":self.grenade_draws,"gib_draws":self.gib_draws,"shells_ejected":self.shells_ejected,"shell_draws":self.shell_draws,"decal_draws":self.mark_draws,"pose_mismatches":self.pose_mismatches, "observed_decals":self.observed_decals,"observed_grenades":self.observed_grenades,
             "muzzle_flashes":self.source.muzzle.flashes,"tracers":self.source.muzzle.tracers_made,
             "ball_frames":self.source.ball_frames,"effect_frames":self.source.effect_frames,
-            "particle_emitters":self.source.particles.diagnostics,"missing_particle_draws":self.source.missing_particle_draws,
+            "particle_emitters":self.source.particles.diagnostics,"missing_particle_draws":self.source.missing_particle_draws,"particle_systems":self.source.pcf.diagnostics,"sky_quads":self.source.sky_quads.len(),
             "sprite_errors":self.source.errors,"model_errors":self.model_errors,
             "limitations":"owned smoke/fire/ember/debris/electric emitters and shock rings; native RNG, ambient cubes, soft depth blending, beam tessellation, particle-manager scheduling, animated receivers and exact shading remain unfinished"})
-    }
-}
-/// A mark's material: alpha-blended, lit through its vertex colour (linear light) and the view
-/// exposure like the world (w = 1); or DecalModulate (mod2x), alpha-tested above 0 like the retail
-/// shader.
-fn decal_material(texture: Handle<Image>, translucent: bool) -> EffectMaterial {
-    let (kind, scale) = if translucent { (2, 1.) } else { (4, 2.) };
-    EffectMaterial {
-        texture,
-        parameters: Vec4::new(0.001, 1., scale, scale),
-        kind,
-        ignore_z: false,
-        fogged: true,
-    }
-}
-/// A sprite's material; a particle system's takes no fog.
-fn sprite_material(
-    name: &str,
-    sprite: &projectile_visuals::Sprite,
-    texture: Handle<Image>,
-    particle: bool,
-) -> EffectMaterial {
-    let look = sprite.look;
-    EffectMaterial {
-        texture,
-        parameters: Vec4::new(
-            // kRenderTransAlphaAdd still adds the colour of zero-alpha texels.
-            match sprite.kind {
-                1 => 0.5,
-                projectile_visuals::KIND_ALPHA_ADD => -1.,
-                _ => 0.001,
-            },
-            if sprite.kind == 0 { 2. } else { look.opacity },
-            look.brightness,
-            shading(name),
-        ),
-        kind: sprite.kind,
-        ignore_z: false,
-        fogged: look.fogged && !particle,
     }
 }
 pub fn install(
@@ -282,34 +259,7 @@ pub fn install(
     effects: &mut Assets<EffectMaterial>,
     images: &mut Assets<Image>,
 ) {
-    let mut handles = BTreeMap::new();
-    let particles = loaded.effects.sprites.particle_materials();
-    for (name, sprite) in &loaded.effects.sprites.sprites {
-        let texture = images.add(sprite_image(sprite));
-        handles.insert(
-            name.clone(),
-            effects.add(sprite_material(
-                name,
-                sprite,
-                texture,
-                particles.contains(name),
-            )),
-        );
-        // These draw in kRenderGlow mode (no depth test).
-        if glows(name) {
-            let glow = EffectMaterial {
-                ignore_z: true,
-                ..effects
-                    .get(&handles[name])
-                    .cloned()
-                    .expect("material just added")
-            };
-            handles.insert(
-                format!("{name}{}", hl2_simulation::projectile_visuals::GLOW_SUFFIX),
-                effects.add(glow),
-            );
-        }
-    }
+    let (mut handles, additive) = sprite_modes::materials(&loaded.effects, effects, images);
     for (name, decal) in &loaded.gameplay.impacts.textures {
         let texture = images.add(rendering::image(
             decal.image.width,
@@ -319,11 +269,31 @@ pub fn install(
         ));
         handles.insert(
             name.clone(),
-            effects.add(decal_material(texture, decal.translucent)),
+            effects.add(if decal.translucent {
+                // Alpha-blended, lit through the mark's vertex colour (linear light) and
+                // the view exposure like the world (w = 1).
+                EffectMaterial {
+                    texture,
+                    parameters: Vec4::new(0.001, 1., 1., 1.),
+                    quad_rows: quads::QUAD_ROWS,
+                    kind: 2,
+                    ignore_z: false,
+                }
+            } else {
+                // DecalModulate (mod2x), alpha-tested above 0 like the retail shader.
+                EffectMaterial {
+                    texture,
+                    parameters: Vec4::new(0.001, 1., 2., 2.),
+                    quad_rows: quads::QUAD_ROWS,
+                    kind: 4,
+                    ignore_z: false,
+                }
+            }),
         );
     }
     let cookie = loaded.flashlight_cookie.as_deref();
     let (white, black_cube, flashlight, _) = rendering::fallback_images(images, cookie, TRILINEAR);
+    let white_bump_array = rendering::fallback_bump_array(images);
     let mut grenade_meshes = BTreeMap::new();
     let mut bases = BTreeMap::new();
     for (model, surface) in loaded
@@ -339,28 +309,39 @@ pub fn install(
             .or_insert_with(|| {
                 definition.base.as_ref().map_or_else(
                     || white.clone(),
-                    |i| images.add(rendering::texture_image(i, true, true, TRILINEAR)),
+                    |i| {
+                        images.add(rendering::gpu_image_filtered(
+                            i.as_ref().clone(),
+                            true,
+                            definition.base_srgb(),
+                            TRILINEAR,
+                        ))
+                    },
                 )
             })
             .clone();
-        let material = materials.add(rendering::make_material(
+        let mut mat = rendering::make_material(
             definition,
             base,
             white.clone(),
             None,
             (&white, &black_cube, &flashlight),
-        ));
+        );
+        mat.lightmap_bump = white_bump_array.clone();
+        let material = materials.add(mat);
         grenade_meshes.entry(model).or_insert_with(Vec::new).push((
             meshes.add(rendering::mesh_from_surface(surface, definition)),
             material,
         ));
     }
     // Move CPU sprite state out of PreparedMap after all owned images are uploaded.
-    commands.insert_resource(Effects::new(
-        handles,
+    let mut installed = Effects::new(
+        (handles, additive),
         grenade_meshes,
         loaded.effects.model_errors.clone(),
-    ));
+    );
+    installed.sun_depth = loaded.effects.sun_depth.clone();
+    commands.insert_resource(installed);
 }
 pub fn adopt(source: ProjectileVisuals, scripted: ScriptedEffects, commands: &mut Commands) {
     commands.queue(move |world: &mut World| {
@@ -375,40 +356,115 @@ pub fn adopt(source: ProjectileVisuals, scripted: ScriptedEffects, commands: &mu
         e.stuck.clear();
         e.gibs.clear();
         e.gib_state.clear();
+        e.shells.clear();
+        e.shell_tracker = Default::default();
+        e.shell_time = 0.;
+        e.shells_ejected = 0;
+        e.shell_draws = 0;
     });
 }
-/// This frame's sprites, beams and smoke in the world.
-fn draw_scene(
-    commands: &mut Commands,
-    meshes: &mut Assets<Mesh>,
-    effects: &mut Effects,
-    (game, sim, direction): (&Gameplay, &Simulation, glam::Vec3),
-) {
-    frame_quads::of_scene(game, sim, effects, direction);
-    effects.draws = effects.source.quads.len();
-    let quads = std::mem::take(&mut effects.source.quads);
-    let Effects {
-        materials,
-        quads: pool,
-        ..
-    } = effects;
-    draw_pool(commands, meshes, pool, &quads, materials, None);
-    effects.source.quads = quads;
-    let quads = frame_quads::of_the_sky(game, sim, effects, direction);
-    let (materials, pool) = (&effects.materials, &mut effects.sky_quads);
-    draw_pool(commands, meshes, pool, &quads, materials, Some(SKY_LAYER));
-    smoke::present(game, sim, effects, direction, (commands, meshes));
+fn mesh(
+    positions: Vec<[f32; 3]>,
+    uvs: Vec<[f32; 2]>,
+    colors: Vec<[f32; 4]>,
+    indices: Vec<u32>,
+    dynamic: bool,
+) -> Mesh {
+    let count = positions.len();
+    let mut mesh = Mesh::new(
+        PrimitiveTopology::TriangleList,
+        if dynamic {
+            RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD
+        } else {
+            RenderAssetUsages::RENDER_WORLD
+        },
+    );
+    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uvs);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, vec![[0.; 2]; count]);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0., 1., 0.]; count]);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
+    mesh.insert_indices(Indices::U32(indices));
+    mesh
 }
+/// Launch beams and sparks stay active only inside `[0.0, 0.1)` seconds after the launch.
+fn launch_beam_active(time: f64, at: f64) -> bool {
+    (0. ..0.1).contains(&(time - at))
+}
+
+struct LaunchView {
+    eye: glam::Vec3,
+    forward: glam::Vec3,
+    right: glam::Vec3,
+    up: glam::Vec3,
+    factor: f32,
+    offset: glam::Vec3,
+    raw_viewmodel_fov: f32,
+}
+
+fn push_physcannon_launch(
+    effects: &mut Effects,
+    game: &Gameplay,
+    view: &LaunchView,
+    described: &mut hl2_simulation::viewmodel_effects::ViewmodelEffects,
+) {
+    // DoEffectLaunch: te GaussExplosion 4 units before the end point (random direction)
+    // once, and for 0.1 s a CBeam orangelight1 from the end point to attachment 1 (width
+    // 6.4 -> 12.8, brightness 255, noise 2). The world end point is moved into viewmodel
+    // space by the inverse of FormatViewModelAttachment so it projects where it is.
+    if game.inventory.active != "weapon_physcannon" {
+        return;
+    }
+    let Some((at, end)) = game.inventory.physcannon.last_launch else {
+        return;
+    };
+    if !launch_beam_active(game.scene.time, at) {
+        return;
+    }
+    let shot = (end - view.eye).normalize_or(view.forward);
+    if at > effects.launch_sparks {
+        effects.launch_sparks = at;
+        let r = &mut effects.rng;
+        let mut unit = || shots::next_random(r) * 2. - 1.;
+        let direction = glam::Vec3::new(unit(), unit(), unit());
+        effects
+            .source
+            .spawn_gauss_sparks(end - shot * 4., direction, game.scene.time);
+    }
+    if view.raw_viewmodel_fov > 0. {
+        let d = end - view.eye;
+        described
+            .beams
+            .push(hl2_simulation::viewmodel_effects::ViewmodelBeam {
+                start: hl2_simulation::viewmodel_effects::Anchor::Local(
+                    glam::Vec3::new(
+                        d.dot(view.forward),
+                        -d.dot(view.right) / view.factor,
+                        d.dot(view.up) / view.factor,
+                    ) - view.offset,
+                ),
+                end: hl2_simulation::viewmodel_effects::Anchor::Index(1),
+                material: "sprites/orangelight1",
+                width: 6.4,
+                end_width: (12.8, 12.8),
+                brightness: 255.,
+                color: [255, 255, 255],
+                noise: (2., 2.),
+                shade_in: false,
+            });
+    }
+}
+
 /// The active viewmodel's posed rig (same clip choice as rendering::animate) and the
 /// SDK viewmodel sprites/beams as viewmodel-space quads.
 fn viewmodel_quads(
     game: &Gameplay,
     effects: &mut Effects,
-    sim: &Simulation,
+    (sim, drawn): (&Simulation, f64),
     aspect: f32,
 ) -> Vec<hl2_simulation::projectile_visuals::Quad> {
     use hl2_simulation::viewmodel_effects as vm;
-    let mut described = game.inventory.viewmodel_effects(game.scene.time);
+    let mut described = game.viewmodel_effects();
     let new_load = (game.inventory.active == "weapon_crossbow")
         .then(|| {
             game.inventory
@@ -418,7 +474,7 @@ fn viewmodel_quads(
                 .copied()
                 .fold(f64::NEG_INFINITY, f64::max)
         })
-        .filter(|at| *at > effects.load_sparks);
+        .filter(|at| *at > effects.load_sparks && *at <= game.scene.time);
     // AE_MUZZLEFLASH on the viewmodel's fire sequence (cycle 0 in the owned models).
     let elapsed_fire = (game.scene.time - game.inventory.animation_at).max(0.) as f32;
     let flash_due = (game.inventory.animation_at > effects.player_flash)
@@ -472,7 +528,7 @@ fn viewmodel_quads(
     }) else {
         return Vec::new();
     };
-    let matrices = game.inventory.viewmodel_matrices(rig, game.scene.time);
+    let matrices = game.inventory.viewmodel_matrices(rig, drawn);
     let fov = game.inventory.view_fov(game.scene.time);
     let framing = sim.viewmodel_framing(&game.inventory.active, aspect);
     let raw_viewmodel_fov =
@@ -519,41 +575,20 @@ fn viewmodel_quads(
             effects.source.spawn_sparks(world, game.scene.time);
         }
     }
-    // DoEffectLaunch: te GaussExplosion 4 units before the end point (random direction)
-    // once, and for 0.1 s a CBeam orangelight1 from the end point to attachment 1 (width
-    // 6.4 -> 12.8, brightness 255, noise 2). The world end point is moved into viewmodel
-    // space by the inverse of FormatViewModelAttachment so it projects where it is.
-    if game.inventory.active == "weapon_physcannon"
-        && let Some((at, end)) = game.inventory.physcannon.last_launch
-    {
-        let shot = (end - eye).normalize_or(forward);
-        if at > effects.launch_sparks {
-            effects.launch_sparks = at;
-            let r = &mut effects.rng;
-            let mut unit = || shots::next_random(r) * 2. - 1.;
-            let direction = glam::Vec3::new(unit(), unit(), unit());
-            effects
-                .source
-                .spawn_gauss_sparks(end - shot * 4., direction, game.scene.time);
-        }
-        if game.scene.time - at < 0.1 && raw_viewmodel_fov > 0. {
-            let d = end - eye;
-            described.beams.push(vm::ViewmodelBeam {
-                start: vm::Anchor::Local(
-                    glam::Vec3::new(d.dot(forward), -d.dot(right) / factor, d.dot(up) / factor)
-                        - offset,
-                ),
-                end: vm::Anchor::Index(1),
-                material: "sprites/orangelight1",
-                width: 6.4,
-                end_width: (12.8, 12.8),
-                brightness: 255.,
-                color: [255, 255, 255],
-                noise: (2., 2.),
-                shade_in: false,
-            });
-        }
-    }
+    push_physcannon_launch(
+        effects,
+        game,
+        &LaunchView {
+            eye,
+            forward,
+            right,
+            up,
+            factor,
+            offset,
+            raw_viewmodel_fov,
+        },
+        &mut described,
+    );
     if let Some((kind, attachment)) = flash_due {
         effects.player_flash = game.inventory.animation_at;
         if let Some(frame) = rig
@@ -608,15 +643,25 @@ impl Effects {
             .collect()
     }
 }
+type GrenadeDraws<'w, 's> = Query<
+    'w,
+    's,
+    (&'static mut Transform, &'static mut Visibility),
+    (With<GrenadeDraw>, Without<quads::QuadDraw>),
+>;
 pub fn present(
     mut commands: Commands,
     mut effects: ResMut<Effects>,
     game: Res<Gameplay>,
     sim: Res<Simulation>,
-    frame: Option<Res<crate::video::GameFrame>>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut draws: Query<(&mut Transform, &mut Visibility)>,
+    (sky, frame, performance, blend, poses): frame_quads::Frame<'_>,
+    (mut meshes, mut buffers): (
+        ResMut<Assets<Mesh>>,
+        ResMut<Assets<bevy::render::storage::ShaderBuffer>>,
+    ),
+    (mut quad_draws, mut draws): (quads::QuadDraws, GrenadeDraws),
 ) {
+    let _timing = crate::performance::scope(performance.as_deref(), "effects");
     let (yaw, pitch) = sim.view_angles();
     let direction = glam::Vec3::from_array(crate::source_direction(yaw, pitch).to_array());
     // CL_DecayLights before this frame's new elights.
@@ -628,107 +673,69 @@ pub fn present(
         .elights
         .decay(game.scene.time, frametime);
     shots::shot_effects(&game, &sim.physics, &mut effects);
+    effects
+        .source
+        .particles
+        .glass_bursts(&game.scene.breakable_surfs);
+    effects.source.env_sparks(&game.scene.env_sparks.bursts);
+    let view_origin = glam::Vec3::from_array(sim.view_origin().to_array());
     effects.source.frame(
         &game.projectiles,
-        glam::Vec3::from_array(sim.view_origin().to_array()),
+        view_origin,
         direction,
         (game.scene.time, game.scene.intro.starfield()),
         !sim.world_running(),
         &sim.physics,
     );
-    draw_scene(
-        &mut commands,
-        &mut meshes,
+    frame_quads::canister_visuals(&game, &mut effects, view_origin, !sim.world_running());
+    let view = (sim.view_origin().to_array(), direction);
+    frame_quads::env_beams(&game, &mut effects, view);
+    let drawn = crate::tick_blend::drawn_time(&game, blend.as_deref());
+    let elapsed = if sim.world_running() {
+        (drawn - effects.sun_time).max(0.) as f32
+    } else {
+        0.
+    };
+    effects.sun_time = drawn;
+    if frametime > 0. {
+        effects
+            .sun_depth
+            .1
+            .refresh(&game, &sim, blend.as_deref(), poses.as_deref());
+    }
+    let seen_sky =
+        (sky.as_deref()).filter(|_| frame.as_ref().is_none_or(|f| f.budget.flat_sky.is_none()));
+    frame_quads::env_sprites(
+        &game,
         &mut effects,
-        (&game, &sim, direction),
+        &sim.physics,
+        view,
+        (elapsed, frametime > 0.),
+        seen_sky,
     );
-    // Sprites and beams on the viewmodel (CSprite/CBeam viewmodel attachments).
+    frame_quads::steam_jets(&game, &mut effects, view);
+    frame_quads::water_splashes(&game, &mut effects, view);
+    frame_quads::map_effects(&game, &mut effects, &sim, view);
+    playing::particle_systems(&game, &sim, &mut effects, direction, seen_sky);
+    frame_quads::of_the_sky(&game, &mut effects, view);
     let aspect = crate::video::frame_aspect(frame.as_deref());
-    let viewmodel = viewmodel_quads(&game, &mut effects, &sim, aspect);
+    frame_quads::stunstick_glows(&game, &mut effects, direction);
+    effects.draws = effects.source.quads.len();
+    let viewmodel = viewmodel_quads(&game, &mut effects, (&sim, drawn), aspect);
     effects.viewmodel_draws = viewmodel.len();
-    let Effects {
-        materials,
-        viewmodel_quads: pool,
-        ..
-    } = &mut *effects;
-    draw_pool(
+    quads::present_layers(
         &mut commands,
-        &mut meshes,
-        pool,
+        (&mut meshes, &mut buffers),
+        &mut quad_draws,
+        &mut effects,
         &viewmodel,
-        materials,
-        Some(1),
     );
-    let dead: Vec<_> = effects
-        .marks
-        .keys()
-        .copied()
-        .filter(|id| !game.impacts.marks.iter().any(|m| m.id == *id))
-        .collect();
-    for id in dead {
-        if let Some((entity, handle)) = effects.marks.remove(&id) {
-            commands.entity(entity).try_despawn();
-            meshes.remove(&handle);
-        }
-    }
-    effects.mark_draws = 0;
-    for mark in &game.impacts.marks {
-        let (transform, visible) =
-            game.scene
-                .states
-                .get(mark.entity)
-                .map_or((Transform::IDENTITY, true), |s| {
-                    let (p, r) = sim
-                        .physics
-                        .entity_pose(mark.entity)
-                        .unwrap_or((s.origin, s.rotation));
-                    let mut t = rendering::entity_transform(p, r);
-                    t.scale = Vec3::splat(mark.scale);
-                    (t, !s.killed && s.visible)
-                });
-        if !effects.marks.contains_key(&mark.id) {
-            let mesh = meshes.add(mesh(
-                mark.vertices
-                    .iter()
-                    .map(|v| {
-                        crate::source_to_bevy(Vec3::from_array(v.position.to_array())).to_array()
-                    })
-                    .collect(),
-                mark.vertices.iter().map(|v| v.uv.to_array()).collect(),
-                // Linear light; lit decals apply it after the sRGB decode.
-                vec![
-                    {
-                        let [r, g, b] = mark.tint.map(|c| c.max(0.));
-                        [r, g, b, 1.]
-                    };
-                    mark.vertices.len()
-                ],
-                (0..mark.vertices.len() as u32).collect(),
-                false,
-            ));
-            let material = effects.materials[&mark.material].clone();
-            let entity = commands
-                .spawn((
-                    crate::campaign::MapOwned,
-                    Mesh3d(mesh.clone()),
-                    MeshMaterial3d(material),
-                    transform,
-                    DecalDraw { id: mark.id },
-                ))
-                .id();
-            effects.marks.insert(mark.id, (entity, mesh));
-        }
-        let entity = effects.marks[&mark.id].0;
-        commands.entity(entity).insert((
-            transform,
-            if visible {
-                Visibility::Visible
-            } else {
-                Visibility::Hidden
-            },
-        ));
-        effects.mark_draws += usize::from(visible);
-    }
+    marks::present(
+        &mut commands,
+        &mut effects,
+        (&game, &sim, blend.as_deref()),
+        &mut meshes,
+    );
     present_grenades(&mut commands, &mut effects, &game, &mut draws);
     present_stuck_bolts(&mut commands, &mut effects, &game);
 }
@@ -737,7 +744,7 @@ fn present_grenades(
     commands: &mut Commands,
     effects: &mut Effects,
     game: &Gameplay,
-    draws: &mut Query<(&mut Transform, &mut Visibility)>,
+    draws: &mut GrenadeDraws,
 ) {
     let dead: Vec<_> = effects
         .grenades
@@ -858,7 +865,10 @@ pub fn observe(
     game: Res<Gameplay>,
     sim: Res<Simulation>,
     decals: Query<(&DecalDraw, &Transform, &Visibility)>,
-    grenades: Query<(&GrenadeDraw, &Transform)>,
+    (grenades, blend): (
+        Query<(&GrenadeDraw, &Transform)>,
+        crate::tick_blend::Blend<'_>,
+    ),
 ) {
     let mut mismatches = 0;
     for (draw, transform, visible) in &decals {
@@ -871,10 +881,9 @@ pub fn observe(
                 .states
                 .get(mark.entity)
                 .map_or((Transform::IDENTITY, true), |s| {
-                    let (p, r) = sim
-                        .physics
-                        .entity_pose(mark.entity)
-                        .unwrap_or((s.origin, s.rotation));
+                    let (p, r) =
+                        crate::tick_blend::drawn_pose(&game, &sim, blend.as_deref(), mark.entity)
+                            .unwrap_or((s.origin, s.rotation));
                     let mut t = rendering::entity_transform(p, r);
                     t.scale = Vec3::splat(mark.scale);
                     (t, !s.killed && s.visible)
@@ -895,4 +904,18 @@ pub fn observe(
     effects.pose_mismatches = mismatches;
     effects.observed_decals = decals.iter().count();
     effects.observed_grenades = grenades.iter().count();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::launch_beam_active;
+
+    #[test]
+    fn launch_beam_requires_nonnegative_elapsed_time_within_window() {
+        assert!(!launch_beam_active(0.0, 40.0));
+        assert!(!launch_beam_active(39.99, 40.0));
+        assert!(launch_beam_active(40.0, 40.0));
+        assert!(launch_beam_active(40.05, 40.0));
+        assert!(!launch_beam_active(40.1, 40.0));
+    }
 }

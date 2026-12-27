@@ -6,12 +6,18 @@
 use crate::config::{Config, MouseSettings};
 
 /// Returns the configured binding name for an action, or its documented default when the
-/// configuration has no entry. An explicitly unbound action returns `""`.
+/// configuration has no entry and the default key is free. An explicitly unbound
+/// action returns `""`.
 pub fn binding<'a>(config: Option<&'a Config>, action: &str, default: &'a str) -> &'a str {
-    config
-        .and_then(|config| config.keys.get(action))
-        .map(String::as_str)
-        .unwrap_or(default)
+    let Some(config) = config else { return default };
+    if let Some(key) = config.keys.get(action) {
+        return key;
+    }
+    // Config::migrate deliberately skips newly added actions whose key is taken.
+    if !default.is_empty() && config.keys.values().any(|key| key == default) {
+        return "";
+    }
+    default
 }
 
 /// `m_yaw` / `m_pitch` default: degrees of view rotation per scaled mouse count.
@@ -70,6 +76,10 @@ mod tests {
         assert_eq!(binding(Some(&config), "+jump", "Space"), "KeyJ");
         assert_eq!(binding(Some(&config), "+forward", "KeyW"), "KeyW");
         assert_eq!(binding(None, "+jump", "Space"), "Space");
+        config.keys.remove("impulse 50");
+        config.keys.insert("+use".into(), "KeyC".into());
+        config.migrate();
+        assert_eq!(binding(Some(&config), "impulse 50", "KeyC"), "");
     }
 
     #[test]

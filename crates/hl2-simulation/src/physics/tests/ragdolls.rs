@@ -49,7 +49,7 @@ fn ragdoll_rays_impulses_and_wall_pins() {
         (Vec3::new(0., 0., 4.), Quat::IDENTITY),
         (Vec3::new(0., 0., 20.), Quat::IDENTITY),
     ];
-    let handles = physics.spawn_ragdoll(&world, &model, &poses, Vec3::ZERO, 1);
+    let handles = physics.spawn_ragdoll(&world, &model, &poses, Vec3::ZERO, (1, true));
     // A crossbow pin on the ragdoll's spawn tick finds it before any physics step.
     assert!(physics
         .ragdoll_ray(Vec3::new(-100., 0., 20.), Vec3::new(100., 0., 20.))
@@ -96,7 +96,7 @@ fn a_landed_ragdoll_rests_and_wakes_on_an_impact() {
         (Vec3::new(0., 0., 60.), Quat::IDENTITY),
         (Vec3::new(0., 0., 76.), Quat::IDENTITY),
     ];
-    let handles = physics.spawn_ragdoll(&world, &model, &poses, Vec3::ZERO, 1);
+    let handles = physics.spawn_ragdoll(&world, &model, &poses, Vec3::ZERO, (1, true));
     let awake = |physics: &Physics| {
         handles
             .iter()
@@ -136,7 +136,7 @@ fn a_two_body_ragdoll_falls_jointed_and_stays_out_of_traces() {
         (Vec3::new(0., 0., 60.), Quat::IDENTITY),
         (Vec3::new(0., 0., 76.), Quat::IDENTITY),
     ];
-    let handles = physics.spawn_ragdoll(&world, &model, &poses, Vec3::ZERO, 1);
+    let handles = physics.spawn_ragdoll(&world, &model, &poses, Vec3::ZERO, (1, true));
     assert_eq!(handles.len(), 2);
     // Server traces ignore client ragdolls.
     physics.tick(0.015);
@@ -191,4 +191,66 @@ fn a_two_body_ragdoll_falls_jointed_and_stays_out_of_traces() {
     );
     physics.remove_ragdoll(&handles);
     assert!(physics.world_sides.ragdoll_bodies.is_empty());
+}
+
+#[test]
+fn debris_ragdolls_ignore_each_other_while_solid_ragdolls_still_collide() {
+    let model = two_cube_ragdoll();
+    let world = npc_floor_world();
+    let drop_x = |a_debris: bool, b_debris: bool| {
+        let mut physics = Physics::new(&world);
+        let a_poses = [
+            (Vec3::new(0., 0., 4.), Quat::IDENTITY),
+            (Vec3::new(0., 0., 20.), Quat::IDENTITY),
+        ];
+        // Offset B 2 units in +X so overlapping 8-unit cubes push B horizontally if they collide.
+        let b_poses = [
+            (Vec3::new(2., 0., 4.), Quat::IDENTITY),
+            (Vec3::new(2., 0., 20.), Quat::IDENTITY),
+        ];
+        let a = physics.spawn_ragdoll(&world, &model, &a_poses, Vec3::ZERO, (1, a_debris));
+        let b = physics.spawn_ragdoll(&world, &model, &b_poses, Vec3::ZERO, (2, b_debris));
+        for _ in 0..20 {
+            physics.tick(0.015);
+        }
+        (
+            physics.ragdoll_body_center(a[0]).unwrap().0.x,
+            physics.ragdoll_body_center(b[0]).unwrap().0.x,
+        )
+    };
+    let (ax, bx) = drop_x(true, true);
+    assert!(
+        ax.abs() < 0.05 && (bx - 2.).abs() < 0.05,
+        "debris ragdolls must pass through each other: {ax} vs {bx}"
+    );
+    let (ax, bx) = drop_x(false, false);
+    assert!(
+        ax < -0.5 && bx > 2.5,
+        "solid prop_ragdolls must separate on contact: {ax} vs {bx}"
+    );
+    let (ax, bx) = drop_x(true, false);
+    assert!(
+        ax < -0.5 && bx > 2.5,
+        "debris and solid ragdolls must still collide: {ax} vs {bx}"
+    );
+
+    // Same-serial allowed self-collision pairs must remain active even for a debris ragdoll.
+    let mut self_model = two_cube_ragdoll();
+    self_model.joints.clear();
+    self_model.collision_pairs = vec![(0, 1)];
+    let mut physics = Physics::new(&world);
+    let overlapping = [
+        (Vec3::new(0., 0., 20.), Quat::IDENTITY),
+        (Vec3::new(2., 0., 20.), Quat::IDENTITY),
+    ];
+    let bodies = physics.spawn_ragdoll(&world, &self_model, &overlapping, Vec3::ZERO, (1, true));
+    for _ in 0..20 {
+        physics.tick(0.015);
+    }
+    let ax = physics.ragdoll_body_center(bodies[0]).unwrap().0.x;
+    let bx = physics.ragdoll_body_center(bodies[1]).unwrap().0.x;
+    assert!(
+        ax < -0.5 && bx > 2.5,
+        "debris ragdoll same-serial self-collision pair must still separate: {ax} vs {bx}"
+    );
 }

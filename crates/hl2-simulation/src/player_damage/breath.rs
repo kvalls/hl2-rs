@@ -1,5 +1,5 @@
 //! The player's air: `CBasePlayer::WaterMove`, and of `CheckTimeBasedDamage` what gives back
-//! the health that drowning took (@OrbitalMan's PR #5 had both first).
+//! the health that drowning took.
 
 use super::{DamageInfo, Inventory, PlayerDamage, DMG_DROWN, DMG_DROWNRECOVER};
 use glam::Vec3;
@@ -20,6 +20,18 @@ pub(super) struct Breath {
     hurts_at: f64,
     /// m_idrowndmg less m_idrownrestored.
     pub(super) owed: f32,
+}
+
+impl Breath {
+    /// CHL2_Player::OnTakeDamage on drowning: the first hit, then those while it still owes
+    /// health. The hit under way is part of what is owed.
+    pub(super) fn gasp(&self) -> &'static str {
+        if self.owed > DROWNING {
+            "Player.DrownContinue"
+        } else {
+            "Player.DrownStart"
+        }
+    }
 }
 
 impl PlayerDamage {
@@ -67,11 +79,7 @@ impl PlayerDamage {
         }
         breath.hurts_at = now + 1.;
         breath.owed += DROWNING;
-        Some(DamageInfo {
-            amount: DROWNING,
-            kind: DMG_DROWN,
-            inflictor: Vec3::ZERO,
-        })
+        Some(DamageInfo::new(DROWNING, DMG_DROWN, Vec3::ZERO))
     }
 
     /// Every two seconds in the air: up to ten of what drowning took.
@@ -118,6 +126,10 @@ mod tests {
         assert_eq!(hits.len(), 4, "{hits:?}");
         assert!((hits[0] - 7.).abs() < 0.02 && (hits[1] - hits[0] - 1.).abs() < 0.02);
         assert_eq!(inv.health, 60.);
+        assert_eq!(
+            damage.sounds[..2],
+            ["Player.DrownStart", "Player.DrownContinue"]
+        );
         // Up: a gasp, ten at once and ten every two seconds.
         damage.sounds.clear();
         let up = now;

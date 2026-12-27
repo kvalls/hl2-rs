@@ -83,10 +83,11 @@ fn scene_speech_captions_reach_the_player_through_a_microphone_speaker() {
                     &[
                         ("origin", "6000 40 0"),
                         ("MaxRange", "100"),
+                        ("ListenFilter", "kleiner_only"),
+                        ("speaker_dsp_preset", "56"),
+                        ("spawnflags", "80"),
                         ("SpeakerName", "speaker"),
                         ("StartDisabled", microphone_disabled),
-                        ("ListenFilter", "kleiner_only"),
-                        ("spawnflags", "80"),
                     ],
                 ),
                 entity(
@@ -122,6 +123,7 @@ fn scene_speech_captions_reach_the_player_through_a_microphone_speaker() {
         assert_eq!(routes.len(), usize::from(microphone_disabled == "0"));
         for route in &routes {
             assert!(route.swallow);
+            assert_eq!(route.preset, 56);
             assert_eq!(route.origin, Vec3::X * 20.);
         }
         drop(routes);
@@ -769,6 +771,7 @@ fn performer(entities: Vec<Entity>) -> World {
             solid: false,
             solid_mode: None,
             entity: Some(1),
+            look: String::new(),
         }],
         rigs: BTreeMap::from([(
             "actor.mdl#2".into(),

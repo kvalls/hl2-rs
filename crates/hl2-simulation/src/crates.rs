@@ -324,10 +324,6 @@ impl Crates {
         self.ammo_crates.contains_key(&id)
     }
 
-    pub fn any_ammo(&self) -> bool {
-        !self.ammo_crates.is_empty()
-    }
-
     pub(crate) fn spawn_one(&mut self, world: &World, id: usize, states: &mut [State], time: f64) {
         let Some(e) = world.entities.get(id) else {
             return;
@@ -1002,6 +998,7 @@ mod tests {
                 kind: "item_ammo_crate".into(),
                 solid: true,
                 solid_mode: None,
+                look: String::new(),
             }],
             ..Default::default()
         };

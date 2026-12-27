@@ -1,107 +1,107 @@
-//! The player in a vehicle of the map: his own move stops, his eye is the seat's, his mouse
-//! turns the view within the vehicle and his movement keys drive it (Source SDK
-//! CBasePlayer::GetInVehicle, VehicleMove and GetVehicleView). How it is tied to the tick
-//! follows the seat of @OrbitalMan's PR #5.
+//! The player in a vehicle of the map: his own move stops, his eye is the seat's and his mouse
+//! turns the view within the vehicle's limits (Source SDK CBasePlayer::GetInVehicle, VehicleMove
+//! and GetVehicleView). A scene's seat carries him along; his movement keys drive an airboat.
+mod drive;
 
-use glam::Vec3;
-use hl2_simulation::{
-    ai::senses::sound,
-    footsteps,
-    vehicles::{
-        airboat::Keys,
-        ride::{Passenger, Ride},
-    },
-};
-use modkit_core::movement::Input;
-
-use super::{Simulation, commentary};
+use super::Simulation;
 use crate::gameplay::Gameplay;
+use glam::{Vec2, Vec3};
+use hl2_simulation::{
+    entities::vehicles::{Passenger, Ride},
+    view_control::View,
+};
 
-/// The movement keys, for the driver's step of this tick.
-pub(super) fn keys(sim: &Simulation, game: &mut Gameplay) {
-    let held = |key: bool| key && !sim.frozen() && !sim.player.dead;
-    game.scene.vehicles.keys = Keys {
-        forward: held(sim.input.forward > 0.),
-        back: held(sim.input.forward < 0.),
-        left: held(sim.input.side < 0.),
-        right: held(sim.input.side > 0.),
-        fire: held(game.attack_held()),
-    };
+pub(super) use drive::keys;
+
+#[derive(Default)]
+pub(crate) struct Seat {
+    /// A scene's seat has a view of its own, which may lean.
+    pub(super) view: Option<View>,
+    /// The vehicle's own field of view, when it is wider than the player's.
+    pub(super) fov: Option<f32>,
+    /// `yaw` and `pitch` as this tick left them: the player's own turn is the change since.
+    facing: (f32, f32),
 }
 
-/// NPCs hear him drive and get out of the way of what comes at them (`ProcessMovement`,
-/// `CreateDangerSounds`). A sound lasts longer than the ticks between two of them.
-fn warn(sim: &Simulation, game: &mut Gameplay) {
-    if !sim.host_tick.is_multiple_of(6) {
-        return;
-    }
-    let (now, vehicles) = (game.scene.time, &game.scene.vehicles);
-    if vehicles.driven().is_some_and(|(_, v)| v.throttle() > 0.) {
-        let feet = sim.player.feet;
-        game.ai.insert_sound(sound::PLAYER, feet, 3500., 0.1, now);
-    }
-    if let Some((spot, radius)) = vehicles.danger(&sim.physics) {
-        game.ai.insert_sound(sound::DANGER, spot, radius, 0.25, now);
+/// What he sees from a scene's seat. It does not hold him as a camera does: he looks round and
+/// gets out (`Simulation::held`); `Simulation::frozen` keeps his keys from moving him.
+pub(super) fn scene_view(eye: Vec3, angles: Vec3) -> View {
+    View {
+        origin: eye,
+        pitch: angles.x,
+        yaw: angles.y,
+        roll: angles.z,
+        freeze_player: false,
     }
 }
 
-/// The player's tick in a vehicle; false while he is in none and moves himself.
-pub(super) fn ride(sim: &mut Simulation, game: &mut Gameplay) -> bool {
-    // Where the last tick left the view: the player's own turn is the change since.
-    let before = sim.vehicle.take();
-    let (yaw, pitch) = before.unwrap_or((sim.yaw, sim.pitch));
-    let passenger = Passenger {
-        eye: sim.eye,
-        angles: Vec3::new(-pitch.to_degrees(), yaw.to_degrees(), 0.),
-        turned: (
-            (pitch - sim.pitch).to_degrees(),
-            (sim.yaw - yaw).to_degrees(),
-        ),
-        dead: sim.player.dead,
-    };
-    let world = game.world.clone();
-    let Some(ride) = game.scene.ride(&world, &mut sim.physics, passenger) else {
-        return false;
-    };
-    let player = &mut sim.player;
-    (player.grounded, player.crouched, player.landed) = (false, false, None);
-    player.water = 0;
-    let (Ride::Seated { angles, .. } | Ride::Left { angles, .. }) = ride;
-    sim.yaw = angles.y.to_radians();
-    sim.pitch = (-angles.x).to_radians().clamp(-1.55, 1.55);
-    match ride {
-        Ride::Left { feet, .. } => {
-            (player.feet, player.eye_height) = (feet, 64.);
-            player.velocity = Vec3::ZERO;
-            sim.eye = player.eye();
+impl Simulation {
+    /// The player's tick in a vehicle; false while he is in none and moves himself.
+    pub(super) fn ride_vehicle(&mut self, game: &mut Gameplay) -> bool {
+        if game.scene.vehicles.takes_player() {
+            return self.drive(game);
         }
-        Ride::Seated { feet, eye, .. } => {
-            (player.feet, player.eye_height) = (feet, eye.z - feet.z);
-            sim.eye = eye;
-            // NPCs lead him by the speed of what he sits in (GetSmoothedVelocity).
-            let driven = game.scene.vehicles.driven().map(|(id, _)| id);
-            let motion = driven.and_then(|id| sim.physics.vehicle_motion(id));
-            player.velocity = motion.map_or(Vec3::ZERO, |(motion, _)| motion.velocity);
-            sim.vehicle = Some((sim.yaw, sim.pitch));
-            warn(sim, game);
+        let before = self.vehicle.take();
+        let (yaw, pitch) = (before.as_ref()).map_or((self.yaw, self.pitch), |seat| seat.facing);
+        let turned = Vec2::new(pitch - self.pitch, self.yaw - yaw).map(f32::to_degrees);
+        let roll = before
+            .as_ref()
+            .and_then(|seat| seat.view)
+            .map_or(0., |view| view.roll);
+        let passenger = Passenger {
+            eye: self.eye,
+            angles: Vec3::new(-pitch.to_degrees(), yaw.to_degrees(), roll),
+            turned,
+            default_fov: self.fov,
+            dead: self.player.dead,
+        };
+        let Some(ride) = (game.scene).ride_seat(&game.world, &self.physics, passenger) else {
+            return false;
+        };
+        self.player.velocity = Vec3::ZERO;
+        self.player.grounded = false;
+        self.player.landed = None;
+        let (Ride::Seated { angles, .. } | Ride::Left { angles, .. }) = ride;
+        self.yaw = angles.y.to_radians();
+        self.pitch = (-angles.x).to_radians().clamp(-1.55, 1.55);
+        match ride {
+            Ride::Left { feet, .. } => {
+                self.player.feet = feet;
+                self.eye = self.player.eye();
+            }
+            Ride::Seated { eye, angles, fov } => {
+                if before.is_none() {
+                    self.settle_in(game);
+                }
+                self.set_eye(eye);
+                self.vehicle = Some(Seat {
+                    view: Some(scene_view(eye, angles)),
+                    fov,
+                    facing: (self.yaw, self.pitch),
+                });
+            }
         }
+        self.player.water = 0;
+        game.body_rests(&self.player);
+        // Hits hurt him here too, but neither they nor the map's triggers move him.
+        game.player_impulse = Vec3::ZERO;
+        game.scene.trains.teleport = None;
+        super::commentary::player_hurt(self, game);
+        true
     }
-    game.show_vehicle_shots(&sim.physics);
-    sim.physics.remove_player_shadow();
-    // Hits hurt him here too, but neither they nor the map's triggers move him.
-    game.player_impulse = Vec3::ZERO;
-    game.scene.trains.teleport = None;
-    game.scene.trains.player_ladders.cancel();
-    game.before_move(Input::default(), &sim.player, &sim.physics, false);
-    let still = footsteps::State {
-        velocity: Vec3::ZERO,
-        grounded: false,
-        crouched: false,
-        on_ladder: false,
-        water: 0,
-        noclip: true,
-    };
-    let feet = sim.player.feet;
-    commentary::finish_ground_step(sim, game, still, feet);
-    true
+
+    /// He stands up, lets go of a ladder and drops what he carries.
+    fn settle_in(&mut self, game: &mut Gameplay) {
+        self.player.crouched = false;
+        self.player.eye_height = 64.;
+        game.scene.trains.player_ladders.cancel();
+        let Gameplay {
+            inventory,
+            weapons,
+            world,
+            scene,
+            ..
+        } = game;
+        inventory.force_drop(weapons, world, scene, &mut self.physics);
+    }
 }

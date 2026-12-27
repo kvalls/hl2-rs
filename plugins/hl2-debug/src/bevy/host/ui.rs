@@ -2,9 +2,18 @@ use super::State;
 use bevy::prelude::{KeyCode, MouseButton};
 use bevy::window::CursorGrabMode;
 use hl2_bevy::extensions::{Context, UiInput};
+fn console_live(context: &Context<'_>) -> bool {
+    let ui = context.console.as_deref();
+    ui.is_some_and(|ui| ui.source.live_console_open())
+}
 impl State {
     pub(super) fn before_ui(&mut self, context: &mut Context<'_>, input: &UiInput<'_>) {
         self.overlay.rows_visible = self.rows;
+        // It takes Escape and every key before the panel.
+        self.console_typing = console_live(context);
+        if self.console_typing {
+            return;
+        }
         // The panel belongs to a loaded game: without one it neither takes Escape nor the pointer.
         if context.gameplay.is_none() {
             return;
@@ -22,15 +31,17 @@ impl State {
         !paused && !selection_cancelled && self.overlay.escape()
     }
     pub(super) fn after_ui(&mut self, context: &mut Context<'_>, input: &UiInput<'_>) {
+        if self.console_typing || console_live(context) {
+            return;
+        }
         let sim = &mut *context.simulation;
         let game = context.gameplay.as_deref_mut();
         let ui = context.console.as_deref_mut();
-        let (keys, buttons, text, wheel, window, cursor) = (
+        let (keys, buttons, text, wheel, cursor) = (
             input.keys,
             input.buttons,
             input.text,
             input.wheel,
-            input.window,
             input.cursor,
         );
         let overlay_open = self.overlay.open;
@@ -82,8 +93,8 @@ impl State {
             for overlay in pressed {
                 messages.extend(self.spawn_overlay_key(sim, game, overlay));
             }
-            let pointer = window
-                .cursor_position()
+            let pointer = input
+                .pointer
                 .filter(|_| overlay_open && cursor.grab_mode == CursorGrabMode::None);
             if let Some(pointer) = pointer {
                 if buttons.just_pressed(MouseButton::Left)
@@ -103,6 +114,22 @@ impl State {
                     ui.source.log(message);
                 }
             }
+        }
+    }
+    /// `debug_spawn_menu`. Typed in the console over the pause menu, it goes back to the game.
+    pub(super) fn toggle_spawn_menu(
+        &mut self,
+        sim: &hl2_bevy::simulation::Simulation,
+        ui: &mut hl2_bevy::ui_host::Console,
+    ) {
+        if sim.loading || sim.background_level {
+            ui.source
+                .log("debug_spawn_menu needs a loaded gameplay map; start or load one first.");
+            return;
+        }
+        self.overlay.key(crate::spawn::OverlayKey::Toggle);
+        if self.overlay.open && ui.source.paused() {
+            ui.source.set_mode(hl2_ui::console::Mode::Gameplay);
         }
     }
     pub(super) fn replay_action(

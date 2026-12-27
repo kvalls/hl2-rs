@@ -2,7 +2,7 @@
 // sprite's origin (position), corner offset (uv_b: right, up) and baked linear color. The quad
 // faces the view drawing it in the horizontal plane, so player and monitor views each get
 // their own facing and fade.
-import package::shaders::source_fog::apply_fog;
+import package::shaders::source_fog as fog;
 import bevy_pbr::render::{
     forward_io::{Vertex, VertexOutput},
     mesh_functions,
@@ -58,5 +58,5 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         discard;
     }
     // FinalOutput with the HDR tone-map scale (camera exposure).
-    return vec4(apply_fog(color.rgb, in.world_position.xyz) * view.exposure, color.a);
+    return vec4(fog::apply_fog(color.rgb, in.world_position.xyz) * view.exposure, color.a);
 }

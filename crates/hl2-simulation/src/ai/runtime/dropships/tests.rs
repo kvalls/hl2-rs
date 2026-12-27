@@ -184,16 +184,10 @@ fn hit(target: usize, kind: u32, at: Vec3) -> Damage {
     }
 }
 
-/// The damage paths' part of a hit.
+/// A hit, on the way that every blast's damage takes.
 fn strike(r: &mut Rig, hits: Vec<Damage>) {
-    let hits = r.scene.parts.dropships.passed_on(hits);
-    for damage in hits {
-        let DamageTarget::Entity(id) = damage.target else {
-            continue;
-        };
-        let now = r.scene.time;
-        r.scene.parts.dropships.struck(id, &damage, now);
-    }
+    let (world, scene, physics) = (&r.world, &mut r.scene, &mut r.physics);
+    crate::gameplay::Inventory::default().apply_projectile_damage(hits, world, scene, physics);
 }
 
 #[test]

@@ -6,6 +6,33 @@ use crate::physics;
 use glam::Vec3;
 use source_assets::scenes::ChoreoScene;
 
+/// CAI_BaseNPC::AddFacingTarget: what a moving NPC's body turns to instead of its path.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MoveFacing {
+    pub point: Vec3,
+    /// Scene time it lapses at.
+    pub until: f64,
+    /// CNPC_BaseZombie::OverrideMoveFacing: only a near enemy turns the body, in full from half
+    /// of `ZOMBIE_TURNS` on.
+    pub zombie: bool,
+}
+
+/// The distance a zombie starts to turn toward its enemy at.
+const ZOMBIE_TURNS: f32 = 256.;
+
+impl MoveFacing {
+    /// The body's ideal yaw at `feet` on a path toward `path_yaw`.
+    fn ideal_yaw(self, feet: Vec3, path_yaw: f32) -> f32 {
+        let d = (self.point - feet).truncate();
+        let yaw = d.y.atan2(d.x).to_degrees();
+        if !self.zombie {
+            return yaw;
+        }
+        let share = (2. - 2. * d.length() / ZOMBIE_TURNS).clamp(0., 1.);
+        path_yaw + angle_diff(yaw, path_yaw) * share
+    }
+}
+
 impl Scene {
     /// A step without a stride of its own, by an actor that turns 45 degrees a think.
     #[cfg(test)]
@@ -73,8 +100,13 @@ impl Scene {
         // Facing targets (a scene's FACE events, move and shoot) take their share of the turn
         // where the walk has a move_yaw to keep the legs on the path with.
         let planned = planned.unwrap_or(yaw_degrees);
+        let fallback = self.states[key.actor]
+            .ai_move_facing
+            .filter(|f| self.time < f.until && key.scene == crate::npc::AI_SCENE)
+            .map(|f| f.ideal_yaw(feet, planned))
+            .unwrap_or(planned);
         let ideal = if stride.is_some() || key.scene == crate::npc::AI_SCENE {
-            state.facing.yaw(self.time, feet, planned)
+            state.facing.yaw(self.time, feet, fallback)
         } else {
             planned
         };
@@ -84,6 +116,7 @@ impl Scene {
         let origin = state.origin;
         self.states[key.actor].origin = feet;
         self.states[key.actor].rotation = physics::angles(Vec3::new(0., body, 0.));
+        self.states[key.actor].ai_turn = None;
         if let Some((sequence, elapsed)) = animation {
             let previous = self.states[key.actor]
                 .movement_animation

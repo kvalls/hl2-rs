@@ -90,7 +90,8 @@ pub(super) fn process_debug_tuning_keys(
         let profiles = sim.video_policy.0.framing_profiles();
         let profile = profiles.profile_at(input.aspect);
         select_viewmodel_debug_target(&mut state.viewmodel_debug, &weapon, profile, profiles);
-        let adjusting = !sim.paused() && !sim.transition;
+        let typing = ui.as_ref().is_some_and(|ui| ui.source.live_console_open());
+        let adjusting = !sim.paused() && !sim.transition && !typing;
         let reset = std::mem::take(&mut state.viewmodel_debug.reset_pending)
             || (adjusting && crate::bevy::input::reset_key_pressed(input.keys));
         let changed = if reset {
@@ -153,8 +154,7 @@ fn process_background_debug_keys(
         state.background_debug.adjust_fov(
             &fired,
             step,
-            hl2_bevy::camera::background_fov(input.aspect, sim.background_force_default_blur)
-                .to_degrees(),
+            hl2_bevy::camera::background_fov(input.aspect, sim.standard_background).to_degrees(),
         );
 
         let opacity_fired = opacity_repeat.update(
@@ -177,7 +177,9 @@ fn process_background_debug_keys(
             if input.keys.just_pressed(KeyCode::Minus)
                 || input.keys.just_pressed(KeyCode::NumpadSubtract)
             {
-                ui.source.toggle_background_force_default_blur();
+                let on = !crate::standard_background::forced(&ui.source.config.video);
+                let effect = crate::standard_background::set_forced(&mut ui.source, on);
+                ui.source.defer(effect);
                 state.background_debug.blur_texture_name = ui
                     .source
                     .blur_texture_name(&state.background_debug.map_name, ui.source.is_widescreen());
@@ -280,4 +282,43 @@ fn swap_background_map(
     ui.map_request_game = Some(game.to_owned());
     ui.background_request = true;
     sim.loading = true;
+}
+
+/// Runs the commands of the developer keys that went down, as the player's own. The host leaves
+/// a plugin's default bindings to the plugin: these also work where ordinary ones do not, such
+/// as beside the open spawn menu.
+pub(super) fn run_shortcuts(
+    context: &mut hl2_bevy::extensions::Context<'_>,
+    input: &hl2_bevy::extensions::Input<'_>,
+    now: crate::shortcuts::Situation,
+) {
+    use crate::shortcuts::{LOADOUT, NOCLIP, OVERLAY, SPAWN_MENU, may_run};
+    let Some(ui) = context.console.as_deref_mut() else {
+        return;
+    };
+    for command in [OVERLAY, NOCLIP, LOADOUT, SPAWN_MENU] {
+        let config = &ui.source.config;
+        if hl2_bevy::input::action_just_pressed(command, input.keys, input.buttons, Some(config))
+            && may_run(config, command, now)
+        {
+            for effect in ui.source.execute_player(command) {
+                ui.source.defer(effect);
+            }
+        }
+    }
+}
+
+/// `debug_quit` exits without the quit confirmation.
+pub(super) fn debug_keys(
+    context: &mut hl2_bevy::extensions::Context<'_>,
+    input: &hl2_bevy::extensions::Input<'_>,
+) {
+    let config = context.console.as_ref().map(|ui| &ui.source.config);
+    let pressed =
+        |action| hl2_bevy::input::action_just_pressed(action, input.keys, input.buttons, config);
+    if pressed("debug_quit")
+        && let Some(ui) = context.console.as_deref_mut()
+    {
+        ui.quit_requested = true;
+    }
 }

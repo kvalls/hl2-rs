@@ -17,7 +17,7 @@ struct Given {
 }
 
 impl Given {
-    /// Retail's rule (vphysics FUN_1000a410 and FUN_1002bf50): a constraint breaks when the speed
+    /// Retail's rule: a constraint breaks when the speed
     /// it gives one of its objects in a step times the root of the object's mass reaches the force
     /// limit (pounds as kg, inches as meters), or the turn reaches the torque limit (pounds as kg,
     /// degrees as radians).
@@ -90,8 +90,8 @@ fn effect(joint: &ImpulseJoint, bodies: [&RigidBody; 2]) -> (Vec3, [Vec3; 2]) {
     let mut turns = [Vec3::ZERO; 2];
     for row in &rows[..count] {
         push += row.push * row.impulse * steps;
-        for side in 0..2 {
-            turns[side] += row.turns[side] * row.impulse * steps;
+        for (turn, own) in turns.iter_mut().zip(row.turns) {
+            *turn += own * row.impulse * steps;
         }
     }
     for (i, axis) in axes.into_iter().enumerate() {

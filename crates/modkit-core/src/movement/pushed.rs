@@ -19,7 +19,7 @@ impl Player {
 
     /// StartGravity: half a step of it, and the upward part of a push all at once.
     pub(super) fn start_gravity(&mut self, dt: f32) {
-        self.velocity.z += std::mem::take(&mut self.base_velocity.z) * dt - 300. * dt;
+        self.velocity.z += std::mem::take(&mut self.base_velocity.z) * dt - self.half_gravity(dt);
     }
 
     /// `go` with the base velocity on top of his own.

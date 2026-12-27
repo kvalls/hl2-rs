@@ -1,5 +1,9 @@
 {
   "video_confirm_seconds": 15,
+  "fov_range": [
+    50,
+    120
+  ],
   "vertical_fov_range": [
     40,
     120

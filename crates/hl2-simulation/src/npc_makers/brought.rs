@@ -1,12 +1,19 @@
 //! A template NPC that something else than a maker puts into the world (MapEntity_ParseEntity of
 //! its template's data): a dropship lets its soldiers out.
 
-use super::entity_makers::Copy;
 use crate::entities::Scene;
 use glam::{Quat, Vec3};
 
+/// A copy of a template NPC for the host to make.
+#[derive(Clone, Debug)]
+pub struct Copy {
+    pub source: usize,
+    pub origin: Vec3,
+    pub rotation: Quat,
+}
+
 /// What becomes of the template asked for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Brought {
     /// The map's own one, there now.
     Here(usize),

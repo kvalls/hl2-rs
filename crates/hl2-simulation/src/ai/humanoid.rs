@@ -3,15 +3,16 @@
 //! CNPC_PlayerCompanion + CNPC_Citizen (npc_citizen17.cpp, npc_playercompanion.cpp;
 //! npc_barney and npc_alyx inherit the companion layer) and CNPC_Combine
 //! (npc_combine.cpp; npc_combine_s). Both host the assault behavior and aiscripted
-//! schedules like the metrocop. Not modeled yet: squads and squad slots (every slot is
-//! free, as for an NPC without a squad), grenades and the AR2 alt-fire, the combine
-//! kick, crouching, readiness, the follow/lead/actbusy/standoff/functank behaviors,
-//! speech (response rules, COMBINE_* sentences), medic heals, mortars and the RPG
-//! schedules. SDK behavior; retail not compared.
+//! schedules like the metrocop. Not modeled yet: player-squad order speech,
+//! grenades and the AR2 alt-fire, the combine kick, crouching, readiness, the
+//! lead/standoff/functank behaviors, speech (response rules, COMBINE_*
+//! sentences), medic heals, mortars and the RPG schedules. SDK behavior; retail
+//! not compared.
 mod behaviors;
 
 mod announce;
 mod combine;
+pub mod follow;
 pub(super) use combine::gather_conditions as combine_conditions;
 mod push;
 pub(crate) mod train;
@@ -61,19 +62,6 @@ impl Kind {
         match self {
             Self::Companion { .. } => common | sound::MOVE_AWAY,
             Self::Combine => common | sound::PHYSICS_DANGER | sound::MOVE_AWAY,
-        }
-    }
-    /// MaxYawSpeed for an activity (CNPC_Combine's table; the companions inherit
-    /// CAI_BaseNPC's 45).
-    pub fn max_yaw_speed(self, activity: &str) -> f32 {
-        match self {
-            Self::Companion { .. } => 45.,
-            Self::Combine => match activity {
-                "ACT_TURN_LEFT" | "ACT_TURN_RIGHT" => 45.,
-                "ACT_RUN" | "ACT_RUN_HURT" => 15.,
-                "ACT_WALK" | "ACT_WALK_CROUCH" => 25.,
-                _ => 35.,
-            },
         }
     }
 }
@@ -299,6 +287,11 @@ pub struct Humanoid {
     pub standoff: Option<super::standoff::Standoff>,
     /// CAI_ActBusyBehavior (CNPC_PlayerCompanion::CreateBehaviors).
     pub actbusy: super::actbusy::ActBusy,
+    /// CAI_FollowBehavior toward the player (player-squad members and
+    /// `SF_CITIZEN_FOLLOW` citizens). All citizens keep autosquad state here.
+    pub follow: Option<follow::Follow>,
+    /// The follow behavior selected the current schedule.
+    pub running_follow: bool,
     /// The time of this think (custom interrupts read it).
     #[serde(skip)]
     pub now: f64,
@@ -391,6 +384,8 @@ impl Humanoid {
             gunner: Default::default(),
             standoff: None,
             actbusy: Default::default(),
+            follow: None,
+            running_follow: false,
             running_assault: false,
             now: 0.,
             armed,
@@ -503,6 +498,7 @@ impl Humanoid {
         }
     }
     fn select(&mut self, npc: &mut AiNpc, ctx: &Context) -> String {
+        self.running_follow = false;
         let was_assault = std::mem::take(&mut self.running_assault);
         if was_assault {
             if let Some(assault) = &mut self.assault {
@@ -649,6 +645,11 @@ impl Behavior for Humanoid {
         self.select(npc, ctx)
     }
     fn select_fail_schedule(&mut self, npc: &AiNpc, failed: &str) -> String {
+        if self.running_follow && matches!(failed, "SCHED_FOLLOWER_WALK" | "SCHED_FOLLOWER_RUN") {
+            if let Some(follow) = &mut self.follow {
+                follow.note_failure(self.now);
+            }
+        }
         if self.running_assault && npc.fail_schedule.is_none() {
             return "SCHED_FAIL".into();
         }

@@ -186,6 +186,47 @@ fn lerp_byte(a: u8, b: u8, t: f32) -> u8 {
     (fa + (fb - fa) * t).round().clamp(0., 255.) as u8
 }
 
+/// Gives `live` the new value of what a map says otherwise now; whether it does.
+fn take<T: PartialEq>(live: &mut T, old: T, new: T) -> bool {
+    let changed = old != new;
+    if changed {
+        *live = new;
+    }
+    changed
+}
+
+impl FogParams {
+    /// Takes over what `new` says otherwise than `old`; which of a transition's values did.
+    fn follow(&mut self, old: Self, new: Self) -> u8 {
+        take(&mut self.enable, old.enable, new.enable);
+        take(&mut self.blend, old.blend, new.blend);
+        take(&mut self.color_hdr, old.color_hdr, new.color_hdr);
+        take(&mut self.radial, old.radial, new.radial);
+        take(&mut self.dir_primary, old.dir_primary, new.dir_primary);
+        take(&mut self.max_density, old.max_density, new.max_density);
+        let primary = take(
+            &mut self.color_primary,
+            old.color_primary,
+            new.color_primary,
+        );
+        let secondary = take(
+            &mut self.color_secondary,
+            old.color_secondary,
+            new.color_secondary,
+        );
+        let start = take(&mut self.start, old.start, new.start);
+        let end = take(&mut self.end, old.end, new.end);
+        let changed = [
+            (primary, CHANGE_PRIMARY),
+            (secondary, CHANGE_SECONDARY),
+            (start, CHANGE_START),
+            (end, CHANGE_END),
+        ];
+        let changed = changed.iter().filter(|(changed, _)| *changed);
+        changed.map(|(_, bit)| bit).sum()
+    }
+}
+
 impl FogTransition {
     fn new(params: &FogParams, duration: f32) -> Self {
         Self {
@@ -213,9 +254,66 @@ impl FogController {
             params,
         }
     }
+
+    /// Takes over what `new` says otherwise than `old`: a transition to a value that did ends,
+    /// and what inputs set stays where the map says the same.
+    fn follow(&mut self, old: Self, new: Self) {
+        take(&mut self.farz, old.farz, new.farz);
+        let (from, to) = (&mut self.transition, new.transition);
+        take(&mut from.duration, old.transition.duration, to.duration);
+        let changed = self.params.follow(old.params, new.params);
+        from.changed &= !changed;
+        if changed & CHANGE_PRIMARY != 0 {
+            from.color_primary_lerp_to = to.color_primary_lerp_to;
+        }
+        if changed & CHANGE_SECONDARY != 0 {
+            from.color_secondary_lerp_to = to.color_secondary_lerp_to;
+        }
+        if changed & CHANGE_START != 0 {
+            from.start_lerp_to = to.start_lerp_to;
+        }
+        if changed & CHANGE_END != 0 {
+            from.end_lerp_to = to.end_lerp_to;
+        }
+    }
 }
 
 impl FogState {
+    /// Takes in entity `id` if it is a fog controller; the map's first one or its master is on.
+    pub fn spawn_one(&mut self, world: &World, id: usize) {
+        let entity = &world.entities[id];
+        if entity.class() == "env_fog_controller" {
+            self.controllers.push(FogController::new(id, entity));
+            let first = || Self::default_controller_index(&self.controllers);
+            self.active = self.active.or_else(first);
+        }
+    }
+
+    /// Takes out a controller; if it was the one in use, the map's default is.
+    pub fn remove(&mut self, id: usize) {
+        let Some(at) = self.controllers.iter().position(|c| c.entity == id) else {
+            return;
+        };
+        self.controllers.remove(at);
+        self.active = match self.active {
+            Some(active) if active == at => Self::default_controller_index(&self.controllers),
+            Some(active) if active > at => Some(active - 1),
+            active => active,
+        };
+    }
+
+    /// Takes over what entity `id`, a controller or the 3D skybox's camera, says otherwise than
+    /// `before`.
+    pub fn follow(&mut self, world: &World, id: usize, before: &Entity) {
+        let now = &world.entities[id];
+        if let Some(live) = self.controllers.iter_mut().find(|c| c.entity == id) {
+            live.follow(FogController::new(id, before), FogController::new(id, now));
+        } else if let Some(sky) = self.sky.as_mut().filter(|_| now.class() == "sky_camera") {
+            sky.params
+                .follow(parse_fog_params(before), parse_fog_params(now));
+        }
+    }
+
     pub fn new(world: &World) -> Self {
         let mut controllers = Vec::new();
         let mut sky = None;
@@ -611,5 +709,57 @@ mod tests {
         assert!((b.max_density - 0.5).abs() < 1e-6);
         assert_eq!(b.farz, Some(8192.));
         assert!(!b.radial);
+    }
+
+    #[test]
+    fn changed_fog_keeps_what_inputs_made_of_the_rest() {
+        let fog = |name: &str, color: &str, end: &str| {
+            entity(&[
+                ("classname", "env_fog_controller"),
+                ("targetname", name),
+                ("fogenable", "1"),
+                ("fogcolor", color),
+                ("fogend", end),
+                ("foglerptime", "2"),
+            ])
+        };
+        let sky = |end: &str| {
+            entity(&[
+                ("classname", "sky_camera"),
+                ("fogenable", "1"),
+                ("fogend", end),
+            ])
+        };
+        let mut world = World {
+            entities: vec![
+                fog("a", "0 0 0", "1000"),
+                fog("b", "9 9 9", "50"),
+                sky("160"),
+            ],
+            ..Default::default()
+        };
+        let mut state = FogState::new(&world);
+        state.select_by_name("b");
+        assert!(state.input(1, "setstartdist", "7", 7., 0.));
+        assert!(state.input(1, "setcolorlerpto", "0 0 255", 0., 0.));
+        assert!(state.input(1, "setenddistlerpto", "90", 90., 0.));
+        assert!(state.input(1, "startfogtransition", "", 0., 0.));
+        let change = |world: &mut World, state: &mut FogState, id: usize, now: Entity| {
+            let before = std::mem::replace(&mut world.entities[id], now);
+            state.follow(world, id, &before);
+        };
+        change(&mut world, &mut state, 1, fog("b", "255 0 0", "50"));
+        let half = state.world_sample(Vec3::X, 1., true).unwrap();
+        assert_eq!(half.color_srgb, [1., 0., 0.], "the map's, at once");
+        assert_eq!((half.start, half.end), (7., 70.), "still on its way");
+        change(&mut world, &mut state, 2, sky("320"));
+        assert_eq!(state.sky_sample(Vec3::X, true).unwrap().end, 20.);
+        // One that goes leaves the choice as it is, unless it was the one in use.
+        state.remove(0);
+        assert_eq!(state.world_sample(Vec3::X, 1., true).unwrap().start, 7.);
+        state.remove(1);
+        assert_eq!(state.world_sample(Vec3::X, 1., true), None);
+        state.spawn_one(&world, 0);
+        assert_eq!(state.world_sample(Vec3::X, 1., true).unwrap().end, 1000.);
     }
 }

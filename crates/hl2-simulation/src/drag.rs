@@ -61,6 +61,11 @@ impl DragGeometry {
         );
         Some(Self { extents, ortho })
     }
+    /// The projected areas along each axis (square metres).
+    pub fn faces(&self) -> Vec3 {
+        let d = self.extents;
+        Vec3::new(d.y * d.z, d.x * d.z, d.x * d.y) * self.ortho
+    }
     /// Linear basis (100187a0 fields +14/+18/+1c): face area x fraction x inverse mass.
     pub fn linear_basis(&self, inv_mass: f32) -> Vec3 {
         let d = self.extents;

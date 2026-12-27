@@ -181,9 +181,14 @@ impl Pulley {
                 if runs || body.is_sleeping() {
                     body.wake_up(runs);
                 }
-                // Spread over the step like the weight it holds.
-                let force = ropes[side].along * (-impulse * self.share[side] / dt);
-                let arm = ropes[side].at - body.center_of_mass();
+                // Spread over the step like the weight it holds, along the rope as it hangs in
+                // the middle of the step: from its start a swing would gain a little each time.
+                let (at, half) = (ropes[side].at, dt / 2.);
+                let there = at + body.velocity_at_point(at) * half;
+                let along = (there - self.wheels[side]).normalize_or_zero();
+                let force = along * (-impulse * self.share[side] / dt);
+                let arm = at - body.center_of_mass();
+                let arm = arm + body.angvel().cross(arm) * half;
                 body.add_force(force, false);
                 body.add_torque(arm.cross(force), false);
             }

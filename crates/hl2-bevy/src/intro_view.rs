@@ -130,31 +130,39 @@ fn update(
             *t = transform;
             *p = projection;
         }
-        _ => {
-            commands.spawn((
-                (IntroCamera, OwnTarget, MapOwned),
-                Camera3d::default(),
-                Camera {
-                    order: -4,
-                    clear_color: ClearColorConfig::Custom(Color::BLACK),
-                    ..default()
-                },
-                RenderTarget::Image(image.clone().into()),
-                RenderLayers::from_layers(&[0, 5, crate::rendering::water::LAYER]),
-                (
-                    crate::tonemap::PASSTHROUGH,
-                    bevy::camera::Exposure::default(),
-                    crate::tonemap::ToneMapped,
-                    crate::fog::disabled(),
-                ),
-                Msaa::Off,
-                projection,
-                transform,
-            ));
-        }
+        _ => spawn_intro_camera(&mut commands, image.clone(), projection, transform),
     }
     commands.entity(camera).insert(IntroComposite {
         passes,
         scene: Some(image),
     });
+}
+
+fn spawn_intro_camera(
+    commands: &mut Commands,
+    image: Handle<Image>,
+    projection: Projection,
+    transform: Transform,
+) {
+    commands.spawn((
+        (IntroCamera, OwnTarget, MapOwned),
+        Camera3d::default(),
+        bevy::light::cluster::ClusterConfig::Single,
+        Camera {
+            order: -4,
+            clear_color: ClearColorConfig::Custom(Color::BLACK),
+            ..default()
+        },
+        RenderTarget::Image(image.into()),
+        RenderLayers::from_layers(&[0, 5, crate::rendering::water::WATER_LAYER]),
+        (
+            crate::tonemap::PASSTHROUGH,
+            bevy::camera::Exposure::default(),
+            crate::tonemap::ToneMapped,
+            crate::fog::disabled_fog(),
+        ),
+        Msaa::Off,
+        projection,
+        transform,
+    ));
 }

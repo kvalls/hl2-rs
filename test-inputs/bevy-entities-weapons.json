@@ -32,22 +32,30 @@
   },
   {
     "tick": 46,
-    "forward": 1,
     "actions": [
       {
         "action": "send",
         "target": "station_entrance",
         "input": "Open"
       }
+    ],
+    "eye": [
+      -3296,
+      -2048,
+      128
     ]
   },
   {
-    "tick": 125,
+    "tick": 116,
+    "forward": 1
+  },
+  {
+    "tick": 185,
     "label": "open-passed",
     "forward": 1
   },
   {
-    "tick": 126,
+    "tick": 186,
     "eye": [
       -3296,
       -2048,
@@ -62,16 +70,16 @@
     ]
   },
   {
-    "tick": 195,
+    "tick": 255,
     "label": "reclosed",
     "eye": [
-      -3260,
+      -3270,
       -2048,
       128
     ]
   },
   {
-    "tick": 196,
+    "tick": 256,
     "actions": [
       {
         "action": "use"
@@ -79,11 +87,11 @@
     ]
   },
   {
-    "tick": 265,
+    "tick": 345,
     "label": "use-opened"
   },
   {
-    "tick": 270,
+    "tick": 350,
     "label": "pistol-pending",
     "actions": [
       {
@@ -96,7 +104,7 @@
     ]
   },
   {
-    "tick": 271,
+    "tick": 351,
     "actions": [
       {
         "action": "confirm"
@@ -104,19 +112,19 @@
     ]
   },
   {
-    "tick": 350,
+    "tick": 430,
     "label": "pistol-ready"
   },
   {
-    "tick": 351,
+    "tick": 431,
     "label": "pistol-fired",
     "primary": true
   },
   {
-    "tick": 352
+    "tick": 432
   },
   {
-    "tick": 380,
+    "tick": 460,
     "actions": [
       {
         "action": "slot",
@@ -128,19 +136,19 @@
     ]
   },
   {
-    "tick": 459,
+    "tick": 539,
     "label": "smg-ready"
   },
   {
-    "tick": 460,
+    "tick": 540,
     "label": "smg-secondary",
     "secondary": true
   },
   {
-    "tick": 461
+    "tick": 541
   },
   {
-    "tick": 490,
+    "tick": 570,
     "actions": [
       {
         "action": "slot",
@@ -156,20 +164,20 @@
     ]
   },
   {
-    "tick": 579,
+    "tick": 659,
     "label": "ar2-ready"
   },
   {
-    "tick": 580,
+    "tick": 660,
     "label": "ar2-charge",
     "secondary": true
   },
   {
-    "tick": 615,
+    "tick": 695,
     "label": "ar2-launched"
   },
   {
-    "tick": 625,
+    "tick": 705,
     "label": "final"
   }
 ]

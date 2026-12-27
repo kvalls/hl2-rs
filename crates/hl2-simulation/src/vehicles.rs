@@ -263,6 +263,11 @@ impl Vehicles {
         Some(if gun.mounted { gun.charge() } else { -1 })
     }
 
+    /// He is in one, or the next tick puts him there.
+    pub fn takes_player(&self) -> bool {
+        self.occupied() || self.boarding.is_some() || self.arriving.is_some()
+    }
+
     /// The vehicle he is in.
     pub fn driven(&self) -> Option<(usize, &Vehicle)> {
         let id = self.ride?.vehicle;

@@ -10,7 +10,7 @@ impl Gameplay {
         use hl2_simulation::player_damage::{DMG_FALL, DamageInfo};
         // CHL2_Player::OnTakeDamage refuses everything while gordon_invulnerable is on
         // (d1_trainstation_01-03 and parts of 04); TakeHealth is separate.
-        let invulnerable = self.scene.globals.is_on("gordon_invulnerable");
+        let invulnerable = self.god_mode || self.scene.globals.is_on("gordon_invulnerable");
         let mut infos = std::mem::take(&mut self.scene.player_damage);
         // Water breaks every fall (CheckFalling).
         let fall = player.landed.filter(|_| player.water == 0);
@@ -18,11 +18,7 @@ impl Gameplay {
             let damage = hl2_simulation::gameplay::fall_damage(speed);
             if damage > 0. {
                 // CMoveHelperServer::PlayerFallingDamage: the world inflicts DMG_FALL.
-                infos.push(DamageInfo {
-                    amount: damage,
-                    kind: DMG_FALL,
-                    inflictor: Vec3::ZERO,
-                });
+                infos.push(DamageInfo::new(damage, DMG_FALL, Vec3::ZERO));
             }
         }
         for info in infos {
@@ -31,6 +27,7 @@ impl Gameplay {
                     self.inventory.health = (self.inventory.health - info.amount).min(100.);
                 }
             } else if !invulnerable
+                && self.scene.player_takes(&self.world, info.kind)
                 && self.player_damage.take(&mut self.inventory, info) > 0.
                 && info.kind & DMG_FALL != 0
                 && fall.is_some()
@@ -41,7 +38,8 @@ impl Gameplay {
         // CBlackHeadcrab::TouchDamage: the bite (DMG_SLASH) leaves at least one health, then
         // DMG_POISON takes all but one; CheckTimeBasedDamage restores the poison later.
         for (crab, bite) in std::mem::take(&mut self.ai.poison_bites) {
-            if !invulnerable {
+            let kind = hl2_simulation::player_damage::DMG_SLASH;
+            if !invulnerable && self.scene.player_takes(&self.world, kind) {
                 let inflictor = self.scene.states[crab].origin;
                 self.player_damage
                     .poison_bite(&mut self.inventory, bite, inflictor);
@@ -50,6 +48,9 @@ impl Gameplay {
         let now = self.scene.time;
         self.player_damage
             .check_time_based(&mut self.inventory, now);
+        if self.buddha_mode && !invulnerable && !player.dead && self.inventory.health < 1. {
+            self.inventory.health = 1.;
+        }
         // PlayerFallingDamage: a landing that leaves the player dead cuts to black
         // (FlPlayerFallDeathDoesScreenFade, duration 0, hold 9999, OUT | STAYOUT).
         if fall.is_some_and(|speed| hl2_simulation::gameplay::fall_damage(speed) > 0.)
@@ -82,9 +83,83 @@ impl Gameplay {
             self.player_dies(player, suit);
         }
         self.suit_speech(suit && !player.dead, now);
+        self.scene
+            .geiger
+            .tick_clicks(suit, !player.dead, now, &mut self.scene.sounds);
         if let Some(message) = self.player_damage.client_message() {
             self.damage_messages.push(message);
         }
         died
+    }
+
+    /// Releases any held object, strips the player's weapons and ammo, and optionally removes
+    /// the HEV suit and resets armor to 0 (`player_weaponstrip`).
+    pub(super) fn strip_player(
+        &mut self,
+        physics: &mut hl2_simulation::physics::Physics,
+        remove_suit: bool,
+    ) {
+        let world = self.world.clone();
+        self.inventory
+            .remove_all_items(physics, &mut self.scene, &world, remove_suit);
+        self.selection.pending = None;
+    }
+
+    /// Releases any held object and strips player weapons without removing suit or ammo
+    /// (`trigger_weapon_strip`).
+    pub(super) fn strip_weapons(&mut self, physics: &mut hl2_simulation::physics::Physics) {
+        let world = self.world.clone();
+        self.inventory
+            .strip_weapons(physics, &mut self.scene, &world);
+        self.selection.pending = None;
+    }
+
+    /// Creates a non-NPC, non-model point entity at runtime (`ent_create player_weaponstrip`).
+    pub fn spawn_point_entity(
+        &mut self,
+        (classname, keys): (&str, Vec<(String, String)>),
+        physics: &mut hl2_simulation::physics::Physics,
+    ) -> String {
+        let mut properties = vec![("classname".into(), classname.to_owned())];
+        properties.extend(keys);
+        let entity = modkit_core::Entity { properties };
+        match self.insert_entity(entity, None, physics) {
+            Ok(id) => {
+                self.scene.follow_map_entities(&self.world, &[], &[id]);
+                format!("Created {classname} (entity {id})")
+            }
+            Err(error) => error,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use hl2_simulation::player_damage::{DMG_BULLET, DamageInfo};
+    use modkit_core::{World, movement::Player};
+
+    #[test]
+    fn god_buddha_and_kill_control_player_damage_and_death() {
+        let mut game = super::Gameplay::synthetic(World::default());
+        let mut player = Player::new(glam::Vec3::ZERO);
+
+        game.god_mode = true;
+        game.scene
+            .player_damage
+            .push(DamageInfo::new(200., DMG_BULLET, glam::Vec3::X));
+        assert!(!game.player_outcome(&mut player));
+        assert_eq!(game.inventory.health, 100.);
+
+        game.god_mode = false;
+        game.buddha_mode = true;
+        game.scene
+            .player_damage
+            .push(DamageInfo::new(200., DMG_BULLET, glam::Vec3::X));
+        assert!(!game.player_outcome(&mut player));
+        assert_eq!(game.inventory.health, 1.);
+
+        game.kill_player(&mut player);
+        assert!(player.dead);
+        assert_eq!(game.inventory.health, 0.);
     }
 }

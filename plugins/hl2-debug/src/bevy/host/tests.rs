@@ -51,8 +51,13 @@ fn simulation() -> Simulation {
     )
 }
 
+/// A console with this plugin installed, as the application builds it.
 fn console() -> Console {
-    Console::new(Default::default())
+    let mut source = hl2_ui::console::Console::default();
+    let mut extensions = hl2_ui::extensions::Extensions::default();
+    crate::register(&mut extensions).unwrap();
+    extensions.install(&mut source);
+    Console::new(source)
 }
 
 fn request(state: &mut State, sim: &mut Simulation, ui: &mut Console, request: Request) {
@@ -362,19 +367,19 @@ fn minus_toggles_once_per_press_only_in_background_debug_outside_console() {
     keys.press(KeyCode::Minus);
 
     tune(&mut state, &mut sim, &mut ui, &mut repeats, &keys);
-    assert!(ui.source.config.video.background_force_default_blur);
+    assert!(crate::standard_background::forced(&ui.source.config.video));
     assert_eq!(state.background_debug.blur_texture_name, "background01");
     keys.clear();
     assert!(keys.pressed(KeyCode::Minus));
     tune(&mut state, &mut sim, &mut ui, &mut repeats, &keys);
     assert!(
-        ui.source.config.video.background_force_default_blur,
+        crate::standard_background::forced(&ui.source.config.video),
         "held key must not repeat"
     );
     keys.release(KeyCode::Minus);
     keys.press(KeyCode::Minus);
     tune(&mut state, &mut sim, &mut ui, &mut repeats, &keys);
-    assert!(!ui.source.config.video.background_force_default_blur);
+    assert!(!crate::standard_background::forced(&ui.source.config.video));
     assert_eq!(
         state.background_debug.blur_texture_name,
         "background01_widescreen"
@@ -383,11 +388,11 @@ fn minus_toggles_once_per_press_only_in_background_debug_outside_console() {
     keys.release(KeyCode::Minus);
     keys.press(KeyCode::Minus);
     tune(&mut state, &mut sim, &mut ui, &mut repeats, &keys);
-    assert!(!ui.source.config.video.background_force_default_blur);
+    assert!(!crate::standard_background::forced(&ui.source.config.video));
     ui.source.set_mode(Mode::MainMenu);
     state.background_debug.enabled = false;
     tune(&mut state, &mut sim, &mut ui, &mut repeats, &keys);
-    assert!(!ui.source.config.video.background_force_default_blur);
+    assert!(!crate::standard_background::forced(&ui.source.config.video));
 }
 
 #[test]
@@ -480,8 +485,11 @@ fn artwork_changes_reset_temporary_fov_and_other_config_updates_keep_it() {
     let (mut state, mut sim, mut ui) = (State::default(), simulation(), console());
     let apply = |state: &mut State, force: bool, ui: &mut Console, sim: &mut Simulation| {
         let mut config = ui.source.config.clone();
-        config.video.background_force_default_blur = force;
-        sim.background_force_default_blur = force;
+        config
+            .video
+            .extensions
+            .set_bool(crate::standard_background::SETTING, force);
+        sim.standard_background = force;
         state.config_changed(
             &mut Context {
                 simulation: sim,
@@ -516,7 +524,11 @@ fn artwork_changes_reset_temporary_fov_and_other_config_updates_keep_it() {
 fn forced_resize_uses_the_normal_projection_baseline() {
     let mut state = State::default();
     let mut ui = console();
-    ui.source.config.video.background_force_default_blur = true;
+    ui.source
+        .config
+        .video
+        .extensions
+        .set_bool(crate::standard_background::SETTING, true);
     state.background_debug.enabled = true;
     state.background_debug.last_aspect = Some(4. / 3.);
     crate::bevy::host::background::aspect_changed(
@@ -563,7 +575,10 @@ fn developer_shortcuts_follow_gameplay_input_gates() {
 fn the_saved_artwork_choice_does_not_count_as_a_change_at_startup() {
     let (mut state, mut sim, mut ui) = (State::default(), simulation(), console());
     let mut config = ui.source.config.clone();
-    config.video.background_force_default_blur = true;
+    config
+        .video
+        .extensions
+        .set_bool(crate::standard_background::SETTING, true);
     state.startup(&config);
     state.background_debug.fov = Some(65.);
     state.config_changed(
@@ -581,7 +596,10 @@ fn the_saved_artwork_choice_does_not_count_as_a_change_at_startup() {
 fn unknown_script_events_are_not_claimed() {
     let (mut state, mut sim) = (State::default(), simulation());
     assert!(state.script(&mut sim, &serde_json::json!({"developer_overlay": true})));
-    assert!(state.dev_overlay);
+    assert_eq!(state.dev_overlay, crate::overlay::HINTS);
+    assert!(state.script(&mut sim, &serde_json::json!({"developer_overlay": 1})));
+    assert_eq!(state.dev_overlay, 1);
+    assert!(!state.script(&mut sim, &serde_json::json!({"developer_overlay": 3})));
     assert!(!state.script(&mut sim, &serde_json::json!({"dev_overlay": true})));
     assert!(!state.script(&mut sim, &serde_json::json!({"developer_overlay": "yes"})));
 }
@@ -669,4 +687,234 @@ fn zero_resets_the_viewmodel_framing_on_press_only() {
     let mut keys = ButtonInput::default();
     keys.press(KeyCode::Digit1);
     assert!(!reset_key_pressed(&keys));
+}
+
+#[test]
+fn adopt_finished_usable_populates_overlay_once_resolved() {
+    let mut state = State::default();
+    assert!(state.overlay.usable("npc_combine_s").is_empty());
+    let listing = super::PropListing::default();
+    state.usable_weapons = Some(listing.clone());
+    state.adopt_finished_usable();
+    assert!(state.usable_weapons.is_some());
+    assert!(state.overlay.usable("npc_combine_s").is_empty());
+
+    let mut usable = std::collections::BTreeMap::new();
+    usable.insert(
+        "npc_combine_s".to_owned(),
+        vec![
+            "weapon_smg1".to_owned(),
+            "weapon_ar2".to_owned(),
+            "weapon_shotgun".to_owned(),
+        ],
+    );
+    listing.set(usable).unwrap();
+    state.adopt_finished_usable();
+    assert!(state.usable_weapons.is_none());
+    assert_eq!(
+        state.overlay.usable("npc_combine_s"),
+        ["weapon_smg1", "weapon_ar2", "weapon_shotgun"]
+    );
+    assert!(state.overlay.usable("npc_metropolice").is_empty());
+}
+
+#[test]
+fn loading_status_stays_active_until_spawn_log_grows() {
+    let mut state = State::default();
+    let mut spawn_log = vec![serde_json::json!({
+        "message": "Created npc_combine_s (entity 1)"
+    })];
+
+    state.record_spawn_status(1, 1, "Loading npc_vortigaunt...");
+    assert_eq!(
+        state.loading_status,
+        Some((1, "Loading npc_vortigaunt...".to_owned()))
+    );
+    assert_eq!(
+        super::draw::footer_message(&mut state.loading_status, &spawn_log),
+        Some("Loading npc_vortigaunt...")
+    );
+    assert!(state.loading_status.is_some());
+
+    spawn_log.push(serde_json::json!({
+        "message": "Created npc_vortigaunt (no weapon) at 0 0 0 yaw 0 (entity 2, 12 ms)"
+    }));
+    assert_eq!(
+        super::draw::footer_message(&mut state.loading_status, &spawn_log),
+        Some("Created npc_vortigaunt (no weapon) at 0 0 0 yaw 0 (entity 2, 12 ms)")
+    );
+    assert!(state.loading_status.is_none());
+
+    state.record_spawn_status(2, 2, "Loading npc_dog...");
+    assert!(state.loading_status.is_some());
+    state.record_spawn_status(2, 3, "Created npc_metropolice (entity 3)");
+    assert!(state.loading_status.is_none());
+}
+
+#[test]
+fn typing_in_the_live_console_presses_no_developer_shortcut() {
+    let (mut state, mut sim, mut ui) = (State::default(), simulation(), console());
+    ui.source.enable_live_console(true);
+    ui.source.toggle();
+    sim.input_claims.keyboard = true;
+    let keys = held_keys(&[]);
+    let input = hl2_bevy::extensions::Input {
+        keys: &keys,
+        buttons: &ButtonInput::default(),
+        focused: true,
+        cursor_grabbed: true,
+        aspect: ASPECT,
+        time: Some(0.),
+    };
+    assert!(!state.shortcuts_allowed(&sim, &input));
+    sim.input_claims.keyboard = false;
+    assert!(state.shortcuts_allowed(&sim, &input));
+
+    // Escape is the console's, not the panel's.
+    state.overlay.open = true;
+    let mut escape = ButtonInput::default();
+    escape.press(KeyCode::Escape);
+    let cursor = bevy::window::CursorOptions::default();
+    let frame = hl2_bevy::extensions::UiInput {
+        keys: &escape,
+        buttons: &ButtonInput::default(),
+        text: "",
+        wheel: 0.,
+        delta: 0.,
+        pointer: None,
+        cursor: &cursor,
+        selection_cancelled: false,
+    };
+    let mut context = Context {
+        simulation: &mut sim,
+        gameplay: None,
+        console: Some(&mut ui),
+    };
+    state.ui_before(&mut context, &frame);
+    assert!(!context.simulation.input_claims.escape);
+    assert!(state.console_typing);
+
+    // The console and the panel close each other: the one opened last stays.
+    let ui = context.console.as_deref_mut().unwrap();
+    state.keep_one_panel(ui);
+    assert!(ui.source.console_shown() && !state.overlay.open);
+    state.overlay.open = true;
+    state.keep_one_panel(ui);
+    assert!(!ui.source.console_shown() && state.overlay.open);
+    ui.source.toggle();
+    state.keep_one_panel(ui);
+    assert!(ui.source.console_shown() && !state.overlay.open);
+}
+
+#[test]
+fn the_developer_keys_run_as_bound_where_they_should() {
+    let (mut state, mut sim, mut ui) = (State::default(), simulation(), console());
+    ui.source.set_mode(Mode::Gameplay);
+    let mut game = hl2_bevy::gameplay::Gameplay::synthetic(modkit_core::World::default());
+    let mut press = |state: &mut State, ui: &mut Console, key, cursor_grabbed| {
+        sim.paused = ui.source.paused();
+        sim.input_claims = hl2_bevy::extensions::InputClaims::default();
+        let fly = sim.flying();
+        let mut keys = ButtonInput::default();
+        keys.press(key);
+        let context = &mut Context {
+            simulation: &mut sim,
+            gameplay: Some(&mut game),
+            console: Some(ui),
+        };
+        let input = hl2_bevy::extensions::Input {
+            keys: &keys,
+            buttons: &ButtonInput::default(),
+            focused: true,
+            cursor_grabbed,
+            aspect: ASPECT,
+            time: Some(0.),
+        };
+        state.input(context, &input);
+        let ui = context.console.as_deref_mut().unwrap();
+        let effects = ui.source.input(&Default::default());
+        for effect in effects {
+            match effect {
+                hl2_ui::console::Effect::Extension(event) => {
+                    assert!(state.effect(context, &event));
+                }
+                hl2_ui::console::Effect::Noclip => context.simulation.set_fly(!fly),
+                other => panic!("{other:?}"),
+            }
+        }
+        context.simulation.flying()
+    };
+    // The spawn menu opens, frees the cursor and closes on the same key; flight works beside it.
+    press(&mut state, &mut ui, KeyCode::F4, true);
+    assert!(state.overlay.open);
+    assert!(press(&mut state, &mut ui, KeyCode::F2, false));
+    state.overlay.typing = true;
+    assert!(press(&mut state, &mut ui, KeyCode::F2, false), "typing");
+    press(&mut state, &mut ui, KeyCode::F4, false);
+    assert!(!state.overlay.open);
+
+    // Paused, only the overlay key works.
+    ui.source.set_mode(Mode::Pause);
+    press(&mut state, &mut ui, KeyCode::F1, false);
+    press(&mut state, &mut ui, KeyCode::F4, false);
+    assert!(press(&mut state, &mut ui, KeyCode::F2, false));
+    assert_eq!((state.dev_overlay, state.overlay.open), (1, false));
+
+    // A new key takes over from the old one.
+    ui.source.set_mode(Mode::Gameplay);
+    ui.source
+        .config
+        .keys
+        .insert("debug_noclip".into(), "KeyN".into());
+    assert!(press(&mut state, &mut ui, KeyCode::F2, true));
+    assert!(!press(&mut state, &mut ui, KeyCode::KeyN, true));
+}
+
+#[test]
+fn the_spawn_menu_command_leaves_the_pause_menu() {
+    let (mut state, sim, mut ui) = (State::default(), simulation(), console());
+    ui.source.set_mode(Mode::Console);
+    state.toggle_spawn_menu(&sim, &mut ui);
+    assert!(state.overlay.open && ui.source.mode() == Mode::Gameplay);
+    state.toggle_spawn_menu(&sim, &mut ui);
+    assert!(!state.overlay.open);
+}
+
+#[test]
+fn a_click_on_the_spawn_menu_takes_the_row_under_the_pointer() {
+    use crate::spawn::{Column, PanelTarget};
+    let (mut state, mut sim, mut ui) = (State::default(), simulation(), console());
+    ui.source.set_mode(Mode::Gameplay);
+    let mut game = hl2_bevy::gameplay::Gameplay::synthetic(modkit_core::World::default());
+    state.overlay.key(crate::spawn::OverlayKey::Toggle);
+    let row = PanelTarget::Row(Column::Classes, 3);
+    state.hits = vec![([1000., 900., 400., 40.], row)];
+    let mut buttons = ButtonInput::default();
+    buttons.press(bevy::prelude::MouseButton::Left);
+    let before = state.overlay.panel(true, false).classes;
+    for (pointer, takes) in [
+        (Some(glam::vec2(600., 460.)), false),
+        (None, false),
+        (Some(glam::vec2(1200., 920.)), true),
+    ] {
+        let input = hl2_bevy::extensions::UiInput {
+            keys: &ButtonInput::default(),
+            buttons: &buttons,
+            text: "",
+            wheel: 0.,
+            delta: 0.,
+            pointer,
+            cursor: &bevy::window::CursorOptions::default(),
+            selection_cancelled: false,
+        };
+        let context = &mut Context {
+            simulation: &mut sim,
+            gameplay: Some(&mut game),
+            console: Some(&mut ui),
+        };
+        state.after_ui(context, &input);
+        let cursor_row = |rows: &[crate::spawn::PanelRow]| rows.iter().position(|r| r.cursor);
+        let now = cursor_row(&state.overlay.panel(true, false).classes);
+        assert_eq!(now != cursor_row(&before), takes, "{pointer:?}");
+    }
 }

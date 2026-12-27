@@ -1,127 +1,209 @@
-//! Sprites as quads: one draw each from a pool, or many as one mesh.
+//! Persistent sprite geometry. Additive quads are drawn as one mesh per material ([`batch`]); the
+//! rest as runs: consecutive quads of one material share a mesh. Run draws have identity
+//! transforms, so they tie in the transparent sort and keep their entity order: they draw in input
+//! order, as one draw per quad did, at one upload per changed run instead of one per sprite.
+mod batch;
+mod gpu;
 use super::EffectMaterial;
 use bevy::{
-    asset::RenderAssetUsages,
-    camera::primitives::MeshAabb,
-    mesh::Indices,
-    prelude::{
-        Assets, Commands, Entity, Handle, Mesh, Mesh3d, MeshMaterial3d, Transform, Vec3, Visibility,
-    },
-    render::render_resource::PrimitiveTopology,
+    prelude::{Assets, Commands, Handle, Mesh, Vec3},
+    render::storage::ShaderBuffer,
 };
-use hl2_simulation::map_effects::Corner;
-use std::collections::BTreeMap;
+pub use gpu::{QUAD_ROWS, QuadDraw, QuadDraws, QuadGpu, install_quad_buffer};
+use hl2_simulation::projectile_visuals::Quad;
+use std::collections::{BTreeMap, BTreeSet};
 
-pub(super) struct QuadDraw {
-    pub(super) entity: Entity,
-    pub(super) mesh: Handle<Mesh>,
-    pub(super) previous: Option<hl2_simulation::projectile_visuals::Quad>,
+#[derive(Clone, Copy, PartialEq)]
+struct Geometry {
+    positions: [glam::Vec3; 4],
+    color: [u8; 4],
+    uv: [[f32; 2]; 4],
 }
-pub(super) fn mesh(
-    positions: Vec<[f32; 3]>,
-    uvs: Vec<[f32; 2]>,
-    colors: Vec<[f32; 4]>,
-    indices: Vec<u32>,
-    dynamic: bool,
-) -> Mesh {
-    let count = positions.len();
-    let mut mesh = Mesh::new(
-        PrimitiveTopology::TriangleList,
-        if dynamic {
-            RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD
-        } else {
-            RenderAssetUsages::RENDER_WORLD
-        },
-    );
-    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
-    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uvs);
-    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, vec![[0.; 2]; count]);
-    mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0., 1., 0.]; count]);
-    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
-    mesh.insert_indices(Indices::U32(indices));
-    mesh
+
+impl From<&Quad> for Geometry {
+    fn from(quad: &Quad) -> Self {
+        Self {
+            positions: quad.positions,
+            color: quad.color,
+            uv: quad.uv,
+        }
+    }
 }
-/// Many quads as one mesh, four corners each.
-pub(super) fn corners_mesh(corners: &[Corner]) -> Mesh {
-    let bevy = |p: glam::Vec3| crate::source_to_bevy(Vec3::from_array(p.to_array())).to_array();
-    let quads = (corners.len() / 4) as u32;
-    mesh(
-        corners.iter().map(|c| bevy(c.position)).collect(),
-        corners.iter().map(|c| c.uv).collect(),
-        (corners
-            .iter()
-            .map(|c| c.color.map(|part| f32::from(part) / 255.)))
-        .collect(),
-        (0..quads)
-            .flat_map(|q| [0, 1, 2, 0, 2, 3].map(|corner| q * 4 + corner))
-            .collect(),
-        true,
-    )
-}
-fn quad_mesh(quad: &hl2_simulation::projectile_visuals::Quad) -> Mesh {
-    mesh(
-        quad.positions
-            .iter()
+
+impl Geometry {
+    fn bevy_positions(&self) -> [[f32; 3]; 4] {
+        self.positions
             .map(|p| crate::source_to_bevy(Vec3::from_array(p.to_array())).to_array())
-            .collect(),
-        quad.uv.to_vec(),
-        vec![quad.color.map(|c| f32::from(c) / 255.); 4],
-        vec![0, 1, 2, 0, 2, 3],
-        true,
-    )
+    }
+    fn unit_color(&self) -> [f32; 4] {
+        self.color.map(|c| f32::from(c) / 255.)
+    }
 }
-/// Fill a pool of quad draws with this frame's quads (materials must hold each
-/// quad's material); `layer` puts them on another camera's render layer.
-pub(super) fn draw_pool(
+
+/// The effect materials by name, and the names of those whose quads are batched.
+pub(super) type Materials<'a> = (
+    &'a BTreeMap<String, Handle<EffectMaterial>>,
+    &'a BTreeSet<String>,
+);
+
+/// The sprite quads of one render layer: runs in input order, and a batch per additive material.
+#[derive(Default)]
+pub(super) struct QuadLayer {
+    runs: Vec<batch::Batch>,
+    /// The most quads the runs drew in one frame.
+    most_in_runs: usize,
+    batches: batch::Batches,
+}
+
+impl QuadLayer {
+    pub fn clear(&mut self) {
+        self.runs.clear();
+        self.most_in_runs = 0;
+        self.batches.clear();
+    }
+    /// The most quads drawn at once (runs and the batches' fullest frame), and the quads inside
+    /// batches now.
+    pub fn counts(&self) -> (usize, usize) {
+        (
+            self.most_in_runs + self.batches.most(),
+            self.batches.quads(),
+        )
+    }
+    pub fn draw(
+        &mut self,
+        commands: &mut Commands,
+        meshes: &mut Assets<Mesh>,
+        (gpu, quad_draws): (&mut QuadGpu, &mut QuadDraws),
+        quads: &[Quad],
+        materials: Materials,
+        layer: Option<usize>,
+    ) {
+        (self.batches).draw(
+            (&mut *commands, &mut *meshes),
+            (&mut *gpu, &mut *quad_draws),
+            quads,
+            materials,
+            layer,
+        );
+        let drawn = draw_runs(
+            commands,
+            meshes,
+            (gpu, quad_draws),
+            &mut self.runs,
+            quads,
+            materials,
+            layer,
+        );
+        self.most_in_runs = self.most_in_runs.max(drawn);
+    }
+}
+
+/// Presents the quad layers of the world, the miniature sky and the viewmodel, flushing dirty GPU rows once.
+pub(super) fn present_layers(
+    commands: &mut Commands,
+    (meshes, buffers): (&mut Assets<Mesh>, &mut Assets<ShaderBuffer>),
+    quad_draws: &mut QuadDraws,
+    effects: &mut super::Effects,
+    viewmodel: &[Quad],
+) {
+    let super::Effects {
+        source,
+        materials,
+        additive,
+        quads,
+        sky_quads,
+        smoke,
+        viewmodel_quads,
+        quad_gpu,
+        dust_quads,
+        dust_materials,
+        ..
+    } = effects;
+    quad_gpu.begin_frame();
+    quads.draw(
+        commands,
+        meshes,
+        (quad_gpu, quad_draws),
+        &source.quads,
+        (materials, additive),
+        None,
+    );
+    let super::smoke::Smoke {
+        quads: smoke,
+        layer,
+        ..
+    } = smoke;
+    layer.draw(
+        commands,
+        meshes,
+        (quad_gpu, quad_draws),
+        smoke.shown(),
+        (materials, additive),
+        None,
+    );
+    // The miniature sky's, which its own camera draws.
+    sky_quads.draw(
+        commands,
+        meshes,
+        (quad_gpu, quad_draws),
+        &source.sky_quads,
+        (materials, additive),
+        Some(4),
+    );
+    // The draw batches now own the geometry. Reuse the dust material strings
+    // instead of allocating hundreds each frame before the source quads clear.
+    for q in &mut source.quads[dust_quads.clone()] {
+        dust_materials.push(std::mem::take(&mut q.material));
+    }
+    // Viewmodel quads (placed against the gun) are never batched by material, only run.
+    let unbatched = BTreeSet::new();
+    viewmodel_quads.draw(
+        commands,
+        meshes,
+        (quad_gpu, quad_draws),
+        viewmodel,
+        (materials, &unbatched),
+        Some(1),
+    );
+    quad_gpu.flush(buffers);
+}
+
+/// Draws the quads whose material is not in `batched`, consecutive quads of one material sharing
+/// a draw (split at [`gpu::MAX_BUCKET`]), in input order; returns how many quads it drew.
+fn draw_runs(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
-    pool: &mut Vec<QuadDraw>,
-    quads: &[hl2_simulation::projectile_visuals::Quad],
-    materials: &BTreeMap<String, Handle<EffectMaterial>>,
+    (gpu, quad_draws): (&mut QuadGpu, &mut QuadDraws),
+    runs: &mut Vec<batch::Batch>,
+    quads: &[Quad],
+    (materials, batched): Materials,
     layer: Option<usize>,
-) {
-    let mut used = 0;
-    for quad in quads {
-        let Some(material) = materials.get(&quad.material).cloned() else {
+) -> usize {
+    let (mut used, mut drawn) = (0, 0);
+    let mut current: Option<&str> = None;
+    for quad in quads.iter().filter(|q| !batched.contains(&q.material)) {
+        let Some(material) = materials.get(&quad.material) else {
             continue;
         };
-        if used == pool.len() {
-            let mesh = meshes.add(quad_mesh(quad));
-            let mut entity = commands.spawn((
-                crate::campaign::MapOwned,
-                Mesh3d(mesh.clone()),
-                MeshMaterial3d(material.clone()),
-                Transform::IDENTITY,
-            ));
-            if let Some(layer) = layer {
-                entity.insert(bevy::camera::visibility::RenderLayers::layer(layer));
+        if current != Some(quad.material.as_str()) || runs[used - 1].is_full() {
+            if used == runs.len() {
+                runs.push(batch::Batch::spawn(commands, material, layer));
             }
-            pool.push(QuadDraw {
-                entity: entity.id(),
-                mesh,
-                previous: None,
-            });
+            runs[used].start(material);
+            used += 1;
+            current = Some(&quad.material);
         }
-        let slot = &mut pool[used];
-        used += 1;
-        if slot.previous.as_ref() != Some(quad) {
-            let mesh = quad_mesh(quad);
-            let bounds = mesh.get_aabb();
-            if let Some(mut old) = meshes.get_mut(&slot.mesh) {
-                *old = mesh;
-            }
-            if let (Some(bounds), Ok(mut cmd)) = (bounds, commands.get_entity(slot.entity)) {
-                cmd.insert(bounds);
-            }
-            slot.previous = Some(quad.clone());
-        }
-        if let Ok(mut cmd) = commands.get_entity(slot.entity) {
-            cmd.insert((MeshMaterial3d(material), Visibility::Visible));
-        }
+        runs[used - 1].push(quad);
+        drawn += 1;
     }
-    for slot in pool.iter().skip(used) {
-        if let Ok(mut cmd) = commands.get_entity(slot.entity) {
-            cmd.insert(Visibility::Hidden);
-        }
+    for run in &mut runs[used..] {
+        run.empty();
     }
+    for run in runs.iter_mut() {
+        run.present(commands, meshes, gpu, quad_draws);
+    }
+    drawn
 }
+
+#[cfg(test)]
+mod tests;

@@ -74,6 +74,30 @@ impl Gameplay {
         input
     }
 
+    /// After his own move: what the water makes of it. `depth` and `velocity` are those before it.
+    pub(crate) fn after_move(&mut self, depth: u8, velocity: Vec3, player: &Player) {
+        let sounds = &mut self.scene.sounds;
+        self.body.wet.after_move(depth, player, sounds);
+        if (depth == 0) != (player.water == 0) && !player.dead {
+            let fell = velocity
+                .truncate()
+                .length()
+                .hypot(player.landed.unwrap_or(0.));
+            let speed = velocity.length().max(player.velocity.length()).max(fell);
+            self.scene.player_splash(player.feet, speed);
+        }
+    }
+
+    /// He flies through walls or sits in a vehicle: no sprint, no breather and dry ears.
+    pub(crate) fn body_rests(&mut self, player: &Player) {
+        let now = self.scene.time;
+        if let Some(power) = self.scene.flashlight.power() {
+            self.body.pace.stop(power, now);
+            power.set(Device::Breather, false, now);
+        }
+        self.body.wet.before_move(player, &mut self.scene.sounds);
+    }
+
     /// CategorizeGroundSurface for the next movement step: the surfaceprop of the
     /// face under the feet (the same lookup as the footsteps), or the defaults when
     /// nothing is found or the surface table is not loaded.
