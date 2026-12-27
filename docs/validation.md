@@ -1,5 +1,67 @@
 # Local validation — 2026-10-05
 
+## Two order checks and a reflection control (2026-12-27)
+
+### Gallery receivers
+
+Use the reduced vehicle map and battle fixture with its stationary
+target, removing most NPCs and items as in the owned APC test.
+Instead of commanding the template or driver, add one to the gallery
+counter on updates 1–7, 101 and 121. One update is 15 ms. Check the
+authored inputs and the receiver states independently.
+
+| Update | Result at b38e1bfb and c9bc6d7b |
+| --- | --- |
+| 100 | Seven additions, vehicle and driver still pending |
+| 101 | End relay and APC relay both triggered |
+| 121 | Ninth addition, counter stays at eight, no second departure |
+| 168, 182 | Template spawns, then the driver receives StartForward |
+| 756, 875, 980, 1085, 1190 | First sightings of five distinct guided projectile IDs |
+| 1290 | Bullseye dead, barrier brush, gun and control volume still live |
+| 1291 | All three removed and driver hostile to player |
+| 1297, 1304, 1424 | Motion, explosion and push disable inputs arrive |
+
+All 33 sampled states matched, including car position. The same 60
+selected lines occurred on the same updates but 35 positions in
+the trace differed. The eight bullseye deliveries at 1291 reverse
+order. Keep the two PlaySound deliveries. One output names two
+ambient entities with the same cue at different heights. A repeated
+target name alone cannot identify duplicate firing or prove playback.
+
+### Food queue
+
+At 0.21 s in the saved station 02 door runs, session 84 sent
+Activate then ordered citizens 2, 1, 3. Session 87 sent 3, 1, 2
+then Activate. At ticks 160, 240 and 330, all four hint assignments
+agreed. Three actors had settled. The fourth held a hint but was
+still walking. There is no immediate state sample or confirmed
+build identity. Preserve the chronological trace as well as counts.
+
+### Coast 03 mirror
+
+For a controlled check of b38e1bfb, use eye (2560, −64, 192),
+yaw 90°, zero pitch and roll, 1280 × 720, vertical FOV 59.84044°.
+Hold visibility and animation time fixed. Compare full and cropped
+mirrors with identical settings. In the main frame measured from
+the upper left, inspect the following pixel centers.
+
+| Pixel | Expected face | Range | Nominal mirror row |
+| --- | --- | --- | --- |
+| 640.5, 645.5 | 4052 | 462.43 | 105.96 |
+| 640.5, 486.5 | 4051 | 968.67 | 332.09 |
+
+These faces meet at the same height but have separate material
+keys. Both have cluster 6 references and lie before the nominal
+fog start at these samples. If the nearest draw sets the shared
+viewport, the predicted upper bound is 272 rows on a 1024-square
+target. The second sample would fall outside even allowing for
+the normal texture. Verify actual draw selection, depth, sampled
+coordinates and reflection weight before inferring a visible error.
+
+The Simple option can leave forced reflection active. The grouped
+transmission counter includes other work. Record active cameras
+and viewport directly, then measure frame time without captures.
+
 ## Reading the session 84 and 87 regression pictures (2026-12-27)
 
 The saved batches contain 26 pairs. Ten are primary views, ten

@@ -1,5 +1,19 @@
 # STATUS
 
+## Gallery response and coast reflection check (2026-12-27)
+
+A reduced Canals 01a test on b38e1bfb and c9bc6d7b connected
+the eighth counter addition to the APC departure, five guided
+projectiles, bullseye death, gun removal and hostility toward
+the player. All 33 sampled states matched across revisions.
+The test supplied the additions. Continuous play from the first
+gallery encounter through a cleared exit remains unverified.
+
+For Coast 03, the road profile puts a second group of water faces
+beyond full fog. Validation gives a closer two-surface check
+for the mirror viewport. The predicted loss of coverage and the
+cost of the cropped view both need a rendering measurement.
+
 ## Session 87 capture comparison and platform coverage (2026-12-27)
 
 The plaza and weapons captures are about 1.9% darker on average.

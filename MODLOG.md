@@ -1,5 +1,26 @@
 # MODLOG
 
+## 2026-12-27 · Gallery receivers, queue order and water coverage
+
+- Agent/model — Codex Desktop, GPT-6 family only. The endpoint
+  reviewer checked water geometry and the guard reviewer checked
+  the station food queue.
+- Changed — Documented the APC response to the gallery counter,
+  station queue assignments and a coast reflection test.
+- Why — An outgoing relay cannot demonstrate vehicle movement.
+  Sorted trace summaries also discard differences in delivery order.
+- Tested how — Ran paired Windows simulation library tests with
+  the owned Canals 01a map. Rechecked ordered station traces,
+  three queue snapshots, coast geometry and projection math.
+- Result — Both APC runs reached gun removal one tick after the
+  bullseye died. The station queue had the same sampled assignments
+  despite different activation order. A closer coast view gives a
+  candidate for checking two water surfaces before fog starts.
+- Still open — No new game session, capture or timing. No assertion
+  about hearing a sound, clearing the gallery or a visible defect.
+- Next — Check both water draws against a full mirror and preserve
+  actor identities and actual order through the next play test.
+
 ## 2026-12-27 · Interpret the saved image comparisons and CI results
 
 - Agent/model — Codex Desktop, GPT-6 family only. The chronology
