@@ -1506,6 +1506,9 @@ def check_options_status():
     parts = []
     for case, tab in (("mouse", "Mouse"), ("audio", "Audio"), ("advanced", "Video")):
         frames = frames_of(f"bevy-options-status-{case}")
+        if case == "advanced" and SYSTEM == "Windows":
+            # The DirectX rows, shown on Windows alone, put Shader detail 54 pixels higher.
+            frames[-1]["ui"][0]["input"]["pointer"][1] -= 54
         frames[-1]["shot"] = {"name": case}
         parts.append(Part(case, frames, leave_options(case == "advanced"),
                           lambda run, prefix, case=case, tab=tab: look(case, tab, run, prefix)))
