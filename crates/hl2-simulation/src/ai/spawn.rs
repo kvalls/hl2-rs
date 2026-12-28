@@ -340,18 +340,33 @@ pub fn required_pool_dependencies<'a>(
     }
     (npcs.into_iter().collect(), gibs.into_iter().collect())
 }
-/// Append hidden pool templates for `extra_labels` plus runtime NPC/raggib dependencies
-/// required by entities already in `world` or `extra_labels` without duplicating labels.
+/// The class of the NPCs that an entity of the map makes: an npc_maker's, the manhacks on a cop's
+/// belt and the crabs in a canister. The map itself may hold none of them.
+fn makes(e: &modkit_core::Entity) -> Option<String> {
+    match e.class() {
+        "npc_maker" => Some(e.get("NPCType")?.trim().to_lowercase()),
+        "npc_metropolice" => {
+            let manhacks: i32 = e.get("manhacks")?.trim().parse().ok()?;
+            (manhacks > 0).then(|| "npc_manhack".into())
+        }
+        "env_headcrabcanister" => Some(crate::headcrab_canisters::crab_class(e).into()),
+        _ => None,
+    }
+}
+/// Append hidden pool templates for `extra_labels`, for what the entities in `world` make, and
+/// for the NPCs and raggibs that both turn into, without duplicating labels.
 pub fn append_required_pool(
     world: &mut modkit_core::World,
     extra_labels: &std::collections::BTreeSet<String>,
 ) {
+    let made: Vec<String> = world.entities.iter().filter_map(makes).collect();
+    let made = || made.iter().map(String::as_str);
     let (dep_labels, dep_gibs) = {
         let entity_classes = world.entities.iter().map(|e| e.class());
         let extra_classes = extra_labels
             .iter()
             .flat_map(|label| [label.as_str(), spawn_class(label).0]);
-        required_pool_dependencies(entity_classes.chain(extra_classes))
+        required_pool_dependencies(entity_classes.chain(extra_classes).chain(made()))
     };
     for label in extra_labels {
         if templates(world, label).is_empty() {
@@ -362,7 +377,7 @@ pub fn append_required_pool(
             }
         }
     }
-    for dep in dep_labels {
+    for dep in dep_labels.into_iter().chain(made()) {
         if !extra_labels.contains(dep) && templates(world, dep).is_empty() {
             if let Some(entity) = template_entity(dep, 0) {
                 world.entities.push(entity);
@@ -1030,6 +1045,36 @@ mod tests {
         assert!(can_late_precache("npc_vortigaunt"));
         assert!(!can_late_precache("npc_not_a_real_class"));
         assert!(template_entity("prop_physics", 0).is_none());
+    }
+    #[test]
+    fn what_the_map_makes_is_in_the_pool() {
+        let entity = |pairs: &[(&str, &str)]| modkit_core::Entity {
+            properties: (pairs.iter())
+                .map(|(k, v)| ((*k).into(), (*v).into()))
+                .collect(),
+        };
+        let mut world = modkit_core::World {
+            entities: vec![
+                entity(&[("classname", "npc_maker"), ("NPCType", "npc_Crow")]),
+                entity(&[("classname", "npc_maker"), ("NPCType", "npc_crow")]),
+                entity(&[("classname", "npc_maker"), ("NPCType", "npc_fastzombie")]),
+                entity(&[("classname", "npc_metropolice"), ("manhacks", "1")]),
+                entity(&[("classname", "npc_metropolice"), ("manhacks", "0")]),
+                entity(&[("classname", "env_headcrabcanister"), ("HeadcrabType", "2")]),
+            ],
+            ..Default::default()
+        };
+        append_required_pool(&mut world, &std::collections::BTreeSet::new());
+        for (class, count) in [
+            ("npc_crow", 1),
+            ("npc_fastzombie", 1),
+            ("npc_headcrab_fast", 1),
+            ("npc_manhack", 1),
+            ("npc_headcrab_poison", 1),
+            ("npc_headcrab", 0),
+        ] {
+            assert_eq!(templates(&world, class).len(), count, "{class}");
+        }
     }
     #[test]
     fn append_required_pool_adds_only_needed_dependencies_without_duplicates() {

@@ -24,6 +24,13 @@ these rules. STATUS.md says which maps are done and which one is next.
 - **Compare everything:** entity events with their times, each character's animations, places and
   headings, sounds, health and rounds at the end of a stretch, and pictures. Look at pictures of
   every map: events can match while a floor is magenta.
+- **Look at what is there, not only at events** (owner, 2026-12-28). Events in retail's order do not show that somebody
+  stands with crossed arms, that a poster is gone or that nothing flies past. For each map list its NPCs, animals,
+  vehicles, posters and animated props from the map file, and look at every one of them in both games: is it there, what
+  does it do, what comes along over the level change. A map is finished only after that.
+- **Read the `Unimplemented entity input:` lines** that every run writes at its end. Each names something the map asked
+  for and our build did not do: `npc_maker.missing-template` stood there for every NPC that no maker made. Explain each
+  line or fix it before the map counts as finished.
 - **Fix before moving on.** What stops the player comes first, then what differs, then the next map.
 - **Keep little.** For each map and game: a short video, the key pictures and the notes, in the
   ignored `artifacts/`. Delete your own raw frames, demos and decoded logs after the comparison.

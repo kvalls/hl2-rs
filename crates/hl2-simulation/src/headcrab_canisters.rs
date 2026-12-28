@@ -12,7 +12,7 @@ use crate::physics::Physics;
 use crate::projectiles::{Attacker, Damage, DamageTarget};
 use crate::sounds::{PatchOp, SoundRequest};
 use glam::{Quat, Vec3};
-use modkit_core::World;
+use modkit_core::{Entity, World};
 use std::collections::BTreeMap;
 
 pub const SF_NO_IMPACT_SOUND: u32 = 0x1;
@@ -42,6 +42,13 @@ pub const SOUNDS: [&str; 6] = [
 ];
 
 const HEADCRAB_CLASSES: [&str; 3] = ["npc_headcrab", "npc_headcrab_fast", "npc_headcrab_poison"];
+fn crab_type(canister: &Entity) -> usize {
+    (number(canister, "HeadcrabType", 0.) as i32).clamp(0, 2) as usize
+}
+/// The class of the crabs that an env_headcrabcanister holds.
+pub fn crab_class(canister: &Entity) -> &'static str {
+    HEADCRAB_CLASSES[crab_type(canister)]
+}
 /// SDK ROTATION_SPEED: the canister spins about its local X axis in flight.
 const ROTATION_SPEED: f32 = 90.0;
 /// SDK ENV_HEADCRABCANISTER_INCOMING_SOUND_TIME.
@@ -201,7 +208,7 @@ impl HeadcrabCanisters {
                 flight_speed: number(e, "FlightSpeed", 0.),
                 damage: number(e, "Damage", 0.),
                 damage_radius: number(e, "DamageRadius", 0.),
-                headcrab_type: (number(e, "HeadcrabType", 0.) as i32).clamp(0, 2) as usize,
+                headcrab_type: crab_type(e),
                 headcrabs_left: number(e, "HeadcrabCount", 0.) as i32,
                 next_crab_at: None,
                 open_done_at: None,
