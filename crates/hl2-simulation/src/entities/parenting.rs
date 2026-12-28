@@ -49,6 +49,12 @@ impl Followed {
     }
 }
 
+/// An attachment's matrix in its model as a frame without scale, on a model drawn at `scale`.
+fn attachment_frame(local: Mat4, scale: f32) -> Mat4 {
+    let (_, rotation, translation) = local.to_scale_rotation_translation();
+    Mat4::from_rotation_translation(rotation.normalize(), translation * scale)
+}
+
 impl Scene {
     /// Removing a Source entity also removes any children still attached to it.
     pub(crate) fn remove_entity(&mut self, id: usize) {
@@ -159,13 +165,7 @@ impl Scene {
             .into_iter()
             .map(|a| {
                 let local = rig.attachment_matrix(&matrices, a?)?;
-                let (_, rotation, translation) = local.to_scale_rotation_translation();
-                Some(
-                    base * Mat4::from_rotation_translation(
-                        rotation.normalize(),
-                        translation * instance.scale,
-                    ),
-                )
+                Some(base * attachment_frame(local, instance.scale))
             })
             .collect()
     }
@@ -348,6 +348,26 @@ impl Scene {
                 parent.followed = followed;
             }
         }
+    }
+
+    /// Where `id` is when the model it hangs on (by `attachment`) stands at `root` posed as
+    /// `matrices`: a host that draws the parent between two ticks places it on that skeleton, as
+    /// Source's client does (CalcAbsolutePosition on the parent's bones of the frame).
+    pub fn hung_pose(
+        &self,
+        id: usize,
+        (rig, scale): (&modkit_core::animation::Rig, f32),
+        root: (Vec3, Quat),
+        matrices: &[Mat4],
+    ) -> Option<(Vec3, Quat)> {
+        let parent = self.states.get(id)?.parent.as_ref()?;
+        let attachment = rig.attachment(parent.attachment.as_deref()?)?;
+        let frame = attachment_frame(rig.attachment_matrix(matrices, attachment)?, scale);
+        let pose = Mat4::from_rotation_translation(root.1, root.0)
+            * frame
+            * Mat4::from_rotation_translation(parent.rotation, parent.origin);
+        let (_, rotation, origin) = pose.to_scale_rotation_translation();
+        Some((origin, rotation.normalize()))
     }
 
     /// A door's or linear mover's travel from its closed pose, in its own frame.

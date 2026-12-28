@@ -68,14 +68,24 @@ pub struct ActorPoses {
 
 impl ActorPoses {
     pub(crate) fn held(&self, map: &str, id: usize, key: &str) -> Option<Arc<Vec<Mat4>>> {
+        self.holding(map, id, key).map(|p| p.matrices.clone())
+    }
+    /// `held` when it is the pose of `stamp`: the one drawn this frame.
+    pub(super) fn held_at(
+        &self,
+        map: &str,
+        id: usize,
+        key: &str,
+        stamp: &PoseStamp,
+    ) -> Option<Arc<Vec<Mat4>>> {
+        let held = self.holding(map, id, key)?;
+        (held.stamp == *stamp).then(|| held.matrices.clone())
+    }
+    fn holding(&self, map: &str, id: usize, key: &str) -> Option<&HeldPose> {
         if self.map != map {
             return None;
         }
-        self.poses
-            .get(&id)?
-            .iter()
-            .find(|p| p.rig == key)
-            .map(|p| p.matrices.clone())
+        self.poses.get(&id)?.iter().find(|p| p.rig == key)
     }
     /// Entity `id`'s skeleton on the rig named `rig_key` for `stamp`, composed only when no
     /// skeleton with this stamp is held.

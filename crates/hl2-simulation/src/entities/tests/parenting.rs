@@ -74,6 +74,13 @@ fn props_parent_to_entities_and_follow_animated_attachments() {
     assert!(scene.states[2]
         .origin
         .abs_diff_eq(Vec3::new(112., 0., 64.), 1e-4));
+    // A host that draws him elsewhere, his head raised, finds the helmet on that skeleton.
+    let rig = &w.rigs["barney.mdl#0"];
+    let raised = [Mat4::from_translation(Vec3::new(0., 0., 5.))];
+    let root = (Vec3::new(100., 7., 0.), Quat::IDENTITY);
+    let (at, _) = scene.hung_pose(2, (rig, 1.), root, &raised).unwrap();
+    assert!(at.abs_diff_eq(Vec3::new(102., 7., 69.), 1e-4), "{at}");
+    assert!(scene.hung_pose(1, (rig, 1.), root, &raised).is_none());
     // He walks after the scene's tick: the helmet is on his head in the same tick.
     let key = crate::npc::GoalKey {
         scene: 0,

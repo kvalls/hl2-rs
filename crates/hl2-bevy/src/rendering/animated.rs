@@ -6,7 +6,9 @@ use super::{
 use bevy::{
     camera::primitives::{Aabb, MeshAabb},
     mesh::{Mesh, Mesh3d, morph::MeshMorphWeights},
-    prelude::{Assets, Component, Entity, Mut, Query, Res, ResMut, Transform, With, Without},
+    prelude::{
+        Assets, Component, Entity, Local, Mut, Query, Res, ResMut, Transform, With, Without,
+    },
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -91,11 +93,13 @@ impl AnimatedMesh {
 }
 
 /// Facial flex models, the eyes, shared actor skeletons, and mesh assets for animation.
-type AnimationInputs<'w> = (
+type AnimationInputs<'w, 's> = (
     Option<Res<'w, FlexModels>>,
     Option<Res<'w, crate::eyes::Eyes>>,
     ResMut<'w, actor_poses::ActorPoses>,
     ResMut<'w, Assets<Mesh>>,
+    // What hangs on an attachment this frame.
+    Local<'s, Vec<Entity>>,
 );
 
 type JointTransforms<'w, 's> = Query<
@@ -246,10 +250,10 @@ pub fn present_entities(
     mut joints: JointTransforms,
     mut animations: AnimatedQueries,
     (performance, isolation, blend, visibility, warmup): AnimationContext,
-    (flex_models, eyes, mut actor_poses, mut meshes): AnimationInputs,
+    (flex_models, eyes, mut actor_poses, mut meshes, mut hung): AnimationInputs,
 ) {
     let _timing = crate::performance::scope(performance.as_deref(), "animation");
-    placement::place_entities(&mut entities, &game, &sim, blend.as_deref());
+    placement::place_entities(&mut entities, &game, &sim, blend.as_deref(), &mut hung);
     let warming = warmup.as_deref().is_some_and(|w| w.active());
     let pvs_stable = !warming
         && visibility
@@ -325,6 +329,13 @@ pub fn present_entities(
             (sampled, &mut joints, &mut updated_joints, &mut meshes),
         );
     }
+    placement::place_on_skeletons(
+        &mut entities,
+        (&game, &sim),
+        blend.as_deref(),
+        &actor_poses,
+        &hung,
+    );
     if let Some(p) = performance.as_deref() {
         p.record_ms("face_flex", flex_duration.as_secs_f64() * 1000.);
     }
