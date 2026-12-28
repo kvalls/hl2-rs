@@ -3,11 +3,14 @@
 //! OnObstructionPreSteer, OnFailedSteer, CalculateDeflection, PrependLocalAvoidance and
 //! OnMoveBlocked; retail server.dll keeps `ai_no_steer` and the navigator's
 //! `m_flTimeLastAvoidanceTriangulate`). In order: slide along an NPC's hit normal, prepend
-//! a triangulated detour to the path (once per think), skip a reducible waypoint nearer
-//! than a hull width; otherwise the move stays blocked and the schedule retries.
+//! a triangulated detour to the path (once per think) or else a way around (`around`), skip a
+//! reducible waypoint nearer than a hull width; otherwise the move stays blocked and the
+//! schedule retries.
 //!
-//! Not modeled: the plane solver's steering (MoveCalcSteer) that runs before these, and the
-//! same handling for world and entity obstructions, which keep the stale-link path.
+//! Not modeled: the plane solver's steering (`ai_planesolver.cpp`, MoveCalcSteer) that runs
+//! before these and turns early, a second ahead; `around` stands in for it where nothing else
+//! gets past. The same handling for world and entity obstructions, which keep the stale-link
+//! path.
 
 use super::graph::triangulate;
 use super::{links, tolerance, Actor, Controller, Goal, Route};
@@ -17,6 +20,8 @@ use glam::Vec3;
 /// OnFailedSteer takes the deflection only while it stays this close to the wanted
 /// direction (2D dot product).
 const DEFLECTION_MIN_DOT: f32 = 0.7;
+/// How far `around` steps aside at most, in half hull widths.
+const SIDESTEPS: usize = 6;
 
 /// What the motor does with a blocked substep.
 enum Steer {
@@ -203,7 +208,8 @@ fn deflection(direction: Vec3, normal: Vec3) -> Option<Vec3> {
 
 /// PrependLocalAvoidance: a triangulated detour to the current waypoint, first backing a
 /// hull's width away from it when the obstruction is nearer than half a hull. This
-/// interval's move toward the detour's first point must be clear.
+/// interval's move toward the detour's first point must be clear. Without a triangle: the way
+/// `around`, unless the actor is on a detour already.
 fn prepend_avoidance<W: NpcCollisionWorld>(
     world: &W,
     actor: &Actor,
@@ -231,17 +237,55 @@ fn prepend_avoidance<W: NpcCollisionWorld>(
             points.push(from);
         }
     }
-    let Some(apex) = triangulate::apex(world, actor, (from, waypoint), query) else {
-        return false;
-    };
-    points.push(apex);
-    let toward = points[0] - step.start;
-    let test = step.start + toward.clamp_length_max(step.amount);
-    if !npc_probe::ground_move(world, step.start, test, actor.ground, query).completed {
+    if let Some(apex) = triangulate::apex(world, actor, (from, waypoint), query) {
+        points.push(apex);
+        let toward = points[0] - step.start;
+        let test = step.start + toward.clamp_length_max(step.amount);
+        if npc_probe::ground_move(world, step.start, test, actor.ground, query).completed {
+            insert_detour(&mut goal.route, goal.next, &points);
+            return true;
+        }
+    }
+    if goal.next < goal.route.detour_end {
         return false;
     }
+    let Some(points) = around(world, actor, (step.start, waypoint), query) else {
+        return false;
+    };
     insert_detour(&mut goal.route, goal.next, &points);
     true
+}
+
+/// The way around someone whom no triangle passes: aside, half a hull at a time and to the nearer
+/// side, until two hull widths ahead and the way from there to the waypoint are clear. The plane
+/// solver looks for a clear direction in a wide arc in each think (270 degrees, 340 against the
+/// obstruction); here the whole way becomes a detour. None when there is no room, or when someone
+/// stands on the waypoint itself.
+fn around<W: NpcCollisionWorld>(
+    world: &W,
+    actor: &Actor,
+    (start, waypoint): (Vec3, Vec3),
+    query: Query<'_>,
+) -> Option<[Vec3; 2]> {
+    let ahead = (waypoint - start).truncate();
+    let forward = ahead.normalize_or_zero().extend(0.);
+    let side = forward.cross(Vec3::Z);
+    let hull = actor.ground.hull;
+    let width = hull.maxs.x - hull.mins.x;
+    let past_it = ahead.length().min(2. * width);
+    let clear = |from: Vec3, to: Vec3| {
+        let moved = npc_probe::ground_move(world, from, to, actor.ground, query);
+        moved.completed.then_some(moved.end)
+    };
+    (1..=SIDESTEPS).find_map(|steps| {
+        let out = side * (steps as f32 * 0.5 * width);
+        [out, -out].into_iter().find_map(|out| {
+            let beside = clear(start, start + out)?;
+            let past = clear(beside, beside + forward * past_it)?;
+            clear(past, past + (waypoint - past).clamp_length_max(2. * width))?;
+            Some([beside, past])
+        })
+    })
 }
 
 /// The detour's waypoints go in before `next`; the waypoint it leads to counts as a detour
@@ -291,7 +335,8 @@ fn skip_near_waypoint(actor: &Actor, goal: &mut Goal, feet: Vec3) -> bool {
 mod tests {
     use super::super::tests::{cube, key, make_controller, pose, request, world};
     use super::*;
-    use crate::npc_probe::{Hull, HullTrace, Stop};
+    use crate::npc::normal_human;
+    use crate::npc_probe::{ActorHull, Hull, HullTrace, Stop};
     use crate::physics::Physics;
     use std::cell::RefCell;
 
@@ -329,6 +374,51 @@ mod tests {
                 && stop.hit.entity.is_none()));
         }
         assert!(open.1.borrow().is_empty(), "a route's probes are not told");
+    }
+
+    /// Ten seconds of a walk from the origin among people who stand: where it ends, how far
+    /// it went off to the left, and whether it arrived.
+    fn walk_among(physics: &Physics, others: &[Vec3], target: Vec3) -> (Vec3, f32, bool) {
+        let hull = normal_human(1., 18., 1.).unwrap().hull;
+        let others: Vec<_> = others
+            .iter()
+            .enumerate()
+            .map(|(i, &feet)| ActorHull {
+                entity: Some(8 + i),
+                feet,
+                hull,
+            })
+            .collect();
+        let mut controller = make_controller(None);
+        let (mut feet, mut left) = (Vec3::ZERO, 0f32);
+        controller.request(key(1), request(target), pose(feet), physics, &[]);
+        for _ in 0..200 {
+            let updates = controller.tick(physics, &[pose(feet)], &others, 0.05, false);
+            feet = updates.last().map_or(feet, |update| update.feet);
+            left = left.max(feet.y);
+        }
+        let arrived = controller.status(key(1)).unwrap().is_arrived();
+        (feet, left, arrived)
+    }
+
+    #[test]
+    fn someone_held_between_two_others_and_a_bench_steps_out_sideways() {
+        // The plaza of d1_trainstation_02: one waits for the seat that the other stands on, a
+        // third is close behind him, and the bench is on his right.
+        let bench = cube(Vec3::new(-60., -40., 0.), Vec3::new(60., -14., 40.));
+        let physics = Physics::new(&world(vec![bench]));
+        let others = [Vec3::new(26.4, 16., 0.), Vec3::new(-26.4, 0., 0.)];
+        let (feet, left, arrived) = walk_among(&physics, &others, Vec3::X * 200.);
+        assert!(arrived, "at {feet}");
+        assert!((42. ..70.).contains(&left), "{left}");
+    }
+
+    #[test]
+    fn a_place_that_someone_stands_on_is_not_circled() {
+        let physics = Physics::new(&world(vec![]));
+        let taken = Vec3::X * 60.;
+        let (feet, left, arrived) = walk_among(&physics, &[taken], taken);
+        assert!(!arrived && left < 14. && feet.x < 35., "{arrived} {left} {feet}");
     }
 
     #[test]
