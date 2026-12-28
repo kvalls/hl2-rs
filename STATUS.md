@@ -15,6 +15,10 @@ each other for good (first version of a fix: branch `wip/sidestep-20261228`, one
 `campaign_squad`: Barney loses 5 health when he arrives in `d3_c17_09`, cause not known. The other 68 gameplay and all 34
 UI replays pass: `ONLY="test_manhacks campaign_squad" python scripts/checks/replays.py` repeats the two.
 
+Next, before those two replays (owner, 2026-12-28): every replay and every walk through a map fails by itself when its
+log has an `Unimplemented entity input:` line that is not on a recorded list, and the walks take their maps from
+`test-inputs/routes`, so that none is forgotten. Until then somebody has to read those lines.
+
 `d1_trainstation_03` can be walked to its exit again (2026-12-27): the woman who looks out of the kitchen on the
 first floor lets the player in. `Deactivate` of a busy goal lets everybody go whom the goal names, also when it never
 was active; since the day before such a goal ignored it. Five maps have goals like that; this one and
