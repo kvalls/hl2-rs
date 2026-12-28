@@ -152,13 +152,13 @@ impl Impacts {
         }
         let now = scene.time;
         let states = &scene.states;
+        // What is no entity of the map (a fragment, a grenade) lives as long as its body.
+        let alive = |id: usize| match states.get(id) {
+            Some(state) => !state.killed,
+            None => physics.dynamic.contains_key(&id),
+        };
         let mut requests = Vec::new();
-        scene.scrapes.update(
-            &events,
-            |id| states.get(id).is_some_and(|s| !s.killed),
-            now,
-            &mut requests,
-        );
+        scene.scrapes.update(&events, alive, now, &mut requests);
         scene.sounds.extend(requests);
     }
 }

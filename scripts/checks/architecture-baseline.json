@@ -125,7 +125,7 @@
  },
  "functions": {
   "crates/hl2-bevy/src/audio.rs::queue": [
-   171
+   121
   ],
   "crates/hl2-bevy/src/effects.rs::viewmodel_quads": [
    172
@@ -271,11 +271,11 @@
  },
  "min_tests": {
   "hl2-advanced-options": 62,
-  "hl2-bevy": 549,
+  "hl2-bevy": 556,
   "hl2-debug": 222,
   "hl2-map-edit": 41,
   "hl2-map-extensions": 290,
-  "hl2-simulation": 1798,
+  "hl2-simulation": 1804,
   "hl2-ui": 403,
   "modkit-core": 131,
   "source-assets": 202,

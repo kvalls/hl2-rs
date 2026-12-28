@@ -13,7 +13,8 @@ pub const MIN_ENERGY: f32 = 75.;
 pub const ENERGY_VOLUME_SCALE: f32 = 1. / 15500.;
 /// Quietest sustained scrape (`1.0 / 128.0` in `PhysFrictionSound`).
 pub const MIN_VOLUME: f32 = 1. / 128.;
-/// Minimum starting volume for a new scrape patch (`0.1` in `PhysFrictionSound`).
+/// Minimum starting volume for a new scrape patch (`0.1` in `PhysFrictionSound`), the script's
+/// volume counted in.
 pub const START_MIN_VOLUME: f32 = 0.1;
 /// Stop active scrapes after this many seconds without friction (`0.1` s in `UpdateFrictionSounds`).
 pub const STOP_AFTER: f64 = 0.1;
@@ -45,18 +46,72 @@ pub fn friction_volume(energy: f32) -> f32 {
     (energy * ENERGY_VOLUME_SCALE).powi(2).clamp(0., 1.)
 }
 
-/// Evaluates scrape pitch (`90..=110`) from normalized `volume`.
-pub fn friction_pitch(volume: f32) -> f32 {
-    90. + 20. * volume.clamp(0., 1.)
+/// What the sound script says about a scrape (`CSoundParameters`): its volume and the interval of
+/// its pitch.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScrapeCue {
+    pub volume: f32,
+    pub pitch: (f32, f32),
+}
+
+impl Default for ScrapeCue {
+    fn default() -> Self {
+        Self {
+            volume: 1.,
+            pitch: (90., 110.),
+        }
+    }
+}
+
+impl ScrapeCue {
+    /// How loud the patch plays for a friction of `volume`: `PhysFrictionSound` hands it the
+    /// script's volume times that, and the patch multiplies by the script's volume once more
+    /// (`CSoundPatch::m_flScriptVolume`).
+    pub fn loudness(self, volume: f32) -> f32 {
+        self.volume * self.volume * volume
+    }
+
+    /// The harder it scrapes, the higher.
+    pub fn pitch(self, volume: f32) -> f32 {
+        let (low, high) = self.pitch;
+        low + (high - low) * volume.clamp(0., 1.)
+    }
+
+    /// `CSoundParameters::pitch`, which a scrape starts with: drawn from the interval there, its
+    /// middle here.
+    fn first_pitch(self) -> f32 {
+        self.pitch(0.5)
+    }
 }
 
 /// Tracks up to 4 active continuous entity scrape loops and drives `PatchOp` updates/shutdowns.
 #[derive(Clone, Debug, Default)]
 pub struct ScrapeTracker {
     slots: Vec<ActiveScrape>,
+    /// The scripts of the map's scrapes by cue, in lower case; none until the host has read them.
+    cues: Option<BTreeMap<String, ScrapeCue>>,
 }
 
 impl ScrapeTracker {
+    pub fn knows_cues(&self) -> bool {
+        self.cues.is_some()
+    }
+
+    /// The sound scripts of the map's scrapes.
+    pub fn learn(&mut self, cues: impl IntoIterator<Item = (String, ScrapeCue)>) {
+        let cues = cues.into_iter();
+        self.cues = Some(
+            cues.map(|(name, cue)| (name.to_ascii_lowercase(), cue))
+                .collect(),
+        );
+    }
+
+    fn cue(&self, name: &str) -> ScrapeCue {
+        let cues = self.cues.as_ref();
+        let known = cues.and_then(|cues| cues.get(&name.to_ascii_lowercase()));
+        known.copied().unwrap_or_default()
+    }
+
     /// Updates active scrape patches for this tick's friction events and expires idle/killed ones.
     pub fn update(
         &mut self,
@@ -102,7 +157,7 @@ impl ScrapeTracker {
         out: &mut Vec<SoundRequest>,
     ) {
         let emitter = entity_emitter(event.entity);
-        let pitch = friction_pitch(volume);
+        let cue = self.cue(&event.cue);
         if let Some(idx) = self.slots.iter().position(|s| s.entity == event.entity) {
             if self.slots[idx].cue == event.cue {
                 self.slots[idx].last_update = now;
@@ -112,7 +167,7 @@ impl ScrapeTracker {
                         &event.cue,
                         emitter,
                         PatchOp::Volume {
-                            volume,
+                            volume: cue.loudness(volume),
                             seconds: RAMP_SECONDS,
                         },
                     ));
@@ -120,7 +175,7 @@ impl ScrapeTracker {
                         &event.cue,
                         emitter,
                         PatchOp::Pitch {
-                            pitch,
+                            pitch: cue.pitch(volume),
                             seconds: RAMP_SECONDS,
                         },
                     ));
@@ -130,12 +185,16 @@ impl ScrapeTracker {
             let old = self.slots.remove(idx);
             out.push(SoundRequest::patch(&old.cue, emitter, PatchOp::Destroy));
         }
-        if self.slots.len() >= MAX_SLOTS || volume <= START_MIN_VOLUME {
+        if self.slots.len() >= MAX_SLOTS || cue.volume * volume <= START_MIN_VOLUME {
             return;
         }
+        let op = PatchOp::Play {
+            volume: cue.loudness(volume),
+            pitch: cue.first_pitch(),
+        };
         out.push(SoundRequest {
             origin: Some(event.origin),
-            ..SoundRequest::patch(&event.cue, emitter, PatchOp::Play { volume, pitch })
+            ..SoundRequest::patch(&event.cue, emitter, op)
         });
         self.slots.push(ActiveScrape {
             entity: event.entity,
@@ -202,6 +261,35 @@ mod tests {
         assert!(matches!(out[0].patch, Some(PatchOp::Destroy)));
         assert_eq!(out[1].name, "Wood.ScrapeSmooth");
         assert!(matches!(out[1].patch, Some(PatchOp::Play { .. })));
+    }
+
+    #[test]
+    fn the_sound_script_says_how_loud_and_how_high_a_scrape_is() {
+        let mut tracker = ScrapeTracker::default();
+        assert!(!tracker.knows_cues());
+        let wood = ScrapeCue {
+            volume: 0.5,
+            pitch: (96., 104.),
+        };
+        tracker.learn([("Wood.ScrapeRough".to_owned(), wood)]);
+        let mut out = Vec::new();
+        // 0.19 of the full friction is 0.095 with the script's volume: too quiet to start.
+        let energy = |volume: f32| volume.sqrt() / ENERGY_VOLUME_SCALE;
+        let rough = |volume: f32| [ev(3, "wood.scraperough", energy(volume))];
+        tracker.update(&rough(0.19), |_| true, 1., &mut out);
+        assert!(out.is_empty(), "{out:?}");
+        tracker.update(&rough(1.), |_| true, 1., &mut out);
+        let start = PatchOp::Play {
+            volume: 0.25,
+            pitch: 100.,
+        };
+        assert_eq!(out.remove(0).patch, Some(start));
+        tracker.update(&rough(0.25), |_| true, 1.015, &mut out);
+        let ops = out.iter().filter_map(|r| r.patch).collect::<Vec<_>>();
+        let [PatchOp::Volume { volume, .. }, PatchOp::Pitch { pitch, .. }] = ops[..] else {
+            panic!("{ops:?}");
+        };
+        assert!((volume - 0.0625).abs() < 1e-4 && (pitch - 98.).abs() < 1e-2);
     }
 
     #[test]
@@ -351,6 +439,48 @@ mod tests {
             },
         );
         world
+    }
+
+    /// A broken board's fragment is no entity of the map: its scrape lasts as long as it slides,
+    /// starts once, and ends with it.
+    #[test]
+    fn a_sliding_fragment_scrapes_once_and_ends_when_it_rests_or_goes() {
+        use crate::{entities::Scene, gibs::GIB_ID_BASE, impacts::Impacts, physics::Physics};
+        let world = sliding_crate_world();
+        for goes in [false, true] {
+            let mut physics = Physics::new(&world);
+            let mut scene = Scene::new(&world);
+            let impacts = Impacts::default();
+            let body = physics.dynamic[&0];
+            let id = crate::physics::projectile_entity(GIB_ID_BASE + 1);
+            physics.bind_projectile_entity(body, id);
+            let mut heard = Vec::new();
+            for tick in 0..200 {
+                if tick == 10 {
+                    physics.impulse(0, Vec3::X, 250.);
+                }
+                if tick == 16 && goes {
+                    physics.remove_body(body);
+                }
+                physics.tick(0.015);
+                scene.tick(&world, Vec3::ZERO, 0.015);
+                impacts.physics_friction_sounds(&physics, &world, &mut scene);
+                heard.extend(scene.sounds.drain(..).filter_map(|s| {
+                    assert_eq!(s.emitter, Some(entity_emitter(id)));
+                    s.patch.map(|op| (tick, op))
+                }));
+            }
+            let is = |wanted: fn(&PatchOp) -> bool| {
+                let ticks = heard.iter().filter(move |(_, op)| wanted(op));
+                ticks.map(|(tick, _)| *tick).collect::<Vec<_>>()
+            };
+            let starts = is(|op| matches!(op, PatchOp::Play { .. }));
+            let ends = is(|op| matches!(op, PatchOp::Destroy));
+            assert_eq!((starts.len(), ends.len()), (1, 1), "{heard:?}");
+            assert!((10..13).contains(&starts[0]), "{heard:?}");
+            assert_eq!(ends[0] == 16, goes, "{heard:?}");
+            assert!(ends[0] >= 16, "{heard:?}");
+        }
     }
 
     #[test]

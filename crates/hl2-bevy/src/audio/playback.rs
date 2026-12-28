@@ -21,9 +21,22 @@ pub(super) struct PlayerUpdateCtx<'a, 'w, 's> {
     pub scene_time: f64,
     /// Entity states: a patch or ambient SourceEntityName follows its entity's origin.
     pub states: &'a [hl2_simulation::entities::State],
+    pub gibs: &'a hl2_simulation::gibs::Gibs,
     pub listener: glam::Vec3,
     pub paused: bool,
     pub commands: &'a mut Commands<'w, 's>,
+}
+
+impl PlayerUpdateCtx<'_, '_, '_> {
+    /// Where an emitter is now, for the patch that moves with it (CSoundPatch follows its entity).
+    fn emitter_at(&self, emitter: u64) -> Option<glam::Vec3> {
+        let id = usize::try_from(emitter).ok()?;
+        if let Some(state) = self.states.get(id) {
+            return (!state.killed).then(|| state.origin + glam::Vec3::Z * 64.);
+        }
+        let mut gibs = self.gibs.active.iter();
+        gibs.find(|gib| gib.entity() == id).map(|gib| gib.position)
+    }
 }
 
 #[derive(Clone)]
@@ -40,6 +53,17 @@ struct Wave {
     trace_key: String,
     preset: Option<u16>,
     follows: Option<(usize, glam::Vec3)>,
+}
+
+/// The mixer's class of a sound's source.
+fn mix_class(request: &SoundRequest, ambient: Option<usize>) -> &'static str {
+    if request.actor.is_some() {
+        "NPC"
+    } else if request.origin.is_none() && ambient.is_none() && !request.ui {
+        "Player"
+    } else {
+        ""
+    }
 }
 
 /// Where a sound is now that began at `origin` (walking speakers and `SourceEntityName`).
@@ -411,13 +435,7 @@ impl Audio {
         };
         let statics = ambient.is_some() || soundscape.is_some() || channel == channels::CHAN_STATIC;
         let claim = self.claim(commands, request, statics, channel)?;
-        let mix_class = if request.actor.is_some() {
-            "NPC"
-        } else if request.origin.is_none() && ambient.is_none() && !request.ui {
-            "Player"
-        } else {
-            ""
-        };
+        let mix_class = mix_class(request, ambient);
         let (gains, room_send, fold_mono) = self.start_gains(
             volume,
             &MixParams {
@@ -450,6 +468,7 @@ impl Audio {
                 .and_then(|id| self.ambient.get(&id)?.source_entity)
                 .map(|id| (id, glam::Vec3::ZERO))
         });
+        let key = request.emitter.map(|e| (e, request.name.clone()));
         let player = commands
             .spawn((
                 crate::campaign::MapOwned,
@@ -468,11 +487,15 @@ impl Audio {
                     soundlevel,
                     music,
                     ui: request.ui,
-                    emitter: request.emitter.map(|e| (e, request.name.clone())),
+                    emitter: key.clone(),
+                    patch: request.patch.is_some(),
                 },
                 voice,
             ))
             .id();
+        if let Some(key) = key {
+            self.emitters.add(player, key);
+        }
         self.record(claim, player);
         self.requested += 1;
         Some(())
@@ -520,13 +543,7 @@ impl Audio {
         let claim = self.claim(commands, request, false, channels::CHAN_VOICE)?;
         let pcm = mixer::Pcm::parse(wav.into())?;
         let soundlevel = spatial.map_or(0., |s| s.1);
-        let mix_class = if request.actor.is_some() {
-            "NPC"
-        } else if request.origin.is_none() && !request.ui {
-            "Player"
-        } else {
-            ""
-        };
+        let mix_class = mix_class(request, None);
         let (gains, room_send, fold_mono) = self.start_gains(
             volume,
             &MixParams {
@@ -566,6 +583,7 @@ impl Audio {
                     music: false,
                     ui: request.ui,
                     emitter: None,
+                    patch: false,
                 },
                 voice,
             ))
@@ -683,41 +701,26 @@ pub(super) fn update_player(
     audio: &mut Audio,
     ctx: &mut PlayerUpdateCtx<'_, '_, '_>,
 ) {
-    // CSoundPatch: the envelope drives volume and pitch (scene time, so pause holds).
-    let mut patched = false;
-    if let Some(envelope) = player
-        .emitter
-        .as_ref()
-        .and_then(|key| audio.patches.get_mut(key))
-    {
-        let (volume, pitch) = envelope.sample(ctx.scene_time);
-        if envelope.stopped {
-            if let Some(key) = &player.emitter {
-                audio.patches.remove(key);
-            }
+    // CSoundPatch: the envelope drives volume and pitch (scene time, so pause holds), and the
+    // sound ends with it.
+    let key = player.emitter.as_ref().filter(|_| player.patch);
+    if let Some(key) = key {
+        let sample = audio.patches.get_mut(key).and_then(|envelope| {
+            let sample = envelope.sample(ctx.scene_time);
+            (!envelope.stopped).then_some(sample)
+        });
+        let Some((volume, pitch)) = sample else {
+            audio.patches.remove(key);
             ctx.commands.entity(entity).try_despawn();
             return;
-        }
-        // An entity's patch moves with it (CSoundPatch follows its entity's origin).
-        let spatial = player.spatial.map(|(origin, soundlevel)| {
-            let followed = player
-                .emitter
-                .as_ref()
-                .filter(|(emitter, _)| *emitter < 1 << 40)
-                .and_then(|(emitter, _)| ctx.states.get(*emitter as usize))
-                .filter(|s| !s.killed)
-                .map_or(origin, |s| {
-                    glam::Vec3::from_array(s.origin.to_array()) + glam::Vec3::Z * 64.
-                });
-            (followed, soundlevel)
-        });
+        };
+        let spatial = (player.spatial)
+            .map(|(origin, soundlevel)| (ctx.emitter_at(key.0).unwrap_or(origin), soundlevel));
         if let Some(sink) = sink {
             audio.apply_mix(sink, volume, spatial, player, ctx.listener);
             sink.set_speed(super::wav::playback_speed(pitch));
         }
-        patched = true;
-    }
-    if !patched && let Some(sink) = sink {
+    } else if let Some(sink) = sink {
         let ambient_override = player
             .ambient
             .and_then(|id| audio.ambient_overrides.get(&id).copied());
