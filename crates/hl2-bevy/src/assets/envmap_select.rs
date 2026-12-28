@@ -54,6 +54,22 @@ impl Reflection {
     }
 }
 
+/// `$envmaptint` as the material's shader uses it. VertexLitGeneric and UnlitGeneric convert it
+/// from gamma to linear (Source SDK `materialsystem/stdshaders/vertexlitgeneric_dx9_helper.cpp`,
+/// `mathlib/color_conversion.cpp` GammaToLinear); their `$phong` path (`skin_dx9_helper.cpp`) and
+/// the world's shaders take it as authored.
+pub(super) fn shader_tint(definition: &Definition, tint: [f32; 3]) -> [f32; 3] {
+    let shader = |name| definition.shader.eq_ignore_ascii_case(name);
+    let phong = (definition.properties.get("$phong"))
+        .and_then(|v| v.trim().parse::<f32>().ok())
+        .is_some_and(|v| v.trunc() != 0.);
+    if shader("UnlitGeneric") || shader("VertexLitGeneric") && !phong {
+        tint.map(|c| if c >= 0.95 { 1. } else { c.max(0.).powf(2.2) })
+    } else {
+        tint
+    }
+}
+
 /// Scale only the environment contribution. A positive setting also gives
 /// ordinary surfaces without an authored cube a nearby map sample.
 pub(crate) fn set_strength(material: &mut super::MaterialData, strength: f32) {
@@ -174,6 +190,21 @@ mod tests {
             properties: [("$envmap".to_owned(), envmap.to_owned())].into(),
             proxies: Vec::new(),
         }
+    }
+
+    /// Barney's lenses (`models/police/metrocop_sheet`, tint 0.5) shone like skin with the
+    /// authored tint, and the station's wooden doors were too glossy.
+    #[test]
+    fn a_models_reflection_tint_is_linear_unless_phong_or_the_world_draws_it() {
+        let tint = |shader: &str, phong: &str| {
+            let mut m = material(shader, "env_cubemap");
+            m.properties.insert("$phong".into(), phong.into());
+            shader_tint(&m, [0.5, 0.96, 0.]).map(|c| (c * 1000.).round() as i32)
+        };
+        assert_eq!(tint("VertexLitGeneric", "0"), [218, 1000, 0]);
+        assert_eq!(tint("unlitgeneric", "0"), [218, 1000, 0]);
+        assert_eq!(tint("VertexlitGeneric", "1"), [500, 960, 0]);
+        assert_eq!(tint("LightmappedGeneric", "0"), [500, 960, 0]);
     }
 
     #[test]

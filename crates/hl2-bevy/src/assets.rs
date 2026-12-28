@@ -511,8 +511,8 @@ pub(super) fn metadata(definition: &Definition) -> Result<MaterialData> {
 }
 
 /// Envmap parameters with SDK lightmappedgeneric_dx9_helper.cpp defaults. Contrast and
-/// saturation are float3 in the shader (one value fills all channels); the tint is used as
-/// authored (not gamma-converted).
+/// saturation are float3 in the shader (one value fills all channels); the tint is as the
+/// material's shader uses it.
 pub(super) fn envmap_parameters(
     definition: &Definition,
     material: &mut MaterialData,
@@ -526,7 +526,7 @@ pub(super) fn envmap_parameters(
     material.diffuse_bump = blend::diffuse_bump(definition)?;
     material.ssbump = material.diffuse_bump && scalar(p, "$ssbump", 0.)? != 0.;
     material.terrain_ssbump = blend::dual_normal(definition) && scalar(p, "$ssbump", 0.)? != 0.;
-    material.envmap_tint = vector("$envmaptint", 1.)?;
+    material.envmap_tint = envmap_select::shader_tint(definition, vector("$envmaptint", 1.)?);
     material.envmap_contrast = vector("$envmapcontrast", 0.)?;
     material.envmap_saturation = vector("$envmapsaturation", 1.)?;
     material.fresnel_reflection = scalar(p, "$fresnelreflection", 1.)?;
