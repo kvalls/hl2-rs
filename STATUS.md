@@ -10,6 +10,11 @@ of `d1_trainstation_02`, Barney's helmet beside retail. Run
 `cargo test --locked -p hl2-simulation --lib -- ai::spawn gunship wash`. Read the lines
 `Unimplemented entity input:` at the end of each run's log: they had named the makers. See MODLOG 2026-12-28.
 
+Not merged into main yet: two gameplay replays fail. `test_manhacks`: people who meet face to face beside a bench block
+each other for good (first version of a fix: branch `wip/sidestep-20261228`, one of its tests still fails).
+`campaign_squad`: Barney loses 5 health when he arrives in `d3_c17_09`, cause not known. The other 68 gameplay and all 34
+UI replays pass: `ONLY="test_manhacks campaign_squad" python scripts/checks/replays.py` repeats the two.
+
 `d1_trainstation_03` can be walked to its exit again (2026-12-27): the woman who looks out of the kitchen on the
 first floor lets the player in. `Deactivate` of a busy goal lets everybody go whom the goal names, also when it never
 was active; since the day before such a goal ignored it. Five maps have goals like that; this one and

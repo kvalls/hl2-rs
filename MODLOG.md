@@ -1,5 +1,23 @@
 # MODLOG
 
+## 2026-12-28 - Replays after the owner's playtest fixes: two outcomes recorded, two open
+
+- Agent/model: Claude Code, claude-opus-5-6
+- Changed: expected outcomes of `door-inputs` and `tictactoe-use-spins-block`.
+- Why: a script that has begun is no longer begun again by its own think from the spawn, so one
+  `scripted_sequence.BeginSequence()` fewer is delivered on `d1_trainstation_02`. The event logs of both builds differ
+  in that line only.
+- Tested how: packaged build of 5a8e2867: 70 gameplay and 34 UI replays, the regression pictures beside those of
+  2026-12-27.
+- Result: 66 gameplay replays pass, the two above pass with their new outcomes; all 34 UI replays pass; the pictures show
+  the same scenes. The strict check of `partition-weapons-final` ends before its script, as on 2026-12-27.
+- Still broken or not tested: `test_manhacks` fails: two people meet face to face beside a bench of the plaza, one wants
+  the seat the other stands on, a third stands behind, and all of them step and stop for good. It is the fault of the
+  citizen at the plaza bench: the steering finds no way past when both sides need more than 39 units or are blocked.
+  `campaign_squad` fails: Barney loses 5 health within 0.4 s of arriving in `d3_c17_09`, since loose things cross level
+  changes; what hits him is **not known** (nobody shoots, nothing lies within 140 units).
+- Next: both faults, before this branch goes to main. A first version of the steering is on `wip/sidestep-20261228`.
+
 ## 2026-12-28 - NPCs that only a maker names exist again; the gunships, cars and poster of station 04; Lamarr
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`), session 89. No subagents.
