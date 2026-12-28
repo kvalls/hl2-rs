@@ -18,6 +18,18 @@ pub(crate) struct Body {
     pub at_gun: bool,
 }
 
+impl Body {
+    /// What a level change keeps: all that the game saves with him, his pace and the keys he held
+    /// among it (`m_fIsSprinting`, `m_afButtonLast`). A sprint goes on over there and ends with
+    /// the key, whenever that comes up.
+    pub fn carried(self) -> Self {
+        Self {
+            wet: self.wet.carried(),
+            ..self
+        }
+    }
+}
+
 impl Gameplay {
     /// `keys`: a person's keys ask for a speed and the suit decides; a movement script sets it.
     pub(crate) fn before_move(

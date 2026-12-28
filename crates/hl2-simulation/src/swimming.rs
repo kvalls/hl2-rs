@@ -26,6 +26,14 @@ pub struct Wet {
 }
 
 impl Wet {
+    /// On the next map: he is as wet as he was (FL_INWATER is saved), but the sound of the water
+    /// over his ears ended with the old map and starts anew.
+    pub fn carried(self) -> Self {
+        Self {
+            under: false,
+            ..self
+        }
+    }
     /// PreThink: where the last move left him.
     pub fn before_move(&mut self, player: &Player, sounds: &mut Vec<SoundRequest>) {
         let under = player.water == water::EYES;
