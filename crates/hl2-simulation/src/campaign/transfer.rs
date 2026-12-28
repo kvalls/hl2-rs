@@ -1,13 +1,13 @@
 //! Only values meaningful in both worlds cross the worker boundary. In particular, a
 //! collider handle, enemy, parent or running schedule never denotes the same thing there.
 use crate::{
-    ai::{humanoid::Kind, runtime::AiRuntime, spawn},
-    entities::Scene,
+    ai::{runtime::AiRuntime, spawn},
+    entities::{arrivals::Playing, Scene},
     globals::GlobalState,
     physics::{motion::Hold, BodyState, Physics},
     projectiles::quat_angles,
 };
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use modkit_core::{Entity, World};
 
 #[derive(Clone)]
@@ -26,10 +26,15 @@ struct Entry {
 #[derive(Clone)]
 struct Saved {
     home: (String, usize),
+    /// Its middle, from its origin (WorldSpaceCenter).
+    center: Vec3,
     value: f32,
     max_health: Option<f32>,
     weapon: Option<(i32, u32)>,
     motion: Option<Motion>,
+    playing: Playing,
+    /// Its place on what it hangs from.
+    hung: Option<(Vec3, Quat)>,
 }
 
 #[derive(Clone)]
@@ -42,8 +47,51 @@ struct Motion {
 #[derive(Default)]
 pub struct Arrivals(Vec<(usize, Saved)>);
 
-fn companion(e: &Entity) -> bool {
-    matches!(Kind::for_class(e.class()), Some(Kind::Companion { .. }))
+/// CBaseEntity::ObjectCaps lets every entity but a brush cross (FCAP_ACROSS_TRANSITION); points,
+/// logic, makers, sprites and beams take that back. The maps count on it: the door that a citizen
+/// holds shut in d1_trainstation_04 comes with him from d1_trainstation_03.
+fn crosses(e: &Entity) -> bool {
+    const LOOSE: [&str; 6] = [
+        "prop_physics",
+        "prop_dynamic",
+        "prop_door_rotating",
+        "item_",
+        "weapon_",
+        "env_lightglow",
+    ];
+    let class = e.class();
+    let brush = e.get("model").is_some_and(|m| m.starts_with('*'));
+    !brush
+        && !class.ends_with("maker")
+        && (e.is_actor() || LOOSE.iter().any(|p| class.starts_with(p)))
+}
+
+/// What it hangs from, up to the one that stands by itself; none if one of them stays behind.
+fn root_of(world: &World, scene: &Scene, mut id: usize) -> Option<usize> {
+    for _ in 0..16 {
+        if !crosses(&world.entities[id]) || scene.states[id].dead() {
+            return None;
+        }
+        match &scene.states[id].parent {
+            Some(parent) => id = parent.entity,
+            None => return Some(id),
+        }
+    }
+    None
+}
+
+/// The box that must touch an exit's volume.
+fn bounds(world: &World, scene: &Scene, physics: &Physics, id: usize) -> (Vec3, Vec3) {
+    let e = &world.entities[id];
+    let origin = scene.states[id].origin;
+    let hull = if e.class().starts_with("npc_") {
+        crate::physics::npc_hull(e.class())
+    } else {
+        None
+    };
+    hull.map(|(low, high)| (origin + low, origin + high))
+        .or_else(|| physics.entity_world_bounds(id))
+        .unwrap_or((origin - Vec3::ONE, origin + Vec3::ONE))
 }
 
 fn global(e: &Entity) -> Option<&str> {
@@ -81,55 +129,23 @@ impl Transfer {
             .collect();
         let mut entries = Vec::new();
         for (id, e) in world.entities.iter().enumerate() {
-            let npc = companion(e);
-            if !npc
-                && !matches!(
-                    e.class(),
-                    "prop_physics" | "prop_physics_override" | "prop_physics_multiplayer"
-                )
-            {
-                continue;
-            }
             let state = &scene.states[id];
-            if state.dead()
-                || !state.is_visible()
-                || state.parent.is_some()
+            if !state.visible
                 || e.get(spawn::POOL_KEY).is_some()
+                || scene.template_pending(id)
+                || scene.makers.held(id)
                 || global(e).is_some_and(|g| scene.globals.state(g) == GlobalState::Dead)
             {
                 continue;
             }
-            let motion = if npc {
-                None
-            } else {
-                let Some(handle) = physics.entity_body(id) else {
-                    continue;
-                };
-                let Some(body) = physics.body_state(handle) else {
-                    continue;
-                };
-                Some(Motion {
-                    body,
-                    disabled: physics.is_motion_disabled(id),
-                    asleep: physics
-                        .ragdoll_body_center(handle)
-                        .is_some_and(|(_, awake)| !awake),
-                })
+            let Some(root) = root_of(world, scene, id) else {
+                continue;
             };
-            let (origin, rotation) = motion.as_ref().map_or((state.origin, state.rotation), |m| {
-                (m.body.position, m.body.rotation)
-            });
-            let (low, high) = if npc {
-                let Some((mins, maxs)) = crate::physics::npc_hull(e.class()) else {
-                    continue;
-                };
-                (origin + mins, origin + maxs)
-            } else {
-                let Some(bounds) = physics.entity_world_bounds(id) else {
-                    continue;
-                };
-                bounds
-            };
+            let motion = Motion::of(e, physics, id);
+            if motion.is_none() && e.class().starts_with("prop_physics") {
+                continue;
+            }
+            let (low, high) = bounds(world, scene, physics, root);
             if !volumes.is_empty()
                 && !volumes
                     .iter()
@@ -140,9 +156,8 @@ impl Transfer {
             if !visible(low, high).unwrap_or(!volumes.is_empty()) {
                 continue;
             }
-            entries.push(Entry::capture(
-                world, scene, ai, id, origin, rotation, motion,
-            ));
+            let own = bounds(world, scene, physics, id);
+            entries.push(Entry::capture(world, (scene, ai), id, (motion, own)));
         }
         Some(Self {
             name: name.into(),
@@ -151,8 +166,9 @@ impl Transfer {
         })
     }
 
-    /// Install descriptions before the regular model, AI and physics loaders run.
-    pub fn prepare(self, world: &mut World) -> Arrivals {
+    /// Install descriptions before the regular model, AI and physics loaders run. What would
+    /// stand in something solid stays away (UTIL_EntityInSolid): `buried` answers for a point.
+    pub fn prepare(self, world: &mut World, buried: impl Fn(&World, Vec3) -> bool) -> Arrivals {
         let mut arrivals = Arrivals::default();
         let Some(destination) = super::landmark(world, &self.name) else {
             return arrivals;
@@ -170,7 +186,7 @@ impl Transfer {
             if slot.is_some_and(|i| {
                 let e = &world.entities[i];
                 e.get("parentname").is_some_and(|name| !name.is_empty())
-                    || (companion(e)
+                    || (e.is_actor()
                         && crate::entities::number(e, "spawnflags", 0.) as u32
                             & crate::npc_makers::SF_NPC_TEMPLATE
                             != 0)
@@ -179,6 +195,9 @@ impl Transfer {
             }
             let e = &mut entry.entity;
             let p = e.origin() - self.source + destination;
+            if entry.saved.hung.is_none() && buried(world, p + entry.saved.center) {
+                continue;
+            }
             set(e, "origin", format!("{} {} {}", p.x, p.y, p.z));
             if let Some(target) = world.entities.get_mut(id) {
                 // Keep the destination's I/O, Hammer id and script-facing names.
@@ -196,12 +215,6 @@ impl Transfer {
                     }
                 }
             } else {
-                e.properties.retain(|(key, _)| {
-                    !key.eq_ignore_ascii_case("parentname")
-                        && !key
-                            .get(..2)
-                            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("on"))
-                });
                 world.entities.push(entry.entity);
             }
             arrivals.0.push((id, entry.saved));
@@ -210,19 +223,52 @@ impl Transfer {
     }
 }
 
+impl Motion {
+    fn of(e: &Entity, physics: &Physics, id: usize) -> Option<Self> {
+        if e.is_actor()
+            || !["prop_physics", "item_", "weapon_"]
+                .iter()
+                .any(|p| e.class().starts_with(p))
+        {
+            return None;
+        }
+        let handle = physics.entity_body(id)?;
+        Some(Self {
+            body: physics.body_state(handle)?,
+            disabled: physics.is_motion_disabled(id),
+            asleep: physics
+                .ragdoll_body_center(handle)
+                .is_some_and(|(_, awake)| !awake),
+        })
+    }
+}
+
 impl Entry {
     fn capture(
         world: &World,
-        scene: &Scene,
-        ai: &AiRuntime,
+        (scene, ai): (&Scene, &AiRuntime),
         id: usize,
-        origin: Vec3,
-        rotation: glam::Quat,
-        motion: Option<Motion>,
+        (motion, (low, high)): (Option<Motion>, (Vec3, Vec3)),
     ) -> Self {
         let mut entity = world.entities[id].clone();
         let state = &scene.states[id];
+        let (origin, rotation) = motion.as_ref().map_or_else(
+            || scene.keyed_pose(world, id),
+            |m| (m.body.position, m.body.rotation),
+        );
         spawn::set_pose(&mut entity, origin, quat_angles(rotation));
+        for (key, value) in scene.keys_now(world, id) {
+            set(&mut entity, key, value);
+        }
+        let hung = scene.hangs(world, id).map(|(name, place)| {
+            set(&mut entity, "parentname", name);
+            place
+        });
+        if hung.is_none() {
+            entity
+                .properties
+                .retain(|(k, _)| !k.eq_ignore_ascii_case("parentname"));
+        }
         if let Some(model) = scene.model_swaps.get(&id) {
             set(&mut entity, "model", model.clone());
         }
@@ -250,10 +296,13 @@ impl Entry {
                     .get(&id)
                     .cloned()
                     .unwrap_or_else(|| (world.name.clone(), id)),
+                center: (low + high) * 0.5 - origin,
                 value: state.value,
                 max_health: scene.npc_max_health.get(&id).copied(),
                 weapon,
                 motion,
+                playing: scene.playing(id),
+                hung,
             },
         }
     }
@@ -266,29 +315,13 @@ impl Entry {
                     && global(other).is_some_and(|n| n.eq_ignore_ascii_case(name))
             });
         }
-        // A slot is meaningful only on the original map. Shared targetnames are
-        // common among groups of props and citizens and are not unique identities.
-        if self.saved.home.0.eq_ignore_ascii_case(map)
-            && entities.get(self.saved.home.1).is_some_and(|other| {
-                other.class() == e.class() && other.get("hammerid") == e.get("hammerid")
-            })
-        {
-            return Some(self.saved.home.1);
-        }
-        if !matches!(e.class(), "npc_alyx" | "npc_barney") {
-            return None;
-        }
-        let name = e.get("targetname").filter(|n| !n.is_empty())?;
-        let mut matching = entities.iter().enumerate().filter(|(_, other)| {
-            other.class() == e.class()
-                && global(other).is_none()
-                && other
-                    .get("targetname")
-                    .is_some_and(|n| n.eq_ignore_ascii_case(name))
-                && other.get(spawn::POOL_KEY).is_none()
-        });
-        let (id, _) = matching.next()?;
-        matching.next().is_none().then_some(id)
+        // A slot is meaningful only on the original map. One of the same name there is
+        // somebody else: Kleiner's lab keeps an Alyx for a game that starts in it.
+        let (home, slot) = &self.saved.home;
+        let same = |other: &Entity| {
+            other.class() == e.class() && other.get("hammerid") == e.get("hammerid")
+        };
+        (home.eq_ignore_ascii_case(map) && entities.get(*slot).is_some_and(same)).then_some(*slot)
     }
 }
 
@@ -308,6 +341,10 @@ impl Arrivals {
                 continue;
             }
             scene.states[id].value = entry.value;
+            scene.go_on_playing(id, entry.playing);
+            if let Some(place) = entry.hung {
+                scene.hang_at(id, place);
+            }
             ai.init_squad(world, scene, id);
             scene.arrivals.insert(id, entry.home);
             if let Some(max) = entry.max_health {

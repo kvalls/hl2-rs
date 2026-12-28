@@ -198,7 +198,7 @@ Updated 2026-12-25. Every open or partial row was re-read against the code and i
 | Small effect entities | P3 | gap | Added 2026-12-26. **Ready**. |
 | Episode entities | P2 | gap | Added 2026-12-26. **Ready**; hunters are part of NPC classes without AI. |
 | Saves | P3 | gap | **Deferred by the owner** (2026-10-07). No save system; death restarts the map. 131 autosave triggers in 40 maps. |
-| Level transitions | P1 | gap | **Ready**. The owner confirmed the crossings. Station props and City 17 companions cross. General entity persistence remains open. |
+| Level transitions | P1 | Every entity that is no brush, in the landmark's PVS and touching its `trigger_transition`, goes along with its saved state (SDK `triggers.cpp`). | The same rule, with health, equipment, squad, motion, animation, doors and parents (2026-12-28). The picture stands with the LOADING box until the next map runs. | [Packaged crossings](validation.md#campaign-entity-transfer-2026-12-17), 119 transition brushes in 51 maps; walks 03 to 04, 04 to 05 and 05 to 06 of `d1_trainstation` | partial — ragdolls, fires, constraints, followers outside the volume and general save state remain open |
 | Mounted guns | P2 | partial | `func_tank` came with main on 2026-12-26: cops man it, the player takes it with Use. Seen in the packaged game on `d1_canals_01a`. Rocket, mortar and laser guns remain (5 in 4 maps, with the airboat's own). |
 | Push, teleport and hazard triggers | P3 | minor | Push, teleport, gravity, remove, weapon strip and waterydeath work; leech models and NPC stripping remain. |
 | Fire | P2 | minor | `env_fire`, firesource, firesensor and burning props work; code-made fires, extinguishers, plasma fires and companion fire avoidance remain. |

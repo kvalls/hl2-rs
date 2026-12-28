@@ -75,7 +75,7 @@ fn landmark_visibility_intersects_the_union_of_live_matching_volumes() {
     }
     let selected = |w: &World, pvs| {
         let mut target = map("b", "0 0 0");
-        snapshot(w, pvs).prepare(&mut target);
+        snapshot(w, pvs).prepare(&mut target, |_, _| false);
         target.entities[1..]
             .iter()
             .map(|e| e.get("targetname").unwrap().to_owned())
@@ -89,7 +89,7 @@ fn landmark_visibility_intersects_the_union_of_live_matching_volumes() {
     assert_eq!(selected(&world, None), ["first", "edge"]);
     assert!(selected(&world, Some(false)).is_empty());
     let mut missing = World::default();
-    snapshot(&world, Some(true)).prepare(&mut missing);
+    snapshot(&world, Some(true)).prepare(&mut missing, |_, _| false);
     assert!(missing.entities.is_empty());
     assert!(Transfer::capture(
         &missing,
@@ -136,11 +136,13 @@ fn live_companion_rebinds_squad_equipment_and_health_without_old_handles() {
     let mut new = map("b", "100 200 300");
     new.entities
         .push(entity("info_target", "old", "0 0 0", &[]));
-    let arrivals = snapshot.prepare(&mut new);
+    let arrivals = snapshot.prepare(&mut new, |_, _| false);
     let mut next = Scene::new(&new);
     let mut next_ai = AiRuntime::new(&new, None);
     arrivals.restore(&new, &mut next, &mut next_ai, &mut Physics::default());
-    assert_eq!(new.entities.len(), 3);
+    // The removed, the hidden and the dead stay; the soldier comes along.
+    assert_eq!(new.entities.len(), 4);
+    assert_eq!(new.entities[3].class(), "npc_combine_s");
     assert_eq!(next.arrivals[&2], ("a".into(), 1));
     assert_eq!(next.states[2].origin, Vec3::new(110., 203., 309.));
     assert_eq!(next.states[2].value, 17.);
@@ -149,7 +151,8 @@ fn live_companion_rebinds_squad_equipment_and_health_without_old_handles() {
     assert_eq!(next_ai.actors[&2].npc.enemy, None);
     assert_eq!(next_ai.weapon_class(2).as_deref(), Some("weapon_smg1"));
     assert_eq!(next_ai.actors[&2].weapon.as_ref().unwrap().clip1, 7);
-    assert_eq!(new.entities[2].get("OnDeath"), None);
+    // His outputs come with him, as every other field he saves.
+    assert_eq!(new.entities[2].get("OnDeath"), Some("old,Kill,,0,-1"));
 }
 
 fn props(world: &World) -> Physics {
@@ -218,7 +221,7 @@ fn same_named_props_round_trip_with_live_motion_damage_and_stable_identity() {
         |_, _| Some(true),
     )
     .unwrap()
-    .prepare(&mut b);
+    .prepare(&mut b, |_, _| false);
     let mut scene_b = Scene::new(&b);
     let mut ai_b = AiRuntime::new(&b, None);
     let mut physics_b = props(&b);
@@ -240,7 +243,7 @@ fn same_named_props_round_trip_with_live_motion_damage_and_stable_identity() {
         Some(low.x < 500.)
     })
     .unwrap()
-    .prepare(&mut a);
+    .prepare(&mut a, |_, _| false);
     let mut returned = Scene::new(&a);
     back.restore(
         &a,
@@ -254,7 +257,7 @@ fn same_named_props_round_trip_with_live_motion_damage_and_stable_identity() {
 }
 
 #[test]
-fn globals_require_compatible_destination_and_story_companions_keep_local_outputs() {
+fn globals_require_compatible_destination_and_one_of_the_same_name_is_somebody_else() {
     let mut a = map("a", "0 0 0");
     a.entities.push(entity(
         "npc_alyx",
@@ -277,18 +280,20 @@ fn globals_require_compatible_destination_and_story_companions_keep_local_output
         "110 0 0",
         &[("OnDeath", "local,Trigger,,0,-1")],
     ));
-    snapshot(&a, Some(true)).prepare(&mut b);
-    assert_eq!(b.entities.len(), 3);
-    assert_eq!(b.entities[2].origin().x, 22.);
-    assert_eq!(b.entities[2].get("OnDeath"), Some("local,Trigger,,0,-1"));
+    snapshot(&a, Some(true)).prepare(&mut b, |_, _| false);
+    assert_eq!(b.entities.len(), 4);
+    assert_eq!(b.entities[2].origin().x, 110.);
+    assert_eq!(b.entities[3].origin().x, 22.);
+    assert_eq!(b.entities[3].get("OnDeath"), None);
+    b.entities.pop();
     b.entities.push(entity(
         "npc_alyx",
         "guide_local",
         "50 0 0",
         &[("globalname", "GUIDE")],
     ));
-    snapshot(&a, Some(true)).prepare(&mut b);
-    assert_eq!(b.entities.len(), 4);
+    snapshot(&a, Some(true)).prepare(&mut b, |_, _| false);
+    assert_eq!(b.entities.len(), 5);
     assert_eq!(b.entities[3].origin().x, 18.);
     assert_eq!(b.entities[3].get("targetname"), Some("guide_local"));
 }
@@ -298,6 +303,8 @@ fn returning_actor_leaves_the_startup_template_without_spawning_other_children()
     let mut old = map("a", "0 0 0");
     old.entities
         .push(entity("npc_barney", "guard", "1 2 3", &[]));
+    let mut scene_a = Scene::new(&old);
+    scene_a.arrivals.insert(1, ("b".into(), 1));
     let mut new = map("b", "100 0 0");
     new.entities
         .push(entity("npc_barney", "guard", "0 0 0", &[]));
@@ -309,7 +316,10 @@ fn returning_actor_leaves_the_startup_template_without_spawning_other_children()
         "0 0 0",
         &[("Template01", "guard"), ("Template02", "reserve")],
     ));
-    let arrivals = snapshot(&old, Some(true)).prepare(&mut new);
+    let (ai, physics) = (AiRuntime::new(&old, None), Physics::default());
+    let arrivals = Transfer::capture(&old, &scene_a, &ai, &physics, "exit", |_, _| Some(true))
+        .unwrap()
+        .prepare(&mut new, |_, _| false);
     let mut scene = Scene::with_campaign(&new, crate::entities::MapLoad::Transition);
     assert!(scene.template_pending(1));
     arrivals.restore(
@@ -322,4 +332,85 @@ fn returning_actor_leaves_the_startup_template_without_spawning_other_children()
     assert!(scene.states[1].is_visible());
     assert_eq!(scene.states[1].origin.x, 101.);
     assert!(scene.template_pending(2) && scene.states[2].killed);
+}
+
+/// What the exit of d1_trainstation_03 holds: a citizen who props a door shut, the door itself
+/// (npc_furniture), a door ajar, a kit on the floor, and things that stay: a maker, a brush, a
+/// sprite and a point. One that would stand in a wall over there stays as well.
+#[test]
+fn whatever_is_loose_in_the_exit_comes_along_as_it_stands() {
+    let mut a = map("a", "0 0 0");
+    for (class, name, at, fields) in [
+        (
+            "npc_furniture",
+            "held_door",
+            "10 0 0",
+            &[("model", "door.mdl"), ("DefaultAnim", "idle")][..],
+        ),
+        (
+            "npc_kleiner",
+            "doctor",
+            "20 0 0",
+            &[("sleepstate", "3"), ("spawnflags", "5")],
+        ),
+        (
+            "prop_door_rotating",
+            "way_out",
+            "30 0 0",
+            &[("spawnflags", "2049"), ("angles", "0 90 0")],
+        ),
+        ("item_healthkit", "", "40 0 0", &[]),
+        ("prop_dynamic", "buried", "50 0 0", &[]),
+        ("npc_maker", "maker", "0 0 0", &[]),
+        ("func_brush", "wall", "0 0 0", &[("model", "*1")]),
+        ("env_sprite", "glow", "0 0 0", &[]),
+        ("info_target", "mark", "0 0 0", &[]),
+        (
+            "prop_dynamic",
+            "handle",
+            "31 0 0",
+            &[("parentname", "way_out")],
+        ),
+        (
+            "prop_dynamic",
+            "wall_sign",
+            "1 0 0",
+            &[("parentname", "wall")],
+        ),
+    ] {
+        a.entities.push(entity(class, name, at, fields));
+    }
+    let mut b = map("b", "100 0 0");
+    let mut scene = Scene::new(&a);
+    scene.time = 9.;
+    scene.states[1].animation = "struggle".into();
+    scene.states[1].animation_started = 8.5;
+    let (ai, physics) = (AiRuntime::new(&a, None), Physics::default());
+    let arrivals = Transfer::capture(&a, &scene, &ai, &physics, "exit", |_, _| Some(true))
+        .unwrap()
+        .prepare(&mut b, |_, p| p.x > 149.);
+    let names: Vec<_> = (b.entities[1..].iter())
+        .map(|e| e.get("targetname").unwrap())
+        .collect();
+    assert_eq!(names, ["held_door", "doctor", "way_out", "", "handle"]);
+    let key = |id: usize, key: &str| b.entities[id].get(key).unwrap().to_owned();
+    assert_eq!(
+        (key(2, "sleepstate"), key(2, "spawnflags")),
+        ("0".into(), "4".into())
+    );
+    // The door stood open, unlocked by whoever opened it or not: its flags say how it stands.
+    assert_eq!(
+        (key(3, "spawnpos"), key(3, "spawnflags")),
+        ("1".into(), "2048".into())
+    );
+    let angles: Vec<f32> = (key(3, "angles").split(' '))
+        .map(|v| v.parse().unwrap())
+        .collect();
+    assert!(Vec3::from_slice(&angles).abs_diff_eq(Vec3::new(0., 90., 0.), 1e-3));
+    let mut next = Scene::new(&b);
+    let mut next_ai = AiRuntime::new(&b, None);
+    arrivals.restore(&b, &mut next, &mut next_ai, &mut Physics::default());
+    assert_eq!(next.states[1].animation, "struggle");
+    assert_eq!(next.time - next.states[1].animation_started, 0.5);
+    assert_eq!(next.states[5].parent.as_ref().unwrap().entity, 3);
 }

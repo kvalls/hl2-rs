@@ -682,13 +682,23 @@ from success and retain local output wiring. Verify activation, moving targets,
 wait and retrieval, cancellation and output order with simulation tests and
 a packaged City 17 route. Keep decision intervals unchanged for O33.
 
-## Campaign companion and prop transfer (2026-12-17)
+## What crosses a level change (2026-12-17, rule of 2026-12-28)
 
-1. Snapshot live unparented companions and physics props only on a gameplay changelevel. Filter by the landmark PVS and the union of its named transition brushes. Require a positive volume test if visibility data is unavailable.
-2. Resolve the destination landmark on the map worker. Apply the same offset as the player before model and collision preparation. Reuse compatible global or returning authored identities and preserve destination wiring. Rebuild local references and restore health, equipment, squad and body motion. Discard the snapshot on failure or cancellation.
-3. Check positive and negative membership, missing landmarks, duplicate prevention on return, direct loads and a packaged crossing. Keep general save/restore, arbitrary parent graphs, native comparison and O49 performance measurements separate.
+1. Take a snapshot only on a gameplay changelevel. As in the SDK (`game/server/triggers.cpp`, `game/shared/saverestore.cpp`),
+   every entity that is no brush crosses when it is in the landmark's PVS and what it hangs from in the end touches a
+   `trigger_transition` with the landmark's name; without such a volume the PVS alone decides. Points, logic, makers,
+   sprites and beams stay. Without visibility data a volume has to say yes.
+2. Resolve the destination landmark on the map worker and move everything by the player's offset before models and
+   collision are prepared. Only an entity with a `globalname` merges with one of the next map; every other one is added
+   beside what is there, except one that comes back to the map it was made on. What would stand in something solid is
+   left out. Health, equipment, squad, body motion, animation, open doors and parents go along
+   (`entities/arrivals.rs`). Discard the snapshot on failure or cancellation.
+3. Not carried yet: `prop_ragdoll` (mattresses), `env_fire`, physics constraints. Followers outside the volume are not
+   teleported along. General save and restore is a separate matter.
 
-A returning entity reuses its original map slot when the class and Hammer ID agree. A matching global needs a compatible destination. A uniquely named Barney or Alyx can reuse the destination actor and its local outputs. Release a returning point-template child independently so a new-game loadout stays dormant. The City 17 round trip exposed this distinction. See [validation](validation.md#campaign-entity-transfer-2026-12-17).
+The maps rely on it: a citizen (`citizen_DoorBracer`) and the door he holds shut (`door_bracerProp`) stand in
+`d1_trainstation_03`, and the scripts that move them in `d1_trainstation_04`. A merge by name, tried on 2026-12-27, loses
+both. See [validation](validation.md#campaign-entity-transfer-2026-12-17).
 
 ## NPC scripting state (2026-12-17)
 

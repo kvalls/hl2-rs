@@ -6,6 +6,7 @@ use source_assets::scenes::ChoreoScene;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+pub(crate) mod arrivals;
 mod choreography;
 pub mod entity_maker;
 mod filters;

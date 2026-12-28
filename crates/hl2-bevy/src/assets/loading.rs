@@ -389,6 +389,17 @@ pub(crate) fn extend_world(
     add_static_decals(world, vfs, decal_errors)
 }
 
+/// UTIL_EntityInSolid: `point` is in a solid leaf, which the space outside the map is too, or in
+/// a brush of MASK_SOLID.
+fn buried(bsp: &Bsp, world: &World, point: glam::Vec3) -> bool {
+    const MASK_SOLID: u32 = 0x1 | 0x2 | 0x8 | 0x4000;
+    let within = |b: &modkit_core::Brush| {
+        let planes = &b.planes;
+        b.contents & MASK_SOLID != 0 && planes.iter().all(|p| p.normal.dot(point) <= p.distance)
+    };
+    bsp.cluster(point).is_ok_and(|cluster| cluster < 0) || world.brushes.iter().any(within)
+}
+
 struct PreparedWorld {
     arrivals: hl2_simulation::campaign::Arrivals,
     decal_layers: Vec<super::DecalLayer>,
@@ -428,7 +439,7 @@ fn prepare_world(
     let arrivals = mode
         .transfer
         .take()
-        .map(|t| t.prepare(&mut world))
+        .map(|t| t.prepare(&mut world, |world, p| buried(bsp, world, p)))
         .unwrap_or_default();
     // After the props carried over from the last map are in.
     let gibs = models::ragdoll_gibs(&world, vfs);
