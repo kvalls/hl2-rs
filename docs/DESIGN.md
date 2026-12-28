@@ -4472,6 +4472,19 @@ Found by reading for d1_canals_01a, where the gallery could not work. Rules from
 
 Unit tests for each rule in the crate that owns it.
 
+14z-z46. The Combine gunship flies past (2026-12-28)
+
+d1_trainstation_04 sends two over the roofs; 18 stand in 12 maps. Rules from the Source SDK (`server/hl2/npc_combinegunship.cpp`, `cbasehelicopter.cpp`, `client/hl2/c_rotorwash.cpp`).
+
+- `ai/gunship.rs`: along its `path_track`s with the flight model of its class, the turn of its fins and rotor, its three sounds. `ai/runtime/helicopters/gunships.rs` gives it the world and shares `Stage`, `carry`, `place` and `blow_away` with the hunter-chopper and the dropship. No gun, no enemy, no damage yet: `Wing::others` drops hits on it.
+- The wash of every rotor pushes a prop at the point where it lands (ApplyForceOffset), 64 units above the ground, so that light things tumble; and it raises a ring of dust with each think (`EffectKind::RotorDust`), the fainter the higher the rotor. Rings on water are missing.
+- Validation: unit tests with a track and a floor; the flyover from one spot in both games.
+
+14z-z47. What a map's entities make (2026-12-28)
+
+- A map loads only the NPCs it needs. `ai::spawn::append_required_pool` keeps a hidden copy of each class that stands in it, that an entity makes (`makes`: `npc_maker`, a cop's manhacks, `env_headcrabcanister`), and that these turn into (torsos, crabs). Whoever adds an entity that makes NPCs adds it to `makes`.
+- A maker without its class reports `npc_maker.missing-template` at the end of the run's log.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.

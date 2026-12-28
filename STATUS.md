@@ -1,5 +1,15 @@
 # STATUS
 
+The station maps have their actors back (2026-12-28, from the owner's playtest). Since the merge of PR #5 nothing was
+made that only a maker names: 111 `npc_maker`s in 18 campaign maps, cops' manhacks, crabs in canisters. That gives the
+crows, Kleiner at the window and later Ravenholm's zombies back. Also: Lamarr and the Ichthyosaur, Breen's poster, both
+armoured cars and the gunships of `d1_trainstation_04`, the two men of the cafeteria, blood on bodies; NPCs, doors and
+props cross level changes, and the picture stands still with the LOADING box meanwhile. A sprint ends after a level
+change, and broken wood stops scraping. Open from his list: shots at dead bodies, the citizen stuck at the plaza bench
+of `d1_trainstation_02`, Barney's helmet beside retail. Run
+`cargo test --locked -p hl2-simulation --lib -- ai::spawn gunship wash`. Read the lines
+`Unimplemented entity input:` at the end of each run's log: they had named the makers. See MODLOG 2026-12-28.
+
 `d1_trainstation_03` can be walked to its exit again (2026-12-27): the woman who looks out of the kitchen on the
 first floor lets the player in. `Deactivate` of a busy goal lets everybody go whom the goal names, also when it never
 was active; since the day before such a goal ignored it. Five maps have goals like that; this one and

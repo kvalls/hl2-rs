@@ -1,5 +1,84 @@
 # MODLOG
 
+## 2026-12-28 - NPCs that only a maker names exist again; the gunships, cars and poster of station 04; Lamarr
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`), session 89. No subagents.
+- Changed: a map keeps a hidden copy of every NPC class that its entities make, not only of those that stand in it: an
+  `npc_maker`'s, the manhacks on a cop's belt, the crabs in a canister. `generic_actor` counts as an NPC template
+  (Lamarr). `npc_combinegunship` flies its paths with its sounds, its wash and its shadow. The wash of every rotor pushes
+  props where it lands instead of in their middle and raises C_RotorWashEmitter's dust. `prop_vehicle_jeep` is loaded
+  and drawn (the two armoured cars of `d1_trainstation_04`). A decal goes to what its line hits first, so Breen's poster
+  hangs on the secret door again.
+- Why: the owner missed all of these. Since the merge of PR #5 maps load only the NPCs they need, and the list left out
+  what is made later: 111 `npc_maker`s in 18 campaign maps made nothing. The end of every run's log said so
+  (`npc_maker.missing-template`); nobody had read it.
+- Tested how (Windows 11, Ryzen 7 3700X, RTX 3070): SDK `cbasehelicopter.cpp`, `npc_combinegunship.cpp`,
+  `c_rotorwash.cpp`, `world.cpp`, `monstermaker.cpp`; unit tests (`ai::spawn`, `gunship`, `wash`, `static_decals`,
+  `npc_makers`); stills of the poster and both cars beside retail; the flyover from one spot in both games; packaged
+  views of the beach and of the laboratory's window.
+- Result: ten crows fly up from Lamarr on the beach, Kleiner stands at his console behind the window, and the
+  Ichthyosaur rises out of the water and bites. The poster and both cars stand where retail has them. Both gunships pass
+  over the roofs; the shadow crosses the same wall as in retail and two pots tumble over the roof (one in retail). The dust
+  is too faint to be seen from that spot in either game.
+- Still broken or not tested: the gunship has no gun and no enemy, and nothing hurts it. The cars' drive to their second
+  place was not looked at. The player's buggy is drawn on the coast now but cannot be entered. The Ichthyosaur only does what
+  the map's script orders. The makers of the other 16 maps are **not tested** in play.
+- Plugin rules read: yes; exceptions: none.
+- Next: the maps with makers in play, Ravenholm (`d1_town_01` to `_05`) first: 77 of the 111 stand there.
+
+## 2026-12-28 - NPCs, doors and props cross level changes; the picture stands still while the next map loads
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`), session 89. No subagents.
+- Changed: every entity that is no brush crosses a level change when the landmark sees it and it touches the landmark's
+  `trigger_transition`; only a `globalname` merges it with one of the next map. Animation, open doors and parents go
+  along. This replaces the merge by name of PR #5. While the next map loads, the last picture stands with its HUD and the installed LOADING box in its middle; the
+  chapter picture and the progress window are for loads from the menu and the console.
+- Why: the owner saw Alyx vanish from `d1_trainstation_04` to `_05`, and the door that a citizen holds shut missing in
+  `_04`. The merge by name of 2026-12-27 lost them. His retail picture shows the box.
+- Tested how (Windows 11, Ryzen 7 3700X, RTX 3070): SDK `triggers.cpp` and `saverestore.cpp`; unit tests
+  (`campaign`, `held_picture`, `loading_disc`, `level_change`); packaged walks over `_03` to `_04`, `_04` to `_05` and
+  `_05` to `_06` at `--speed 5`, the window recorded every 0.12 s; the box beside the owner's retail picture.
+- Result: Alyx walks on in `_05`; the citizen strains at his door in `_04`. The box has retail's place, size and
+  word. No black picture and no loading bar came between the maps. Kleiner does not cross into `_06`: his window
+  room is out of the landmark's sight and solid rock in `_06`, so by the map files he cannot in retail either.
+- Still broken or not tested: ragdolls, `env_fire` and constraints do not cross; followers outside the volume are not
+  fetched. The walks were not repeated in the retail game. `d1_canals` and later level changes are **not tested**.
+- Plugin rules read: yes; exceptions: none.
+- Next: the same look at every later level change of the campaign.
+
+## 2026-12-28 - Cafeteria men, marks on bodies, Barney's helmet, reflections
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`), session 89. No subagents.
+- Changed: a chain of scripted sequences finds its next link at the map's first think, so the two men of the station's
+  cafeteria sit and pace. Blood and bullet marks follow the joints of the body they are on. What hangs from an actor's
+  bone takes the pose that is drawn, not the one of the last tick. The tint of a reflection on a model is converted
+  from gamma as in the SDK's shader.
+- Why: faults the owner found after PR #5. The marks came with its new effect shader; the cafeteria was ours.
+- Tested how: unit tests (`next_script`, `parenting`, `actor_poses`, `effects::material`, `envmap`); packaged walk of
+  `d1_trainstation_01`; the marks on a metrocop in the builds from before PR #5, before and after the fix.
+- Result: both men do what their scripts say. Marks are visible again.
+- Still broken or not tested: the helmet and the lenses were **not compared** with the retail recording. Shots at dead
+  bodies (the owner: "wonkier") are not looked into; a fixture is ready.
+- Plugin rules read: yes; exceptions: none.
+- Next: Barney beside the retail recording, then shots at bodies in the build from before PR #5 and today's.
+
+## 2026-12-28 - A sprint survives a level change; scrapes of broken pieces end
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`), session 89. No subagents.
+- Changed: the player's pace goes over a level change with him and ends when he lets go of the key. The scrape of a
+  broken piece ends when the piece rests or is gone, and plays at its script's own volume.
+- Why: two of the owner's reports: auxiliary power that drains for good after `d1_trainstation_05` to `_06`, and wood
+  that scrapes on forever.
+- Tested how: unit tests that failed before (`transfer`, `scrape`); a packaged walk through `d1_trainstation_06` with
+  its audio events; a packaged walk from `d1_trainstation_05` into `_06` with sprint in its last steps.
+- Result: 92 scrapes began in the walk through `_06`, and all 92 ended. Seventeen seconds after the change into `_06` the
+  suit has full power and nothing draws on it.
+- Still broken or not tested: the walker did not run fast enough at the trigger to count as sprinting, so only the unit
+  test covers a sprint over the change. **Not compared** with retail. About twenty other callers of looping sounds may
+  ignore their script's volume (`WallHealth.LoopingContinueCharge` does).
+- Plugin rules read: yes; exceptions: none.
+- Next: a fixture that holds sprint over the trigger, then the citizen at the plaza bench.
+
 ## 2026-12-27 - The playtest walker looks straight up; d1_canals_01a walked past the pit of barnacles
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`), session 88. No subagents.
