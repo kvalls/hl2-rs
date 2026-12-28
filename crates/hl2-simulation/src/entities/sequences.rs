@@ -350,12 +350,16 @@ impl Scene {
         if named && number(e, "spawnflags", 0.) as u32 & 16 == 0 {
             return;
         }
-        let input = if named {
-            "MoveToPosition"
-        } else {
-            "BeginSequence"
-        };
-        self.queue_script_input(id, input, 1.);
+        // Its actor waits on the mark for BeginSequence (m_bWaitForBeginSequence), unless that
+        // comes before this think does.
+        self.states[id].script_wait = named;
+        self.queue_script_input(id, SCRIPT_THINK, 1.);
+    }
+
+    /// SetNextThink: a script has one think. Whatever starts, moves or cancels it replaces the
+    /// one that waits, from its spawn or from a search without an actor.
+    fn forget_script_think(&mut self, id: usize) {
+        (self.queue).retain(|p| p.caller != id || p.input != SCRIPT_THINK);
     }
 
     /// Queues a script's own BeginSequence or MoveToPosition `delay` seconds from now.
@@ -379,6 +383,7 @@ impl Scene {
         if self.script_over(world, id) {
             return;
         }
+        self.forget_script_think(id);
         self.states[id].script_wait = true;
         self.start_script(world, id);
     }
@@ -388,6 +393,7 @@ impl Scene {
         if self.script_over(world, id) {
             return;
         }
+        self.forget_script_think(id);
         if std::mem::take(&mut self.states[id].script_wait) {
             if self.states[id].script_move.is_some() {
                 return;
@@ -661,6 +667,7 @@ impl Scene {
 
     pub(super) fn end_sequence(&mut self, world: &World, id: usize, cancel: bool) {
         if cancel {
+            self.forget_script_think(id);
             for state in &mut self.states {
                 if state.script_post_idle == Some(id) {
                     state.script_post_idle = None;

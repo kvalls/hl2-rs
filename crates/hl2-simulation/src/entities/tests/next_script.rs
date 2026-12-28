@@ -94,6 +94,52 @@ fn a_finished_script_hands_its_actor_to_the_next_script() {
     assert_eq!(s.states[2].animation, "play");
 }
 
+/// d1_trainstation_01's cafeteria: a template makes the pacer with his two scripts and begins the
+/// first a tenth of a second later. That one also starts on spawn, which thinks after a second:
+/// the think is replaced by the input, and he does not wait on the mark for another one.
+#[test]
+fn a_script_that_begins_before_its_think_from_the_spawn_does_not_wait() {
+    let script = |name: &str, next: &str, play: &str, flags: &str| {
+        entity(
+            "scripted_sequence",
+            name,
+            &[
+                ("m_iszEntity", "actor"),
+                ("m_iszIdle", "post"),
+                ("m_iszPlay", play),
+                ("m_iszNextScript", next),
+                ("spawnflags", flags),
+            ],
+        )
+    };
+    for begins in [false, true] {
+        let w = with_actor(vec![
+            script("first", "second", "play", "116"),
+            script("second", "first", "other", "100"),
+            entity("npc_citizen", "actor", &[]),
+        ]);
+        let mut s = Scene::new(&w);
+        s.start_scripts_on_spawn(&w);
+        if begins {
+            s.send_named("first", "BeginSequence", "", 0.1);
+        }
+        let mut seen = Vec::new();
+        for _ in 0..250 {
+            s.tick(&w, Vec3::ZERO, 0.015);
+            let now = s.states[2].animation.clone();
+            if seen.last() != Some(&now) {
+                seen.push(now);
+            }
+        }
+        if begins {
+            // Play, then in turn; 3.75 s hold three of them.
+            assert_eq!(seen[1..4], ["play", "other", "play"], "{seen:?}");
+        } else {
+            assert_eq!(seen[1..], ["post"], "he waits for BeginSequence: {seen:?}");
+        }
+    }
+}
+
 /// d1_trainstation_02's spread cop: a script that is not repeatable is gone once it is done, and
 /// a second BeginSequence finds nothing. One with a looping post idle holds its actor for good.
 #[test]
