@@ -114,7 +114,7 @@ pub fn moves_by_physics(class: &str) -> bool {
     class.starts_with("prop_physics")
         || matches!(
             class,
-            "item_item_crate" | "prop_vehicle_airboat" | "prop_vehicle_apc"
+            "item_item_crate" | "prop_vehicle_airboat" | "prop_vehicle_apc" | "prop_vehicle_jeep"
         )
 }
 /// `Entity::is_actor` by class.

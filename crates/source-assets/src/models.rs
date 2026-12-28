@@ -338,6 +338,7 @@ fn has_entity_model(entity: &modkit_core::Entity) -> bool {
                 | "prop_coreball"
                 | "prop_vehicle_airboat"
                 | "prop_vehicle_apc"
+                | "prop_vehicle_jeep"
                 | "prop_dropship_container"
                 | "raggib"
                 | "prop_vehicle_choreo_generic"

@@ -33,6 +33,7 @@ pub(crate) fn class_sound_cues(class: &str) -> Vec<&'static str> {
         "item_healthcharger" | "item_suitcharger" => hl2_simulation::chargers::SOUNDS.to_vec(),
         "item_ammo_crate" => hl2_simulation::crates::SOUNDS.to_vec(),
         "npc_helicopter" => hl2_simulation::ai::attack_helicopter::SOUNDS.to_vec(),
+        "npc_combinegunship" => hl2_simulation::ai::gunship::SOUNDS.to_vec(),
         hl2_simulation::vehicles::AIRBOAT => hl2_simulation::vehicles::SOUNDS.to_vec(),
         "func_tank" => hl2_simulation::func_tank::SOUNDS.to_vec(),
         "trigger_waterydeath" => hl2_simulation::entities::WATERY_DEATH_SOUNDS.to_vec(),

@@ -32,6 +32,9 @@ const AR2_SIZE: f32 = 8.;
 const SOUND_SPEED: f32 = 13_031.5;
 const AR2_DELAY: f32 = 0.1;
 const AR2_COLORS: [Vec3; 2] = [Vec3::new(0.35, 0.345, 0.33), Vec3::new(0.75, 0.75, 0.7)];
+/// C_RotorWashEmitter's ring: so many puffs of dust, this far from its middle.
+const RING: usize = 32;
+const RING_RADIUS: f32 = 128.;
 
 impl DustMaterial {
     pub fn name(self) -> &'static str {
@@ -65,11 +68,25 @@ pub(super) fn ar2_dust_step(p: &mut Particle, dt: f32) {
     p.alpha = [alpha.clamp(0., 1.); 2];
 }
 
+/// One step of WashEmitter: a puff slows to 80% every 0.05 s while it floats up, turns ever slower
+/// and is the most opaque in the middle of its life.
+pub(super) fn wash_step(p: &mut Particle, alpha: f32, dt: f32) {
+    p.velocity.z += 64. * dt;
+    p.velocity *= (0.8_f32.ln() * dt / 0.05).exp();
+    p.position += p.velocity * dt;
+    p.roll += p.roll_rate * dt;
+    p.roll_rate *= 1. - 2. * dt;
+    let lived = (p.updated - p.born) as f32 + dt;
+    let now = (std::f32::consts::PI * lived / p.life).sin().max(0.);
+    p.alpha = [alpha * now; 2];
+}
+
 impl Particles {
     pub(super) fn map_burst(&mut self, e: &Effect, physics: &Physics, rng: &mut Random) {
         match e.kind {
             EffectKind::MapMuzzleFlash => self.map_muzzle_flash(e, rng),
             EffectKind::DustPuff(light) => self.map_dust(e, light, rng),
+            EffectKind::RotorDust => self.rotor_dust(e, rng),
             EffectKind::Ar2Dust(material) => self.ar2_dust(e, material.name(), physics, rng),
             _ => {}
         }
@@ -111,6 +128,28 @@ impl Particles {
             p.sizes = [rng.int(2, 8) as f32, rng.int(24, 48) as f32];
             p.roll = rng.int(0, 360) as f32;
             p.roll_rate = rng.float(-0.5, 0.5).to_degrees();
+            self.add(p);
+        }
+    }
+
+    /// C_RotorWashEmitter::ClientThink over solid ground: a ring of dust that flies outward.
+    fn rotor_dust(&mut self, e: &Effect, rng: &mut Random) {
+        let turn = std::f32::consts::TAU;
+        let first = rng.float(0., turn);
+        for i in 0..RING {
+            let (y, x) = (first + turn * i as f32 / RING as f32).sin_cos();
+            let out = Vec3::new(x, y, 0.);
+            let material = DUST[rng.int(0, 1) as usize];
+            let mut p = Particle::new(Kind::Smoke, material, e, rng.float(0.25, 1.));
+            p.position = e.position + out * RING_RADIUS + rng.vector(-4., 4.);
+            p.velocity = out * rng.float(1000., 1500.);
+            p.motion = Motion::Wash(rng.float(16., 32.) / 255. * e.magnitude);
+            p.color = Vec3::new(0.35, 0.3, 0.25);
+            p.alpha = [0.; 2];
+            let size = rng.int(16, 64) as f32;
+            p.sizes = [size, f32::from((size as u32 * 4) as u8)];
+            p.roll = rng.int(0, 360) as f32;
+            p.roll_rate = rng.float(-16., 16.).to_degrees();
             self.add(p);
         }
     }

@@ -42,18 +42,10 @@ pub struct Squadron {
 impl Squadron {
     /// Takes in the world's dropships it does not know yet; true when there were any.
     pub fn scan(&mut self, world: &World) -> bool {
-        let all = &world.entities;
-        if self.known >= all.len() {
-            return false;
-        }
-        let new = all.iter().enumerate().skip(self.known);
-        let found: Vec<_> = new
-            .filter_map(|(id, e)| Some((id, Dropship::for_entity(id, e)?)))
-            .collect();
+        let found = base_helicopter::newcomers(&mut self.known, world, Dropship::for_entity);
         if self.ships.is_empty() && !found.is_empty() {
             self.paths = Paths::new(world);
         }
-        self.known = all.len();
         let any = !found.is_empty();
         self.ships.extend(found);
         any

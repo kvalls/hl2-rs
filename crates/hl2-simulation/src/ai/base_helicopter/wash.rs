@@ -1,5 +1,6 @@
 //! The wash of a rotor on the ground (CBaseHelicopter::DoRotorPhysicsPush): it pushes the lightest
-//! loose things under it outward, a few at a time, each for two seconds.
+//! loose things under it outward, a few at a time, each for two seconds. The push lands where the
+//! wash does and not in the middle of the thing, so that light things tumble and bounce away.
 
 use glam::Vec3;
 use serde::Serialize;
@@ -42,8 +43,8 @@ impl Wash {
         !self.pushed.is_empty()
     }
 
-    /// One tick at `point`: the speeds it adds. `find` gives a thing it pushes, `around` all it
-    /// could push.
+    /// One tick at `point`: the pushes (kg in/s) it gives there. `find` gives a thing it pushes,
+    /// `around` all it could push.
     pub fn blow(
         &mut self,
         now: f64,
@@ -51,7 +52,7 @@ impl Wash {
         find: impl Fn(usize) -> Option<Loose>,
         around: impl Fn() -> Vec<Loose>,
     ) -> Vec<(usize, Vec3)> {
-        let mut speeds = Vec::new();
+        let mut pushes = Vec::new();
         self.pushed.retain(|&(entity, since)| {
             let Some(thing) = find(entity) else {
                 return false;
@@ -62,15 +63,15 @@ impl Wash {
             }
             let time = (now - since) as f32;
             let push = PUSH.0 + (PUSH.1 - PUSH.0) * time.clamp(0., 1.);
-            let felt = thing.mass.min(PUSHED_MASS) / thing.mass.max(1e-3);
-            speeds.push((entity, away.normalize_or_zero() * PUSH_SHARE * push * felt));
+            let push = PUSH_SHARE * push * thing.mass.min(PUSHED_MASS);
+            pushes.push((entity, away.normalize_or_zero() * push));
             now - since <= PUSHES_FOR
         });
         if now >= self.next_search {
             self.next_search = now + SEARCH_EVERY;
             self.search(now, point, around());
         }
-        speeds
+        pushes
     }
 
     /// Takes on each thing that is no heavier than the lightest found so far.
@@ -115,18 +116,18 @@ mod tests {
             .is_empty());
         // The heavy, the far and the high are left alone, and so is what weighs more than the
         // lightest it has found.
-        let speeds = wash.blow(0.015, Vec3::ZERO, find, Vec::new);
-        assert_eq!(speeds.len(), 1);
-        assert_eq!(speeds[0].0, 1);
-        assert!((speeds[0].1 - Vec3::X * 4.5).length() < 0.1, "{speeds:?}");
+        let pushes = wash.blow(0.015, Vec3::ZERO, find, Vec::new);
+        assert_eq!(pushes.len(), 1);
+        assert_eq!(pushes[0].0, 1);
+        assert!((pushes[0].1 - Vec3::X * 9.).length() < 0.2, "{pushes:?}");
         for tick in 2..=140 {
             wash.next_search = f64::MAX;
             wash.blow(f64::from(tick) * 0.015, Vec3::ZERO, find, Vec::new);
         }
         assert!(!wash.pushes());
-        // 60 kg feel half of it.
+        // 60 kg are pushed no harder than 30.
         wash.search(3., Vec3::ZERO, vec![things[4]]);
-        let speeds = wash.blow(3., Vec3::ZERO, find, Vec::new);
-        assert!((speeds[0].1.y - 2.25).abs() < 0.01, "{speeds:?}");
+        let pushes = wash.blow(3., Vec3::ZERO, find, Vec::new);
+        assert!((pushes[0].1.y - 135.).abs() < 0.1, "{pushes:?}");
     }
 }

@@ -21,7 +21,8 @@ use crate::physics::{npc_hull, Physics};
 /// SF_NPC_FALL_TO_GROUND (ai_basenpc.h).
 pub const SF_NPC_FALL_TO_GROUND: u32 = 1 << 2;
 /// NPCs nothing puts on the ground: a barnacle's Spawn skips NPCInit, so it hangs from its ceiling
-/// whatever its spawnflags say, and a scanner and a bird that starts in the air have FL_FLY.
+/// whatever its spawnflags say, and a scanner, an ichthyosaur and a bird that starts in the air have
+/// FL_FLY.
 fn stays_where_placed(class: &str, flags: u32) -> bool {
     use crate::ai::bird::{Kind, SF_FLYING};
     matches!(
@@ -29,8 +30,10 @@ fn stays_where_placed(class: &str, flags: u32) -> bool {
         "npc_barnacle"
             | "npc_combine_camera"
             | "npc_combinedropship"
+            | "npc_combinegunship"
             | "npc_cscanner"
             | "npc_helicopter"
+            | "npc_ichthyosaur"
             | "npc_manhack"
     ) || Kind::for_class(class).is_some() && flags & SF_FLYING != 0
 }
@@ -68,10 +71,13 @@ fn yaw(e: &Entity) -> f32 {
         .map_or(0., |a| a.y)
 }
 
-/// npc_* entities that are CAI_BaseNPCs (IsTemplate is a CAI_BaseNPC override); the
-/// makers and helicopter avoidance helpers share the prefix but are not NPCs.
+/// The classes that are CAI_BaseNPCs (IsTemplate is a CAI_BaseNPC override), generic_actor
+/// (d1_trainstation_05's Lamarr) and its kind among them; the makers and helicopter avoidance
+/// helpers share the prefix but are not NPCs.
 pub fn is_npc_class(class: &str) -> bool {
-    class.starts_with("npc_") && !class.ends_with("_maker") && !class.starts_with("npc_heli_")
+    modkit_core::is_actor_class(class)
+        && !class.ends_with("_maker")
+        && !class.starts_with("npc_heli_")
 }
 
 /// Map NPCs carrying SF_NPC_TEMPLATE: not spawned, held for a maker.
@@ -1123,6 +1129,20 @@ mod tests {
         tick(&world, &mut scene, &physics, None, 0.015);
         assert!(scene.makers.makers[&2].live.is_empty());
         assert_eq!(scene.makers.makers[&3].live, vec![id]);
+    }
+
+    #[test]
+    fn a_generic_actor_is_held_as_a_template_too() {
+        let actor = |flags| {
+            entity(&[
+                ("classname", "generic_actor"),
+                ("targetname", "lamarr"),
+                ("spawnflags", flags),
+            ])
+        };
+        let world = floor_world(vec![actor("3088"), actor("4116")]);
+        assert_eq!(template_npcs(&world), [0]);
+        assert!(!is_npc_class("npc_template_maker") && !is_npc_class("npc_heli_avoidsphere"));
     }
 
     #[test]

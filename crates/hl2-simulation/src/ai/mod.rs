@@ -17,6 +17,7 @@ pub mod efficiency;
 pub mod enemy_choice;
 pub mod follow_schedules;
 pub mod gunner;
+pub mod gunship;
 pub mod headcrab;
 pub mod host;
 pub mod hover;

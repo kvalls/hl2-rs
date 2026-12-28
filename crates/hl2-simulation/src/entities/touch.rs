@@ -45,6 +45,7 @@ fn is_vphysics_class(class: &str) -> bool {
                 | "func_physbox_multiplayer"
                 | "prop_ragdoll"
                 | crate::vehicles::AIRBOAT
+                | crate::vehicles::JEEP
                 | crate::apc::CLASS
         )
 }

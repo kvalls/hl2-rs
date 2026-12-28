@@ -205,6 +205,7 @@ impl AiRuntime {
         self.tick_cameras(world, scene, physics, player);
         self.tick_helicopters(world, scene, physics, player);
         self.tick_dropships(world, scene, physics, player);
+        self.tick_gunships(world, scene, physics, player);
         self.tick_apcs(world, scene, physics, player);
         self.tick_gunners(world, scene, physics, player);
     }

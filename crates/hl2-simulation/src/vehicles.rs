@@ -39,6 +39,9 @@ pub mod wheels;
 pub use airboat::sounds::SOUNDS;
 
 pub const AIRBOAT: &str = "prop_vehicle_airboat";
+/// The buggy's class. Maps also put an armored car on it that only an npc_vehicledriver drives
+/// (d1_trainstation_04); the player cannot get in yet.
+pub const JEEP: &str = "prop_vehicle_jeep";
 /// The attachments of the driver's eyes and feet.
 const EYES: &str = "vehicle_driver_eyes";
 const FEET: &str = "vehicle_feet_passenger0";
@@ -332,7 +335,7 @@ impl Scene {
                     self.set_bodygroup(world, id, looks::PROPELLER, 1);
                     self.vehicles.all.insert(id, vehicle);
                 }),
-                crate::apc::CLASS => self.load_car(world, id, vfs),
+                crate::apc::CLASS | JEEP => self.load_car(world, id, vfs),
                 _ => continue,
             };
             if let Err(error) = loaded {

@@ -104,8 +104,10 @@ pub fn class_hull(class: &str) -> Option<HullType> {
         "npc_crow" | "npc_pigeon" | "npc_seagull" => Some(HullType::Tiny),
         // CNPC_BaseScanner::Spawn and CNPC_Manhack::Spawn.
         "npc_cscanner" | "npc_manhack" => Some(HullType::TinyCentered),
-        // CNPC_AttackHelicopter::Spawn; a dropship's own box is in `body_box`.
-        "npc_helicopter" | "npc_combinedropship" => Some(HullType::LargeCentered),
+        // CNPC_AttackHelicopter::Spawn and the gunship's; a dropship's own box is in `body_box`.
+        "npc_helicopter" | "npc_combinegunship" | "npc_combinedropship" => {
+            Some(HullType::LargeCentered)
+        }
         // CNPC_Vortigaunt::Spawn (SDK hl2/npc_vortigaunt_episodic.cpp, HL2's vortigaunt too).
         "npc_vortigaunt" => Some(HullType::WideHuman),
         // CNPC_Dog::Spawn.

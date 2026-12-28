@@ -12,6 +12,8 @@ pub struct MovingParts {
     pub cameras: BTreeMap<usize, crate::ai::combine_camera::Aim>,
     /// The helicopters, whose rudders turn with them.
     pub helicopters: crate::ai::attack_helicopter::fleet::Fleet,
+    /// The gunships, whose fins move with their flight.
+    pub gunships: crate::ai::gunship::Wing,
     /// The dropships and their containers.
     pub dropships: crate::ai::dropship::squadron::Squadron,
     /// The APCs' weapons and gunners.
@@ -38,4 +40,15 @@ pub struct MovingParts {
     pub(super) litter: super::litter::Litter,
     /// The vortigaunts that charge a suit.
     pub(super) charging: super::charging::Charging,
+}
+
+impl MovingParts {
+    /// The hits that hurt what they are meant for: nothing hurts a gunship yet, and a dropship
+    /// passes them on.
+    pub fn passed_on(
+        &self,
+        hits: Vec<crate::projectiles::Damage>,
+    ) -> Vec<crate::projectiles::Damage> {
+        self.dropships.passed_on(self.gunships.others(hits))
+    }
 }

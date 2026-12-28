@@ -38,6 +38,8 @@ pub enum EffectKind {
     /// env_dustpuff's SpawnDust: FX_Dust along `normal`, size in `radius`, speed in `magnitude`,
     /// with the light at the dust.
     DustPuff([u8; 3]),
+    /// C_RotorWashEmitter's ring of dust on the ground under a rotor, as strong as `magnitude`.
+    RotorDust,
     /// env_ar2explosion's Explode.
     Ar2Dust(DustMaterial),
 }
@@ -68,7 +70,7 @@ impl Effect {
             EffectKind::BoltGlow => crate::weapon_crossbow::STUCK_GLOW_TIME,
             EffectKind::Sparks | EffectKind::GaussSparks | EffectKind::MetalSpark => 0.5,
             EffectKind::Flecks | EffectKind::WoodFlecks => 3.,
-            EffectKind::Dust | EffectKind::DustPuff(_) => 1.,
+            EffectKind::Dust | EffectKind::DustPuff(_) | EffectKind::RotorDust => 1.,
             EffectKind::MapMuzzleFlash => 0.1,
             EffectKind::Ar2Dust(_) => 10.2,
             EffectKind::TrailSmoke => 2.,

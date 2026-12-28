@@ -68,6 +68,18 @@ impl Body {
     }
 }
 
+/// The machines of one kind that came into the world since the last look; `known` counts the
+/// entities already looked at.
+pub fn newcomers<T>(
+    known: &mut usize,
+    world: &World,
+    make: impl Fn(usize, &modkit_core::Entity) -> Option<T>,
+) -> Vec<(usize, T)> {
+    let first = std::mem::replace(known, world.entities.len());
+    let new = world.entities.iter().enumerate().skip(first);
+    new.filter_map(|(id, e)| Some((id, make(id, e)?))).collect()
+}
+
 /// Takes what the map told one machine out of what it told all of them, in order.
 pub fn take_inputs(all: &mut Vec<(usize, String, String)>, id: usize) -> Vec<(String, String)> {
     let (mine, others): (Vec<_>, Vec<_>) =

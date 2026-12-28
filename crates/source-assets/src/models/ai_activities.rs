@@ -90,7 +90,7 @@ pub fn class_ai_activities(class: &str) -> &'static [&'static str] {
         "npc_zombie" | "npc_zombie_torso" => ZOMBIE_AI_ACTIVITIES,
         "prop_door_rotating" => &["ACT_DOOR_OPEN", "ACT_DOOR_LOCKED"],
         "prop_vehicle_airboat" => crate::vehicle_models::AIRBOAT_SEQUENCES,
-        "prop_vehicle_apc" => &["idle"],
+        "prop_vehicle_apc" | "prop_vehicle_jeep" => &["idle"],
         "npc_headcrab_black" | "npc_headcrab_poison" => &["ACT_BLACKHEADCRAB_RUN_PANIC"],
         "npc_poisonzombie" => &["ACT_ZOMBIE_POISON_THREAT"],
         "item_healthcharger" | "item_suitcharger" => &["emptyclick"],
@@ -110,6 +110,7 @@ pub fn class_ai_activities(class: &str) -> &'static [&'static str] {
         ],
         "npc_cscanner" => &["ACT_SCANNER_FLARE_START", "ACT_SCANNER_FLARE_END"],
         "npc_helicopter" => &["ACT_HELICOPTER_DROP_BOMB"],
+        "npc_combinegunship" => &["ACT_GUNSHIP_PATROL"],
         "npc_combinedropship" => &[
             "ACT_DROPSHIP_FLY_IDLE_EXAGG",
             "ACT_DROPSHIP_FLY_IDLE_CARGO",

@@ -1225,7 +1225,7 @@ impl Inventory {
         // func_breakable_surf windows take theirs first (breakable_surf).
         scene.breakable_surf_damage(&mut events);
         crate::breakables::finish(world, scene, physics);
-        for damage in scene.parts.dropships.passed_on(events) {
+        for damage in scene.parts.passed_on(events) {
             if !damage.amount.is_finite() || damage.amount < 0. {
                 continue;
             }

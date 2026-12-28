@@ -26,6 +26,7 @@ use modkit_core::movement::CollisionWorld;
 use modkit_core::World;
 use seeker::Seeker;
 
+mod gunships;
 pub(super) mod seeker;
 
 /// UpdateRotorWashVolume: from silent to full in this long.
@@ -88,6 +89,21 @@ impl Stage<'_> {
             at: self.physics.entity_pose(entity)?.0,
             mass: self.physics.entity_mass(entity)?,
         })
+    }
+
+    /// C_RotorWashEmitter::ClientThink, with each think of a machine whose wash lands at `washed`:
+    /// the dust it raises, the less the higher it flies. Water has rings of its own, not made yet.
+    pub fn raise_dust(&self, scene: &mut Scene, from: Vec3, washed: Option<Vec3>) {
+        let Some(washed) = washed else { return };
+        let ground = washed - Vec3::Z * wash::OVER_GROUND;
+        let strength = (wash::ALTITUDE - (from.z - ground.z)) / (wash::ALTITUDE * 0.5);
+        if strength <= 0. || self.physics.liquid(ground - Vec3::Z).is_some() {
+            return;
+        }
+        effect(scene, EffectKind::RotorDust, ground, Vec3::Z);
+        if let Some(dust) = scene.impact_effects.last_mut() {
+            dust.magnitude = strength.min(1.);
+        }
     }
 
     /// Where the wash of a rotor at `from` lands: on the first ground or water under it.
@@ -429,6 +445,7 @@ impl AiRuntime {
             if thinks {
                 let washes = h.craft.washes();
                 h.craft.wash_at = washes.then(|| stage.under(h.body.origin));
+                stage.raise_dust(scene, h.body.origin, h.craft.wash_at);
             }
             self.wash(&mut h, stage, scene, id);
         }
@@ -454,10 +471,11 @@ impl AiRuntime {
             entities.filter_map(|e| stage.loose(scene, e)).collect()
         };
         let find = |entity: usize| stage.loose(scene, entity);
-        let speeds = craft.wash.blow(scene.time, point, find, around);
-        let swats = speeds.into_iter();
-        self.prop_swats
-            .extend(swats.map(|(entity, speed)| (entity, speed, Vec3::ZERO)));
+        let pushes = craft.wash.blow(scene.time, point, find, around);
+        let pushes = pushes.into_iter();
+        self.manhack_marks
+            .pushes
+            .extend(pushes.map(|(entity, push)| (entity, push, point)));
     }
 
     /// What the map told it, then its think when it is due.

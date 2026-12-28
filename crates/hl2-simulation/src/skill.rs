@@ -108,6 +108,8 @@ impl Skill {
             "npc_bullseye" => sk("sk_bullseye_health", 35.),
             "npc_strider" => sk("sk_strider_health", 350.),
             "npc_helicopter" => sk("sk_helicopter_health", 5600.),
+            // CNPC_CombineGunship::Spawn; a rocket takes a share of it.
+            "npc_combinegunship" => 100.,
             _ => return None,
         })
     }

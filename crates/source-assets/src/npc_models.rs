@@ -182,8 +182,9 @@ fn class_gibs(models: &[&str]) -> Vec<modkit_core::BreakModel> {
         .collect()
 }
 
-/// The class model of a map entity without a `model` key. Only classes with AI here, and Dog, whom
-/// the maps' scripts move: the rest of `default_model` would stand on the map as statues.
+/// The class model of a map entity without a `model` key. Only classes with AI here, and Dog and the
+/// Ichthyosaur, whom the maps' scripts move: the rest of `default_model` would stand on the map as
+/// statues.
 pub fn map_default_model(class: &str) -> Option<&'static str> {
     if class == "prop_coreball" {
         return Some("models/props_combine/coreball.mdl");
@@ -194,10 +195,12 @@ pub fn map_default_model(class: &str) -> Option<&'static str> {
             | "npc_metropolice"
             | "npc_citizen"
             | "npc_dog"
+            | "npc_ichthyosaur"
             | "npc_combine_camera"
             | "npc_barnacle"
             | "npc_cscanner"
             | "npc_helicopter"
+            | "npc_combinegunship"
             | "npc_combinedropship"
             | "npc_manhack"
             | "npc_crow"

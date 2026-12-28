@@ -1,7 +1,7 @@
 //! The helicopters of a map with what they fly by: its path_tracks and the volumes to avoid.
 
 use super::super::base_helicopter::{self, AvoidBox, AvoidSphere};
-use super::super::base_helicopter::{avoid_boxes, avoid_spheres, brush_boxes};
+use super::super::base_helicopter::{avoid_boxes, avoid_spheres, brush_boxes, newcomers};
 use super::super::track_pather::Paths;
 use super::damage::Blow;
 use super::Helicopter;
@@ -40,14 +40,7 @@ pub struct Fleet {
 impl Fleet {
     /// Takes in the world's helicopters it does not know yet; true when there were any.
     pub fn scan(&mut self, world: &World) -> bool {
-        let all = &world.entities;
-        if self.known >= all.len() {
-            return false;
-        }
-        let new = all.iter().enumerate().skip(self.known);
-        let found: Vec<_> = new
-            .filter_map(|(id, e)| Some((id, Helicopter::for_entity(id, e)?)))
-            .collect();
+        let found = newcomers(&mut self.known, world, Helicopter::for_entity);
         if self.machines.is_empty() && !found.is_empty() {
             self.paths = Paths::new(world);
             self.spheres = avoid_spheres(world);
@@ -55,7 +48,6 @@ impl Fleet {
             let boxes = brush_boxes(world, "npc_heli_nobomb").into_iter();
             self.no_bomb = boxes.map(|(_, bounds)| bounds).collect();
         }
-        self.known = all.len();
         let any = !found.is_empty();
         self.machines.extend(found);
         any

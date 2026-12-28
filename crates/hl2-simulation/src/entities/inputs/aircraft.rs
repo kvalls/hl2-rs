@@ -1,7 +1,7 @@
 //! What flying machines take from the map, kept for the stage that flies them.
 
 use super::{Delivery, Scene};
-use crate::ai::{attack_helicopter, dropship as ships};
+use crate::ai::{attack_helicopter, dropship as ships, gunship as wing};
 
 /// npc_helicopter; its Kill silences it first and takes it away later.
 pub(super) fn helicopter(scene: &mut Scene, d: &Delivery) -> bool {
@@ -12,6 +12,11 @@ pub(super) fn helicopter(scene: &mut Scene, d: &Delivery) -> bool {
 /// npc_combinedropship.
 pub(super) fn dropship(scene: &mut Scene, d: &Delivery) -> bool {
     keep(&mut scene.parts.dropships.inputs, ships::INPUTS, d)
+}
+
+/// npc_combinegunship.
+pub(super) fn gunship(scene: &mut Scene, d: &Delivery) -> bool {
+    keep(&mut scene.parts.gunships.inputs, wing::INPUTS, d)
 }
 
 /// Keeps one of the inputs it `knows` for its stage.

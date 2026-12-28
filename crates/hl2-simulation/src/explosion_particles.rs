@@ -54,6 +54,8 @@ enum Motion {
     Dust,
     /// C_AR2Explosion::SimulateParticles (`map_bursts`).
     Ar2Dust,
+    /// WashEmitter's updates (`map_bursts`) for a puff this opaque in the middle of its life.
+    Wash(f32),
     Trail {
         gravity: f32,
         drag: f32,
@@ -218,6 +220,7 @@ impl Particle {
                 self.position += self.velocity * dt;
             }
             Motion::Ar2Dust => map_bursts::ar2_dust_step(self, dt),
+            Motion::Wash(alpha) => map_bursts::wash_step(self, alpha, dt),
             Motion::Trail {
                 gravity,
                 drag,
@@ -328,9 +331,10 @@ impl Particles {
                 }
                 EffectKind::CarSmoke => self.trail_smoke(effect, &bullet::CAR_TRAIL, &mut rng),
                 EffectKind::ManhackSparks => self.spark_fan(effect, &mut rng),
-                EffectKind::MapMuzzleFlash | EffectKind::DustPuff(_) | EffectKind::Ar2Dust(_) => {
-                    self.map_burst(effect, physics, &mut rng)
-                }
+                EffectKind::MapMuzzleFlash
+                | EffectKind::DustPuff(_)
+                | EffectKind::RotorDust
+                | EffectKind::Ar2Dust(_) => self.map_burst(effect, physics, &mut rng),
                 // Sprite-only (projectile_visuals) or not drawn yet.
                 EffectKind::BoltGlow | EffectKind::Sparks | EffectKind::GaussSparks => {}
             }

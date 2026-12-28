@@ -315,7 +315,9 @@ impl AiRuntime {
         carry(moves, (hull, &past), stage.physics, scene, id);
         hold_load(&ship, squadron, stage.physics, scene, id);
         if thinks {
-            ship.craft.wash_at = ship.washes_from().map(|from| stage.under(from));
+            let from = ship.washes_from();
+            ship.craft.wash_at = from.map(|from| stage.under(from));
+            stage.raise_dust(scene, ship.flight.body.origin, ship.craft.wash_at);
         }
         self.blow_away(&mut ship.craft, stage, scene);
         squadron.ships.insert(id, ship);
