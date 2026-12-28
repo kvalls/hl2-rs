@@ -66,6 +66,9 @@ pub enum LoadingKind {
     Gameplay,
     /// Non-blocking bottom-right corner plaque with localized loading label for background maps.
     Background,
+    /// A level change: the picture stands still under the HUD's plaque
+    /// (`WeaponHud::draw_loading_disc`), without a loading screen.
+    LevelChange,
 }
 
 /// Dimensions of the background loading plaque (130 x 36 per Source VGUI `CLoadingDiscPanel`).
@@ -426,6 +429,19 @@ impl LoadingDialog {
                 displayed_category: String::new(),
             },
         }
+    }
+
+    /// The state of a level change's load, which shows no dialog unless it fails.
+    pub fn new_level_change(map: impl Into<String>) -> Self {
+        Self {
+            kind: LoadingKind::LevelChange,
+            ..Self::new(map)
+        }
+    }
+
+    /// Whether the picture stands still for a level change.
+    pub fn is_level_change(&self) -> bool {
+        self.kind == LoadingKind::LevelChange && !self.is_failed()
     }
 
     /// Whether this dialog is for a background map load.

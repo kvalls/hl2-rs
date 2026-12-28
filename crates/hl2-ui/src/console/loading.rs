@@ -14,6 +14,18 @@ impl Console {
         self.loading_progress.reset();
     }
 
+    /// The way to the next map of a level change: no loading screen, the picture stands still
+    /// under the HUD's plaque.
+    pub fn start_level_change(&mut self, game: &str, map: &str) {
+        self.start_loading_for_game(game, map);
+        self.loading_dialog = Some(crate::gameui::loading::LoadingDialog::new_level_change(map));
+    }
+
+    /// Whether a level change is on its way ([`Self::start_level_change`]).
+    pub fn is_level_change(&self) -> bool {
+        (self.loading_dialog.as_ref()).is_some_and(|l| l.is_level_change())
+    }
+
     /// Displays the modal loading dialog for the given map.
     pub fn start_loading(&mut self, map: &str) {
         let current = self.loaded_map.as_ref().map(|m| m.game.as_str());
@@ -38,6 +50,9 @@ impl Console {
     /// modal [`LoadingDialog`], hiding menu titles, buttons, and windows) when a gameplay map load
     /// is active or when in [`Mode::Gameplay`]. Returns `true` if `Console::draw` is complete.
     pub(super) fn draw_loading_screen(&self) -> bool {
+        if self.is_level_change() {
+            return true;
+        }
         if let Some(loading) = self
             .loading_dialog
             .as_ref()

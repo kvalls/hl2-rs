@@ -238,6 +238,8 @@ pub(super) fn start(request: &Request, ui: &mut ui_host::Console) {
     if request.background {
         ui.source
             .start_background_loading(&request.game, &request.map);
+    } else if !request.direct {
+        ui.source.start_level_change(&request.game, &request.map);
     } else {
         ui.source
             .start_loading_for_game(&request.game, &request.map);
@@ -251,8 +253,7 @@ pub(super) fn preserve_gameplay_request(request: &Request, ui: &mut ui_host::Con
         ui.background_request = false;
         ui.map_request = None;
         ui.map_request_game = None;
-        ui.source
-            .start_loading_for_game(&request.game, &request.map);
+        start(request, ui);
     }
 }
 

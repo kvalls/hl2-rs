@@ -556,6 +556,7 @@ pub fn present(
         game_hud::draw(&hud, &game, &ui);
         draw_ai_disabled(&hud, &game, width, height);
     }
+    game_hud::draw_loading(&hud, &ui);
     hud.observe_frame(clock.elapsed_secs_f64(), performance.as_deref());
     hud.profiling = profiling.map(|p| p.snapshot());
     hud.world_view = world_camera

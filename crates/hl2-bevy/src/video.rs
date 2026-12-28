@@ -24,6 +24,7 @@ mod fov;
 #[cfg(test)]
 pub(crate) use fov::vertical_fov_4_3;
 pub(crate) use fov::{vertical_fov_for, vertical_fov_with};
+pub(crate) mod held_picture;
 mod msaa;
 mod outputs;
 pub(crate) mod present_pass;

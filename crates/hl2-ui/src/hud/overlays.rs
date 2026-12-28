@@ -6,6 +6,7 @@ use source_assets::{keyvalues, vpk::Vfs};
 use source_ui::canvas::{Color, MutexCell};
 use source_ui::font::FontFace;
 
+mod loading_disc;
 mod materials;
 mod messages;
 
@@ -24,6 +25,8 @@ pub(super) struct Overlays {
     pictures: materials::Pictures,
     /// env_message's titles.txt messages (CHudMessage).
     messages: messages::HudMessages,
+    /// The plaque of a level change.
+    loading: loading_disc::LoadingDisc,
     /// HEV suit zoom vignette and reticle (`CHudZoom`).
     pub(super) zoom: super::zoom::HudZoom,
 }
@@ -31,9 +34,9 @@ pub(super) struct Overlays {
 impl Overlays {
     pub(super) fn load(
         vfs: &Vfs,
-        (fonts, face, icons, loc, layout_root, scheme): (
+        (fonts, (face, sans), icons, loc, layout_root, scheme): (
             &Entry,
-            FontFace,
+            (&FontFace, &FontFace),
             FontFace,
             &crate::gameui::localize::Localization,
             &Entry,
@@ -50,7 +53,12 @@ impl Overlays {
             credits_text: HudFont::read(fonts, "CreditsText", face.clone(), 20.),
             credits_logo: HudFont::read(fonts, "CreditsIcons", icons, 34.),
             pictures: Default::default(),
-            messages: messages::HudMessages::load(vfs, fonts, face, loc),
+            messages: messages::HudMessages::load(vfs, fonts, face.clone(), loc),
+            loading: loading_disc::LoadingDisc::load(
+                vfs,
+                HudFont::read(fonts, "Default", sans.clone(), 12.),
+                loc,
+            ),
             zoom: super::zoom::HudZoom::load(vfs, layout_root, colors),
         }
     }

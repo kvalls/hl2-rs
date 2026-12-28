@@ -374,7 +374,7 @@ impl WeaponHud {
             ammo_icon_font: HudFont::read(fonts, "WeaponIconsSmall", face.clone(), 16.),
             selection_numbers: HudFont::read(fonts, "HudSelectionNumbers", bold.clone(), 11.),
             selection_text: HudFont::read(fonts, "HudSelectionText", label_face.clone(), 10.),
-            labels: HudFont::read(fonts, "Default", label_face, 12.),
+            labels: HudFont::read(fonts, "Default", label_face.clone(), 12.),
             health_panel: PanelLayout::read(layout.get("HudHealth").context("HudHealth missing")?),
             suit_panel: PanelLayout::read(layout.get("HudSuit").context("HudSuit missing")?),
             ammo_panel: PanelLayout::read(layout.get("HudAmmo").context("HudAmmo missing")?),
@@ -383,7 +383,7 @@ impl WeaponHud {
             poison_lines,
             overlays: overlays::Overlays::load(
                 vfs,
-                (fonts, bold.clone(), face, &loc, layout, scheme),
+                (fonts, (&bold, &label_face), face, &loc, layout, scheme),
             ),
             layout: weapon_layout,
             settings,

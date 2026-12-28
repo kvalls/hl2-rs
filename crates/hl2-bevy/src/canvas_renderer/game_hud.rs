@@ -2,6 +2,15 @@
 use super::Hud;
 use crate::{gameplay::Gameplay, ui_host::Console};
 
+/// The plaque over the picture a level change leaves standing (`video::held_picture`).
+pub(super) fn draw_loading(hud: &Hud, ui: &Console) {
+    if ui.source.is_level_change()
+        && let Some(weapon) = &hud.source.weapon
+    {
+        weapon.draw_loading_disc();
+    }
+}
+
 pub(super) fn draw(hud: &Hud, game: &Gameplay, ui: &Console) {
     hud.source
         .set_poisoned(game.player_damage.hud_poisoned(&game.inventory));

@@ -209,6 +209,21 @@ mod game_ui_tests {
     }
 
     #[test]
+    fn a_level_change_draws_no_loading_screen_until_it_fails() {
+        let mut console = Console::default();
+        console.canvas.resize(1280., 720.);
+        console.start_level_change("hl2", "d1_trainstation_05");
+        assert!(console.is_level_change() && console.is_loading());
+        assert!(console.modal_dialog_open(), "no key reaches the menu");
+        console.draw(0.);
+        assert!(console.canvas.drain().is_empty(), "the picture stands");
+        console.loading_failed("no such map");
+        assert!(!console.is_level_change());
+        console.draw(0.);
+        assert!(!console.canvas.drain().is_empty(), "the error is shown");
+    }
+
+    #[test]
     fn map_command_emits_effect_without_opening_loading_dialog() {
         let mut console = Console::default();
         console.toggle();

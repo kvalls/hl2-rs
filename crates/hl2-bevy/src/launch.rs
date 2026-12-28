@@ -148,6 +148,7 @@ pub(super) fn add_video_systems(app: &mut App) {
             PostUpdate,
             (
                 crate::video::suspend_for_resize,
+                crate::video::held_picture::hold_picture,
                 crate::video::record_frame_size,
                 crate::camera::record_camera_fov,
             )
