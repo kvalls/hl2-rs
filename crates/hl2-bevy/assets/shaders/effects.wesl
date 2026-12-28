@@ -5,6 +5,8 @@ import bevy_pbr::render::{
     mesh_view_bindings::{view, view_transmission_texture},
     view_transformations::position_world_to_clip,
 };
+@if(SKINNED)
+import bevy_pbr::render::skinning;
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var effect_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var effect_sampler: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var<uniform> parameters: vec4<f32>;
@@ -68,8 +70,16 @@ fn vertex(vertex: Vertex) -> VertexOutput {
     }
 
     let mesh_world_from_local = mesh_functions::get_world_from_local(vertex.instance_index);
+    // Marks on bodies share the joints of the model they are on (studio_decals.rs).
+    @if(SKINNED)
+    let world_from_local = skinning::skin_model(
+        vertex.joint_indices, vertex.joint_weights, vertex.instance_index);
+    @if(!SKINNED)
     let world_from_local = mesh_world_from_local;
-    @if(VERTEX_NORMALS) {
+    @if(VERTEX_NORMALS && SKINNED) {
+        out.world_normal = skinning::skin_normals(world_from_local, vertex.normal);
+    }
+    @if(VERTEX_NORMALS && !SKINNED) {
         out.world_normal = mesh_functions::mesh_normal_local_to_world(
             vertex.normal,
             vertex.instance_index

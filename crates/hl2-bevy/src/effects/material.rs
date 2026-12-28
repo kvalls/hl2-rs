@@ -113,6 +113,20 @@ fn effect_blend(kind: usize) -> Option<BlendState> {
 mod tests {
     use super::*;
 
+    /// Marks on bodies (`studio_decals`) are drawn with this material on their model's joints:
+    /// without skinning they lie in the model's bind pose at the map's origin.
+    #[test]
+    fn the_effects_vertex_shader_poses_skinned_marks() {
+        let shader = include_str!("../../assets/shaders/effects.wesl");
+        let vertex = &shader[..shader.find("@fragment").unwrap()];
+        for part in [
+            "@if(SKINNED)\n    let world_from_local = skinning::skin_model(",
+            "@if(!SKINNED)\n    let world_from_local = mesh_world_from_local;",
+        ] {
+            assert!(vertex.replace("\r\n", "\n").contains(part), "{part}");
+        }
+    }
+
     #[test]
     fn decal_modulate_blends_both_terms_and_keeps_the_frame_alpha() {
         let blend = effect_blend(4).unwrap();
