@@ -47,26 +47,40 @@ fn runtime_children_resolve_their_parents_by_slot_after_reordering() {
 
     let mut world = counters(["one", "two"]);
     let mut after = Scene::new(&world);
-    let definitions: Vec<_> = block.runtime_entities(&world, "testgame").unwrap().cloned().collect();
+    let definitions: Vec<_> = block
+        .runtime_entities(&world, "testgame")
+        .unwrap()
+        .cloned()
+        .collect();
     assert_eq!(definitions.len(), 3);
     let mut slots = [0, 1, 0, 0, 0];
     for i in [2, 0, 1] {
-        assert_eq!(definitions[i].properties, original.entities[i + 2].properties);
+        assert_eq!(
+            definitions[i].properties,
+            original.entities[i + 2].properties
+        );
         slots[i + 2] = after.spawn_entity(&mut world, definitions[i].clone());
     }
     assert_eq!(slots, [0, 1, 3, 4, 2]);
     after.time = 10.;
-    assert!(block.restore_into(&world, &mut after, "testgame", &[0, 1, 4, 2, 3]).is_err());
+    assert!(block
+        .restore_into(&world, &mut after, "testgame", &[0, 1, 4, 2, 3])
+        .is_err());
     assert!(after.queue.is_empty());
     assert!(!after.states[slots[deleted]].killed);
-    block.restore_into(&world, &mut after, "testgame", &slots).unwrap();
+    block
+        .restore_into(&world, &mut after, "testgame", &slots)
+        .unwrap();
     assert!(after.states[slots[deleted]].killed);
     assert_eq!(after.queue[0].caller, slots[deleted]);
     let child = slots[second];
     let parent = slots[first];
     assert_eq!(after.states[child].parent.as_ref().unwrap().entity, parent);
     after.follow_parent(&world, child);
-    assert_eq!(after.states[child].origin, before.states[first].origin + Vec3::X);
+    assert_eq!(
+        after.states[child].origin,
+        before.states[first].origin + Vec3::X
+    );
     assert_eq!(after.states[0].origin, before.states[0].origin);
     assert!(after.globals.is_on("DOOR"));
     after.time += 0.125;
@@ -94,7 +108,11 @@ fn restoring_a_group_preserves_the_last_writer_of_a_named_input() {
     for order in [[1, 0], [0, 1]] {
         let mut world = counters(["one", "two"]);
         let mut after = Scene::new(&world);
-        let definitions: Vec<_> = saved.runtime_entities(&world, "testgame").unwrap().cloned().collect();
+        let definitions: Vec<_> = saved
+            .runtime_entities(&world, "testgame")
+            .unwrap()
+            .cloned()
+            .collect();
         let mut slots = [0, 1, 0, 0];
         for i in order {
             slots[i + 2] = after.spawn_entity(&mut world, definitions[i].clone());
@@ -142,10 +160,14 @@ fn invalid_offsets_or_pending_inputs_leave_queue_globals_and_poses_alone() {
     let mut bad = link(0);
     bad.rotation = Quat::from_xyzw(0., 0., 0., 0.);
     block.entities[1].parent = Some(bad);
-    assert!(block.restore_into(&world, &mut after, "testgame", &[0, 1]).is_err());
+    assert!(block
+        .restore_into(&world, &mut after, "testgame", &[0, 1])
+        .is_err());
     unchanged(&after);
     block.entities[1].parent = None;
     block.io.inputs[0].activator = super::super::Participant::Entity(2);
-    assert!(block.restore_into(&world, &mut after, "testgame", &[0, 1]).is_err());
+    assert!(block
+        .restore_into(&world, &mut after, "testgame", &[0, 1])
+        .is_err());
     unchanged(&after);
 }

@@ -67,8 +67,10 @@ impl SafeZones {
         defer_until.is_some_and(|until| now < until)
             || (!self.bounds.is_empty()
                 && active_npcs.into_iter().any(|(relation, center)| {
-                    matches!(relation, Disposition::ER | Disposition::HT | Disposition::FR)
-                        && self.contains(center)
+                    matches!(
+                        relation,
+                        Disposition::ER | Disposition::HT | Disposition::FR
+                    ) && self.contains(center)
                 }))
     }
 
@@ -129,22 +131,31 @@ mod tests {
             let zones = SafeZones::collect(&goal, &volumes, |_| unreachable!()).unwrap();
             let npcs = std::iter::from_fn(|| panic!("queried active NPCs"));
             assert!(!zones.blocks_selection(&enabled(), false, 1., None, npcs));
-            assert_eq!(zones.damage_defer_until(Injured::Actor, Some(Vec3::ZERO), 1.), None);
+            assert_eq!(
+                zones.damage_defer_until(Injured::Actor, Some(Vec3::ZERO), 1.),
+                None
+            );
         }
     }
 
     #[test]
     fn collects_all_named_disabled_brushes_and_rebuilds_on_restore() {
         let goal = entity([("type", "1"), ("safezone", "Inn")]);
-        let trigger = |origin| entity([
-            ("classname", "trigger_multiple"),
-            ("targetname", "inn"),
-            ("StartDisabled", "1"),
-            ("origin", origin),
-            ("model", "*1"),
-        ]);
+        let trigger = |origin| {
+            entity([
+                ("classname", "trigger_multiple"),
+                ("targetname", "inn"),
+                ("StartDisabled", "1"),
+                ("origin", origin),
+                ("model", "*1"),
+            ])
+        };
         let world = World {
-            entities: vec![trigger("0 0 0"), entity([("targetname", "other")]), trigger("3 0 0")],
+            entities: vec![
+                trigger("0 0 0"),
+                entity([("targetname", "other")]),
+                trigger("3 0 0"),
+            ],
             brush_models: vec![BrushModel {
                 id: 1,
                 mins: -Vec3::ONE,
@@ -156,14 +167,16 @@ mod tests {
         let zones = SafeZones::collect(&goal, &world.entities, |id| {
             assert_ne!(id, 1);
             brush_box(&world, &world.entities[id])
-        }).unwrap();
+        })
+        .unwrap();
         assert!(zones.contains(Vec3::ZERO));
         assert!(zones.contains(Vec3::X * 3.));
         assert!(!zones.contains(Vec3::X * 1.5));
 
         let restored = SafeZones::collect(&goal, &world.entities, |id| {
             (id == 2).then_some((Vec3::splat(8.), Vec3::splat(10.)))
-        }).unwrap();
+        })
+        .unwrap();
         assert!(!restored.contains(Vec3::ZERO));
         assert!(!restored.contains(Vec3::X * 3.));
         assert!(restored.contains(Vec3::splat(9.)));
@@ -189,7 +202,11 @@ mod tests {
         let actor = enabled();
         let center = Vec3::ZERO;
         let feet = center - Vec3::Z * 36.;
-        let others = [(Disposition::HT, feet), (Disposition::LI, center), (Disposition::NU, center)];
+        let others = [
+            (Disposition::HT, feet),
+            (Disposition::LI, center),
+            (Disposition::NU, center),
+        ];
         assert!(!zones.blocks_selection(&actor, false, 1., None, others));
         for relation in [Disposition::HT, Disposition::FR, Disposition::ER] {
             let npcs = others.into_iter().chain([(relation, center)]);
@@ -202,11 +219,17 @@ mod tests {
     fn only_damage_to_the_actor_or_player_squadmate_from_inside_signals_awareness() {
         let zones = unit_zone();
         for injured in [Injured::Actor, Injured::PlayerSquadmate] {
-            assert_eq!(zones.damage_defer_until(injured, Some(Vec3::ZERO), 3.), Some(7.));
+            assert_eq!(
+                zones.damage_defer_until(injured, Some(Vec3::ZERO), 3.),
+                Some(7.)
+            );
             assert_eq!(zones.damage_defer_until(injured, Some(Vec3::X), 3.), None);
             assert_eq!(zones.damage_defer_until(injured, None, 3.), None);
         }
-        assert_eq!(zones.damage_defer_until(Injured::OtherSquadmate, Some(Vec3::ZERO), 3.), None);
+        assert_eq!(
+            zones.damage_defer_until(Injured::OtherSquadmate, Some(Vec3::ZERO), 3.),
+            None
+        );
     }
 
     #[test]
@@ -218,14 +241,28 @@ mod tests {
         assert!(!zones.blocks_selection(&actor, false, 6., first, []));
         assert!(zones.blocks_selection(&actor, false, 6.999, renewed, []));
         assert!(!zones.blocks_selection(&actor, false, 7., renewed, []));
-        assert!(zones.blocks_selection(&actor, false, 7., renewed, [(Disposition::HT, Vec3::ZERO)]));
+        assert!(zones.blocks_selection(
+            &actor,
+            false,
+            7.,
+            renewed,
+            [(Disposition::HT, Vec3::ZERO)]
+        ));
     }
 
     #[test]
     fn busy_forced_and_exit_do_not_wait_or_consult_occupants() {
         let zones = unit_zone();
-        for (busy, forced, exit) in [(true, false, false), (false, true, false), (false, false, true)] {
-            let actor = ActBusy {busy, forced, ..enabled()};
+        for (busy, forced, exit) in [
+            (true, false, false),
+            (false, true, false),
+            (false, false, true),
+        ] {
+            let actor = ActBusy {
+                busy,
+                forced,
+                ..enabled()
+            };
             for deadline in [Some(10.), None] {
                 let npcs = std::iter::from_fn(|| panic!("queried active NPCs"));
                 assert!(!zones.blocks_selection(&actor, exit, 9., deadline, npcs));

@@ -221,7 +221,10 @@ mod tests {
             .map(|voice| (voice.emitter.as_ref().unwrap().0, voice.channel))
             .collect();
         by_emitter.sort_unstable();
-        assert_eq!(by_emitter, [(7, channels::CHAN_STATIC), (8, channels::CHAN_AUTO)]);
+        assert_eq!(
+            by_emitter,
+            [(7, channels::CHAN_STATIC), (8, channels::CHAN_AUTO)]
+        );
         assert_eq!(app.world().resource::<Audio>().channels.playing(), (1, 1));
     }
 

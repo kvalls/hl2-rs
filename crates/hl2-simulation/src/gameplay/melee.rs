@@ -16,7 +16,9 @@ impl ClubImpact {
     pub(super) fn new(scene: &mut Scene, start: Vec3, end: Vec3) -> Self {
         let wet = scene.crowbar_splash(start, end);
         if !wet {
-            scene.ragdoll_impacts.push(crate::ragdolls::Impact::Shot { start, end });
+            scene
+                .ragdoll_impacts
+                .push(crate::ragdolls::Impact::Shot { start, end });
         }
         Self { wet }
     }

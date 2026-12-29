@@ -41,11 +41,15 @@ fn start(r: &mut Rig) -> Option<(Vec3, bool)> {
 
 #[test]
 fn group_run_uses_the_first_available_hint_even_without_a_busy_type() {
-    let mut r = actors("Shelter", "2", [
-        hint("elsewhere", "10 0 0"),
-        hint("shelter", "240 0 0"),
-        hint("shelter", "40 0 0"),
-    ]);
+    let mut r = actors(
+        "Shelter",
+        "2",
+        [
+            hint("elsewhere", "10 0 0"),
+            hint("shelter", "240 0 0"),
+            hint("shelter", "40 0 0"),
+        ],
+    );
     let goal = Some((Vec3::X * 240., true));
     assert_eq!(start(&mut r), goal);
     assert_eq!(r.ai.actors[&1].npc.script_goal, goal);
@@ -56,16 +60,20 @@ fn group_run_uses_the_first_available_hint_even_without_a_busy_type() {
 
 #[test]
 fn only_enabled_live_unoccupied_nodes_can_supply_a_group_goal() {
-    let mut r = actors("post", "2", [
-        hint("post", "10 0 0"),
-        hint("post", "20 0 0"),
-        entity(&[
-            ("classname", "info_node_hint"),
-            ("Group", "post"),
-            ("origin", "30 0 0"),
-            ("StartHintDisabled", "1"),
-        ]),
-    ]);
+    let mut r = actors(
+        "post",
+        "2",
+        [
+            hint("post", "10 0 0"),
+            hint("post", "20 0 0"),
+            entity(&[
+                ("classname", "info_node_hint"),
+                ("Group", "post"),
+                ("origin", "30 0 0"),
+                ("StartHintDisabled", "1"),
+            ]),
+        ],
+    );
     r.scene.states[3].killed = true;
     r.ai.hint_locks.insert(4, 0);
     assert_eq!(start(&mut r), None);
@@ -78,10 +86,18 @@ fn only_enabled_live_unoccupied_nodes_can_supply_a_group_goal() {
 
 #[test]
 fn direct_goals_still_win_over_a_group_with_the_same_name() {
-    let mut named = actors("post", "2", [
-        hint("post", "10 0 0"),
-        entity(&[("classname", "info_target"), ("targetname", "Post"), ("origin", "120 0 0")]),
-    ]);
+    let mut named = actors(
+        "post",
+        "2",
+        [
+            hint("post", "10 0 0"),
+            entity(&[
+                ("classname", "info_target"),
+                ("targetname", "Post"),
+                ("origin", "120 0 0"),
+            ]),
+        ],
+    );
     assert_eq!(start(&mut named), Some((Vec3::X * 120., true)));
     let mut player = actors("!player", "2", [hint("!player", "10 0 0")]);
     assert_eq!(start(&mut player), Some((PLAYER_AT, true)));
@@ -89,7 +105,12 @@ fn direct_goals_still_win_over_a_group_with_the_same_name() {
 
 #[test]
 fn an_empty_goal_a_class_or_a_different_order_never_takes_a_group_hint() {
-    for (goal, order) in [("", "2"), ("npc_metropolice", "2"), ("path", "5"), ("walk", "1")] {
+    for (goal, order) in [
+        ("", "2"),
+        ("npc_metropolice", "2"),
+        ("path", "5"),
+        ("walk", "1"),
+    ] {
         let mut r = actors(goal, order, [hint(goal, "100 0 0")]);
         assert_eq!(start(&mut r), None, "{goal} order {order}");
         assert_eq!(r.ai.diagnostics.unknown_goals.len(), 1);
@@ -118,7 +139,11 @@ fn owned_group_runs_are_in_city_17_and_absent_from_the_station() {
         let scene = Scene::new(&world);
         let ai = AiRuntime::new(&world, None);
         let mut count = 0;
-        for script in world.entities.iter().filter(|e| e.class() == "aiscripted_schedule") {
+        for script in world
+            .entities
+            .iter()
+            .filter(|e| e.class() == "aiscripted_schedule")
+        {
             let group = script.get("goalent").unwrap_or("");
             if group.eq_ignore_ascii_case("!player") || named(&world, group).is_some() {
                 continue;

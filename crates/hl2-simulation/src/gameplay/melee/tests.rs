@@ -67,8 +67,13 @@ fn miss_reaches_past_the_shortened_hull_into_water_or_slime() {
 #[test]
 fn requires_a_dry_start_and_a_wet_endpoint() {
     let mut shallow = pool(CONTENTS_WATER);
-    shallow.water_brushes[0] = Brush::cuboid(Vec3::splat(-5.), Vec3::new(5., 5., 0.), CONTENTS_WATER);
-    for (world, height) in [(pool(CONTENTS_WATER), -3.), (pool(CONTENTS_WATER), 80.), (shallow, 60.)] {
+    shallow.water_brushes[0] =
+        Brush::cuboid(Vec3::splat(-5.), Vec3::new(5., 5., 0.), CONTENTS_WATER);
+    for (world, height) in [
+        (pool(CONTENTS_WATER), -3.),
+        (pool(CONTENTS_WATER), 80.),
+        (shallow, 60.),
+    ] {
         let (inv, scene) = swing_down(&world, height);
         assert!(inv.impacts.is_empty());
         assert!(scene.env_splashes.splashes.is_empty());
@@ -90,7 +95,10 @@ fn solid_hit_above_the_water_or_under_it_uses_the_actual_contact_point() {
         let (hit, club, direction) = inv.impacts[0];
         assert_eq!(direction, Vec3::NEG_Z);
         assert!((hit.position.z - top).abs() < 0.05);
-        assert_eq!(club.unwrap().surface_impact(&world, &mut scene, hit.entity), !wet);
+        assert_eq!(
+            club.unwrap().surface_impact(&world, &mut scene, hit.entity),
+            !wet
+        );
         assert_eq!(scene.ragdoll_impacts.len(), usize::from(!wet));
         assert_eq!(scene.env_splashes.splashes.len(), usize::from(wet));
         assert_eq!(scene.sounds.len(), 1 + usize::from(wet));
@@ -134,9 +142,15 @@ fn a_submerged_crate_still_receives_damage_and_opens_at_dispatch() {
         assert_eq!((damage.kind, damage.amount), (DMG_CLUB, weapon.damage));
         assert_ne!(scene.states[0].animation, "open");
         let (hit, club, _) = inv.impacts[0];
-        assert_eq!(club.unwrap().surface_impact(&world, &mut scene, hit.entity), !wet);
+        assert_eq!(
+            club.unwrap().surface_impact(&world, &mut scene, hit.entity),
+            !wet
+        );
         assert_eq!(scene.states[0].animation, "open");
-        assert_eq!(scene.sounds[usize::from(wet)].name, crate::player_use::SOUNDS[0]);
+        assert_eq!(
+            scene.sounds[usize::from(wet)].name,
+            crate::player_use::SOUNDS[0]
+        );
         assert_eq!(scene.env_splashes.splashes.len(), usize::from(wet));
     }
 }

@@ -125,13 +125,21 @@ fn target_placement_takes_priority_over_random_nodes_and_the_group() {
 
 #[test]
 fn nearest_burrow_uses_only_enabled_group_members_strictly_inside_the_radius() {
-    let mut placement = Placement::from_entity(&maker([("spawngroup", "sand"), ("spawnradius", "10")]));
-    let mut nodes = [node(1, 21.), node(2, 22.), node(3, 23.), node(4, 30.), node(5, 28.)];
+    let mut placement =
+        Placement::from_entity(&maker([("spawngroup", "sand"), ("spawnradius", "10")]));
+    let mut nodes = [
+        node(1, 21.),
+        node(2, 22.),
+        node(3, 23.),
+        node(4, 30.),
+        node(5, 28.),
+    ];
     nodes[0].disabled = true;
     nodes[1].hint_type = 0;
     nodes[2].group = "other".into();
     let center = Vec3::X * 20.;
-    let nearest = placement.choose_hint(center, nodes.iter(), |_| panic!("unexpected random choice"));
+    let nearest =
+        placement.choose_hint(center, nodes.iter(), |_| panic!("unexpected random choice"));
     assert_eq!(nearest.unwrap().entity, 5);
     placement.radius = 8.;
     assert!(placement.choose_hint(center, nodes.iter(), |_| 0).is_none());
@@ -162,12 +170,31 @@ fn near_target_checks_water_surface_repulsion_and_hull_clearance() {
         clear_hull_end: Some(Vec3::Z * 5.),
     };
     assert_eq!(sand.spawn_origin(), Some(Vec3::Z * 10.));
-    assert_eq!(GroundHit { material: None, ..sand }.spawn_origin(), sand.spawn_origin());
+    assert_eq!(
+        GroundHit {
+            material: None,
+            ..sand
+        }
+        .spawn_origin(),
+        sand.spawn_origin()
+    );
     for rejected in [
-        GroundHit { water: true, ..sand },
-        GroundHit { material: Some('D'), ..sand },
-        GroundHit { repelled: true, ..sand },
-        GroundHit { clear_hull_end: None, ..sand },
+        GroundHit {
+            water: true,
+            ..sand
+        },
+        GroundHit {
+            material: Some('D'),
+            ..sand
+        },
+        GroundHit {
+            repelled: true,
+            ..sand
+        },
+        GroundHit {
+            clear_hull_end: None,
+            ..sand
+        },
     ] {
         assert!(rejected.spawn_origin().is_none());
     }

@@ -166,8 +166,11 @@ impl AiRuntime {
         })?;
         // A classname is also an entity lookup in Source. Do not mask an unresolved
         // class destination with a group of the same name.
-        (!world.entities.iter().any(|e| e.class().eq_ignore_ascii_case(group)))
-            .then_some(hint.entity)
+        (!world
+            .entities
+            .iter()
+            .any(|e| e.class().eq_ignore_ascii_case(group)))
+        .then_some(hint.entity)
     }
 
     /// CAI_ScriptedSchedule::StartSchedule: forcestate first, then the goal as the enemy, then

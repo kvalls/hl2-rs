@@ -39,12 +39,24 @@ fn pending() -> DangerousSave {
 fn ordinary_save_is_independent_of_the_capture_threshold() {
     let mut trigger = autosave();
     trigger.new_level_unit = true;
-    assert_eq!(trigger.save(), Request::Save { new_level_unit: true });
+    assert_eq!(
+        trigger.save(),
+        Request::Save {
+            new_level_unit: true
+        }
+    );
     let mut state = DangerousSave::default();
-    assert!(state.request(trigger, player(5), 1., 4.).unwrap().is_empty());
-    assert_eq!(state.request(trigger, player(6), 2., 4.).unwrap(), [
-        Request::Stage { generation: 1, new_level_unit: true }
-    ]);
+    assert!(state
+        .request(trigger, player(5), 1., 4.)
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        state.request(trigger, player(6), 2., 4.).unwrap(),
+        [Request::Stage {
+            generation: 1,
+            new_level_unit: true
+        }]
+    );
 }
 
 #[test]
@@ -52,7 +64,10 @@ fn a_new_threshold_only_changes_the_capture_check() {
     let mut trigger = autosave();
     trigger.minimum_hit_points = 1;
     let mut state = DangerousSave::default();
-    assert_eq!(state.request(trigger, player(1), 1., 4.).unwrap(), [stage(1)]);
+    assert_eq!(
+        state.request(trigger, player(1), 1., 4.).unwrap(),
+        [stage(1)]
+    );
     assert_eq!(state.expire(5.1, Some(player(5))), None);
     assert_eq!(state.expire(6., Some(player(6))), None);
 }
@@ -64,14 +79,20 @@ fn equality_still_allows_promotion_before_a_second_capture() {
     let actions = state.request(autosave(), player(6), 14., 4.).unwrap();
     assert_eq!(actions, [Request::Promote(1), stage(2)]);
     state.write_failed(1);
-    assert_eq!(state.expire(18.01, Some(player(6))), Some(Request::Promote(2)));
+    assert_eq!(
+        state.expire(18.01, Some(player(6))),
+        Some(Request::Promote(2))
+    );
     assert_eq!(state.expire(19., Some(player(6))), None);
 }
 
 #[test]
 fn overlap_does_not_apply_the_expiry_health_or_ending_checks() {
     let mut state = pending();
-    let low = Player { ending: true, ..player(5) };
+    let low = Player {
+        ending: true,
+        ..player(5)
+    };
     let actions = state.request(autosave(), low, 13., 4.).unwrap();
     assert_eq!(actions, [Request::Promote(1)]);
     assert_eq!(state.expire(15., Some(player(6))), None);
@@ -81,8 +102,14 @@ fn overlap_does_not_apply_the_expiry_health_or_ending_checks() {
 
 #[test]
 fn expiry_is_strict_and_consumes_an_unusable_candidate() {
-    let dead = Player { death_time: 15., ..player(6) };
-    let ending = Player { ending: true, ..player(6) };
+    let dead = Player {
+        death_time: 15.,
+        ..player(6)
+    };
+    let ending = Player {
+        ending: true,
+        ..player(6)
+    };
     for current in [None, Some(dead), Some(ending), Some(player(5))] {
         let mut state = pending();
         assert_eq!(state.expire(15., current), None);
@@ -91,15 +118,24 @@ fn expiry_is_strict_and_consumes_an_unusable_candidate() {
     let mut state = pending();
     assert_eq!(state.expire(14., Some(dead)), None);
     assert_eq!(state.expire(14.5, Some(dead)), Some(Request::Promote(1)));
-    let dead_now = Player { death_time: 13., ..player(0) };
-    assert!(pending().request(autosave(), dead_now, 13., 4.).unwrap().is_empty());
+    let dead_now = Player {
+        death_time: 13.,
+        ..player(0)
+    };
+    assert!(pending()
+        .request(autosave(), dead_now, 13., 4.)
+        .unwrap()
+        .is_empty());
 }
 
 #[test]
 fn invalid_deadlines_do_not_promote_and_failed_writes_do_not_commit() {
     let mut state = pending();
     assert!(state.request(autosave(), player(6), 11., f64::NAN).is_err());
-    assert_eq!(state.expire(15., Some(player(6))), Some(Request::Promote(1)));
+    assert_eq!(
+        state.expire(15., Some(player(6))),
+        Some(Request::Promote(1))
+    );
     let mut state = pending();
     state.write_failed(1);
     assert_eq!(state.expire(15., Some(player(6))), None);
@@ -108,11 +144,20 @@ fn invalid_deadlines_do_not_promote_and_failed_writes_do_not_commit() {
 #[test]
 fn zero_absolute_time_is_inactive_but_zero_delay_later_can_commit() {
     let mut state = DangerousSave::default();
-    assert_eq!(state.request(autosave(), player(6), 0., 0.).unwrap(), [stage(1)]);
+    assert_eq!(
+        state.request(autosave(), player(6), 0., 0.).unwrap(),
+        [stage(1)]
+    );
     assert_eq!(state.expire(1., Some(player(6))), None);
-    assert_eq!(state.request(autosave(), player(6), 1., 0.).unwrap(), [stage(2)]);
+    assert_eq!(
+        state.request(autosave(), player(6), 1., 0.).unwrap(),
+        [stage(2)]
+    );
     assert_eq!(state.expire(1., Some(player(6))), None);
-    assert_eq!(state.expire(1.01, Some(player(6))), Some(Request::Promote(2)));
+    assert_eq!(
+        state.expire(1.01, Some(player(6))),
+        Some(Request::Promote(2))
+    );
 }
 
 const BLACK: [u8; 4] = [0, 0, 0, 255];
@@ -133,7 +178,9 @@ fn reloader() -> Entity {
 fn reload_freezes_now_cancels_the_candidate_and_waits_only_for_loadtime() {
     let mut saves = pending();
     let mut timer = Reload::default();
-    let start = timer.begin(&reloader(), BLACK, 100, true, &mut saves).unwrap();
+    let start = timer
+        .begin(&reloader(), BLACK, 100, true, &mut saves)
+        .unwrap();
     assert_eq!(start.fade, ScreenFade::new(BLACK, 1.5, 8., FFADE_OUT));
     assert!(start.freeze_player);
     assert_eq!(saves.expire(15., Some(player(6))), None);
@@ -148,9 +195,13 @@ fn same_name_reloaders_keep_independent_replaceable_thinks() {
     let mut first = Reload::default();
     let mut other = Reload::default();
     for timer in [&mut first, &mut other] {
-        timer.begin(&reloader(), BLACK, 100, true, &mut saves).unwrap();
+        timer
+            .begin(&reloader(), BLACK, 100, true, &mut saves)
+            .unwrap();
     }
-    first.begin(&reloader(), BLACK, 150, true, &mut saves).unwrap();
+    first
+        .begin(&reloader(), BLACK, 150, true, &mut saves)
+        .unwrap();
     assert!(!first.take_due(633, false));
     assert!(other.take_due(633, false));
     assert!(first.take_due(683, false));
@@ -160,9 +211,14 @@ fn same_name_reloaders_keep_independent_replaceable_thinks() {
 fn absent_player_and_deathmatch_do_not_freeze_or_load() {
     let mut saves = pending();
     let mut timer = Reload::default();
-    let start = timer.begin(&reloader(), BLACK, 0, false, &mut saves).unwrap();
+    let start = timer
+        .begin(&reloader(), BLACK, 0, false, &mut saves)
+        .unwrap();
     assert!(!start.freeze_player);
-    assert_eq!(saves.expire(15., Some(player(6))), Some(Request::Promote(1)));
+    assert_eq!(
+        saves.expire(15., Some(player(6))),
+        Some(Request::Promote(1))
+    );
     assert!(!timer.take_due(534, true));
     assert!(!timer.take_due(535, false));
 }
@@ -171,8 +227,15 @@ fn absent_player_and_deathmatch_do_not_freeze_or_load() {
 fn overflow_preserves_the_previous_deadline_and_pending_autosave() {
     let mut saves = pending();
     let mut timer = Reload::default();
-    timer.begin(&reloader(), BLACK, 0, false, &mut saves).unwrap();
-    assert!(timer.begin(&reloader(), BLACK, u64::MAX, true, &mut saves).is_err());
+    timer
+        .begin(&reloader(), BLACK, 0, false, &mut saves)
+        .unwrap();
+    assert!(timer
+        .begin(&reloader(), BLACK, u64::MAX, true, &mut saves)
+        .is_err());
     assert!(timer.take_due(533, false));
-    assert_eq!(saves.expire(15., Some(player(6))), Some(Request::Promote(1)));
+    assert_eq!(
+        saves.expire(15., Some(player(6))),
+        Some(Request::Promote(1))
+    );
 }

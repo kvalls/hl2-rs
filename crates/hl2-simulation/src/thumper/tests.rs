@@ -1,4 +1,7 @@
-use super::{Impact, Strike, Thumper, Update, AMBIENT, CLASS, DUST, HIT, LARGE_HIT, SHUTDOWN, SOUNDS, STARTUP};
+use super::{
+    Impact, Strike, Thumper, Update, AMBIENT, CLASS, DUST, HIT, LARGE_HIT, SHUTDOWN, SOUNDS,
+    STARTUP,
+};
 use crate::ai::conditions::COND_HEAR_THUMPER;
 use crate::ai::senses::{listen, sound, SoundEnt};
 use crate::screen_shake::ScreenShakes;
@@ -18,7 +21,10 @@ fn prop(scale: &str, radius: &str, rate: f32) -> Thumper {
             ("origin", "1 2 3"),
             ("dustscale", scale),
             ("EffectRadius", radius),
-        ].into_iter().map(|(k, v)| (k.into(), v.into())).collect(),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.into(), v.into()))
+        .collect(),
     };
     Thumper::spawn(ID, &entity, Duration::ZERO, rate).unwrap()
 }
@@ -34,9 +40,15 @@ fn owned_coast_thumpers_strike_once_per_idle_cycle() {
     let vfs = source_assets::vpk::Vfs::mount(&root).unwrap();
     let wanted = ["idle".to_owned()].into();
     for (map, frames, hit) in [("d2_coast_03", 86, HIT), ("d2_coast_12", 87, LARGE_HIT)] {
-        let entities = source_assets::bsp::read_entities(&root.join(format!("hl2/maps/{map}.bsp"))).unwrap();
-        let (id, entity) = entities.iter().enumerate().find(|(_, e)| e.class() == CLASS).unwrap();
-        let rig = source_assets::animation::load(&vfs, entity.get("model").unwrap(), &wanted).unwrap();
+        let entities =
+            source_assets::bsp::read_entities(&root.join(format!("hl2/maps/{map}.bsp"))).unwrap();
+        let (id, entity) = entities
+            .iter()
+            .enumerate()
+            .find(|(_, e)| e.class() == CLASS)
+            .unwrap();
+        let rig =
+            source_assets::animation::load(&vfs, entity.get("model").unwrap(), &wanted).unwrap();
         assert!(rig.attachment(super::HAMMER).is_some());
         let idle = &rig.clips["idle"];
         assert!(idle.looping);
@@ -94,14 +106,26 @@ fn the_first_think_starts_at_full_pitch_without_changing_the_rate() {
     assert!(prop.think(Duration::from_millis(999), None).is_none());
     let motor = step(&mut prop, None).motor.unwrap();
     assert_eq!(prop.rate(), 0.5);
-    assert_eq!(motor.patch, Some(PatchOp::Play { volume: 1., pitch: 100. }));
+    assert_eq!(
+        motor.patch,
+        Some(PatchOp::Play {
+            volume: 1.,
+            pitch: 100.
+        })
+    );
     assert_eq!(motor.emitter, Some(entity_emitter(ID)));
     assert_eq!(motor.origin, Some(ORIGIN));
     assert_eq!(motor.name, AMBIENT);
     assert_eq!(motor.channel, None);
     assert_eq!(prop.next_think(), Duration::from_millis(1100));
     let pitch = step(&mut prop, None).motor.unwrap();
-    assert_eq!(pitch.patch, Some(PatchOp::Pitch { pitch: 52., seconds: 0. }));
+    assert_eq!(
+        pitch.patch,
+        Some(PatchOp::Pitch {
+            pitch: 52.,
+            seconds: 0.
+        })
+    );
     assert_eq!(pitch.emitter, motor.emitter);
     assert_eq!(pitch.name, motor.name);
     assert_eq!(pitch.channel, None);
@@ -233,11 +257,14 @@ fn only_dust_and_shake_need_the_hammer_and_they_scale_with_speed() {
     assert_eq!(sounds.sounds[0].volume, 400.);
     let hammer = Vec3::new(100., 200., 300.);
     let impact = strike.impact(Some(hammer)).unwrap();
-    assert_eq!(impact, Impact {
-        origin: hammer,
-        dust_scale: 128.,
-        shake: (5., 0.5, 0.25, 400.5),
-    });
+    assert_eq!(
+        impact,
+        Impact {
+            origin: hammer,
+            dust_scale: 128.,
+            shake: (5., 0.5, 0.25, 400.5),
+        }
+    );
     let mut shakes = ScreenShakes::default();
     shakes.start(impact.origin, impact.shake, hammer - Vec3::Z * 36., 1.);
     assert_ne!(shakes.applied(1.1), (Vec3::ZERO, 0.));
@@ -258,7 +285,9 @@ fn absent_hammer_keeps_spatial_cues_and_an_ai_sound_at_the_prop() {
     strike.alert(&mut sounds);
     let hears = |sounds: &SoundEnt, distance: f32| {
         let ear = ORIGIN + Vec3::X * distance;
-        listen(ear, 4, sound::THUMPER, sounds, |_| true).0.has(COND_HEAR_THUMPER)
+        listen(ear, 4, sound::THUMPER, sounds, |_| true)
+            .0
+            .has(COND_HEAR_THUMPER)
     };
     assert!(hears(&sounds, 600.));
     assert!(!hears(&sounds, 601.));

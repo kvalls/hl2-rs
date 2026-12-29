@@ -83,7 +83,10 @@ impl Thumper {
             value => value,
         };
         Some(Self {
-            source: Source { id, origin: entity.origin() },
+            source: Source {
+                id,
+                origin: entity.origin(),
+            },
             radius: key("EffectRadius", 1000) as f32,
             scale: key("dustscale", SMALL),
             enabled: true,
@@ -110,7 +113,11 @@ impl Thumper {
     }
 
     pub fn next_think(&self) -> Duration {
-        let delay = if self.motor_pitch.is_some() { THINK } else { Duration::from_secs(1) };
+        let delay = if self.motor_pitch.is_some() {
+            THINK
+        } else {
+            Duration::from_secs(1)
+        };
         self.last.saturating_add(delay)
     }
 
@@ -159,14 +166,18 @@ impl Thumper {
             PatchOp::Pitch { pitch, seconds: 0. }
         } else {
             self.motor_pitch = Some(100.);
-            PatchOp::Play { volume: 1., pitch: 100. }
+            PatchOp::Play {
+                volume: 1.,
+                pitch: 100.,
+            }
         };
         Some(self.source.motor(op))
     }
 
     /// Destroy a started patch once when the entity goes away.
     pub fn remove(self) -> Option<SoundRequest> {
-        self.motor_pitch.map(|_| self.source.motor(PatchOp::Destroy))
+        self.motor_pitch
+            .map(|_| self.source.motor(PatchOp::Destroy))
     }
 }
 
@@ -201,7 +212,12 @@ impl Strike {
     pub fn alert(self, sounds: &mut SoundEnt) {
         // CSoundEnt takes an integer volume even though the shake radius is fractional.
         sounds.insert(
-            sound::THUMPER, self.source.origin, self.radius.trunc(), 1.5, Some(self.source.id), self.time,
+            sound::THUMPER,
+            self.source.origin,
+            self.radius.trunc(),
+            1.5,
+            Some(self.source.id),
+            self.time,
         );
     }
 

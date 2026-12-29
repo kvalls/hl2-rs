@@ -192,7 +192,14 @@ mod tests {
     }
 
     fn nearest(props: &[Candidate<'_>]) -> Option<usize> {
-        find_pickup("", |_| unreachable!(), &[], Vec3::ZERO, 64., props.iter().copied())
+        find_pickup(
+            "",
+            |_| unreachable!(),
+            &[],
+            Vec3::ZERO,
+            64.,
+            props.iter().copied(),
+        )
     }
 
     fn carrying() -> CatchThrow {
@@ -311,8 +318,17 @@ mod tests {
         assert_eq!(wait.release, Some(5));
         assert_eq!(wait.search, None);
         assert_eq!(state.mode, Mode::WaitAndCatch);
-        assert_eq!(state.apply(Request::PlayerPickupObject(Some(9))), Change::default());
-        assert_eq!(state.object, Some(Object { entity: 9, held: false }));
+        assert_eq!(
+            state.apply(Request::PlayerPickupObject(Some(9))),
+            Change::default()
+        );
+        assert_eq!(
+            state.object,
+            Some(Object {
+                entity: 9,
+                held: false
+            })
+        );
         let stop = state.apply(Request::StopWaitAndCatch);
         assert!(stop.lost_object);
         assert_eq!(state.object, None);
@@ -322,12 +338,24 @@ mod tests {
     #[test]
     fn player_pickup_replaces_a_different_named_object_only_once() {
         let mut state = carrying();
-        assert_eq!(state.apply(Request::PlayerPickupObject(Some(5))), Change::default());
+        assert_eq!(
+            state.apply(Request::PlayerPickupObject(Some(5))),
+            Change::default()
+        );
         let change = state.apply(Request::PlayerPickupObject(Some(9)));
         assert_eq!(change.release, Some(5));
-        assert_eq!(state.object, Some(Object { entity: 9, held: false }));
+        assert_eq!(
+            state.object,
+            Some(Object {
+                entity: 9,
+                held: false
+            })
+        );
         assert_eq!((state.catch_until, state.next_swat), (12., 9.));
-        assert_eq!(state.apply(Request::PlayerPickupObject(Some(9))), Change::default());
+        assert_eq!(
+            state.apply(Request::PlayerPickupObject(Some(9))),
+            Change::default()
+        );
     }
 
     #[test]
@@ -348,8 +376,14 @@ mod tests {
         let mut state = carrying();
         assert_eq!(state.arc_modifier, 1.);
         let before = state.object;
-        assert_eq!(state.apply(Request::SetThrowArcModifier(0.6)), Change::default());
-        assert_eq!(state.apply(Request::SetThrowTarget(None)), Change::default());
+        assert_eq!(
+            state.apply(Request::SetThrowArcModifier(0.6)),
+            Change::default()
+        );
+        assert_eq!(
+            state.apply(Request::SetThrowTarget(None)),
+            Change::default()
+        );
         assert_eq!(state.arc_modifier, 0.6);
         assert_eq!(state.throw_target, None);
         assert_eq!(state.object, before);

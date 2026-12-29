@@ -52,8 +52,13 @@ impl Player {
 /// A writer may publish only a successfully staged candidate of the same generation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Request {
-    Save { new_level_unit: bool },
-    Stage { generation: u64, new_level_unit: bool },
+    Save {
+        new_level_unit: bool,
+    },
+    Stage {
+        generation: u64,
+        new_level_unit: bool,
+    },
     Promote(u64),
 }
 
@@ -84,7 +89,10 @@ impl DangerousSave {
         let deadline = now + delay;
         ensure!(deadline.is_finite(), "invalid autosave deadline");
         let capture = player.health >= trigger.minimum_hit_points;
-        ensure!(!capture || self.generation < u64::MAX, "autosave generation exhausted");
+        ensure!(
+            !capture || self.generation < u64::MAX,
+            "autosave generation exhausted"
+        );
         let mut requests = Vec::new();
         if let Some(old) = self.pending {
             if now <= old.deadline && player.alive(now) {
@@ -152,8 +160,13 @@ impl Reload {
         ensure!(entity.class() == "player_loadsaved", "wrong reload entity");
         // SetNextThink uses the nearest tick. Fade and hold are independent durations.
         let delay = (number(entity, "loadtime", 0.) / TICK).round();
-        ensure!(delay.is_finite() && delay < u64::MAX as f32, "invalid reload delay");
-        let due = tick.checked_add(delay as u64).context("reload tick overflow")?;
+        ensure!(
+            delay.is_finite() && delay < u64::MAX as f32,
+            "invalid reload delay"
+        );
+        let due = tick
+            .checked_add(delay as u64)
+            .context("reload tick overflow")?;
         self.due = Some(due);
         if local_player {
             autosave.pending = None;
