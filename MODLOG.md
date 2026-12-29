@@ -14,7 +14,9 @@
 - Result: the floor of the corridor looks like retail's.
 - Still broken or not tested: only that corridor was compared with retail; the other materials follow the same rule and
   were **not looked at** one by one. Where a material has both blocks, that HDR's comes first follows from its name.
-  @FRAMES@
+  Frame time standing on the plaza of `d1_trainstation_02` (RTX 3070, Ryzen 7 3700X, 1920x1080, three builds in turn):
+  5.80 ms before this session, 5.85 ms before this change, 5.75 ms with it; one single frame of 39 ms in one run of the
+  newest build was not looked into.
 - Next: views of the other station maps beside retail.
 
 ## 2026-12-29 - Barney's helmet beside retail
@@ -79,7 +81,7 @@
 - Still broken or not tested: that citizen makes a step of 30 units to the side in front of the door, which costs him
   1.5 s; retail's walks through behind the policeman (159 units in his first 2.8 s). Two people who stand hull to hull from the start do not get past each other; by the SDK
   Source's do not either (all directions in front weigh the same). Not watched beside retail.
-- Next: the plaza's frame time before and after.
+- Next: walkers watched beside retail. The plaza's frame time did not change (5.80 ms before, 5.75 ms now).
 
 ## 2026-12-29 - What the new check found: people blink, cops aim, smaller gaps closed
 
