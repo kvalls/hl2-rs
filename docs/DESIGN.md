@@ -4558,6 +4558,23 @@ the two looping sound requests. Compare with Source SDK `game/server/hl2/npc_ant
 the installed server's static behavior. These tests cover decisions and requests only. Runtime
 integration needs separate checks for landing, impacts, navigation and sound playback.
 
+14z-z72. Hopper mine decisions (2026-12-29)
+
+The eight City 17 maps with `combine_mine` contain 49 authored hoppers. Source SDK
+`game/server/hl2/combine_mine.cpp` describes how they settle, warn, jump and respond to
+the gravity gun. A static check of the retail server confirms the warning and trigger
+distances, the delays and the different hop for `Modification` 1.
+
+- Keep the decisions in `hl2-simulation::hoppers`. A caller supplies time, support,
+  nearby characters and contacts. The mine records its state and requests effects.
+  At takeoff use the current velocity of the character that triggered the mine.
+- Test the state transitions in isolation, including the exact distance and time
+  boundaries, the first silent lock, a grab released too early and a blocked hop.
+  Check both kinds of mine and the class aliases.
+- This step adds no scene updates. Body creation, target queries, touch delivery,
+  gravity gun and input routing, sounds, visuals and explosions need a separate
+  integration and a comparison in both games. Roller mines are a different class.
+
 14z-z79. Restoring a saved game (2026-12-29, plan)
 
 Resume at a completed simulation tick. A saved game must preserve what a player can do next, including
