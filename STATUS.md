@@ -13,6 +13,13 @@ The isolated run failed the hover check at 3700. Both actors were flying, 6.08 u
 above spawn instead of 27.98 in the passing run. Both reached different seats by 5160
 in both reports. The earlier seat failure remains open. See MODLOG for the timing data.
 
+All six archived station walk logs ended mid-record and five skipped a host tick at
+a map change. The new walk reader rejects each of them. The buffered writer and the
+last I/O drain await packaged verification. On Windows the local Git snapshot test
+failed in two temporary directories. Restoring a mocked environment discarded empty
+inherited Git settings for child processes. With `GIT_CONFIG_COUNT=0` for the
+local Python tests alone, all non-skipped tests passed.
+
 ## Previous checks
 
 Every replay and every walk through a map fails by itself (2026-12-29, owner's decision) when its log names something the

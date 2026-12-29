@@ -2693,9 +2693,13 @@ def gameplay_check(fixture: str) -> Callable[[], None]:
 def walk_check(map_: str) -> Callable[[], None]:
     def run() -> None:
         name, wrong = f"walk_{map_}", []
-        traces = ("--io-trace", str(OUT / f"{name}.io.txt"), "--play-log", str(OUT / f"{name}.play.jsonl"))
+        io, play = OUT / f"{name}.io.txt", OUT / f"{name}.play.jsonl"
+        # A previous walk can have the same number of ticks. Require both files from this launch.
+        for stale in (io, play):
+            stale.unlink(missing_ok=True)
         try:
-            result = game(name, "--map", map_, "--route", f"test-inputs/routes/{map_}.json", *traces,
+            result = game(name, "--map", map_, "--route", f"test-inputs/routes/{map_}.json",
+                          "--io-trace", str(io), "--play-log", str(play),
                           "--width", "1280", "--height", "720", "--timescale", timescale(), timeout=900)
         except Unanswered as error:
             result, wrong = error.run, [str(error)]
@@ -2709,8 +2713,14 @@ def walk_check(map_: str) -> Callable[[], None]:
             wrong += ends
         for kind, found in walks.not_loaded(result.report).items():
             wrong += [f"{kind} not loaded: {what}" for what in new_gaps(kind, found)]
-        with (OUT / f"{name}.play.jsonl").open(encoding="utf-8") as play_log:
-            treads = walks.treading(play_log)
+        for trace in (io, play):
+            if not trace.is_file():
+                raise Failure(f"missing {trace.name}")
+        last_tick = result.report["render"]["simulation"]["host_tick"]
+        if type(last_tick) is not int or last_tick <= 0:
+            raise Failure(f"{name}: invalid final host tick {last_tick!r}")
+        with play.open(encoding="utf-8") as play_log:
+            treads = walks.treading(play_log, last_tick=last_tick)
         for where, people in treads.items():
             for who, how in people.items():
                 print(f"Treads on the spot: {where}: {who} {how}")

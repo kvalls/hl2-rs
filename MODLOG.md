@@ -1,5 +1,25 @@
 # MODLOG
 
+## 2026-12-29 - Session 93, keep the last tick of a walk
+
+- **Agent and model** — Codex desktop, `gpt-6.3-astra`, with three reviewers on the same model.
+- **Changed** — Optional play logs follow the advancing host tick. They include the tick
+  that starts loading the next map. Normal exit flushes the buffer and drains pending
+  I/O into the trace file once. A walk requires fresh files and one complete row per
+  tick through the report's final count. Archived logs can still be read separately.
+- **Why** — The fixed schedule can run many times while a script waits. The normal
+  exit path ends the process without dropping buffered writers.
+- **Tested how** — On Windows, ran `cargo fmt --check`, the architecture check and
+  `python3 -m unittest discover -s scripts/checks`. Used `GIT_CONFIG_COUNT=0` for
+  the Python process after two failures initializing a local temporary repository.
+  Checked six archived station walk logs against the new reader.
+- **Result** — Formatting and architecture passed. Python ran 248 tests with 17
+  skipped and no failures. The old logs each repeated 331 to 415 rows and ended
+  mid-record. Five also skipped a tick during the level change. All six were rejected.
+- **Still broken or not tested** — Packaged runs, Rust tests, strict Clippy and
+  other platforms **not tested** at this checkpoint. The replay timing issue remains open.
+- **Next** — Exercise the shutdown path in a package and verify each new station walk.
+
 ## 2026-12-29 - Session 93, keep the clocks and actor state for replay failures
 
 - Agent/model: Codex desktop, `gpt-6.3-astra`, including the reporting helper and two

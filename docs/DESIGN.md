@@ -4528,6 +4528,21 @@ Source's Sprite shader reads and writes without sRGB unless the material says `$
 - Limits: glass or smoke in front of a sprite no longer dims it. Sprites that blend by alpha (`$spriterendermode` 1, 2, 4, 8) still do so in linear light.
 - Validation: unit tests (which materials, the order of the draws); the opening's beams, street lamps, the sun and a spotlight beside retail; frame time on the plaza, in the lab and in the opening; all replays and pictures.
 
+14z-z60. Play log integrity during scripted checks (2026-12-29)
+
+The fixed schedule can run while the simulation waits for a load, a capture or the end of
+a script. Count only advances of the host tick in `--play-log`. Keep the existing map
+markers and changes since the previous recorded tick. Include the outgoing tick that sets
+the loading flag. The exit path skips resource drops, so flush the buffered log there.
+Drain any final I/O events once, without another step or route update. Keep file operations
+out of ordinary play.
+
+Check with a synthetic schedule that repeats a tick and exits while the writer is alive.
+Compare line counts and parse every record of packaged `test_manhacks` runs against the
+last host tick. Make new walk checks require a complete log while keeping archived reports
+readable. Check that the existing replay assertions still apply without the log. Build the
+fixed schedule with Bevy's ambiguity detection enabled in a test.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.

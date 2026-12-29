@@ -162,6 +162,53 @@ class Walks(unittest.TestCase):
                        "d1_a_02": {"models/y.mdl: no solid", "npc_strider"}},
             "sounds": {"d1_a_01": {"q.wav"}, "d1_a_02": {"z.wav"}}, "sprites": {"d1_a_02": set()}})
 
+    def test_new_play_logs_cover_every_tick_even_when_scene_time_resets(self):
+        first = '{"map":"first"}\n'
+        second = '{"map":"second"}\n'
+        one = '{"k":1,"t":3.0}\n'
+        two = '{"k":2,"t":0.0}\n'
+        valid = [first, one, second, two]
+        self.assertEqual(walks.treading(iter(valid), last_tick=2), {})
+        for log in ([], valid[:-1], valid[1:], [first, one, one, two], valid + [first],
+                    [first, second, one, two], ['{"map":""}\n', one, two],
+                    [first, one, '{"map":"second","k":1}\n', two],
+                    [first, one, second, '{"k":3,"t":0.0}\n'],
+                    [first, '{"k":true,"t":0.0}\n', two],
+                    [first, '{"t":0.0}\n', two],
+                    [first, one, two.rstrip()], valid + ['{"k":2'], [first, one, 'null\n']):
+            with self.subTest(log=log), self.assertRaises(ValueError):
+                walks.treading(iter(log), last_tick=2)
+        with self.assertRaisesRegex(ValueError, "play log line 3:"):
+            walks.treading(iter([first, one, '{"k":2\n']), last_tick=2)
+
+    def test_a_walk_cannot_reuse_old_traces_or_opt_out_of_tick_checks(self):
+        report = self.report(self.LEFT)
+        name = "walk_d1_a_01"
+        log = '{"map":"d1_a_01"}\n{"k":1,"t":0.0}\n'
+        with tempfile.TemporaryDirectory() as folder, patch.object(replays, "OUT", Path(folder)), \
+                patch.object(replays, "new_gaps", return_value=[]):
+            io = Path(folder, name + ".io.txt")
+            play = Path(folder, name + ".play.jsonl")
+
+            def launch(*args, **kwargs):
+                if missing != play:
+                    play.write_text(log, encoding="utf-8")
+                if missing != io:
+                    io.touch()  # A silent map is allowed.
+                return replays.Run(name, 0, report, "", None)
+
+            for missing, tick in ((io, 1), (play, 1), (None, None), (None, True), (None, 1)):
+                io.touch()
+                play.write_text(log, encoding="utf-8")
+                report["render"]["simulation"]["host_tick"] = tick
+                with self.subTest(missing=missing, tick=tick), patch.object(replays, "game", launch):
+                    run = replays.walk_check("d1_a_01")
+                    if missing is None and type(tick) is int:
+                        run()
+                    else:
+                        with self.assertRaisesRegex(replays.Failure, "missing" if missing else "invalid final host tick"):
+                            run()
+
     def test_someone_who_treads_on_the_spot_is_told(self):
         cop = lambda sequence, x: [7, "npc_metropolice", "gate_cop", sequence, 0., [x, 0., 0.], 90.]
         lines = [{"map": "d1_a_01"},

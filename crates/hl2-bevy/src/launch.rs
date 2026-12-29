@@ -426,8 +426,7 @@ pub(super) struct ExitSummary(pub(super) MapSummary);
 /// The frame the app exits: writes the run's captures and report ([`finish`]) and ends the process
 /// without dropping the app. Dropping it closes the CoreAudio output, which waits for the mixing
 /// callback to let go of the device lock; after a crowd fight that wait can last forever, the
-/// window gone and a core still busy. The operating system releases the device instead. Both
-/// trace files flush as they write.
+/// window gone and a core still busy. The operating system releases the device instead.
 pub(super) fn exit_process(world: &mut bevy::prelude::World) {
     let exit = world
         .get_resource::<bevy::ecs::message::Messages<AppExit>>()
@@ -441,7 +440,9 @@ pub(super) fn exit_process(world: &mut bevy::prelude::World) {
     let status = world.resource::<Status>().clone();
     let options = world.resource::<Options>().clone();
     let summary = world.resource::<ExitSummary>().0.clone();
-    // The process exits without dropping resources: finish the trace file first.
+    // The process exits without dropping resources: finish the buffered logs first.
+    crate::play_log::finish(world);
+    crate::io_trace::finish(world);
     if let Some(switch) = world.get_resource::<crate::performance::status::TraceSwitch>() {
         (switch.0)(crate::performance::status::TraceCommand::Finish);
     }
