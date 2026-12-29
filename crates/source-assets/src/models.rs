@@ -534,8 +534,11 @@ fn append_runtime_looks(world: &mut World, vfs: &Vfs, report: &mut ModelReport) 
     bodygroups::append_variants(world, vfs, report);
 }
 
-pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> ModelReport {
-    let mut physics_report = (0usize, Vec::new());
+fn prepare_placed(
+    world: &mut World,
+    vfs: &Vfs,
+    warnings: &mut Vec<String>,
+) -> Vec<crate::keyvalues::Entry> {
     let prop_data = vfs
         .read("scripts/propdata.txt")
         .ok()
@@ -543,7 +546,23 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
         .and_then(|data| crate::keyvalues::parse(&String::from_utf8_lossy(&data)).ok())
         .unwrap_or_default();
     prop_data::record_tables(world, &prop_data);
-    load_surface_materials(world, vfs, &mut physics_report.1);
+    load_surface_materials(world, vfs, warnings);
+    map_surface_props(world, vfs);
+    append_entity_models(world, vfs);
+    collision::free_shapeless_props(world, |model| matches!(vfs.read(model), Ok(None)));
+    prop_data
+}
+
+fn world_batches(world: &mut World) -> BTreeMap<PropBatchKey, Surface> {
+    Surface::batch(world.surfaces.drain(..))
+        .into_iter()
+        .map(|((material, lightmap, background), surface)| {
+            ((material, lightmap, background, None), surface)
+        })
+        .collect()
+}
+
+fn map_surface_props(world: &mut World, vfs: &Vfs) {
     // VBSP gives each world collision triangle its brush side's $surfaceprop
     // (ivp.cpp ConvertWorldBrushesToPhysCollide); resolve each side material once.
     let side_materials: std::collections::BTreeSet<String> = world
@@ -560,8 +579,68 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
                 .insert(material, prop.trim().to_lowercase());
         }
     }
-    append_entity_models(world, vfs);
-    collision::free_shapeless_props(world, |model| matches!(vfs.read(model), Ok(None)));
+}
+
+fn placed_rig(
+    loaded: Option<(String, Result<modkit_core::animation::Rig>)>,
+    instance: &ModelInstance,
+    vfs: &Vfs,
+    ragdolls_read: &mut BTreeSet<String>,
+    rigs: &mut BTreeMap<String, modkit_core::animation::Rig>,
+    models: &mut BTreeMap<String, std::sync::Arc<modkit_core::RagdollModel>>,
+    report: &mut ModelReport,
+) {
+    if let Some((model, loaded)) = loaded {
+        match loaded {
+            Ok(rig) => {
+                report.rigs_loaded += 1;
+                report.clips_loaded += rig.clips.len();
+                report
+                    .animation_warnings
+                    .extend(rig.warnings.iter().cloned());
+                rigs.insert(instance.asset_key(), rig);
+            }
+            Err(e) => report.animation_warnings.push(format!("{model}: {e:#}")),
+        }
+    }
+    // NPC deaths become ragdolls (C_BaseAnimating::BecomeRagdollOnClient); map
+    // prop_ragdolls are ragdolls from the start (CRagdollProp::Spawn). Another instance
+    // of the model (a prop_physics mattress) may have loaded the rig first.
+    if (modkit_core::is_actor_class(&instance.kind)
+        || instance.kind == "prop_ragdoll"
+        || instance.kind == "raggib")
+        && !ragdolls_read.contains(&instance.asset_key())
+    {
+        ragdolls_read.insert(instance.asset_key());
+        if let Some(rig) = rigs.get(&instance.asset_key()) {
+            match read_ragdoll(vfs, &instance.model, rig) {
+                Ok(Some(ragdoll)) => {
+                    models.insert(instance.asset_key(), std::sync::Arc::new(ragdoll));
+                }
+                Ok(None) => {}
+                Err(e) => report
+                    .animation_warnings
+                    .push(format!("{} ragdoll: {e:#}", instance.model)),
+            }
+        }
+    }
+}
+
+pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> ModelReport {
+    append_map_models(world, vfs, root_lod, None)
+}
+
+/// Read placed models on the map worker. A BSP supplies reflected light for unbaked static props.
+/// Model-only jobs and late entity loads need no map data.
+pub fn append_map_models(
+    world: &mut World,
+    vfs: &Vfs,
+    root_lod: usize,
+    bsp: Option<&crate::bsp::Bsp>,
+) -> ModelReport {
+    let light = bsp.map(crate::bsp::prop_light::PropLight::new);
+    let mut physics_report = (0usize, Vec::new());
+    let prop_data = prepare_placed(world, vfs, &mut physics_report.1);
     let mut report = ModelReport::default();
     let cache = read_placed(world, vfs, root_lod, &mut report);
     let mut collision_attempted = BTreeSet::new();
@@ -573,16 +652,11 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
     let mut rigs = entity_rigs::load(world, vfs, |i| {
         cache.contains_key(&(i.model.to_lowercase(), i.skin, i.body))
     });
-    let mut batches: BTreeMap<PropBatchKey, Surface> = Surface::batch(world.surfaces.drain(..))
-        .into_iter()
-        .map(|((material, lightmap, background), surface)| {
-            ((material, lightmap, background, None), surface)
-        })
-        .collect();
+    let mut batches = world_batches(world);
     let mut prop_lamps = modkit_core::lighting::PropLamps::default();
-    let gone = world.removed_static_props.clone();
     let instances = world.model_instances.iter().enumerate();
-    for (index, instance) in instances.filter(|(index, _)| !gone.contains(index)) {
+    let placed = instances.filter(|(i, _)| !world.removed_static_props.contains(i));
+    for (index, instance) in placed {
         let key = (instance.model.to_lowercase(), instance.skin, instance.body);
         let Some(model) = cache.get(&key) else {
             continue;
@@ -625,42 +699,15 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
             &mut physics_report,
         );
         report.instances_loaded += 1;
-        if let Some((model, loaded)) = rigs.remove(&index) {
-            match loaded {
-                Ok(rig) => {
-                    report.rigs_loaded += 1;
-                    report.clips_loaded += rig.clips.len();
-                    report
-                        .animation_warnings
-                        .extend(rig.warnings.iter().cloned());
-                    world.rigs.insert(instance.asset_key(), rig);
-                }
-                Err(e) => report.animation_warnings.push(format!("{model}: {e:#}")),
-            }
-        }
-        // NPC deaths become ragdolls (C_BaseAnimating::BecomeRagdollOnClient); map
-        // prop_ragdolls are ragdolls from the start (CRagdollProp::Spawn). Another instance
-        // of the model (a prop_physics mattress) may have loaded the rig first.
-        if (modkit_core::is_actor_class(&instance.kind)
-            || instance.kind == "prop_ragdoll"
-            || instance.kind == "raggib")
-            && !ragdolls_read.contains(&instance.asset_key())
-        {
-            ragdolls_read.insert(instance.asset_key());
-            if let Some(rig) = world.rigs.get(&instance.asset_key()) {
-                match read_ragdoll(vfs, &instance.model, rig) {
-                    Ok(Some(ragdoll)) => {
-                        world
-                            .model_ragdolls
-                            .insert(instance.asset_key(), std::sync::Arc::new(ragdoll));
-                    }
-                    Ok(None) => {}
-                    Err(e) => report
-                        .animation_warnings
-                        .push(format!("{} ragdoll: {e:#}", instance.model)),
-                }
-            }
-        }
+        placed_rig(
+            rigs.remove(&index),
+            instance,
+            vfs,
+            &mut ragdolls_read,
+            &mut world.rigs,
+            &mut world.model_ragdolls,
+            &mut report,
+        );
         let illumination = *world
             .illumination
             .entry(instance.asset_key())
@@ -674,6 +721,7 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
             vfs,
             root: &model.root,
             lamps: &mut prop_lamps,
+            light: light.as_ref(),
         };
         append_static_prop_surfaces(world, index, instance, geometry, &mut batches);
     }
@@ -1789,6 +1837,7 @@ mod body_tests {
                     vfs: &Vfs::default(),
                     root: &root,
                     lamps: &mut Default::default(),
+                    light: None,
                 },
                 &mut batches,
             );

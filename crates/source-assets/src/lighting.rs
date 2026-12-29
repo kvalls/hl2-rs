@@ -189,7 +189,7 @@ fn border(rgba: &mut [u16], size: usize, (x, y, width, height): (usize, usize, u
 }
 
 /// Linear light of one ColorRGBExp32 sample, capped like the baked atlas.
-fn decode(sample: &[u8; 4]) -> [f32; 3] {
+pub(crate) fn decode(sample: &[u8; 4]) -> [f32; 3] {
     let scale = 2f32.powi(sample[3] as i8 as i32);
     [0, 1, 2].map(|i| sample[i] as f32 * scale / 255.)
 }
