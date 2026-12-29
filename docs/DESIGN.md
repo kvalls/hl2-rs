@@ -4634,6 +4634,18 @@ beam itself. Stop drawing continuous beams when the scene removes them and cance
 with the emitter. Let a temporary strike already emitted finish. Check a removed emitter between two
 live endpoints, the opening while the beams are on and the same place after the relay fires.
 
+14z-z59b. Spin of a prop thrown by hand (2026-12-29)
+
+The Source SDK pickup controller releases the object before applying its center force and random torque
+(`game/server/hl2/weapon_physcannon.cpp`). The scanner's roll in `game/server/hl2/npc_basescanner.cpp`
+uses a world axis for that torque. The owned physics library projects the impulse onto the inertia axes
+after converting degrees to radians. Its offset impulse path uses metres for both length factors.
+
+Use the restored body's inertia through the existing `spin_by` helper. Keep its prior spin, the three
+random draws, the linear impulse and the damage rules. Test an asymmetric rotated box and the hand
+release. Compare the first-floor television's flight and pane contact in station 03 and repeat the pickup
+replay. A different spin can change which corner hits first. It does not imply the pane must break.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.
