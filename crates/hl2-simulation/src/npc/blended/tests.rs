@@ -23,6 +23,7 @@ fn walk(
             share: 1.,
             accel: accel.of(ideal),
             arrival_distance,
+            obstruction: None,
             body: 0.,
             arrival: None,
         };
@@ -95,6 +96,7 @@ fn an_arrival_distance_slows_to_a_walk_there() {
         share: 1.,
         accel: 100.,
         arrival_distance: 48.,
+        obstruction: None,
         body: 0.,
         arrival: None,
     };
@@ -125,6 +127,7 @@ fn a_walk_slows_for_its_goal_from_its_braking_distance_on() {
             share: 1.,
             accel: 100.,
             arrival_distance: 0.,
+            obstruction: None,
             body: 0.,
             arrival: None,
         };
@@ -149,6 +152,7 @@ fn the_time_left_is_what_the_walk_then_takes() {
             share: 1.,
             accel: 100.,
             arrival_distance: 0.,
+            obstruction: None,
             body: 0.,
             arrival: None,
         };

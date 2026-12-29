@@ -305,7 +305,13 @@ pub fn ground_move<W: NpcCollisionWorld>(
     // STEP_ON_INVALID_GROUND: a start hanging over an edge "toughs it out", or an NPC blown into
     // an invalid spot could never walk off it. Its next move, from valid ground, is strict again.
     let shaky = !stand(world, start, config, query);
-    ground_steps(world, start, desired_end, config, query, shaky)
+    ground_steps(
+        world,
+        (start, desired_end),
+        config,
+        query,
+        STANDS[usize::from(shaky)],
+    )
 }
 
 /// CAI_MoveProbe::IterativeFloorPoint: the floor under a point that may lie up to a step inside it,
@@ -353,7 +359,7 @@ pub fn ground_move_from_valid<W: NpcCollisionWorld>(
     config: GroundConfig,
     query: Query<'_>,
 ) -> GroundMove {
-    ground_steps(world, start, desired_end, config, query, false)
+    ground_steps(world, (start, desired_end), config, query, STANDS[0])
 }
 
 /// A step of one tick. GroundMoveLimit asks for a place to stand every LOCAL_STEP_SIZE only, and
@@ -376,7 +382,7 @@ pub fn short_step<W: NpcCollisionWorld>(
     let edge = moved.reason == Some(BlockReason::UnsupportedGround) && amount < LOCAL_STEP_SIZE;
     let whole = start + direction * LOCAL_STEP_SIZE;
     if edge && ground_move(world, start, whole, config, query).completed {
-        return ground_steps(world, start, end, config, query, true);
+        return ground_steps(world, (start, end), config, query, STANDS[1]);
     }
     moved
 }
@@ -389,7 +395,43 @@ pub fn ground_ahead<W: NpcCollisionWorld>(
     config: GroundConfig,
     query: Query<'_>,
 ) -> Vec3 {
-    ground_steps(world, start, desired_end, config, query, true).end
+    ground_steps(world, (start, desired_end), config, query, STANDS[1]).end
+}
+
+/// How far a move would get, as close to what stops it as the hull comes (MoveLimit with a
+/// percentage to check stand positions): only the steps that begin within `stands` units need a
+/// place to stand.
+pub fn ground_look<W: NpcCollisionWorld>(
+    world: &W,
+    (start, end): (Vec3, Vec3),
+    config: GroundConfig,
+    query: Query<'_>,
+    stands: f32,
+) -> GroundMove {
+    let mut moved = ground_steps(world, (start, end), config, query, stands);
+    if moved.stop.is_some() {
+        moved.end = closer(world, moved.end, end, config, query);
+    }
+    moved
+}
+
+/// From the last whole step of a blocked move on to where the hull touches what blocks it.
+fn closer<W: NpcCollisionWorld>(
+    world: &W,
+    at: Vec3,
+    end: Vec3,
+    config: GroundConfig,
+    query: Query<'_>,
+) -> Vec3 {
+    let step = ((end - at) * Vec3::new(1., 1., 0.)).clamp_length_max(LOCAL_STEP_SIZE);
+    let from = at + Vec3::Z * MOVE_HEIGHT_EPSILON;
+    let ahead = world.npc_trace_hull(from, from + step, config.hull, query);
+    let free = if ahead.trace.start_solid {
+        0.
+    } else {
+        ahead.trace.fraction
+    };
+    at + step * free
 }
 
 /// `ground_move`, a blocked one as close to what blocks it as it gets (TestGroundMove). The others
@@ -402,27 +444,23 @@ pub fn ground_reach<W: NpcCollisionWorld>(
     query: Query<'_>,
 ) -> GroundMove {
     let mut moved = ground_move(world, start, end, config, query);
-    let step = ((end - moved.end) * Vec3::new(1., 1., 0.)).clamp_length_max(LOCAL_STEP_SIZE);
-    if moved.completed || step == Vec3::ZERO {
-        return moved;
-    }
-    let from = moved.end + Vec3::Z * MOVE_HEIGHT_EPSILON;
-    let ahead = world.npc_trace_hull(from, from + step, config.hull, query);
-    if !ahead.trace.start_solid {
-        let closer = moved.end + step * ahead.trace.fraction;
+    if !moved.completed {
+        let closer = closer(world, moved.end, end, config, query);
         moved.end = ground_move(world, moved.end, closer, config, query).end;
     }
     moved
 }
 
-/// GroundMoveLimit's steps; `shaky` skips the stand test of each one.
+/// Where a move's steps need a place to stand: everywhere, or nowhere from shaky ground.
+const STANDS: [f32; 2] = [f32::INFINITY, 0.];
+
+/// GroundMoveLimit's steps; each one that begins within `stands` units needs a place to stand.
 fn ground_steps<W: NpcCollisionWorld>(
     world: &W,
-    start: Vec3,
-    desired_end: Vec3,
+    (start, desired_end): (Vec3, Vec3),
     config: GroundConfig,
     query: Query<'_>,
-    shaky: bool,
+    stands: f32,
 ) -> GroundMove {
     if !desired_end.is_finite() {
         return failure(start, BlockReason::InvalidInput, HullTrace::invalid());
@@ -481,7 +519,8 @@ fn ground_steps<W: NpcCollisionWorld>(
             return failure(end, BlockReason::NoGround, floor);
         }
         let landed = horizontal_end.lerp(down_target, floor.trace.fraction);
-        if !shaky && !stand(world, landed, config, query) {
+        let needs = (i as f32 * LOCAL_STEP_SIZE) < stands;
+        if needs && !stand(world, landed, config, query) {
             return failure(end, BlockReason::UnsupportedGround, floor);
         }
         let candidate = landed + Vec3::Z * MOVE_HEIGHT_EPSILON;

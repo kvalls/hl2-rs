@@ -23,6 +23,7 @@ mod move_style;
 pub mod network;
 mod ownership;
 mod restrictions;
+mod sidestep;
 mod simplify;
 mod steer;
 mod tolerance;
@@ -311,6 +312,7 @@ struct Goal {
     shaky: bool,
     /// The motor's speed and ground (`blended`).
     motor: blended::Motor,
+    sidestep: sidestep::Sidestep,
 }
 impl Goal {
     fn destination(&self) -> Destination {
@@ -375,7 +377,7 @@ pub struct Controller {
     launches: Vec<(usize, Vec3)>,
     drops: Vec<usize>,
     /// The actors walking this tick (CAI_BaseNPC::IsMoving).
-    walking: Vec<usize>,
+    walking: Vec<sidestep::Walker>,
     /// Flying routes by hull, built at the first flight.
     air: BTreeMap<usize, air::AirGraph>,
 }
@@ -658,6 +660,7 @@ impl Controller {
                 self.clock,
                 pose.feet,
             ),
+            sidestep: Default::default(),
         };
         let prepared = (|| {
             self.admit(key, &pose, &goal.request)?;
@@ -742,16 +745,7 @@ impl Controller {
                 continue;
             }
             let outcome = (|| {
-                if !dt.is_finite() || dt < 0. || dt > 1. {
-                    return Err(GoalBlockReason::InvalidInput);
-                }
-                let pose = poses
-                    .iter()
-                    .find(|pose| pose.entity == key.actor)
-                    .ok_or(GoalBlockReason::MissingActor)?;
-                if !pose.feet.is_finite() || !pose.yaw_degrees.is_finite() {
-                    return Err(GoalBlockReason::InvalidInput);
-                }
+                let pose = usable_pose(poses, key.actor, dt)?;
                 blended::begin(goal, pose);
                 if pose.scripted_by.is_some() {
                     return Err(GoalBlockReason::ScriptOwned);
@@ -801,7 +795,12 @@ impl Controller {
                 };
                 let shaky = embedded::stand(world, *key, goal.feet, actor, query, &mut self.drops)?;
                 goal.shaky = shaky;
-                let moved = advance(world, actor, goal, track, (query, &self.walking), dt);
+                let crowd = sidestep::Crowd {
+                    apart: &excluded,
+                    walking: &self.walking,
+                    doors: (&self.doors, &self.door_parts),
+                };
+                let moved = advance(world, actor, goal, track, (query, &crowd), dt);
                 probe_doors(world, actor, key.actor, goal, &self.doors);
                 moved
             })();
@@ -825,14 +824,26 @@ impl Controller {
         updates
     }
 }
-/// The mover itself, or every crab for a crab (HL2COLLISION_GROUP_HEADCRAB).
+/// Where the actor stands, when that and the time step are something to work with.
+fn usable_pose(poses: &[ActorPose], actor: usize, dt: f32) -> Result<&ActorPose, GoalBlockReason> {
+    if !dt.is_finite() || !(0. ..=1.).contains(&dt) {
+        return Err(GoalBlockReason::InvalidInput);
+    }
+    let pose = poses.iter().find(|pose| pose.entity == actor);
+    let pose = pose.ok_or(GoalBlockReason::MissingActor)?;
+    if !pose.feet.is_finite() || !pose.yaw_degrees.is_finite() {
+        return Err(GoalBlockReason::InvalidInput);
+    }
+    Ok(pose)
+}
+
 fn advance<W: NpcCollisionWorld>(
     world: &W,
     actor: &Actor,
     goal: &mut Goal,
     track: &RootMotion,
-    // The mover's exclusions (itself, or every crab for a crab) and the other actors; who walks.
-    (query, walking): (Query<'_>, &[usize]),
+    // The mover's exclusions (itself, or every crab for a crab) and the other actors.
+    (query, crowd): (Query<'_>, &sidestep::Crowd),
     dt: f32,
 ) -> Result<(), GoalBlockReason> {
     // SDK: the hull tolerance only decides whether to move; once moving, the navigator walks
@@ -849,7 +860,8 @@ fn advance<W: NpcCollisionWorld>(
     // The playback rate scales the run's distance and its cycle together.
     let mut remaining = blended::motion_time((world, query), actor, goal, track, dt)?;
     let mut start_validated = !goal.shaky;
-    let mut think = steer::Think::new(walking);
+    let mut think = steer::Think::new(crowd);
+    sidestep::tick(world, actor, goal, (query, crowd), dt);
     // Budget is ours, not an engine constant; failing never releases SECTION.
     for _ in 0..32 {
         if remaining <= 0. || links::at_link(goal) {
@@ -869,33 +881,10 @@ fn advance<W: NpcCollisionWorld>(
             goal.next += 1;
             continue;
         }
-        let from = goal.animation_time / duration;
-        let full = track
-            .movement(from, (goal.animation_time + remaining) / duration)
-            .map_err(|e| GoalBlockReason::RootMotion(e.to_string()))?
-            .position
-            .x
-            * actor.scale;
-        if !full.is_finite() || full <= 0. {
-            return Err(GoalBlockReason::RootMotion(
-                "nonpositive forward interval".to_owned(),
-            ));
-        }
-        let (amount, consumed) = if full <= distance {
-            (full, remaining)
-        } else {
-            let forward = |time: f32| {
-                track
-                    .movement(from, (goal.animation_time + time) / duration)
-                    .map(|motion| motion.position.x * actor.scale)
-                    .map_err(|e| GoalBlockReason::RootMotion(e.to_string()))
-            };
-            (
-                distance,
-                npc_probe::time_to_cover(distance, remaining, forward)?,
-            )
-        };
-        let direction = delta / distance;
+        let cycle = (goal.animation_time, duration);
+        let (amount, consumed) = stretch(actor, track, cycle, (distance, remaining))?;
+        let (direction, share) = goal.sidestep.step(delta / distance);
+        let amount = amount * share;
         // This tick's first step starts where `fits` and `stand` just passed.
         let validated = std::mem::take(&mut start_validated);
         let step = steer::Step::new(goal.feet, direction, amount, consumed, validated);
@@ -931,7 +920,7 @@ fn advance<W: NpcCollisionWorld>(
             goal.state = GoalState::Arrived;
             return Ok(());
         }
-        if amount >= distance - 0.001 {
+        if amount >= distance - 0.001 && !goal.sidestep.is_aside() {
             if goal.next + 1 >= goal.route.feet.len() {
                 return Err(GoalBlockReason::NoRoute);
             }
@@ -939,6 +928,30 @@ fn advance<W: NpcCollisionWorld>(
         }
     }
     Err(GoalBlockReason::SearchBudget)
+}
+/// How far the move's animation goes in the `remaining` time, `distance` at most, and the time
+/// that takes. The animation is at `time` of its `duration`.
+fn stretch(
+    actor: &Actor,
+    track: &RootMotion,
+    (time, duration): (f32, f32),
+    (distance, remaining): (f32, f32),
+) -> Result<(f32, f32), GoalBlockReason> {
+    let forward = |more: f32| {
+        (track.movement(time / duration, (time + more) / duration))
+            .map(|motion| motion.position.x * actor.scale)
+            .map_err(|e| GoalBlockReason::RootMotion(e.to_string()))
+    };
+    let full = forward(remaining)?;
+    if !full.is_finite() || full <= 0. {
+        let reason = "nonpositive forward interval".to_owned();
+        return Err(GoalBlockReason::RootMotion(reason));
+    }
+    if full <= distance {
+        return Ok((full, remaining));
+    }
+    let taken = npc_probe::time_to_cover(distance, remaining, forward)?;
+    Ok((distance, taken))
 }
 
 #[cfg(test)]
@@ -1699,17 +1712,17 @@ pub(crate) mod tests {
     #[test]
     fn a_blocked_graph_link_turns_stale_and_the_retry_routes_around_it() {
         // The graph claims a direct link 0-3 through the wall: the search trusts link data
-        // (CAI_Pathfinder::IsLinkUsable), the walk blocks, MarkCurWaypointFailedLink marks
-        // the link stale and the retry goes around.
+        // (CAI_Pathfinder::IsLinkUsable), the walk blocks (the wall is too long to step around),
+        // MarkCurWaypointFailedLink marks the link stale and the retry goes around.
         let physical_world = world(vec![cube(
-            Vec3::new(35., -45., 0.),
-            Vec3::new(65., 45., 120.),
+            Vec3::new(35., -400., 0.),
+            Vec3::new(65., 160., 120.),
         )]);
         let physics = Physics::new(&physical_world);
         let points = [
             Vec3::new(0., 0., 0.),
-            Vec3::new(0., 80., 0.),
-            Vec3::new(100., 80., 0.),
+            Vec3::new(0., 200., 0.),
+            Vec3::new(100., 200., 0.),
             Vec3::new(100., 0., 0.),
         ];
         let edges = [(0, 1), (1, 2), (2, 3), (0, 3)];

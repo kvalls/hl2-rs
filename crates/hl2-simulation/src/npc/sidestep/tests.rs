@@ -1,0 +1,187 @@
+use super::super::tests::{cube, key, locomotion, make_controller, pose, request, world};
+use super::super::{normal_human, GoalState};
+use super::*;
+use crate::npc_probe::ActorHull;
+use crate::physics::Physics;
+
+/// People who stand at these places.
+fn standing(places: &[Vec3]) -> Vec<ActorHull> {
+    let hull = normal_human(1., 18., 1.).unwrap().hull;
+    let person = |(i, &feet): (usize, &Vec3)| ActorHull {
+        entity: Some(20 + i),
+        feet,
+        hull,
+    };
+    places.iter().enumerate().map(person).collect()
+}
+
+/// The places of a walk from the origin among `others`, one a tick, and how it stands at the end.
+fn walk(
+    obstacles: Vec<modkit_core::Brush>,
+    others: &[ActorHull],
+    target: Vec3,
+    seconds: f32,
+) -> (Vec<Vec3>, GoalState) {
+    const TICK: f32 = 0.015;
+    let physics = Physics::new(&world(obstacles));
+    let mut controller = make_controller(None);
+    let mut trail = vec![Vec3::ZERO];
+    controller.request(key(1), request(target), pose(Vec3::ZERO), &physics, &[]);
+    for _ in 0..(seconds / TICK) as usize {
+        let feet = trail[trail.len() - 1];
+        let updates = controller.tick(&physics, &[pose(feet)], others, TICK, false);
+        trail.push(updates.last().map_or(feet, |update| update.feet));
+    }
+    (trail, controller.status(key(1)).unwrap().clone())
+}
+
+fn widest(trail: &[Vec3]) -> f32 {
+    trail.iter().map(|feet| feet.y).fold(0., f32::max)
+}
+
+#[test]
+fn a_walker_turns_aside_before_it_reaches_someone() {
+    let (trail, state) = walk(vec![], &standing(&[Vec3::X * 150.]), Vec3::X * 300., 8.);
+    assert!(
+        state.is_arrived(),
+        "{state:?} at {}",
+        trail[trail.len() - 1]
+    );
+    // It walks 80 units a second, so it sees someone 80 units off, and passes on the left.
+    let turns = trail.iter().find(|feet| feet.y > 1.).unwrap();
+    assert!((30. ..60.).contains(&turns.x), "{turns}");
+    let beside = trail.iter().find(|feet| feet.x > 150.).unwrap();
+    assert!((26. ..60.).contains(&beside.y), "{beside}");
+}
+
+#[test]
+fn a_wall_on_the_left_sends_it_past_on_the_right() {
+    let wall = cube(Vec3::new(-50., 20., 0.), Vec3::new(400., 40., 100.));
+    let (trail, state) = walk(vec![wall], &standing(&[Vec3::X * 150.]), Vec3::X * 300., 8.);
+    assert!(
+        state.is_arrived(),
+        "{state:?} at {}",
+        trail[trail.len() - 1]
+    );
+    let beside = trail.iter().find(|feet| feet.x > 150.).unwrap();
+    assert!((-60. ..-26.).contains(&beside.y), "{beside}");
+}
+
+/// Several walks at the same time, each from its start to its target: how they stand at the end.
+fn meet(
+    obstacles: Vec<modkit_core::Brush>,
+    walks: &[(Vec3, Vec3)],
+    seconds: f32,
+) -> Vec<(Vec3, GoalState)> {
+    const TICK: f32 = 0.015;
+    let physics = Physics::new(&world(obstacles));
+    let human = || normal_human(1., 18., 1.).unwrap();
+    let mut controller = make_controller(None);
+    let mut poses = Vec::new();
+    let mut keys = Vec::new();
+    for (i, &(start, target)) in walks.iter().enumerate() {
+        let actor = 7 + i;
+        if i > 0 {
+            (controller.register_actor(actor, 1., human(), locomotion())).unwrap();
+        }
+        let mut pose = pose(start);
+        pose.entity = actor;
+        let key = crate::npc::GoalKey { actor, ..key(i) };
+        let mut request = request(target);
+        request.target_entity = actor;
+        controller.request(key, request, pose, &physics, &[]);
+        poses.push(pose);
+        keys.push(key);
+    }
+    for _ in 0..(seconds / TICK) as usize {
+        let hull = human().hull;
+        let hulls = poses.iter().map(|pose| ActorHull {
+            entity: Some(pose.entity),
+            feet: pose.feet,
+            hull,
+        });
+        let hulls: Vec<_> = hulls.collect();
+        for update in controller.tick(&physics, &poses, &hulls, TICK, false) {
+            poses[update.key.actor - 7].feet = update.feet;
+        }
+    }
+    let state = |key| controller.status(key).unwrap().clone();
+    let ends = poses.iter().zip(keys);
+    ends.map(|(pose, key)| (pose.feet, state(key))).collect()
+}
+
+/// The plaza of d1_trainstation_02: one gets up from a bench and leaves while the next one comes
+/// for the same seat, and a third follows the first.
+#[test]
+fn people_who_meet_beside_a_bench_pass_each_other() {
+    let bench = cube(Vec3::new(-200., -40., 0.), Vec3::new(400., -14., 40.));
+    let seat = Vec3::ZERO;
+    let far = Vec3::X * 300.;
+    let walks = [
+        (seat, far),
+        (Vec3::X * 200., seat),
+        (Vec3::X * -80., far + Vec3::Y * 40.),
+    ];
+    for (feet, state) in meet(vec![bench], &walks, 15.) {
+        assert!(state.is_arrived(), "{state:?} at {feet}");
+    }
+}
+
+#[test]
+fn a_place_that_someone_stands_on_is_not_circled_for_good() {
+    let taken = Vec3::X * 100.;
+    let (trail, state) = walk(vec![], &standing(&[taken]), taken, 12.);
+    assert!(!state.is_arrived());
+    let later = &trail[trail.len() / 2..];
+    let moved = later.windows(2).map(|w| w[0].distance(w[1])).sum::<f32>();
+    assert!(moved < 40., "{moved} units in the second half");
+}
+
+#[test]
+fn a_walk_to_someone_goes_straight_up_to_him() {
+    let mut someone = standing(&[Vec3::X * 100.]);
+    // The one whom the request names.
+    someone[0].entity = Some(9);
+    let (trail, _) = walk(vec![], &someone, Vec3::X * 100., 4.);
+    let end = trail[trail.len() - 1];
+    assert!(widest(&trail) < 1. && end.x > 70., "{end}");
+}
+
+#[test]
+fn who_walks_ahead_the_same_way_is_not_in_the_way() {
+    let own = Vec2::X * 80.;
+    let weight = |x: f32, y: f32| ahead_of(0.5, own, Vec2::new(x, y));
+    assert_eq!(weight(80., 0.), 0.);
+    // Slower, standing, or the other way.
+    assert_eq!(weight(60., 0.), 0.5);
+    assert_eq!(weight(0., 0.), 0.5);
+    assert_eq!(weight(-80., 0.), 0.5);
+    // Somewhat to the side.
+    assert_eq!(weight(80., 60.), 0.125);
+    assert_eq!(weight(60., 80.), 0.25);
+}
+
+#[test]
+fn a_circle_takes_more_the_nearer_it_is() {
+    let leg = Leg {
+        feet: Vec3::ZERO,
+        waypoint: Vec2::X * 300.,
+        direction: Vec2::X,
+        distance: 300.,
+        goal: true,
+        speed: 80.,
+        reach: 80.,
+    };
+    let at = |x: f32| circle(Vec2::X * x, 40., &leg);
+    assert_eq!(at(121.), None, "past the end of the look");
+    let far = at(80.).unwrap();
+    assert!(
+        (far.weight - 0.5).abs() < 1e-5 && (far.span - 60.).abs() < 1e-3,
+        "{far:?}"
+    );
+    let near = at(44.).unwrap();
+    assert!(near.weight > 0.94 && near.span > 160., "{near:?}");
+    assert_eq!(at(30.).unwrap().span, INSIDE);
+    assert_eq!(at(-41.), None, "behind");
+    assert!(at(-39.).is_some(), "behind, but touching");
+}

@@ -6,11 +6,12 @@
 //! a triangulated detour to the path (once per think), skip a reducible waypoint nearer
 //! than a hull width; otherwise the move stays blocked and the schedule retries.
 //!
-//! Not modeled: the plane solver's steering (MoveCalcSteer) that runs before these, and the
-//! same handling for world and entity obstructions, which keep the stale-link path.
+//! Before all that a walker looks for a way around (`sidestep`). Not modeled: the same handling
+//! for world and entity obstructions, which keep the stale-link path.
 
 use super::graph::triangulate;
-use super::{links, tolerance, Actor, Controller, Goal, Route};
+use super::sidestep::{self, Crowd, Way};
+use super::{links, tolerance, Actor, Goal, Route};
 use crate::npc_probe::{self, GroundMove, NpcCollisionWorld, Query};
 use glam::Vec3;
 
@@ -49,32 +50,21 @@ impl Step {
     }
 }
 
-/// One actor's steering in one think.
+/// One actor's steering in one tick.
 pub(super) struct Think<'a> {
-    /// Who else is walking (IsMoving).
-    walking: &'a [usize],
-    /// PrependLocalAvoidance ran (once per think).
+    pub crowd: &'a Crowd<'a>,
+    /// It looked around at a contact (once per tick).
+    looked: bool,
+    /// PrependLocalAvoidance ran (once per tick).
     triangulated: bool,
 }
 impl<'a> Think<'a> {
-    pub fn new(walking: &'a [usize]) -> Self {
+    pub fn new(crowd: &'a Crowd<'a>) -> Self {
         Self {
-            walking,
+            crowd,
+            looked: false,
             triangulated: false,
         }
-    }
-}
-
-impl Controller {
-    /// The actors that walk in this tick, for `Think`.
-    pub(super) fn note_walking(&mut self) {
-        self.walking.clear();
-        let walking = self.goals.iter().filter(|(_, g)| g.state.is_moving());
-        self.walking.extend(walking.map(|(key, _)| key.actor));
-    }
-    /// Whether the actor walked somewhere in the last tick (CAI_BaseNPC::IsMoving).
-    pub fn is_walking(&self, entity: usize) -> bool {
-        self.walking.contains(&entity)
     }
 }
 
@@ -100,6 +90,13 @@ pub(super) fn walk<W: NpcCollisionWorld>(
     let movement = npc_probe::short_step(world, step.start, stride, actor.ground, query, validated);
     if movement.completed {
         return Walk::Moved(movement);
+    }
+    if !std::mem::replace(&mut think.looked, true) {
+        let aside = goal.sidestep.is_aside();
+        let way = sidestep::think(world, actor, goal, (query, think.crowd));
+        if aside || way == Way::Around {
+            return Walk::Steered(0.);
+        }
     }
     let blocked = Blocked {
         step: &step,
@@ -151,7 +148,7 @@ impl Blocked<'_> {
         let (step, movement) = (self.step, self.movement);
         // OnObstructionPreSteer: blocked within the goal tolerance on the last leg arrives (the
         // caller's check), unless another NPC is only walking past.
-        let passing = movement.blocker.is_some_and(|b| think.walking.contains(&b));
+        let passing = (movement.blocker).is_some_and(|b| think.crowd.velocity(b).is_some());
         let last_leg = goal.next + 1 >= goal.route.feet.len();
         let at_goal = last_leg && !passing && tolerance::arrives_blocked(goal, movement.end);
         if !movement.transient || at_goal {
@@ -289,7 +286,7 @@ fn skip_near_waypoint(actor: &Actor, goal: &mut Goal, feet: Vec3) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{cube, key, make_controller, pose, request, world};
+    use super::super::tests::{corridor, cube, key, make_controller, pose, request, world};
     use super::*;
     use crate::npc_probe::{Hull, HullTrace, Stop};
     use crate::physics::Physics;
@@ -310,8 +307,10 @@ mod tests {
     fn a_walk_tells_the_world_what_stopped_it_and_nothing_else() {
         let told = |obstacles| Told(Physics::new(&world(obstacles)), Default::default());
         let open = told(vec![]);
-        let wall = cube(Vec3::new(60., -300., 0.), Vec3::new(70., 300., 100.));
-        let walled = told(vec![wall]);
+        // The end of a corridor: nothing leads around it.
+        let mut walls = corridor();
+        walls.push(cube(Vec3::new(60., -14., 0.), Vec3::new(70., 14., 100.)));
+        let walled = told(walls);
         for (after, stops) in [(&open, 0), (&walled, 1)] {
             let mut controller = make_controller(None);
             let mut feet = Vec3::ZERO;

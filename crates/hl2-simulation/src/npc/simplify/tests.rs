@@ -32,6 +32,7 @@ fn walker(feet: Vec3, points: &[Vec3], full_in: f32) -> Goal {
         link: Default::default(),
         shaky: false,
         motor: Default::default(),
+        sidestep: Default::default(),
     }
 }
 /// One think of the walker's path.
