@@ -4,6 +4,7 @@
 //! traits. Every behavior here is "SDK behavior, retail not compared".
 pub mod actbusy;
 pub mod ally_speech;
+pub mod antlion;
 pub mod assault;
 pub mod attack_helicopter;
 pub mod barnacle;

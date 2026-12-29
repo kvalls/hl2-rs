@@ -4546,6 +4546,18 @@ train updates and vehicle loop creation agree. Keep the existing lookup in the h
   vehicle crossfade, launcher impact and message output. Check installed station inputs before changing callers.
   Leave the channel allocator, mixer and station actors alone.
 
+14z-z71. Test the antlion decisions in isolation (2026-12-29)
+
+Adapt the existing antlion module to the current `Behavior` interface. Keep its schedules in a
+child module. The only shared change is the module declaration. Leave registration, map inputs,
+movement, damage, playback and presentation untouched so the station comparisons can continue.
+
+Check the schedules, simulated motor and transitions with `cargo test --locked -p hl2-simulation
+--lib ai::antlion`. Include repeated wing and activity changes, silence, and the independence of
+the two looping sound requests. Compare with Source SDK `game/server/hl2/npc_antlion.cpp` and
+the installed server's static behavior. These tests cover decisions and requests only. Runtime
+integration needs separate checks for landing, impacts, navigation and sound playback.
+
 14z-z79. Restoring a saved game (2026-12-29, plan)
 
 Resume at a completed simulation tick. A saved game must preserve what a player can do next, including
