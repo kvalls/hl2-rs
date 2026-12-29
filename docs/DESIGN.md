@@ -4528,6 +4528,19 @@ Source's Sprite shader reads and writes without sRGB unless the material says `$
 - Limits: glass or smoke in front of a sprite no longer dims it. Sprites that blend by alpha (`$spriterendermode` 1, 2, 4, 8) still do so in linear light.
 - Validation: unit tests (which materials, the order of the draws); the opening's beams, street lamps, the sun and a spotlight beside retail; frame time on the plaza, in the lab and in the opening; all replays and pictures.
 
+14z-z98. A removed rope stops drawing (session 98)
+
+The apartment TV in `d1_trainstation_03` has a power cord drawn from a wall outlet to a keyframe on the set.
+Pulling the set away sends Kill to the wall's rope. Both games turn the screen off and spark at the outlet.
+Only our cord stays stretched to the set. Source SDK `game/server/rope.cpp` ties the outgoing link to its
+starting keyframe. In `game/client/c_rope.cpp` removal also takes the rope out of queued draws.
+
+- Carry the starting entity through preparation. Discard temporary entity numbers alongside temporary
+  endpoint references. Retire both material strips on Kill before advancing even a resting rope.
+- Check ownership and removal with one and two strips, keeping unrelated ropes. Repeat the pickup, retreat
+  and throw at the same window and compare both the held cord and the impact with retail. Investigate the
+  unbroken pane separately before changing any collision response, throw speed or damage calculation.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.

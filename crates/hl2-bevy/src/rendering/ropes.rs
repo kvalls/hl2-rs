@@ -192,9 +192,10 @@ impl PreparedRopes {
         prepared
     }
 
-    /// Lets go of ends held by entities numbered `from` or above.
+    /// Forget temporary entity numbers, both the link itself and its endpoint parents.
     pub(crate) fn untie(&mut self, from: usize) {
         for rope in &mut self.ropes {
+            rope.spec.source = rope.spec.source.filter(|&id| id < from);
             let held = &mut rope.spec.parents;
             held.iter_mut().for_each(|p| *p = p.filter(|&p| p < from));
         }
@@ -267,13 +268,15 @@ fn load_rope_material(vfs: &Vfs, material: &str, picmip: i32) -> Result<Prepared
     Ok(PreparedMaterial { main, back })
 }
 
+type StripHandles = (Handle<Image>, Handle<Image>, bool, AlphaMode);
+
 fn strip_handles(
     strip: &MaterialStrip,
     images: &mut Assets<Image>,
     fallback: &Handle<Image>,
     filtering: hl2_ui::config::Filtering,
     plain_materials: bool,
-) -> (Handle<Image>, Handle<Image>, bool, AlphaMode) {
+) -> StripHandles {
     let base = images.add(super::material::mip_image_with_format(
         &strip.base,
         filtering,
@@ -398,6 +401,8 @@ pub(crate) struct RopeEnd {
 
 #[derive(Component)]
 pub(crate) struct RopeMotion {
+    source: Option<usize>,
+    other_strip: Option<bevy::prelude::Entity>,
     sim: RopeSim,
     gusts: Gusts,
     mesh: Handle<Mesh>,
@@ -450,11 +455,6 @@ pub(crate) fn install(
             let mesh = world.resource_mut::<Assets<Mesh>>().add(mesh_asset);
             let (ref main, ref back) = uploaded[rope.material_index];
             let has_back = back.is_some();
-            let mut strips = Vec::with_capacity(2);
-            if let Some(b) = back {
-                strips.push((b, true));
-            }
-            strips.push((main, false));
             let last_node = rope.spec.sim.nodes.len() - 1;
             let ends = [
                 make_end(rope.spec.parents[0], rope.spec.sim.nodes[0], &initial_poses),
@@ -464,17 +464,7 @@ pub(crate) fn install(
                     &initial_poses,
                 ),
             ];
-            let mut motion = Some(RopeMotion {
-                sim: rope.spec.sim,
-                gusts: Gusts::new(i as u64 + 1),
-                mesh: mesh.clone(),
-                width: rope.spec.width,
-                pending: 0.0,
-                resting: true,
-                background: rope.spec.background,
-                ends,
-            });
-            for ((base, normal, has_normal, alpha), is_back) in strips {
+            let mut spawn_strip = |(base, normal, has_normal, alpha): &StripHandles, is_back| {
                 let material = world
                     .resource_mut::<Assets<RopeMaterial>>()
                     .add(RopeMaterial {
@@ -501,10 +491,22 @@ pub(crate) fn install(
                 } else {
                     e.insert(RenderLayers::layer(0));
                 }
-                if let Some(m) = motion.take() {
-                    e.insert(m);
-                }
-            }
+                e.id()
+            };
+            let rear = back.as_ref().map(|strip| spawn_strip(strip, true));
+            let front = spawn_strip(main, false);
+            world.entity_mut(rear.unwrap_or(front)).insert(RopeMotion {
+                source: rope.spec.source,
+                other_strip: rear.map(|_| front),
+                sim: rope.spec.sim,
+                gusts: Gusts::new(i as u64 + 1),
+                mesh,
+                width: rope.spec.width,
+                pending: 0.0,
+                resting: true,
+                background: rope.spec.background,
+                ends,
+            });
         }
     });
 }
@@ -543,6 +545,24 @@ fn follow_ends(
     }
 }
 
+/// A link dies with its starting keyframe, even when both endpoint parents survive.
+fn retire_killed(
+    commands: &mut bevy::prelude::Commands,
+    scene: &hl2_simulation::entities::Scene,
+    source: Option<usize>,
+    strip: bevy::prelude::Entity,
+    other: Option<bevy::prelude::Entity>,
+) -> bool {
+    if source.and_then(|id| scene.states.get(id)).is_none_or(|s| !s.killed) {
+        return false;
+    }
+    commands.entity(strip).try_despawn();
+    if let Some(id) = other {
+        commands.entity(id).try_despawn();
+    }
+    true
+}
+
 pub(crate) fn present_ropes(
     (time, blend, console): (
         Res<bevy::prelude::Time>,
@@ -554,8 +574,9 @@ pub(crate) fn present_ropes(
         Option<Res<crate::simulation::Simulation>>,
     ),
     cameras: Query<&GlobalTransform, With<crate::FlyCamera>>,
-    mut ropes: Query<(&mut RopeMotion, &mut Aabb)>,
+    mut ropes: Query<(bevy::prelude::Entity, &mut RopeMotion, &mut Aabb)>,
     mut meshes: ResMut<Assets<Mesh>>,
+    mut commands: bevy::prelude::Commands,
 ) {
     if ropes.is_empty() {
         return;
@@ -571,7 +592,12 @@ pub(crate) fn present_ropes(
     let game = game.as_deref();
     let sim = sim.as_deref();
     let blend = blend.as_deref();
-    for (mut r, mut aabb) in &mut ropes {
+    for (strip, mut r, mut aabb) in &mut ropes {
+        if let Some(game) = game
+            && retire_killed(&mut commands, &game.scene, r.source, strip, r.other_strip)
+        {
+            continue;
+        }
         if let (Some(game), Some(sim)) = (game, sim) {
             follow_ends(&mut r, game, sim, blend);
         }
@@ -649,5 +675,29 @@ mod tests {
         };
         assert_eq!(pos[2], [50.0, 75.0, -10.0]);
         assert_eq!(pos[3], [50.0, 75.0, -10.0]);
+    }
+
+    #[test]
+    fn kill_retires_both_strips_only_for_the_removed_link() {
+        let mut map = modkit_core::World::default();
+        map.entities.resize(2, modkit_core::Entity { properties: Vec::new() });
+        let mut scene = hl2_simulation::entities::Scene::new(&map);
+        scene.states[1].killed = true;
+        let mut world = bevy::prelude::World::new();
+        for (source, killed) in [(Some(0), false), (Some(1), true), (None, false)] {
+            for paired in [false, true] {
+                let strip = world.spawn_empty().id();
+                let other = paired.then(|| world.spawn_empty().id());
+                assert_eq!(
+                    retire_killed(&mut world.commands(), &scene, source, strip, other),
+                    killed
+                );
+                world.flush();
+                assert_eq!(world.get_entity(strip).is_err(), killed);
+                if let Some(id) = other {
+                    assert_eq!(world.get_entity(id).is_err(), killed);
+                }
+            }
+        }
     }
 }
