@@ -4556,8 +4556,8 @@ then apply its area fraction after occlusion smoothing. Reuse the same visibilit
 and sprite glows. Check a proxy crossing two edges, one entirely out of view, a small distant glow and a
 partial obstruction. Compare the station 05 office, the edge of the station 01 frame and a centered glow.
 
-Packaging the static sampler is a separate experiment. Leave it out of the picture fixes until the
-fixed part of the window and load cost have both been checked.
+The hard falloff boundary and the reflected sample work together. Two sills stay dim with either
+change alone. Check model preparation time as well as installed and settled time on the same map.
 
 14z-z55. Lighting on doors and window frames
 

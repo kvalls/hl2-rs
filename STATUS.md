@@ -2,17 +2,20 @@
 
 **Session 92, 2026-12-29.** Main reached `fbffb28c` after both platform jobs passed on `dad164a0`
 and session 93 explained the small avoidance difference in barrier-hum. The combined Windows preview
-`B76E4915C4688C88` passed nine selected gameplay replays. In recorded views, the 04 and 06 door light,
-05 blast frame and water visibility, 06 poster stacking, 01 foreground and core, and two of four 03
-window views improved. Station 03's moving yellow bars and fixed white reveals are separate. At
-(-4320,-4952,341) the sill remains too dark. The earlier reflected-light experiment alone barely
-changed it. Its first build ran out of memory. The retry compiled but failed during package metadata
-generation. Camera glows are still absent at (-3294,-181,91) after the first visibility change.
+`B76E4915C4688C88` passed nine selected gameplay replays. Two expected panics were missing in
+that profile with debug assertions off. Release `C86100C41C799F4D` passed 13 selected gameplay
+replays and the 03 walk. Recorded views improved on the 04 and 06 doors, 05 blast frame and water,
+06 posters, 01 foreground and core and all four 03 window views. The moving yellow bars and fixed
+white reveals are separate. At (-4320,-4952,341) the sill now reads 237/232/209 versus 235/229/204.
+The lintel is still dim. Reflected light alone barely changed the sill. The hard light boundary alone
+left two windows dark. The first build ran out of memory. The retry compiled but failed during
+package metadata generation. Camera glows were absent at (-3294,-181,91) after the first change.
 Check collision-only brush models. Look again at the missing smaller flare beneath the core,
 the dark notch on the far screen of 01 and the dark sloping panel in 05. A controlled shot in 02
 showed intermediate poses between ticks in the release build. It did not establish a matching
-physical response. The apartment TV still bounces off glass on the first hit. A separate forced
-break produced six translucent pieces that faded out by 5.6 seconds. No campaign gate has moved.
+physical response. The held TV is now at the measured height. Three throws from matching positions
+in the installed game broke the pane despite very different rotations. The TV rebounds here. A
+separate forced break produced six translucent pieces that faded out by 5.6 seconds. No station is clear.
 
 **Session 97 (2026-12-29).** The black cord on the first apartment TV in `d1_trainstation_03`
 showed bright triangular patches on `fbffb28c`. With the shader from `f7676727`, they disappeared

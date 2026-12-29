@@ -32,10 +32,27 @@
   request did not produce that many distinct samples. Rest poses and recoil differed. A single
   bugbait mark on a static barricade and another on plaster have the same orientation as in the
   installed game. The barricade mark is slightly higher here. This does not establish blood behavior.
-- **Limits and next** — The first camera visibility change still left both test views dark. The
-  remaining apartment panels include lights already folded into moving-model ambient. Check those
-  separately. macOS retains fragment lighting to stay within the Metal buffer limit. Timing, full
-  validation and ordinary campaign play are **not tested** on this combination. No station is cleared.
+- **Release comparison** — On Windows, `C86100C41C799F4D` passed the 03 walk and 13 gameplay replays
+  for carrying, throwing, the gravity gun, pallets, pickups and glass. All four window views improved
+  with both the illumination point and the hard light boundary. At (-4320,-4952,341) the fixed sill
+  changed from 118/119/118 to 237/232/209 versus 235/229/204. At (-4718,-4894,316) it changed from
+  113/108/96 to 172/167/154 versus 174/170/157. The upper return in the first view is still dim.
+- **Apartment TV** — Joined the changes from 97–99. Center the carried collision bounds and apply the
+  angular impulse along the body's inertia axes on release. The lower edge now lands at row 456 in all
+  four samples, previously 449. Three matching throws in the installed game show about −1°, 4° and
+  18° of apparent roll just before the glass changes. All three break the pane. The release build
+  reaches a comparable angle and rebounds. Keep the 15 health requirement. Separate the next contact
+  from the first before changing damage. A forced break tests the fragments independently.
+- **Review** — Limit the stored glass mass to panes without a physics body. Preserve an unlit fragment's
+  lighting flags during a fade and register local reflections on models loaded later. Replace covered
+  temporary marks per flat brush face. Clip glow depth queries at the camera near plane. The older
+  quick profile passed 2,785 library tests and six installed checks but missed two expected panics
+  with debug assertions off. Strict Clippy exposed a rope test lint and a missing sky test argument.
+  The installed sprite test on main requested a depth-tested material for glow-only inputs. Test the
+  original three sets and the two draw paths sharing a texture on the fifth station map.
+- **Limits and next** — The first camera visibility change still left both test views dark. macOS
+  retains fragment lighting to stay within the Metal buffer limit. Timing, full validation and
+  ordinary campaign play are **not tested** on this combination. No station is cleared.
 
 ## 2026-12-29 - Keep the TV power cord dark while the eye turns
 
