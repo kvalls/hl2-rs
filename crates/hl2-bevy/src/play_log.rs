@@ -3,7 +3,7 @@
 //! retail game. The system runs only with the option.
 
 use crate::{gameplay::Gameplay, simulation::Simulation};
-use bevy::prelude::{Res, ResMut, Resource};
+use bevy::prelude::{App, FixedUpdate, IntoScheduleConfigs, Res, ResMut, Resource};
 use std::{collections::HashMap, io::Write};
 
 /// How near the player an object must be to be logged.
@@ -22,6 +22,7 @@ struct Row {
 #[derive(Resource)]
 pub struct PlayLog {
     file: std::io::BufWriter<std::fs::File>,
+    last_tick: u64,
     map: String,
     rows: HashMap<usize, Row>,
     objects: HashMap<usize, (glam::Vec3, glam::Quat)>,
@@ -33,6 +34,7 @@ impl PlayLog {
     pub fn create(path: &std::path::Path) -> anyhow::Result<Self> {
         Ok(Self {
             file: std::io::BufWriter::new(std::fs::File::create(path)?),
+            last_tick: 0,
             map: String::new(),
             rows: HashMap::new(),
             objects: HashMap::new(),
@@ -168,12 +170,30 @@ fn moved(log: &mut PlayLog, simulation: &Simulation, game: &Gameplay) -> Vec<ser
     out
 }
 
-/// After each fixed step: one line.
-pub fn write(mut log: ResMut<PlayLog>, simulation: Res<Simulation>, game: Option<Res<Gameplay>>) {
-    let Some(game) = game.filter(|_| !simulation.loading()) else {
+pub(super) fn install(app: &mut App) {
+    app.add_systems(FixedUpdate, write.after(crate::simulation::fixed_step));
+}
+
+/// The application exits without dropping its resources, including the buffered writer.
+pub(super) fn finish(world: &mut bevy::prelude::World) {
+    if let Some(mut log) = world.get_resource_mut::<PlayLog>()
+        && let Err(error) = log.file.flush()
+    {
+        eprintln!("Could not flush play log: {error}");
+    }
+}
+
+/// One line per advanced host tick, even when the fixed schedule runs while a script waits.
+fn write(mut log: ResMut<PlayLog>, simulation: Res<Simulation>, game: Option<Res<Gameplay>>) {
+    // A transition can start loading at the end of a valid tick on the old map.
+    let Some(game) = game else {
         return;
     };
     let log = &mut *log;
+    if simulation.host_tick == log.last_tick {
+        return;
+    }
+    log.last_tick = simulation.host_tick;
     if log.map != game.world.name {
         log.map.clone_from(&game.world.name);
         log.rows.clear();
@@ -184,6 +204,17 @@ pub fn write(mut log: ResMut<PlayLog>, simulation: Res<Simulation>, game: Option
     let mut line = simulation.play_line();
     line["t"] = serde_json::json!((game.scene.time * 1000.).round() / 1000.);
     line["hp"] = serde_json::json!(game.inventory.health.round());
+    // The requested key and the device drawing power can differ, especially over a load.
+    line["sprint"] = simulation.input.sprint.into();
+    if game.inventory.suit
+        && let Some(light) = game.scene.flashlight.state()
+    {
+        let power = &light.suit_power;
+        line["aux"] = serde_json::json!({
+            "sprint": power.on(hl2_simulation::suit_power::Device::Sprint),
+            "power": round(power.power, 3),
+        });
+    }
     let (actors, left) = changed(&mut log.rows, &game);
     if !actors.is_empty() {
         line["a"] = actors.into();
@@ -206,7 +237,105 @@ pub fn write(mut log: ResMut<PlayLog>, simulation: Res<Simulation>, game: Option
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::ecs::schedule::{LogLevel, ScheduleBuildSettings, Schedules};
+    use hl2_simulation::suit_power::Device;
     use modkit_core::{Entity, World};
+
+    #[test]
+    fn fixed_updates_with_logging_have_no_ambiguous_access() {
+        let mut app = App::new();
+        app.add_plugins((
+            crate::simulation::MovementPlugin,
+            crate::tick_blend::TickBlendPlugin,
+        ));
+        install(&mut app);
+        let world = app.world_mut();
+        let mut schedule = world
+            .resource_mut::<Schedules>()
+            .remove(FixedUpdate)
+            .expect("fixed schedule");
+        schedule.set_build_settings(ScheduleBuildSettings {
+            ambiguity_detection: LogLevel::Error,
+            ..Default::default()
+        });
+        schedule.initialize(world).expect("fixed schedule order");
+    }
+
+    #[test]
+    fn play_log_flushes_one_row_per_advanced_tick_before_resources_drop() {
+        let path =
+            std::env::temp_dir().join(format!("hl2rs-play-log-{}.jsonl", std::process::id()));
+        let world = World {
+            name: "test".into(),
+            ..Default::default()
+        };
+        let sim = Simulation::new(&world, glam::Vec3::ZERO, 0., 0., false, vec![]);
+        let mut app = App::new();
+        let mut game = Gameplay::synthetic(world);
+        game.inventory.suit = true;
+        game.scene.flashlight.step(
+            0,
+            true,
+            None,
+            hl2_simulation::flashlight::Context {
+                suit: true,
+                ..Default::default()
+            },
+        );
+        app.insert_resource(sim)
+            .insert_resource(game)
+            .insert_resource(PlayLog::create(&path).unwrap())
+            .add_systems(FixedUpdate, write);
+        for tick in [0, 1, 1, 2, 2] {
+            // Deliberately separate the key and the power state in both directions.
+            app.world_mut()
+                .resource_mut::<Gameplay>()
+                .scene
+                .flashlight
+                .power()
+                .unwrap()
+                .set(Device::Sprint, tick == 1, 0.);
+            let mut sim = app.world_mut().resource_mut::<Simulation>();
+            sim.host_tick = tick;
+            sim.input.sprint = tick == 2;
+            sim.loading = tick == 2;
+            app.world_mut().run_schedule(FixedUpdate);
+        }
+        app.insert_resource(Gameplay::synthetic(World {
+            name: "next".into(),
+            ..Default::default()
+        }));
+        let mut sim = app.world_mut().resource_mut::<Simulation>();
+        sim.loading = false;
+        sim.input.sprint = false;
+        for tick in [2, 3, 3] {
+            app.world_mut().resource_mut::<Simulation>().host_tick = tick;
+            app.world_mut().run_schedule(FixedUpdate);
+        }
+        finish(app.world_mut());
+        let text = std::fs::read_to_string(&path).unwrap();
+        drop(app);
+        std::fs::remove_file(path).unwrap();
+        assert!(text.ends_with('\n'));
+        let rows: Vec<serde_json::Value> = text
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(rows.len(), 5);
+        assert_eq!(rows[0]["map"], "test");
+        assert_eq!(rows[1]["k"], 1);
+        assert_eq!(rows[1]["sprint"], false);
+        assert_eq!(rows[1]["aux"]["sprint"], true);
+        assert_eq!(rows[1]["aux"]["power"], 100.0);
+        assert_eq!(rows[2]["k"], 2);
+        assert_eq!(rows[2]["sprint"], true);
+        assert_eq!(rows[2]["aux"]["sprint"], false);
+        assert!(rows[2]["aux"]["power"].as_f64().unwrap() < 100.0);
+        assert_eq!(rows[3]["map"], "next");
+        assert_eq!(rows[4]["k"], 3);
+        assert_eq!(rows[4]["sprint"], false);
+        assert!(rows[4].get("aux").is_none());
+    }
 
     #[test]
     fn an_actor_is_logged_when_he_changes_and_when_he_leaves() {

@@ -351,8 +351,8 @@ pub fn run(application: extensions::Application) -> Result<()> {
         app.insert_resource(io_trace::IoTraceFile::create(path)?);
     }
     if let Some(path) = &options.play_log {
-        app.insert_resource(play_log::PlayLog::create(path)?)
-            .add_systems(FixedUpdate, play_log::write.after(simulation::fixed_step));
+        app.insert_resource(play_log::PlayLog::create(path)?);
+        play_log::install(&mut app);
     }
     app.insert_resource(extensions::UiContributions(application.ui))
         .insert_resource(options.clone())

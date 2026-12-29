@@ -1,5 +1,245 @@
 # MODLOG
 
+## 2026-12-29 - Session 93, verify the host and the retained replay evidence
+
+- **Agent and model** — Codex desktop, `gpt-6.3-astra`, with three reviewers on the same model.
+- **Changed** — Recorded the scope of the schedule check, the two timing estimates
+  and how to identify the launch speed of an individual objective check.
+- **Why** — The suite speed alone can misidentify the run. The same script can
+  observe actors of different ages at the same tick.
+- **Tested how** — On Windows checked the package against the release output and
+  all 20 assets against their sources. Windows PowerShell failed at `Get-FileHash`
+  after staging. Completed the manifest in PowerShell 7. Checked the saved results
+  against that executable's hash, including both sprint controls and the shutdown
+  and hover failures. Ran `python3 -m unittest discover -s scripts/checks`.
+  Ran `cargo test --locked -p hl2-bevy --lib --bins --tests --no-fail-fast -- --test-threads=1`
+  and `cargo fmt --check`. Ran `cargo clippy --locked -p hl2-bevy --all-targets -- -D warnings`,
+  `python3 scripts/checks/architecture.py` and `python3 scripts/checks/replay_coords.py`.
+- **Result** — All 160,239 host ticks in eight walks have exactly one play row.
+  The earlier 80-tick run fails the completeness check. The new one passes and
+  includes the final door inputs. The Python suite had 233 passes and 17 skips.
+  The host had 570 passes and 73 ignored. Bevy found no ambiguous access while
+  building the five host `FixedUpdate` systems with play logging enabled. Formatting,
+  strict Clippy, architecture and replay coordinates passed.
+- **Still broken or not tested** — A fresh I/O file does not prove that every
+  event arrived. The five-system schedule test does not run other schedules,
+  measure frame timing or reproduce the missed seat. No new retail walk.
+- **Next** — In the failing objective run, distinguish the frame that queued a
+  command from the first host tick that consumed it. Keep the 16 times control.
+
+## 2026-12-29 - Session 93, check a held sprint across 05 to 06
+
+- **Agent and model** — Codex desktop, `gpt-6.3-astra`, with two reviewers on the same model.
+- **Changed** — Recorded the held and released sprint checks, arrival classes on
+  all six walks and the replay results without optional tracing.
+- **Why** — The route starts waiting on arrival. To distinguish loss of suit state
+  from input release we need commands that continue across the level change.
+- **Tested how** — On Windows ran the 8fcda181 package with the original 05
+  route and `--movement-script` for the 35 ticks in `docs/playtests.md`. Read both
+  sides of the transition. Compared the six standard walks with earlier arrivals.
+  Ran `ONLY=test_manhacks JOBS=1` at its new default, then `ONLY=barrier-hum JOBS=1`.
+- **Result** — All 35 ticks had both sprint signals on, including 29 ticks on 06.
+  Both went off at tick 35371 and charge reached 100 at 35461. No position or
+  inventory was set. The six standard routes had 69 arrivals. The plain objective
+  run passed at 8 times speed with a rise of 31.82 units and both rebels seated.
+  All ten barrier samples matched the recorded run exactly.
+- **Still broken or not tested** — No physical keyboard test or new retail comparison.
+  The reports do not identify rejected entities at the transition.
+- **Next** — Verify the host tests and strict lint checks.
+
+## 2026-12-29 - Session 93, give the objective replay more frames
+
+- **Agent and model** — Codex desktop, `gpt-6.3-astra`, with three reviewers on the same model.
+- **Changed** — Only `test_manhacks` defaults to 8 times speed. Its check log names
+  the launch speed. `TIMESCALE` still overrides the default, including fractional
+  speeds and 16 for diagnosis. The input, sample ticks and assertions are unchanged.
+  Added notes on the complete station logs and the sprint release control.
+- **Why** — On two Windows packages the 16 times check sometimes observed the
+  actors too soon after their first pose. The objective plugin observes changes
+  and dispatches commands on frames. Its outputs do not have a fixed age at a
+  particular host tick. The fixed simulation still steps by 15 ms.
+- **Tested how** — On 8fcda181 ran `ONLY=test_manhacks JOBS=1` with `TIMESCALE=16`
+  and `TIMESCALE=8` and both optional logs. Ran `GROUP=walks JOBS=1` for each of the
+  six station routes and a copy of 05 with sprint on the final two movement steps.
+  Ran `python3 -m unittest discover -s scripts/checks`.
+- **Result** — At tick 3700 the first run had 99 ticks since the first recorded poses
+  and 3.48 units of rise. It failed. The slower run had 168 ticks and 30.62 units
+  of rise and passed. Each report showed different seats for the two rebels. Both
+  logs included all 11,860 ticks. The six standard walks reached the next maps alive
+  with all 89,146 ticks. The separate sprint control released on arrival. On Windows
+  233 Python tests passed and 17 skipped.
+- **Still broken or not tested** — The 16 times failure remains reproducible. The
+  earlier 18-second wait for a seat has not recurred here. Repeatability under
+  arbitrary load and the default run without logs are **not tested** at this checkpoint.
+- **Next** — Confirm the default without optional logging and check a held sprint
+  across the change to 06.
+
+## 2026-12-29 - Session 93, check what the walk samples cover
+
+- **Agent and model** — Codex desktop, `gpt-6.3-astra`, with three reviewers on the same model.
+- **Changed** — Documented the intervals missed by the station reports, the 03 timeout,
+  observations on arrival at 06 and the separate replay timing experiment.
+- **Why** — The selected report samples omitted a luggage scene and a group of crows.
+  A successful change of map also concealed a missed event on the route.
+- **Tested how** — On Windows ran the 8fcda181 package with `GROUP=walks JOBS=1`
+  and `ONLY=walk_d1_trainstation_01` through `05` separately. Compared the host tick,
+  I/O, report and actor logs. Repeated `ONLY=test_manhacks JOBS=1 TIMESCALE=16`.
+- **Result** — All five routes reached their next maps alive. All 524 I/O records on
+  03 matched the earlier run, including the barrier's removal before step 22.
+  The new 16 times replay failed the hover check after 99 ticks since the first
+  logged poses. Both actors reached their seats before the sample. All 11,860
+  play log rows were complete and in order.
+- **Still broken or not tested** — A change of pose cannot establish visibility.
+  The first 05 walk had no sprint input. No new retail walk or paired video.
+- **Next** — Finish 06, run the two sprint controls and compare slower replays.
+
+## 2026-12-29 - Session 93, check scene clocks and both sprint readings
+
+- **Agent and model** — Codex desktop, `gpt-6.3-astra`, with three reviewers on the same model.
+- **Changed** — Reject invalid scene times in new walk logs. Exercise both directions
+  of disagreement between the sprint request and the suit's device in the writer test.
+- **Why** — A nonfinite timestamp made a nine-second wait disappear from the check
+  for walking in place. Testing just the idle device would miss a constant false value.
+- **Tested how** — On Windows ran `python3 -m unittest discover -s scripts/checks`
+  and the architecture check. The new example covers a real nine-second wait and
+  six invalid times. Scene clocks can still reset on a level change.
+- **Result** — 232 Python tests passed and 17 skipped. Architecture passed.
+- **Still broken or not tested** — The writer test is **not tested** at this checkpoint.
+  The archived reader still tolerates incomplete historical logs.
+- **Next** — Run the writer and scheduling tests and verify the packaged transitions.
+
+## 2026-12-29 - Session 93, time the plaza departure in retained runs
+
+- **Agent and model** — Codex desktop, `gpt-6.3-astra`, with one reviewer on the same model.
+- **Changed** — Added observed departure and seating times to `docs/playtests.md`.
+- **Why** — Two plaza officers share a target name. A single view cannot distinguish
+  their departure times or measure variation across runs.
+- **Tested how** — Read the logged poses by entity ID and scene time. Compared one
+  station walk and three `test_manhacks` reloads for 02, and two archived walks for 03.
+  Used the first recorded position more than two horizontal units from the post.
+- **Result** — Actor 427 crossed that threshold 10.290 to 10.305 s into the scene.
+  Actor 834 first played the sitting sequence at 3.375 s in both archived walks.
+- **Still broken or not tested** — Scripted reloads share inputs. Random variation
+  in ordinary play and repeated retail timing are **not tested**.
+- **Next** — Compare with the newly packaged walks.
+
+## 2026-12-29 - Session 93, record the limits of station comparisons
+
+- **Agent and model** — Codex desktop, `gpt-6.3-astra`. The television captures and
+  event logs came from session 98.
+- **Changed** — Updated the station playtest notes with what the archived views and
+  the controlled television throw show. Kept the forced pane break separate.
+- **Why** — The picture sets combine runs, so label order cannot establish a sequence
+  of movements or the duration of a pause.
+- **Tested how** — Checked 15 labelled views against retained reports. Read both
+  television event logs and reviewed the corresponding image sequences. Replayed
+  `ONLY=test_manhacks JOBS=1 TIMESCALE=8` on the same Windows package as the two
+  earlier runs and compared the first pose records.
+- **Result** — None of the 15 labels had a matching sample in the retained batch reports.
+  At 8 times speed the hover rise was 30.64 units and both seats passed. At 16 times
+  speed the first logged poses for both actors were at ticks 3571 and 3604. At 8 times
+  speed they were at 3541. The check sampled tick 3700 in all three runs.
+- **Still broken or not tested** — A first logged pose does not establish a spawn tick.
+  No synchronized retail motion comparison or new retail walk. No station cleared.
+- **Next** — Check the traces on fresh packaged walks.
+
+## 2026-12-29 - Session 93, distinguish sprint input from suit activity in walk logs
+
+- **Agent and model** — Codex desktop, `gpt-6.3-astra`, with one reviewer on the same model.
+- **Changed** — Optional play logs include the requested sprint key. With a suit and
+  an available power reading they also include the sprint device state and AUX charge.
+  Movement and route handling are unchanged.
+- **Why** — The step index can stay the same when a route starts waiting on arrival.
+  A position change shows movement but cannot establish which keys were held.
+- **Tested how** — Checked formatting of the changed Rust file and ran the architecture
+  check. Added a synthetic transition with a held request and idle device on departure.
+- **Result** — Both static checks passed on Windows.
+- **Still broken or not tested** — The new test and packaged transition are **not tested**
+  at this checkpoint. The log cannot see key changes between simulation ticks.
+- **Next** — Inspect the two adjacent ticks in the packaged transition.
+
+## 2026-12-29 - Session 93, keep Git's environment in the snapshot test
+
+- **Agent and model** — Codex desktop, `gpt-6.3-astra`, with one reviewer on the same model.
+- **Changed** — The temporary repository in `test_passes.py` uses the existing
+  `passes.git` helper, which passes Python's environment explicitly to Git.
+- **Why** — On Windows, restoring a mock of `os.environ` left empty settings in
+  Python's mapping but removed them from the native environment. Git initialization
+  then failed with exit 128. Changing the temporary folder made no difference.
+- **Tested how** — Reproduced the error using only a mock and a temporary repository.
+  Ran `python3 -m unittest discover -s scripts/checks` in the original environment.
+- **Result** — 231 passed and 17 skipped on Windows. The architecture check passed.
+- **Still broken or not tested** — Other platforms **not tested**.
+- **Next** — Keep the full discovery run alongside the focused replay tests.
+
+## 2026-12-29 - Session 93, keep the last tick of a walk
+
+- **Agent and model** — Codex desktop, `gpt-6.3-astra`, with three reviewers on the same model.
+- **Changed** — Optional play logs follow the advancing host tick. They include the tick
+  that starts loading the next map. Normal exit flushes the buffer and drains pending
+  I/O into the trace file once. A walk requires fresh files and one complete row per
+  tick through the report's final count. Archived logs can still be read separately.
+- **Why** — The fixed schedule can run many times while a script waits. The normal
+  exit path ends the process without dropping buffered writers.
+- **Tested how** — On Windows, ran `cargo fmt --check`, the architecture check and
+  `python3 -m unittest discover -s scripts/checks`. Used `GIT_CONFIG_COUNT=0` for
+  the Python process after two failures initializing a local temporary repository.
+  Checked six archived station walk logs against the new reader.
+- **Result** — Formatting and architecture passed. Python ran 248 tests with 17
+  skipped and no failures. The old logs each repeated 331 to 415 rows and ended
+  mid-record. Five also skipped a tick during the level change. All six were rejected.
+- **Still broken or not tested** — Packaged runs, Rust tests, strict Clippy and
+  other platforms **not tested** at this checkpoint. The replay timing issue remains open.
+- **Next** — Exercise the shutdown path in a package and verify each new station walk.
+
+## 2026-12-29 - Session 93, keep the clocks and actor state for replay failures
+
+- Agent/model: Codex desktop, `gpt-6.3-astra`, including the reporting helper and two
+  read-only reviewers. Session metadata also identifies this model for the preceding entry.
+- Changed: `test_manhacks` records the rendered frame count, objective frames and active
+  seconds alongside host ticks and scene seconds. A failed hover or seat check names both
+  actors and their measurements. The original height, distance, movement, animation,
+  weapon and distinct seat requirements remain.
+- Why: a single unseated actor at the finale in an earlier run did not show how long the
+  actor waited. An isolated rerun exposed a separate failure at the earlier hover check.
+- Tested how: Windows, same package at fbffb28c, `ONLY=test_manhacks JOBS=1` with I/O and
+  play logs at 16 times speed, once during compilation and once with builds excluded.
+  Rechecked both reports with the new diagnostics. Ran
+  `python3 -m unittest discover -s scripts/checks -p test_replays_evidence.py` (34 passed).
+- Result: the first passed, the isolated run failed. At host tick 3700 the two runs had
+  scene times 55.170 and 55.155 s. The task unlocked at 52.155 and 52.530 active seconds.
+  Both actors were flying 27.98 units above spawn on the first run and 6.08 on the second
+  (over 10 required). In the second, the pose log shows both higher earlier. It measures
+  a different origin from the AI sample. Both reports show distinct seats at the finale.
+- Still broken or not tested: this proves a variable outcome on the same package. It does
+  not establish load as its cause. The earlier seat failure was not reproduced.
+- Next: verify log completeness and check the fixed schedule for ambiguous system access.
+
+## 2026-12-29 - Session 93, first departure in the barrier sound replay
+
+- Agent/model: Codex desktop, `gpt-6.3-astra` including two read-only helpers who reviewed
+  reports and scheduling. The app metadata confirmed the model after the first commit.
+- Changed: refreshed only the feet at `walk-out` and `outside` in the expected `barrier-hum`
+  outcome. No runtime, script, sound check or tolerance change.
+- Why: at tick 600 the new Y coordinate rounds to -632.4, 1.1 from the recorded -633.5.
+  At 740 the rounded difference is 1.0. The whole second visit and final position agree.
+- Tested how: Windows, packaged e820a170 and the later builds through fbffb28c. Ran with
+  `ONLY=barrier-hum JOBS=1 python3 scripts/checks/replays.py`. Compared I/O traces and sampled
+  the pause in movement every five ticks from 210 to 595. The extra labels fail the original
+  fixture's label check by design. Checked the probe against its own script and compared the
+  ten original positions with the ordinary reports. Recorded the reviewed outcome with
+  `UPDATE_EXPECTED=1`.
+- Result: e820a170 passed with the old expectation. The current build failed only at
+  `walk-out`. At tick 450 the newer player already moves aside while the older one is
+  stationary until the next sample. The only nearby actor is `citizen_passerby` 1154,
+  with the next actor over 250 units away. All 95 I/O records agree in order, with some
+  differences in timing. The first stop moves from 9.21 to 9.22 s. Both sound starts and
+  the second stop agree. A fresh run passed after recording. Formatting, architecture
+  and replay coordinate checks passed. No Rust crate changed.
+- Still broken or not tested: the first cause of the passer-by's path change is unproven.
+  Other platforms and ordinary play are **not tested**.
+- Next: check the timing variability in `test_manhacks` on the same package.
+
 ## 2026-12-29 - Glows and beams are as bright as retail's
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`), session 91. No subagents.

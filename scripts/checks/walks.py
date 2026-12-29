@@ -42,9 +42,45 @@ def faults(report: dict, map_: str) -> list[str]:
 TREADS, ROOM = 8., 16.
 
 
-def treading(play_log: Iterable[str]) -> dict[str, dict[str, str]]:
-    """Who walked and got nowhere on each map, and where and for how long, from the lines of a `--play-log`. It has a row for an actor only
-    when his animation or his place changes, and names those who left. The last line may be cut short."""
+def play_rows(play_log: Iterable[str], last_tick: int | None) -> Iterable[dict]:
+    """Fresh logs cover the host ticks across map changes. Older logs may end mid-line."""
+    tick, marker = 0, False
+    for number, text in enumerate(play_log, 1):
+        if not text.endswith("\n"):
+            if last_tick is None:
+                break
+            raise ValueError(f"play log line {number} is truncated")
+        try:
+            row = json.loads(text)
+        except json.JSONDecodeError as error:
+            raise ValueError(f"play log line {number}: {error.msg}") from error
+        if last_tick is not None:
+            if not isinstance(row, dict):
+                raise ValueError(f"play log line {number} is not an object")
+            if "map" in row:
+                if marker or len(row) != 1 or not isinstance(row["map"], str) or not row["map"]:
+                    raise ValueError(f"play log line {number} is an invalid map marker")
+                marker = True
+            else:
+                if tick == 0 and not marker:
+                    raise ValueError(f"play log line {number} precedes the first map")
+                tick += 1
+                marker = False
+                if type(row.get("k")) is not int or row["k"] != tick:
+                    raise ValueError(f"play log line {number} expected tick {tick}, got {row.get('k')!r}")
+                now = row.get("t")
+                if type(now) not in (int, float) or not math.isfinite(now):
+                    raise ValueError(f"play log line {number} has invalid scene time {now!r}")
+        yield row
+    if marker:
+        raise ValueError("play log ended with a map marker")
+    if last_tick is not None and tick != last_tick:
+        raise ValueError(f"play log ended at tick {tick}, report ended at {last_tick}")
+
+
+def treading(play_log: Iterable[str], *, last_tick: int | None = None) -> dict[str, dict[str, str]]:
+    """Who walked and got nowhere on each map, and where and for how long.
+    Pass the report's last host tick for a fresh run to require a complete log."""
     walking, found, map_, now = {}, {}, "", 0.
 
     def stopped(id_: int) -> None:
@@ -53,10 +89,7 @@ def treading(play_log: Iterable[str]) -> dict[str, dict[str, str]]:
             how = f"at {[round(x) for x in place]} for {now - since:.0f} s from {since:.0f} s on"
             found.setdefault(map_, {}).setdefault(who, how)
 
-    for text in play_log:
-        if not text.endswith("\n"):
-            break
-        line = json.loads(text)
+    for line in play_rows(play_log, last_tick):
         if "map" in line:
             for id_ in list(walking):
                 stopped(id_)

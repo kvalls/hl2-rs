@@ -1,5 +1,72 @@
 # STATUS
 
+## Session 93
+
+On Windows the `barrier-hum` replay differs from e820a170 only in the two recorded positions
+after a passer-by meets the player. Only `walk-out` exceeded the 1.0 allowance. Both visits
+still play the sound and the final position matches exactly. Reproduce with
+`ONLY=barrier-hum JOBS=1 python3 scripts/checks/replays.py` on the current package.
+The first input to change the passer-by's route remains unisolated. No campaign gap closed.
+
+`ONLY=test_manhacks JOBS=1` produced two results on the same fbffb28c Windows package.
+The isolated run failed the hover check at 3700. Both actors were flying, 6.08 units
+above spawn instead of 27.98 in the passing run. Both reached different seats by 5160
+in both reports. A third run at 8 times speed passed. The first recorded poses of
+the two flying actors preceded tick 3700 by 129, 96 and 159 ticks respectively.
+On 8fcda181 at 16 times speed the first logged pose preceded the same sample by
+99 ticks. Both actors rose only 3.48 units and the check failed. The report still
+showed distinct seats. At 8 times speed on the same package the first pose preceded
+the sample by 168 ticks and the rise was 30.62 units. Both 11,860-tick traces were
+complete. This check defaults to 8. With both optional logs off the default passed
+with a rise of 31.82 units and two distinct seats. Use `TIMESCALE=16` to investigate
+the faster run. Read the actual speed in `test_manhacks.log`. The top-level speed
+in `timings.json` is the suite default. The earlier seat failure remains open.
+
+The first logged poses at 16 and 8 times speed were 69 ticks apart on 8fcda181.
+Counting back from the scripted skip using the objective timeline puts the unlock
+near ticks 3547 and 3505. From those estimates to the first recorded poses took
+54 and 27 ticks. That is consistent with another frame before dispatch. It does
+not identify the exact spawn tick or show that speed explains every failed run.
+
+The station comparison frames come from separate capture batches. The archived reports
+lack matching samples for the 15 views reviewed. See `docs/playtests.md` for the
+unresolved observations and the separate television throw test. No new retail walk.
+
+All six archived station walk logs ended mid-record and five skipped a host tick at
+a map change. The new walk reader rejects each of them. On the first 80 ticks of
+`bevy-door-inputs.json`, the earlier package left 74 complete rows and lost the
+last door inputs. The 8fcda181 package logged all 80 rows and both inputs at 1.20 s.
+All six station routes reached their next maps alive with 89,146 complete rows.
+On 06 the player ended with 98 HP as in the older walk. On 03 step 22 started
+listening 15.56 s after the event. The wait still times out. See `docs/playtests.md`.
+
+The 05 sprint controls used full routes. One released the key on arrival. The
+other sent 35 forward and sprint commands across the transition, six ticks in 05
+and 29 in 06. Both the requested key and suit device stayed active in every one
+of those ticks. AUX recovered to 100 after release. Physical input during loading
+and the native comparison are **not tested**. Arrival lists give no reason for
+excluding an object. Ragdolls, fire, constraints and distant followers remain open.
+
+On Windows the local Git snapshot test
+failed in two temporary directories. Restoring a mocked environment discarded empty
+inherited Git settings for child processes. Reusing the snapshot's Git helper
+fixed this. All non-skipped tests passed again with the original environment.
+
+The Windows 8fcda181 release build staged the package before Windows PowerShell
+failed to resolve `Get-FileHash`. Completing the manifest under PowerShell 7
+and comparing the executable and all 20 assets with their build inputs succeeded.
+The six standard walks and two sprint runs on that package account for 160,239
+ticks. Each has one complete play row. Only the play log has this check. A fresh
+I/O trace alone cannot establish that every event was written.
+
+On Windows the host tests passed (570, with 73 ignored), including both exit
+checks. Strict host Clippy, formatting, architecture and replay coordinates passed.
+Bevy reported no ambiguity when initializing the five host `FixedUpdate`
+systems with play logging. This test excludes `RunFixedMainLoop`, `PostUpdate`
+and frame-driven plugin work. It does not prove replay determinism.
+
+## Previous checks
+
 Every replay and every walk through a map fails by itself (2026-12-29, owner's decision) when its log names something the
 map asks for in vain that `test-inputs/expected/gaps/<map>.json` does not explain. The walks are a group of the replays
 (`GROUP=walks`, nine maps, 10 minutes); they also fail for what did not load, a dead player, no level change, and

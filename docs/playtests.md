@@ -62,6 +62,11 @@ No map is finished today.
 
 **d1_trainstation_01**
 
+- The `luggage` sample in the 8fcda181 walk is at 107.070 s. The scene starts at
+  107.44 s and the cop's sequence begins at 107.610 s. By the next sample at
+  120.135 s it is over. The play log carries the clip name and body yaw but no arm
+  or weapon direction. The report's `blink` fields belong to cameras. Neither the
+  cop's aim nor the passengers' eyelids can be judged from these samples.
 - Barney's helmet: two faults fixed, compared with retail on 2026-12-29: the same.
 - The flight of `trainstation_scanner_1` and the police of `cop_spawner_1` were never looked at.
 - What the passengers say and do on Use was never compared.
@@ -70,6 +75,14 @@ No map is finished today.
   very bright.
 
 **d1_trainstation_02**
+
+- In one plaza comparison a police officer appears in retail and the same spot is empty in
+  our view. Two officers share the name `metropolice_plaza`. In three scripted reloads
+  on fbffb28c, actor 427 at (-2076, -2272) first showed a walk animation at 10.095 s
+  of scene time. The first logged position over two units from the post came at
+  10.290, 10.305 and 10.305 s. The earlier walk and the 8fcda181 walk both reached
+  that distance at 10.290 s.
+  Repeated retail starts and a matching observation path are **not tested**.
 
 - People who meet at the plaza bench walk around each other now (replay `test_manhacks`); not watched beside retail.
   Two who stand hull to hull from the start still do not get past each other: neither does Source's own rule, by the SDK.
@@ -80,17 +93,48 @@ No map is finished today.
 
 **d1_trainstation_03**
 
+- The first-floor television test at fbffb28c shows three separate gaps. Both games
+  logged the cord's `Kill` input, yet the cord stayed visible in our capture. The retail
+  throw broke the pane before the later explicit `Break` command, which found no target.
+  Our throw left the pane intact. Only the explicit command broke it. The dark fragments
+  in that control are useful for checking appearance, never as evidence of impact damage.
+- In the archived views the bottle beside the seated man is visible in retail only.
+  The mattress bends around an object in our view and the body at the sofa lies in a
+  different pose. No settling or removal history accompanies those frames.
+- One report shows `npc_flr2_citizen2` seated in six samples between ticks 300 and 979.
+  Two archived walks and the 8fcda181 walk first record `sit_ground` at 3.375 s after the idle-to-sit
+  animation starts at 1.275 s. The pictures span separate capture batches.
+  The stairwell by the door bracer also has different sight lines. The states of the
+  door and the armoured car need the event history for the same run as the image.
+- Step 22 of the 03 walk began listening at 41.220 s for the barrier's removal.
+  Its only `brush_breakin_blockplayer1.Kill` input had already arrived at 25.66 s.
+  The nine-second timeout occurred in the previous walk and at 8fcda181. All 524
+  I/O lines matched. Reaching the exit does not verify that the player saw the break-in.
 - The second half of the raid was never compared.
 - Check again: the armoured car in the street does not drive; `fleeing_citizen_1` stops at (-3904, -4476) and cowers,
   retail's runs on to (-4002, -4135); kicked furniture and cans are silent.
 
 **d1_trainstation_04**
 
+- At 8fcda181 the report has 18 position and speed samples for vehicle 173 and 11
+  for 478. Both moved. The report has no vehicle orientation and the play log records
+  the drivers' poses. Neither establishes that the second vehicle stayed upright.
+- An open door in one view and a closed one in another cannot show whether either
+  flying camera activated the trigger. Camera paths and trigger times are unpaired.
 - The two armoured cars drive to their second place at the times of retail's event log (path corners 2, 4 and 7 at 5.9, 13.6 and 17.1 s after the start; retail 6.0, 13.2 and 16.1); until 2026-12-29 the second one tipped over in the last bend. Their drive was **not watched** side by side.
 - Check again: the ride in the lift, whose shells no longer collide.
 
 **d1_trainstation_05**
 
+- The 8fcda181 walk has no report sample between 422.445 and 498.630 s. During
+  that gap the play log records `lamarr` under two IDs and ten `crows` from
+  452.910 to 455.925 s, then `lab_crow` from 456.030 to 459.525 s. No `crow_kill`
+  record was found. Appearance and disappearance in a log do not establish visibility.
+  Each of the eight rings keeps one recorded origin height. The rendered height of
+  the moving parts still needs a visual comparison.
+- A clear view shows the rings near the floor in retail and raised in our capture.
+  Compare the animation at the same event time. The desert bird is cut off at the
+  edge of the retail frame. Its absence from our picture leaves its spawn unresolved.
 - Lamarr's jump that starts the failure was not seen in the packaged game yet.
 - The beach with the crows and the Ichthyosaur is there again, but not compared with retail.
 - Never compared: the picture over the view in the teleporter, its lightning, the trails round Alyx, the displays of the
@@ -100,10 +144,49 @@ No map is finished today.
 
 **d1_trainstation_06**
 
-- Whether Kleiner comes along from the lab: by the map files he cannot in retail; not walked there yet.
-- A sprint over the level change: fixed, checked by a unit test only.
+- Session 91 reported that Kleiner stayed behind in retail. In the 8fcda181 walk
+  his actor 1213 was still present before departure. The arrivals list contained
+  nine physics props and one rotating door. No NPC crossed in this walk.
+- Sprint transfer has a unit test. The route replaces the current and remaining steps with a
+  wait on arrival. It cannot certify a continuously held sprint across loading.
+- In the 8fcda181 package a copy of the 05 route with `sprint` on its last two
+  movement steps logged 212 consecutive sprint ticks through 35319. On tick
+  35320 in 06 the route was waiting, the request and device were off and AUX
+  read 68.75. Power recovered to 100. The original route never requested sprint.
+- The packaged held-input check used the original 05 route plus a movement
+  script with one command per tick from 35336 to 35370 inclusive. Each command
+  set only `forward` to 1 and `sprint` to true alongside its tick. This kept
+  the route from inserting its arrival wait until the keys were released.
+  Sprint was requested and active on all 35 ticks, six in 05 through 35341 and
+  29 in 06 from 35342. On 35371 both signals went off. AUX read 94.539 and
+  recovered to 100 by 35461. No position or inventory was set. This checks
+  scripted commands across the transition. Physical keyboard input during the
+  load is **not tested**.
+- The 06 walk lost one HP at each of steps 40 and 52. Both the earlier and
+  8fcda181 walk finished at tick 6374 with 98 HP and the same 529 I/O records.
 - The scraping of broken boards ends now; not compared with retail.
 - Check again: the pallet in the first wagon lies flat, in retail it leans; the scanners in the sky.
+
+**What crossed in the station walks**
+
+The six standard 8fcda181 walks reported 69 arrivals. The earlier walks had the
+same counts and classes. On 01 a storage crate's recorded arrival position differed
+by 0.007 units. All arrival records from 02 through 06 matched the earlier walks.
+
+| From | Recorded arrivals |
+| --- | --- |
+| 01 | 38 physics props, four rotating doors and one dynamic prop |
+| 02 | One rotating door |
+| 03 | `citizen_DoorBracer`, `door_bracerProp` and one physics prop |
+| 04 | Alyx and one dynamic prop |
+| 05 | Nine physics props and one rotating door |
+| 06 | Ten physics props |
+
+The 03 report lists ragdoll 793 separately from the physics prop named
+`lady_mattress` (260). Neither appears among arrivals. The report lists no
+rejected candidates or overlap with the transition volume. The play log includes
+changes to nearby objects only. These walks cannot settle eligibility for ragdolls,
+fires, linked physics objects or followers outside the volume.
 
 **d1_canals_01** (begun, waits for the maps above)
 
@@ -121,7 +204,21 @@ No map is finished today.
 .\launch-bevy.cmd --map d1_trainstation_02 --route test-inputs/routes/d1_trainstation_02.json --play-log artifacts/play.jsonl --io-trace artifacts/io.txt --report artifacts/play.json --speed 4 --mute --no-focus
 ```
 
-`--play-log` records the player and every character per tick, `--io-trace` the map's events.
+`--play-log` records the player and changes to characters and nearby objects. Each map
+marker precedes that map's first recorded tick. The host tick `k` runs from 1 to the
+report's `render.simulation.host_tick` across a change of level. Scene time `t` can reset.
+`--io-trace` records the map's events. New walk checks require both files from this launch.
+They check the play log for skipped ticks, repeats and a truncated last line.
+
+For sprint checks read the last tick before a map marker and the first tick after it.
+`keys` gives the forward and side axes. `sprint` is the requested key. With a suit and
+power state, `aux.sprint` shows whether the sprint device is on and `aux.power` gives
+the latest charge. The flashlight system updates charge in `PostUpdate` using frame
+time. A series of fixed ticks can therefore have the same reading while the device
+is on. Do not divide a jump in charge between two rows by 15 ms to infer a drain rate.
+A route may be waiting after arrival even if the step number
+stayed the same. These samples alone cannot show a key release during a load.
+
 `--speed N` runs the same ticks N times as fast.
 
 The walker is `crates/hl2-bevy/src/simulation/route.rs`; `route/fight.rs` fights and takes cover,
