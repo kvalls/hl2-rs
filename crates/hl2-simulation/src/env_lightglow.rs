@@ -7,7 +7,7 @@
 //! SF_LIGHTGLOW_DIRECTIONAL (1) it is dark seen from behind its forward. The `Color` input sets
 //! rendercolor.
 //!
-//! Proxy visibility samples world brushes. PVS activation remains approximate.
+//! How much of its proxy is in the open comes from the caller ([`Sight`]).
 use crate::entities::number;
 use crate::env_sprite::DrawVariant;
 use crate::projectile_visuals::Quad;
@@ -49,6 +49,23 @@ pub fn map_materials(world: &World) -> impl Iterator<Item = (String, DrawVariant
 
 pub(crate) fn variant(e: &modkit_core::Entity) -> DrawVariant {
     DrawVariant::HdrGlow(number(e, "HDRColorScale", 1.).max(0.).to_bits())
+}
+
+/// How this frame sees a map's glows: how bright each was, the seconds since the last frame,
+/// whether to look again, and the share of a proxy (its middle, radius and width over height)
+/// that nothing covers.
+pub struct Sight<'a, F> {
+    pub seen: &'a mut Visibility,
+    pub elapsed: f32,
+    pub refresh: bool,
+    pub open: F,
+}
+impl<F: Fn(Vec3, f32, f32) -> f32> Sight<'_, F> {
+    /// How brightly glow `i` shines, 0 to 1: what covers or uncovers it does so gradually.
+    pub(crate) fn of(&mut self, i: usize, center: Vec3, proxy: f32, aspect: f32) -> f32 {
+        let open = || (self.open)(center, proxy, aspect);
+        self.seen.update(i, self.elapsed, self.refresh, open)
+    }
 }
 
 /// Per-map overlay history indexed by the entity iteration order.
@@ -163,30 +180,26 @@ impl EnvLightGlows {
         true
     }
 
-    /// This frame's halos: `pose(id)` gives a live glow's origin and forward, `visible` says
-    /// whether the world leaves the line from the eye to a point open.
+    /// This frame's halos: `pose(id)` gives a live glow's origin and forward.
     pub fn quads(
         &self,
         eye: Vec3,
-        visibility: &mut Visibility,
-        (elapsed, refresh): (f32, bool),
+        mut sight: Sight<'_, impl Fn(Vec3, f32, f32) -> f32>,
         pose: impl Fn(usize) -> Option<(Vec3, Vec3)>,
-        visible: impl Fn(Vec3, f32, f32) -> f32,
         out: &mut Vec<Quad>,
     ) {
-        visibility.prepare(self.glows.len());
+        sight.seen.prepare(self.glows.len());
         for (i, (&id, glow)) in self.glows.iter().enumerate() {
             let Some((origin, forward)) = pose(id) else {
-                visibility.clear(i);
+                sight.seen.clear(i);
                 continue;
             };
             let color = glow.color * glow.fade(eye - origin, forward);
             if color.length_squared() < 0.00001 {
-                visibility.clear(i);
+                sight.seen.clear(i);
                 continue;
             }
-            let color =
-                color * visibility.update(i, elapsed, refresh, || visible(origin, glow.proxy, 1.));
+            let color = color * sight.of(i, origin, glow.proxy, 1.);
             if color == Vec3::ZERO {
                 continue;
             }
@@ -248,17 +261,24 @@ mod tests {
         }
     }
 
-    fn draw(glows: &EnvLightGlows, eye: Vec3) -> Vec<Quad> {
+    fn draw_seen(
+        glows: &EnvLightGlows,
+        eye: Vec3,
+        open: impl Fn(Vec3, f32, f32) -> f32,
+    ) -> Vec<Quad> {
         let mut out = Vec::new();
-        glows.quads(
-            eye,
-            &mut Visibility::default(),
-            (1., true),
-            |_| Some((Vec3::ZERO, Vec3::X)),
-            |_, _, _| 1.,
-            &mut out,
-        );
+        let sight = Sight {
+            seen: &mut Visibility::default(),
+            elapsed: 1.,
+            refresh: true,
+            open,
+        };
+        glows.quads(eye, sight, |_| Some((Vec3::ZERO, Vec3::X)), &mut out);
         out
+    }
+
+    fn draw(glows: &EnvLightGlows, eye: Vec3) -> Vec<Quad> {
+        draw_seen(glows, eye, |_, _, _| 1.)
     }
 
     #[test]
@@ -269,17 +289,17 @@ mod tests {
         let mut history = Visibility::default();
         for (refresh, red) in [(true, 128), (false, 255)] {
             let mut out = Vec::new();
-            glows.quads(
-                Vec3::X * 600.,
-                &mut history,
-                (0.03125, refresh),
-                |_| Some((Vec3::ZERO, Vec3::X)),
-                |_, _, _| {
+            let sight = Sight {
+                seen: &mut history,
+                elapsed: 0.03125,
+                refresh,
+                open: |_, _, _| {
                     assert!(refresh);
                     1.
                 },
-                &mut out,
-            );
+            };
+            let pose = |_| Some((Vec3::ZERO, Vec3::X));
+            glows.quads(Vec3::X * 600., sight, pose, &mut out);
             assert_eq!(out[0].color[0], red);
             let (name, mode) = map_materials(&world).next().unwrap();
             assert_eq!(mode, DrawVariant::HdrGlow(2.5_f32.to_bits()));
@@ -291,18 +311,10 @@ mod tests {
     fn partial_proxy_scales_halo_brightness() {
         let mut glows = EnvLightGlows::default();
         glows.spawn(&world(&[("GlowProxySize", "12")]));
-        let mut out = Vec::new();
-        glows.quads(
-            Vec3::X * 600.,
-            &mut Visibility::default(),
-            (1., true),
-            |_| Some((Vec3::ZERO, Vec3::X)),
-            |_, r, aspect| {
-                assert_eq!((r, aspect), (12., 1.));
-                0.5
-            },
-            &mut out,
-        );
+        let out = draw_seen(&glows, Vec3::X * 600., |_, r, aspect| {
+            assert_eq!((r, aspect), (12., 1.));
+            0.5
+        });
         assert!(out[0].color[0].abs_diff(128) <= 1);
     }
 
@@ -341,16 +353,7 @@ mod tests {
         assert!(glows.input(0, "color", "0 255 0"));
         assert!(!glows.input(0, "bogus", ""));
         assert_eq!(draw(&glows, Vec3::X * 600.)[0].color, [0, 255, 0, 255]);
-        let mut out = Vec::new();
-        glows.quads(
-            Vec3::X * 600.,
-            &mut Visibility::default(),
-            (1., true),
-            |_| Some((Vec3::ZERO, Vec3::X)),
-            |_, _, _| 0.,
-            &mut out,
-        );
-        assert!(out.is_empty());
+        assert!(draw_seen(&glows, Vec3::X * 600., |_, _, _| 0.).is_empty());
         assert_eq!(map_materials(&world(&[])).count(), 1);
         assert_eq!(map_materials(&World::default()).count(), 0);
     }

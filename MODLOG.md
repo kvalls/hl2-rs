@@ -1,5 +1,59 @@
 # MODLOG
 
+## 2026-12-29 - The opening's train is chrome, and its teleporter hides the ball of light
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`), session 91. No subagents.
+- Changed: models and unlit surfaces reflect the cube map that their material names (`assets/envmap_select.rs`
+  `loads_a_cube`, `rendering/model_cache.rs`); until now only walls and water did. Glowing sprites are hidden by whatever
+  is drawn in front of them, solid or not, and fade within 62 ms (`effects/frame_quads.rs` `in_the_open`, shared with the
+  sun and the light glows); until now only solid walls hid them, at once.
+- Why: the opening of `d1_trainstation_01` beside retail. The hand rails, racks and seat frames of the train were black,
+  and the bright ball in Black Mesa's teleporter shone through the machine for the whole shot.
+- Tested how: `cargo test --locked -p hl2-bevy --lib -- envmap late_model proxy_area`,
+  `cargo test --locked -p hl2-simulation --lib -- env_sprite env_lightglow`; the packaged opening recorded beside retail,
+  the ball's brightness measured in both.
+- Result: the rails look like retail's, and so does the puddle on Kleiner's floor (`d1_trainstation_05`). The ball shows
+  for a second while the G-Man fades into the dark, is hidden for six seconds and comes back at the end of the shot, at
+  the same moments in both games.
+  Frame time (RTX 3070, Ryzen 7 3700X, 1920x1080, two builds in turn, two runs each) with 86 glowing sprites on
+  `d1_eli_01`: 6.47 ms before, 6.45 ms now; on `d2_prison_05` with 45 of them 4.88 ms in both; in Kleiner's lab with 39
+  5.34 ms before, 5.47 ms now, where two runs of one build differ as much.
+- Still broken or not tested: the beams of the teleporter are darker than retail's, who adds them to the picture's
+  display values (next step). The share of a glow outside the picture and its least size of five pixels are not done.
+- Next: the beams.
+
+## 2026-12-29 - The citizen who is led away walks through the door
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`), session 91. No subagents.
+- Changed: a person's walking speed follows the direction of the steps: a step to the side is slower
+  (`npc/blended.rs` `pace`, `npc/tracks.rs` `speed`). Steering looks as far ahead as that speed carries, before the legs
+  move. A corner of the way that is near counts as reached when somebody stands right before it, and a small turn waits
+  until the corner is passed (`npc/sidestep.rs` `Leg`).
+- Why: in the baggage hall of `d1_trainstation_01` a cop leads a citizen away. Ours stepped aside in front of the open
+  door and stayed there; retail's walks through.
+- Tested how: `cargo test --locked -p hl2-simulation --lib -- sidestep a_step_to_the_side`; the packaged scene started at
+  seven different moments; retail's walk from an earlier recording; the new replay `led-away`.
+- Result: through the door 2.2 s after his first step in all seven, 2.19 s in retail, with the same way around the post.
+- Still broken or not tested: when the two walk that way a second time, retail's citizen gets stuck too.
+- Next: the opening of the same map.
+
+## 2026-12-29 - Models follow the lamps that the map switches
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`), session 91. No subagents.
+- Changed: the light of a lamp with a light style reaches models with its value now: switched off it gives none, a
+  flickering lamp flickers (`modkit-core/src/lighting/layers.rs`, `styles.rs`). Static props keep their baked light and
+  get such lamps added in the shader (`lighting/prop_lamps.rs`, `material_slots/prop_lamps.rs`, `source.wesl`).
+- Why: models took these lamps at full strength for ever, 133 lamps in 23 maps: the frame of Kleiner's teleporter on
+  `d1_trainstation_05` was blue while retail's is black until its lamp is switched on.
+- Tested how: `cargo test --locked -p modkit-core -p source-assets -p hl2-simulation -p hl2-bevy --lib -- lighting lamps
+  styles`; the teleporter before and after `ent_fire teleport_plat_toplight_1 TurnOn` in both games.
+- Result: mean difference of the two pictures 1.4 of 255 with the lamp off, 2.7 with it on.
+  Frame time (RTX 3070, Ryzen 7 3700X, 1920x1080, three runs each in turn): the plaza of `d1_trainstation_02` 6.93 ms
+  before, 6.83 ms now; Kleiner's lab with 12 such lamps 5.18 ms before, 5.12 ms now.
+- Still broken or not tested: dynamic lights on static props are multiplied by the baked light, retail adds them. Only
+  the lab was compared.
+- Next: the citizen led away.
+
 ## 2026-12-29 - Surfaces with a bump map are as bright as retail's
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`), session 90. No subagents.

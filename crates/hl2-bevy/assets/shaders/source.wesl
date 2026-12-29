@@ -73,7 +73,7 @@ fn light_slot_index(instance_index: u32) -> i32 {
     if tag > 0u { return i32(tag - 1u); }
     return select(-1, i32(material.dynamic.z), material.dynamic.z >= 0.0);
 }
-@if(SOURCE_MODEL_LIT)
+@if(SOURCE_MODEL_LIT || SOURCE_PROP_LAMPS)
 fn light_row(slot: i32, i: u32) -> vec4<f32> { return light_rows[u32(slot) * 31u + i]; }
 @if(SOURCE_MODEL_LIT)
 fn light_params(slot: i32) -> vec4<f32> {
@@ -90,27 +90,27 @@ fn light_ambient(slot: i32, i: u32) -> vec4<f32> {
     if slot >= 0 { return light_row(slot, 5u + i); }
     return material.lighting.ambient[i];
 }
-@if(SOURCE_MODEL_LIT)
+@if(SOURCE_MODEL_LIT || SOURCE_PROP_LAMPS)
 fn light_position(slot: i32, i: u32) -> vec4<f32> {
     if slot >= 0 { return light_row(slot, 11u + i); }
     return material.lighting.position[i];
 }
-@if(SOURCE_MODEL_LIT)
+@if(SOURCE_MODEL_LIT || SOURCE_PROP_LAMPS)
 fn light_color(slot: i32, i: u32) -> vec4<f32> {
     if slot >= 0 { return light_row(slot, 15u + i); }
     return material.lighting.color[i];
 }
-@if(SOURCE_MODEL_LIT)
+@if(SOURCE_MODEL_LIT || SOURCE_PROP_LAMPS)
 fn light_direction(slot: i32, i: u32) -> vec4<f32> {
     if slot >= 0 { return light_row(slot, 19u + i); }
     return material.lighting.direction[i];
 }
-@if(SOURCE_MODEL_LIT)
+@if(SOURCE_MODEL_LIT || SOURCE_PROP_LAMPS)
 fn light_attenuation(slot: i32, i: u32) -> vec4<f32> {
     if slot >= 0 { return light_row(slot, 23u + i); }
     return material.lighting.attenuation[i];
 }
-@if(SOURCE_MODEL_LIT)
+@if(SOURCE_MODEL_LIT || SOURCE_PROP_LAMPS)
 fn light_spot(slot: i32, i: u32) -> vec4<f32> {
     if slot >= 0 { return light_row(slot, 27u + i); }
     return material.lighting.spot[i];
@@ -525,7 +525,7 @@ struct LightGeom {
     atten: f32,
     color: vec3<f32>,
 }
-@if(SOURCE_MODEL_LIT)
+@if(SOURCE_MODEL_LIT || SOURCE_PROP_LAMPS)
 fn light_geom(slot: i32, p: vec3<f32>, i: u32) -> LightGeom {
     let pos = light_position(slot, i);
     let kind = pos.w;
@@ -548,6 +548,26 @@ fn light_geom(slot: i32, p: vec3<f32>, i: u32) -> LightGeom {
         }
     }
     return LightGeom(l, atten, light_color(slot, i).xyz);
+}
+// The lamps with a light style that light static props (material_slots::prop_lamps): laid out as
+// a model's lights, four to a slot, then the props' lists of them, four numbers to a row.
+const LAMP_SLOT: i32 = 1027;
+const LAMP_LIST_ROW: u32 = 32829u;
+// What the lamps of a static prop give it at `p` now. `list` is where its list starts and how
+// long it is.
+@if(SOURCE_PROP_LAMPS)
+fn prop_lamps(list: vec2<f32>, p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    let start = u32(list.x + 0.5);
+    let end = start + u32(list.y + 0.5);
+    var sum = vec3(0.0);
+    for (var i = start; i < end; i++) {
+        let lamp = u32(light_rows[LAMP_LIST_ROW + i / 4u][i % 4u]);
+        let slot = LAMP_SLOT + i32(lamp / 4u);
+        if all(light_color(slot, lamp % 4u).rgb == vec3(0.0)) { continue; }
+        let g = light_geom(slot, p, lamp % 4u);
+        sum += g.color * max(dot(n, g.dir), 0.0) * g.atten;
+    }
+    return sum;
 }
 // SDK DoLighting: per light color * cosine (or half-Lambert) * distance/spot attenuation.
 @if(SOURCE_MODEL_LIT)
@@ -929,6 +949,13 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         }
         // Lightmaps are linear and unclamped (Source HDR path); white fallbacks are 1.0.
         rgb = linear_base * baked;
+        @if(SOURCE_PROP_LAMPS) {
+            // Beside the light in the vertices, not on top of it.
+            var lamp_albedo = material_albedo;
+            @if(SOURCE_DETAIL) { lamp_albedo = detail_linear; }
+            let n = normalize(mesh.world_normal);
+            rgb += lamp_albedo * linear_tint * prop_lamps(mesh.uv_b, mesh.world_position.xyz, n);
+        }
     }
     var surface = mesh.world_normal;
     var specular = vec3(0.0);

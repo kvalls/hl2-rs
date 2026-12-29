@@ -1632,7 +1632,7 @@ def check_hud_aspect():
 
 STATION_01 = ("bevy-activity-idle", "bevy-attention", "bevy-audio-scenes", "bevy-security-scene",
               "bevy-gestures-timeline",
-              "bevy-monitors-kleiner-scene", "bevy-luggage-shove", "bevy-pen-barney-leads")
+              "bevy-monitors-kleiner-scene", "bevy-luggage-shove", "bevy-pen-barney-leads", "bevy-led-away")
 STATION_02 = ("bevy-barrier-hum", "bevy-bugbait", "bevy-carry-bottle-shove",
               "bevy-crate-drop-rest", "bevy-crate-on-box-stack", "bevy-crossbow", "bevy-crowbar-surfaces",
               "bevy-door-inputs", "bevy-effect-ball",
@@ -2196,6 +2196,15 @@ def check_pen_barney_leads(run: Run) -> None:
     holds("Barney stands on mark_barney_02", off <= 1, f"{off:.1f} units away")
 
 
+def check_led_away(run: Run) -> None:
+    """d1_trainstation_01's baggage hall: a cop leads customs_takeaway_citizen away through a door.
+    The two set out side by side, and the citizen turns round the post beside the door, 2.2 s from his
+    first step; he once stepped aside before the open door and stayed there."""
+    animations = run.sample("through")["gameplay"]["animations"]
+    x, y, _ = next(a for a in animations if a.get("targetname") == "customs_takeaway_citizen")["origin"]
+    holds("the citizen is through the door behind the cop", x > -4070 and -545 < y < -505, (x, y))
+
+
 def frozen_final(run: Run) -> None:
     sim = run.report["render"]["simulation"]
     holds("ends paused on the last sample", sim["paused"]
@@ -2532,6 +2541,7 @@ GAMEPLAY_CHECKS: dict[str, Callable[[Run], None]] = {
     "bevy-luggage-shove": check_luggage_shove,
     "bevy-airboat": check_airboat,
     "bevy-pen-barney-leads": check_pen_barney_leads,
+    "bevy-led-away": check_led_away,
     "bevy-attention": check_attention,
     "bevy-effect-grenade": check_effect_grenade,
     "bevy-effect-ball": check_effect_ball,

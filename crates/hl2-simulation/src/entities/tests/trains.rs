@@ -428,7 +428,7 @@ fn owned_canals_01_freight_train_lighting_origins_enter_sunlight() {
             let max_dir = state
                 .lights
                 .iter()
-                .map(|l| l.color.max_element())
+                .map(|l| l.color().max_element())
                 .fold(0f32, f32::max);
             if max_amb > 0.01 || max_dir > 0.01 {
                 any_sunlit = true;

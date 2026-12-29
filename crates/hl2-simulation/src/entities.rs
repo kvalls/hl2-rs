@@ -937,6 +937,11 @@ impl Scene {
         self.tick_chargers(world);
         self.think_hurt_points(world);
         self.think_litter(world);
+        self.deliver_due(world, player_feet);
+        inputs::light_lamps(self, world);
+    }
+    /// Delivers the queued inputs whose time has come.
+    fn deliver_due(&mut self, world: &World, player_feet: Vec3) {
         for _ in 0..2048 {
             let Some(index) = self
                 .queue

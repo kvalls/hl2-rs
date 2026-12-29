@@ -1,5 +1,6 @@
 //! Sun depth from the same static batches as the main and miniature views.
 mod moving;
+use super::frame_quads::{Cover, sample_grid};
 use crate::{assets::MaterialData, gameplay::Gameplay, rendering};
 use bevy::prelude::AlphaMode;
 use glam::{Vec2, Vec3};
@@ -120,11 +121,11 @@ impl Mode {
 
 impl Depth {
     pub(crate) fn load(world: &World, materials: &BTreeMap<String, MaterialData>) -> Self {
-        if !world
-            .entities
-            .iter()
-            .any(|e| matches!(e.class(), "env_sun" | "env_lightglow"))
-        {
+        let can_be_hidden = |e: &modkit_core::Entity| {
+            matches!(e.class(), "env_sun" | "env_lightglow")
+                || hl2_simulation::env_sprite::is_glow(e)
+        };
+        if !world.entities.iter().any(can_be_hidden) {
             return Self::default();
         }
         let mut modes = BTreeMap::<String, Mode>::new();
@@ -227,32 +228,26 @@ impl Probe<'_> {
             length: f32::INFINITY,
         };
         let beam = self.depth.beam(self.game, false, cone(self.eye));
-        let main = super::frame_quads::sample_grid(
-            |x, y| {
-                let ray = sample(x, y);
-                let Some(distance) = lighting.sky_distance(self.eye, ray) else {
-                    return Some(());
-                };
-                let ray = (self.eye, ray, distance);
-                let hit = (self.depth).obstructed(self.game, self.physics, &beam, ray);
-                *blocked += usize::from(hit);
-                hit.then_some(())
-            },
-            false,
-        );
+        let main = sample_grid::<()>(|x, y| {
+            let ray = sample(x, y);
+            let Some(distance) = lighting.sky_distance(self.eye, ray) else {
+                return Some(Cover::Shape);
+            };
+            let ray = (self.eye, ray, distance);
+            let hit = (self.depth).obstructed(self.game, self.physics, &beam, ray);
+            *blocked += usize::from(hit);
+            hit.then_some(Cover::Shape)
+        });
         let Some(eye) = self.sky_eye.filter(|_| main > 0.) else {
             return main;
         };
         let beam = self.depth.beam(self.game, true, cone(eye));
-        main * super::frame_quads::sample_grid(
-            |x, y| {
-                let ray = (eye, sample(x, y), crate::sky::FACE_DISTANCE);
-                let hit = self.depth.blocked(self.game, true, &beam, ray);
-                *sky_blocked += usize::from(hit);
-                hit.then_some(())
-            },
-            false,
-        )
+        main * sample_grid::<()>(|x, y| {
+            let ray = (eye, sample(x, y), crate::sky::FACE_DISTANCE);
+            let hit = self.depth.blocked(self.game, true, &beam, ray);
+            *sky_blocked += usize::from(hit);
+            hit.then_some(Cover::Shape)
+        })
     }
 }
 

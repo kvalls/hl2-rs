@@ -21,6 +21,8 @@ pub(super) struct MaterialRequest {
     pub model: bool,
     pub decal_order: usize,
     pub lit: bool,
+    /// Lamps that something switches light its static props.
+    pub lamps: bool,
     pub draw: Option<usize>,
 }
 
@@ -106,6 +108,9 @@ impl MapGeometry {
                 model: batch.model,
                 decal_order: batch.decal_layer.map_or(0, |l| l.order),
                 lit,
+                lamps: matches!(owner, Owner::World | Owner::SkyWorld)
+                    && lightmap.is_none()
+                    && batch.has_lamps(),
                 draw: kept.then_some(self.draws.len()),
             });
             if !kept {

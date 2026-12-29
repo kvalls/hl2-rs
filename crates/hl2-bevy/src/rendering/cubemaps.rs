@@ -19,6 +19,11 @@ impl ModelCubemaps {
     }
 }
 
+/// What a cube is kept under among the uploaded textures.
+pub(super) fn cube_key(path: &str) -> String {
+    format!("{path}#cube")
+}
+
 /// Uploads the map's samples, each once.
 pub(super) fn upload(
     samples: &[Sample],
@@ -29,7 +34,7 @@ pub(super) fn upload(
     let mut upload = |sample: &Sample| {
         let cube = &sample.cube;
         let handle = handles
-            .entry(format!("{}#cube", sample.path))
+            .entry(cube_key(&sample.path))
             .or_insert_with(|| images.add(cube_image_filtered(cube, filtering)));
         (sample.origin, handle.clone())
     };
@@ -44,13 +49,14 @@ pub(super) struct Envmaps<'a> {
 }
 
 impl Envmaps<'_> {
-    /// World and brush surfaces carry their own envmap. A model's `env_cubemap` only takes its
-    /// mask here: `present_lighting` binds the sample and switches the reflection on.
-    pub fn bind(&self, material: &mut SourceMaterial, name: &str, model: bool, env_cubemap: bool) {
+    /// The cube a material names is its reflection on every surface, a model's too. An
+    /// `env_cubemap` only takes its mask here: `present_lighting` binds a model's sample and
+    /// switches the reflection on.
+    pub fn bind(&self, material: &mut SourceMaterial, name: &str, env_cubemap: bool) {
         if self.plain {
             return;
         }
-        let own = self.world.get(name).filter(|_| !model);
+        let own = self.world.get(name);
         if let Some(envmap) = own {
             material.envmap = envmap.clone();
             material.envmap_tint.w = 1.;

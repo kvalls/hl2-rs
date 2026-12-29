@@ -3,12 +3,13 @@
 //! shows; ShowSprite, HideSprite and ToggleSprite switch it. Drawn as a material-oriented quad the
 //! size of its texture times `scale`, additive with rendercolor x renderamt:
 //! kRenderTransAdd (5) depth-tested; kRenderGlow (3) without depth test, faded by
-//! (1200 / distance)^2 (at most 1), hidden when the world blocks the eye's line to it (the
-//! pixel-visibility query, sampled across GlowProxySize) and grown by distance / 200 so it keeps its
+//! (1200 / distance)^2 (at most 1), hidden by what is drawn before it (the pixel-visibility
+//! query, sampled across GlowProxySize) and grown by distance / 200 so it keeps its
 //! screen size; kRenderWorldGlow (9) fades and hides the same but keeps its world size, as does
 //! a glow with kRenderFxNoDissipation (renderfx 14), which also skips the fade. Other
 //! render modes, frame animation, and the HDR color scale are not modeled.
 use crate::entities::number;
+use crate::env_lightglow::Sight;
 use crate::projectile_visuals::Quad;
 use glam::{Quat, Vec3};
 use modkit_core::{Entity, World};
@@ -104,6 +105,12 @@ fn entities(world: &World) -> impl Iterator<Item = (usize, &Entity)> {
         .filter(|(_, e)| e.class() == "env_sprite")
 }
 
+/// Whether `e` is a sprite that shows only while its middle is in the open.
+pub fn is_glow(e: &Entity) -> bool {
+    e.class() == "env_sprite"
+        && sprite_material(e).is_some_and(|(_, mode, _)| matches!(mode, GLOW | WORLD_GLOW))
+}
+
 fn spawn_one(e: &Entity) -> Option<Sprite> {
     let (material, mode, variant) = sprite_material(e)?;
     let rgb = modkit_core::parse_vec3(e.get("rendercolor").unwrap_or("255 255 255"))
@@ -167,27 +174,29 @@ impl EnvSprites {
 
     /// This frame's quads. `view` is (eye, right, up); `position` gives a sprite entity's
     /// current origin and rotation. The texture supplies size and orientation.
-    /// Visibility is the unobstructed fraction of the glow proxy.
     pub fn quads(
         &self,
         (eye, right, up): (Vec3, Vec3, Vec3),
         (render_fx, time): (&crate::render_fx::RenderFxTable, f64),
         position: impl Fn(usize) -> Option<(Vec3, Quat)>,
         size: impl Fn(&str) -> Option<(f32, f32, Orientation)>,
-        visible: impl Fn(Vec3, f32, f32) -> f32,
+        mut sight: Sight<'_, impl Fn(Vec3, f32, f32) -> f32>,
         out: &mut Vec<Quad>,
     ) {
         let forward = up.cross(right);
-        for (&id, s) in &self.sprites {
+        sight.seen.prepare(self.sprites.len());
+        for (i, (&id, s)) in self.sprites.iter().enumerate() {
             let (Some((center, rotation)), Some((width, height, orientation))) =
                 (s.on.then(|| position(id)).flatten(), size(&s.material))
             else {
+                sight.seen.clear(i);
                 continue;
             };
             let fx_alpha = render_fx
                 .blend(id, time, Some((center - eye).dot(forward)))
                 .unwrap_or(s.alpha);
             if fx_alpha == 0 {
+                sight.seen.clear(i);
                 continue;
             }
             let Some((right, up)) = orientation.axes(center - eye, rotation, right, up) else {
@@ -196,7 +205,7 @@ impl EnvSprites {
             let distance = center.distance(eye);
             let (mut scale, mut blend) = (s.scale, f32::from(fx_alpha) / 255.);
             if s.mode != ADD {
-                blend *= visible(center, s.proxy, width / height.max(1.));
+                blend *= sight.of(i, center, s.proxy, width / height.max(1.));
                 if distance <= 0. || blend <= 0. {
                     continue;
                 }
@@ -286,6 +295,21 @@ impl Orientation {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::env_lightglow::Visibility;
+
+    /// Looks again after `elapsed` seconds.
+    fn sight<F: Fn(Vec3, f32, f32) -> f32>(
+        seen: &mut Visibility,
+        elapsed: f32,
+        open: F,
+    ) -> Sight<'_, F> {
+        Sight {
+            seen,
+            elapsed,
+            refresh: true,
+            open,
+        }
+    }
 
     #[test]
     fn axes_follow_material_camera_and_authored_roll() {
@@ -351,7 +375,9 @@ mod tests {
         let at = |id: usize| Some((world.entities[id].origin(), Quat::IDENTITY));
         let size = |_: &str| Some((32., 32., Orientation::Parallel));
         let mut out = Vec::new();
-        sprites.quads(view, (&fx, 0.), at, size, |_, _, _| 1., &mut out);
+        let seen = &mut Visibility::default();
+        let open = |_: Vec3, _, _| 1.;
+        sprites.quads(view, (&fx, 0.), at, size, sight(seen, 1., open), &mut out);
         // Only the unnamed additive one shows, half bright, 32 units across.
         assert_eq!(out.len(), 1);
         assert_eq!(
@@ -362,7 +388,7 @@ mod tests {
         assert!((out[0].positions[2].y - out[0].positions[0].y - 32.).abs() < 1e-4);
         assert!(sprites.input(0, "showsprite", ""));
         out.clear();
-        sprites.quads(view, (&fx, 0.), at, size, |_, _, _| 1., &mut out);
+        sprites.quads(view, (&fx, 0.), at, size, sight(seen, 1., open), &mut out);
         // The glow at 400 units is twice its texture size, without depth test.
         let glow = out
             .iter()
@@ -373,37 +399,41 @@ mod tests {
         for (scale, across) in [("0.1", 3.2), ("0", 32.)] {
             assert!(sprites.input(1, "setscale", scale));
             out.clear();
-            let visible = |p: Vec3, _, _| u8::from(p.z > 50.) as f32;
-            sprites.quads(view, (&fx, 0.), at, size, visible, &mut out);
+            let hidden = |_: Vec3, _, _| 0.;
+            sprites.quads(view, (&fx, 0.), at, size, sight(seen, 1., hidden), &mut out);
             assert!((out[0].positions[2].y - out[0].positions[0].y - across).abs() < 1e-4);
         }
-        out.clear();
-        sprites.quads(
-            view,
-            (&fx, 0.),
-            at,
-            size,
-            |p, _, _| u8::from(p.z > 50.) as f32,
-            &mut out,
-        );
         assert_eq!(out.len(), 1);
         // kRenderFxNoDissipation keeps the world size.
         sprites.sprites.get_mut(&0).expect("glow").steady = true;
         out.clear();
-        sprites.quads(view, (&fx, 0.), at, size, |_, _, _| 1., &mut out);
+        sprites.quads(view, (&fx, 0.), at, size, sight(seen, 1., open), &mut out);
         let glow = out
             .iter()
             .find(|q| q.material == DrawVariant::Glow.material_key("sprites/flare1"))
             .expect("glow");
         assert!((glow.positions[2].y - glow.positions[0].y - 32.).abs() < 1e-3);
         let full = glow.color[0];
-        out.clear();
-        sprites.quads(view, (&fx, 0.), at, size, |_, _, _| 0.5, &mut out);
-        let dim = out
-            .iter()
-            .find(|q| q.material == DrawVariant::Glow.material_key("sprites/flare1"))
-            .unwrap();
-        assert!(dim.color[0].abs_diff(full / 2) <= 1);
+        // Half covered it is half as bright; covered whole it takes a sixteenth of a second to go.
+        for (covered, elapsed, share) in [(0.5, 1., 0.5), (0., 0.015625, 0.25), (1., 1., 1.)] {
+            out.clear();
+            let open = |_: Vec3, _, _| covered;
+            sprites.quads(
+                view,
+                (&fx, 0.),
+                at,
+                size,
+                sight(seen, elapsed, open),
+                &mut out,
+            );
+            let glow = DrawVariant::Glow.material_key("sprites/flare1");
+            let glow = out.iter().find(|q| q.material == glow).unwrap();
+            assert!((f32::from(glow.color[0]) - f32::from(full) * share).abs() <= 1.);
+        }
+        // Shown again it comes up from nothing.
+        assert!(sprites.input(0, "hidesprite", ""));
+        sprites.quads(view, (&fx, 0.), at, size, sight(seen, 1., open), &mut out);
+        assert_eq!(seen.fractions[0], 0.);
     }
 
     #[test]
@@ -426,25 +456,16 @@ mod tests {
         let at = |id: usize| Some((world.entities[id].origin(), Quat::IDENTITY));
         let size = |_: &str| Some((32., 32., Orientation::Parallel));
         let mut out = Vec::new();
-        sprites.quads(
-            view,
-            (&fx, std::f64::consts::FRAC_PI_2 / 16.),
-            at,
-            size,
-            |_, _, _| 1.,
-            &mut out,
-        );
+        let seen = &mut Visibility::default();
+        let open = |_: Vec3, _, _| 1.;
+        let bright = std::f64::consts::FRAC_PI_2 / 16.;
+        let look = sight(seen, 1., open);
+        sprites.quads(view, (&fx, bright), at, size, look, &mut out);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].color, [200, 200, 200, 255]);
         out.clear();
-        sprites.quads(
-            view,
-            (&fx, 3. * std::f64::consts::FRAC_PI_2 / 16.),
-            at,
-            size,
-            |_, _, _| 1.,
-            &mut out,
-        );
+        let look = sight(seen, 1., open);
+        sprites.quads(view, (&fx, 3. * bright), at, size, look, &mut out);
         assert!(out.is_empty());
     }
 

@@ -123,6 +123,7 @@ pub fn read_with(lumps: &[Vec<u8>], versions: &[u32], hdr: bool) -> Result<Light
         dynamic_minlight: 1.,
         brushes,
         index: None,
+        styles: Default::default(),
     };
     data.build_index();
     Ok(data)

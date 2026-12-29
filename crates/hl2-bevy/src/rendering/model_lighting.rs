@@ -72,7 +72,7 @@ impl ModelLighting {
             };
             out.position[i] =
                 source_to_bevy(Vec3::from_array(light.position.to_array())).extend(kind);
-            out.color[i] = Vec3::from_array(light.color.to_array()).extend(0.);
+            out.color[i] = Vec3::from_array(light.color().to_array()).extend(0.);
             out.direction[i] =
                 source_to_bevy(Vec3::from_array(light.direction.to_array())).extend(0.);
             out.attenuation[i] = Vec3::from_array(light.attenuation).extend(0.);

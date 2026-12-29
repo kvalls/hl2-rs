@@ -539,7 +539,12 @@ pub(crate) fn draw_material(
             .and_then(|path| cache.textures.get(path));
         super::material::bind_phong_exponent(&mut material, definition, phong_tex, cache.plain);
     }
-    if let Some(mask) = mask.filter(|_| lit && cache.reflects(definition)) {
+    let own_cube = cache.own_cube(definition);
+    if let Some(cube) = own_cube {
+        material.envmap = cube.clone();
+        material.envmap_tint.w = 1.;
+    }
+    if let Some(mask) = mask.filter(|_| own_cube.is_some() || lit && cache.reflects(definition)) {
         material.envmap_mask = mask.clone();
     }
     let aux = definition.aux_path.as_ref();

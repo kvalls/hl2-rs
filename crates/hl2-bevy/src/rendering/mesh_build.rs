@@ -285,13 +285,7 @@ pub(super) fn resolve_draws(
         let (material, shared_lit_key) = resolve_draw_material(
             cx,
             (&request.owner, &request.name, definition, request.lightmap),
-            (
-                request.lit,
-                reflects,
-                static_cubemap,
-                request.model,
-                request.decal_order,
-            ),
+            (request, reflects, static_cubemap),
             (&reflections, materials, slots, &mut material_handles),
         );
         let Some(index) = request.draw else {
@@ -391,7 +385,7 @@ type MaterialKey = (
     String,
     Option<usize>,
     Option<usize>,
-    bool,
+    (bool, bool),
     [u32; 4],
     Option<Owner>,
     usize,
@@ -400,12 +394,10 @@ type MaterialKey = (
 fn resolve_draw_material(
     cx: &PrepareContext<'_>,
     (owner, name, definition, lm): (&Owner, &str, &MaterialData, Option<usize>),
-    (lit, reflects, static_cubemap, is_model, decal_order): (
-        bool,
+    (request, reflects, static_cubemap): (
+        &super::map_geometry::MaterialRequest,
         bool,
         Option<usize>,
-        bool,
-        usize,
     ),
     (reflections, materials, slots, material_handles): (
         &super::cubemaps::Envmaps<'_>,
@@ -414,6 +406,7 @@ fn resolve_draw_material(
         &mut BTreeMap<MaterialKey, Handle<SourceMaterial>>,
     ),
 ) -> (Handle<SourceMaterial>, Option<(Option<usize>, bool)>) {
+    let (lit, decal_order) = (request.lit, request.decal_order);
     let modulation = owner
         .entity()
         .map_or(Vec4::ONE, |id| entity_modulation(&cx.loaded.world, id));
@@ -442,7 +435,7 @@ fn resolve_draw_material(
         name.to_owned(),
         lm,
         static_cubemap,
-        lit,
+        (lit, request.lamps),
         modulation.to_array().map(f32::to_bits),
         ((lit && shared_lit_key.is_none())
             || definition.two_texture.is_some()
@@ -461,9 +454,12 @@ fn resolve_draw_material(
                 definition,
                 lm,
                 modulation,
-                (lit, reflects, static_cubemap, is_model),
+                (lit, reflects, static_cubemap, request.model),
                 reflections,
             );
+            if request.lamps {
+                mat.take_prop_lamps();
+            }
             if let Some(window) = portal_window {
                 material::apply_entity_modulation(&mut mat, Vec4::new(1., 1., 1., window.limit));
                 if matches!(mat.alpha, AlphaMode::Opaque | AlphaMode::Mask(_))

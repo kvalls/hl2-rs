@@ -58,8 +58,20 @@ pub(in crate::entities) fn follow_lights(
 pub(in crate::entities) fn use_styles(scene: &mut Scene, world: &World) {
     let faces = world.lightmap_styles.iter();
     let styles = faces.flat_map(|f| f.styles.iter().map(|(s, _)| *s));
+    let lamps = world.lighting.iter().flat_map(|l| &l.lights);
+    let lamps = lamps.filter_map(|light| u16::try_from(light.style).ok());
     let dynamic: Vec<u16> = scene.dynamic_lights.styles().collect();
-    scene.lightstyles.use_styles(styles.chain(dynamic));
+    scene
+        .lightstyles
+        .use_styles(styles.chain(lamps).chain(dynamic));
+    light_lamps(scene, world);
+}
+
+/// What the styles are worth now is what the map's lamps give models.
+pub(in crate::entities) fn light_lamps(scene: &Scene, world: &World) {
+    if let Some(lighting) = &world.lighting {
+        lighting.styles.set(scene.lightstyles.values());
+    }
 }
 
 fn is_named_light(e: &Entity) -> bool {
@@ -77,5 +89,61 @@ fn spawn_light(scene: &mut Scene, world: &World, id: usize) {
             number(e, "defaultstyle", 0.) as i32,
             number(e, "spawnflags", 0.) as u32,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::Vec3;
+    use modkit_core::lighting::{EmitType, LightingData, WorldLight};
+
+    #[test]
+    fn a_lamp_that_an_input_switches_lights_models_from_that_tick_on() {
+        let entity = |of: &[(&str, &str)]| Entity {
+            properties: of.iter().map(|&(k, v)| (k.into(), v.into())).collect(),
+        };
+        let lighting = LightingData {
+            lights: vec![WorldLight {
+                origin: Vec3::Z * 60.,
+                intensity: Vec3::splat(4000.),
+                normal: Vec3::ZERO,
+                kind: EmitType::Point,
+                style: 36,
+                stopdot: 0.,
+                stopdot2: 0.,
+                exponent: 0.,
+                radius: 500.,
+                attenuation: [0., 0., 1.],
+                flags: 0,
+            }],
+            ..Default::default()
+        };
+        let world = World {
+            entities: vec![
+                entity(&[
+                    ("classname", "light"),
+                    ("targetname", "lamp"),
+                    ("style", "36"),
+                    ("spawnflags", "1"),
+                ]),
+                entity(&[
+                    ("classname", "logic_relay"),
+                    ("targetname", "relay"),
+                    ("OnTrigger", "lamp,TurnOn,,0,-1"),
+                ]),
+            ],
+            lighting: Some(lighting.into()),
+            ..Default::default()
+        };
+        let mut scene = Scene::new(&world);
+        let lights = || {
+            let state = world.lighting.as_ref().unwrap().state_at(Vec3::ZERO);
+            state.lights.first().map_or(0., |l| l.color().x)
+        };
+        assert_eq!(lights(), 0., "it starts off");
+        scene.send(1, "Trigger", "");
+        scene.tick(&world, Vec3::splat(9999.), 0.015);
+        assert_eq!(lights(), 4000.);
     }
 }

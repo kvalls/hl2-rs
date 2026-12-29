@@ -91,17 +91,26 @@ fn lit_by_maps(definition: &Definition) -> bool {
         .any(|shader| definition.shader.eq_ignore_ascii_case(shader))
 }
 
+/// Shaders that load the cube their material names, all in the same way (Source SDK
+/// `materialsystem/stdshaders/*_dx9_helper.cpp`, LoadCubeMap): the world's, models' and those
+/// of unlit surfaces, water, refracting glass and fake rooms.
+fn loads_a_cube(definition: &Definition) -> bool {
+    lit_by_maps(definition)
+        || ["vertexlitgeneric", "unlitgeneric", "water"]
+            .iter()
+            .any(|shader| definition.shader.eq_ignore_ascii_case(shader))
+        || super::refract::is_refract(definition)
+        || window_imposter(definition)
+}
+
 /// The plain, preferred and fallback paths of a material's own `$envmap` cube (HDR prefers
-/// the `.hdr.vtf` variant); `None` for `env_cubemap` and shaders without a baked cube.
+/// the `.hdr.vtf` variant and takes the plain one without it, as MaterialSystem.dll
+/// 0x10065a60 does); `None` for `env_cubemap` and shaders that load none.
 pub(super) fn envmap_candidates(
     definition: &Definition,
     hdr: bool,
 ) -> Result<Option<(String, String, String)>> {
-    if !lit_by_maps(definition)
-        && !definition.shader.eq_ignore_ascii_case("water")
-        && !super::refract::is_refract(definition)
-        && !window_imposter(definition)
-    {
+    if !loads_a_cube(definition) {
         return Ok(None);
     }
     let Some(name) = definition.properties.get("$envmap") else {
@@ -217,6 +226,23 @@ mod tests {
             "LightmappedGeneric",
             "maps/test/c1_2_3"
         )));
+    }
+
+    /// The hand rails, seats and racks of the first train, and the puddle in Kleiner's lab.
+    #[test]
+    fn models_and_unlit_surfaces_load_the_cube_they_name() {
+        let cube = "materials/environment maps/train_01";
+        for shader in ["VertexLitGeneric", "UnlitGeneric", "LightmappedGeneric"] {
+            let rails = material(shader, "Environment Maps\\train_01");
+            let (plain, preferred, fallback) = envmap_candidates(&rails, true).unwrap().unwrap();
+            assert_eq!((&plain, &fallback), (&format!("{cube}.vtf"), &plain));
+            assert_eq!(preferred, format!("{cube}.hdr.vtf"));
+            assert!(!reflects_sample(&rails), "not the one nearby");
+            let nearby = material(shader, "env_cubemap");
+            assert!(envmap_candidates(&nearby, true).unwrap().is_none());
+        }
+        let sprite = material("Sprite", "environment maps/train_01");
+        assert!(envmap_candidates(&sprite, true).unwrap().is_none());
     }
 
     #[test]

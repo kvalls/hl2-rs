@@ -15,6 +15,7 @@ use bevy::{
     pbr::MeshMaterial3d,
     transform::components::Transform,
 };
+use modkit_core::lighting::{KeptLight, LightState, LightingData, StyleMark};
 use std::{
     collections::HashMap,
     sync::{Arc, Weak},
@@ -38,6 +39,8 @@ pub struct ModelLit {
     dynamic: bool,
     /// The baked light it had last, whose light styles may change.
     baked: Option<[glam::Vec3; 6]>,
+    /// The lamps whose light styles its light depends on.
+    lamps: StyleMark,
     /// The cubemap sample it reflects, for a material that reflects one; usize::MAX before any.
     cubemap: Option<usize>,
     /// The light cache cell that sample was chosen in: the choice holds until it leaves the cell.
@@ -63,6 +66,7 @@ impl ModelLit {
             light: None,
             dynamic: false,
             baked: None,
+            lamps: StyleMark::default(),
             cubemap: None,
             cell: None,
             illumination: None,
@@ -79,9 +83,10 @@ impl ModelLit {
     /// The light its draw shows `now`, on the way to `target`.
     fn average(
         &mut self,
-        target: Option<&modkit_core::lighting::LightState>,
+        target: Option<&LightState>,
         now: f64,
-    ) -> Option<modkit_core::lighting::LightState> {
+        data: &LightingData,
+    ) -> Option<LightState> {
         match (&mut self.light, target) {
             (Some(light), Some(target)) => light.follow(target),
             (None, Some(target)) => {
@@ -93,7 +98,7 @@ impl ModelLit {
             _ => {}
         }
         let light = self.light.as_mut()?;
-        light.advance(now);
+        light.advance(now, data);
         Some(light.shown().clone())
     }
     /// The point its entity is lit at: its own illumination point unless the entity names a
@@ -208,6 +213,7 @@ struct FrameTag {
     origin: glam::Vec3,
     last_cell: Option<([i32; 3], bool)>,
     dynamic: bool,
+    lamps: StyleMark,
     half_lambert: bool,
     scale: f32,
     illum: modkit_core::lighting::ModelIllumination,
@@ -217,11 +223,10 @@ struct FrameTag {
 pub struct StaticLightCache {
     data: Option<Weak<modkit_core::lighting::LightingData>>,
     origin_changes: u32,
-    cells: HashMap<[i32; 3], modkit_core::lighting::LightState>,
-    boosted_cells: HashMap<[i32; 3], modkit_core::lighting::LightState>,
-    entries: HashMap<(Option<usize>, bool), (glam::Vec3, modkit_core::lighting::LightState)>,
+    cells: HashMap<[i32; 3], KeptLight>,
+    entries: HashMap<Option<usize>, (glam::Vec3, KeptLight)>,
     frame_tags: HashMap<u32, FrameTag>,
-    scratch: modkit_core::lighting::LightState,
+    scratch: LightState,
 }
 
 impl StaticLightCache {
@@ -240,6 +245,7 @@ impl StaticLightCache {
                     origin,
                     last_cell: lit.last_cell,
                     dynamic,
+                    lamps: lit.lamps,
                     half_lambert: lit.half_lambert,
                     scale: lit.scale,
                     illum,
@@ -266,6 +272,7 @@ impl StaticLightCache {
             lit.last = Some((entry.origin, lit.half_lambert));
             lit.last_seen = Some(entry.origin);
             lit.last_cell = entry.last_cell;
+            lit.lamps = entry.lamps;
             true
         } else {
             false
@@ -281,47 +288,29 @@ impl StaticLightCache {
         if !same_data || self.origin_changes != origin_changes {
             self.entries.clear();
             self.cells.clear();
-            self.boosted_cells.clear();
             self.data = Some(Arc::downgrade(data));
             self.origin_changes = origin_changes;
         }
         self.frame_tags.clear();
     }
 
-    fn cell_state(
-        &mut self,
-        data: &modkit_core::lighting::LightingData,
-        cell: [i32; 3],
-        ambient_boost: bool,
-    ) -> &modkit_core::lighting::LightState {
+    fn cell_state(&mut self, data: &LightingData, cell: [i32; 3]) -> &LightState {
         if self.cells.len() >= MAX_CACHED_CELLS {
             self.cells.clear();
-            self.boosted_cells.clear();
         }
-        let center = cell_center(cell);
-        let base = self
-            .cells
+        self.cells
             .entry(cell)
-            .or_insert_with(|| data.state_at(center));
-        if !ambient_boost {
-            return base;
-        }
-        self.boosted_cells.entry(cell).or_insert_with(|| {
-            let mut state = base.clone();
-            data.boost(&mut state, center);
-            state
-        })
+            .or_insert_with(|| KeptLight::new(data, cell_center(cell)))
+            .now(data)
     }
 
-    fn ensure_entry_state(
+    fn entry_state(
         &mut self,
-        data: &modkit_core::lighting::LightingData,
+        data: &LightingData,
         entity: Option<usize>,
         origin: glam::Vec3,
-        ambient_boost: bool,
-    ) -> (Option<usize>, bool) {
-        let key = (entity, ambient_boost);
-        let stale = self.entries.get(&key).is_none_or(|(cached, _)| {
+    ) -> &LightState {
+        let stale = self.entries.get(&entity).is_none_or(|(cached, _)| {
             cached.distance_squared(origin) >= 16.
                 || (*cached != origin
                     && (data.leaf_at(*cached) != data.leaf_at(origin)
@@ -335,55 +324,26 @@ impl StaticLightCache {
             } else {
                 origin
             };
-            let mut state = data.state_at(sample);
-            if ambient_boost {
-                data.boost(&mut state, sample);
-            }
-            self.entries.insert(key, (origin, state));
+            let light = KeptLight::new(data, sample);
+            self.entries.insert(entity, (origin, light));
         }
-        key
+        let (_, light) = self.entries.get_mut(&entity).expect("kept above");
+        light.now(data)
     }
 
-    fn sample_static_state(
+    /// The light of the map's own lights where `entity` is lit: its cell's where the way to the
+    /// middle of the cell is free.
+    fn static_state(
         &mut self,
-        data: &modkit_core::lighting::LightingData,
+        data: &LightingData,
         entity: Option<usize>,
         origin: glam::Vec3,
         cell_center_ok: Option<[i32; 3]>,
-        ambient_boost: bool,
-    ) -> &modkit_core::lighting::LightState {
-        if let Some(cell) = cell_center_ok {
-            return self.cell_state(data, cell, ambient_boost);
+    ) -> &LightState {
+        match cell_center_ok {
+            Some(cell) => self.cell_state(data, cell),
+            None => self.entry_state(data, entity, origin),
         }
-        let key = self.ensure_entry_state(data, entity, origin, ambient_boost);
-        &self.entries[&key].1
-    }
-
-    fn dynamic_state(
-        &mut self,
-        data: &modkit_core::lighting::LightingData,
-        entity: Option<usize>,
-        origin: glam::Vec3,
-        cell_center_ok: Option<[i32; 3]>,
-        ambient_boost: bool,
-        elights: &[modkit_core::lighting::WorldLight],
-    ) -> &modkit_core::lighting::LightState {
-        if let Some(cell) = cell_center_ok {
-            self.cell_state(data, cell, ambient_boost);
-            let base = if ambient_boost {
-                &self.boosted_cells[&cell]
-            } else {
-                &self.cells[&cell]
-            };
-            self.scratch.clone_from(base);
-        } else {
-            let key = self.ensure_entry_state(data, entity, origin, ambient_boost);
-            self.scratch.clone_from(&self.entries[&key].1);
-        }
-        for light in elights {
-            data.add_dynamic(&mut self.scratch, origin, light);
-        }
-        &self.scratch
     }
 }
 
@@ -498,16 +458,15 @@ fn present_draw_lighting(
     let lit_dynamic = lights
         .iter()
         .any(|l| modkit_core::lighting::dynamic_reaches(origin, l));
+    let same_lamps = !ctx.data.styles.changed_since(lit.lamps);
+    let same_lights = !lit_dynamic && !lit.dynamic && same_baked && same_lamps;
     let moved_less_than_4 = moved_within_4(ctx.data, lit, origin);
-    let same_light = !lit_dynamic && !lit.dynamic && moved_less_than_4 && same_baked;
+    let same_light = same_lights && moved_less_than_4;
     let cell = modkit_core::lighting::cache_cell(origin);
     let reaches_center = (moved_less_than_4 && lit.last_cell == Some((cell, lit.half_lambert)))
         || ctx.data.trace(origin, cell_center(cell)).is_none();
-    let same_cell = !lit_dynamic
-        && !lit.dynamic
-        && same_baked
-        && reaches_center
-        && lit.last_cell == Some((cell, lit.half_lambert));
+    let same_cell =
+        same_lights && reaches_center && lit.last_cell == Some((cell, lit.half_lambert));
     let holds = lit.entity.is_some() && (same_light || same_cell);
     if holds && lit.settled() {
         let skipped_origin = if same_light {
@@ -676,31 +635,28 @@ fn compute_draw_uniform(
         return uniform;
     }
     let target = (!holds).then(|| {
+        let mut elights = ctx.elights;
         if let Some(bake) = ambient {
-            cache.scratch.ambient = lit.baked.unwrap_or(bake.cube);
-            cache.scratch.lights.clear();
-            cache.scratch.sources.clear();
-            cache.scratch.importance.clear();
-            if lit_dynamic {
-                for light in &ctx.elights[..ctx.unbaked] {
-                    ctx.data.add_dynamic(&mut cache.scratch, origin, light);
-                }
-            }
-            &cache.scratch
+            cache.scratch = LightState {
+                ambient: lit.baked.unwrap_or(bake.cube),
+                ..Default::default()
+            };
+            elights = &ctx.elights[..ctx.unbaked];
         } else if lit_dynamic {
-            cache.dynamic_state(
-                ctx.data,
-                lit.entity,
-                origin,
-                cell_center_ok,
-                false,
-                ctx.elights,
-            )
+            let light = cache.static_state(ctx.data, lit.entity, origin, cell_center_ok);
+            cache.scratch = light.clone();
         } else {
-            cache.sample_static_state(ctx.data, lit.entity, origin, cell_center_ok, false)
+            return cache.static_state(ctx.data, lit.entity, origin, cell_center_ok);
         }
+        if lit_dynamic {
+            for light in elights {
+                ctx.data.add_dynamic(&mut cache.scratch, origin, light);
+            }
+        }
+        &cache.scratch
     });
-    let mut state = lit.average(target, ctx.game.scene.time).unwrap_or_default();
+    lit.lamps = target.map_or(lit.lamps, |light| light.mark);
+    let mut state = (lit.average(target, ctx.game.scene.time, ctx.data)).unwrap_or_default();
     if ambient.is_none() && illumination.ambient_boost() {
         ctx.data.boost(&mut state, origin);
     }
@@ -1116,6 +1072,97 @@ mod tests {
     }
 
     #[test]
+    fn a_switched_lamp_lights_the_models_in_its_reach_anew() {
+        use bevy::{
+            app::{App, TaskPoolPlugin, Update},
+            asset::{AssetApp, AssetPlugin},
+        };
+        use modkit_core::lighting::{EmitType, WorldLight};
+
+        let mut app = App::new();
+        app.add_plugins((TaskPoolPlugin::default(), AssetPlugin::default()))
+            .init_asset::<SourceMaterial>()
+            .init_resource::<crate::material_slots::MaterialSlots>()
+            .init_resource::<crate::flashlight::HostFlashlight>()
+            .add_systems(Update, present_lighting);
+        let data = Arc::new(LightingData {
+            lights: vec![WorldLight {
+                origin: glam::Vec3::new(10., 20., 60.),
+                intensity: glam::Vec3::splat(4000.),
+                normal: glam::Vec3::ZERO,
+                kind: EmitType::Point,
+                style: 33,
+                stopdot: 0.,
+                stopdot2: 0.,
+                exponent: 0.,
+                radius: 500.,
+                attenuation: [0., 0., 1.],
+                flags: 0,
+            }],
+            ..Default::default()
+        });
+        let prop = |origin: &str| modkit_core::Entity {
+            properties: vec![
+                ("classname".into(), "prop_dynamic".into()),
+                ("origin".into(), origin.into()),
+            ],
+        };
+        let world = modkit_core::World {
+            entities: vec![prop("10 20 0"), prop("5000 20 0")],
+            lighting: Some(data.clone()),
+            ..Default::default()
+        };
+        let eye = glam::Vec3::Z * 64.;
+        app.insert_resource(crate::simulation::Simulation::new(
+            &world,
+            eye,
+            0.,
+            0.,
+            false,
+            vec![],
+        ))
+        .insert_resource(crate::gameplay::Gameplay::synthetic(world));
+        let mut draw = |entity: usize| {
+            let material = app
+                .world_mut()
+                .resource_mut::<Assets<SourceMaterial>>()
+                .add(crate::material_slots::test_material());
+            let lit = ModelLit::new(Some(entity), "prop".into(), 1., false);
+            let bundle = (
+                lit,
+                MeshMaterial3d(material.clone()),
+                InheritedVisibility::VISIBLE,
+            );
+            (app.world_mut().spawn(bundle).id(), material)
+        };
+        let draws = [draw(0), draw(1)];
+        let mut lit_with = |style: f32| {
+            let mut values = [1.; 64];
+            values[33] = style;
+            data.styles.set(&values);
+            // Long enough for a lamp to come up (`LightAverage`).
+            let mut game = app.world_mut().resource_mut::<crate::gameplay::Gameplay>();
+            game.scene.time += 60.;
+            app.update();
+            let materials = app.world().resource::<Assets<SourceMaterial>>();
+            let slots = app
+                .world()
+                .resource::<crate::material_slots::MaterialSlots>();
+            [0, 1].map(|i| {
+                let material = &draws[i].1;
+                let lighting =
+                    slots.draw_lighting(0, materials.get(material).unwrap(), material.id());
+                lighting.color[0].x
+            })
+        };
+        let shown = [1., 0.5, 0., 1.].map(&mut lit_with);
+        assert_eq!(shown, [[4000., 0.], [2000., 0.], [0., 0.], [4000., 0.]]);
+        let lamps = |i: usize| app.world().get::<ModelLit>(draws[i].0).unwrap().lamps;
+        assert_ne!(lamps(0), StyleMark::default());
+        assert_eq!(lamps(1), StyleMark::default(), "never lit again");
+    }
+
+    #[test]
     fn moving_or_lighting_origin_change_invalidates_static_light_cache() {
         use bevy::{
             app::{App, TaskPoolPlugin, Update},
@@ -1171,7 +1218,7 @@ mod tests {
             lights: Vec::new(),
             dynamic_minlight: 1.,
             brushes: Vec::new(),
-            index: None,
+            ..Default::default()
         };
         lighting.build_index();
 
@@ -1309,7 +1356,7 @@ mod tests {
             }],
             dynamic_minlight: 1.,
             brushes: Vec::new(),
-            index: None,
+            ..Default::default()
         };
         lighting.build_index();
 
@@ -1438,7 +1485,7 @@ mod tests {
             lights: Vec::new(),
             dynamic_minlight: 1.,
             brushes: Vec::new(),
-            index: None,
+            ..Default::default()
         };
         data.build_index();
 
@@ -1447,10 +1494,10 @@ mod tests {
         let mut cache = StaticLightCache::default();
         let before = glam::Vec3::new(-1.5, 0., 16.);
         let after = glam::Vec3::new(1.5, 0., 16.);
-        let k1 = cache.ensure_entry_state(&data, Some(0), before, false);
-        assert!((cache.entries[&k1].1.ambient[0].x - 0.1).abs() < 1e-5);
-        let k2 = cache.ensure_entry_state(&data, Some(0), after, false);
-        assert!((cache.entries[&k2].1.ambient[0].x - 0.9).abs() < 1e-5);
+        for (at, light) in [(before, 0.1), (after, 0.9)] {
+            let state = cache.entry_state(&data, Some(0), at);
+            assert!((state.ambient[0].x - light).abs() < 1e-5);
+        }
 
         let mut lit = ModelLit::new(Some(0), "door".into(), 1., false);
         lit.last = Some((before, false));
@@ -1502,7 +1549,7 @@ mod tests {
             lights: Vec::new(),
             dynamic_minlight: 1.,
             brushes: Vec::new(),
-            index: None,
+            ..Default::default()
         };
         data.build_index();
         let world = modkit_core::World {

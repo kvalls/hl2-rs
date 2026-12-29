@@ -161,17 +161,47 @@ fn who_walks_ahead_the_same_way_is_not_in_the_way() {
     assert_eq!(weight(60., 80.), 0.25);
 }
 
-#[test]
-fn a_circle_takes_more_the_nearer_it_is() {
-    let leg = Leg {
+/// A walk of `distance` straight ahead, to the end of its route or to a corner of it.
+fn leg(distance: f32, last: bool) -> Leg {
+    Leg {
         feet: Vec3::ZERO,
-        waypoint: Vec2::X * 300.,
+        waypoint: Vec2::X * distance,
         direction: Vec2::X,
-        distance: 300.,
-        goal: true,
+        distance,
+        goal: last,
+        last,
         speed: 80.,
         reach: 80.,
-    };
+    }
+}
+
+#[test]
+fn a_corner_counts_as_reached_where_someone_stands_just_before_it() {
+    let half_width = 13.;
+    assert!(leg(40., false).is_reached(30., half_width));
+    assert!(
+        !leg(40., false).is_reached(20., half_width),
+        "too short of it"
+    );
+    assert!(!leg(60., false).is_reached(50., half_width), "not near");
+    assert!(!leg(40., true).is_reached(30., half_width), "the end");
+}
+
+#[test]
+fn a_small_turn_waits_until_the_walker_is_past_a_corner() {
+    let [slight, wide] = [0.2, 0.4].map(Vec2::from_angle);
+    assert!(leg(20., false).turns_later(60., slight));
+    assert!(!leg(20., false).turns_later(60., wide));
+    assert!(!leg(20., false).turns_later(40., slight), "someone is near");
+    assert!(
+        !leg(40., false).turns_later(60., slight),
+        "the corner is not"
+    );
+}
+
+#[test]
+fn a_circle_takes_more_the_nearer_it_is() {
+    let leg = leg(300., true);
     let at = |x: f32| circle(Vec2::X * x, 40., &leg);
     assert_eq!(at(121.), None, "past the end of the look");
     let far = at(80.).unwrap();

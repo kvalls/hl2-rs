@@ -11,6 +11,7 @@
 use crate::shader_rows::ShaderRows;
 use hl2_simulation::dynamic_lights::WorldDlight;
 mod lighting;
+mod prop_lamps;
 use crate::rendering::SourceMaterial;
 use bevy::{
     asset::uuid_handle,
@@ -37,7 +38,7 @@ const DLIGHT_ROW: usize = lighting::SLOTS * lighting::ROWS;
 /// Retail's MAX_DLIGHTS.
 const DLIGHTS: usize = 32;
 const DLIGHT_ROWS: usize = 1 + 2 * DLIGHTS;
-const LIGHT_TOTAL_ROWS: usize = DLIGHT_ROW + DLIGHT_ROWS;
+const LIGHT_TOTAL_ROWS: usize = prop_lamps::TOTAL_ROWS;
 
 /// What a material takes from its slot (`SourceMaterial::dynamic`: x slot, y tint flag).
 #[derive(Clone, Copy, PartialEq)]
@@ -202,7 +203,10 @@ pub fn plugin(app: &mut bevy::app::App) {
     use bevy::prelude::{IntoScheduleConfigs, PostUpdate, Startup, TransformSystems};
     app.init_resource::<MaterialSlots>()
         .add_systems(Startup, install)
-        .add_systems(PostUpdate, present_world_dlights.before(upload))
+        .add_systems(
+            PostUpdate,
+            (present_world_dlights, prop_lamps::present).before(upload),
+        )
         .add_systems(
             PostUpdate,
             upload

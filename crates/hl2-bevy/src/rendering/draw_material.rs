@@ -26,6 +26,13 @@ pub(super) struct DrawImages<'a> {
     pub cubemaps: &'a super::cubemaps::ModelCubemaps,
 }
 
+impl SourceMaterial {
+    /// Static props with this material add the lamps that their vertices name to their light.
+    pub(super) fn take_prop_lamps(&mut self) {
+        self.lighting.params.z = 1.;
+    }
+}
+
 pub(super) fn build_draw_material(
     cx: &DrawImages<'_>,
     name: &str,
@@ -66,12 +73,7 @@ pub(super) fn build_draw_material(
             material.aux_params.y = if definition.terrain_ssbump { 2. } else { 1. };
         }
     }
-    reflections.bind(
-        &mut material,
-        name,
-        is_model,
-        reflects || static_cubemap.is_some(),
-    );
+    reflections.bind(&mut material, name, reflects || static_cubemap.is_some());
     if let Some((_, cube)) = static_cubemap.and_then(|idx| cx.cubemaps.0.get(idx)) {
         material.envmap = cube.clone();
         material.envmap_tint.w = 1.;

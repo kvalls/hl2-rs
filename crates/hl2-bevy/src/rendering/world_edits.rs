@@ -21,7 +21,16 @@ use bevy::prelude::{
 type Materials = std::collections::BTreeMap<String, crate::assets::MaterialData>;
 
 /// The world draws with their tags and meshes.
-type Draws<'w, 's> = Query<'w, 's, (Entity, &'static WorldDraw, &'static Mesh3d)>;
+type Draws<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static WorldDraw,
+        &'static Mesh3d,
+        &'static MeshMaterial3d<SourceMaterial>,
+    ),
+>;
 
 /// What a new world draw is made from.
 #[derive(SystemParam)]
@@ -53,13 +62,16 @@ impl NewDraws<'_> {
             return;
         }
         let triangles = batch.indices.len() / 3;
-        let material = match (cubemap, &self.cubemaps) {
+        let mut material = match (cubemap, &self.cubemaps) {
             (Some(cubemap), Some(cubemaps)) => {
                 let sample = (*lightmap, &**cubemaps, *cubemap);
                 textures.reflecting_material(cache, pages, (name, definition), sample)
             }
             _ => textures.world_material(cache, pages, (name, definition), *lightmap),
         };
+        if lightmap.is_none() && batch.has_lamps() {
+            material.take_prop_lamps();
+        }
         let mut draw = commands.spawn((
             crate::campaign::MapOwned,
             Name::new(name.clone()),
@@ -133,11 +145,18 @@ pub(crate) fn refresh_world_draws(
     }
     keys.extend(sources.keys_of(&changed));
     for key in keys {
-        let tagged = draws.iter().filter(|(_, tag, _)| tag.key == key);
-        let targets: Vec<Target> = tagged
-            .map(|(entity, tag, mesh)| (entity, tag.cell, mesh.0.clone()))
+        let tagged = || draws.iter().filter(|(_, tag, ..)| tag.key == key);
+        let targets: Vec<Target> = tagged()
+            .map(|(entity, tag, mesh, _)| (entity, tag.cell, mesh.0.clone()))
             .collect();
         let batch = key_batch(sources.key(key), world, &cache.definitions);
+        if sources.key(key).key.2.is_none() && batch.has_lamps() {
+            for (_, _, _, material) in tagged() {
+                if let Some(mut material) = new.materials.get_mut(&material.0) {
+                    material.take_prop_lamps();
+                }
+            }
+        }
         if targets.is_empty() {
             let key = (key, sources.key(key));
             new.spawn(&mut commands, &mut meshes, key, (world, &cache), batch);

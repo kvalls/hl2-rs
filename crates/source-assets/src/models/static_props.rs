@@ -1,8 +1,8 @@
 use super::rotation;
 use crate::vpk::Vfs;
 use anyhow::{Context, Result};
-use glam::{Mat3, Vec3};
-use modkit_core::{ModelInstance, Surface, Vertex, World};
+use glam::{Mat3, Vec2, Vec3};
+use modkit_core::{lighting::PropLamps, ModelInstance, Surface, Vertex, World};
 use std::collections::BTreeMap;
 
 pub(super) type PropBatchKey = (String, Option<usize>, bool, Option<usize>);
@@ -43,6 +43,25 @@ pub(super) struct StaticPropGeometry<'a> {
     pub checksum: u32,
     pub vfs: &'a Vfs,
     pub root: &'a [Surface],
+    /// The lamps of the map's static props so far.
+    pub lamps: &'a mut PropLamps,
+}
+
+/// The map's surfaces with its static props in them, the cube map of each, and the props' lamps.
+pub(super) fn store(world: &mut World, batches: BTreeMap<PropBatchKey, Surface>, lamps: PropLamps) {
+    world.prop_lamps = lamps;
+    world.surface_cubemap_probes.clear();
+    world.surfaces = Vec::with_capacity(batches.len());
+    for ((_, _, _, cubemap), surface) in batches {
+        let surface_index = world.surfaces.len();
+        if let Some(origin) = cubemap.and_then(|c| world.cubemap_origins.get(c).copied()) {
+            world.surface_cubemap_probes.insert(surface_index, origin);
+        }
+        world.surfaces.push(surface);
+    }
+    if !world.removed_static_props.is_empty() {
+        drop_removed(world);
+    }
 }
 
 pub(super) fn append_static_prop_surfaces(
@@ -57,14 +76,19 @@ pub(super) fn append_static_prop_surfaces(
         checksum,
         vfs,
         root,
+        lamps,
     } = geometry;
     let rotate = rotation(instance.angles);
     let probe = prop_probe_origin(world, index, rotate, illumination.position);
     let cubemap = nearest_cubemap(&world.cubemap_origins, probe);
     // Static props without baked vertex lighting use the light cache at their
-    // illumination origin; evaluate it once per vertex here.
+    // illumination origin; evaluate it once per vertex here. The lamps that something
+    // switches are in neither: the vertices name them.
+    let mut light_uv = Vec2::ZERO;
     let light = world.lighting.as_deref().map(|data| {
-        let mut state = data.state_at(probe);
+        let reach = data.reach(probe);
+        light_uv = lamps.list(&reach);
+        let mut state = reach.steady().clone();
         if illumination.ambient_boost() {
             data.boost(&mut state, probe);
         }
@@ -116,6 +140,7 @@ pub(super) fn append_static_prop_surfaces(
                     position,
                     normal,
                     color,
+                    light_uv,
                     ..v.clone()
                 }
             }));
@@ -284,6 +309,7 @@ mod tests {
                     checksum: levels.checksum,
                     vfs: &vfs,
                     root: &levels.root,
+                    lamps: &mut Default::default(),
                 },
                 &mut batches,
             );
@@ -375,10 +401,93 @@ mod tests {
                 checksum: 0,
                 vfs: &crate::vpk::Vfs::default(),
                 root: &root,
+                lamps: &mut Default::default(),
             };
             super::append_static_prop_surfaces(&world, index, instance, geometry, &mut batches);
         }
         let names: Vec<_> = batches.values().map(|s| s.material.as_str()).collect();
         assert_eq!(names, ["a/b", "a/b?glow=1"]);
+    }
+
+    /// The light in a prop's vertices is there whatever happens to the lamps; these it names.
+    #[test]
+    fn a_props_vertices_hold_its_steady_light_and_name_its_lamps() {
+        use glam::{Vec2, Vec3};
+        use modkit_core::lighting::{EmitType, LightLeaf, LightingData, WorldLight};
+        let light = |style: i32| WorldLight {
+            origin: Vec3::Z * 100.,
+            intensity: Vec3::splat(2500.),
+            normal: Vec3::ZERO,
+            kind: EmitType::Point,
+            style,
+            stopdot: 0.,
+            stopdot2: 0.,
+            exponent: 0.,
+            radius: 0.,
+            attenuation: [0., 0., 1.],
+            flags: 0,
+        };
+        let open = LightLeaf {
+            contents: 0,
+            flags: 0,
+            mins: Vec3::splat(-500.),
+            maxs: Vec3::splat(500.),
+            ambient_count: 0,
+            ambient_first: 0,
+            sky_faces: Vec::new(),
+            brushes: Vec::new(),
+        };
+        let vertex = modkit_core::Vertex {
+            position: Vec3::ZERO,
+            uv: Vec2::ZERO,
+            color: [0; 4],
+            light_uv: Vec2::ZERO,
+            skin: None,
+            normal: Vec3::Z,
+        };
+        let root = [modkit_core::Surface {
+            background: false,
+            material: "a/b".into(),
+            lightmap: None,
+            vertices: vec![vertex],
+            indices: vec![0, 0, 0],
+            flex_source: None,
+        }];
+        let shown = |lights: Vec<WorldLight>| {
+            let world = modkit_core::World {
+                model_instances: vec![modkit_core::ModelInstance {
+                    model: "m.mdl".into(),
+                    scale: 1.,
+                    ..Default::default()
+                }],
+                lighting: Some(std::sync::Arc::new(LightingData {
+                    root: -1,
+                    leaves: vec![open.clone()],
+                    lights,
+                    ..Default::default()
+                })),
+                ..Default::default()
+            };
+            let (mut batches, mut lamps) = Default::default();
+            let geometry = super::StaticPropGeometry {
+                illumination: Default::default(),
+                checksum: 0,
+                vfs: &crate::vpk::Vfs::default(),
+                root: &root,
+                lamps: &mut lamps,
+            };
+            let instance = &world.model_instances[0];
+            super::append_static_prop_surfaces(&world, 0, instance, geometry, &mut batches);
+            let vertex = batches.values().next().unwrap().vertices[0].clone();
+            (vertex.color, vertex.light_uv, lamps.lamps)
+        };
+        let (steady, none, _) = shown(vec![light(0)]);
+        assert_eq!(
+            (steady[0], none),
+            (136, Vec2::ZERO),
+            "a quarter, as a gamma value"
+        );
+        let (color, list, lamps) = shown(vec![light(0), light(36)]);
+        assert_eq!((color, list, lamps), (steady, Vec2::new(0., 1.), vec![1]));
     }
 }

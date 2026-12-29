@@ -46,22 +46,30 @@ pub(super) struct Strides {
     travel: BTreeMap<String, Travel>,
 }
 
-/// A sequence's travel per cycle in each of its blends, read before its clip is loaded.
+/// A sequence's travel in each of its blends, read before its clip is loaded.
 #[derive(Clone, Debug)]
 pub(super) struct Travel {
-    displacements: Vec<Vec2>,
+    blends: Vec<BlendTravel>,
     groups: [usize; 2],
+}
+
+/// How far one blend goes in a cycle, and how many cycles it makes a second.
+#[derive(Clone, Copy, Debug)]
+struct BlendTravel {
+    displacement: Vec2,
+    cycles: f32,
 }
 
 impl Travel {
     fn of(motion: &MotionSequence) -> Option<Self> {
-        let displacements = motion
-            .blends
-            .iter()
-            .map(|track| Some(track.movement(0., 1.).ok()?.position.truncate()))
-            .collect::<Option<Vec<_>>>()?;
+        let travel = |track: &RootMotion| {
+            Some(BlendTravel {
+                displacement: track.movement(0., 1.).ok()?.position.truncate(),
+                cycles: track.duration().ok()?.recip(),
+            })
+        };
         Some(Self {
-            displacements,
+            blends: motion.blends.iter().map(travel).collect::<Option<_>>()?,
             groups: motion.blend_dimensions,
         })
     }
@@ -76,12 +84,12 @@ impl Strides {
     }
 }
 
-/// Displacement per cycle for the same one-dimensional blend that poses the legs.
+/// The travel of the same one-dimensional blend that poses the legs.
 #[derive(Debug)]
 pub(crate) struct DirectionalStride {
     axis: BlendAxis,
     pose: PoseParameter,
-    displacements: Vec<Vec2>,
+    blends: Vec<BlendTravel>,
     clip_duration: f32,
 }
 
@@ -100,30 +108,42 @@ impl DirectionalStride {
             || grid.groups[1] != 1
             || grid.groups[0] < 2
             || clip_duration <= 0.
-            || travel.displacements.len() != grid.groups[0]
+            || travel.blends.len() != grid.groups[0]
         {
             return None;
         }
         Some(Self {
             axis: axis.clone(),
             pose: pose.clone(),
-            displacements: travel.displacements.clone(),
+            blends: travel.blends.clone(),
             clip_duration,
         })
     }
 
+    /// The move_yaw blend at `yaw`.
+    fn blend(&self, yaw: f32) -> BlendTravel {
+        let at = self.pose.normalize(yaw);
+        let (weight, lower) = self.axis.sample(&self.pose, at, self.blends.len());
+        let (a, b) = (self.blends[lower], self.blends[lower + 1]);
+        BlendTravel {
+            displacement: a.displacement.lerp(b.displacement, weight),
+            cycles: a.cycles + (b.cycles - a.cycles) * weight,
+        }
+    }
+
     /// Unscaled travel per cycle along `yaw` of the move_yaw blend at `yaw`.
     fn stride(&self, yaw: f32) -> Option<f32> {
-        let (weight, lower) = self.axis.sample(
-            &self.pose,
-            self.pose.normalize(yaw),
-            self.displacements.len(),
-        );
         let axis = Vec2::from_angle(yaw.to_radians());
-        let stride = self.displacements[lower]
-            .lerp(self.displacements[lower + 1], weight)
-            .dot(axis);
+        let stride = self.blend(yaw).displacement.dot(axis);
         (stride.is_finite() && stride > 0.1).then_some(stride)
+    }
+
+    /// Unscaled ground speed (GetSequenceGroundSpeed): the steps to a side are shorter, and
+    /// some of them quicker (Studio_CPS).
+    fn speed(&self, yaw: f32) -> Option<f32> {
+        let blend = self.blend(yaw);
+        let speed = blend.displacement.length() * blend.cycles;
+        (speed.is_finite() && speed > 0.1).then_some(speed)
     }
 
     pub(crate) fn seconds_for_step(&self, distance: f32, yaw: f32, scale: f32) -> Option<f32> {
@@ -142,12 +162,12 @@ impl Controller {
         }
     }
 
-    /// Travel at `yaw` from the body over the forward travel, of the actor's walk.
+    /// The speed at `yaw` from the body over the forward speed, of the actor's walk.
     #[cfg(test)]
     pub(crate) fn walk_ratio(&self, entity: usize, yaw: f32) -> Option<f32> {
         let locomotion = &self.actors.get(&entity)?.locomotion;
         let stride = locomotion.played_stride(MoveStyle::Walk, false)?;
-        Some(stride.stride(yaw)? / stride.stride(0.)?)
+        Some(stride.speed(yaw)? / stride.speed(0.)?)
     }
 
     /// The played walk/run's directional stride (the aiming one while move and shoot).
@@ -170,20 +190,23 @@ impl Controller {
 }
 
 /// CAI_BlendedMotor ground speed (GetSequenceGroundSpeed at the current move_yaw) over the
-/// central track's forward speed: sideways and backward blends travel shorter strides.
+/// central track's forward speed: sideways and backward blends travel shorter strides, also
+/// where the last step went around someone instead of to the waypoint (CAI_Motor::MoveFacing).
 /// 1 without directional data, so the travel follows the central track as before.
 pub(super) fn ground_ratio(actor: &super::Actor, goal: &super::Goal, track: &RootMotion) -> f32 {
     let ratio = || {
         let stride = actor
             .locomotion
             .played_stride(goal.request.style, actor.aiming)?;
-        let path = (*goal.route.feet.get(goal.next)? - goal.feet).truncate();
+        let waypoint = *goal.route.feet.get(goal.next)?;
+        let aside = goal.sidestep.direction();
+        let path = aside.unwrap_or_else(|| (waypoint - goal.feet).truncate());
         if path.length_squared() < 1e-6 {
             return None;
         }
         let path_yaw = path.y.atan2(path.x).to_degrees();
         let move_yaw = (path_yaw - goal.yaw + 540.).rem_euclid(360.) - 180.;
-        let speed = stride.stride(move_yaw)? / stride.clip_duration;
+        let speed = stride.speed(move_yaw)?;
         let forward = track.movement(0., 1.).ok()?.position.x / track.duration().ok()?;
         let ratio = speed / forward;
         (ratio.is_finite() && ratio > 0.).then_some(ratio)
@@ -340,6 +363,37 @@ pub(super) fn validate_forward_track(track: &RootMotion) -> Result<(), GoalBlock
 mod tests {
     use super::*;
     use modkit_core::animation::MovementRecord;
+
+    /// The step to the side is half as long and half as quick again.
+    #[test]
+    fn a_step_to_the_side_is_as_fast_as_its_own_cycle_makes_it() {
+        let blend = |displacement, cycles| BlendTravel {
+            displacement,
+            cycles,
+        };
+        let (parameter, start, end) = (0, 0., 90.);
+        let stride = DirectionalStride {
+            axis: BlendAxis {
+                parameter,
+                start,
+                end,
+            },
+            pose: PoseParameter {
+                name: "move_yaw".into(),
+                start,
+                end,
+                looping: 0.,
+            },
+            blends: vec![blend(Vec2::X * 80., 1.), blend(Vec2::Y * 40., 1.5)],
+            clip_duration: 1.,
+        };
+        let of = |yaw: f32| (stride.stride(yaw).unwrap(), stride.speed(yaw).unwrap());
+        assert_eq!(of(0.), (80., 80.));
+        let (length, speed) = of(90.);
+        assert!((length - 40.).abs() < 0.01 && (speed - 60.).abs() < 0.01);
+        // Halfway: 40 ahead and 20 aside, five cycles in four seconds.
+        assert!((of(45.).1 - 44.721 * 1.25).abs() < 0.01, "{:?}", of(45.));
+    }
 
     #[test]
     #[ignore = "requires an installed owned HL2 copy"]

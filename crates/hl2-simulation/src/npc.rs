@@ -857,11 +857,13 @@ fn advance<W: NpcCollisionWorld>(
     let duration = track
         .duration()
         .map_err(|e| GoalBlockReason::RootMotion(e.to_string()))?;
+    // It looks where it goes before the motor plans how fast (MoveCalc, then MoveExecute).
+    let pace = blended::pace(actor, goal, track)?;
+    sidestep::tick(world, actor, goal, (query, crowd), dt);
     // The playback rate scales the run's distance and its cycle together.
-    let mut remaining = blended::motion_time((world, query), actor, goal, track, dt)?;
+    let mut remaining = blended::motion_time((world, query), actor, goal, pace, dt);
     let mut start_validated = !goal.shaky;
     let mut think = steer::Think::new(crowd);
-    sidestep::tick(world, actor, goal, (query, crowd), dt);
     // Budget is ours, not an engine constant; failing never releases SECTION.
     for _ in 0..32 {
         if remaining <= 0. || links::at_link(goal) {

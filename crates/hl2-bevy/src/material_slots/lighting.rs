@@ -87,7 +87,7 @@ fn start(slot: u32) -> usize {
     slot as usize * ROWS
 }
 
-fn rows_of(l: &ModelLighting) -> [Vec4; ROWS] {
+pub(super) fn rows_of(l: &ModelLighting) -> [Vec4; ROWS] {
     let mut rows = [Vec4::ZERO; ROWS];
     rows[0] = l.params;
     rows[1..5].copy_from_slice(&l.basis.to_cols_array_2d().map(Vec4::from_array));

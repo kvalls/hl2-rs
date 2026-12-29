@@ -1,0 +1,6 @@
+[
+  {"tick": 1, "eye": [-4650, -676, 32], "yaw": 0, "pitch": 0},
+  {"tick": 61, "eye": [-4576, -676, 32], "label": "hall-trigger"},
+  {"tick": 81, "eye": [-4460, -640, 32], "yaw": 18},
+  {"tick": 680, "label": "through"}
+]

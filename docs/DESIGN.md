@@ -4485,6 +4485,39 @@ d1_trainstation_04 sends two over the roofs; 18 stand in 12 maps. Rules from the
 - A map loads only the NPCs it needs. `ai::spawn::append_required_pool` keeps a hidden copy of each class that stands in it, that an entity makes (`makes`: `npc_maker`, a cop's manhacks, `env_headcrabcanister`), and that these turn into (torsos, crabs). Whoever adds an entity that makes NPCs adds it to `makes`.
 - A maker without its class reports `npc_maker.missing-template` at the end of the run's log.
 
+14z-z48. Lamps the map switches, on models (2026-12-29)
+
+A lamp with a light style flickers or is switched by its name. Its light on walls followed that already; models took it at full strength for ever. Rules from the Source SDK (`utils/vrad/vradstaticprops.cpp`: baked prop light leaves out lights with a style) and the owned `engine.dll` (0x101d8b60, 0x101d5a40, 0x101d7070, 0x101d5cf0, 0x10131150, 0x101d55d0, reviewed privately).
+
+- One place says what a style is worth now: `LightingData::styles`. The scene writes it at the end of each tick (`inputs::light_lamps`), whoever lights something reads it. Each light state keeps a `StyleMark` of the lamps that reached it, so asking whether it is out of date costs one comparison and no trace.
+- Moving models (`lighting/layers.rs`): the steady light of a place, then its lamps, then the dynamic lights. The four strongest lamps take a local light each, with their value now; the rest goes into the ambient cube. What reaches a place (`Reach`) is traced once and kept (`KeptLight`); a change of style only adds it up again. Brightness is smoothed without the style, so a switched lamp is dark at once and a flickering one flickers.
+- Static props: their vertices hold the steady light only. A prop's vertices name its list of lamps in place of light map coordinates (`PropLamps`), and the shader adds these lamps beside the vertex light (`SOURCE_PROP_LAMPS`), so that only props with such lamps pay. The lamps are rows of the table that models' lights use; a switch writes 31 numbers of four and rebuilds no mesh.
+- Limits: 128 lamps and 2,048 numbers in lists per map (the most in the installed maps: 86 and 1,534, ep1_citadel_01).
+- Validation: unit tests in each crate; the teleporter's frame of d1_trainstation_05 before and after its `TurnOn` beside retail; frame time of the plaza of 02 and the start of 01 (8 lamps) before and after; pictures and replays.
+
+14z-z49. Two people through one door (2026-12-29)
+
+A cop leads a citizen away on d1_trainstation_01. Retail's citizen walks through the door right behind him, 2.2 s after his first step; ours stepped aside in front of the open door and stayed. Rules from the Source SDK (`server/ai_navigator.cpp` OnObstructionPreSteer and AdvancePath, `ai_localnavigator.cpp` MoveCalcSteer, `ai_blended_movement.cpp`).
+
+- How fast a person walks depends on where the legs step to: a step to the side covers 0.62 to 0.91 of a step ahead (`DirectionalStride::speed`, from the model's own nine walks). Steering looks as far ahead as this speed carries (`blended::pace` runs before `sidestep::tick`).
+- A corner of the route that is near counts as reached when somebody stands right before it (`Leg::is_reached`), and a small turn waits until the corner is passed when who stands there is still far (`Leg::turns_later`).
+- Validation: unit tests; the `led-away` replay; seven start ticks in the packaged game, all through in 2.2 s with the same way around the door post as retail.
+
+14z-z50. Reflections that a material names (2026-12-29)
+
+- Every shader that takes `$envmap` loads the cube its material names, on models as on walls (Source SDK `materialsystem/stdshaders/*_dx9_helper.cpp`, LoadCubeMap), and under HDR first its `.hdr` version. Ours did so for walls and water only: hand rails, seats and racks of the opening's train were black.
+- `envmap_select::loads_a_cube` lists these shaders. A model's cube is uploaded with its materials (`cube_key`), also for a model that comes later; `env_cubemap` still means the nearest sample of the map.
+- Validation: unit tests; the train beside retail.
+
+14z-z51. Glows hide behind what is drawn (2026-12-29)
+
+A glow's visibility is the share of its proxy that passes the depth test (Source SDK `client/c_pixel_visibility.cpp`), and it follows a change in 62 ms. Sun and light glows did this already; sprites with a glow mode (`env_sprite`) asked the walls alone and switched at once, so the ball of the teleporter in the opening shone through its machine.
+
+- One rule for all of them: `frame_quads::in_the_open`. First the walls, which is cheap; then the triangles that are drawn, solid or not. Glass and grates hide nothing (MASK_OPAQUE).
+- `env_lightglow::Sight` carries what one frame knows: the last visibility, the time, whether to look again, how to look.
+- Limits: the share of the proxy inside the frame and the least size of five pixels are not done.
+- Validation: unit tests; the teleporter's ball over time beside retail; frame time on the maps with the most glow sprites (d1_eli_01 86, ep1_citadel_03 86, d2_prison_05 45).
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.

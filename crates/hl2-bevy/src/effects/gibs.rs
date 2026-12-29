@@ -155,11 +155,15 @@ pub fn present_gibs(
             effects.gibs.insert(id, spawned);
         }
         let center = position;
-        let refresh = effects.gib_state.get(&id).is_none_or(|(last, old_alpha)| {
-            last.distance_squared(center) >= 1. || *old_alpha != alpha
+        let shown = effects.gib_state.get(&id);
+        let refresh = shown.is_none_or(|(last, lamps, old_alpha)| {
+            last.distance_squared(center) >= 1.
+                || *old_alpha != alpha
+                || lighting.is_some_and(|data| data.styles.changed_since(*lamps))
         });
         effects.gib_draws += effects.gibs[&id].len();
         let parts = &effects.gibs[&id];
+        let light = lighting.filter(|_| refresh).map(|l| l.state_at(center));
         for (entity, material, authored) in parts {
             if let Ok(mut current) = draws.get_mut(*entity) {
                 *current = transform;
@@ -168,9 +172,8 @@ pub fn present_gibs(
                 continue;
             }
             if let Some(mut m) = materials.get_mut(material) {
-                if let Some(data) = lighting {
-                    m.lighting =
-                        rendering::ModelLighting::from_state(&data.state_at(center), false);
+                if let Some(light) = &light {
+                    m.lighting = rendering::ModelLighting::from_state(light, false);
                 }
                 m.tint.w = f32::from(alpha) / 255.;
                 // kRenderTransTexture once the fade starts.
@@ -181,6 +184,9 @@ pub fn present_gibs(
                 };
             }
         }
-        effects.gib_state.insert(id, (center, alpha));
+        if refresh {
+            let lamps = light.map(|l| l.mark).unwrap_or_default();
+            effects.gib_state.insert(id, (center, lamps, alpha));
+        }
     }
 }

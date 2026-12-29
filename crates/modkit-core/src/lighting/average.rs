@@ -1,7 +1,9 @@
 //! A dynamic model's light over time (retail r_lightinterp): what a model shows approaches the
 //! light at its place instead of jumping to it, so one that walks from shade into the sun, or is
-//! lit by a muzzle flash, changes over a fraction of a second.
-use super::{LightState, ShaderLight, DYNAMIC_SOURCE, MAX_LOCAL_LIGHTS};
+//! lit by a muzzle flash, changes over a fraction of a second. Only the brightness of the lights
+//! themselves is averaged: a lamp that flickers does so on the model as everywhere, and one that
+//! is switched off is dark at once.
+use super::{LightState, LightingData, ShaderLight, DYNAMIC_SOURCE, MAX_LOCAL_LIGHTS};
 use glam::Vec3;
 
 /// r_lightinterp's default: the difference that is left shrinks by e this many times a second.
@@ -43,7 +45,7 @@ impl LightAverage {
         self.settled
     }
     /// Shows the light as of `now`. A model that was not drawn for a while catches up at once.
-    pub fn advance(&mut self, now: f64) {
+    pub fn advance(&mut self, now: f64, data: &LightingData) {
         let elapsed = (now - self.at).max(0.);
         if self.settled || elapsed == 0. {
             self.at = self.at.max(now);
@@ -69,22 +71,27 @@ impl LightAverage {
                 .position(|(s, o)| s == source && same_place(*s, light, o));
             let from = held.map_or(Vec3::ZERO, |i| {
                 sources.remove(i);
-                old.remove(i).color
+                old.remove(i).intensity
             });
-            let color = toward(light.color, from);
+            let intensity = toward(light.intensity, from);
             self.shown.lights.push(ShaderLight {
-                color,
+                intensity,
                 ..light.clone()
             });
             self.shown.sources.push(*source);
         }
         for (light, source) in old.into_iter().zip(sources) {
-            if light.color.length_squared() < FADED || self.shown.lights.len() == MAX_LOCAL_LIGHTS {
+            if light.intensity.length_squared() < FADED
+                || self.shown.lights.len() == MAX_LOCAL_LIGHTS
+            {
                 continue;
             }
             near = false;
-            let color = light.color * keep;
-            self.shown.lights.push(ShaderLight { color, ..light });
+            self.shown.lights.push(ShaderLight {
+                intensity: light.intensity * keep,
+                strength: data.strength(source),
+                ..light
+            });
             self.shown.sources.push(source);
         }
         if near {
@@ -103,16 +110,17 @@ fn same_place(source: usize, a: &ShaderLight, b: &ShaderLight) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lighting::ShaderLightKind;
+    use crate::lighting::{ShaderLightKind, WorldLight};
 
     fn state(ambient: f32, lights: &[(usize, f32)]) -> LightState {
         LightState {
             ambient: [Vec3::splat(ambient); 6],
             lights: lights
                 .iter()
-                .map(|(_, color)| ShaderLight {
+                .map(|(_, brightness)| ShaderLight {
                     kind: ShaderLightKind::Point,
-                    color: Vec3::splat(*color),
+                    intensity: Vec3::splat(*brightness),
+                    strength: 1.,
                     position: Vec3::ZERO,
                     direction: Vec3::X,
                     attenuation: [0., 0., 1.],
@@ -123,23 +131,25 @@ mod tests {
                 .collect(),
             sources: lights.iter().map(|(source, _)| *source).collect(),
             importance: vec![1.; lights.len()],
+            ..Default::default()
         }
     }
 
     #[test]
     fn a_models_light_approaches_the_light_at_its_place() {
+        let data = LightingData::default();
         let mut light = LightAverage::new(state(1., &[(3, 100.), (4, 50.)]), 10.);
         assert!(light.settled());
         light.follow(&state(0., &[(3, 200.), (7, 80.)]));
-        light.advance(10.);
+        light.advance(10., &data);
         assert_eq!(light.shown().ambient[0], Vec3::ONE, "no time has passed");
-        light.advance(10.2);
+        light.advance(10.2, &data);
         let left = (-1f32).exp();
         let shown = light.shown();
         assert!((shown.ambient[5].x - left).abs() < 1e-5);
         let color = |source| {
             let at = shown.sources.iter().position(|s| *s == source).unwrap();
-            shown.lights[at].color.x
+            shown.lights[at].color().x
         };
         assert!((color(3) - (200. - 100. * left)).abs() < 1e-3);
         // A new light comes up from nothing and one out of reach fades.
@@ -147,13 +157,38 @@ mod tests {
         assert!((color(4) - 50. * left).abs() < 1e-3);
         assert!(!light.settled());
         for step in 1..=200 {
-            light.advance(10.2 + f64::from(step) * 0.015);
+            light.advance(10.2 + f64::from(step) * 0.015, &data);
         }
         assert!(light.settled());
         assert_eq!(*light.shown(), state(0., &[(3, 200.), (7, 80.)]));
         // Not drawn for a while: at its new place it shows that light at once.
         light.follow(&state(2., &[]));
-        light.advance(60.);
+        light.advance(60., &data);
         assert!((light.shown().ambient[0].x - 2.).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_lamp_that_is_switched_off_is_dark_at_once_and_comes_up_when_it_is_on_again() {
+        let mut data = crate::lighting::tests::split_world();
+        let at = Vec3::new(10., 0., 0.);
+        let lamp = crate::lighting::tests::point_light(Vec3::new(10., 0., 100.), 10_000.);
+        data.lights = vec![WorldLight { style: 36, ..lamp }];
+        let mut light = LightAverage::new(data.state_at(at), 10.);
+        let mut shows = |value: f32, now: f64| {
+            let mut values = [1.; 64];
+            values[36] = value;
+            data.styles.set(&values);
+            light.follow(&data.state_at(at));
+            light.advance(now, &data);
+            light.shown().vertex_light(at, Vec3::Z, false).x
+        };
+        assert!(
+            (shows(0.5, 10.015) - 0.5).abs() < 1e-3,
+            "a flicker is not averaged"
+        );
+        assert_eq!([shows(0., 10.03), shows(0., 13.)], [0., 0.]);
+        let first = shows(1., 13.1);
+        assert!((first - 0.393).abs() < 1e-2, "{first}");
+        assert!((shows(1., 15.) - 1.).abs() < 1e-2);
     }
 }

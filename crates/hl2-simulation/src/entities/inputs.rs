@@ -217,7 +217,7 @@ const HANDLERS: &[(&str, Handler)] = &[
 
 pub(super) use render::hidden_by_render;
 
-pub(super) use lights::{follow_lights, spawn_lights, use_styles};
+pub(super) use lights::{follow_lights, light_lamps, spawn_lights, use_styles};
 
 /// The handler of `class`'s own inputs, if it has any.
 pub(super) fn handler(class: &str) -> Option<Handler> {

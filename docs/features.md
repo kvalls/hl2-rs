@@ -4,7 +4,7 @@ Detailed list of what the Rust rewrite implements today, moved out of the README
 
 - Read-only VPK v1/v2 and loose content mounting, map ZIP content, custom content directories/VPKs, CRC checks, bounded readers.
 - BSP 19/20 and compressed lumps, world geometry, brush submodels, displacement geometry and collision, duplicate entity outputs.
-- LightmappedGeneric `$envmap` cubemap reflections (HDR .hdr.vtf, SDK masks: bump-map alpha, `$envmapmask`, base alpha; bump-mapped normals; tint/contrast/saturation/Fresnel), compared with native window and floor captures.
+- LightmappedGeneric, VertexLitGeneric and UnlitGeneric `$envmap` cubemap reflections (HDR .hdr.vtf, SDK masks: bump-map alpha, `$envmapmask`, base alpha; bump-mapped normals; tint/contrast/saturation/Fresnel), compared with native window and floor captures.
 - `info_overlay` decals on brush faces and displacement triangles, including dirt tracks lit from the terrain lightmap.
 - Map sprites follow material orientation and entity rotation. The sun disc and glare fade behind static triangles, including non-solid props, cutouts and miniature sky geometry. Sunlight and light glows share moving mesh silhouettes, animated cutouts, timed fades and linear HDR scaling.
 - Water supports waist-level ledge exits, HEV breathing, drowning and recovery, crossing sounds and camera-leaf fog.

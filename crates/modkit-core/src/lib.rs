@@ -281,6 +281,9 @@ pub struct World {
     /// Leaf ambient samples and world lights for model lighting (None if unreadable).
     #[serde(default)]
     pub lighting: Option<std::sync::Arc<lighting::LightingData>>,
+    /// The lamps with a light style that light the static props in `surfaces`.
+    #[serde(default)]
+    pub prop_lamps: lighting::PropLamps,
     /// Studio illumination origin and flags per model asset key.
     #[serde(default)]
     pub illumination: std::collections::BTreeMap<String, lighting::ModelIllumination>,

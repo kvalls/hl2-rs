@@ -2,6 +2,7 @@
 use super::Effects;
 use crate::gameplay::Gameplay;
 use bevy::prelude::Res;
+use hl2_simulation::env_lightglow::Sight;
 
 pub(super) type Frame<'w> = (
     Option<Res<'w, crate::sky::Sky>>,
@@ -83,7 +84,8 @@ fn env_suns(
     effects.sun_quads = effects.source.quads.len() - before_sun;
 }
 
-/// env_sprite quads this frame; glows are hidden where the world blocks the line to them.
+/// env_sprite and env_lightglow quads this frame, and the sun's; what is drawn before a glow
+/// hides it.
 pub(super) fn env_sprites(
     game: &Gameplay,
     effects: &mut Effects,
@@ -104,16 +106,20 @@ pub(super) fn env_sprites(
         (elapsed, refresh),
         sky,
     );
-    let source = &mut effects.source;
-    effects.dust_quads.start = source.quads.len();
-    game.scene.dust.quads(
-        eye,
-        right,
-        up,
-        &mut source.quads,
-        &mut effects.dust_materials,
-    );
-    effects.dust_quads.end = source.quads.len();
+    let Effects {
+        source,
+        dust_quads,
+        dust_materials,
+        sprite_visibility,
+        light_visibility,
+        sun_depth,
+        ..
+    } = effects;
+    dust_quads.start = source.quads.len();
+    game.scene
+        .dust
+        .quads(eye, right, up, &mut source.quads, dust_materials);
+    dust_quads.end = source.quads.len();
     let sprites = &source.sprites;
     let size = |m: &str| {
         sprites.get(m).map(|s| {
@@ -128,48 +134,67 @@ pub(super) fn env_sprites(
         let s = states.get(id)?;
         (!s.killed).then_some((s.origin, s.rotation))
     };
-    let visible = |p, r, a| {
-        proxy_fraction::<true, _>(eye, right, up, p, r, a, |target| {
-            physics.brush_occluder(eye, target)
-        })
+    let axes = (eye, right, up);
+    let open = |center, radius, aspect| {
+        in_the_open((game, sun_depth, physics), axes, (center, radius, aspect))
     };
     game.scene.sprites.quads(
-        (eye, right, up),
+        axes,
         (&game.scene.render_fx, game.scene.time),
         position,
         size,
-        visible,
+        Sight {
+            seen: sprite_visibility,
+            elapsed,
+            refresh,
+            open: &open,
+        },
         &mut source.quads,
     );
     let pose = |id| position(id).map(|(p, q)| (p, q * glam::Vec3::X));
     game.scene.lightglows.quads(
         eye,
-        &mut effects.light_visibility,
-        (elapsed, refresh),
-        pose,
-        |p, r, a| {
-            // A map loaded with no sun or glow has no depth of its own: brushes hide one that
-            // came since.
-            if !effects.sun_depth.is_ready() {
-                return proxy_fraction::<false, _>(eye, right, up, p, r, a, |target| {
-                    physics.brush_occluder(eye, target).map(|_| ())
-                });
-            }
-            // Made with the first line of sight: a glow behind the view tries none.
-            let beam = std::cell::LazyCell::new(|| {
-                let cone = glow_cone(eye, p, r, a);
-                effects.sun_depth.beam(game, false, cone)
-            });
-            proxy_fraction::<false, _>(eye, right, up, p, r, a, |target| {
-                let delta = target - eye;
-                let ray = (eye, delta.try_normalize()?, delta.length());
-                (effects.sun_depth)
-                    .obstructed(game, physics, &beam, ray)
-                    .then_some(())
-            })
+        Sight {
+            seen: light_visibility,
+            elapsed,
+            refresh,
+            open: &open,
         },
-        &mut effects.source.quads,
+        pose,
+        &mut source.quads,
     );
+}
+
+/// How much of a glow's proxy (its middle, radius and width over height) is in the open. What
+/// is drawn covers it, solid or not, and glass does not: Source SDK
+/// `game/client/c_pixel_visibility.cpp` holds the proxy against the depth buffer.
+fn in_the_open(
+    (game, depth, physics): (
+        &Gameplay,
+        &super::sun_depth::Depth,
+        &hl2_simulation::physics::Physics,
+    ),
+    (eye, right, up): (glam::Vec3, glam::Vec3, glam::Vec3),
+    (center, radius, aspect): (glam::Vec3, f32, f32),
+) -> f32 {
+    // Made with the first line of sight that walls leave open.
+    let beam = std::cell::LazyCell::new(|| {
+        let cone = glow_cone(eye, center, radius, aspect);
+        depth.beam(game, false, cone)
+    });
+    proxy_fraction(eye, right, up, center, radius, aspect, |target| {
+        if let Some(brush) = physics.brush_occluder(eye, target) {
+            return Some(Cover::Brush(brush));
+        }
+        // A map loaded with no sun or glow has no depth of its own: only walls hide one that
+        // came since.
+        if !depth.is_ready() {
+            return None;
+        }
+        let delta = target - eye;
+        let ray = (eye, delta.try_normalize()?, delta.length());
+        (depth.obstructed(game, physics, &beam, ray)).then_some(Cover::Shape)
+    })
 }
 
 /// env_steam and env_smokestack puffs this frame. A jet counts as seen when its bounds are
@@ -213,7 +238,7 @@ pub(super) fn point_light(game: &Gameplay, point: glam::Vec3) -> glam::Vec3 {
             let state = data.state_at(point);
             let ambient = state.ambient.iter().sum::<glam::Vec3>() / 6.;
             state.lights.iter().fold(ambient, |sum, light| {
-                sum + light.color * light.attenuation_at(point)
+                sum + light.color() * light.attenuation_at(point)
             })
         })
 }
@@ -368,16 +393,25 @@ fn glow_cone(
     }
 }
 
+/// What covers a line of sight.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Cover<T> {
+    /// One convex brush: it covers all that lies between lines it covers.
+    Brush(T),
+    /// Something that may have gaps.
+    Shape,
+}
+
 // SDK c_pixel_visibility.cpp places a view-parallel rectangle one radius
 // toward the eye. Integrate equal-area cells with the existing collision query.
-fn proxy_fraction<const CONVEX: bool, T: Eq>(
+fn proxy_fraction<T: Eq>(
     eye: glam::Vec3,
     right: glam::Vec3,
     up: glam::Vec3,
     center: glam::Vec3,
     radius: f32,
     aspect: f32,
-    occluder: impl Fn(glam::Vec3) -> Option<T>,
+    occluder: impl Fn(glam::Vec3) -> Option<Cover<T>>,
 ) -> f32 {
     let delta = center - eye;
     if delta.dot(up.cross(right)) <= 0. {
@@ -392,13 +426,11 @@ fn proxy_fraction<const CONVEX: bool, T: Eq>(
     let base = center - delta.normalize() * radius;
     let span = radius * std::f32::consts::FRAC_1_SQRT_2;
     let sample = |x: f32, y: f32| occluder(base + (right * x + up * (y / aspect.max(0.01))) * span);
-    sample_grid(sample, CONVEX)
+    sample_grid(sample)
 }
 
-pub(super) fn sample_grid<T: Eq>(
-    mut sample: impl FnMut(f32, f32) -> Option<T>,
-    convex: bool,
-) -> f32 {
+/// The share of a square's 16 equal cells whose middles nothing covers.
+pub(super) fn sample_grid<T: Eq>(mut sample: impl FnMut(f32, f32) -> Option<Cover<T>>) -> f32 {
     // A single convex brush covering the four outer cell centers also
     // covers every interior sample. Different brushes can leave a gap.
     let corners = [
@@ -407,7 +439,8 @@ pub(super) fn sample_grid<T: Eq>(
         sample(0.75, -0.75),
         sample(0.75, 0.75),
     ];
-    if convex && corners[0].is_some() && corners[1..].iter().all(|c| *c == corners[0]) {
+    if matches!(corners[0], Some(Cover::Brush(_))) && corners[1..].iter().all(|c| *c == corners[0])
+    {
         return 0.;
     }
     let mut count = corners.iter().filter(|c| c.is_none()).count();
@@ -426,40 +459,28 @@ pub(super) fn sample_grid<T: Eq>(
 fn proxy_area_crosses_an_occluding_edge() {
     use glam::Vec3;
     let coverage = |radius, edge| {
-        proxy_fraction::<true, _>(
-            Vec3::ZERO,
-            -Vec3::Y,
-            Vec3::Z,
-            Vec3::X * 100.,
-            radius,
-            1.,
-            |p| (p.y >= edge).then_some(()),
-        )
+        let cover = |p: Vec3| (p.y >= edge).then_some(Cover::Brush(()));
+        let at = Vec3::X * 100.;
+        proxy_fraction(Vec3::ZERO, -Vec3::Y, Vec3::Z, at, radius, 1., cover)
     };
     assert_eq!(coverage(8., 0.), 0.5);
     assert_eq!(coverage(8., 2.), 0.75);
     assert_eq!(coverage(2., 2.), 1.);
     assert_eq!(coverage(2., -2.), 0.);
-    let gap =
-        proxy_fraction::<true, _>(Vec3::ZERO, -Vec3::Y, Vec3::Z, Vec3::X * 100., 8., 1., |p| {
-            (p.y.abs() > 2.).then_some(p.y.is_sign_negative())
-        });
-    assert_eq!(gap, 0.5);
-    let calls = std::cell::Cell::new(0);
-    assert_eq!(
-        proxy_fraction::<true, _>(
-            Vec3::ZERO,
-            -Vec3::Y,
-            Vec3::Z,
-            Vec3::X * 100.,
-            8.,
-            1.,
-            |_| {
-                calls.set(calls.get() + 1);
-                Some(0)
-            }
-        ),
-        0.
-    );
-    assert_eq!(calls.get(), 4);
+    let gap = |cover: fn(bool) -> Cover<bool>| {
+        let both_sides = |p: Vec3| (p.y.abs() > 2.).then_some(cover(p.y.is_sign_negative()));
+        let at = Vec3::X * 100.;
+        proxy_fraction(Vec3::ZERO, -Vec3::Y, Vec3::Z, at, 8., 1., both_sides)
+    };
+    assert_eq!(gap(Cover::Brush), 0.5, "between two brushes");
+    assert_eq!(gap(|_| Cover::Shape), 0.5, "through the middle of a ring");
+    // One brush before the corners hides all; anything else is looked at whole.
+    for (cover, looks) in [(Cover::Brush(()), 4), (Cover::Shape, 16)] {
+        let calls = std::cell::Cell::new(0);
+        let hidden = |_, _| {
+            calls.set(calls.get() + 1);
+            Some(cover)
+        };
+        assert_eq!((sample_grid(hidden), calls.get()), (0., looks));
+    }
 }

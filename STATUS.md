@@ -22,11 +22,16 @@ retail in a corridor of 01 and in seven views of 02, 04, 05 and 06.
 Floors, walls and roofs with bump-lit light maps are as bright as retail's (`cargo test --locked -p source-assets --lib
 lighting`); before, they were up to 44 % too dark in the sun. Measured on the roof of 04 only.
 
-Barney's helmet looks like retail's all the way to the control room. Open on the six station maps, in this order: models
-lit by lamps that are switched off (133 lamps in 23 maps have a switch that models ignore; seen on the frame of
-Kleiner's teleporter on 05, blue in ours, black in retail), the citizen led away on 01 who steps aside in front of the
-door (retail's does not), a shot body beside retail, Kleiner over the level change from 05 to 06 in retail, and
-then every actor, vehicle, poster and animated prop looked at in both games.
+Barney's helmet looks like retail's all the way to the control room.
+
+Models follow the lamps that a map switches, also the static ones: Kleiner's teleporter on 05 is black until its lamp is
+on (`cargo test --locked -p modkit-core -p hl2-bevy --lib -- lighting lamps`). The citizen who is led away on 01 walks
+through the door behind the cop (replay `led-away`). In the opening the train's rails are chrome, and the ball of light
+in the teleporter is hidden by the machine as in retail. All of 2026-12-29, see MODLOG.
+
+Open on the six station maps, in this order: the beams of the opening's teleporter, darker than retail's; a shot body
+beside retail; Kleiner over the level change from 05 to 06 in retail; and then every actor, vehicle, poster and animated
+prop looked at in both games.
 
 The station maps have their actors back (2026-12-28, from the owner's playtest). Since the merge of PR #5 nothing was
 made that only a maker names: 111 `npc_maker`s in 18 campaign maps, cops' manhacks, crabs in canisters. That gives the

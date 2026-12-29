@@ -63,7 +63,7 @@ impl ShellDraw {
 pub(crate) struct ActiveShell {
     state: shells::ShellState,
     parts: Vec<(Entity, Handle<rendering::SourceMaterial>, AlphaMode)>,
-    last_light: Option<(glam::Vec3, u8)>,
+    last_light: Option<(glam::Vec3, modkit_core::lighting::StyleMark, u8)>,
 }
 
 type VmCamQuery<'w, 's> =
@@ -263,8 +263,10 @@ fn sync_shell_materials(
     materials: &mut Assets<rendering::SourceMaterial>,
 ) {
     let alpha_byte = (active.state.alpha() * 255.0).round().clamp(0.0, 255.0) as u8;
-    let refresh = active.last_light.is_none_or(|(last, last_alpha)| {
-        last.distance_squared(active.state.position) >= 1.0 || last_alpha != alpha_byte
+    let refresh = active.last_light.is_none_or(|(last, lamps, last_alpha)| {
+        last.distance_squared(active.state.position) >= 1.0
+            || last_alpha != alpha_byte
+            || lighting.is_some_and(|data| data.styles.changed_since(lamps))
     });
     if !refresh {
         return;
@@ -284,7 +286,8 @@ fn sync_shell_materials(
             };
         }
     }
-    active.last_light = Some((active.state.position, alpha_byte));
+    let lamps = light_state.map(|l| l.mark).unwrap_or_default();
+    active.last_light = Some((active.state.position, lamps, alpha_byte));
 }
 
 fn step_and_draw_shells(

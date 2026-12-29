@@ -297,7 +297,7 @@ fn upload_envmaps(
         .filter_map(|(name, m)| {
             let (cube, path) = m.envmap.as_ref().zip(m.envmap_path.as_ref())?;
             let handle = handles
-                .entry(format!("{path}#cube"))
+                .entry(crate::rendering::cubemaps::cube_key(path))
                 .or_insert_with(|| images.add(cube_image_filtered(cube, filtering)))
                 .clone();
             Some((name.clone(), handle))

@@ -1,7 +1,11 @@
 //! The GPU textures and material definitions of the loaded map, kept for models drawn after the
 //! map load.
 
-use super::{MaterialData, material::gpu_image_filtered};
+use super::{
+    MaterialData,
+    cubemaps::cube_key,
+    material::{cube_image_filtered, gpu_image_filtered},
+};
 use crate::assets::envmap_select::{set_strength, strength_of};
 use bevy::{
     asset::{Assets, Handle},
@@ -70,6 +74,11 @@ impl ModelCache {
         filtering: hl2_ui::config::Filtering,
     ) {
         for (name, mut material) in loaded {
+            if let Some((path, cube)) = material.envmap_path.as_deref().zip(material.envmap.take())
+            {
+                (self.textures.entry(cube_key(path)))
+                    .or_insert_with(|| images.add(cube_image_filtered(&cube, filtering)));
+            }
             let mut upload = |image: Option<std::sync::Arc<source_assets::vtf::GpuImage>>,
                               path: &str,
                               repeat: bool,
@@ -179,6 +188,11 @@ impl ModelCache {
         );
         lit.reflecting(self.reflects(definition))
     }
+    /// The cube a material names, once it is on the GPU.
+    pub(super) fn own_cube(&self, definition: &MaterialData) -> Option<&Handle<Image>> {
+        let path = definition.envmap_path.as_deref().filter(|_| !self.plain)?;
+        self.textures.get(&cube_key(path))
+    }
     /// Whether a late model's material reflects its sample.
     pub(crate) fn reflects(&self, definition: &MaterialData) -> bool {
         let mask = definition.envmap_mask_path.as_ref();
@@ -197,6 +211,11 @@ pub(crate) fn prebuild_materials(
     let mut images = Vec::new();
     let mut definitions = BTreeMap::new();
     for (name, mut material) in loaded {
+        if let Some((path, cube)) = material.envmap_path.as_deref().zip(material.envmap.take())
+            && seen.insert(cube_key(path))
+        {
+            images.push((cube_key(path), cube_image_filtered(&cube, filtering)));
+        }
         let mut convert = |image: Option<Arc<source_assets::vtf::GpuImage>>,
                            path: Option<&str>,
                            repeat: bool,
@@ -304,6 +323,46 @@ mod tests {
         cache.plain = false;
         definition.model_envmap = false;
         assert!(!cache.reflects(&definition));
+    }
+
+    /// A luggage rack set down in play shines like those of the map.
+    #[test]
+    fn a_late_model_reflects_the_cube_it_names() {
+        let rack = MaterialData {
+            envmap_path: Some("train.hdr.vtf".into()),
+            envmap: Some(Arc::new(source_assets::vtf::Cube {
+                size: 1,
+                hdr: false,
+                faces: std::array::from_fn(|_| vec![255; 4]),
+                mips: Vec::new(),
+            })),
+            envmap_mask_path: Some("rack_mask.vtf".into()),
+            ..Default::default()
+        };
+        let loaded = || BTreeMap::from([("rack".to_owned(), rack.clone())]);
+        let filtering = hl2_ui::config::Filtering::Trilinear;
+        let (built, definitions) = prebuild_materials(loaded(), &BTreeSet::new(), filtering);
+        assert_eq!(built.len(), 1);
+        let known = BTreeSet::from([built[0].0.clone()]);
+        let again = prebuild_materials(loaded(), &known, filtering).0;
+        assert!(again.is_empty(), "on the GPU already");
+        let mut images = Assets::<Image>::default();
+        let [mut prebuilt, mut added] = [ModelCache::default(), ModelCache::default()];
+        prebuilt.add_prebuilt_materials(&mut images, built, definitions);
+        added.add_materials(&mut images, loaded());
+        for cache in [&mut prebuilt, &mut added] {
+            let mask = images.add(Image::default());
+            cache.textures.insert("rack_mask.vtf".into(), mask.clone());
+            let draw = |cache: &ModelCache| {
+                let one = bevy::math::Vec4::ONE;
+                super::super::runtime::draw_material(cache, &cache.definitions["rack"], true, one)
+            };
+            let drawn = draw(cache);
+            assert_eq!(drawn.envmap, cache.textures["train.hdr.vtf#cube"]);
+            assert_eq!((drawn.envmap_mask, drawn.envmap_tint.w), (mask, 1.));
+            cache.plain = true;
+            assert_eq!(draw(cache).envmap_tint.w, 0., "plain materials");
+        }
     }
 
     /// Models name their materials in the case of their files, a map in lower case; what comes

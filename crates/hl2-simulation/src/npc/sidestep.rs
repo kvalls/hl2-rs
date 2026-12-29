@@ -37,6 +37,10 @@ const BACK: f32 = -0.6;
 const INSIDE: f32 = 210.;
 /// AI_EPS_CASTS.
 const EPSILON: f32 = 0.1;
+/// A waypoint nearer than this counts as reached where something stands just before it.
+const NEAR_WAYPOINT: f32 = 4. * 12.;
+/// The cosine of a turn too small for a waypoint that is near (COS_HALF_30).
+const SMALL_TURN: f32 = 0.966;
 
 /// Someone on a walk, for the others.
 #[derive(Clone, Copy, Debug)]
@@ -152,12 +156,27 @@ struct Leg {
     distance: f32,
     /// The walk ends there.
     goal: bool,
+    /// The last one on the ground: the goal, or where a jump or a climb begins.
+    last: bool,
     speed: f32,
     /// How far it looks: not past its goal, nor past where it jumps or climbs.
     reach: f32,
 }
 
 impl Leg {
+    /// OnObstructionPreSteer (AdvancePath): a walker who can go `toward` far is as good as at a
+    /// waypoint that is near when that is within half its width of it.
+    fn is_reached(&self, toward: f32, half_width: f32) -> bool {
+        !self.last && self.distance < NEAR_WAYPOINT && self.distance - toward < half_width
+    }
+
+    /// MoveCalcSteer: a small turn waits until the walker is past a waypoint that is near, when
+    /// what stands there, `toward` away, is still far.
+    fn turns_later(&self, toward: f32, way: Vec2) -> bool {
+        let far = self.speed.min(FARTHEST);
+        way.dot(self.direction) > SMALL_TURN && self.distance < far / 3. && toward > far * 2. / 3.
+    }
+
     fn of(actor: &Actor, goal: &Goal) -> Option<Self> {
         let waypoint = goal.route.feet.get(goal.next)?.truncate();
         let to = waypoint - goal.feet.truncate();
@@ -173,6 +192,7 @@ impl Leg {
             direction,
             distance,
             goal: goal.next + 1 >= goal.route.feet.len(),
+            last,
             speed,
             reach: if last { far.min(distance) } else { far },
         })
@@ -236,7 +256,16 @@ pub(super) fn think<W: NpcCollisionWorld>(
     if look.goes_on(&met, goal.tolerance) {
         return Way::Free;
     }
+    let hull = actor.ground.hull;
+    if leg.is_reached(met.toward.length(), (hull.maxs.x - hull.mins.x) * 0.5) {
+        goal.next += 1;
+        return Way::Free;
+    }
     goal.sidestep.way = look.around(&mut goal.sidestep, &met);
+    if (goal.sidestep.direction()).is_some_and(|way| leg.turns_later(met.toward.length(), way)) {
+        goal.sidestep.way = None;
+        return Way::Free;
+    }
     [Way::Closed, Way::Around][usize::from(goal.sidestep.is_aside())]
 }
 

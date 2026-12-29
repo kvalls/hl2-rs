@@ -579,6 +579,7 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
             ((material, lightmap, background, None), surface)
         })
         .collect();
+    let mut prop_lamps = modkit_core::lighting::PropLamps::default();
     let gone = world.removed_static_props.clone();
     let instances = world.model_instances.iter().enumerate();
     for (index, instance) in instances.filter(|(index, _)| !gone.contains(index)) {
@@ -672,21 +673,11 @@ pub fn append_models_lod(world: &mut World, vfs: &Vfs, root_lod: usize) -> Model
             checksum: model.checksum,
             vfs,
             root: &model.root,
+            lamps: &mut prop_lamps,
         };
         append_static_prop_surfaces(world, index, instance, geometry, &mut batches);
     }
-    world.surface_cubemap_probes.clear();
-    world.surfaces = Vec::with_capacity(batches.len());
-    for ((_, _, _, cubemap), surface) in batches {
-        let surface_index = world.surfaces.len();
-        if let Some(origin) = cubemap.and_then(|c| world.cubemap_origins.get(c).copied()) {
-            world.surface_cubemap_probes.insert(surface_index, origin);
-        }
-        world.surfaces.push(surface);
-    }
-    if !world.removed_static_props.is_empty() {
-        static_props::drop_removed(world);
-    }
+    static_props::store(world, batches, prop_lamps);
     append_runtime_looks(world, vfs, &mut report);
     report.physics_solids_loaded = physics_report.0;
     report.surface_materials_loaded = world.surface_materials.len();
@@ -1797,6 +1788,7 @@ mod body_tests {
                     checksum: 0,
                     vfs: &Vfs::default(),
                     root: &root,
+                    lamps: &mut Default::default(),
                 },
                 &mut batches,
             );

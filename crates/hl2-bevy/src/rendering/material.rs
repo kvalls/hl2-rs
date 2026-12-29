@@ -605,6 +605,7 @@ pub struct MaterialKey {
     writes_depth: bool,
     detail: bool,
     bump_lightmap: bool,
+    prop_lamps: bool,
     phong: bool,
     studio_normal: bool,
     clouds: bool,
@@ -637,6 +638,7 @@ impl From<&SourceMaterial> for MaterialKey {
             writes_depth: refract::writes_depth(material) || material.write_z,
             detail: material.detail_params.w > 0.5,
             bump_lightmap: material.lighting.params.y > 0.5,
+            prop_lamps: material.lighting.params.x < 0.5 && material.lighting.params.z > 0.5,
             phong: material.phong,
             studio_normal: material.envmap_saturation.w as u32 & STUDIO_NORMAL_BIT != 0,
             clouds: material.parameters.w == CLOUDS,
@@ -720,6 +722,9 @@ impl bevy::pbr::Material for SourceMaterial {
             }
             if key.bind_group_data.bump_lightmap {
                 fragment.shader_defs.push("SOURCE_BUMP_LIGHTMAP".into());
+            }
+            if key.bind_group_data.prop_lamps {
+                fragment.shader_defs.push("SOURCE_PROP_LAMPS".into());
             }
             if let Some(Some(target)) = fragment.targets.first_mut() {
                 if key.bind_group_data.masked_refract {

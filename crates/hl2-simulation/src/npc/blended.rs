@@ -209,18 +209,23 @@ fn arrival_yaw(goal: &Goal, waypoints: &[Vec3]) -> Option<f32> {
     })
 }
 
-/// The root motion's time this tick covers: `dt` at the playback rate, less what the motor holds
-/// back (nothing for an actor without the blended motor). Full speed is the directional ground
-/// speed (`tracks::ground_ratio`). Updates the goal's motor.
-pub(super) fn motion_time<W: NpcCollisionWorld>(
-    (world, query): (&W, Query<'_>),
+/// How fast the played sequence carries its actor.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Pace {
+    /// Straight ahead.
+    forward: f32,
+    /// The share of that in the direction the actor walks in (`tracks::ground_ratio`).
+    ratio: f32,
+}
+
+/// The speed the walk would like to go at now (MoveCalcBaseGoal): the directional ground speed.
+/// Updates the goal's motor.
+pub(super) fn pace(
     actor: &Actor,
     goal: &mut Goal,
     track: &RootMotion,
-    dt: f32,
-) -> Result<f32, GoalBlockReason> {
+) -> Result<Pace, GoalBlockReason> {
     let ratio = super::tracks::ground_ratio(actor, goal, track);
-    let full = dt * actor.playback_rate;
     let duration = track
         .duration()
         .map_err(|e| GoalBlockReason::RootMotion(e.to_string()))?;
@@ -230,10 +235,23 @@ pub(super) fn motion_time<W: NpcCollisionWorld>(
         .position
         .x;
     let forward = cycle * actor.scale * actor.playback_rate / duration;
-    let ideal = forward * ratio;
-    goal.motor.ideal = ideal;
+    goal.motor.ideal = forward * ratio;
+    Ok(Pace { forward, ratio })
+}
+
+/// The root motion's time this tick covers: `dt` at the playback rate, less what the motor holds
+/// back (nothing for an actor without the blended motor). Updates the goal's motor.
+pub(super) fn motion_time<W: NpcCollisionWorld>(
+    (world, query): (&W, Query<'_>),
+    actor: &Actor,
+    goal: &mut Goal,
+    Pace { forward, ratio }: Pace,
+    dt: f32,
+) -> f32 {
+    let full = dt * actor.playback_rate;
+    let ideal = goal.motor.ideal;
     if !ideal.is_finite() || ideal <= 0. || dt <= 0. {
-        return Ok(full);
+        return full;
     }
     let waypoints = goal.route.feet.get(goal.next..).unwrap_or(&[]);
     let Some(rule) = actor.accel else {
@@ -241,7 +259,7 @@ pub(super) fn motion_time<W: NpcCollisionWorld>(
         let path: f32 = legs.map(|(a, b)| a.truncate().distance(b.truncate())).sum();
         goal.motor.time_left = Some(path / ideal);
         goal.motor.speed = ideal;
-        return Ok(full * ratio);
+        return full * ratio;
     };
     slopes::tick(world, actor, goal, query, (ideal, dt));
     let current = goal.motor.speed;
@@ -265,7 +283,7 @@ pub(super) fn motion_time<W: NpcCollisionWorld>(
     goal.motor.time_left = Some(step.left);
     goal.motor.slowing |= step.slowing;
     goal.motor.facing = step.facing;
-    Ok(full * (step.distance / (forward * dt)).clamp(0., ratio.max(1.)))
+    full * (step.distance / (forward * dt)).clamp(0., ratio.max(1.))
 }
 
 /// Lays the script and reads this tick off it.

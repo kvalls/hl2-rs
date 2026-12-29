@@ -4,17 +4,23 @@
 //! Behavior follows the retail engine light cache (reviewed privately): leaf
 //! ambient samples weighted by 1/(d^2+1), world lights with falloff, style and a
 //! world-only visibility trace, the strongest few kept as local lights and the
-//! rest folded into the cube, and the optional ambient boost. The per-vertex
-//! evaluation matches the SDK vertex shader (ambient cube, N.L or half-Lambert,
-//! distance and spot attenuation).
+//! rest folded into the cube ([`layers`]), and the optional ambient boost. The
+//! per-vertex evaluation matches the SDK vertex shader (ambient cube, N.L or
+//! half-Lambert, distance and spot attenuation).
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
 mod accel;
 mod average;
 mod brushes;
+mod layers;
+mod prop_lamps;
+mod styles;
 pub use accel::LightingIndex;
 pub use average::LightAverage;
+pub use layers::{KeptLight, Reach};
+pub use prop_lamps::PropLamps;
+pub use styles::{StyleMark, StyleValues};
 
 /// Retail cvar defaults (r_worldlights, r_worldlightmin, r_ambientmin,
 /// r_ambientfraction) and the literal boost clamp.
@@ -125,6 +131,9 @@ pub struct LightingData {
     /// Pre-filtered light ranges and brush bounds preserving exact `state_at` output.
     #[serde(skip)]
     pub index: Option<LightingIndex>,
+    /// What the light styles are worth now. Copies of the data follow the same values.
+    #[serde(skip)]
+    pub styles: std::sync::Arc<StyleValues>,
 }
 /// One visibility trace's segment, its last open leaf and its node budget.
 struct Walk {
@@ -184,7 +193,11 @@ pub enum ShaderLightKind {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ShaderLight {
     pub kind: ShaderLightKind,
-    pub color: Vec3,
+    /// At full brightness: what selection, smoothing and the ambient boost go by.
+    pub intensity: Vec3,
+    /// How much of that it gives now, by its light style (retail engine.dll 0x10131150).
+    #[serde(default = "full_strength")]
+    pub strength: f32,
     pub position: Vec3,
     /// Spot axis, or the direction light travels for directional lights.
     pub direction: Vec3,
@@ -194,6 +207,9 @@ pub struct ShaderLight {
     /// (cos - outer) / (inner - outer), raised to `exponent`.
     pub inner: f32,
     pub outer: f32,
+}
+fn full_strength() -> f32 {
+    1.
 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct LightState {
@@ -206,6 +222,9 @@ pub struct LightState {
     /// Selection importance of each local light: luminance(intensity) * ratio.
     #[serde(default)]
     pub importance: Vec<f32>,
+    /// By which [`LightingData::styles`] tells whether one of its lamps has changed since.
+    #[serde(skip)]
+    pub mark: StyleMark,
 }
 /// Whether a dynamic light reaches the 32 x 32 x 128 light-cache cell around `point`
 /// (retail engine.dll 0x101d71a0 cell, 0x1026b870 squared box distance <= radius^2).
@@ -520,7 +539,8 @@ impl LightingData {
             .is_some_and(|leaf| leaf.sky_faces.iter().any(|face| point_on_face(face, hit)))
             .then_some(fraction * SKY_TRACE)
     }
-    /// LightIntensityAndDirectionAtPoint: (ratio, unit direction toward light).
+    /// LightIntensityAndDirectionAtPoint of a light at full brightness: (ratio, unit direction
+    /// toward light).
     fn intensity_at(&self, light: &WorldLight, point: Vec3) -> Option<(f32, Vec3)> {
         if light.kind == EmitType::Sky {
             return self
@@ -550,7 +570,6 @@ impl LightingData {
             EmitType::Quake => (light.attenuation[1] - distance).max(0.),
             _ => 1.,
         };
-        // Styled lights are treated as switched on at their authored brightness.
         let ratio = falloff;
         if !ratio.is_finite() || ratio <= 0. {
             return None;
@@ -567,189 +586,6 @@ impl LightingData {
             }
         }
         Some((ratio, direction))
-    }
-    /// Retail ComputeStaticLightingState for one illumination origin.
-    pub fn state_at(&self, point: Vec3) -> LightState {
-        let point = self.open_sample(point);
-        let mut state = LightState::default();
-        let leaf = self.leaf_at(point);
-        let leaf_ambient = leaf.is_some();
-        if let Some(leaf) = leaf {
-            state.ambient = self.leaf_ambient(leaf, point);
-        }
-        let mut kept = [(0usize, 0f32); MAX_LOCAL_LIGHTS];
-        let mut kept_len = 0usize;
-        let mut sky_seen = false;
-        if let Some(idx) = &self.index {
-            let candidates = if leaf_ambient {
-                &idx.active_lights
-            } else {
-                &idx.all_lights
-            };
-            for cand in candidates {
-                if cand.is_sky {
-                    if sky_seen {
-                        continue;
-                    }
-                } else if (cand.origin - point).length_squared() > cand.max_dist_sq {
-                    continue;
-                }
-                self.accumulate_light(
-                    point,
-                    cand.index,
-                    &mut state,
-                    &mut kept,
-                    &mut kept_len,
-                    &mut sky_seen,
-                );
-            }
-        } else {
-            for (index, light) in self.lights.iter().enumerate() {
-                if leaf_ambient && light.flags & DWL_FLAGS_INAMBIENTCUBE != 0 {
-                    continue;
-                }
-                if light.kind == EmitType::Sky && sky_seen {
-                    continue;
-                }
-                self.accumulate_light(
-                    point,
-                    index,
-                    &mut state,
-                    &mut kept,
-                    &mut kept_len,
-                    &mut sky_seen,
-                );
-            }
-        }
-        if kept_len > 0 {
-            state.lights.reserve_exact(kept_len);
-            state.sources.reserve_exact(kept_len);
-            state.importance.reserve_exact(kept_len);
-            for &(index, lum) in &kept[..kept_len] {
-                if let Some(shader) = shader_light(&self.lights[index]) {
-                    state.lights.push(shader);
-                    state.sources.push(index);
-                    state.importance.push(lum);
-                }
-            }
-        }
-        state
-    }
-    fn accumulate_light(
-        &self,
-        point: Vec3,
-        index: usize,
-        state: &mut LightState,
-        kept: &mut [(usize, f32); MAX_LOCAL_LIGHTS],
-        kept_len: &mut usize,
-        sky_seen: &mut bool,
-    ) {
-        let light = &self.lights[index];
-        let Some((ratio, direction)) = self.intensity_at(light, point) else {
-            return;
-        };
-        if light.kind == EmitType::Sky {
-            *sky_seen = true;
-        }
-        let lum = luminance(light.intensity) * ratio;
-        let mut ambient = Some((index, ratio, direction));
-        if light.kind == EmitType::Surface || lum >= WORLD_LIGHT_MIN {
-            if *kept_len < MAX_LOCAL_LIGHTS {
-                kept[*kept_len] = (index, lum);
-                *kept_len += 1;
-                ambient = None;
-            } else if let Some(weakest) = kept[..*kept_len]
-                .iter()
-                .enumerate()
-                .filter(|(_, (_, l))| *l < lum)
-                .min_by(|a, b| a.1 .1.total_cmp(&b.1 .1))
-                .map(|(i, _)| i)
-            {
-                let (evicted, evicted_lum) = std::mem::replace(&mut kept[weakest], (index, lum));
-                let old = &self.lights[evicted];
-                let ratio = evicted_lum / luminance(old.intensity);
-                let direction = if old.kind == EmitType::Sky {
-                    -old.normal
-                } else {
-                    (old.origin - point).normalize_or_zero()
-                };
-                ambient = Some((evicted, ratio, direction));
-            }
-        }
-        if let Some((index, ratio, direction)) = ambient {
-            let light = &self.lights[index];
-            let scale = angular(light, direction) * ratio;
-            add_to_cube(&mut state.ambient, light.intensity, direction, scale);
-        }
-    }
-    /// Retail ComputeDynamicLighting for one entity light (engine.dll 0x101d54a0 ->
-    /// 0x101d5cf0 with the dynamic flags): skipped when the light is farther than its
-    /// radius from the 32 x 32 x 128 light-cache cell around `point`; the ratio at
-    /// `point` is the bare falloff (no radius test, no visibility trace); the light
-    /// always takes a local slot, evicting the weakest light into the ambient cube.
-    pub fn add_dynamic(&self, state: &mut LightState, point: Vec3, light: &WorldLight) {
-        if !dynamic_reaches(point, light) {
-            return;
-        }
-        let delta = light.origin - point;
-        let distance_squared = delta.length_squared();
-        let [c, l, q] = light.attenuation;
-        let ratio = 1. / (q * distance_squared + l * distance_squared.sqrt() + c);
-        if !ratio.is_finite()
-            || ratio <= 0.
-            || light.intensity.max_element() * ratio < WORLD_LIGHT_MIN
-        {
-            return;
-        }
-        let Some(shader) = shader_light(light) else {
-            return;
-        };
-        let importance = luminance(light.intensity) * ratio;
-        if state.lights.len() < MAX_LOCAL_LIGHTS {
-            state.lights.push(shader);
-            state.sources.push(DYNAMIC_SOURCE);
-            state.importance.push(importance);
-            return;
-        }
-        // The eviction threshold is 100000 for dynamic lights instead of their own importance.
-        let Some(weakest) = state
-            .importance
-            .iter()
-            .enumerate()
-            .filter(|(_, i)| **i < 100_000.)
-            .min_by(|a, b| a.1.total_cmp(b.1))
-            .map(|(i, _)| i)
-        else {
-            return;
-        };
-        let old = std::mem::replace(&mut state.lights[weakest], shader);
-        let old_source = std::mem::replace(&mut state.sources[weakest], DYNAMIC_SOURCE);
-        let old_importance = std::mem::replace(&mut state.importance[weakest], importance);
-        let ratio = old_importance / luminance(old.color);
-        match self.lights.get(old_source) {
-            Some(world) if world.kind == EmitType::Sky => {
-                let direction = -world.normal;
-                add_to_cube(
-                    &mut state.ambient,
-                    world.intensity,
-                    direction,
-                    angular(world, direction) * ratio,
-                );
-            }
-            Some(world) => {
-                let direction = (world.origin - point).normalize_or_zero();
-                add_to_cube(
-                    &mut state.ambient,
-                    world.intensity,
-                    direction,
-                    angular(world, direction) * ratio,
-                );
-            }
-            None => {
-                let direction = (old.position - point).normalize_or_zero();
-                add_to_cube(&mut state.ambient, old.color, direction, ratio);
-            }
-        }
     }
     /// Draw-time ambient boost for models with STUDIOHDR_FLAGS_AMBIENT_BOOST.
     pub fn boost(&self, state: &mut LightState, origin: Vec3) {
@@ -773,7 +609,7 @@ impl LightingData {
                 } else {
                     1.
                 };
-                boost_luminance(light.color * falloff)
+                boost_luminance(light.intensity * falloff)
             })
             .sum();
         let threshold = AMBIENT_FRACTION * direct;
@@ -852,7 +688,8 @@ fn shader_light(light: &WorldLight) -> Option<ShaderLight> {
     }
     Some(ShaderLight {
         kind,
-        color: light.intensity,
+        intensity: light.intensity,
+        strength: 1.,
         position: light.origin,
         direction: light.normal,
         attenuation,
@@ -887,6 +724,10 @@ fn point_on_face(polygon: &[Vec3], point: Vec3) -> bool {
     true
 }
 impl ShaderLight {
+    /// The light it gives now.
+    pub fn color(&self) -> Vec3 {
+        self.intensity * self.strength
+    }
     /// SDK VertexAttenInternal.
     pub fn attenuation_at(&self, point: Vec3) -> f32 {
         if self.kind == ShaderLightKind::Directional {
@@ -940,7 +781,7 @@ impl LightState {
         self.lights
             .iter()
             .fold(self.ambient_light(normal), |sum, light| {
-                sum + light.color
+                sum + light.color()
                     * light.cosine(point, normal, half_lambert)
                     * light.attenuation_at(point)
             })
@@ -973,8 +814,7 @@ mod tests {
             ambient: Vec::new(),
             lights: Vec::new(),
             dynamic_minlight: 1.,
-            brushes: Vec::new(),
-            index: None,
+            ..Default::default()
         }
     }
     pub(super) fn point_light(origin: Vec3, intensity: f32) -> WorldLight {
@@ -1220,7 +1060,8 @@ mod tests {
             ],
             lights: vec![ShaderLight {
                 kind: ShaderLightKind::Point,
-                color: Vec3::splat(100.),
+                intensity: Vec3::splat(100.),
+                strength: 1.,
                 position: Vec3::new(0., 0., 10.),
                 direction: Vec3::ZERO,
                 attenuation: [0., 0., 1.],
@@ -1230,6 +1071,7 @@ mod tests {
             }],
             sources: vec![0],
             importance: vec![1.],
+            ..Default::default()
         };
         assert_eq!(state.ambient_light(Vec3::NEG_X), Vec3::Y);
         let up = state.vertex_light(Vec3::ZERO, Vec3::Z, false);
@@ -1323,7 +1165,7 @@ mod tests {
             }],
             dynamic_minlight: 1.,
             brushes: Vec::new(),
-            index: None,
+            ..Default::default()
         };
         data.build_index();
 

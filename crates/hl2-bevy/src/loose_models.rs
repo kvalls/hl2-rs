@@ -17,6 +17,7 @@ use bevy::prelude::{
     Mesh, Mesh3d, MeshMaterial3d, Plugin, PostUpdate, Query, Res, ResMut, Resource, Transform,
     TransformSystems, Vec3, Visibility, With, resource_exists,
 };
+use modkit_core::lighting::StyleMark;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
@@ -73,8 +74,8 @@ pub type Triangles = Arc<[[glam::Vec3; 3]]>;
 struct Shown {
     model: String,
     draws: Vec<(Entity, Handle<SourceMaterial>)>,
-    /// Where it was lit last.
-    lit: Option<glam::Vec3>,
+    /// Where it was lit last, and by which lamps.
+    lit: Option<(glam::Vec3, StyleMark)>,
     tint: [f32; 3],
 }
 
@@ -181,13 +182,18 @@ fn present(
                 visibility.set_if_neq(seen);
             }
         }
-        let moved = (shown.lit).is_none_or(|at| at.distance_squared(wanted.origin) >= 1.);
-        if !moved && shown.tint == wanted.tint {
+        let lighting = game.world.lighting.as_deref();
+        let outdated = (shown.lit).is_none_or(|(at, lamps)| {
+            at.distance_squared(wanted.origin) >= 1.
+                || lighting.is_some_and(|l| l.styles.changed_since(lamps))
+        });
+        if !outdated && shown.tint == wanted.tint {
             continue;
         }
-        (shown.lit, shown.tint) = (Some(wanted.origin), wanted.tint);
-        let light = (game.world.lighting.as_deref())
-            .map(|l| rendering::ModelLighting::from_state(&l.state_at(wanted.origin), false));
+        let light = lighting.map(|l| l.state_at(wanted.origin));
+        let lamps = light.as_ref().map(|l| l.mark).unwrap_or_default();
+        (shown.lit, shown.tint) = (Some((wanted.origin, lamps)), wanted.tint);
+        let light = light.map(|l| rendering::ModelLighting::from_state(&l, false));
         for (_, material) in &shown.draws {
             if let Some(mut material) = materials.get_mut(material) {
                 if let Some(light) = &light {

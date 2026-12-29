@@ -295,6 +295,11 @@ pub(crate) struct Batch {
     pub(crate) cell: Option<[i32; 3]>,
 }
 impl Batch {
+    /// Whether it has static props with lamps that something switches: their vertices name these
+    /// (`modkit_core::lighting::PropLamps`) where other surfaces have light map coordinates.
+    fn has_lamps(&self) -> bool {
+        self.light_uvs.iter().any(|[_, count]| *count > 0.)
+    }
     fn reserve_for(&mut self, surface: &Surface) {
         let verts = surface.vertices.len();
         self.positions.reserve(verts);

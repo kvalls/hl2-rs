@@ -181,8 +181,8 @@ pub struct Effects {
     /// Gib draws by gib id: entity, its own material (lighting and fade alpha) and the
     /// material's authored alpha mode.
     gibs: BTreeMap<u64, Vec<(Entity, Handle<rendering::SourceMaterial>, AlphaMode)>>,
-    /// Lighting origin and alpha last applied per gib.
-    gib_state: BTreeMap<u64, (glam::Vec3, u8)>,
+    /// Lighting origin, lamps and alpha last applied per gib.
+    gib_state: BTreeMap<u64, (glam::Vec3, modkit_core::lighting::StyleMark, u8)>,
     gib_draws: usize,
     grenades: BTreeMap<u64, Vec<Entity>>,
     /// Stuck crossbow bolt model instances by StuckBolt id.
@@ -223,6 +223,7 @@ pub struct Effects {
     sun_quads: usize,
     sun_visibility: hl2_simulation::env_lightglow::Visibility,
     light_visibility: hl2_simulation::env_lightglow::Visibility,
+    sprite_visibility: hl2_simulation::env_lightglow::Visibility,
     sun_blocked_samples: usize,
     sun_time: f64,
     pub(crate) sun_depth: sun_depth::Depth,
@@ -241,7 +242,7 @@ impl Effects {
         self.materials.get(name).cloned()
     }
     pub fn report(&self) -> serde_json::Value {
-        serde_json::json!({"sun_quads":self.sun_quads,"sky_blocked_samples":self.sky_blocked_samples,"sun_visibility":self.sun_visibility.fractions,"lightglow_visibility":self.light_visibility.fractions,"sun_blocked_samples":self.sun_blocked_samples,"dust_quads":self.dust_quads.len(),"smoke_quads":self.smoke.quads.shown().len(),"sprite_draws":self.draws,"pooled_quads":self.quads.counts().0,"batched_quads":self.quads.counts().1,
+        serde_json::json!({"sun_quads":self.sun_quads,"sky_blocked_samples":self.sky_blocked_samples,"sun_visibility":self.sun_visibility.fractions,"lightglow_visibility":self.light_visibility.fractions,"sprite_visibility":self.sprite_visibility.fractions,"sun_blocked_samples":self.sun_blocked_samples,"dust_quads":self.dust_quads.len(),"smoke_quads":self.smoke.quads.shown().len(),"sprite_draws":self.draws,"pooled_quads":self.quads.counts().0,"batched_quads":self.quads.counts().1,
             "viewmodel_sprite_draws":self.viewmodel_draws,"stuck_bolt_draws":self.stuck.len(),
             "grenade_draws":self.grenade_draws,"gib_draws":self.gib_draws,"shells_ejected":self.shells_ejected,"shell_draws":self.shell_draws,"decal_draws":self.mark_draws,"pose_mismatches":self.pose_mismatches, "observed_decals":self.observed_decals,"observed_grenades":self.observed_grenades,
             "muzzle_flashes":self.source.muzzle.flashes,"tracers":self.source.muzzle.tracers_made,

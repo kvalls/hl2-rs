@@ -43,6 +43,7 @@ impl Effects {
             sun_quads: 0,
             sun_visibility: Default::default(),
             light_visibility: Default::default(),
+            sprite_visibility: Default::default(),
             sun_blocked_samples: 0,
             sun_time: 0.,
             sun_depth: Default::default(),
