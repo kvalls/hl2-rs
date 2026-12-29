@@ -119,7 +119,7 @@ fn prepare_multiplier(
     gains: &[u8; 511],
 ) {
     let scale = if double { 2. } else { 1. };
-    for pixel in rgba.chunks_exact_mut(4) {
+    for pixel in rgba.as_chunks_mut::<4>().0 {
         let opacity = (f32::from(pixel[3]) / 255. * alpha).clamp(0., 1.);
         for (byte, color) in pixel[..3].iter_mut().zip(tint) {
             let value = (f32::from(*byte) * color).clamp(0., 255.);
@@ -304,7 +304,9 @@ mod tests {
         assert_eq!(picture.frames.len(), 1);
         let frame = &picture.frames[0].0;
         assert_eq!((frame.width, frame.height), (512, 512));
-        assert!(frame.rgba.chunks_exact(4).any(|p| p[0] < 188 && p[1] > 188));
+        let (pixels, remainder) = frame.rgba.as_chunks::<4>();
+        assert!(remainder.is_empty());
+        assert!(pixels.iter().any(|p| p[0] < 188 && p[1] > 188));
     }
 
     #[test]
