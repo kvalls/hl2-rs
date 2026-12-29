@@ -1,5 +1,25 @@
 # MODLOG
 
+## 2026-12-29 - Session 94 packaged water comparison
+
+- Agent/model — Codex desktop, `gpt-6.3-astra`, session 94.
+- Changed — Recorded the combined Windows release check for `9ef283e9`. No runtime edits.
+- Why — The depth test isolates spray alpha. It cannot show how the rendered plume looks.
+- Tested how — Verified the executable and 21 shaders. Repeated the fixed-eye wet miss on
+  `d1_canals_06` with identical inputs and settings, comparing ticks 124 and 132 with the
+  previous package and corresponding phases of the retail swing. Ran `scripts/checks/replays.py`
+  with `ONLY=airboat`, `JOBS=1` and the same package.
+- Result — One swing, one splash cue, no dry impact, no failed mixer requests. The upper spray
+  was more transparent in the later image. The airboat moved 1,288 units and reached 600.88
+  units per second, slowed to 18.07, then let the player exit 76 units away. No differences
+  from expected outcomes.
+- Still broken or not tested — The first sample was brighter and the center still washes out.
+  The shared package contains other changes. The particle age, exposure and swing pose may
+  differ. The same 76 missing VOX words and a Bevy resource warning persist. Playback was muted.
+  Listening, wet hits against a target, slime and the moving Station 05 camera are **not tested**.
+- Next — Compare lighting at a fixed particle age and inspect the scripted Station 05 splash
+  as the camera moves. Keep those checks separate from driving, hit detection and cue dispatch.
+
 ## 2026-12-29 - Session 94 water spray near the camera
 
 - Agent/model — Codex desktop, `gpt-6.3-astra`, session 94 including the independent review.

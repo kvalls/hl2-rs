@@ -47,8 +47,10 @@ press did. The package spray has a much brighter center and more visible straigh
 Revision `9ef283e9` adds the missing fade to the eight spray particles. It uses forward depth
 from 16 to 64 units and leaves the ripple and streaks alone (DESIGN 14z-z77f).
 The same five packages passed 3,343 regular tests (234 ignored) and ten focused installed
-checks. Formatting, architecture and strict all-target Clippy passed. Repeat the controlled
-miss before drawing a conclusion about the brightness. On Station 05, check the moving
+checks. Formatting, architecture and strict all-target Clippy passed. A combined Windows
+package repeated the wet miss with identical inputs. The later upper spray was more transparent
+but the first sample was brighter. The center still washes out. The airboat replay passed
+with zero expected outcome differences. On Station 05, check the moving
 `viewcontrol_ickycam` during `splash_icky` separately. The camera starts 0.4 seconds earlier.
 
 Every replay and every walk through a map fails by itself (2026-12-29, owner's decision) when its log names something the
