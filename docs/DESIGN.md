@@ -4528,6 +4528,18 @@ Source's Sprite shader reads and writes without sRGB unless the material says `$
 - Limits: glass or smoke in front of a sprite no longer dims it. Sprites that blend by alpha (`$spriterendermode` 1, 2, 4, 8) still do so in linear light.
 - Validation: unit tests (which materials, the order of the draws); the opening's beams, street lamps, the sun and a spotlight beside retail; frame time on the plaza, in the lab and in the opening; all replays and pictures.
 
+14z-z73. Check the monk's decisions separately from the actor (2026-12-29)
+
+Keep the existing monk decisions and schedule definitions together in `ai/monk.rs`.
+Use an isolated context for enemy distance, height, danger, ammunition and aim.
+Leave the shared humanoid, weapons, speech, map inputs and schedule registration unchanged.
+
+Compare the thresholds with Source SDK `game/server/hl2/npc_monk.cpp` and static server
+evidence. Run `cargo test --locked -p hl2-simulation --lib ai::monk` for the retreat and
+reload boundaries, gun stance, zombie counts, default aim probability, a failed retreat
+and schedule parsing. A separate integration needs to check timed walking, weapon
+ownership, firing events and speech in the game.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.
