@@ -5,6 +5,8 @@ use anyhow::{ensure, Context, Result};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
+pub mod triggers;
+
 const VERSION: u32 = 1;
 
 #[derive(Debug, Serialize, Deserialize)]
