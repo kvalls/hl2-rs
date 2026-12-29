@@ -15,6 +15,8 @@ const START_ON: u32 = 64;
 const GLOW: u32 = 128;
 const SILENT: u32 = 256;
 const DIRECTIONAL: u32 = 512;
+/// What DoSpark plays, for the map's sound preload.
+pub const SOUND: &str = "DoSpark";
 /// The glow temp sprite (te GlowSprite: life 0.2 s, scale 1.5, brightness 25).
 pub const GLOW_MATERIAL: &str = "sprites/glow01";
 /// Bursts kept for the host, which reads those newer than the last serial it drew.
@@ -199,7 +201,7 @@ impl crate::entities::Scene {
             self.sounds.push(crate::sounds::SoundRequest {
                 origin: Some(origin),
                 emitter: Some(crate::sounds::entity_emitter(id)),
-                .."DoSpark".into()
+                ..SOUND.into()
             });
         }
         self.fire(id, "OnSpark", id);

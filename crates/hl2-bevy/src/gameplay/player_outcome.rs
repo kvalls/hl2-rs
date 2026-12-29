@@ -22,7 +22,10 @@ impl Gameplay {
             }
         }
         for info in infos {
-            if info.amount < 0. {
+            if info.to_health {
+                self.player_damage
+                    .set_health(&mut self.inventory, info, !invulnerable);
+            } else if info.amount < 0. {
                 if self.inventory.health > 0. {
                     self.inventory.health = (self.inventory.health - info.amount).min(100.);
                 }

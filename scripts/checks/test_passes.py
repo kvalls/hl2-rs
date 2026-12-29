@@ -162,10 +162,11 @@ class SharedState(unittest.TestCase):
 
     def test_unknown_files_count_and_unread_ones_do_not(self):
         base = self.state()
-        for path in ("cfg/plan.json", "new-folder/data.bin", "test-inputs/routes/a.json", "profiles/test.json"):
+        for path in ("cfg/plan.json", "new-folder/data.bin", "test-inputs/objectives/a.json", "profiles/test.json"):
             self.assertNotEqual(self.state({path: "1"}), base, path)
         for path in ("MODLOG.md", "docs/a.json", "crates/hl2-ui/src/lib.rs", "test-inputs/a.json",
-                     "test-inputs/expected/a.json", "scripts/checks/replays.py", "Cargo.lock"):
+                     "test-inputs/expected/a.json", "test-inputs/routes/a.json", "test-inputs/expected/gaps/a.json",
+                     "scripts/checks/replays.py", "Cargo.lock"):
             self.assertEqual(self.state({path: "1"}), base, path)
 
     def test_installed_files_count_by_size_and_time(self):
@@ -218,6 +219,9 @@ class Reads(unittest.TestCase):
                 (repo / "own/out.json").read_text(encoding="utf-8")
                 os.listdir(repo / "inputs")
                 self.assertEqual(passes.USED.files, {"inputs/"})
+                # What an earlier run wrote names the plan too, and is none of the inputs.
+                passes.record_launch(repo, ["--map", "a", "--io-trace", "own/out.json"])
+                self.assertEqual((passes.USED.files, passes.USED.about), ({"inputs/"}, {"map"}))
                 passes.record_launch(repo, ["--map", "a", "--movement-script", "inputs/a.json"])
                 self.assertEqual(passes.USED.files, {"inputs/", "inputs/a.json", "inputs/plan.json"})
                 self.assertEqual(passes.USED.about, {"map", "console"})
@@ -245,6 +249,8 @@ class Changed(unittest.TestCase):
             ("test-inputs/bevy-door.json", False, True, False, True),
             ("test-inputs/expected/bevy-door.json", False, True, False, False),
             ("test-inputs/expected/windows/bevy-door.json", False, False, False, False),
+            ("test-inputs/expected/gaps/d1_a_01.json", False, False, False, False),
+            ("test-inputs/routes/d1_a_01.json", False, False, False, False),
             ("scripts/checks/replays.py", False, False, True, False),
         ):
             checks = (self.MENU, self.PLAY, self.SHADOWS, self.COVERAGE)

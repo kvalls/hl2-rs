@@ -110,3 +110,36 @@ fn shoot(
         Vec3::ZERO,
     );
 }
+
+/// `!activator` in what a death brings about is the killer (CAI_BaseNPC::CleanupOnDeath).
+#[test]
+fn a_death_names_its_killer() {
+    let npc = |class: &str, more: &[(&str, &str)]| modkit_core::Entity {
+        properties: [("classname", class)]
+            .iter()
+            .chain(more)
+            .map(|&(key, value)| (key.into(), value.into()))
+            .collect(),
+    };
+    let world = World {
+        entities: vec![
+            npc("npc_citizen", &[("OnDeath", "!activator,SetHealth,7,0,-1")]),
+            npc("npc_metropolice", &[]),
+        ],
+        ..Default::default()
+    };
+    let mut scene = Scene::new(&world);
+    let mut physics = Physics::new(&world);
+    scene.entity_damage.push(super::hits::entity_damage(
+        0,
+        1000.,
+        crate::player_damage::DMG_BULLET,
+        (Vec3::X, Vec3::ZERO),
+        super::Attacker::Entity(1),
+    ));
+    let damage = std::mem::take(&mut scene.entity_damage);
+    Inventory::default().apply_projectile_damage(damage, &world, &mut scene, &mut physics);
+    assert!(scene.states[0].killed);
+    scene.tick(&world, Vec3::ZERO, 0.015);
+    assert_eq!(scene.states[1].value, 7.);
+}

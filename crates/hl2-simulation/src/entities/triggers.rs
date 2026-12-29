@@ -107,7 +107,8 @@ impl Scene {
         true
     }
 
-    /// TakeDamage from an entity that is no attacker: a trigger_hurt, a point_hurt.
+    /// TakeDamage from a trigger_hurt or a point_hurt. It is the attacker itself, whom damage
+    /// filters ask for: d3_c17_09's Barney can be hurt by `barney_pointhurt` and nothing else.
     pub(super) fn damage_from(&mut self, id: usize, target: usize, amount: f32, kind: u32) {
         let origin = self.states[id].origin;
         if target == PLAYER {
@@ -122,7 +123,7 @@ impl Scene {
             dissolve: false,
             direction: Vec3::ZERO,
             origin,
-            attacker: crate::projectiles::Attacker::None,
+            attacker: crate::projectiles::Attacker::Entity(id),
         });
     }
 

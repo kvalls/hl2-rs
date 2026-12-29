@@ -1324,7 +1324,7 @@ impl Inventory {
                         let origin = scene.states[id].origin;
                         hits::flame_out(scene, id, origin, true);
                         self.kills += 1;
-                        scene.fire(id, "OnDeath", usize::MAX);
+                        scene.fire(id, "OnDeath", damage.attacker.activator());
                         scene.record_npc_death(id, damage.attacker);
                         hits::npc_death_force(scene, id, &damage);
                         hits::remove_killed(scene, entity, id);

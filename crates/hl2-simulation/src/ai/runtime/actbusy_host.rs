@@ -165,7 +165,7 @@ impl<'a> HintSearch<'a> {
         let free =
             |hint: &usize| !gone(*hint) && self.locks.get(hint).is_none_or(|&holder| holder == id);
         let room = |hint: &HintCandidate| hint.has_room(|at| self.clear(id, player, at));
-        busy.candidate = if busy.leaving {
+        let picked = if busy.leaving {
             find_exit_hint(self.hints, state, room, roll)
         } else if let Some(hint) = busy.forced_hint.filter(free) {
             named_hint(self.hints, self.anims, hint)
@@ -182,6 +182,10 @@ impl<'a> HintSearch<'a> {
                 roll,
             )
         };
+        // A spot meant for others (a post for cops among benches) has no animation for this one,
+        // who looks again next time (CAI_ActBusyBehavior::HasAnimForActBusy).
+        busy.candidate =
+            picked.filter(|hint| hint.exit || scene.actor_plays(world, id, hint.anim.busy_label()));
     }
 }
 

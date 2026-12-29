@@ -1,0 +1,5 @@
+{
+  "models": {
+    "models/props_wasteland/bridge_railing.mdl: PHY/MDL checksum mismatch; using render collision fallback": "the installed collision file belongs to another build of the model"
+  }
+}

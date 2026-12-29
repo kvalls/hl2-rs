@@ -1,0 +1,8 @@
+{
+  "inputs": {
+    "logic_choreographed_scene.LOOKAT:missing-target: scenes/trainyard/alyx_greet03.vcd mark_alyx_look_door": "the map has no entity of that name; retail's Alyx finds none either"
+  },
+  "textures": {
+    "infodecal decals/decalstain015a at [-4224, -3853.88, 368.023]: no surface in reach": "no face of the map lies within the five units CDecal::StaticDecal looks; retail shows no decal there either"
+  }
+}

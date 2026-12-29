@@ -46,11 +46,11 @@ impl Helicopter {
     /// OnTakeDamage: whether it takes nothing of a hit.
     pub fn refuses(&self, id: usize, (attacker, kind, amount): Blow) -> bool {
         // Its own bombs, and what is neither the airboat's gun nor a missile. Damage of no kind
-        // from nobody is the map's SetHealth.
-        let told = kind == 0 && attacker == Attacker::None;
+        // from itself is the map's SetHealth or SelfDestruct.
+        let own = attacker == Attacker::Entity(id);
+        let told = own && kind == 0;
         let left = self.hurt.health.unwrap_or(f32::MAX);
-        attacker == Attacker::Entity(id)
-            || kind & (DMG_AIRBOAT | FROM_MISSILE) == 0 && !told
+        !told && (own || kind & (DMG_AIRBOAT | FROM_MISSILE) == 0)
             || self.hurt.indestructible && left < amount
     }
 
@@ -132,7 +132,11 @@ mod tests {
         assert!(!h.refuses(3, (player, DMG_AIRBOAT, 10.)));
         assert!(!h.refuses(3, (player, missile, 200.)));
         assert!(h.refuses(3, (Attacker::Entity(3), missile, 200.)));
-        assert!(!h.refuses(3, (Attacker::None, 0, 1.)), "the map's order");
+        assert!(
+            !h.refuses(3, (Attacker::Entity(3), 0, 1.)),
+            "the map's order"
+        );
+        assert!(h.refuses(3, (Attacker::Entity(4), 0, 1.)), "a trigger");
     }
 
     #[test]

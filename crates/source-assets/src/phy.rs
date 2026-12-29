@@ -192,7 +192,7 @@ fn read_solid(data: &[u8], mdl_checksum: u32, ragdoll: bool) -> Result<Phy> {
     if !tail[..nul].is_ascii() {
         bail!("non-ASCII PHY KeyValues");
     }
-    let keyvalues = keyvalues::parse(std::str::from_utf8(&tail[..nul])?)?;
+    let keyvalues = keyvalues::physics_blocks(std::str::from_utf8(&tail[..nul])?)?;
     Ok(Phy {
         checksum,
         pieces,
@@ -234,7 +234,7 @@ pub fn read_keyvalues(data: &[u8]) -> Result<Vec<keyvalues::Entry>> {
     if !tail[..nul].is_ascii() {
         bail!("non-ASCII PHY KeyValues");
     }
-    keyvalues::parse(std::str::from_utf8(&tail[..nul])?)
+    keyvalues::physics_blocks(std::str::from_utf8(&tail[..nul])?)
 }
 
 /// The "solid" blocks' VPhysics parameters, in file order. Keys are read in order,
@@ -304,6 +304,16 @@ pub fn read_solids(data: &[u8], mdl_checksum: u32) -> Result<Vec<Phy>> {
         at += 4 + size;
     }
     Ok(solids)
+}
+
+/// The solid a prop is made of. VPhysics takes the first of a file with one for each bone
+/// (PhysModelCreate, PhysModelCreateUnmoveable; the mattress of d1_trainstation_03).
+pub fn read_first(data: &[u8], mdl_checksum: u32) -> Result<Phy> {
+    if u32le(data, 8)? <= 1 {
+        return read(data, mdl_checksum);
+    }
+    let first = read_solids(data, mdl_checksum)?.into_iter().next();
+    first.context("PHY has no solid")
 }
 
 /// The ragdoll of a model: its PHY ragdoll section with every solid's pieces (bone
@@ -593,11 +603,12 @@ pub fn studio_checksum(mdl: &[u8]) -> Result<u32> {
     }
     u32le(mdl, 8)
 }
-/// Narrow adapter guard: only a version-44 MDL with one identity root has
-/// a proved PHY-to-model transform. Do not silently apply this to ragdolls/doors.
+/// Narrow adapter guard: only an MDL with one identity root has a proved PHY-to-model transform
+/// (its bones are the same in versions 44 to 49). Do not silently apply this to ragdolls/doors.
 pub fn identity_root_checksum(mdl: &[u8]) -> Result<u32> {
-    if bytes(mdl, 0, 4)? != b"IDST" || u32le(mdl, 4)? != 44 || i32le(mdl, 156)? != 1 {
-        bail!("PHY adapter requires MDL44 with one identity root");
+    let known = bytes(mdl, 0, 4)? == b"IDST" && (44..=49).contains(&u32le(mdl, 4)?);
+    if !known || i32le(mdl, 156)? != 1 {
+        bail!("PHY adapter requires an MDL 44-49 with one identity root");
     }
     let bone = usize::try_from(i32le(mdl, 160)?)?;
     bytes(mdl, bone, 216)?;
@@ -895,8 +906,11 @@ mod tests {
             put32(&mut mdl, 192 + 96 + (row * 4 + row) * 4, 1f32.to_bits());
         }
         assert_eq!(identity_root_checksum(&mdl).unwrap(), 7);
+        put32(&mut mdl, 4, 48);
+        assert_eq!(identity_root_checksum(&mdl).unwrap(), 7);
         for (at, value) in [
-            (4, 49),
+            (4, 43),
+            (4, 50),
             (156, 2),
             (196, 0),
             (224, 1f32.to_bits()),

@@ -1,0 +1,24 @@
+{
+  "inputs": {
+    "logic_choreographed_scene.missing-scene:scenes/episode_1/al_gravguncharge_leave01.vcd": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "logic_choreographed_scene.missing-scene:scenes/episode_1/razortrain_alyx_traininghack_wasteroller.vcd": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "npc_stalker.animation:console_work_looping": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "prop_dynamic.AlternativeSorting": "Episode One comes after Half-Life 2 (owner); not looked at yet"
+  },
+  "textures": {
+    "/models/Advisor_Pod/Advisor_Pod: unsafe asset path: /models/Advisor_Pod/Advisor_Pod": "Episode One comes after Half-Life 2 (owner); not looked at yet"
+  },
+  "sounds": {
+    "NPC_Stalker.RunFootstepLeft": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "NPC_Stalker.RunFootstepRight": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "ep_01.al_stalkers_reason02": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "soundscapes 0": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "vo/episode_1/c17/al_antlionsuphere.wav": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "vo/episode_1/npc/female01/cit_kill19.wav": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "vo/episode_1/npc/female01/cit_kill20.wav": "Episode One comes after Half-Life 2 (owner); not looked at yet"
+  },
+  "models": {
+    "npc_rollermine": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "npc_stalker": "Episode One comes after Half-Life 2 (owner); not looked at yet"
+  }
+}

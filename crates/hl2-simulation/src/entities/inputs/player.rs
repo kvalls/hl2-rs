@@ -1,6 +1,7 @@
 //! Registered inputs for the local player, which has no map entity index, and of
 //! point_playermoveconstraint, which holds him.
 use super::{Delivery, Scene};
+use crate::player_damage::DamageInfo;
 
 pub(super) fn input(scene: &mut Scene, delivery: &Delivery) -> bool {
     match delivery.input {
@@ -11,6 +12,13 @@ pub(super) fn input(scene: &mut Scene, delivery: &Delivery) -> bool {
             let key = (usize::MAX, "damagefilter".to_owned());
             scene.keyvalue_overrides.insert(key, filter);
         }
+        "sethealth" => {
+            let health = delivery.pending.parameter.trim().parse::<f32>();
+            let info = DamageInfo::to_health(health.unwrap_or(0.).trunc(), delivery.player_feet);
+            scene.player_damage.push(info);
+        }
+        // Where his own model takes its light from: nobody sees that model.
+        "setlightingorigin" | "setlightingoriginhack" => {}
         "setfogcontroller" => return scene.fog.select_by_name(delivery.pending.parameter.trim()),
         _ => return false,
     }
@@ -88,6 +96,18 @@ mod tests {
         scene.tick(&world, Vec3::ZERO, 0.015);
         assert!(scene.flashlight.step(1, true, None, context).on);
         assert_eq!(scene.diagnostics.inputs_delivered, 2);
+    }
+
+    #[test]
+    fn a_map_sets_the_players_health() {
+        let world = World::default();
+        let mut scene = Scene::new(&world);
+        assert!(scene.send_named("!player", "SetHealth", "100", 0.));
+        assert!(scene.send_named("!player", "SetLightingOriginHack", "spot", 0.));
+        let feet = Vec3::new(1., 2., 3.);
+        scene.tick(&world, feet, 0.015);
+        assert_eq!(scene.player_damage, [DamageInfo::to_health(100., feet)]);
+        assert!(scene.diagnostics.unsupported.is_empty());
     }
 
     #[test]

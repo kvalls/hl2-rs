@@ -301,6 +301,8 @@ pub struct ModelReport {
     pub instances_loaded: usize,
     pub unique_models: usize,
     pub errors: Vec<String>,
+    /// Classes of characters that the map places and that are not there.
+    pub characters_missing: BTreeSet<String>,
     pub rigs_loaded: usize,
     pub clips_loaded: usize,
     pub animation_warnings: Vec<String>,
@@ -316,8 +318,6 @@ pub fn append_models(world: &mut World, vfs: &Vfs) -> ModelReport {
     append_models_lod(world, vfs, 0)
 }
 
-/// The model instances of the map's point entities: their own model, a weapon script's, an
-/// item's or the class's default.
 /// Whether an entity of this class has its `model` drawn or held for later.
 fn has_entity_model(entity: &modkit_core::Entity) -> bool {
     let class = entity.class();
@@ -345,6 +345,8 @@ fn has_entity_model(entity: &modkit_core::Entity) -> bool {
         )
 }
 
+/// The model instances of the map's point entities: their own model, a weapon script's, an
+/// item's or the class's default.
 fn append_entity_models(world: &mut World, vfs: &Vfs) {
     let mut has_dynamic_phy = BTreeMap::new();
     for (entity_id, entity) in world.entities.iter().enumerate() {
@@ -525,8 +527,9 @@ fn read_placed(
     cache
 }
 
-/// The skins and bodies that instances can switch to while the game runs.
+/// The skins and bodies that instances can switch to while the game runs, and who is not there.
 fn append_runtime_looks(world: &mut World, vfs: &Vfs, report: &mut ModelReport) {
+    report.characters_missing = crate::npc_models::missing(world);
     runtime_skins::append(world, vfs, report);
     bodygroups::append_variants(world, vfs, report);
 }
@@ -818,18 +821,28 @@ pub fn studio_mass(mdl: &[u8]) -> Result<f32> {
     }
     Ok(mass)
 }
-/// The first .phy solid's parameters, plus its convex pieces when the single-solid
-/// identity-root reader supports the file (the error otherwise).
-#[allow(clippy::type_complexity)]
-pub fn read_physics(
+/// The first .phy solid's parameters and its convex pieces, or why they cannot be read.
+type SolidRead = (
+    modkit_core::PhysicsSolid,
+    Result<Vec<modkit_core::ConvexPiece>>,
+);
+
+/// What a prop that VPhysics moves is made of.
+pub fn read_physics(vfs: &Vfs, model: &str) -> Result<Option<SolidRead>> {
+    read_physics_with(vfs, model, crate::phy::read_first)
+}
+
+/// What a prop that stays where it is is made of; with one solid per bone its pieces are
+/// `bone_followers`' part.
+fn read_fixed_physics(vfs: &Vfs, model: &str) -> Result<Option<SolidRead>> {
+    read_physics_with(vfs, model, crate::phy::read)
+}
+
+fn read_physics_with(
     vfs: &Vfs,
     model: &str,
-) -> Result<
-    Option<(
-        modkit_core::PhysicsSolid,
-        Result<Vec<modkit_core::ConvexPiece>>,
-    )>,
-> {
+    read: fn(&[u8], u32) -> Result<crate::phy::Phy>,
+) -> Result<Option<SolidRead>> {
     let stem = chunks::strip_mdl_ext(model);
     let Some(phy) = vfs.read(&format!("{stem}.phy"))? else {
         return Ok(None);
@@ -839,7 +852,7 @@ pub fn read_physics(
     let pieces = (|| {
         let mdl = vfs.read(model)?.context("PHY companion MDL missing")?;
         let checksum = crate::phy::studio_checksum(&mdl)?;
-        let read = crate::phy::read(&phy, checksum)?;
+        let read = read(&phy, checksum)?;
         solid.compact_inertia = Some((read.mass_center, read.rotation_inertia));
         solid.drag_fractions = Some(read.drag_fractions);
         Ok(read.pieces)

@@ -25,6 +25,7 @@ mod next_script;
 mod outputs;
 mod parenting;
 mod root_motion;
+mod scene_orders;
 mod scenes;
 mod script_play;
 mod touch;

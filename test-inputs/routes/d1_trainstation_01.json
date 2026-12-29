@@ -71,5 +71,5 @@
   {"label": "window", "go": [-3216, 96], "look": [-3100, 96, 120], "jump": true, "timeout": 8},
   {"label": "alley", "go": [-3104, 20]},
   {"label": "exit door", "go": [-3104, -92], "look": [-3104, -136, -10], "use": true, "wait": 1.2},
-  {"label": "exit", "go": [-3104, -152], "timeout": 20}
+  {"label": "exit", "go": [-3104, -260], "timeout": 20}
 ]

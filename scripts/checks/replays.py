@@ -15,6 +15,11 @@ Groups:
               particles and attention, and each labelled sample's outcome compared with
               test-inputs/expected/<fixture>.json; plus `coverage`, which fails when a fixture
               is not run by any check
+  walks       every map of test-inputs/routes from its start to its exit (walks.py): the change to
+              the next level, alive, with everything loaded
+
+Whatever a check launches fails when its log names something the map asked for and did not get,
+unless the map's list in test-inputs/expected/gaps has it with a reason (gaps.py).
 
 Every check starts from default settings (the copy's own hl2-config.json; bin/hl2-config.json
 is never touched; a check that needs particular settings writes them itself).
@@ -28,7 +33,7 @@ Categories:
 
 Environment (no arguments, so the command line never changes):
   ONLY="console options"   use check names without the bevy- fixture prefix
-  GROUP=ui | GROUP=gameplay   run one group
+  GROUP=ui | GROUP=gameplay | GROUP=walks   run one group
   JOBS=4                   run 4 checks at once, longest first (without JOBS: one game per 3 CPU
                            cores and per 4 GB of memory beyond 4 GB, three on a 10-core 16 GB Mac)
   TIMESCALE=16             gameplay replays run their ticks this many times faster (1 = real time)
@@ -36,6 +41,7 @@ Environment (no arguments, so the command line never changes):
                            marked real_time (1 = real time)
   WINDOWED=1               also run the windowed checks of this platform
   NO_BUILD=1               use bin/ as it is
+  PACKAGE=<folder>         check the packaged game in that folder, and build nothing
   FRESH=1                  run every check, also those that passed before with the same inputs (see
                            passes.py; ONLY= does the same for the checks it names)
   CHANGED=1                run only the checks that the changes since the last complete pass can
@@ -58,8 +64,10 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 import changed
+import gaps
 import passes
 import timings
+import walks
 from images import pixel_changes, pixel_mask, png_rgb
 from typing import Callable, Iterable, Optional
 
@@ -81,6 +89,8 @@ CONFIG = GAME / "hl2-config.json"
 STARTED = time.time()
 # Every launch of this run: its check, its name and its seconds.
 LAUNCHES: list[dict] = []
+# What each check found missing on its maps, for the entries of the lists that nothing names any more.
+GAPS = gaps.Seen(OUT / "gaps.json")
 
 
 def timescale() -> str:
@@ -140,6 +150,20 @@ class Run:
 
 class Failure(Exception):
     pass
+
+
+class Unanswered(Failure):
+    """A map asked for something that neither the game nor the map's list of gaps has."""
+
+    def __init__(self, run: Run, missing: list[str]):
+        super().__init__(f"{run.name}: the game has no answer for {'; '.join(missing)}")
+        self.run = run
+
+
+def new_gaps(kind: str, found: dict[str, Iterable[str]], jumped: bool = False) -> list[str]:
+    """What is missing, by map, and not on the map's list."""
+    GAPS.note(getattr(SETTINGS, "check", ""), kind, found)
+    return gaps.beyond(kind, found, jumped)
 
 
 def check_unstable_counter() -> None:
@@ -215,6 +239,10 @@ def game(name: str, *args: str, timeout: int = 240, background: bool = True, cap
     if audio is not None and not (audio.get("muted") and audio.get("peak_output") == 0):
         raise Failure(f"{name}: audio was not silent (muted {audio.get('muted')}, "
                       f"peak output {audio.get('peak_output')})")
+    first_map = args[args.index("--map") + 1] if "--map" in args else None
+    missing = new_gaps("inputs", gaps.asked(log, first_map), jumped="--route" not in args)
+    if missing:
+        raise Unanswered(run, missing)
     return run
 
 
@@ -1176,6 +1204,10 @@ def check_escort():
     sample("handoff", "follow", "FOLLOWER_STAND")
 
 
+# d3_c17_09's own npc_barney, wounded and pinned down by snipers.
+BARNEY_ON_THE_ROOF = 74
+
+
 def check_campaign_squad():
     """Round trip with the map's own player squad and named companion."""
     run = game("campaign_squad", "--map", "d3_c17_10a", "--width", "1280", "--height", "720",
@@ -1196,13 +1228,18 @@ def check_campaign_squad():
     for name in names:
         expect(f"{name} original slot", away[name]["home"], ["d3_c17_10a", home[name]["id"]])
         expect(f"{name} kept identity", home[name]["home"], away[name]["home"])
-    for label, ids in (("squad", home), ("in09", away), ("in10a", home), ("returned", home)):
+    # d3_c17_09 begins by hurting everybody called barney for 5 (barney_pointhurt): its own on the
+    # roof and the one who came along.
+    for label, ids, left in (("squad", home, 29), ("in09", away, 29), ("in10a", home, 24),
+                             ("returned", home, 24)):
         state = run.sample(label)["gameplay"]
         members = state["ai"]["squads"]["player_squad"]["members"]
         expect(f"{label} player squad", sorted(members),
                sorted(ids[n]["id"] for n in names if n != "barney"))
-        for name, hp in (("citizen1", 19), ("barney", 29)):
+        for name, hp in (("citizen1", 19), ("barney", left)):
             expect(f"{label} {name} health", state["npc_health"][str(ids[name]["id"])], hp)
+    hurt = run.sample("to10a")["gameplay"]["npc_health"]
+    holds("the map's own Barney is hurt too", str(BARNEY_ON_THE_ROOF) in hurt)
 
 
 def check_dev_overlay():
@@ -1635,35 +1672,11 @@ UI_FIXTURES = tuple(f"bevy-chapters-{game}{suffix}" for game in ("hl2", "episodi
                "bevy-lostcoast-commentary", "bevy-supply-physics", "bevy-spawn-at", "bevy-video",
                "bevy-debug-objectives", "bevy-test-manhacks", "bevy-objectives-rerun")
 SKIPPED: dict[str, str] = {}  # fixture: why it is not run
-# Sounds the installed maps reference but the installation does not have.
-MISSING_SOUNDS = {"d1_trainstation_01": {"Intro.zoomout", "ambience/particle_suck1.wav",
-                                          "ambience/steamburst1.wav"}}
-# Sound scripts that installed Half-Life 2 models name in their events but only another game
-# defines: the female citizen and Alyx `shoot_shotgun` AE_CL_PLAYSOUND names an Episode One
-# script. Every map preloads it through the F4 citizen spawn pool (one template per head).
-MISSING_MODEL_SOUNDS = {"Weapon_Alyx_Shotgun.Cock"}
-# Sprite materials the installed maps name but the installation does not have: the hidden
-# env_sprite `revjet2` in d1_trainstation_01 names `sprites/XSsmke1.spr`, which no installed VPK,
-# loose folder or map pakfile holds.
-MISSING_SPRITES = {"d1_trainstation_01": {"sprites/xssmke1"}}
-
-
 # Sound errors that main shows too, by fixture: (wave prefix, reason).
 KNOWN_SOUND_GAPS = {
     f: ("physics/body/body_medium_impact_soft", "a body impact variant is not preloaded (main too, not a regression)")
     for f in ("bevy-pallet-on-npc-hull", "bevy-pallet-tips-off-npc-hull",
               "bevy-pallet-kills-cop-physdamagescale1", "bevy-physcannon-npc-impact")
-}
-# Collision models the loader does not support yet (it reports them and uses the render hull).
-KNOWN_COLLISION_WARNINGS = {
-    "d1_trainstation_01": {
-        "models/props_c17/SuitCase_Passenger_Physics.mdl: unsupported PHY root rotation; dynamic prop uses its render hull",
-        "models/props_junk/wood_crate001a_damaged.mdl: invalid KeyValues entry"},
-    "d1_trainstation_02": {
-        "models/props_c17/doll01.mdl: unsupported PHY root rotation; dynamic prop uses its render hull"},
-    # The installed collision file belongs to another build of the model.
-    "d1_canals_06": {
-        "models/props_wasteland/bridge_railing.mdl: PHY/MDL checksum mismatch; using render collision fallback"},
 }
 
 
@@ -1710,17 +1723,16 @@ def check_report(run: Run, steps: list, map_: str, fixture: str = "") -> None:
     fixture_errors = [k for k in io["unsupported"] if k.startswith("fixture ")]
     holds("every fixture action found its entity", not fixture_errors, fixture_errors)
     models = report["models"]
-    warnings = set(models["collision_warnings"]) - KNOWN_COLLISION_WARNINGS.get(map_, set())
+    warnings = new_gaps("models", {map_: models["collision_warnings"]})
     holds("models and collision load", not models["errors"] and not warnings
-          and models["collision_models_missing"] == 0, models["errors"] or sorted(warnings))
+          and models["collision_models_missing"] == 0, models["errors"] or warnings)
     holds("no texture budget failure", not any("budget" in e.lower() or "exceeds" in e.lower()
                                                for e in map(str, report["texture_errors"])))
     effects = presentation["effects"]
-    sprite_errors = {k: v for k, v in effects["sprite_errors"].items()
-                     if k not in MISSING_SPRITES.get(map_, set())}
+    sprite_errors = new_gaps("sprites", {map_: effects["sprite_errors"]})
     holds("effect sprites and models load", not sprite_errors and not effects["model_errors"],
           sprite_errors or effects["model_errors"])
-    audio = set(presentation["audio"]["errors"]) - MISSING_SOUNDS.get(map_, set()) - MISSING_MODEL_SOUNDS
+    audio = {line.split(": ", 1)[1] for line in new_gaps("sounds", {map_: presentation["audio"]["errors"]})}
     if fixture in KNOWN_SOUND_GAPS:
         prefix, why = KNOWN_SOUND_GAPS[fixture]
         known = {k for k in audio if k.startswith(prefix)}
@@ -2425,13 +2437,16 @@ def check_glass(run: Run) -> None:
 
 
 def check_passerby_progress(run: Run) -> None:
-    """The two citizens on plaza exit routes keep walking (or finish their exit and respawn)."""
+    """The two citizens on plaza exit routes keep walking, or finish their exit; the map makes the next one ten
+    seconds after somebody left (OnNPCLeft), so one of the two may be missing between two labels."""
+    labels = ("interrogation", "hall", "outside", "done")
+    places = [{a["entity"]: a["origin"][:2] for a in run.sample(label)["gameplay"]["animations"]
+               if a.get("targetname") == "citizen_passerby"} for label in labels]
+    there = [2, *map(len, places), 0]
     previous = None
-    for label in ("interrogation", "hall", "outside", "done"):
-        positions = {a["entity"]: a["origin"][:2]
-                     for a in run.sample(label)["gameplay"]["animations"]
-                     if a.get("targetname") == "citizen_passerby"}
-        holds(f"{label}: two passers-by", len(positions) == 2, positions)
+    for at, (label, positions) in enumerate(zip(labels, places), 1):
+        holds(f"{label}: two passers-by, or one between two",
+              there[at] == 2 or (there[at - 1:at + 2] == [2, 1, 2]), positions)
         if previous is not None:
             continuing = [k for k in positions if k in previous]
             replacements = [k for k in positions if k not in previous]
@@ -2594,6 +2609,39 @@ def gameplay_check(fixture: str) -> Callable[[], None]:
     return run
 
 
+def walk_check(map_: str) -> Callable[[], None]:
+    def run() -> None:
+        name, wrong = f"walk_{map_}", []
+        traces = ("--io-trace", str(OUT / f"{name}.io.txt"), "--play-log", str(OUT / f"{name}.play.jsonl"))
+        try:
+            result = game(name, "--map", map_, "--route", f"test-inputs/routes/{map_}.json", *traces,
+                          "--width", "1280", "--height", "720", "--timescale", timescale(), timeout=900)
+        except Unanswered as error:
+            result, wrong = error.run, [str(error)]
+        for line in re.findall(r"^Route: .*", result.log, re.M):
+            print(line)
+        ends = walks.faults(result.report, map_)
+        if map_ in walks.UNFINISHED:
+            print(f"known to end early, {walks.UNFINISHED[map_]}: {'; '.join(ends)}")
+            wrong += [] if ends else [f"{map_} was walked to its exit: take it off walks.UNFINISHED"]
+        else:
+            wrong += ends
+        for kind, found in walks.not_loaded(result.report).items():
+            wrong += [f"{kind} not loaded: {what}" for what in new_gaps(kind, found)]
+        with (OUT / f"{name}.play.jsonl").open(encoding="utf-8") as play_log:
+            treads = walks.treading(play_log)
+        for where, people in treads.items():
+            for who, how in people.items():
+                print(f"Treads on the spot: {where}: {who} {how}")
+        wrong += [f"treads on the spot: {who}" for who in new_gaps("treads", treads)]
+        for fault in wrong:
+            print(f"FAILED: {fault}")
+        if wrong:
+            raise Failure(f"{len(wrong)} faults, first: {'; '.join(wrong[:2])}"[:400])
+    run.__doc__ = f"{map_} walked from its start to its exit (docs/playtests.md)"
+    return run
+
+
 def check_coverage():
     """Every test-inputs fixture is run by a check (or skipped with a reason)."""
     fixtures = {p.stem for p in (REPO / "test-inputs").glob("*.json")}
@@ -2716,7 +2764,7 @@ class Check:
     name: str
     run: Callable[[], None]
     category: str  # shared | windowed | macos | windows
-    group: str = "ui"  # ui | gameplay (GROUP=gameplay runs one group)
+    group: str = "ui"  # ui | gameplay | walks (GROUP=gameplay runs one group)
     real_time: bool = False  # measures real-time behavior (countdowns, frame timing): never fast-forwarded
 
 
@@ -2770,6 +2818,7 @@ CHECKS = [
     Check("parallel_jobs", check_parallel_jobs, "shared", "gameplay"),
     Check("unstable_counter", check_unstable_counter, "shared", "gameplay"),
     *(Check(f[len("bevy-"):], gameplay_check(f), "shared", "gameplay") for f in sorted(GAMEPLAY_MAPS)),
+    *(Check(f"walk_{m}", walk_check(m), "shared", "walks") for m in walks.maps()),
 ]
 
 
@@ -2817,6 +2866,7 @@ def run_check(check: Check, output: ThreadOutput) -> tuple[bool, str, float, set
     reset_settings()
     SETTINGS.check, SETTINGS.real_time = check.name, check.real_time
     passes.USED.files, passes.USED.about = set(), set()
+    GAPS.begin(check.name)
     with (OUT / f"{check.name}.log").open("w", encoding="utf-8") as handle:
         output.local.handle = handle
         try:
@@ -2835,8 +2885,13 @@ def run_check(check: Check, output: ThreadOutput) -> tuple[bool, str, float, set
     return ok, why, seconds, passes.USED.files, passes.USED.about
 
 
+def built_here() -> bool:
+    """Whether this run builds the package that it checks."""
+    return os.environ.get("NO_BUILD") != "1" and not os.environ.get("PACKAGE")
+
+
 def build() -> None:
-    if os.environ.get("NO_BUILD") == "1":
+    if not built_here():
         return
     if SYSTEM == "Windows":
         command = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
@@ -2854,15 +2909,16 @@ def stage() -> None:
     if GAME.exists():
         shutil.rmtree(GAME)
     GAME.mkdir(parents=True)
-    shutil.copy2(REPO / "bin" / EXE_NAME, EXE)
-    shutil.copytree(REPO / "bin" / "bevy-assets", GAME / "bevy-assets")
+    package = REPO / os.environ.get("PACKAGE", "bin")
+    shutil.copy2(package / EXE_NAME, EXE)
+    shutil.copytree(package / "bevy-assets", GAME / "bevy-assets")
 
 
 # The runner's own functions that every check goes through.
 RUNNER = ("run_check", "game", "reset_settings")
 # Tables a gameplay check only looks its own fixture up in.
 FIXTURE_TABLES = {"GAMEPLAY_CHECKS": GAMEPLAY_CHECKS, "GAMEPLAY_MAPS": GAMEPLAY_MAPS, "RESTS": RESTS, "UNSTABLE": UNSTABLE,
-                  "EXACT": EXACT, "KNOWN_COLLISION_WARNINGS": KNOWN_COLLISION_WARNINGS}
+                  "EXACT": EXACT}
 
 
 def code_of(checks: list[Check]) -> tuple[dict[str, str], set[str]]:
@@ -2973,7 +3029,7 @@ def main() -> int:
     # Read now, before a long build: this is the code that will run.
     code = code_of(CHECKS)
     OUT.mkdir(parents=True, exist_ok=True)
-    built = None if os.environ.get("NO_BUILD") == "1" else Memory.state(tree_only=True)[0]
+    built = Memory.state(tree_only=True)[0] if built_here() else None
     build()
     stage()
     passes.record_reads(REPO, REPO / "artifacts")
@@ -3006,6 +3062,10 @@ def main() -> int:
     failed = sum(1 for _, (ok, *_) in ran if not ok)
     wall = time.time() - started
     memory.keep(asked, ran)
+    if not os.environ.get("PART"):
+        GAPS.keep(check.name for check, (ok, *_) in ran if ok)
+    for entry in GAPS.gone(check.name for check in CHECKS if check.category == "shared") or []:
+        print(f"No run names it any more, take it off test-inputs/expected/gaps: {entry}")
     timings.keep(OUT / "timings.json", {
         "ended": time.strftime("%Y-%m-%d %H:%M:%S"), "jobs": jobs, "timescale": timescale(),
         "wall": round(wall, 1), "failed": failed, "left_out": len(asked) - len(checks), "checks": seconds,

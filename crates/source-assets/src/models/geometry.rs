@@ -79,7 +79,7 @@ pub fn read_model_variant(
 ) -> Result<Vec<Surface>> {
     let model = Parsed::read(vfs, path, body)?;
     let mut materials = BTreeMap::new();
-    model.surfaces(vfs, skin, model.root_level(root_lod), &mut materials)
+    model.root_surfaces(vfs, skin, model.root_level(root_lod), &mut materials)
 }
 
 /// The model's meshes for a skin and a body value at the root LOD and every coarser one.
@@ -93,7 +93,7 @@ pub fn read_model_levels(
     let model = Parsed::read(vfs, path, body)?;
     let root_lod = model.root_level(root_lod);
     let mut materials = BTreeMap::new();
-    let root = model.surfaces(vfs, skin, root_lod, &mut materials)?;
+    let root = model.root_surfaces(vfs, skin, root_lod, &mut materials)?;
     let switch_points = model.switch_points();
     let first = root_lod_index(&switch_points, root_lod);
     let mut lower = Vec::new();
@@ -298,6 +298,22 @@ impl Parsed {
         Ok(material_name)
     }
 
+    /// The meshes of the finest level drawn, which every model has. A coarser one may be empty: the
+    /// model is gone at that distance (models/props_c17/light_magnifyinglamp02.mdl).
+    fn root_surfaces(
+        &self,
+        vfs: &Vfs,
+        skin: usize,
+        level: usize,
+        materials: &mut BTreeMap<usize, String>,
+    ) -> Result<Vec<Surface>> {
+        let surfaces = self.surfaces(vfs, skin, level, materials)?;
+        if surfaces.is_empty() {
+            bail!("model has no default-bodygroup triangles");
+        }
+        Ok(surfaces)
+    }
+
     /// Every selected submodel's meshes at one LOD (clamped per submodel to its drawable LODs).
     fn surfaces(
         &self,
@@ -344,9 +360,6 @@ impl Parsed {
                     surfaces.push(surface);
                 }
             }
-        }
-        if surfaces.is_empty() {
-            bail!("model has no default-bodygroup triangles");
         }
         Ok(surfaces)
     }

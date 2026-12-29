@@ -33,36 +33,60 @@ impl Entry {
             .find(|e| e.key.eq_ignore_ascii_case(name))
     }
 }
-/// Nested scripts retain duplicate keys, including all rndwave alternatives.
-pub fn parse(text: &str) -> Result<Vec<Entry>> {
-    fn block(t: &[String], i: &mut usize, depth: usize) -> Result<Vec<Entry>> {
-        if depth > 64 {
-            bail!("KeyValues nesting limit");
+/// The entries from token `i` to the brace that ends them, which is left to the caller.
+fn block(t: &[String], i: &mut usize, depth: usize) -> Result<Vec<Entry>> {
+    if depth > 64 {
+        bail!("KeyValues nesting limit");
+    }
+    let mut out = Vec::new();
+    while *i < t.len() && t[*i] != "}" {
+        let key = t[*i].clone();
+        *i += 1;
+        if key == "{" || *i >= t.len() || t[*i] == "}" {
+            bail!("invalid KeyValues entry");
         }
-        let mut out = Vec::new();
-        while *i < t.len() && t[*i] != "}" {
-            let key = t[*i].clone();
+        let value = if t[*i] == "{" {
             *i += 1;
-            if key == "{" || *i >= t.len() || t[*i] == "}" {
-                bail!("invalid KeyValues entry");
-            }
-            let value = if t[*i] == "{" {
-                *i += 1;
-                let nested = block(t, i, depth + 1)?;
-                if t.get(*i).map(String::as_str) != Some("}") {
-                    bail!("unclosed KeyValues block");
-                }
-                *i += 1;
-                Value::Block(nested)
-            } else {
-                let v = Value::Text(t[*i].clone());
-                *i += 1;
-                v
-            };
+            Value::Block(nested(t, i, depth + 1)?)
+        } else {
+            let v = Value::Text(t[*i].clone());
+            *i += 1;
+            v
+        };
+        out.push(Entry { key, value });
+    }
+    Ok(out)
+}
+
+/// The entries of a block whose opening brace is read, past its closing one.
+fn nested(t: &[String], i: &mut usize, depth: usize) -> Result<Vec<Entry>> {
+    let entries = block(t, i, depth)?;
+    if t.get(*i).map(String::as_str) != Some("}") {
+        bail!("unclosed KeyValues block");
+    }
+    *i += 1;
+    Ok(entries)
+}
+
+/// The blocks of a model's physics text, read as VPhysics does (IVPhysicsKeyParser::NextBlock): word
+/// after word in pairs until a pair ends in a brace. A stray word takes the block behind it along
+/// and nothing else (`break break {` in models/props_junk/wood_crate001a_damaged.phy).
+pub fn physics_blocks(text: &str) -> Result<Vec<Entry>> {
+    let t = tokens(text)?;
+    let (mut i, mut out) = (0, Vec::new());
+    while i + 1 < t.len() {
+        let key = t[i].clone();
+        i += 2;
+        if t[i - 1] == "{" {
+            let value = Value::Block(nested(&t, &mut i, 1)?);
             out.push(Entry { key, value });
         }
-        Ok(out)
     }
+    Ok(out)
+}
+
+/// Nested scripts retain duplicate keys, including all rndwave alternatives.
+pub fn parse(text: &str) -> Result<Vec<Entry>> {
     let t = tokens(text)?;
     let mut i = 0;
     let result = block(&t, &mut i, 0)?;
@@ -402,6 +426,25 @@ mod tests {
         assert_eq!(waves.len(), 2);
         assert_eq!(waves[1].text(), Some("b.wav"));
         assert!(parse("Hit { wave a.wav").is_err());
+    }
+    #[test]
+    fn a_stray_word_costs_physics_text_one_block() {
+        let text = r#"solid { "index" "0" "name" "" } break { "model" "a" }
+            break break {"model" "b" "fadetime" "20" } break { "model" "c" }"#;
+        assert!(parse(text).is_err());
+        let blocks = physics_blocks(text).unwrap();
+        let of = |entry: &Entry| (entry.key.clone(), entry.children().len());
+        let read: Vec<_> = blocks.iter().map(of).collect();
+        assert_eq!(
+            read,
+            [("solid", 2), ("break", 1), ("break", 1)].map(|(k, n)| (k.to_owned(), n))
+        );
+        let last = blocks[2].get("model").unwrap();
+        assert_eq!(last.text(), Some("c"));
+        assert!(
+            physics_blocks("solid { \"index\" \"0\"").is_err(),
+            "cut off"
+        );
     }
     #[test]
     fn malformed_is_error() {

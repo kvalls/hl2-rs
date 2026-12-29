@@ -412,6 +412,8 @@ pub fn metropolice_idle_activity(entity: &Entity) -> &'static str {
 }
 #[derive(Default)]
 pub struct Scene {
+    /// The map's name, which every `Unimplemented entity input:` line ends with.
+    map: String,
     pub states: Vec<State>,
     /// Original map and slot for entities brought across a landmark.
     pub arrivals: BTreeMap<usize, (String, usize)>,
@@ -828,6 +830,7 @@ impl Scene {
     }
     fn empty_map(world: &World) -> Self {
         Self {
+            map: world.name.clone(),
             random: 1,
             soundscape: crate::soundscapes::Selector::new(world),
             globals: crate::globals::Globals::spawn(world),

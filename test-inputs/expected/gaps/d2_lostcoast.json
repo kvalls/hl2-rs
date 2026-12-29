@@ -1,0 +1,28 @@
+{
+  "textures": {
+    "lostcoast/nature/waterfog: VMT has no supported base texture": "Lost Coast comes after Half-Life 2 (owner); not looked at yet",
+    "infodecal decals/decal_birdpoop001 at [1358.49, -895.769, 25.9949]: no surface in reach": "Lost Coast comes after Half-Life 2 (owner); not looked at yet",
+    "infodecal decals/decal_birdpoop001 at [1265.98, -899.685, 92.4248]: no surface in reach": "Lost Coast comes after Half-Life 2 (owner); not looked at yet",
+    "infodecal decals/decal_birdpoop001 at [1345.45, -843.391, 59.4732]: no surface in reach": "Lost Coast comes after Half-Life 2 (owner); not looked at yet",
+    "models/Gibs/Glass/glass: VMT has no supported base texture": "Lost Coast comes after Half-Life 2 (owner); not looked at yet",
+    "infodecal decals/decal_birdpoop001 at [1403.9, -852.037, -0.0990524]: no surface in reach": "Lost Coast comes after Half-Life 2 (owner); not looked at yet"
+  },
+  "sounds": {
+    "physics/metal/metal_grate_impact_hard1.wav": "Lost Coast comes after Half-Life 2 (owner); not looked at yet",
+    "ambient/levels/citadel/zapper_warmup3.wav": "Lost Coast comes after Half-Life 2 (owner); not looked at yet",
+    "physics/metal/metal_grate_impact_hard3.wav": "Lost Coast comes after Half-Life 2 (owner); not looked at yet"
+  },
+  "models": {
+    "./models/lostcoast/props_monastery/destroyed_walls01.mdl skin 0: unsafe asset path: ./models/lostcoast/props_monastery/destroyed_walls01.mdl": "Lost Coast comes after Half-Life 2 (owner); not looked at yet",
+    "./models/props_c17/handrail04_doublerise.mdl skin 0: unsafe asset path: ./models/props_c17/handrail04_doublerise.mdl": "Lost Coast comes after Half-Life 2 (owner); not looked at yet",
+    "./models/lostcoast/props_monastery/destroyed_walls04.mdl skin 0: unsafe asset path: ./models/lostcoast/props_monastery/destroyed_walls04.mdl": "Lost Coast comes after Half-Life 2 (owner); not looked at yet",
+    "./models/props_junk/garbage_glassbottle003a.mdl skin 0: unsafe asset path: ./models/props_junk/garbage_glassbottle003a.mdl": "Lost Coast comes after Half-Life 2 (owner); not looked at yet",
+    "./models/props_c17/handrail04_brokencorner.mdl skin 0: unsafe asset path: ./models/props_c17/handrail04_brokencorner.mdl": "Lost Coast comes after Half-Life 2 (owner); not looked at yet",
+    "./models/props_c17/handrail04_brokenlong.mdl skin 0: unsafe asset path: ./models/props_c17/handrail04_brokenlong.mdl": "Lost Coast comes after Half-Life 2 (owner); not looked at yet",
+    "./models/props_c17/handrail04_corner.mdl skin 0: unsafe asset path: ./models/props_c17/handrail04_corner.mdl": "Lost Coast comes after Half-Life 2 (owner); not looked at yet",
+    "./models/lostcoast/props_monastery/destroyed_walls03.mdl skin 0: unsafe asset path: ./models/lostcoast/props_monastery/destroyed_walls03.mdl": "Lost Coast comes after Half-Life 2 (owner); not looked at yet",
+    "./models/lostcoast/props_monastery/destroyed_walls02.mdl skin 0: unsafe asset path: ./models/lostcoast/props_monastery/destroyed_walls02.mdl": "Lost Coast comes after Half-Life 2 (owner); not looked at yet",
+    "./models/props_c17/handrail04_singlerise.mdl skin 0: unsafe asset path: ./models/props_c17/handrail04_singlerise.mdl": "Lost Coast comes after Half-Life 2 (owner); not looked at yet",
+    "./models/props_c17/handrail04_brokensinglerise.mdl skin 0: unsafe asset path: ./models/props_c17/handrail04_brokensinglerise.mdl": "Lost Coast comes after Half-Life 2 (owner); not looked at yet"
+  }
+}

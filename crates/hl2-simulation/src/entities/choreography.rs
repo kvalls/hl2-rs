@@ -4,7 +4,7 @@
 
 use super::{
     angle_diff, clamp_yaw, glob, scene_actor_class, Choreography, ChoreographyState, Playback,
-    Scene, SceneAnimation, SceneAnimationState, SceneMoveCommand, ScenePause,
+    Scene, SceneAnimationState, ScenePause,
 };
 use crate::physics;
 use glam::Vec3;
@@ -19,6 +19,7 @@ const MOUTH_HEIGHT: f32 = 64.;
 
 mod actors;
 pub(super) mod control;
+mod events;
 pub(super) mod facing;
 pub(super) mod movement;
 pub(super) mod pose;
@@ -300,8 +301,6 @@ impl Scene {
         result
     }
 
-    /// Flex controller values a renderer applies: scene/expression controllers plus the
-    /// visemes of any line the actor is speaking (client ProcessVisemes order).
     /// A look target's EyePosition: the player's eye, an NPC's animated "eyes"
     /// attachment (else origin + 64), another entity's origin, or the point itself.
     pub fn look_position(&self, world: &World, target: crate::attention::Target) -> Option<Vec3> {
@@ -597,232 +596,7 @@ impl Scene {
                             if event.name.eq_ignore_ascii_case("NULL") {
                                 continue;
                             }
-                            self.find_event_actor(world, id, &scene, event, &mut play.actors);
-                            let actor = event.actor.and_then(|actor| play.actors[actor]);
-                            if event.actor.is_some() && actor.is_none() {
-                                self.unsupported_input(
-                                    "logic_choreographed_scene",
-                                    "missing-actor",
-                                );
-                                continue;
-                            }
-                            self.diagnostics.scene_events_started += 1;
-                            match event.kind {
-                                EventType::FireTrigger => {
-                                    if let Ok(trigger @ 1..=16) = event.parameters[0].parse::<u8>()
-                                    {
-                                        self.fire(
-                                            id,
-                                            &format!("OnTrigger{trigger}"),
-                                            actor.unwrap_or(id),
-                                        );
-                                    }
-                                }
-                                EventType::StopPoint => {
-                                    if !play.completed_early {
-                                        play.completed_early = true;
-                                        self.diagnostics.scene_completions += 1;
-                                        self.fire(id, "OnCompletion", id);
-                                    }
-                                }
-                                EventType::Speak => {
-                                    if let Some(actor) =
-                                        actor.filter(|_| !event.parameters[0].is_empty())
-                                    {
-                                        self.speak_event(world, &scene.data, index, actor);
-                                    }
-                                }
-                                EventType::Gesture => {
-                                    // Layers start and update in process_gestures each tick.
-                                }
-                                EventType::FlexAnimation => {
-                                    // Tracks apply in process_flex_animation each tick.
-                                }
-                                EventType::Face => {
-                                    // StartFacingSceneEvent needs a target; NPCs turn in process_faces.
-                                    if let Some(actor) = actor.filter(|a| {
-                                        crate::attention::is_flex_actor(self.ent(world, *a).class())
-                                    }) {
-                                        if let Some(target) = self.scene_look_target(
-                                            world,
-                                            id,
-                                            actor,
-                                            &event.parameters[0],
-                                        ) {
-                                            play.face_targets.insert(index, target);
-                                        } else {
-                                            self.unsupported_input(
-                                                "logic_choreographed_scene",
-                                                "FACE:missing-target",
-                                            );
-                                        }
-                                    }
-                                }
-                                EventType::LookAt => {
-                                    // CBaseFlex LOOKAT refreshes NPC interests (cyclers included); props are a no-op.
-                                    if let Some(actor) = actor.filter(|a| {
-                                        crate::attention::is_flex_actor(self.ent(world, *a).class())
-                                    }) {
-                                        if let Some(target) = self.scene_look_target(
-                                            world,
-                                            id,
-                                            actor,
-                                            &event.parameters[0],
-                                        ) {
-                                            play.look_targets.insert(index, target);
-                                        } else {
-                                            self.unsupported_input(
-                                                "logic_choreographed_scene",
-                                                "LOOKAT:missing-target",
-                                            );
-                                        }
-                                    }
-                                }
-                                EventType::MoveTo => {
-                                    if let Some(actor) = actor {
-                                        let key = crate::npc::GoalKey {
-                                            scene: id,
-                                            event: index,
-                                            actor,
-                                        };
-                                        let target = match self.scene_look_target(
-                                            world,
-                                            id,
-                                            actor,
-                                            &event.parameters[0],
-                                        ) {
-                                            Some(crate::attention::Target::Entity(t)) => Some(t),
-                                            _ => None,
-                                        };
-                                        match (
-                                            target,
-                                            crate::npc::MoveStyle::parse(&event.parameters[1]),
-                                        ) {
-                                            (Some(target), Ok(style)) => {
-                                                self.await_walk(key);
-                                                self.movement_commands.push(
-                                                    SceneMoveCommand::Start {
-                                                        key,
-                                                        request: crate::npc::MoveRequest::event(
-                                                            (target, self.states[target].origin),
-                                                            style,
-                                                            (event.distance, event.flags),
-                                                        ),
-                                                    },
-                                                );
-                                            }
-                                            _ => self.unsupported_input(
-                                                "logic_choreographed_scene",
-                                                "MOVETO:target-or-style",
-                                            ),
-                                        }
-                                    }
-                                }
-                                EventType::Sequence => {
-                                    if let Some(actor) = actor {
-                                        if self.states[actor].scripted_by.is_some()
-                                            && event.flags & 32 == 0
-                                        {
-                                            self.unsupported_input(
-                                                "logic_choreographed_scene",
-                                                "SEQUENCE:scripted-actor-busy",
-                                            );
-                                        } else {
-                                            self.restore_movement_animation(actor);
-                                            self.restore_scene_animation(actor);
-                                            let previous = SceneAnimation {
-                                                owner: id,
-                                                event: index,
-                                                previous: self.states[actor].animation.clone(),
-                                                previous_started: self.states[actor]
-                                                    .animation_started,
-                                                previous_done: self.states[actor].animation_done,
-                                            };
-                                            if self.animate(
-                                                world,
-                                                actor,
-                                                &event.parameters[0],
-                                                false,
-                                            ) {
-                                                self.states[actor].scene_animation = Some(previous);
-                                            }
-                                        }
-                                    }
-                                }
-                                EventType::Section => {
-                                    let blocked = self.section_blocked(
-                                        id,
-                                        &scene.data,
-                                        &play,
-                                        event.start as f64,
-                                    );
-                                    let tokens: Vec<_> =
-                                        event.parameters[0].split_whitespace().collect();
-                                    let automated = if tokens.len() == 3
-                                        && tokens[0].eq_ignore_ascii_case("automate")
-                                    {
-                                        tokens[2]
-                                            .parse::<f64>()
-                                            .ok()
-                                            .filter(|d| d.is_finite() && *d > 0.)
-                                            .and_then(|d| {
-                                                if tokens[1].eq_ignore_ascii_case("resume") {
-                                                    Some((true, self.time + d))
-                                                } else if tokens[1].eq_ignore_ascii_case("cancel") {
-                                                    Some((false, self.time + d))
-                                                } else {
-                                                    None
-                                                }
-                                            })
-                                    } else {
-                                        None
-                                    };
-                                    let unknown_condition = scene
-                                        .data
-                                        .events
-                                        .iter()
-                                        .enumerate()
-                                        .any(|(event_index, e)| {
-                                            e.resume_condition()
-                                                && e.start <= event.start
-                                                && e.actor.and_then(|a| play.actors[a]).is_some_and(
-                                                    |actor| {
-                                                        e.kind != EventType::MoveTo
-                                                            || !self.movement_ready.contains_key(
-                                                                &crate::npc::GoalKey {
-                                                                    scene: id,
-                                                                    event: event_index,
-                                                                    actor,
-                                                                },
-                                                            )
-                                                    },
-                                                )
-                                        });
-                                    if blocked && automated.is_none() && unknown_condition {
-                                        self.unsupported_input(
-                                            "logic_choreographed_scene",
-                                            "SECTION:actor-resume-condition",
-                                        );
-                                    }
-                                    play.pause = Some(ScenePause::Section { blocked, automated });
-                                }
-                                EventType::Loop | EventType::SubScene => {
-                                    self.control_event(&mut play, &scene, index)
-                                }
-                                EventType::PermitResponses => {
-                                    self.permit_answers(actor, event);
-                                }
-                                EventType::Interrupt | EventType::Unspecified => {
-                                    self.unsupported_input(
-                                        "logic_choreographed_scene",
-                                        &format!("event:{:?}", event.kind),
-                                    );
-                                }
-                                _ => self.unsupported_input(
-                                    "logic_choreographed_scene",
-                                    &format!("actor-event:{:?}", event.kind),
-                                ),
-                            }
+                            self.start_event((world, id), &scene, &mut play, index);
                             if control::halted(&play) {
                                 play.elapsed = event.start as f64;
                                 break;

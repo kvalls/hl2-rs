@@ -85,10 +85,8 @@ fn values_are_clamped_to_the_model_ranges() {
     assert_eq!(aim.value, Vec2::new(47., 58.));
 }
 
-/// Through the scene: AimGun stores the aim, the pose values carry it as drawn this tick, and the
-/// pose signature changes with it; relaxing to rest forgets the actor.
-#[test]
-fn scene_aim_reaches_the_pose_values() {
+/// A soldier at the origin who faces +X, and the rig with the aim pose parameters.
+fn soldier() -> (World, Rig) {
     let param = |name: &str, (start, end): (f32, f32)| PoseParameter {
         name: name.into(),
         start,
@@ -123,6 +121,14 @@ fn scene_aim_reaches_the_pose_values() {
         rigs: BTreeMap::from([("soldier.mdl#0".into(), rig.clone())]),
         ..Default::default()
     };
+    (world, rig)
+}
+
+/// Through the scene: AimGun stores the aim, the pose values carry it as drawn this tick, and the
+/// pose signature changes with it; relaxing to rest forgets the actor.
+#[test]
+fn scene_aim_reaches_the_pose_values() {
+    let (world, rig) = soldier();
     let mut scene = Scene::new(&world);
     let rest = scene.actor_pose_values(&rig, 0);
     let rest_signature = scene.pose_signature(0);
@@ -149,6 +155,25 @@ fn scene_aim_reaches_the_pose_values() {
     }
     assert!(scene.states[0].gun_aim.is_none());
     assert_eq!(scene.actor_pose_values(&rig, 0), rest);
+}
+
+/// A scene's AI_AIM pulls the gun of an NPC without an enemy: relaxed first, then 0.6 of the way.
+#[test]
+fn a_scene_points_the_gun_of_an_npc_without_an_enemy() {
+    let (world, _) = soldier();
+    let mut scene = Scene::new(&world);
+    let level = scene.look_position(&world, Target::Entity(0)).unwrap();
+    // 30 degrees to the left of where it faces.
+    let mark = level + 100. * Vec3::new(0.75f32.sqrt(), 0.5, 0.);
+    for think in 0..30 {
+        scene.time = f64::from(think) * AIM_INTERP;
+        (scene.scene_actors.aims).insert(0, (scene.time, Target::Position(mark)));
+        scene.aim_gun(&world, 0, None);
+    }
+    let aim = scene.states[0].gun_aim.expect("aims").value;
+    // What relaxing takes back every time: 2 degrees, of which 0.6 are made good.
+    assert!((aim.y - (30. - 2. * 0.4 / 0.6)).abs() < 0.05, "{aim}");
+    assert!(aim.x.abs() < 0.05, "{aim}");
 }
 
 /// On the owned soldier and cop, the aim pose parameters move the gun hand: aim_yaw +40 swings

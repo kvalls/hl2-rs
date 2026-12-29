@@ -182,40 +182,56 @@ fn class_gibs(models: &[&str]) -> Vec<modkit_core::BreakModel> {
         .collect()
 }
 
-/// The class model of a map entity without a `model` key. Only classes with AI here, and Dog and the
-/// Ichthyosaur, whom the maps' scripts move: the rest of `default_model` would stand on the map as
-/// statues.
+/// Classes nothing moves yet: they would stand on the map as statues, so it goes without them and
+/// says so ([`missing`]).
+const NOT_MADE: [&str; 9] = [
+    "npc_antlion",
+    "npc_antlionguard",
+    "npc_rollermine",
+    "npc_sniper",
+    "npc_stalker",
+    "npc_strider",
+    "npc_turret_ceiling",
+    "npc_turret_floor",
+    "npc_turret_ground",
+];
+
+/// Classes that nobody sees: targets, makers, drivers and places helicopters keep away from.
+const UNSEEN: [&str; 13] = [
+    "npc_antlion_template_maker",
+    "npc_apcdriver",
+    "npc_bullseye",
+    "npc_cranedriver",
+    "npc_enemyfinder",
+    "npc_enemyfinder_combinecannon",
+    "npc_heli_avoidbox",
+    "npc_heli_avoidsphere",
+    "npc_heli_nobomb",
+    "npc_launcher",
+    "npc_maker",
+    "npc_template_maker",
+    "npc_vehicledriver",
+];
+
+/// The class model of a map entity without a `model` key.
 pub fn map_default_model(class: &str) -> Option<&'static str> {
     if class == "prop_coreball" {
         return Some("models/props_combine/coreball.mdl");
     }
-    let moves = matches!(
-        class,
-        "npc_barney"
-            | "npc_metropolice"
-            | "npc_citizen"
-            | "npc_dog"
-            | "npc_ichthyosaur"
-            | "npc_combine_camera"
-            | "npc_barnacle"
-            | "npc_cscanner"
-            | "npc_helicopter"
-            | "npc_combinegunship"
-            | "npc_combinedropship"
-            | "npc_manhack"
-            | "npc_crow"
-            | "npc_pigeon"
-            | "npc_seagull"
-            | "npc_zombie"
-            | "npc_zombie_torso"
-            | "npc_fastzombie"
-            | "npc_poisonzombie"
-            | "npc_headcrab"
-            | "npc_headcrab_fast"
-            | "npc_headcrab_black"
-            | "npc_headcrab_poison"
-    );
-    moves.then(|| default_model(class)).flatten()
+    (!NOT_MADE.contains(&class))
+        .then(|| default_model(class))
+        .flatten()
+}
+
+/// The classes of characters that the map places and that nobody sees there, though retail shows
+/// them.
+pub fn missing(world: &modkit_core::World) -> std::collections::BTreeSet<String> {
+    let shown: std::collections::BTreeSet<usize> =
+        (world.model_instances.iter().filter_map(|i| i.entity)).collect();
+    (world.entities.iter().enumerate())
+        .filter(|(id, e)| e.is_actor() && !shown.contains(id) && !UNSEEN.contains(&e.class()))
+        .map(|(_, e)| e.class().to_owned())
+        .collect()
 }
 
 #[cfg(test)]
@@ -227,6 +243,44 @@ mod tests {
         assert_eq!(map_default_model("npc_manhack"), Some("models/manhack.mdl"));
         // CNPC_Dog::Spawn sets the model itself; maps name none.
         assert_eq!(map_default_model("npc_dog"), Some("models/dog.mdl"));
+    }
+
+    #[test]
+    fn those_whom_scripts_move_are_seen_without_a_model_key() {
+        // The maps name no model for any of the three.
+        for (class, model) in [
+            ("npc_gman", "models/gman.mdl"),
+            ("npc_mossman", "models/mossman.mdl"),
+            ("npc_monk", "models/monk.mdl"),
+        ] {
+            assert_eq!(map_default_model(class), Some(model));
+        }
+    }
+
+    #[test]
+    fn a_map_names_the_characters_nobody_sees() {
+        let entity = |class: &str| modkit_core::Entity {
+            properties: vec![("classname".into(), class.into())],
+        };
+        let mut world = modkit_core::World {
+            entities: [
+                "npc_gman",
+                "npc_antlion",
+                "npc_bullseye",
+                "info_target",
+                "npc_antlion",
+            ]
+            .map(entity)
+            .to_vec(),
+            ..Default::default()
+        };
+        let names = |world: &modkit_core::World| missing(world).into_iter().collect::<Vec<_>>();
+        assert_eq!(names(&world), ["npc_antlion", "npc_gman"]);
+        world.model_instances.push(modkit_core::ModelInstance {
+            entity: Some(0),
+            ..Default::default()
+        });
+        assert_eq!(names(&world), ["npc_antlion"]);
     }
 
     #[test]

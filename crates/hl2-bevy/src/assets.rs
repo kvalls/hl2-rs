@@ -1,4 +1,5 @@
 //! Read owned Source assets before constructing the Bevy app; no system performs file I/O.
+mod base_texture;
 mod blend;
 mod clouds;
 pub(crate) mod cubemaps;
@@ -776,12 +777,8 @@ pub(crate) fn load_material(
     }
     material.water = water::Water::parse(&definition);
     let image = (|| -> Result<(String, Arc<GpuImage>)> {
-        let base = definition
-            .properties
-            .get(refract::base_for(&definition, &mut material))
-            .or_else(|| definition.properties.get("$refracttinttexture"))
-            .context("VMT has no supported base texture")?;
-        let path = asset_path(base, ".vtf")?;
+        let key = refract::base_for(&definition, &mut material);
+        let path = base_texture::path(&definition, key)?;
         let image = cached_texture(cache, decoded_bytes, &path, (picmip, allow_bc), || {
             vfs.read(&path)?
                 .with_context(|| format!("VTF absent: {path}"))

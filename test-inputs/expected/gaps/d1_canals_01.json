@@ -1,0 +1,7 @@
+{
+  "inputs": {
+    "npc_gman.animation:sitpose": "the installed gman.mdl has no such sequence (only Breen's animations have it); he stands in retail too",
+    "npc_cscanner.InputSetFlightSpeed": "the map names the function instead of the input SetFlightSpeed; retail does not take it either",
+    "logic_choreographed_scene.MOVETO:target-or-style: scenes/canals/boxcar_becareful.vcd mark_boxcar_human_opendoor Walk": "the map has no entity of that name; retail's scene has nowhere to go either"
+  }
+}

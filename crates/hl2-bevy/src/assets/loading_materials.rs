@@ -317,12 +317,7 @@ fn plan_one(vfs: &Vfs, name: &str, hdr: bool, jobs: &mut JobPlan) -> PlannedMate
     material.window_imposter = envmap_select::window_imposter(&def);
     material.refract = super::refract::parse(&def, &mut material);
     let normal_map = material.water.is_some() || material.refract.is_some();
-    let base = def
-        .properties
-        .get(super::refract::base_key(normal_map))
-        .or_else(|| def.properties.get("$refracttinttexture"))
-        .context("VMT has no supported base texture")
-        .and_then(|b| asset_path(b, ".vtf"))
+    let base = super::base_texture::path(&def, super::refract::base_key(normal_map))
         .map_err(|e| format!("{name}: {e:#}"));
     if let Ok(path) = &base {
         jobs.vtf_2d.insert(path.clone());

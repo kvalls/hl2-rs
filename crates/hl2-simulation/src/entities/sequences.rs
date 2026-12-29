@@ -233,6 +233,15 @@ impl Scene {
             .unwrap_or("ACT_IDLE");
         Some(activity.to_owned())
     }
+    /// Whether the actor's loaded rig has the sequence `name`, or one for the activity. An actor
+    /// without a rig is asked nothing.
+    pub fn actor_plays(&self, world: &World, id: usize, name: &str) -> bool {
+        (world.model_instances.iter())
+            .find(|i| i.entity == Some(id))
+            .and_then(|i| world.rigs.get(&i.asset_key()))
+            .is_none_or(|rig| rig.lookup_sequence(name, None, |_| 0).is_some())
+    }
+
     /// HaveSequenceForActivity on the actor's loaded rig.
     pub fn actor_has_activity(&self, world: &World, id: usize, activity: &str) -> bool {
         world

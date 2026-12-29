@@ -1,0 +1,30 @@
+{
+  "textures": {
+    "infodecal decals/decalmetalhatch005a at [-1482.21, 13160, 5616.14]: no surface in reach": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "infodecal decals/scorch1 at [1509.87, 13665.5, 5146]: no surface in reach": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "models/Gibs/Glass/glass: VMT has no supported base texture": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "noIcon: VMT absent: materials/noicon.vmt": "Episode One comes after Half-Life 2 (owner); not looked at yet"
+  },
+  "sprites": {
+    "sprites/heatwave.vmt": "Episode One comes after Half-Life 2 (owner); not looked at yet"
+  },
+  "sounds": {
+    "!HEV_DET2": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "ep_01.al_postcore_atwindow01": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "ep_01.al_postcore_atwindow06": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "npc/ministrider/ministrider_alert1.wav": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "npc/ministrider/ministrider_alert2.wav": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "npc/ministrider/ministrider_alert3.wav": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "npc/ministrider/ministrider_alert4.wav": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "npc/ministrider/ministrider_footstep3.wav": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "npc/ministrider/ministrider_footstep4.wav": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "soundscapes 0": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "vo/episode_1/c17/al_antlionsuphere.wav": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "vo/episode_1/npc/female01/cit_kill19.wav": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "vo/episode_1/npc/female01/cit_kill20.wav": "Episode One comes after Half-Life 2 (owner); not looked at yet"
+  },
+  "models": {
+    "models/props_combine/combine_light001a.mdl: static-prop solid mode Some(2) is unsupported; using render collision fallback": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "models/props_combine/combine_light002a.mdl: static-prop solid mode Some(2) is unsupported; using render collision fallback": "Episode One comes after Half-Life 2 (owner); not looked at yet"
+  }
+}

@@ -8,6 +8,7 @@
 //! jump to a new enemy is seen as a quick swing instead of a one-tick snap.
 use super::turning::{angle_diff, clamp_yaw};
 use super::{Scene, World};
+use crate::attention::Target;
 use glam::{Vec2, Vec3};
 
 /// The client interpolation window (`cl_interp` 0.1 s), also the NPC think interval.
@@ -86,13 +87,28 @@ impl GunAim {
 }
 
 impl Scene {
+    /// Where a scene has the NPC point its gun, whether it holds one or not: from its eyes to its
+    /// target's (SCENE_AI_AIM).
+    pub(super) fn told_aim(&self, world: &World, id: usize) -> Option<Vec3> {
+        let (at, target) = *self.scene_actors.aims.get(&id)?;
+        // A running event says so in every tick.
+        if self.time - at > 0.05 {
+            return None;
+        }
+        let eyes = self.look_position(world, Target::Entity(id))?;
+        let way = self.look_position(world, target)? - eyes;
+        (way.length() > 1.).then_some(way)
+    }
+
     /// CAI_BaseNPC::AimGun after one think of actor `id`: aim along `shot` (GetShootEnemyDir
     /// from Weapon_ShootPosition) while it has an enemy, otherwise relax. The relative yaw is
     /// taken against the body's yaw after this think's turn step, which HL2-RS spreads over the
     /// next ticks (`Scene::ai_turn`) where retail sets it at once. Models without both pose
-    /// parameters keep nothing.
+    /// parameters keep nothing. A running AI_AIM event of a scene then has its say too
+    /// (MaintainLookTargets, right after AimGun).
     pub fn aim_gun(&mut self, world: &World, id: usize, shot: Option<Vec3>) {
         let time = self.time;
+        let told = self.told_aim(world, id);
         let Some(state) = self.states.get_mut(id) else {
             return;
         };
@@ -101,7 +117,7 @@ impl Scene {
             return;
         }
         let Some(aim) = state.gun_aim.or_else(|| {
-            shot?;
+            shot.or(told)?;
             let ranges = aim_ranges(world, id)?;
             let zero = Vec2::ZERO;
             Some(GunAim {
@@ -113,17 +129,14 @@ impl Scene {
         }) else {
             return;
         };
-        let value = match shot {
-            Some(dir) => {
-                let forward = state.rotation * Vec3::X;
-                let mut body = forward.y.atan2(forward.x).to_degrees();
-                if let Some(turn) = state.ai_turn {
-                    body = clamp_yaw(turn.rate * AIM_INTERP as f32, body, turn.ideal);
-                }
-                set_aim(aim.value, aim_angles(dir), body, true)
-            }
-            None => relax_aim(aim.value),
-        };
+        let forward = state.rotation * Vec3::X;
+        let mut body = forward.y.atan2(forward.x).to_degrees();
+        if let Some(turn) = state.ai_turn {
+            body = clamp_yaw(turn.rate * AIM_INTERP as f32, body, turn.ideal);
+        }
+        let toward = |value, dir| set_aim(value, aim_angles(dir), body, shot.is_some());
+        let own = shot.map_or_else(|| relax_aim(aim.value), |dir| toward(aim.value, dir));
+        let value = told.map_or(own, |dir| toward(own, dir));
         let mut aim = aim;
         aim.set(value, time);
         let rest = aim.value == Vec2::ZERO && aim.from == Vec2::ZERO;

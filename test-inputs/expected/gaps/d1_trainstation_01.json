@@ -1,0 +1,30 @@
+{
+  "inputs": {
+    "npc_combine_camera.SetTargetEntity": "retail's camera does not take this input either (it has Toggle, Enable, Disable, SetAngry and SetIdle)",
+    "npc_cscanner.InputSetFlightSpeed": "the map names the function instead of the input SetFlightSpeed; retail does not take it either",
+    "logic_choreographed_scene.missing-actor: scenes/trainyard/cit_pacing.vcd !Target1": "the scene loops for ever and goes on after logic_kill_citizens has removed its actor `pacer`; retail's misses him likewise"
+  },
+  "jumps": {
+    "logic_choreographed_scene.missing-actor: scenes/trainyard/security_intro02.vcd !Target1": "the cops of the interrogation come from interro_room_template, customs_template and razortrain_cop_template, which the player's way there spawns; replays that begin in or behind Barney's room miss them",
+    "logic_choreographed_scene.FACE:missing-target: scenes/trainyard/security_intro02.vcd !Target1": "the cops of the interrogation come from interro_room_template, customs_template and razortrain_cop_template, which the player's way there spawns; replays that begin in or behind Barney's room miss them",
+    "logic_choreographed_scene.LOOKAT:missing-target: scenes/trainyard/security_intro02.vcd !Target1": "the cops of the interrogation come from interro_room_template, customs_template and razortrain_cop_template, which the player's way there spawns; replays that begin in or behind Barney's room miss them",
+    "logic_choreographed_scene.missing-actor: scenes/trainyard/security_pen_freeze.vcd !Target1": "the cops of the interrogation come from interro_room_template, customs_template and razortrain_cop_template, which the player's way there spawns; replays that begin in or behind Barney's room miss them",
+    "logic_choreographed_scene.missing-actor: scenes/trainyard/security_weapon_point.vcd !Target1": "the cops of the interrogation come from interro_room_template, customs_template and razortrain_cop_template, which the player's way there spawns; replays that begin in or behind Barney's room miss them"
+  },
+  "sounds": {
+    "Intro.zoomout": "named by the map, not in the installed game",
+    "ambience/particle_suck1.wav": "named by the map, not in the installed game",
+    "ambience/steamburst1.wav": "named by the map, not in the installed game"
+  },
+  "sprites": {
+    "sprites/xssmke1": "the hidden env_sprite revjet2 names sprites/XSsmke1.spr, which the installed game does not have"
+  },
+  "models": {
+    "models/props_c17/SuitCase_Passenger_Physics.mdl: unsupported PHY root rotation; dynamic prop uses its render hull": "it collides as its outline; its own collision parts are turned against the model"
+  },
+  "textures": {
+    "infodecal decals/decalgraffiti001a at [-7441.04, -1566, 5.97754]: no surface in reach": "no face of the map lies within the five units CDecal::StaticDecal looks; retail shows no decal there either",
+    "infodecal decals/decalgraffiti001b at [-8256, -2914.9, 1.73778]: no surface in reach": "no face of the map lies within the five units CDecal::StaticDecal looks; retail shows no decal there either",
+    "infodecal decals/decalstain015a at [-3099.21, -121, 174.232]: no surface in reach": "no face of the map lies within the five units CDecal::StaticDecal looks; retail shows no decal there either"
+  }
+}

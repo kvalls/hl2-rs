@@ -15,6 +15,8 @@ struct Row {
     clip: f32,
     origin: glam::Vec3,
     yaw: f32,
+    /// He was still there when the tick's rows were written.
+    here: bool,
 }
 
 #[derive(Resource)]
@@ -45,8 +47,12 @@ pub(crate) fn round(value: f32, places: i32) -> f64 {
     (f64::from(value) * scale).round() / scale
 }
 
-/// The NPCs whose animation, place or heading changed since their last row.
-fn changed(rows: &mut HashMap<usize, Row>, game: &Gameplay) -> Vec<serde_json::Value> {
+/// The NPCs whose animation, place or heading changed since their last row, and those who left:
+/// killed, removed or without a pose.
+fn changed(
+    rows: &mut HashMap<usize, Row>,
+    game: &Gameplay,
+) -> (Vec<serde_json::Value>, Vec<usize>) {
     let mut out = Vec::new();
     for state in game.scene.actor_states(&game.world) {
         // The spawn menu's spare NPCs are not in the map yet.
@@ -55,9 +61,9 @@ fn changed(rows: &mut HashMap<usize, Row>, game: &Gameplay) -> Vec<serde_json::V
             continue;
         }
         let origin = glam::Vec3::from(state.origin);
-        let last = rows.get(&state.entity);
         // The clip's own running on is not a change; a restart is.
-        let same = last.is_some_and(|row| {
+        let same = rows.get_mut(&state.entity).is_some_and(|row| {
+            row.here = true;
             row.animation == state.animation
                 && state.sample_time >= row.clip
                 && row.origin.distance_squared(origin) < 0.25
@@ -82,10 +88,19 @@ fn changed(rows: &mut HashMap<usize, Row>, game: &Gameplay) -> Vec<serde_json::V
                 clip: state.sample_time,
                 origin,
                 yaw: state.yaw_degrees,
+                here: true,
             },
         );
     }
-    out
+    let mut left = Vec::new();
+    rows.retain(|id, row| {
+        let here = std::mem::take(&mut row.here);
+        if !here {
+            left.push(*id);
+        }
+        here
+    });
+    (out, left)
 }
 
 /// The NPCs in another schedule or task than at their last row: these, the last task that failed
@@ -169,9 +184,12 @@ pub fn write(mut log: ResMut<PlayLog>, simulation: Res<Simulation>, game: Option
     let mut line = simulation.play_line();
     line["t"] = serde_json::json!((game.scene.time * 1000.).round() / 1000.);
     line["hp"] = serde_json::json!(game.inventory.health.round());
-    let actors = changed(&mut log.rows, &game);
+    let (actors, left) = changed(&mut log.rows, &game);
     if !actors.is_empty() {
         line["a"] = actors.into();
+    }
+    if !left.is_empty() {
+        line["left"] = left.into();
     }
     let schedules = scheduled(&mut log.schedules, &game);
     if !schedules.is_empty() {
@@ -183,4 +201,36 @@ pub fn write(mut log: ResMut<PlayLog>, simulation: Res<Simulation>, game: Option
     }
     // A log must never stop the game; a failed write only loses diagnostics.
     let _ = writeln!(log.file, "{line}");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use modkit_core::{Entity, World};
+
+    #[test]
+    fn an_actor_is_logged_when_he_changes_and_when_he_leaves() {
+        let citizen = Entity {
+            properties: vec![("classname".into(), "npc_citizen".into())],
+        };
+        let mut game = Gameplay::synthetic(World {
+            entities: vec![citizen.clone(), citizen],
+            ..Default::default()
+        });
+        for state in &mut game.scene.states {
+            state.animation = "walk_all".into();
+        }
+        let mut rows = HashMap::new();
+        let ids = |rows: &[serde_json::Value]| -> Vec<_> {
+            rows.iter().map(|row| row[0].as_u64().unwrap()).collect()
+        };
+        let (all, left) = changed(&mut rows, &game);
+        assert_eq!((ids(&all), left), (vec![0, 1], vec![]));
+        assert_eq!(changed(&mut rows, &game), (vec![], vec![]));
+        game.scene.states[0].origin.x += 3.;
+        game.scene.states[1].killed = true;
+        let (moved, left) = changed(&mut rows, &game);
+        assert_eq!((ids(&moved), left), (vec![0], vec![1]));
+        assert_eq!(changed(&mut rows, &game), (vec![], vec![]));
+    }
 }

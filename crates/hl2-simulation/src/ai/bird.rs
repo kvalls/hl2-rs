@@ -156,15 +156,17 @@ impl Kind {
 /// A place to fly to (info_node_hint or info_node_air_hint of `HINT_TYPE`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct FlyHint {
+    pub entity: usize,
     pub position: Vec3,
     pub group: String,
+    pub disabled: bool,
 }
 /// The nearest usable hint. A bird with a hint group takes only hints of that group; a bird
 /// without one takes any.
 pub fn nearest_hint(hints: &[FlyHint], origin: Vec3, group: &str) -> Option<Vec3> {
     hints
         .iter()
-        .filter(|h| group.is_empty() || h.group.eq_ignore_ascii_case(group))
+        .filter(|h| !h.disabled && (group.is_empty() || h.group.eq_ignore_ascii_case(group)))
         .map(|h| (h.position, h.position.distance(origin)))
         .filter(|(_, distance)| *distance <= HINT_RANGE)
         .min_by(|a, b| a.1.total_cmp(&b.1))

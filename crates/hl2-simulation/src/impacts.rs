@@ -267,6 +267,10 @@ impl Impacts {
                         .unwrap_or("default".into())
                 });
         }
+        // Doors, boxes and platforms made of brushes are VPhysics objects too.
+        let brushes = world.brush_models.iter().flat_map(|m| &m.surfaces);
+        let surfaces = brushes.filter_map(|s| result.surfaceprops.get(&s.material).cloned());
+        result.vphysics_props.extend(surfaces.collect::<Vec<_>>());
         let mut materials = decal_materials();
         for material in materials.clone() {
             if let Some(model) = vfs

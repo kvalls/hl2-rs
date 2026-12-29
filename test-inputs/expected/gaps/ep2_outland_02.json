@@ -1,0 +1,16 @@
+{
+  "textures": {
+    "infodecal clip: VMT absent: materials/clip.vmt": "Episode Two comes after Half-Life 2 (owner); not looked at yet"
+  },
+  "sounds": {
+    "soundscapes 0": "Episode Two comes after Half-Life 2 (owner); not looked at yet",
+    "vo/episode_1/c17/al_antlionsuphere.wav": "Episode Two comes after Half-Life 2 (owner); not looked at yet",
+    "vo/episode_1/npc/female01/cit_kill19.wav": "Episode Two comes after Half-Life 2 (owner); not looked at yet",
+    "vo/episode_1/npc/female01/cit_kill20.wav": "Episode Two comes after Half-Life 2 (owner); not looked at yet",
+    "vo/outland_02/griggs_omgdead.wav": "Episode Two comes after Half-Life 2 (owner); not looked at yet",
+    "vo/outland_02/sheckley_omgdead.wav": "Episode Two comes after Half-Life 2 (owner); not looked at yet"
+  },
+  "models": {
+    "models/props_mining/antlion_detector_lights_base.mdl: PHY adapter requires MDL44 with one identity root; using render collision fallback": "Episode Two comes after Half-Life 2 (owner); not looked at yet"
+  }
+}

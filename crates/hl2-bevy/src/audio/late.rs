@@ -36,6 +36,8 @@ pub(crate) fn class_sound_cues(class: &str) -> Vec<&'static str> {
         "npc_combinegunship" => hl2_simulation::ai::gunship::SOUNDS.to_vec(),
         hl2_simulation::vehicles::AIRBOAT => hl2_simulation::vehicles::SOUNDS.to_vec(),
         "func_tank" => hl2_simulation::func_tank::SOUNDS.to_vec(),
+        "env_flare" => vec![hl2_simulation::map_effects::flare::BURN_SOUND],
+        "env_spark" => vec![hl2_simulation::env_spark::SOUND],
         "trigger_waterydeath" => hl2_simulation::entities::WATERY_DEATH_SOUNDS.to_vec(),
         _ => Vec::new(),
     }
@@ -271,6 +273,8 @@ mod tests {
             hl2_simulation::gameplay::extra_sound_cues("weapon_frag")
         );
         assert!(!class_sound_cues("npc_combine_s").is_empty());
+        assert_eq!(class_sound_cues("env_spark"), ["DoSpark"]);
+        assert_eq!(class_sound_cues("env_flare"), ["Weapon_FlareGun.Burn"]);
         assert!(class_sound_cues("npc_citizen").is_empty());
         assert!(class_sound_cues("prop_physics").is_empty());
         assert!(class_sound_cues("").is_empty());

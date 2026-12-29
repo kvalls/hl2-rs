@@ -1,0 +1,5 @@
+{
+  "textures": {
+    "nature/dirtfloor003b: envmap: decode materials/environment maps/envmap001a.vtf: VTF is not a square cubemap": "the material names a flat picture where a cube map belongs; there is nothing to reflect"
+  }
+}

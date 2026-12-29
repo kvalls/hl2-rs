@@ -166,18 +166,22 @@ fn it_strolls_when_the_time_comes_and_not_again_for_ten_seconds() {
 #[test]
 fn a_bird_takes_the_nearest_hint_of_its_group() {
     let hint = |x: f32, group: &str| FlyHint {
+        entity: x as usize,
         position: Vec3::new(x, 0., 0.),
         group: group.into(),
+        disabled: false,
     };
-    let hints = [
+    let mut hints = [
         hint(500., "perch_1"),
         hint(100., "perch_2"),
         hint(20_000., ""),
     ];
-    let nearest = |group| nearest_hint(&hints, Vec3::ZERO, group).map(|p| p.x);
-    assert_eq!(nearest(""), Some(100.));
-    assert_eq!(nearest("PERCH_1"), Some(500.));
-    assert_eq!(nearest("perch_9"), None);
+    let nearest = |hints: &[FlyHint], group| nearest_hint(hints, Vec3::ZERO, group).map(|p| p.x);
+    assert_eq!(nearest(&hints, ""), Some(100.));
+    assert_eq!(nearest(&hints, "PERCH_1"), Some(500.));
+    assert_eq!(nearest(&hints, "perch_9"), None);
+    hints[1].disabled = true;
+    assert_eq!(nearest(&hints, ""), Some(500.));
 }
 
 #[test]
@@ -186,8 +190,10 @@ fn a_hint_is_kept_across_flights() {
     let mut n = npc(&[]);
     let mut ctx = at(1.);
     ctx.fly_hints = Some(std::sync::Arc::from(vec![FlyHint {
+        entity: 7,
         position: Vec3::X * 100.,
         group: String::new(),
+        disabled: false,
     }]));
     assert_eq!(
         start(&mut bird, &mut n, "TASK_FIND_HINTNODE", &ctx),

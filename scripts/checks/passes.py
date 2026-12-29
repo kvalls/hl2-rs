@@ -23,12 +23,12 @@ import sys
 import tempfile
 import threading
 from pathlib import Path
-from typing import Iterable, Optional
+from typing import Iterable, Optional, Sequence
 
 # Files neither the game nor a check reads while it runs. The executable stands for the Rust
 # sources, `code` for replays.py, and the recorded inputs for the fixtures.
 NOT_READ = re.compile(r"(\.md|\.rs)$|^(docs|scripts|\.agents|\.claude|\.github|\.vscode)/|^launch-[^/]*$"
-                      r"|(^|/)Cargo\.(toml|lock)$|^test-inputs/(expected/(windows/)?)?[^/]+\.json$|^(LICENSE|\.gitignore)$")
+                      r"|(^|/)Cargo\.(toml|lock)$|^test-inputs/(routes/|expected/((windows|gaps)/)?)?[^/]+\.json$|^(LICENSE|\.gitignore)$")
 # Folders of data; what Git ignores in them counts too.
 READ = ("cfg", "plugins", "profiles", "test-inputs")
 # Results kept for each check, so that going back to an earlier state finds its pass.
@@ -251,15 +251,19 @@ def record_reads(repo: Path, own: Path) -> None:
     sys.addaudithook(hook)
 
 
-def record_launch(repo: Path, args: Iterable[str]) -> None:
+# Options followed by a file the game writes: an earlier run's is not read.
+WRITTEN = ("--capture", "--io-trace", "--play-log", "--report")
+
+
+def record_launch(repo: Path, args: Sequence[str]) -> None:
     """The game reads the files it is given, and those they name, from the checkout."""
     if USED.files is None:
         return
     if "--main-menu" not in args:
         USED.about.add("map")
-    for arg in args:
+    for option, arg in zip(("", *args), args):
         path = repo / arg
-        if not arg.startswith("-") and path.is_file():
+        if option not in WRITTEN and not arg.startswith("-") and path.is_file():
             text = path.read_text(encoding="utf-8", errors="replace")  # recorded by the hook
             if '"ui"' in text:
                 USED.about.add("console")

@@ -1,0 +1,5 @@
+{
+  "inputs": {
+    "npc_sniper.EnableSniper": "snipers are not built yet (docs/retail-differences.md, NPC classes without AI)"
+  }
+}

@@ -305,10 +305,12 @@ impl Motor for SceneMotor<'_> {
             scripted_by: None,
         };
         self.scene.ai_register_move(key);
+        // GOALTYPE_ENEMY: the enemy is no obstacle on the way to it.
+        let enemy = matches!(self.tolerance, Tolerance::Enemy(_)).then_some(self.enemy);
         let status = self.controller.request(
             key,
             MoveRequest {
-                target_entity: self.entity,
+                target_entity: enemy.flatten().unwrap_or(self.entity),
                 target_feet: goal,
                 style,
                 event_distance: 0.,

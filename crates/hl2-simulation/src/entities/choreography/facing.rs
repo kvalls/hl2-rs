@@ -59,8 +59,16 @@ impl Scene {
     pub(super) fn process_looks(&mut self, id: usize, scene: &Choreography, play: &Playback) {
         for &index in scene.order.iter().take(play.next) {
             let event = &scene.data.events[index];
-            if event.kind != EventType::LookAt || !event.covers(play.elapsed) {
+            if !event.covers(play.elapsed) {
                 continue;
+            }
+            match event.kind {
+                EventType::LookAt => {}
+                EventType::Generic => {
+                    self.process_order(event, index, play);
+                    continue;
+                }
+                _ => continue,
             }
             let Some(target) = play.look_targets.get(&index).copied() else {
                 continue;

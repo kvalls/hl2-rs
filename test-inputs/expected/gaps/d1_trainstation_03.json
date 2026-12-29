@@ -1,0 +1,13 @@
+{
+  "inputs": {
+    "npc_citizen.animation:doorBracer_close": "the installed model has no such sequence (its door brace has PreIdle, ShutDoor, Closed, Struggle and BustThru); the next one starts in the same moment"
+  },
+  "sounds": {
+    "vo/npc/female01/runforyourlife03.wav": "the installation has only 01 and 02 of it"
+  },
+  "textures": {
+    "infodecal decals/decalstain015a at [-5440, -4871.32, 393.491]: no surface in reach": "no face of the map lies within the five units CDecal::StaticDecal looks; retail shows no decal there either",
+    "infodecal decals/decalstain015a at [-7142.16, -6474.8, 234.335]: no surface in reach": "no face of the map lies within the five units CDecal::StaticDecal looks; retail shows no decal there either",
+    "infodecal decals/ivy02 at [-7386, -7160, 88.1649]: no surface in reach": "no face of the map lies within the five units CDecal::StaticDecal looks; retail shows no decal there either"
+  }
+}

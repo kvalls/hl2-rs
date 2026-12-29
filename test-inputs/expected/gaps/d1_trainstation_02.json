@@ -1,0 +1,8 @@
+{
+  "models": {
+    "models/props_c17/doll01.mdl: unsupported PHY root rotation; dynamic prop uses its render hull": "it collides as its outline; its own collision parts are turned against the model"
+  },
+  "textures": {
+    "infodecal decals/decalgraffiti001a at [-3056, -3545.58, 91.7278]: no surface in reach": "no face of the map lies within the five units CDecal::StaticDecal looks; retail shows no decal there either"
+  }
+}

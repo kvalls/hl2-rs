@@ -35,6 +35,7 @@ mod loading;
 mod loading_owned_tests;
 #[cfg(test)]
 mod new_game_owned_tests;
+mod not_loaded;
 
 type ResultSlot = assets::work::Work<assets::LoadedMap>;
 struct Job {
@@ -307,8 +308,10 @@ pub fn poll(
     let moved = (&sim.physics, eye - previous_eye);
     loading::carry_state(&job.request, &mut loaded, &mut game, moved);
     loaded.gameplay.consume_attacks();
+    let not_loaded = not_loaded::of(&campaign.metadata, audio.0.map(crate::audio::Audio::errors));
     campaign.history.push(serde_json::json!({"from":game.world.name,"to":loaded.world.name,"direct":job.request.direct,"landmark":job.request.landmark,
-        "arrivals":arrival_report(&loaded),"previous_eye":previous_eye.to_array(),"arrival_eye":eye.to_array(),"inventory":loaded.gameplay.inventory,"previous_time":game.scene.time}));
+        "arrivals":arrival_report(&loaded),"previous_eye":previous_eye.to_array(),"arrival_eye":eye.to_array(),"inventory":loaded.gameplay.inventory,"previous_time":game.scene.time,
+        "not_loaded":not_loaded}));
     loading::record_loaded(&mut campaign, &loaded, &job);
     ui.exec_vfs = Some(loaded.vfs.clone());
     for entity in &old_draws {

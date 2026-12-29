@@ -231,6 +231,8 @@ pub struct RenderFxTable {
     colors: BTreeMap<usize, RenderColor>,
     /// Entities whose first color input the host has not seen yet.
     recolored: Vec<usize>,
+    /// Shadows that `EnableShadow` and `DisableShadow` switched on or off.
+    shadows: BTreeMap<usize, bool>,
     has_fade: bool,
     has_hologram: bool,
 }
@@ -240,6 +242,7 @@ impl RenderFxTable {
         self.entries.clear();
         self.colors.clear();
         self.recolored.clear();
+        self.shadows.clear();
         self.has_fade = false;
         self.has_hologram = false;
         for (id, entity) in world.entities.iter().enumerate() {
@@ -271,9 +274,13 @@ impl RenderFxTable {
         }
     }
 
-    /// CBaseEntity's `Alpha` and `Color` inputs (Source SDK `game/server/baseentity.cpp`);
-    /// false for any other input.
+    /// CBaseEntity's `Alpha`, `Color`, `EnableShadow` and `DisableShadow` inputs (Source SDK
+    /// `game/server/baseentity.cpp`); false for any other input.
     pub fn input(&mut self, id: usize, e: &Entity, input: &str, value: &str) -> bool {
+        if matches!(input, "enableshadow" | "disableshadow") {
+            self.shadows.insert(id, input == "enableshadow");
+            return true;
+        }
         if !matches!(input, "alpha" | "color") {
             return false;
         }
@@ -290,6 +297,11 @@ impl RenderFxTable {
             entry.base_alpha = color.alpha;
         }
         true
+    }
+
+    /// Whether an input left the entity's shadow on or off; `None` when none reached it.
+    pub fn shadow(&self, id: usize) -> Option<bool> {
+        self.shadows.get(&id).copied()
     }
 
     /// The color inputs gave an entity; `None` when none reached it.
@@ -379,6 +391,17 @@ mod tests {
         let solid = RenderFxEntry::from_entity(&ent(&[("renderfx", "8"), ("renderamt", "64")]))
             .expect("partial solid entity is animated");
         assert!(solid.needs_blend_promotion());
+    }
+
+    #[test]
+    fn inputs_switch_a_shadow_and_leave_the_colors_alone() {
+        let (mut table, prop) = (RenderFxTable::default(), ent(&[("disableshadows", "1")]));
+        assert_eq!(table.shadow(4), None);
+        for (input, on) in [("enableshadow", true), ("disableshadow", false)] {
+            assert!(table.input(4, &prop, input, ""));
+            assert_eq!(table.shadow(4), Some(on));
+        }
+        assert!(!table.has_colors() && table.shadow(5).is_none());
     }
 
     #[test]

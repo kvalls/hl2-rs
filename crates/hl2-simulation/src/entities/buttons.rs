@@ -81,7 +81,7 @@ pub fn sound_cues(e: &Entity) -> impl Iterator<Item = String> + '_ {
     let sparks = is_button(e.class()) && flags(e) & SPARK_IF_OFF != 0;
     keys.iter()
         .filter_map(|key| numbered_sound(e, key))
-        .chain(sparks.then(|| "DoSpark".to_owned()))
+        .chain(sparks.then(|| crate::env_spark::SOUND.to_owned()))
 }
 
 /// TOGGLE_STATE: out is "unpressed" (TS_AT_BOTTOM), in is "pressed" (TS_AT_TOP).
@@ -519,7 +519,7 @@ impl Scene {
         if let Some(button) = self.button(id) {
             button.think = Some((next, Think::Spark));
         }
-        self.button_plays(world, id, Some("DoSpark".into()));
+        self.button_plays(world, id, Some(crate::env_spark::SOUND.into()));
     }
 
     /// One tick of a button: what it waits for, then its way.

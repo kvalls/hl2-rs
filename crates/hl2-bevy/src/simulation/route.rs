@@ -31,6 +31,9 @@ const REACH: f32 = 34.;
 const ON_TARGET: f32 = 3.;
 /// Other movement keys have to fit the way this much better (degrees) before they are pressed.
 const KEY_HOLD: f32 = 9.;
+/// How long he stands in the next map before the route is done, so that the map's first moments
+/// are in the run's log too.
+const NEXT_MAP: f64 = 3.;
 /// With nobody to fight for this long (s) he fills up the magazine he shot from.
 const LULL: f64 = 0.3;
 /// Where shots and blows go: from a character's face down to its chest.
@@ -139,6 +142,7 @@ impl Step {
 
 /// What the walker knows about the world this tick.
 pub struct Seen<'a> {
+    pub map: &'a str,
     pub time: f64,
     pub feet: Vec3,
     pub eye: Vec3,
@@ -183,6 +187,8 @@ pub struct Hands {
 pub struct Walker {
     steps: Vec<Step>,
     at: usize,
+    /// The map he is in: places mean nothing in another one.
+    map: Option<String>,
     /// When the current step began, and when its place was reached.
     since: Option<f64>,
     arrived: Option<f64>,
@@ -241,6 +247,7 @@ impl Walker {
         Ok(Self {
             steps,
             at: 0,
+            map: None,
             since: None,
             arrived: None,
             from: Vec2::ZERO,
@@ -277,9 +284,15 @@ impl Walker {
     /// Leaves the rest of the way out.
     pub fn end(&mut self, why: &str) {
         if !self.done() {
-            self.troubles.push(format!("step {}: {why}", self.at));
+            self.trouble(format!("step {}: {why}", self.at));
             self.at = self.steps.len();
         }
+    }
+
+    /// What did not go as the route says, in the run's log too.
+    fn trouble(&mut self, what: String) {
+        eprintln!("Route: {what}");
+        self.troubles.push(what);
     }
 
     /// I/O lines of the map since the last tick.
@@ -293,9 +306,29 @@ impl Walker {
                 .any(|line| line.to_ascii_lowercase().contains(event));
     }
 
+    /// Past a level change nothing of the route counts any more, and the map's clock starts anew.
+    fn arrives(&mut self, seen: &Seen) {
+        if self.map.as_deref() == Some(seen.map) {
+            return;
+        }
+        let first = self.map.replace(seen.map.to_owned()).is_none();
+        if first || self.done() {
+            return;
+        }
+        self.steps.truncate(self.at);
+        self.steps.push(Step {
+            label: Some("next map".to_owned()),
+            wait: NEXT_MAP,
+            timeout: 2. * NEXT_MAP,
+            ..Step::default()
+        });
+        self.since = None;
+    }
+
     /// The next tick's input; `None` once the route is done.
     pub fn tick(&mut self, seen: &Seen) -> Option<Hands> {
         let mut hands = Hands::default();
+        self.arrives(seen);
         if self.since.is_none() && !self.done() {
             self.begin(seen);
             hands.starts = Some(self.at);
@@ -419,8 +452,8 @@ impl Walker {
                 let before = (thing - self.from).normalize_or_zero() * REACH;
                 self.steps[self.at].go = Some(Go::Place((thing - before).into()));
             } else {
-                self.troubles
-                    .push(format!("step {}: there is no {name}", self.at));
+                let what = format!("step {}: there is no {name}", self.at);
+                self.trouble(what);
             }
         }
     }
@@ -458,7 +491,7 @@ impl Walker {
             && (step.fight.as_ref()).is_none_or(|name| (seen.place_of)(name).is_none());
         if late && !done {
             let name = step.label.clone().unwrap_or_default();
-            self.troubles.push(format!(
+            self.trouble(format!(
                 "step {} {name} given up after {} s at {:.0} {:.0}",
                 self.at, step.timeout, seen.feet.x, seen.feet.y
             ));
@@ -582,7 +615,7 @@ impl Walker {
         let speed = seen.velocity.truncate().length();
         let (tries, held_up) = self.past.tick(seen.time, seen.feet.truncate(), speed);
         if held_up {
-            self.troubles.push(format!(
+            self.trouble(format!(
                 "held up at {:.0} {:.0}, step {}",
                 seen.feet.x, seen.feet.y, self.at
             ));
@@ -601,8 +634,18 @@ impl Walker {
 mod tests {
     use super::*;
 
-    /// Runs a route on an open floor at the walking speed; every tick's position and hands.
     fn walk(json: serde_json::Value, seconds: f32, event: (f64, &str)) -> Vec<(Vec2, Hands)> {
+        walk_on(json, seconds, event, f64::MAX)
+    }
+
+    /// Runs a route on an open floor at the walking speed; every tick's position and hands. At
+    /// `next_map` the level changes.
+    fn walk_on(
+        json: serde_json::Value,
+        seconds: f32,
+        event: (f64, &str),
+        next_map: f64,
+    ) -> Vec<(Vec2, Hands)> {
         let mut walker = Walker::new(serde_json::from_value(json).unwrap()).unwrap();
         let (mut feet, mut velocity) = (Vec3::ZERO, Vec3::ZERO);
         let (mut yaw, mut pitch) = (0., 0.);
@@ -614,7 +657,12 @@ mod tests {
             }
             let statue = |name: &str| (name == "statue").then_some(Vec3::new(200., 300., 64.));
             let Some(hands) = walker.tick(&Seen {
-                time,
+                map: if time < next_map { "here" } else { "there" },
+                time: if time < next_map {
+                    time
+                } else {
+                    time - next_map
+                },
                 feet,
                 eye: feet + Vec3::Z * 64.,
                 velocity,
@@ -663,6 +711,20 @@ mod tests {
         assert!(speeds.iter().all(|s| s.abs() <= TURN_SPEED + 1.));
         let jerks = speeds.windows(2).map(|s| (s[1] - s[0]).abs());
         assert!(jerks.fold(0., f32::max) <= TURN_FORCE * TICK + 1.);
+    }
+
+    #[test]
+    fn a_route_ends_soon_after_a_level_change() {
+        let route = serde_json::json!([{"go": [900, 0]}, {"go": [900, 900]}, {"go": [0, 900]}]);
+        let trail = walk_on(route, 60., (99., ""), 2.);
+        let seconds = trail.len() as f32 * TICK;
+        assert!((4.9..5.3).contains(&seconds), "ends after {seconds} s");
+        let after = &trail[(2. / TICK) as usize + 1..];
+        assert!(
+            after
+                .iter()
+                .all(|(_, hands)| hands.forward == 0. && hands.side == 0.)
+        );
     }
 
     #[test]
@@ -752,6 +814,7 @@ mod tests {
             let foe = Vec3::new(200., 100. + time as f32 * 20., 62.);
             let place = |name: &str| (name == "statue" && time < 5.).then_some(foe);
             let seen = Seen {
+                map: "here",
                 time,
                 feet,
                 eye: feet + Vec3::Z * 64.,
@@ -818,6 +881,7 @@ mod tests {
         };
         let mut keys_at = |time: f64, yaw: f32| {
             let hands = walker.tick(&Seen {
+                map: "here",
                 time,
                 feet: Vec3::ZERO,
                 eye: Vec3::Z * 64.,
@@ -859,6 +923,7 @@ mod tests {
         let mut walker = Walker::new(serde_json::from_value(route).unwrap()).unwrap();
         let nowhere = |_: &str| None;
         let seen = |time| Seen {
+            map: "here",
             time,
             feet: Vec3::ZERO,
             eye: Vec3::Z,

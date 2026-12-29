@@ -163,9 +163,6 @@
   "crates/hl2-simulation/src/ai/schedule.rs::start_generic_task": [
    239
   ],
-  "crates/hl2-simulation/src/entities/choreography.rs::tick_choreography": [
-   316
-  ],
   "crates/hl2-simulation/src/explosion_particles.rs::draw": [
    114
   ],
@@ -187,11 +184,8 @@
   "crates/hl2-simulation/src/muzzle_effects.rs::particles": [
    215
   ],
-  "crates/hl2-simulation/src/npc.rs::advance": [
-   114
-  ],
   "crates/hl2-simulation/src/npc.rs::tick": [
-   111
+   107
   ],
   "crates/hl2-simulation/src/npc_weapons.rs::fire_spec": [
    106
@@ -271,18 +265,18 @@
  },
  "min_tests": {
   "hl2-advanced-options": 62,
-  "hl2-bevy": 556,
+  "hl2-bevy": 565,
   "hl2-debug": 222,
   "hl2-map-edit": 41,
   "hl2-map-extensions": 290,
-  "hl2-simulation": 1804,
-  "hl2-ui": 403,
+  "hl2-simulation": 1839,
+  "hl2-ui": 405,
   "modkit-core": 131,
-  "source-assets": 202,
+  "source-assets": 205,
   "source-ui": 173
  },
  "test_files": {
-  "crates/hl2-simulation/src/ai/runtime/tests.rs": 2161,
+  "crates/hl2-simulation/src/ai/runtime/tests.rs": 2117,
   "crates/hl2-ui/src/console/tests.rs": 4458,
   "crates/hl2-ui/src/gameui/options/tests.rs": 2839
  },

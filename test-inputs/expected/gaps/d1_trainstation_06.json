@@ -1,0 +1,6 @@
+{
+  "textures": {
+    "infodecal decals/decalgraffiti001a at [-7441.04, -1566, 5.97754]: no surface in reach": "no face of the map lies within the five units CDecal::StaticDecal looks; retail shows no decal there either",
+    "infodecal decals/decalgraffiti001b at [-8248, -2946.9, 1.73778]: no surface in reach": "no face of the map lies within the five units CDecal::StaticDecal looks; retail shows no decal there either"
+  }
+}

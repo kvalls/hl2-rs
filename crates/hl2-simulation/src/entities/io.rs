@@ -289,7 +289,7 @@ impl Scene {
         }
         // AI inputs (step 14): npc_metropolice SetPoliceGoal / baton inputs and the
         // ai_goal_police knock-out switches go to the AI runtime.
-        if matches!(class, "npc_maker" | "npc_template_maker") {
+        if matches!(class, "npc_maker" | "npc_template_maker") && !every_entity_takes(&input) {
             self.maker_inputs.push((id, input, p.parameter.clone()));
             return;
         }
@@ -378,7 +378,9 @@ impl Scene {
             "lock" | "unlock" => self.states[id].locked = input == "lock",
             "firetimer" => self.fire(id, "OnTimer", p.activator),
             // InputSetHealth lowers health through TakeDamage(DMG_GENERIC): to zero or
-            // below, the NPC dies like any other damage (Event_Killed, ragdoll).
+            // below, the NPC dies like any other damage (Event_Killed, ragdoll). It is its own
+            // attacker, and so the activator of its OnDeath: whom the map kills in
+            // d1_canals_01a's massacre cries out himself.
             "sethealth" if class.starts_with("npc_") && value <= 0. => {
                 let origin = self.states[id].origin;
                 self.entity_damage.push(crate::projectiles::Damage {
@@ -388,7 +390,7 @@ impl Scene {
                     dissolve: false,
                     direction: Vec3::ZERO,
                     origin,
-                    attacker: crate::projectiles::Attacker::None,
+                    attacker: crate::projectiles::Attacker::Entity(id),
                 });
             }
             "sethealth" if class.starts_with("npc_") => self.states[id].value = value,
@@ -497,10 +499,20 @@ impl Scene {
     }
 
     pub fn unsupported_input(&mut self, class: &str, input: &str) {
+        self.unsupported_detail(class, input, "");
+    }
+
+    /// The same, with a line of its own for each `detail` (the scene, the actor, the maker): what
+    /// is known of one of them says nothing about the next.
+    pub fn unsupported_detail(&mut self, class: &str, input: &str, detail: &str) {
         let key = format!("{class}.{input}");
         *self.diagnostics.unsupported.entry(key.clone()).or_default() += 1;
-        if self.unsupported.insert(key.clone()) {
-            eprintln!("Unimplemented entity input: {key}");
+        let line = match detail {
+            "" => key,
+            detail => format!("{key}: {detail}"),
+        };
+        if self.unsupported.insert(line.clone()) {
+            eprintln!("Unimplemented entity input: {line} ({})", self.map);
         }
     }
 }
@@ -587,6 +599,15 @@ fn is_think(p: &Pending) -> bool {
     p.input.starts_with('\0')
 }
 
+/// CBaseEntity's inputs that no class answers in its own way.
+fn every_entity_takes(input: &str) -> bool {
+    matches!(
+        input,
+        "kill" | "killhierarchy" | "addoutput" | "setparent" | "clearparent"
+    ) || input.starts_with("fireuser")
+        || input.starts_with("setparentattachment")
+}
+
 /// Whether an input belongs to the AI runtime (`Scene::ai_inputs`).
 fn is_ai_input(class: &str, input: &str) -> bool {
     // CAI_BaseNPC's inputs, taken by every NPC class.
@@ -645,7 +666,9 @@ fn is_ai_input(class: &str, input: &str) -> bool {
                 )
         }
         "info_node_link" | "info_node_link_controller" => matches!(input, "turnon" | "turnoff"),
-        "info_node_hint" => matches!(input, "enablehint" | "disablehint"),
+        "info_node_hint" | "info_node_air_hint" => {
+            matches!(input, "enablehint" | "disablehint")
+        }
         "ai_relationship" => matches!(input, "applyrelationship" | "revertrelationship"),
         "ai_changehintgroup" => input == "activate",
         "ai_script_conditions" => matches!(input, "enable" | "disable"),

@@ -71,6 +71,7 @@ pub struct Looker {
 #[derive(Default)]
 pub struct LookTargets {
     actors: BTreeMap<usize, Vec<Interest>>,
+    pub blinks: crate::blinks::Blinks,
     /// m_randomLookQueue per actor.
     random: BTreeMap<usize, Vec<Interest>>,
     /// m_flNextRandomLookTime per actor.
@@ -171,6 +172,12 @@ impl LookTargets {
             .into_iter()
             .flatten()
             .chain(self.actors.get(&actor).into_iter().flatten())
+    }
+    /// The end of MaintainLookTargets: the lids, for eyes on the newest of the interests.
+    fn blink(&mut self, actor: usize, now: f64) {
+        let looks = self.active(actor).filter(|i| i.interest(now) > 0.).last();
+        let looks_at = looks.map(|i| i.target);
+        self.blinks.think(actor, now, looks_at);
     }
     /// Actors with any interest (explicit or random).
     pub fn actors(&self) -> impl Iterator<Item = usize> + '_ {
@@ -383,10 +390,12 @@ pub fn has_animated_face(class: &str) -> bool {
             | "npc_alyx"
             | "npc_breen"
             | "npc_eli"
+            | "npc_gman"
             | "npc_kleiner"
             | "npc_mossman"
             | "npc_monk"
             | "npc_dog"
+            | "npc_vortigaunt"
             | "generic_actor"
             | "monster_generic"
     )
@@ -464,6 +473,9 @@ pub fn think(
             continue;
         }
         let scripted = state.scripted_by.is_some() || state.script_post_idle.is_some();
+        if scene.look_targets.in_pvs(actor) {
+            scene.look_targets.blink(actor, now);
+        }
         if scene.look_targets.fade_random_for_scripted(actor, now)
             || !scene.look_targets.needs_candidates(actor, now, scripted)
         {

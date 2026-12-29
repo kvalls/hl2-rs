@@ -111,7 +111,16 @@ mod tests {
                     ("Damage", "5"),
                     ("DamageDelay", "1"),
                 ]),
-                entity(&[("classname", "npc_barney"), ("targetname", "barney_1")]),
+                entity(&[
+                    ("classname", "npc_barney"),
+                    ("targetname", "barney_1"),
+                    ("damagefilter", "wounds_only"),
+                ]),
+                entity(&[
+                    ("classname", "filter_activator_name"),
+                    ("targetname", "wounds_only"),
+                    ("filtername", "wound"),
+                ]),
             ],
             ..Default::default()
         };
@@ -134,6 +143,8 @@ mod tests {
         let wounds = &scene.entity_damage;
         assert_eq!(wounds.len(), 3, "after 0.1, 1.1 and 2.1 s");
         assert!(matches!(wounds[0].target, DamageTarget::Entity(2)));
+        let by = wounds[0].attacker;
+        assert!(scene.passes_damage_filter(&world, 2, by, 0));
         scene.send_named("wound", "TurnOff", "", 0.);
         run(&mut scene, 2.);
         assert_eq!(scene.entity_damage.len(), 3);

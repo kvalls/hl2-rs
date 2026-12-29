@@ -28,6 +28,8 @@ pub(in crate::entities) struct SceneActors {
     pub answers_until: BTreeMap<usize, f64>,
     /// What an InterjectResponse input asks the actors of a scene to say.
     pub interjection: Option<super::spoken::Interjection>,
+    /// What AI_AIM events have each NPC's gun point at, and when one last said so.
+    pub aims: BTreeMap<usize, (f64, crate::attention::Target)>,
     /// The upper bodies FACE events turn.
     pub twists: BTreeMap<usize, Twist>,
 }

@@ -93,10 +93,15 @@ pub(in crate::ai::runtime) fn fire_outputs(
 }
 
 impl AiRuntime {
-    /// CAI_Hint::InputEnableHint and InputDisableHint, for the hints act-busy goals look for.
+    /// CAI_Hint::InputEnableHint and InputDisableHint, for the hints that act-busy goals look for
+    /// and those that birds fly to.
     pub(super) fn switch_hint(&mut self, hint: usize, on: bool) {
         if let Some(hint) = self.busy_hints.iter_mut().find(|h| h.entity == hint) {
             hint.disabled = !on;
+        }
+        if self.bird_hints.iter().any(|h| h.entity == hint) {
+            let hints = std::sync::Arc::make_mut(&mut self.bird_hints);
+            (hints.iter_mut().filter(|h| h.entity == hint)).for_each(|h| h.disabled = !on);
         }
     }
 

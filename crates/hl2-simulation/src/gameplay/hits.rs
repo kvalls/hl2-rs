@@ -815,7 +815,7 @@ pub(super) fn finish_npc_hit_death(
     (damage, push, hit_position): (f32, Vec3, Vec3),
     (melee, headshot): (bool, bool),
 ) {
-    scene.fire(id, "OnDeath", usize::MAX);
+    scene.fire(id, "OnDeath", attacker.activator());
     scene.record_npc_death(id, attacker);
     scene
         .npc_death_forces

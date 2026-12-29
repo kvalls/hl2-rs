@@ -50,6 +50,23 @@ pub struct ViewControl {
     pub zoom: Option<Zoom>,
 }
 
+/// Whether a camera gets anywhere on its `moveto` path. It goes as fast as its own `speed` or that
+/// of the last corner with one; d1_trainstation_01's viewcontrol_final has a path and neither.
+fn travels(world: &World, camera: &modkit_core::Entity) -> bool {
+    let fast = |e: &modkit_core::Entity| {
+        let speed = e.get("speed").and_then(|v| v.trim().parse::<f32>().ok());
+        speed.is_some_and(|v| v != 0.)
+    };
+    let corner = |e: &modkit_core::Entity, key| {
+        let name = e.get(key).filter(|name| !name.is_empty())?;
+        world.entities.iter().find(|e| e.is_named(name))
+    };
+    // A path may lead back to its start.
+    std::iter::successors(corner(camera, "moveto"), |&at| corner(at, "target"))
+        .take(world.entities.len())
+        .any(|at| fast(camera) || fast(at))
+}
+
 /// An entity's `angles` keyvalue as (pitch, yaw).
 fn own_angles(e: &modkit_core::Entity) -> (f32, f32) {
     let angles: Vec<f32> = e
@@ -109,7 +126,7 @@ impl ViewControl {
     pub fn unsupported(world: &World, id: usize) -> Vec<&'static str> {
         let e = &world.entities[id];
         let mut unsupported = Vec::new();
-        if e.get("moveto").is_some_and(|p| !p.is_empty()) {
+        if travels(world, e) {
             unsupported.push("Enable:moveto");
         }
         if e.get("interpolatepositiontoplayer")
@@ -246,6 +263,37 @@ mod tests {
                 .iter()
                 .map(|(k, v)| ((*k).into(), (*v).into()))
                 .collect(),
+        }
+    }
+
+    #[test]
+    fn a_camera_leaves_its_place_only_with_a_path_and_a_speed() {
+        let camera = |path, speed| {
+            let class = ("classname", "point_viewcontrol");
+            entity(&[class, ("moveto", path), ("speed", speed)])
+        };
+        let corner = |name, target, speed| {
+            let class = ("classname", "path_corner");
+            let name = ("targetname", name);
+            entity(&[class, name, ("target", target), ("speed", speed)])
+        };
+        let world = World {
+            entities: vec![
+                corner("still", "round", "0"),
+                corner("round", "still", ""),
+                corner("slow", "fast", "0"),
+                corner("fast", "", "30"),
+            ],
+            ..Default::default()
+        };
+        for (path, speed, goes) in [
+            ("still", "0", false),
+            ("still", "20", true),
+            ("slow", "0", true),
+            ("", "20", false),
+            ("nowhere", "20", false),
+        ] {
+            assert_eq!(travels(&world, &camera(path, speed)), goes, "{path}");
         }
     }
 

@@ -1,0 +1,54 @@
+{
+  "inputs": {
+    "ai_npc_eventresponsesystem.ForceTriggerResponseEvent": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "cycler.SetSequence": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "env_entity_maker.SetParent:missing-attachment": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "env_screeneffect.StartEffect": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "env_screeneffect.StopEffect": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "env_tonemap_controller.BlendTonemapScale": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "func_occluder.Activate": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "logic_autosave.Save": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "logic_choreographed_scene.CancelAtNextInterrupt": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "logic_choreographed_scene.LOOKAT:missing-target: scenes/episode_1/intro/ep1_intro_04b.vcd !friend": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "logic_choreographed_scene.MOVETO:target-or-style: scenes/episode_1/intro/ep1_intro_03.vcd !player walk_all_Moderate": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "logic_choreographed_scene.MOVETO:target-or-style: scenes/episode_1/intro/ep1_intro_06.vcd !player Walk": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "logic_choreographed_scene.SEQUENCE:scripted-actor-busy": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "logic_choreographed_scene.Start:scene-not-loaded": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "logic_choreographed_scene.actor-event:Generic: ai_holster": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "logic_choreographed_scene.actor-event:Generic: ai_unholster": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "logic_choreographed_scene.actor-event:Generic: scenes/episode_1/intro/ep1_intro_04b.vcd AI_RANDOMLOOK": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "logic_choreographed_scene.event:Interrupt": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "logic_playerproxy.SetPlayerHealth": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "material_modify_control.SetMaterialVar": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "material_modify_control.StartFloatLerp": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "move_rope.Break": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "npc_alyx.OutsideTransition": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "npc_alyx.UnholsterWeapon": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "npc_dog.SetPickupTarget": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "npc_dog.SetThrowArcModifier": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "npc_dog.SetThrowTarget": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "npc_dog.StopWaitAndCatch": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "npc_furniture.animation:idle_subtle": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "prop_vehicle_prisoner_pod.Close": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "prop_vehicle_prisoner_pod.Open": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "shadow_control.Color": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "shadow_control.SetAngles": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "shadow_control.SetDistance": "Episode One comes after Half-Life 2 (owner); not looked at yet"
+  },
+  "textures": {
+    "models/props_lab/projector_rtt: monitor overlay: owned monitor overlay absent": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "models/vortigaunt/eyeball: unsupported sky UV transform clause: [": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "noIcon: VMT absent: materials/noicon.vmt": "Episode One comes after Half-Life 2 (owner); not looked at yet"
+  },
+  "sounds": {
+    "ambient/machines/catapult_throw.wav": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "physics/concrete/concrete_break3.wav": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "soundscapes 0": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "vo/episode_1/c17/al_antlionsuphere.wav": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "vo/episode_1/npc/female01/cit_kill19.wav": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "vo/episode_1/npc/female01/cit_kill20.wav": "Episode One comes after Half-Life 2 (owner); not looked at yet"
+  },
+  "treads": {
+    "npc_alyx alyx (walk_all)": "she steps out of the van and stays caught beside it; Episode One comes after Half-Life 2 (owner); not looked at yet"
+  }
+}

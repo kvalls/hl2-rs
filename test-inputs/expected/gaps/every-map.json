@@ -1,0 +1,11 @@
+{
+  "inputs": {
+    "func_areaportal.Open": "a closed portal only spares drawing what lies behind a closed door; nothing looks or plays differently (docs/optimization-backlog.md O38)",
+    "func_areaportal.Close": "as Open",
+    "func_occluder.Deactivate": "an occluder only spares drawing what it hides; nothing looks or plays differently",
+    "logic_autosave.Save": "saving games is not built yet"
+  },
+  "sounds": {
+    "Weapon_Alyx_Shotgun.Cock": "installed HL2 models name this script, which only Episode One has; retail is silent too"
+  }
+}

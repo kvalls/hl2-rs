@@ -9,6 +9,13 @@ use source_assets::scenes::{Event, EventType};
 use std::collections::BTreeSet;
 
 impl Scene {
+    /// Something that a scene names and the map does not have, or that no actor can do yet.
+    pub(super) fn scene_lacks(&mut self, world: &World, scene: usize, what: &str, name: &str) {
+        let file = self.ent(world, scene).get("SceneFile").unwrap_or("");
+        let detail = format!("{file} {name}");
+        self.unsupported_detail("logic_choreographed_scene", what, detail.trim());
+    }
+
     /// The actor of an event about to start, kept for the scene's later events; none when
     /// nothing alive has its name, and the event does not run.
     pub(super) fn find_event_actor(

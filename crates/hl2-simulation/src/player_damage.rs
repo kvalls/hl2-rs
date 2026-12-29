@@ -72,6 +72,8 @@ pub struct DamageInfo {
     pub inflictor: Vec3,
     /// Self-inflicted DMG_GENERIC bypasses skill scaling (`CHL2_Player::OnTakeDamage`).
     pub no_skill_scale: bool,
+    /// The amount is the health he is to have (the player's `SetHealth` input).
+    pub to_health: bool,
 }
 impl DamageInfo {
     pub const fn new(amount: f32, kind: u32, inflictor: Vec3) -> Self {
@@ -80,6 +82,15 @@ impl DamageInfo {
             kind,
             inflictor,
             no_skill_scale: false,
+            to_health: false,
+        }
+    }
+
+    /// The `SetHealth` input of a player who stands at `feet`.
+    pub const fn to_health(health: f32, feet: Vec3) -> Self {
+        Self {
+            to_health: true,
+            ..Self::self_generic(health, feet)
         }
     }
 
@@ -90,6 +101,7 @@ impl DamageInfo {
             kind: DMG_GENERIC,
             inflictor,
             no_skill_scale: true,
+            to_health: false,
         }
     }
 }
@@ -309,6 +321,18 @@ impl PlayerDamage {
         self.diagnose(inv, bits, health_before);
         health_before - inv.health
     }
+    /// CBasePlayer::InputSetHealth: what he lacks comes back, up to the most he can have; what
+    /// is too much he takes as damage of his own, past his armor. `hurts`: whether he takes any.
+    pub fn set_health(&mut self, inv: &mut Inventory, info: DamageInfo, hurts: bool) {
+        let more = info.amount - inv.health;
+        if more > 0. && inv.health > 0. {
+            inv.health = info.amount.min(100.).max(inv.health);
+        } else if more < 0. && hurts {
+            let armor = std::mem::take(&mut inv.armor);
+            self.take(inv, DamageInfo::self_generic(-more, info.inflictor));
+            inv.armor = armor;
+        }
+    }
     /// CBasePlayer::UpdateClientData's m_bPoisoned: DMG_POISON pending, poison not yet all
     /// restored and less than full health (the HUD's NEUROTOXIN DETECTED panel).
     pub fn hud_poisoned(&self, inv: &Inventory) -> bool {
@@ -524,6 +548,24 @@ mod tests {
     }
     fn hit(amount: f32, kind: u32) -> DamageInfo {
         DamageInfo::new(amount, kind, Vec3::new(10., 0., 0.))
+    }
+
+    #[test]
+    fn a_map_sets_the_health_past_the_armor() {
+        let mut damage = PlayerDamage::with_skill(3, None);
+        let mut inv = player(55., 40.);
+        let order = |health| DamageInfo::to_health(health, Vec3::ZERO);
+        for (health, hurts, then) in [
+            (100., true, 100.),
+            (500., true, 100.),
+            (30., false, 100.),
+            (30., true, 30.),
+            (0., true, 0.),
+            (100., true, 0.),
+        ] {
+            damage.set_health(&mut inv, order(health), hurts);
+            assert_eq!((inv.health, inv.armor), (then, 40.), "set to {health}");
+        }
     }
 
     #[test]

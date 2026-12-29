@@ -3869,7 +3869,7 @@ to a place with the view on something, use it, wait for an event of the map. The
 the movement keys a person would, strafes while it looks at something else, eases the view like a
 hand on a mouse (230 degrees/s and 1500 degrees/s^2 at most) and never teleports or snaps.
 `--play-log FILE` writes one JSON object per tick: the player, the camera, and each NPC whose
-animation, place or heading changed. `--speed N` runs the fixed step N times as fast; the results
+animation, place or heading changed or who left the map (`left`). `--speed N` runs the fixed step N times as fast; the results
 are the same. The retail side is driven from outside by the same walker over the game's own
 console and recorded as a demo, whose entity data gives sequence, cycle, position and heading per
 tick. Both logs share one clock after a constant offset (retail time = ours + 0.97 s). Neither

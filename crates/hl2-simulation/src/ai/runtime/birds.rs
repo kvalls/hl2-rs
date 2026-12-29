@@ -24,18 +24,17 @@ const DMG_GENERIC: u32 = 0;
 
 /// The map's hints birds fly to.
 pub(super) fn fly_hints(world: &World) -> Arc<[FlyHint]> {
-    world
-        .entities
-        .iter()
-        .filter(|e| matches!(e.class(), "info_node_hint" | "info_node_air_hint"))
-        .filter(|e| {
-            let number = |key| e.get(key).and_then(|v| v.trim().parse::<i32>().ok());
-            number("hinttype") == Some(bird::HINT_TYPE)
-                && number("StartHintDisabled").unwrap_or(0) == 0
-        })
-        .map(|e| FlyHint {
+    let number = |e: &modkit_core::Entity, key| {
+        (e.get(key)).and_then(|value| value.trim().parse::<i32>().ok())
+    };
+    (world.entities.iter().enumerate())
+        .filter(|(_, e)| matches!(e.class(), "info_node_hint" | "info_node_air_hint"))
+        .filter(|(_, e)| number(e, "hinttype") == Some(bird::HINT_TYPE))
+        .map(|(entity, e)| FlyHint {
+            entity,
             position: e.origin(),
             group: e.get("Group").unwrap_or("").trim().to_owned(),
+            disabled: number(e, "StartHintDisabled").is_some_and(|v| v != 0),
         })
         .collect()
 }

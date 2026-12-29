@@ -288,6 +288,7 @@ impl super::Simulation {
             (self.physics.ground_ray(above, glam::Vec3::NEG_Z, 72.)).is_some()
         };
         let hands = route.tick(&super::route::Seen {
+            map: &game.world.name,
             time: game.scene.time,
             feet: self.player.feet,
             eye: self.eye,

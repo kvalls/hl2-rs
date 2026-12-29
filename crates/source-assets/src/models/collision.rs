@@ -1,5 +1,5 @@
 //! A prop's VPhysics collision as the map loader reads it.
-use super::{read_physics, ModelReport};
+use super::{read_fixed_physics, ModelReport};
 use crate::vpk::Vfs;
 use anyhow::{Context, Result};
 use modkit_core::{ConvexPiece, Entity, ModelInstance, World};
@@ -42,7 +42,7 @@ pub fn read_static_collision(
     };
     let mdl = vfs.read(model)?.context("PHY companion MDL missing")?;
     let checksum = crate::phy::identity_root_checksum(&mdl)?;
-    let pieces = crate::phy::read(&phy, checksum)?.pieces;
+    let pieces = crate::phy::read_first(&phy, checksum)?.pieces;
     let surfaceprop = crate::phy::read_keyvalues(&phy)
         .ok()
         .and_then(|entries| crate::phy::first_solid(&entries))
@@ -89,7 +89,7 @@ pub(super) fn append_map_collision(
         }
         return;
     }
-    let read = read_physics(vfs, &instance.model);
+    let read = read_fixed_physics(vfs, &instance.model);
     if let Some((_, Ok(pieces))) = read.ok().flatten() {
         report.collision_models_loaded += 1;
         report.collision_pieces_loaded += pieces.len();

@@ -40,5 +40,8 @@
   {"go": [-7750, -3930], "look": [-7730, -4000, 440], "until": "elevator_path_3", "timeout": 60},
   {"label": "out", "wait": 3},
   {"go": [-7620, -3950], "timeout": 10},
-  {"label": "end", "go": [-7620, -4040], "look": [-7680, -4110, -200], "wait": 14}
+  {"label": "secret door", "go": [-7620, -4040], "look": [-7680, -4110, -200], "until": "pclip_secret_door.kill(", "timeout": 40},
+  {"go": [-7690, -4128], "timeout": 6},
+  {"go": [-7800, -4128], "timeout": 8},
+  {"label": "exit", "go": [-7994, -4128], "timeout": 10}
 ]

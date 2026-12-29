@@ -154,27 +154,15 @@ impl AiRuntime {
                 self.scripted_schedule_input(world, scene, (target, &input), player_feet);
                 continue;
             }
-            if class == "ai_goal_actbusy_queue"
-                && self.queue_input(scene, target, &input, &parameter)
-            {
-                continue;
-            }
             if matches!(class, "ai_goal_actbusy" | "ai_goal_actbusy_queue") {
-                if matches!(
-                    input.as_str(),
-                    "forcethisnpctoactbusy" | "forcethisnpctoleave"
-                ) {
-                    self.force_this_npc(world, scene.time, target, &input, (&parameter, activator));
-                } else {
-                    self.actbusy_goal_input(world, scene, target, &input, &parameter);
-                }
+                self.busy_goal_input((world, scene), target, &input, (&parameter, activator));
                 continue;
             }
             if class == "ai_relationship" {
                 self.apply_relationship(world, scene, target, input == "applyrelationship");
                 continue;
             }
-            if class == "info_node_hint" {
+            if matches!(class, "info_node_hint" | "info_node_air_hint") {
                 self.switch_hint(target, input == "enablehint");
                 continue;
             }
@@ -193,6 +181,9 @@ impl AiRuntime {
                 }
                 "giveweapon" => self.give_weapon(controller, target, class, &parameter),
                 "killweapon" => self.kill_weapon(controller, target, class),
+                // A scene's order. Whoever holds nothing has nothing to put away.
+                "ai_holster" | "ai_unholster" if self.weapon_class(target).is_some() => scene
+                    .unsupported_detail("logic_choreographed_scene", "actor-event:Generic", &input),
                 "setpolicegoal" => self.set_police_goal(world, target, &parameter),
                 "activatebaton" | "enablemanhacktoss" => self.cop_input(target, &input, &parameter),
                 "enableknockout" | "disableknockout" => {
@@ -203,6 +194,25 @@ impl AiRuntime {
             }
         }
         self.think_goals(world, scene, controller, player_feet);
+    }
+
+    /// An act-busy goal's inputs, a queue's own first.
+    fn busy_goal_input(
+        &mut self,
+        (world, scene): (&World, &mut Scene),
+        goal: usize,
+        input: &str,
+        (parameter, activator): (&str, usize),
+    ) {
+        let queue = world.entities[goal].class() == "ai_goal_actbusy_queue";
+        if queue && self.queue_input(scene, goal, input, parameter) {
+            return;
+        }
+        if matches!(input, "forcethisnpctoactbusy" | "forcethisnpctoleave") {
+            self.force_this_npc(world, scene.time, goal, input, (parameter, activator));
+        } else {
+            self.actbusy_goal_input(world, scene, goal, input, parameter);
+        }
     }
 
     /// What the goals do by themselves, after this tick's inputs.

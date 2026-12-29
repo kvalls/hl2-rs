@@ -1,4 +1,5 @@
-//! CBaseEntity's `Alpha` and `Color`, which every entity takes unless its class has its own.
+//! CBaseEntity's `Alpha`, `Color`, `EnableShadow` and `DisableShadow`, which every entity takes
+//! unless its class has its own.
 
 use super::Delivery;
 use crate::entities::{number, Scene};

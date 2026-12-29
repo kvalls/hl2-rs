@@ -679,6 +679,11 @@ impl Audio {
         }
     }
 
+    /// The sounds and scripts that could not be loaded, with the reason.
+    pub(crate) fn errors(&self) -> &std::collections::BTreeMap<String, String> {
+        &self.library.errors
+    }
+
     pub fn report(&self) -> serde_json::Value {
         serde_json::json!({"ready":self.ready,"preparation_ms":self.preparation_ms,"preloaded_waves":self.waves.len(),"preloaded_bytes":self.bytes,"referenced_cues":self.cues,
             "speaker_plays":self.speaker_plays,"requested":self.requested,"started_sinks":self.started,"failed_requests":self.failed,"capacity_rejections":self.capacity_rejections,

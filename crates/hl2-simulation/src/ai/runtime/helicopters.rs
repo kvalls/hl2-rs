@@ -584,7 +584,7 @@ impl AiRuntime {
                 dissolve: false,
                 direction: Vec3::Z,
                 origin: scene.states[id].origin,
-                attacker: Attacker::None,
+                attacker: Attacker::Entity(id),
             }),
         }
     }

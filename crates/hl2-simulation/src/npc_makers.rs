@@ -308,6 +308,7 @@ impl NpcMakers {
             .makers
             .values()
             .filter(|m| !m.disabled && m.next_think.is_some_and(|t| t <= scene.time))
+            .filter(|m| scene.states.get(m.id).is_none_or(|s| !s.killed))
             .map(|m| m.id)
             .collect();
         for id in due {
@@ -647,7 +648,9 @@ impl NpcMakers {
             None
         };
         let Some(template) = maker.template else {
-            scene.unsupported_input(world.entities[id].class(), "missing-template");
+            let maker = &world.entities[id];
+            let name = maker.get("targetname").unwrap_or("without a name");
+            scene.unsupported_detail(maker.class(), "missing-template", name);
             return;
         };
         // The held template exists once; makers sharing a TemplateName and every later
@@ -1124,6 +1127,16 @@ mod tests {
             "{:?}",
             scene.states[id].origin
         );
+        // A maker the map takes away makes nobody any more.
+        scene.makers.makers.get_mut(&3).unwrap().max_npcs = 9;
+        for (input, killed) in [("Enable", false), ("Kill", true)] {
+            scene.send_named("maker2", input, "", 0.);
+            scene.tick(&world, Vec3::splat(9999.), 0.015);
+            assert_eq!(scene.states[3].killed, killed);
+        }
+        tick(&world, &mut scene, &physics, None, 0.015);
+        assert!(scene.makers.copy_requests.is_empty());
+        assert!(scene.diagnostics.unsupported.is_empty());
         // The first child dies: DeathNotice -> live count 0.
         scene.states[1].killed = true;
         tick(&world, &mut scene, &physics, None, 0.015);
