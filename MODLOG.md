@@ -1,5 +1,53 @@
 # MODLOG
 
+## 2026-12-29 - Scripted runs, combat busy goals and thumper decisions
+
+- Agent/model — Codex desktop, `gpt-6.3-astra`, session 94 with the goals, zones and thumper helpers.
+- Changed — A run with an unresolved destination can now use an available ground hint from a
+  matching group. Added separate decisions for occupied combat safe zones, deferral after damage,
+  thumper motor speed, strikes, sounds and repellant power. See DESIGN 14z-z77 through z77c.
+- Why — Four City 17 orders specify groups. Looking up targets only by name loses those orders.
+  Combat busy goals and thumpers need their own timers and spatial tests.
+- Tested how — Reviewed SDK and static server behavior and checked the authored maps. Added
+  synthetic cases and an installed entity-lump check across six station maps and three City 17 maps.
+- Result — Only the run fallback has a live caller. It preserves named goals and skips disabled,
+  killed and locked hints. It uses map order until recent-hint reuse is implemented.
+- Still open — Test execution and live movement are **not tested** at this checkpoint. The safe-zone
+  logic needs active NPC centers, attacker identity and scheduling. Thumpers need model and collision
+  registration, input handling, pose advancement and effects together.
+- Next — Test the combined changes and recheck the coast ladder dismount when adding the body.
+
+## 2026-12-29 - Binocular screen material
+
+- Agent/model — Codex desktop, `gpt-6.3-astra`, session 94 with the binocular helper.
+- Changed — Accept textured Modulate overlays. Prepare their color factors during loading and blend
+  the screen by color channel in the canvas renderer. See DESIGN 14z-z78.
+- Why — The telescope in `d2_coast_03` requests a doubled color product. Its opaque texture can both
+  darken and brighten the image. An opacity mask cannot describe the effect.
+- Tested how — Compared the SDK shader and the retail shader's static blend selection. Checked the
+  installed material, texture and start and stop connections. Added CPU, canvas and owned-file tests.
+- Result — The overlay uses the existing screen input lifetime. The linear approximation is tuned
+  for a display value of 0.3. Gain over two clips and bright backgrounds can differ.
+- Still open — Test execution, visible tint and frame cost are **not tested** at this checkpoint.
+  Interrupting the telescope camera with player input is a separate gap.
+- Next — Compare fixed views before, during and after the overlay in both games.
+
+## 2026-12-29 - Monk, turret, strider and sniper decisions
+
+- Agent/model — Codex desktop, `gpt-6.3-astra`, session 94 and the four module review helpers.
+  The earlier drafts came from Claude Code, Claude Opus 5.6.
+- Changed — Adapted the separate decision modules and tests in DESIGN 14z-z73 through z76.
+  Keep the existing sniper model and relationship rules. The strider schedules a shot from its
+  actual firing time. The sniper waits for its task deadline before firing at a decoy.
+- Why — Existing registrations alone provide no aiming decisions. The earlier shared actor and
+  movement edits would also have changed scripted actors at the station.
+- Tested how — Compared the existing drafts, current code, SDK behavior and static retail server
+  paths. Added timing boundary tests and checked the module boundaries with the architecture check.
+- Result — These four modules have no live callers. The installed models and station paths are unchanged.
+- Still open — Test execution, weapon and actor integration, navigation, damage, effects and live
+  comparisons are **not tested** at this checkpoint.
+- Next — Exercise the modules together and integrate each actor separately with authored fixtures.
+
 ## 2026-12-29 - Save delayed inputs and output connections together
 
 - Agent/model — Codex desktop, `gpt-6.3-astra`, session 94 with the save research helper.

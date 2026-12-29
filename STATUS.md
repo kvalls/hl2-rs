@@ -8,6 +8,10 @@ Map extensions passed 9/9. The sound audit found that named patches already inhe
 message and launcher channels and missile sound cleanup are pending tests (DESIGN 14z-z70).
 Antlion and hopper decisions now have isolated modules (14z-z71 and z72). Both still need runtime
 integration. Named shadow inputs have a dispatch test awaiting execution. No new map is cleared.
+Monk, turret, strider and sniper decisions also remain isolated. Existing wheel, dropship and
+gunship implementations supersede the earlier drafts. Scripted runs now check hint groups after
+a failed name lookup. Safe zones and thumper decisions have no live callers. Binocular overlays
+can now load a Modulate texture. The blend approximation and camera exit still need comparison.
 DESIGN 14z-z79 sets out save and restore. The isolated I/O record captures pending events and
 remaining output connections. No save command, slot, map load or UI has been enabled.
 
