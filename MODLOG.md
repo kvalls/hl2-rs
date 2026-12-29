@@ -1,5 +1,33 @@
 # MODLOG
 
+## 2026-12-29 - Installed suites, packaged controls and saved parent order
+
+- Agent/model — Codex desktop, `gpt-6.3-astra`, session 94 including the independent reviewers.
+- Changed — Preserve every slot in the common saved entity table, including deleted objects.
+  Reject empty global names and keys containing uppercase ASCII before replacing staged state.
+  Added a pending SetParent case and malformed global records.
+- Why — SetParent takes the first name match. Moving a deleted namesake ahead of a live parent
+  redirects an input. An unreachable global can suppress a saved-game action.
+- Tested how — On Windows ran `cargo test --locked -p <crate> -- --ignored` for source-assets,
+  hl2-ui, hl2-simulation, hl2-map-extensions, hl2-debug and hl2-bevy at `fbffb28c`, one at a time.
+  Checked architecture, formatting and strict Clippy for the five changed packages through
+  `cbd37e0a`. Checked release metadata, ran six packaged replays one at a time and compared a
+  fixed view of the coast binocular overlay to the installed game at 1280 × 720, FOV 75.
+- Result — 320 of 323 baseline tests passed. The corrected mouse and box tests passed separately.
+  The remaining sprite fixture expects a depth-tested variant where the maps request glow.
+  Architecture, formatting and lint passed. Audio scenes, weapons and dry crowbar outcomes matched.
+  The Station 03, 04 and 05 walks reached level changes. The Station 05 trace includes all three
+  teleport overlays. The coast control at eye (2336, 3984, 462.082) turned the scanlines on at
+  6.01 s and off at 6.91 s in the package. Retail shows the same pattern with darker edges and sky.
+- Still open — Retail and package samples match by overlay state. Equal elapsed map time, ordinary
+  zoom and camera exit, wet impact pictures and listening are **not tested**. The SDK draws this
+  overlay before postprocessing. The package draws it after bloom. The contribution of each stage
+  to the color difference is unknown. A raw wave used simultaneously on two channels of one emitter
+  can still share a stop key. Room effects on positive-level dry waves also need checking.
+  Station 03 gave up on the step 22 break-in, and existing gaps remain in all three walk logs.
+- Next — Check the additional save cases in the full package test run and isolate the effect of
+  exposure before changing the overlay transfer curve.
+
 ## 2026-12-29 - Additional raw sound channels and saved-game activation
 
 - Agent/model — Codex desktop, `gpt-6.3-astra`, session 94 with the sound and save reviewers.

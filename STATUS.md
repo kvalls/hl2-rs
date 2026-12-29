@@ -9,7 +9,11 @@ and all three teleporter overlays. The UI toolkit passed 174 tests.
 Map extensions passed 9/9. The debug plugin passed 1/1 with an unused Bevy-only helper warning.
 The first installed host build was stopped during dependency compilation under memory pressure.
 The second failed before testing with E0463 for `bevy_tasks` while compiling `bevy_ecs` in a mixed
-dependency cache. Retrying in a separate clean target with one consistent set of dependencies.
+dependency cache. Using a separate clean target, 72 of 73 host tests passed. The sprite test
+expects a depth-tested material for three cases that only have glow variants. Session 92 owns
+the fixture correction. Total across six packages before repairs was 320/323.
+The first combined regular build stopped before tests with E0460 for `vmdl` and `cgmath`
+in another mixed cache. The combined retry uses a separate consistent target too.
 The first regular test run through `3b8b0999` passed 1,972 simulation
 and 407 UI tests. Named patches already inherit the script channel. Raw train, engine, message
 and launcher channels and missile sound cleanup have passing simulation tests (DESIGN 14z-z70).
@@ -18,14 +22,20 @@ integration. Named shadow input dispatch passed its test. No new map is cleared.
 Monk, turret, strider and sniper decisions also remain isolated. Existing wheel, dropship and
 gunship implementations supersede the earlier drafts. Scripted runs now check hint groups after
 a failed name lookup. Safe zones and thumper decisions have no live callers. Binocular overlays
-can now load a Modulate texture. The blend approximation and camera exit still need comparison.
+can now load a Modulate texture. At a fixed eye on `d2_coast_03` the packaged game and retail
+both showed the scanlines and cleared them on request. The package is brighter. Test the order
+relative to exposure and bloom, the actual zoom and the camera exit separately.
 Dog and antlion maker decisions are isolated. A wet crowbar swing now requests a splash on either
 a hit or a miss. The new host tests, swing tests and save table still await the combined run.
 DESIGN 14z-z79 sets out save and restore. Common entity state and delayed I/O can be staged together.
-Staging must preserve live creation order so named inputs reach duplicate targets in order.
+Staging must preserve all slots since SetParent can pick a deleted namesake. It rejects malformed
+global keys before installing them.
 The staged scene now arms the saved-game reason for surviving logic autos. No installed campaign
 auto has an `OnLoadGame` connection. Recurring and spent `OnMapSpawn` actions still matter.
 Autosave and reload decisions have no live callers. No save command, slot, map load or UI is enabled.
+Release code `cbd37e0a` passed audio-scenes, entities-weapons, crowbar-surfaces and the packaged
+Station 03, 04 and 05 walk checks. Station 03 still gave up on the break-in after nine seconds
+at step 22. Known gaps include autosave, portal inputs and scene targets. No map is cleared here.
 
 Every replay and every walk through a map fails by itself (2026-12-29, owner's decision) when its log names something the
 map asks for in vain that `test-inputs/expected/gaps/<map>.json` does not explain. The walks are a group of the replays
