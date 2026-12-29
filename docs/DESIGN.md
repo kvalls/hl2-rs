@@ -4528,6 +4528,23 @@ Source's Sprite shader reads and writes without sRGB unless the material says `$
 - Limits: glass or smoke in front of a sprite no longer dims it. Sprites that blend by alpha (`$spriterendermode` 1, 2, 4, 8) still do so in linear light.
 - Validation: unit tests (which materials, the order of the draws); the opening's beams, street lamps, the sun and a spotlight beside retail; frame time on the plaza, in the lab and in the opening; all replays and pictures.
 
+14z-z76. Sniper decisions and task deadlines (2026-12-29)
+
+- Keep the sniper's decisions, sweep targets and bullet flight in `ai::sniper`.
+  The caller supplies character observations and traces. The module requests
+  effects and reports bullet contacts. Existing model selection, relationships
+  and player damage rules stay in their owners.
+- Separate the time of a think from the completion of a task. Source SDK
+  `game/server/hl2/proto_sniper.cpp` gives a decoy two seconds of laser paint.
+  The base NPC in `game/server/ai_basenpc.cpp` rounds the wait up to tenths of
+  a second and checks the deadline against the current time. A static check of
+  the retail server confirms those rules. The first think that reaches the
+  deadline may finish the task.
+- Test the instant before and at the deadline, a fractional wait, the first
+  eligible decoy shot in 15 ms ticks, and the existing sweep and bullet cases.
+  Scene input routing, world queries, hit application, presentation and a
+  comparison in both games remain separate work.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.
