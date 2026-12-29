@@ -1,5 +1,30 @@
 # MODLOG
 
+## 2026-12-29 - Session 93, first departure in the barrier sound replay
+
+- Agent/model: Codex desktop, GPT-6 family, exact model ID not recorded. Two read-only Codex
+  helpers (same family, exact IDs not recorded) reviewed reports and scheduling.
+- Changed: refreshed only the feet at `walk-out` and `outside` in the expected `barrier-hum`
+  outcome. No runtime, script, sound check or tolerance change.
+- Why: at tick 600 the new Y coordinate rounds to -632.4, 1.1 from the recorded -633.5.
+  At 740 the rounded difference is 1.0. The whole second visit and final position agree.
+- Tested how: Windows, packaged e820a170 and the later builds through fbffb28c. Ran with
+  `ONLY=barrier-hum JOBS=1 python3 scripts/checks/replays.py`. Compared I/O traces and sampled
+  the pause in movement every five ticks from 210 to 595. The extra labels fail the original
+  fixture's label check by design. Checked the probe against its own script and compared the
+  ten original positions with the ordinary reports. Recorded the reviewed outcome with
+  `UPDATE_EXPECTED=1`.
+- Result: e820a170 passed with the old expectation. The current build failed only at
+  `walk-out`. At tick 450 the newer player already moves aside while the older one is
+  stationary until the next sample. The only nearby actor is `citizen_passerby` 1154,
+  with the next actor over 250 units away. All 95 I/O records agree in order, with some
+  differences in timing. The first stop moves from 9.21 to 9.22 s. Both sound starts and
+  the second stop agree. A fresh run passed after recording. Formatting, architecture
+  and replay coordinate checks passed. No Rust crate changed.
+- Still broken or not tested: the first cause of the passer-by's path change is unproven.
+  Other platforms and ordinary play are **not tested**.
+- Next: check the timing variability in `test_manhacks` on the same package.
+
 ## 2026-12-29 - Glows and beams are as bright as retail's
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`), session 91. No subagents.

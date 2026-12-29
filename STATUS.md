@@ -1,5 +1,15 @@
 # STATUS
 
+## Session 93
+
+On Windows the `barrier-hum` replay differs from e820a170 only in the two recorded positions
+after a passer-by meets the player. Only `walk-out` exceeded the 1.0 allowance. Both visits
+still play the sound and the final position matches exactly. Reproduce with
+`ONLY=barrier-hum JOBS=1 python3 scripts/checks/replays.py` on the current package.
+The first input to change the passer-by's route remains unisolated. No campaign gap closed.
+
+## Previous checks
+
 Every replay and every walk through a map fails by itself (2026-12-29, owner's decision) when its log names something the
 map asks for in vain that `test-inputs/expected/gaps/<map>.json` does not explain. The walks are a group of the replays
 (`GROUP=walks`, nine maps, 10 minutes); they also fail for what did not load, a dead player, no level change, and
