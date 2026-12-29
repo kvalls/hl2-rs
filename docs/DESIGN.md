@@ -4693,6 +4693,20 @@ Test an oblique ray, a clipped proxy, a second blocker beyond the plane and scal
 Compare the five fixed station 01 viewpoints after the intro. The small flare should show only at
 the first three. Check the larger flare and a normally occluded glow as controls.
 
+14z-z59f. Brush models in glow depth (session 92)
+
+The world camera culls a panel behind the near-clipped wall in station 01. The glow query
+still includes it. Source SDK `game/client/viewrender.cpp` uses the view's visible leaves to
+build its brush draw list before the visibility query. Use the same cached PVS row as the
+renderer for the effect eye. Keep brush models mapped even when excluded, so collision
+fallback cannot put a culled face back. Cache by view row and pose outside the sample loop.
+Leave studio geometry, sky models and static batches alone. Keep blockers when PVS is
+disabled or missing, when the eye is invalid or when a live edit makes the answer uncertain.
+
+Test a change of cluster, a moving brush, a missing row and a disabled index. Compare the
+five station 01 eyes again, the larger flare and a normally occluded glow. Check a monitor
+and a sky view for regressions.
+
 14z-z97. Keep cable smoothing at the edges (2026-12-29)
 
 The black power cord beside the first apartment TV in `d1_trainstation_03` shows bright triangles that

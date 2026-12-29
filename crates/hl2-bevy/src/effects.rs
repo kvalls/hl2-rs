@@ -674,7 +674,7 @@ pub fn present(
     mut effects: ResMut<Effects>,
     game: Res<Gameplay>,
     sim: Res<Simulation>,
-    (sky, frame, performance, blend, poses): frame_quads::Frame<'_>,
+    (sky, frame, performance, blend, poses, mut pvs): frame_quads::Frame<'_>,
     (mut meshes, mut buffers): (
         ResMut<Assets<Mesh>>,
         ResMut<Assets<bevy::render::storage::ShaderBuffer>>,
@@ -704,7 +704,7 @@ pub fn present(
     );
     laps.mark("effects_projectiles");
     frame_quads::canister_visuals(&game, &mut effects, view_origin, !sim.world_running());
-    let view = (sim.view_origin().to_array(), direction);
+    let view = (view_origin.to_array(), direction);
     frame_quads::env_beams(&game, &mut effects, view);
     laps.mark("effects_beams");
     let drawn = crate::tick_blend::drawn_time(&game, blend.as_deref());
@@ -714,11 +714,11 @@ pub fn present(
         0.
     };
     effects.sun_time = drawn;
+    let sprite_view = frame_quads::effect_view(&game, view);
     if frametime > 0. {
-        effects
-            .sun_depth
-            .1
-            .refresh(&game, &sim, blend.as_deref(), poses.as_deref());
+        let depth_view = (sprite_view.0, pvs.as_deref_mut());
+        let moving = &mut effects.sun_depth.1;
+        moving.refresh(&game, &sim, blend.as_deref(), poses.as_deref(), depth_view);
     }
     laps.mark("effects_sun_depth");
     let seen_sky =
@@ -729,7 +729,7 @@ pub fn present(
         &game,
         &mut effects,
         &sim.physics,
-        view,
+        sprite_view,
         (elapsed, frametime > 0.),
         seen_sky,
         (aspect, fov, sim.frame_size.map_or(0, |[_, h]| h)),
