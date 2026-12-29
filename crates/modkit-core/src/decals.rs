@@ -139,6 +139,12 @@ pub fn reach(center: Vec3, normal: Vec3, radius: f32) -> (Vec3, Vec3) {
 /// How near a face's plane has to be to a mark's center to take it (retail engine.dll 0x10151f10
 /// and 0x10152680).
 const FACE_DISTANCE: f32 = 4.;
+
+fn receiver_normal([a, b, c]: [Vec3; 3], center: Vec3) -> Option<Vec3> {
+    let normal = (b - a).cross(c - a).normalize_or_zero();
+    (normal != Vec3::ZERO && (center - a).dot(normal).abs() < FACE_DISTANCE).then_some(normal)
+}
+
 /// A mark on the world's or a brush model's faces. As in the engine every face near its center
 /// takes the mark, upright by its own normal and centered on the point nearest the hit, so a mark
 /// beside a corner runs on over the next wall, and one on a thin wall shows on its back as well.
@@ -155,6 +161,18 @@ pub fn on_faces_triangles(
     normal: Vec3,
     radius: f32,
 ) -> Vec<DecalVertex> {
+    on_faces_with_spans(surfaces, triangles, center, normal, radius, |_, _, _, _| {})
+}
+/// As `on_faces_triangles`, reporting the surface and triangle, face normal and range
+/// of output vertices for each triangle that contributed to the mark.
+pub fn on_faces_with_spans(
+    surfaces: &[Surface],
+    triangles: impl IntoIterator<Item = (usize, usize)>,
+    center: Vec3,
+    normal: Vec3,
+    radius: f32,
+    mut record: impl FnMut(usize, usize, Vec3, std::ops::Range<usize>),
+) -> Vec<DecalVertex> {
     let mut result = Vec::new();
     let Some(hit) = Frame::new(center, normal, radius) else {
         return result;
@@ -166,16 +184,19 @@ pub fn on_faces_triangles(
             continue;
         }
         let p = triangle(surface, t);
-        let face = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or_zero();
-        if face == Vec3::ZERO || (center - p[0]).dot(face).abs() >= FACE_DISTANCE {
+        let Some(face) = receiver_normal(p, center) else {
             continue;
-        }
+        };
         let own = (face.dot(hit.normal) < 0.85)
             .then(|| Frame::new(center, face, radius))
             .flatten();
         let frame = own.as_ref().unwrap_or(&hit);
         let len = frame.cut(p, &mut polygon);
+        let start = result.len();
         frame.push(&polygon, len, face * 0.06, &mut result);
+        if result.len() > start {
+            record(s, t, face, start..result.len());
+        }
     }
     result
 }
@@ -224,13 +245,12 @@ pub fn touches_triangles(
 }
 /// Static map decal (infodecal) on lightmapped world faces: centered on the plane point
 /// nearest `center`, `size` world units wide/high, upright (`axes`), clipped to the decal
-/// rectangle and lit by the receiver's lightmap. Faces farther than `reach` from `center`
-/// are skipped (the engine's +-5 unit placement trace).
+/// rectangle and lit by the receiver's lightmap. As with impacts, its center must be
+/// strictly less than four units from each receiving plane.
 pub fn static_decal(
     surfaces: &[Surface],
     center: Vec3,
     size: Vec2,
-    reach: f32,
     material: &str,
 ) -> Vec<Surface> {
     use crate::Vertex;
@@ -254,10 +274,9 @@ pub fn static_decal(
         for tri in surface.indices.as_chunks::<3>().0 {
             let v = tri.map(|i| &surface.vertices[i as usize]);
             let (p0, p1, p2) = (v[0].position, v[1].position, v[2].position);
-            let normal = (p1 - p0).cross(p2 - p0).normalize_or_zero();
-            if normal == Vec3::ZERO || normal.dot(center - p0).abs() > reach {
+            let Some(normal) = receiver_normal([p0, p1, p2], center) else {
                 continue;
-            }
+            };
             let (u_axis, v_axis) = axes(normal);
             let origin = center - normal * normal.dot(center - p0);
             let local = |p: Vec3| Vec2::new((p - origin).dot(u_axis), (p - origin).dot(v_axis));
@@ -437,8 +456,7 @@ mod tests {
         world.iter_mut().for_each(|s| s.lightmap = None);
         assert!(on_faces(&world, Vec3::new(0., 0., 1.), Vec3::X, 2.).is_empty());
     }
-    #[test]
-    fn static_decal_is_upright_clips_to_its_rectangle_and_keeps_lightmap() {
+    fn lit_wall() -> Surface {
         // Wall in the XZ plane facing +Y; its texture u runs +X, so its own texture is mirrored.
         let corner = |x: f32, z: f32| crate::Vertex {
             normal: Default::default(),
@@ -448,7 +466,7 @@ mod tests {
             light_uv: Vec2::new(x / 100., z / 100.),
             skin: None,
         };
-        let wall = Surface {
+        Surface {
             flex_source: None,
             background: false,
             material: "wall".into(),
@@ -460,12 +478,43 @@ mod tests {
                 corner(0., 100.),
             ],
             indices: vec![0, 1, 2, 0, 3, 1],
-        };
+        }
+    }
+
+    #[test]
+    fn clipping_reports_only_the_vertices_added_by_each_triangle() {
+        let wall = [lit_wall()];
+        let mut spans = Vec::new();
+        let vertices = on_faces_with_spans(
+            &wall,
+            [(0, 0), (0, 1)],
+            Vec3::new(10., 0., 80.),
+            Vec3::Y,
+            5.,
+            |s, t, n, range| spans.push((s, t, n, range)),
+        );
+        assert!(!vertices.is_empty());
+        assert_eq!(spans, [(0, 1, Vec3::Y, 0..vertices.len())]);
+    }
+
+    #[test]
+    fn static_decal_requires_less_than_four_units_to_either_side_of_a_face() {
+        let wall = [lit_wall()];
+        for side in [-1., 1.] {
+            for (distance, expected) in [(3.99, 1), (4., 0), (4.58, 0)] {
+                let center = Vec3::new(50., side * distance, 50.);
+                let decals = static_decal(&wall, center, Vec2::splat(256.), "ivy");
+                assert_eq!(decals.len(), expected, "center {center:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn static_decal_is_upright_clips_to_its_rectangle_and_keeps_lightmap() {
         let decals = static_decal(
-            std::slice::from_ref(&wall),
+            &[lit_wall()],
             Vec3::new(50., 2., 50.),
             Vec2::new(20., 10.),
-            5.,
             "decal",
         );
         assert_eq!(decals.len(), 1);
@@ -482,10 +531,6 @@ mod tests {
             }
             assert!((v.light_uv.x - v.position.x / 100.).abs() < 1e-4);
         }
-        // Out of reach: nothing.
-        assert!(
-            static_decal(&[wall], Vec3::new(50., 20., 50.), Vec2::splat(10.), 5., "d").is_empty()
-        );
     }
 
     #[test]
@@ -526,7 +571,6 @@ mod tests {
                 &[wall(u_sign)],
                 Vec3::new(50., -2., 50.),
                 Vec2::new(20., 10.),
-                5.,
                 "poster",
             );
             assert_eq!(decals.len(), 1);

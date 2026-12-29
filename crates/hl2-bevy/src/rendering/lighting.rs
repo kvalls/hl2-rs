@@ -21,6 +21,9 @@ use std::{
     sync::{Arc, Weak},
 };
 
+/// A leaf and a cell together identify a shared sample. Windows and doors often split a cell.
+type LightCell = ([i32; 3], Option<usize>);
+
 /// A model lit by its own light state.
 #[derive(Component)]
 pub struct ModelLit {
@@ -31,8 +34,7 @@ pub struct ModelLit {
     last: Option<(glam::Vec3, bool)>,
     /// Origin seen on the preceding draw check, so a moving entity resamples once it stops.
     last_seen: Option<glam::Vec3>,
-    /// Last unobstructed light-cache cell `(cache_cell(origin), half_lambert)`.
-    last_cell: Option<([i32; 3], bool)>,
+    last_cell: Option<(LightCell, bool)>,
     /// What it shows of the light there (`r_lightinterp` fade).
     light: Option<modkit_core::lighting::LightAverage>,
     /// Entity lights (muzzle elights) lit this draw last time: relight once they end.
@@ -44,7 +46,7 @@ pub struct ModelLit {
     /// The cubemap sample it reflects, for a material that reflects one; usize::MAX before any.
     cubemap: Option<usize>,
     /// The light cache cell that sample was chosen in: the choice holds until it leaves the cell.
-    cell: Option<[i32; 3]>,
+    cell: Option<LightCell>,
     /// Cached `ModelIllumination` looked up once from `world.illumination`.
     illumination: Option<modkit_core::lighting::ModelIllumination>,
     /// Its entity's LightingOrigin/LightingOriginHack, resolved at its first lighting.
@@ -184,11 +186,11 @@ impl ModelLit {
     /// this model's reflection sample; updates the tracked cell without touching `Assets`.
     fn next_cubemap(
         &mut self,
+        cell: LightCell,
         origin: glam::Vec3,
         data: &modkit_core::lighting::LightingData,
         cubemaps: Option<&super::cubemaps::ModelCubemaps>,
     ) -> Option<(usize, Handle<Image>)> {
-        let cell = modkit_core::lighting::cache_cell(origin);
         let moved = self.cell.replace(cell) != Some(cell);
         let held = self.cubemap.filter(|_| moved)?;
         cubemaps
@@ -199,19 +201,10 @@ impl ModelLit {
 
 const MAX_CACHED_CELLS: usize = 4096;
 
-#[inline]
-fn cell_center(cell: [i32; 3]) -> glam::Vec3 {
-    glam::Vec3::new(
-        cell[0] as f32 + 16.,
-        cell[1] as f32 + 16.,
-        cell[2] as f32 + 64.,
-    )
-}
-
 #[derive(Clone, Copy)]
 struct FrameTag {
     origin: glam::Vec3,
-    last_cell: Option<([i32; 3], bool)>,
+    last_cell: Option<(LightCell, bool)>,
     dynamic: bool,
     lamps: StyleMark,
     half_lambert: bool,
@@ -223,8 +216,7 @@ struct FrameTag {
 pub struct StaticLightCache {
     data: Option<Weak<modkit_core::lighting::LightingData>>,
     origin_changes: u32,
-    cells: HashMap<[i32; 3], KeptLight>,
-    entries: HashMap<Option<usize>, (glam::Vec3, KeptLight)>,
+    cells: HashMap<LightCell, KeptLight>,
     frame_tags: HashMap<u32, FrameTag>,
     scratch: LightState,
 }
@@ -286,7 +278,6 @@ impl StaticLightCache {
             .and_then(Weak::upgrade)
             .is_some_and(|prev| Arc::ptr_eq(&prev, data));
         if !same_data || self.origin_changes != origin_changes {
-            self.entries.clear();
             self.cells.clear();
             self.data = Some(Arc::downgrade(data));
             self.origin_changes = origin_changes;
@@ -294,56 +285,20 @@ impl StaticLightCache {
         self.frame_tags.clear();
     }
 
-    fn cell_state(&mut self, data: &LightingData, cell: [i32; 3]) -> &LightState {
+    /// Constrain and trace the point once when the first model enters this part of the cell.
+    fn static_state(
+        &mut self,
+        data: &LightingData,
+        origin: glam::Vec3,
+        cell: LightCell,
+    ) -> &LightState {
         if self.cells.len() >= MAX_CACHED_CELLS {
             self.cells.clear();
         }
         self.cells
             .entry(cell)
-            .or_insert_with(|| KeptLight::new(data, cell_center(cell)))
+            .or_insert_with(|| KeptLight::new(data, data.cache_point(origin)))
             .now(data)
-    }
-
-    fn entry_state(
-        &mut self,
-        data: &LightingData,
-        entity: Option<usize>,
-        origin: glam::Vec3,
-    ) -> &LightState {
-        let stale = self.entries.get(&entity).is_none_or(|(cached, _)| {
-            cached.distance_squared(origin) >= 16.
-                || (*cached != origin
-                    && (data.leaf_at(*cached) != data.leaf_at(origin)
-                        || data.trace(*cached, origin).is_some()))
-        });
-        if stale {
-            let [x, y, _] = modkit_core::lighting::cache_cell(origin).map(|e| e as f32);
-            let level = glam::Vec3::new(x + 16., y + 16., origin.z);
-            let sample = if data.trace(origin, level).is_none() {
-                level
-            } else {
-                origin
-            };
-            let light = KeptLight::new(data, sample);
-            self.entries.insert(entity, (origin, light));
-        }
-        let (_, light) = self.entries.get_mut(&entity).expect("kept above");
-        light.now(data)
-    }
-
-    /// The light of the map's own lights where `entity` is lit: its cell's where the way to the
-    /// middle of the cell is free.
-    fn static_state(
-        &mut self,
-        data: &LightingData,
-        entity: Option<usize>,
-        origin: glam::Vec3,
-        cell_center_ok: Option<[i32; 3]>,
-    ) -> &LightState {
-        match cell_center_ok {
-            Some(cell) => self.cell_state(data, cell),
-            None => self.entry_state(data, entity, origin),
-        }
     }
 }
 
@@ -462,11 +417,13 @@ fn present_draw_lighting(
     let same_lights = !lit_dynamic && !lit.dynamic && same_baked && same_lamps;
     let moved_less_than_4 = moved_within_4(ctx.data, lit, origin);
     let same_light = same_lights && moved_less_than_4;
-    let cell = modkit_core::lighting::cache_cell(origin);
-    let reaches_center = (moved_less_than_4 && lit.last_cell == Some((cell, lit.half_lambert)))
-        || ctx.data.trace(origin, cell_center(cell)).is_none();
-    let same_cell =
-        same_lights && reaches_center && lit.last_cell == Some((cell, lit.half_lambert));
+    // moved_within_4 has already checked that the leaf did not change.
+    let leaf = match lit.last_cell {
+        Some(((_, leaf), _)) if moved_less_than_4 => leaf,
+        _ => ctx.data.leaf_at(origin),
+    };
+    let cell = (modkit_core::lighting::cache_cell(origin), leaf);
+    let same_cell = same_lights && lit.last_cell == Some((cell, lit.half_lambert));
     let holds = lit.entity.is_some() && (same_light || same_cell);
     if holds && lit.settled() {
         let skipped_origin = if same_light {
@@ -488,18 +445,10 @@ fn present_draw_lighting(
         return;
     };
     let current = slots.draw_lighting(tag, existing, material.id());
-    let cell_center_ok = reaches_center.then_some(cell);
     let uniform = compute_draw_uniform(
         ctx,
         lit,
-        (
-            &current,
-            origin,
-            cell_center_ok,
-            lit_dynamic,
-            same_light,
-            holds,
-        ),
+        (&current, origin, cell, lit_dynamic, same_light, holds),
         ambient,
         illumination,
         cache,
@@ -507,7 +456,7 @@ fn present_draw_lighting(
     let beam_changed = lit.entity.is_none() && existing.viewmodel_flashlight != ctx.beam;
     let env_state = if lit.reflects() {
         (
-            lit.next_cubemap(origin, ctx.data, ctx.cubemaps),
+            lit.next_cubemap(cell, origin, ctx.data, ctx.cubemaps),
             existing.envmap.clone(),
             existing.envmap_tint.w,
         )
@@ -516,7 +465,7 @@ fn present_draw_lighting(
     };
     lit.dynamic = lit_dynamic;
     lit.last = Some((origin, lit.half_lambert));
-    lit.last_cell = reaches_center.then_some((cell, lit.half_lambert));
+    lit.last_cell = Some((cell, lit.half_lambert));
     if current != uniform {
         if tag > 0 {
             slots.write_tagged_lighting(tag, uniform);
@@ -617,10 +566,10 @@ fn room_ambient(
 fn compute_draw_uniform(
     ctx: &LightingContext<'_>,
     lit: &mut ModelLit,
-    (current, origin, cell_center_ok, lit_dynamic, same_light, holds): (
+    (current, origin, cell, lit_dynamic, same_light, holds): (
         &ModelLighting,
         glam::Vec3,
-        Option<[i32; 3]>,
+        LightCell,
         bool,
         bool,
         bool,
@@ -643,10 +592,10 @@ fn compute_draw_uniform(
             };
             elights = &ctx.elights[..ctx.unbaked];
         } else if lit_dynamic {
-            let light = cache.static_state(ctx.data, lit.entity, origin, cell_center_ok);
+            let light = cache.static_state(ctx.data, origin, cell);
             cache.scratch = light.clone();
         } else {
-            return cache.static_state(ctx.data, lit.entity, origin, cell_center_ok);
+            return cache.static_state(ctx.data, origin, cell);
         }
         if lit_dynamic {
             for light in elights {
@@ -1495,7 +1444,7 @@ mod tests {
         let before = glam::Vec3::new(-1.5, 0., 16.);
         let after = glam::Vec3::new(1.5, 0., 16.);
         for (at, light) in [(before, 0.1), (after, 0.9)] {
-            let state = cache.entry_state(&data, Some(0), at);
+            let state = cache.static_state(&data, at, (cache_cell(at), data.leaf_at(at)));
             assert!((state.ambient[0].x - light).abs() < 1e-5);
         }
 
@@ -1503,6 +1452,16 @@ mod tests {
         lit.last = Some((before, false));
         lit.last_seen = Some(glam::Vec3::new(-3., 0., 16.));
         assert!(!moved_within_4(&data, &mut lit, after));
+
+        // Same grid cell, different open leaves. Neither can use the other's ambient cube.
+        data.nodes[0].distance = 10.;
+        let mut split = StaticLightCache::default();
+        for (x, light) in [(9., 0.1), (11., 0.9), (12., 0.9), (8., 0.1)] {
+            let at = glam::Vec3::new(x, 0., 16.);
+            let state = split.static_state(&data, at, (cache_cell(at), data.leaf_at(at)));
+            assert!((state.ambient[0].x - light).abs() < 1e-5);
+        }
+        assert_eq!(split.cells.len(), 2);
 
         // Staying in the same leaf while moving skips within 4 units; once motion stops at rest
         // away from lit.last, moved_within_4 invalidates once so lit.last catches up to resting.

@@ -246,9 +246,6 @@
   "crates/source-assets/src/flexes.rs::run_rules": [
    143
   ],
-  "crates/source-assets/src/models.rs::append_models_lod": [
-   150
-  ],
   "crates/source-assets/src/phy.rs::read_solid": [
    160
   ],
@@ -271,7 +268,7 @@
   "hl2-simulation": 1849,
   "hl2-ui": 405,
   "modkit-core": 138,
-  "source-assets": 208,
+  "source-assets": 209,
   "source-ui": 173
  },
  "test_files": {

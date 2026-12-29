@@ -408,17 +408,22 @@ pub struct Aftermath {
     inflictors: Vec<Inflictor>,
 }
 /// A body that damaged something, as it was before the impact (inflictorstate_t).
-struct Inflictor {
+pub(crate) struct Inflictor {
     collider: ColliderHandle,
     velocities: (Vec3, Vec3),
     mass: f32,
     slices: bool,
-    target: usize,
-    target_mass: f32,
+    pub(crate) target: usize,
+    pub(crate) target_mass: f32,
 }
 impl Inflictor {
     /// The other side of an impact that damages `index`; None for fixed geometry.
-    fn of(world: &World, event: &PhysicsCollision, index: usize, target_mass: f32) -> Option<Self> {
+    pub(crate) fn of(
+        world: &World,
+        event: &PhysicsCollision,
+        index: usize,
+        target_mass: f32,
+    ) -> Option<Self> {
         let other = 1 - index;
         Some(Self {
             collider: event.colliders[other],
@@ -428,6 +433,9 @@ impl Inflictor {
             target: event.entities[index]?,
             target_mass,
         })
+    }
+    pub(crate) fn restore(&self, physics: &mut Physics, target_mass: f32) {
+        physics.restore_velocity(self.collider, self.velocities, self.share(target_mass));
     }
     /// How much of its velocity it keeps when what it hit gives way (RestoreDamageInflictorState):
     /// all of it for blades and large objects, else more the heavier it is of the two.
@@ -456,7 +464,7 @@ pub fn restore_inflictors(scene: &mut Scene, physics: &mut Physics) {
         // The heaviest thing it damaged in the step.
         let same = hits.iter().filter(|h| h.collider == hit.collider);
         let target_mass = same.map(|h| h.target_mass).fold(0., f32::max);
-        physics.restore_velocity(hit.collider, hit.velocities, hit.share(target_mass));
+        hit.restore(physics, target_mass);
     }
 }
 

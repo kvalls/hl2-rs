@@ -41,6 +41,14 @@ pub(crate) struct NewDraws<'w> {
     materials: ResMut<'w, Assets<SourceMaterial>>,
 }
 
+/// Keep the draw-specific settings that the initial load takes from its batch.
+fn apply_batch(material: &mut SourceMaterial, batch: &Batch, lightmap: Option<usize>) {
+    material.decal_order = batch.decal_layer.map_or(0, |layer| layer.order);
+    if lightmap.is_none() && batch.has_lamps() {
+        material.take_prop_lamps();
+    }
+}
+
 impl NewDraws<'_> {
     /// Spawns the one draw of world key `id`, holding `batch`.
     fn spawn(
@@ -69,9 +77,7 @@ impl NewDraws<'_> {
             }
             _ => textures.world_material(cache, pages, (name, definition), *lightmap),
         };
-        if lightmap.is_none() && batch.has_lamps() {
-            material.take_prop_lamps();
-        }
+        apply_batch(&mut material, &batch, *lightmap);
         let mut draw = commands.spawn((
             crate::campaign::MapOwned,
             Name::new(name.clone()),
@@ -265,8 +271,25 @@ mod paint_tests;
 
 #[cfg(test)]
 mod tests {
-    use super::{Batch, Target, nearest, split};
-    use bevy::prelude::{Entity, Handle};
+    use super::{Batch, SourceMaterial, Target, apply_batch, nearest, split};
+    use bevy::prelude::{Entity, Handle, Vec3};
+
+    #[test]
+    fn a_new_world_draw_keeps_the_layer_bias_after_an_edit() {
+        use bevy::pbr::Material;
+        let mut batch = triangles(&[10.]);
+        let mut material = SourceMaterial::default();
+        let bounds = bevy::shape::Aabb3d::from_min_max(Vec3::ZERO, Vec3::splat(20.));
+        let layer = crate::assets::DecalLayer { bounds, order: 2 };
+        batch.decal_layer = Some(layer);
+        apply_batch(&mut material, &batch, Some(0));
+        assert_eq!(material.depth_bias(), 0.25);
+        let mut batch = split(batch, &[target(None)]).pop().unwrap();
+        assert_eq!(batch.decal_layer, Some(layer));
+        batch.decal_layer = None;
+        apply_batch(&mut material, &batch, Some(0));
+        assert_eq!(material.depth_bias(), 0.);
+    }
 
     /// One small triangle per x position, each centred in the cell of that x.
     fn triangles(xs: &[f32]) -> Batch {

@@ -185,6 +185,7 @@ impl crate::impacts::Impacts {
         self.marks.push(crate::impacts::Mark {
             id: self.created,
             vertices,
+            faces: Default::default(),
             material: render_material,
             entity: usize::MAX,
             scale: 1.,

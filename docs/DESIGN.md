@@ -4533,6 +4533,185 @@ Source's Sprite shader reads and writes without sRGB unless the material says `$
 - Limits: glass or smoke in front of a sprite no longer dims it. Sprites that blend by alpha (`$spriterendermode` 1, 2, 4, 8) still do so in linear light.
 - Validation: unit tests (which materials, the order of the draws); the opening's beams, street lamps, the sun and a spotlight beside retail; frame time on the plaza, in the lab and in the opening; all replays and pictures.
 
+14z-z53. Static prop light at the apartment windows (session 92)
+
+Trace the unbaked prop's actual model probe and vertex normals on station 03. Check for light lost at sky
+visibility, byte encoding or drawing. The Source SDK's `common_vs_fxc.h` restores a factor of two before
+decoding static light. Keep authored vertex data separate from computed light and preserve switched lamps.
+Test a sunlit and a shaded face, check all four apartment views against the installed game and compare a
+shaded prop away from the windows. Treat the frame stripes as a separate observation until explained.
+
+In a separate experiment the static cache with `r_radiosity 4` uses 162 directions, while entities use leaf samples. The model
+probe on the nearest frame misses the sun by the corner of the wall. Test gathering
+reflected light from the BSP node faces there, once on the map worker when baked lighting is absent.
+Reduce it to six directions before adding local lights. Keep the cache for moving models unchanged.
+
+The reflected-light trial barely changed those faces. The light panel beside the glass is more
+promising. The CPU path uses a hard boundary for a light whose inner and outer cone coincide.
+Check both sides of that plane and a vertex at a grazing angle. Limit this to computing missing
+static prop colors. Keep the shader calculation for moving props and the other callers that match it.
+Check a panel stored separately and another marked as included in the ambient cube independently.
+
+14z-z54. Screen edges and glow coverage (session 92)
+
+Separate the area a glow projects into the current frame from the part of that area visible through
+occluders. Use the actual 3D viewport and vertical field of view, including the minimum five-pixel
+diameter in Source SDK `game/client/c_pixel_visibility.cpp`. Cast rays only within the clipped rectangle,
+then apply its area fraction after occlusion smoothing. Reuse the same visibility history for light glows
+and sprite glows. Check a proxy crossing two edges, one entirely out of view, a small distant glow and a
+partial obstruction. Compare the station 05 office, the edge of the station 01 frame and a centered glow.
+
+The hard falloff boundary and the reflected sample work together. Two sills stay dim with either
+change alone. Check model preparation time as well as installed and settled time on the same map.
+
+14z-z55. Lighting on doors and window frames
+
+Two independent changes, checked separately.
+
+- Keep a model's light sample in the BSP leaf containing its illumination point. A light-cache cell can cross a window or a door. Use the leaf in the cache key and constrain the proposed sample by the leaf planes before the world obstruction check. Reuse the point selection for cubemaps. Preserve the stationary draw shortcut and the separate static prop bake.
+- On a normally lit model without a normal map or Phong shading, evaluate the ambient cube and local diffuse lights at the posed vertices, then interpolate in linear light (Source SDK `materialsystem/stdshaders/vertexlit_and_unlit_generic_vs20.fxc`). Keep texture, normal and specular work on the fragment path. Preserve the existing skinning, light slots, fallback uniforms and draw-to-lighting transform.
+- Reuse vertex colour RGB and expose only the existing light rows to the vertex stage. Leave morph targets on the default pose path. Keep fragment lighting on macOS, where skinned morph prepasses with motion vectors previously exhausted Metal vertex buffer slots when the storage buffers were visible there.
+- Test open and solid neighboring leaves, slanted boundaries, sharing within a leaf, material choice, and unchanged special draws. Compare the blast window and tube on 05, the bars on 03 and the spotlit doors on 01, 04 and 06 with retail. Check packaged shaders, character movement, replays and frame costs before release.
+
+14z-z56. Close foreground and overlapping wall marks (2026-12-29)
+
+Set the world camera's near plane to seven world units when it is created. The Source SDK
+(`game/client/view.h`, `game/client/view.cpp`) and the retail client's view setup agree on that
+distance. The existing one-unit plane lets the train window frame, stair railings and cables
+close to the eye hide much more of the view. Keep the separate viewmodel and monitor projections.
+Water reflections already inherit the world lens.
+
+Test points on both sides of the plane, including one away from the centre of the view.
+Compare the train window and lights on station 01, the stair railings on 03 and the cables
+near both monitors on 05 with retail from the same eyes. Check a normal walking view as well.
+
+The retail world renderer draws BSP overlays before static decals. For the translucent
+lightmapped posters on station 06 it reuses a draw group on each subsequent use of a material
+and lightmap pair. Register pairs in first-use order at load time, including isolated pieces.
+Within a pair, the renderer prepends each mark to its draw list, so the earliest placement
+on the same face comes out on top. Where a BSP overlay and an infodecal share paint, include
+both in the existing group with a common sort centre and draw the overlay underneath.
+Leave isolated overlays and decals in their normal batches. Ordering among BSP overlays
+themselves, differences in lightmap packing and other vertex formats remain separate questions.
+
+Test a material used on two stacks, a change of lightmap page, and a poster covering an
+overlay. Compare both station 06 stacks and single posters and the station 03 ivy beside
+retail, and run the existing angle sweep over the canal graffiti.
+
+On a live map edit, identical triangles may acquire a different draw order or shared bounds.
+Include both in the surface comparison on the worker and when cutting faces from the live
+map. A new draw takes the same material sort bias as at load. Test a change of order or
+bounds without moving any vertices, moving into or out of a group, and an unchanged stack.
+Compare a live change and a reload with matching content.
+
+14z-z57. Static decals near a wall (2026-12-29)
+
+In d1_trainstation_01 the ivy across the tracks is an infodecal. Its origin lies 4.58 units from the nearest wall and retail leaves the wall bare. The Source SDK's `game/server/world.cpp` uses a line extending five units along each axis from the origin to select the receiving entity. The engine then tests each face separately. Retail engine.dll 0x10152680 and 0x10151f10 accept planes strictly less than four units away on either side.
+
+- Keep the five-unit trace and brush candidate bounds. Share the plane test for impacts and static decals on world faces and brush models. Keep prop fade and overlay ordering separate.
+- Test distances inside, exactly at and beyond the cutoff from both sides, plus a brush inside trace range whose face is too far away. Compare the packaged view across the tracks with retail and check the train's window cracks and the secret door's poster.
+
+14z-z57 follow-up. The Combine camera's green light (2026-12-29)
+
+In d1_trainstation_01 the camera mounts are surrounded by invisible brush entities with grate contents. A projectile ray stops inside one of these boxes even when the player can see the lens. Source SDK `game/server/hl2/npc_combinecamera.cpp` and retail server.dll 0x10353cc0 put the world glow at attachment 2, the model's light. Source SDK `game/client/c_sprite.cpp` uses the visible fraction of the glow proxy. Its default radius is two units in `game/shared/Sprite.cpp`.
+
+- Send only the camera's world glow through the map sprites' visibility query. Keep a short fade history for each lit camera and discard its history when absent. Prepare the same depth data for maps with cameras alone. Leave scanner eyes, photo flashes and gameplay collisions unchanged.
+- Test open, partial and hidden views, disappearing lights and cameras that share a view. Check the original projectile-ray hit, compare the light over the monitor with retail and check an opaque obstruction and a camera seen from behind.
+
+The first packaged comparison still lacked the green light over the monitor and at the edge of the doorway. The visibility query checks collision as a fallback for entities without known draw geometry. A successfully resolved brush model with zero surfaces has a known result for that query. It writes no depth. Record it as mapped without adding any triangles. Keep fallback for missing models and empty studio meshes, and preserve projectile collisions.
+
+- Test the depth list with an empty brush, a missing brush, a visible brush and an empty studio model. Check the installed camera grates retain collision while contributing no depth. Repeat the two views against retail, including an opaque obstruction as a negative control.
+
+14z-z58. Water in separate visible areas
+
+- World water should follow the same per-view BSP visibility as other map surfaces. The reflection camera already tests whether to render a reflection, independently of whether a surface itself belongs in the view. Use the existing visibility component on the water mesh so each active camera tests its bounds. Keep miniature sky water on its own layer. Preserve the existing fallback for missing visibility data and cameras inside solid.
+- Test that top and bottom surfaces participate while sky water stays separate. Check the two teleport destinations on Station 05 with the installed BSP, including a view from below the water. Compare the dunes and both sides of the water with retail. Recheck monitor and fallback visibility tests.
+
+Follow-up on frosted doors
+
+- The normal map on Station 03's glass reduces the alpha of each smaller level. This reduces both refraction and reflection with distance. Keep the authored levels for static Refract normal maps on the parallel map load path. Store the levels together in the existing texture buffer so the base, mask and aliases share one decode, budget charge and upload. Preserve the existing picmip policy, block compression, animated textures and late loads. CPU texel reads and silhouette passes still see the top level only.
+- Test ordering and alpha, byte accounting, single-level fallback, deduplication and the GPU descriptor. Check the installed glass close up and from the stairwell. Compare the two panes with retail and check a moving refractive material separately.
+
+14z-z59. Removing beams and their scheduled strikes (session 92)
+
+The opening relay removes the two continuous beams under the core. Their endpoints can survive the
+beam itself. Stop drawing continuous beams when the scene removes them and cancel pending strikes
+with the emitter. Let a temporary strike already emitted finish. Check a removed emitter between two
+live endpoints, the opening while the beams are on and the same place after the relay fires.
+
+14z-z59b. Spin of a prop thrown by hand (2026-12-29)
+
+The Source SDK pickup controller releases the object before applying its center force and random torque
+(`game/server/hl2/weapon_physcannon.cpp`). The scanner's roll in `game/server/hl2/npc_basescanner.cpp`
+uses a world axis for that torque. The owned physics library projects the impulse onto the inertia axes
+after converting degrees to radians. Its offset impulse path uses metres for both length factors.
+
+Use the restored body's inertia through the existing `spin_by` helper. Keep its prior spin, the three
+random draws, the linear impulse and the damage rules. Test an asymmetric rotated box and the hand
+release. Compare the first-floor television's flight and pane contact in station 03 and repeat the pickup
+replay. A different spin can change which corner hits first. It does not imply the pane must break.
+
+14z-z59c. Where a held prop rests (2026-12-29)
+
+The Source SDK grab controller stores the entity's bounds center in object space and turns the offset
+with the desired pose (`game/server/hl2/weapon_physcannon.cpp`, `game/shared/collisionproperty.h`).
+The station 03 television has a symmetric hull and an off-center mass. Its screen in the held pose
+sits higher than in the owned game before any throw.
+
+The solver steers the center of mass. Cache the local displacement from the collision bounds center
+to that point on attachment and rotate it with the requested orientation. Keep the existing distance
+and release rules. Test both a shifted box and a centered mass, including a change in yaw. Check the
+settled pose and the unforced throw separately in station 03, and replay pickup and gravity gun cases.
+
+14z-z59d. Repeated impacts on a brush face (2026-12-29)
+
+On the plaster wall in station 02 a second BeerSplash at the same spot leaves the settled image
+unchanged in the owned game. A throw about twelve units to the side adds a second stain. The SDK
+distinguishes ordinary brush decals from permanent map decals and model hits. The owned engine
+selects old marks on each receiving face by the fraction of the old projected rectangle covered.
+
+Record which output vertices of a temporary impact belong to each flat brush face during clipping.
+Use the face fan within its material batch and the struck entity in local space, including moving
+brushes. Retire only the covered piece of a mark. Keep its ID on remaining faces and refresh the
+draw mesh when it shrinks. Keep one creation per successful hit and the existing global limit.
+Leave model hits, terrain and permanent map decorations alone.
+
+Test exact and offset throws, the overlap thresholds, ties, different sizes and materials,
+adjacent faces in one batch, separate entities and the unlit FIFO. Compare the same two throws
+and offset control in a packaged build against the owned game once particles have cleared.
+
+The owned game confirms the boundary. Throws at yaw 180 then 177 leave the same image as 177
+alone (RMS 0.001). At 180 then 176 both remain. Following those with 172 and 168 removes the mark
+at 172, the closest of the three. Use these views to distinguish replacement from simply ignoring
+the second throw.
+
+14z-z59e. Near clipping for world glow visibility (session 92)
+
+The Source SDK tests a glow proxy against drawn depth (`game/client/c_pixel_visibility.cpp`).
+In station 01 the small reactor flare disappears as a wall crosses the world camera's near plane.
+Use that same plane for each sample of the view-parallel proxy. Keep the opaque brush shortcut
+for entries in view and the wall fallback when depth is unavailable. For closer entries, test
+the remaining segment against drawn surfaces, including moving models. Keep collision fallback
+for unmapped entities. Leave gameplay traces and the sun and sky queries unchanged.
+
+Test an oblique ray, a clipped proxy, a second blocker beyond the plane and scaled moving geometry.
+Compare the five fixed station 01 viewpoints after the intro. The small flare should show only at
+the first three. Check the larger flare and a normally occluded glow as controls.
+
+14z-z59f. Brush models in glow depth (session 92)
+
+The world camera culls a panel behind the near-clipped wall in station 01. The glow query
+still includes it. Source SDK `game/client/viewrender.cpp` uses the view's visible leaves to
+build its brush draw list before the visibility query. Use the same cached PVS row as the
+renderer for the effect eye. Keep brush models mapped even when excluded, so collision
+fallback cannot put a culled face back. Cache by view row and pose outside the sample loop.
+Leave studio geometry, sky models and static batches alone. Keep blockers when PVS is
+disabled or missing, when the eye is invalid or when a live edit makes the answer uncertain.
+
+Test a change of cluster, a moving brush, a missing row and a disabled index. Compare the
+five station 01 eyes again, the larger flare and a normally occluded glow. Check a monitor
+and a sky view for regressions.
+
 14z-z60. Play log integrity during scripted checks (2026-12-29)
 
 The fixed schedule can run while the simulation waits for a load, a capture or the end of
@@ -4844,6 +5023,75 @@ inputs. Compare tick state, delayed event order, actor and prop state, health, i
 starts. Include a moving parent, a removed template child, two same-time events, an exhausted output and
 a failed load during pause. Compare autosave and delayed reload timing with the installed game before
 enabling them. No station behavior changes while the initial data model is under test.
+
+14z-z97. Keep cable smoothing at the edges (2026-12-29)
+
+The black power cord beside the first apartment TV in `d1_trainstation_03` shows bright triangles that
+move as the eye turns. Suppressing only its translucent backing clears them. Source SDK
+`game/client/c_rope.cpp` draws that layer first, covers its centre with the solid cord and omits the
+extra layer under hardware antialiasing. Here the transparent phase runs last. Two ribbons of different
+widths through the same points can cross in depth.
+
+Use the same projected outline for both layers and assign each sample to the centre or the fringe.
+Keep the centre's own texture range, distant minimum width and the single-strip path. With MSAA use
+the main ribbon at full width. Keep this local to rope rendering. Check the strip UVs after movement,
+compare a fixed eye and slow turn with the backing-only control removed, then check wind, MSAA and
+the apartment side view beside retail. Confirm rendering cost and replays before integration.
+
+14z-z98. A removed rope stops drawing (session 98)
+
+The apartment TV in `d1_trainstation_03` has a power cord drawn from a wall outlet to a keyframe on the set.
+Pulling the set away sends Kill to the wall's rope. Both games turn the screen off and spark at the outlet.
+Only our cord stays stretched to the set. Source SDK `game/server/rope.cpp` ties the outgoing link to its
+starting keyframe. In `game/client/c_rope.cpp` removal also takes the rope out of queued draws.
+
+- Carry the starting entity through preparation. Discard temporary entity numbers alongside temporary
+  endpoint references. Retire both material strips on Kill before advancing even a resting rope.
+- Check ownership and removal with one and two strips, keeping unrelated ropes. Repeat the pickup, retreat
+  and throw at the same window and compare both the held cord and the impact with retail. Investigate the
+  unbroken pane separately before changing any collision response, throw speed or damage calculation.
+
+14z-z98a. A second corner striking fixed glass (session 98)
+
+The owned apartment throw produced three collision callbacks against one pane in under five
+milliseconds. The first changed its mass from about 126 kg to 2 kg. Each later hit began with the
+linear and angular motion left by its predecessor. In our 15 ms simulation the set changes its
+leading corner while the pair stays active, which suppresses further collision events.
+
+- Measure both the spin and the impulse at each contact. Check whether a new closing point takes
+  load after the first hit. If so, pass that distinct response to brush damage once, keeping the
+  normal pair filter for resting contacts and for other systems. Never sum a pair's impulse across
+  its points. Keep the existing damage tables, glass health, launch impulse and time step.
+- Check the motion after the break against Source SDK `game/server/physics.cpp` and restore spin
+  alongside linear motion if the brush path drops it. Test a flat impact, held and settling bodies,
+  and the owned throw. Confirm the pane breaks and the set clears the opening on the first throw
+  in a packaged replay with no scripted break.
+
+The matched throw hits the right fixed pane for 10 of 15 health. Source SDK `game/server/func_break.cpp`
+changes the mass of glass to 2 kg after a positive impact calculation, before damage is applied. Retain
+that value for the next hit on a fixed pane through the existing SetMass state. Check a surviving pane,
+a held prop, a non-glass surface and a later explicit SetMass. Keep the first hit and the selection of
+new contacts unchanged. A second hit in the same throw is unconfirmed.
+
+14z-z99. Glass debris from breakable brushes (2026-12-29)
+
+The apartment window by the TV in `d1_trainstation_03` is a `func_breakable`. Its OnBreak changes
+the bars separately. The brush disappears as a unit and sends temporary model pieces (Source SDK
+`game/server/func_break.cpp` and `game/client/c_te_legacytempents.cpp`). The progressive panes
+of `func_breakable_surf` have their own behavior.
+
+- For glass brushes with random debris direction, use the whole preloaded chunk set, the brush
+  volume and its surface area count. Pass half opacity to the existing model draws from birth.
+- Give these pieces spin, slow gravity, world-only point collision and a timed fade even in view.
+  Keep the existing rigid bodies for prop fragments, the shooter path and the TV impact unchanged.
+- The installed shards have an unlit material with only a reflection over black. Let those models
+  request a nearby sample. Bind an uploaded map cubemap when a reflective piece appears, unless
+  plain materials are selected. Keep the spawn sample for its short life. Following a moving
+  group lighting origin and materials with a separate reflection mask remain outside this slice.
+- Test the six pieces of a 38 by 1 by 72 window, small and capped counts, model selection, motion,
+  collision and lifetime. Check an installed window, then compare the same throw in both games
+  before impact, as the glass falls and after it fades. Check the intact pane and broken bars
+  separately from the free pieces. Directed breaks and shard impact sounds remain separate work.
 
 ## Paused: private decompilation coverage (passes01-14 record)
 

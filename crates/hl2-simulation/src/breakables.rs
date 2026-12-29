@@ -31,7 +31,7 @@ pub struct Breakables {
     breaking: Vec<Breaking>,
     /// SetMass inputs the physics has not taken yet.
     mass_changes: Vec<(usize, f32)>,
-    /// SetMass on brushes that do not move: only impacts read it.
+    /// Mass set by inputs or glass impacts on fixed brushes. Only impacts read it.
     masses: BTreeMap<usize, f32>,
     contact: contact::Contact,
 }
@@ -46,6 +46,10 @@ struct Breaking {
 
 pub fn is_breakable_brush(class: &str) -> bool {
     matches!(class, "func_breakable" | "func_physbox")
+}
+
+pub(crate) fn is_pane(entity: &Entity) -> bool {
+    entity.class() == "func_breakable" && brush_material(entity) == GLASS
 }
 
 fn flags(entity: &Entity) -> u32 {
@@ -79,9 +83,8 @@ fn spawned(world: &World, id: usize) -> Spawned {
     let data = brush_prop_data(world, entity).map(|data| data.health.trunc());
     let health = data.filter(|health| *health >= 0.).unwrap_or(key);
     let hurt = health != 0. && !trigger_only(entity);
-    let pane = entity.class() == "func_breakable" && brush_material(entity) == GLASS;
     Spawned {
-        health: if !hurt && pane { 1. } else { health },
+        health: if !hurt && is_pane(entity) { 1. } else { health },
         hurt,
     }
 }
@@ -156,6 +159,7 @@ pub(crate) fn finish(world: &World, scene: &mut Scene, physics: &mut Physics) {
         }
         hits::record_prop_break(world, scene, physics, id);
         scene.on_item_crate_break(world, id, breaker);
+        scene.breakables.masses.remove(&id);
         scene.remove_entity(id);
         physics.set_entity(id, origin, rotation, false);
         contact::pass_through(scene, physics, id);

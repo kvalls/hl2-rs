@@ -351,22 +351,18 @@ mod tests {
     fn owned_map_sprites_load_and_share_the_texture_across_modes() {
         let install = source_assets::install::discover().unwrap();
 
+        // Modes 3 and 9 both use glow visibility. Only mode 5 needs depth testing.
+        // The station uses both paths for the same texture.
+        let glow = &[DrawVariant::Glow][..];
         for (map, name, expected_variants) in [
             (
-                "d1_eli_01",
-                "sprites/glow02",
+                "d1_trainstation_05",
+                "sprites/glow06",
                 &[DrawVariant::DepthTested, DrawVariant::Glow][..],
             ),
-            (
-                "d2_coast_07",
-                "sprites/glow03",
-                &[DrawVariant::DepthTested][..],
-            ),
-            (
-                "d2_prison_08",
-                "sprites/light_glow01",
-                &[DrawVariant::DepthTested][..],
-            ),
+            ("d1_eli_01", "sprites/glow02", glow),
+            ("d2_coast_07", "sprites/glow03", glow),
+            ("d2_prison_08", "sprites/light_glow01", glow),
         ] {
             let path = format!("maps/{map}.bsp");
             let mut map_vfs = Vfs::mount(&install).unwrap();
@@ -379,6 +375,11 @@ mod tests {
                 ..Default::default()
             };
             let prepared = PreparedEffects::load(&map_vfs, &world);
+            assert_eq!(
+                prepared.map_sprites[name].variants,
+                expected_variants.iter().copied().collect::<BTreeSet<_>>(),
+                "{map} {name}"
+            );
             let mut gpu_materials = Assets::default();
             let (handles, additive) =
                 materials(&prepared, &mut gpu_materials, &mut Assets::default());

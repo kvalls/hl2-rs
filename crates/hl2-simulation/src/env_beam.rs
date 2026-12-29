@@ -150,6 +150,15 @@ impl EnvBeams {
         true
     }
 
+    /// Removing the emitter ends its continuous beam and cancels future strikes.
+    /// A temporary strike already sent to the client keeps its original lifetime.
+    pub(crate) fn remove(&mut self, id: usize) {
+        if let Some(beam) = self.beams.get_mut(&id) {
+            beam.active = false;
+            beam.next_strike = None;
+        }
+    }
+
     /// StrikeThink: striking beams strike when due.
     pub fn think(&mut self, time: f64) {
         for beam in self.beams.values_mut() {
@@ -369,6 +378,32 @@ mod tests {
         assert!(!lit(&beams, 14.6));
         beams.think(16.);
         assert!(lit(&beams, 16.5));
+    }
+
+    #[test]
+    fn removing_an_emitter_with_live_endpoints_stops_drawing_and_restriking() {
+        let world = World {
+            entities: (0..4)
+                .map(|_| Entity {
+                    properties: vec![("classname".into(), "info_target".into())],
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let mut scene = crate::entities::Scene::new(&world);
+        scene.beams.beams.insert(2, beam(0., STARTON));
+        scene.beams.beams.insert(3, beam(1., 0));
+        scene.beams.input(3, "turnon", 0.);
+        scene.beams.think(0.);
+        assert!(scene.beams.beams[&2].active);
+        assert!(scene.beams.beams[&3].next_strike.is_some());
+        scene.remove_entity(2);
+        scene.remove_entity(3);
+        assert!(!scene.states[0].killed && !scene.states[1].killed);
+        assert!(!scene.beams.beams[&2].active);
+        assert!(scene.beams.beams[&3].next_strike.is_none());
+        scene.beams.think(4.);
+        assert_eq!(scene.beams.beams[&3].strike_until, 1.);
     }
 
     #[test]

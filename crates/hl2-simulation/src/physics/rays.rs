@@ -339,8 +339,13 @@ impl Physics {
     /// grate), for testing whether a single occluder covers the entire hull of a set of rays
     /// from one eye.
     pub fn brush_occluder(&self, start: Vec3, end: Vec3) -> Option<impl Eq + use<>> {
+        self.brush_occluder_hit(start, end).map(|(id, _)| id)
+    }
+
+    /// Also return the entry point so a depth query can reject a clipped face.
+    pub fn brush_occluder_hit(&self, start: Vec3, end: Vec3) -> Option<(impl Eq + use<>, Vec3)> {
         const MASK_OPAQUE: u32 = 0x4081;
-        self.brush_hit(start, end, MASK_OPAQUE).map(|(id, _)| id)
+        self.brush_hit(start, end, MASK_OPAQUE)
     }
 
     fn brush_hit(&self, start: Vec3, end: Vec3, mask: u32) -> Option<(ColliderHandle, Vec3)> {

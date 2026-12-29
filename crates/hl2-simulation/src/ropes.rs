@@ -258,6 +258,8 @@ impl Gusts {
 /// Resolved map rope ready for host mesh creation and wind/parent updates.
 #[derive(Clone, Debug)]
 pub struct RopeSpec {
+    /// The starting keyframe owns this link, independently of either endpoint's parent.
+    pub source: Option<usize>,
     pub sim: RopeSim,
     pub width: f32,
     pub slack: i32,
@@ -398,6 +400,7 @@ pub fn extract_ropes(world: &World) -> Vec<RopeSpec> {
             0.0
         };
         out.push(RopeSpec {
+            source: Some(start_id),
             sim,
             width,
             slack,
@@ -511,6 +514,8 @@ mod tests {
         ]));
         let ropes = extract_ropes(&world);
         assert_eq!(ropes.len(), 2);
+        assert_eq!(ropes[0].source, Some(1));
+        assert_eq!(ropes[1].source, Some(2));
         assert_eq!(ropes[0].material, "cable/cable");
         assert_eq!(ropes[0].parents, [Some(0), None]);
         assert!(!ropes[0].sim.dangling);

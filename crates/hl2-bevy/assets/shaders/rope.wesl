@@ -1,7 +1,6 @@
 // Cable shader (Source SDK `materialsystem/stdshaders/cable_ps2x.fxc` & `game/client/c_rope.cpp`):
 // expands each polyline point into a camera-facing ribbon and shades by base * (normal.z)^2 * light.
-// When a `<material>_back` strip is present, widens a translucent back strip to >= 0.3 px for
-// screen-space anti-aliasing and narrows the main strip by `depth * 1.4 / screen_width`.
+// A translucent _back smooths the edges without painting over the solid strip.
 import package::shaders::source_fog as fog;
 import bevy_pbr::render::{
     forward_io::{Vertex, VertexOutput},
@@ -30,17 +29,19 @@ fn vertex(vertex: Vertex) -> VertexOutput {
     let center = (world_from_local * vec4<f32>(vertex.position, 1.0)).xyz;
     let along = normalize((world_from_local * vec4<f32>(vertex.normal, 0.0)).xyz);
     let to_camera = view.world_position - center;
-    let depth = max(-position_world_to_view(center).z, 1e-4);
-    let screen_width = max(view.viewport.z, 1.0);
-
     var width = params.width;
-    var alpha = 1.0;
-    if params.back > 0.5 {
-        let pixels = width * (screen_width * 0.5) / depth;
-        width = max(width, 0.3 * depth / (screen_width * 0.5));
-        alpha = mix(0.2, 0.5, clamp((pixels - 0.3) / (1.75 - 0.3), 0.0, 1.0));
-    } else if params.has_back > 0.5 {
-        width = max(width - depth * 1.4 / screen_width, 0.0);
+    var pixels = 0.0;
+    @if(MULTISAMPLED) {
+        if params.back > 0.5 { width = 0.0; }
+    }
+    @if(!MULTISAMPLED) {
+        if params.has_back > 0.5 {
+            // Both phases must rasterize the very same triangles, including at bends.
+            let depth = max(-position_world_to_view(center).z, 1e-4);
+            let units_per_pixel = 2.0 * depth / max(view.viewport.z, 1.0);
+            pixels = width / units_per_pixel;
+            width = max(width, 0.3 * units_per_pixel);
+        }
     }
 
     let side_raw = cross(along, to_camera);
@@ -51,7 +52,7 @@ fn vertex(vertex: Vertex) -> VertexOutput {
     out.position = position_world_to_clip(world);
     out.world_normal = normalize(to_camera);
     out.uv = vertex.uv;
-    out.color = vec4<f32>(vertex.color.rgb, alpha);
+    out.color = vec4<f32>(vertex.color.rgb, pixels);
     @if(VERTEX_OUTPUT_INSTANCE_INDEX) {
         out.instance_index = vertex.instance_index;
     }
@@ -64,11 +65,33 @@ fn vertex(vertex: Vertex) -> VertexOutput {
 
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
-    let base = textureSample(base_texture, base_sampler, in.uv);
+    var uv = in.uv;
+    var alpha = 1.0;
+    var covered = true;
+    @if(!MULTISAMPLED) {
+        if params.has_back > 0.5 {
+            // The transparent phase runs last. Give it only the part outside the
+            // narrower core, or the two materials fight for depth as the eye moves.
+            let pixels = in.color.a;
+            let core = 1.0 - 0.7 / max(pixels, 0.7);
+            let across = uv.x * 2.0 - 1.0;
+            let inside = abs(across) < core;
+            if params.back > 0.5 {
+                covered = !inside;
+                alpha = mix(0.2, 0.5, clamp((pixels - 0.3) / (1.75 - 0.3), 0.0, 1.0));
+            } else {
+                covered = inside;
+                uv.x = 0.5 + 0.5 * across / max(core, 1e-5);
+            }
+        }
+    }
+    let base = textureSample(base_texture, base_sampler, uv);
     var b = 1.0;
     if params.has_normal_map > 0.5 {
-        b = textureSample(normal_texture, normal_sampler, in.uv).z;
+        b = textureSample(normal_texture, normal_sampler, uv).z;
     }
+    // Sample before discarding so implicit mip gradients remain defined at both edges.
+    if !covered { discard; }
     let rgb = fog::apply_fog(base.rgb * b * b * in.color.rgb, in.world_position.xyz) * view.exposure;
-    return vec4<f32>(rgb, base.a * in.color.a);
+    return vec4<f32>(rgb, base.a * alpha);
 }

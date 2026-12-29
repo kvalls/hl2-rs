@@ -137,6 +137,7 @@ impl Batch {
             .map(|indices| {
                 let mut batch = Self {
                     model: self.model,
+                    decal_layer: self.decal_layer,
                     ..Self::default()
                 };
                 let mut remap = std::collections::HashMap::new();

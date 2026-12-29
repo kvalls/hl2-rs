@@ -69,6 +69,7 @@ impl Scene {
     pub(crate) fn remove_entity(&mut self, id: usize) {
         self.cleanup_hazard_trigger(id);
         self.spotlights.remove(id);
+        self.beams.remove(id);
         let state = &mut self.states[id];
         state.killed = true;
         state.visible = false;

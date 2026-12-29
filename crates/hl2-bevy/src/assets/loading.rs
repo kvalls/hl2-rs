@@ -450,7 +450,7 @@ fn prepare_world(
     }
     timing.mark("world");
     let (model_report, weapon_models) =
-        prepare_models(&mut world, vfs, config.video.root_lod(), timing, mode);
+        prepare_models(&mut world, vfs, bsp, config.video.root_lod(), timing, mode);
     modkit_core::world_extension::rig_world_extensions(&mode.world_extensions, &mut world, vfs);
     mode.cancel.check()?;
     let decal_layers = layered
@@ -542,11 +542,12 @@ fn append_unseen_rigs(world: &mut World, vfs: &Vfs) {
 fn prepare_models(
     world: &mut World,
     vfs: &Vfs,
+    bsp: &Bsp,
     root_lod: usize,
     timing: &mut Timings,
     mode: &LoadMode,
 ) -> (models::ModelReport, Vec<String>) {
-    let model_report = source_assets::models::append_models_lod(world, vfs, root_lod);
+    let model_report = models::append_map_models(world, vfs, root_lod, Some(bsp));
     source_assets::door_sounds::resolve(world, vfs);
     super::envmap_select::place_probes(world);
     timing.mark("model_props");

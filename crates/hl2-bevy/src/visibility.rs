@@ -7,10 +7,15 @@ use bevy::{
     prelude::*,
 };
 use source_assets::visibility::{PvsRow, VisibilityIndex};
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Weak},
+};
 
 /// More different places to see from than this at once are not told apart: all is drawn.
 const MOST_EYES: usize = 32;
+// Keep coplanar surfaces and compensate float basis/bounds rounding.
+const PADDING: glam::Vec3 = glam::Vec3::splat(1. / 32.);
 
 /// The last PVS test of one draw. `clusters` lists the leaf clusters its padded bounds touch,
 /// filled on the first view change while the bounds stay put, so later view changes cost only
@@ -130,18 +135,35 @@ impl SourceVisibility {
         Ok(row)
     }
 
+    fn eye_row(&mut self, eye: glam::Vec3) -> Option<Arc<PvsRow>> {
+        let eye = modkit_core::OpenedRegion::leaf_point(&self.open, eye);
+        let cluster = self.index.as_ref()?.cluster(eye).ok()?;
+        self.cached_row(cluster).ok().flatten()
+    }
+
+    /// Brush depth is sampled before draw culling. Use the effect eye now, not a
+    /// previous frame's result or the union with monitor and reflection cameras.
+    pub(crate) fn brush_view(
+        &mut self,
+        eye: glam::Vec3,
+        opened: &[modkit_core::OpenedRegion],
+    ) -> Option<BrushView<'_>> {
+        if self.disabled || !opened.is_empty() || !self.open.is_empty() {
+            return None;
+        }
+        let row = self.eye_row(eye)?;
+        Some(BrushView {
+            row,
+            visibility: self,
+        })
+    }
+
     /// Actor visibility shares the decoded rows and traversal scratch with draw culling.
     pub(crate) fn actor_rows(
         &mut self,
         eyes: impl IntoIterator<Item = glam::Vec3>,
     ) -> Option<Vec<Arc<PvsRow>>> {
-        eyes.into_iter()
-            .map(|eye| {
-                let eye = modkit_core::OpenedRegion::leaf_point(&self.open, eye);
-                let cluster = self.index.as_ref()?.cluster(eye).ok()?;
-                self.cached_row(cluster).ok().flatten()
-            })
-            .collect()
+        eyes.into_iter().map(|eye| self.eye_row(eye)).collect()
     }
 
     pub(crate) fn actor_visible(
@@ -209,6 +231,62 @@ impl SourceVisibility {
     }
 }
 
+/// A brush's local box at the pose drawn this frame, in Source units.
+pub(crate) fn brush_bounds(
+    b: &modkit_core::BrushModel,
+    (origin, rotation): (glam::Vec3, glam::Quat),
+) -> (glam::Vec3, glam::Vec3) {
+    let center = origin + rotation * ((b.mins + b.maxs) * 0.5);
+    let extent = (b.maxs - b.mins) * 0.5;
+    let r = glam::Mat3::from_quat(rotation);
+    let extent = r.x_axis.abs() * extent.x + r.y_axis.abs() * extent.y + r.z_axis.abs() * extent.z;
+    (center - extent, center + extent)
+}
+
+pub(crate) struct BrushView<'a> {
+    row: Arc<PvsRow>,
+    visibility: &'a mut SourceVisibility,
+}
+
+/// One result per brush model. A weak identity lets evicted row data go.
+#[derive(Clone, Default)]
+pub(crate) struct BrushTest {
+    row: Weak<PvsRow>,
+    pose: (glam::Vec3, glam::Quat),
+    bounds: (glam::Vec3, glam::Vec3),
+    visible: bool,
+}
+
+impl BrushView<'_> {
+    pub(crate) fn visible(
+        &mut self,
+        brush: &modkit_core::BrushModel,
+        pose: (glam::Vec3, glam::Quat),
+        last: &mut BrushTest,
+    ) -> bool {
+        let bounds = (brush.mins, brush.maxs);
+        if std::ptr::eq(last.row.as_ptr(), Arc::as_ptr(&self.row))
+            && last.pose == pose
+            && last.bounds == bounds
+        {
+            return last.visible;
+        }
+        let (low, high) = brush_bounds(brush, pose);
+        let visible = self.visibility.actor_visible(
+            std::slice::from_ref(&self.row),
+            low - PADDING,
+            high + PADDING,
+        );
+        *last = BrushTest {
+            row: Arc::downgrade(&self.row),
+            pose,
+            bounds,
+            visible,
+        };
+        visible
+    }
+}
+
 /// How a draw's PVS answer was found this frame.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Answer {
@@ -233,9 +311,7 @@ fn test_draw(
     (index, views, epoch): (&VisibilityIndex, &[Arc<PvsRow>], u64),
     stack: &mut Vec<i32>,
 ) -> anyhow::Result<(u32, Answer)> {
-    // Keep coplanar surfaces and compensate float basis/bounds rounding.
-    let padding = glam::Vec3::splat(1. / 32.);
-    let (mins, maxs) = (center - extent - padding, center + extent + padding);
+    let (mins, maxs) = (center - extent - PADDING, center + extent + PADDING);
     let same = tested
         .as_ref()
         .is_some_and(|t| t.center == center && t.extent == extent);
@@ -494,6 +570,23 @@ mod tests {
     fn tree(front: i16) -> VisibilityIndex {
         test_index(front)
     }
+    #[test]
+    fn brush_depth_keeps_blockers_when_the_view_has_no_reliable_row() {
+        let eye = glam::Vec3::X * 50.;
+        let source = |cluster, disabled| SourceVisibility::new(Ok(tree(cluster)), disabled);
+        assert!(source(0, true).brush_view(eye, &[]).is_none());
+        assert!(source(-1, false).brush_view(eye, &[]).is_none());
+        let mut pvs = source(0, false);
+        assert!(pvs.brush_view(glam::Vec3::NAN, &[]).is_none());
+        assert!(pvs.brush_view(eye, &[]).is_some());
+        let opened = [modkit_core::OpenedRegion {
+            min: -glam::Vec3::ONE,
+            max: glam::Vec3::ONE,
+            anchor: eye,
+        }];
+        assert!(pvs.brush_view(eye, &opened).is_none());
+    }
+
     #[test]
     fn draws_touching_an_opened_region_are_never_culled_by_pvs() {
         let open = [modkit_core::OpenedRegion {

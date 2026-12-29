@@ -151,7 +151,12 @@ pub(crate) fn shader_flags(material: &super::MaterialData) -> f32 {
 
 /// Unpatched brush materials can request the same nearby sample as studio models.
 pub(super) fn reflects_sample(definition: &Definition) -> bool {
-    (definition.shader.eq_ignore_ascii_case("vertexlitgeneric")
+    // Unlit model glass with no base draws only its reflection over black.
+    let unlit_model = definition.shader.eq_ignore_ascii_case("unlitgeneric")
+        && !definition.properties.contains_key("$basetexture")
+        && super::scalar(&definition.properties, "$model", 0.).is_ok_and(|v| v != 0.);
+    (unlit_model
+        || definition.shader.eq_ignore_ascii_case("vertexlitgeneric")
         || lit_by_maps(definition)
         || definition.shader.eq_ignore_ascii_case("water")
         || super::refract::is_refract(definition))
@@ -226,6 +231,36 @@ mod tests {
             "LightmappedGeneric",
             "maps/test/c1_2_3"
         )));
+    }
+
+    #[test]
+    fn reflection_only_unlit_models_request_the_map_sample() {
+        let mut shard = material("UnlitGeneric", "env_cubemap");
+        assert!(!reflects_sample(&shard));
+        shard.properties.insert("$model".into(), "1".into());
+        assert!(reflects_sample(&shard));
+        shard.properties.insert("$basetexture".into(), "a/b".into());
+        assert!(!reflects_sample(&shard));
+    }
+
+    #[test]
+    #[ignore = "requires owned HL2 installation"]
+    fn owned_glass_shards_request_a_sample_over_black() {
+        let root = source_assets::install::discover().unwrap();
+        let vfs = source_assets::vpk::Vfs::mount(&root).unwrap();
+        for i in 1..=6 {
+            let path = format!("models/gibs/glass_shard{i:02}.mdl");
+            let parts = crate::effects::read_effect_model_lod(&vfs, &path, 0, 0).unwrap();
+            assert!(!parts.is_empty());
+            for surface in parts {
+                let def = super::super::definition(&vfs, &surface.material, 0, true).unwrap();
+                assert!(reflects_sample(&def), "{}", surface.material);
+                assert_eq!(
+                    super::super::base_texture::path(&def, "$basetexture").unwrap(),
+                    "materials/vgui/black.vtf"
+                );
+            }
+        }
     }
 
     /// The hand rails, seats and racks of the first train, and the puddle in Kleiner's lab.

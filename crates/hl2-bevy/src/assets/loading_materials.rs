@@ -24,6 +24,15 @@ pub(super) fn decode_2d_vtf(
     picmip: i32,
     allow_bc: bool,
 ) -> Result<GpuImage> {
+    decode_map_image(path, data, (picmip, allow_bc), false)
+}
+
+fn decode_map_image(
+    path: &str,
+    data: &[u8],
+    (picmip, allow_bc): (i32, bool),
+    keep_mips: bool,
+) -> Result<GpuImage> {
     if data.len() > MAX_TEXTURE_BYTES {
         bail!("encoded VTF exceeds 64 MiB limit: {path}");
     }
@@ -46,8 +55,12 @@ pub(super) fn decode_2d_vtf(
     if (width.max(height) >> (mips - 1)) > MAX_TEXTURE_DIMENSION {
         bail!("VTF has no mip within the 2048 dimension limit: {path}");
     }
-    vtf::decode_gpu_picmip(data, MAX_TEXTURE_DIMENSION, picmip, allow_bc)
-        .with_context(|| format!("decode {path}"))
+    let decode = if keep_mips {
+        vtf::decode_static_gpu_chain_picmip
+    } else {
+        vtf::decode_gpu_picmip
+    };
+    decode(data, MAX_TEXTURE_DIMENSION, picmip, allow_bc).with_context(|| format!("decode {path}"))
 }
 
 pub(super) fn decode_envmap_cube(
@@ -203,12 +216,30 @@ struct PlannedMaterial {
 #[derive(Default)]
 struct JobPlan {
     vtf_2d: BTreeSet<String>,
+    refract_normals: BTreeSet<String>,
     frames: BTreeMap<String, (String, bool)>,
     envmaps: BTreeMap<String, (String, String, String)>,
 }
 
+impl JobPlan {
+    fn add_base(&mut self, path: &str, def: &Definition, material: &MaterialData) {
+        self.vtf_2d.insert(path.to_owned());
+        // The normal's lower levels attenuate both the warp and the reflection on frosted
+        // glass. A shared mask and base still use a single decode job for this path.
+        if material.refract.is_some()
+            && def.shader.eq_ignore_ascii_case("refract")
+            && material.flipbook.is_none()
+        {
+            self.refract_normals.insert(path.to_owned());
+        }
+    }
+}
+
 enum DecodeJob {
-    Vtf2d(String),
+    Vtf2d {
+        path: String,
+        keep_mips: bool,
+    },
     Frames {
         key: String,
         path: String,
@@ -272,7 +303,8 @@ fn plan_materials(
     let mut jobs =
         Vec::with_capacity(job_plan.vtf_2d.len() + job_plan.frames.len() + job_plan.envmaps.len());
     for path in job_plan.vtf_2d {
-        jobs.push(DecodeJob::Vtf2d(path));
+        let keep_mips = job_plan.refract_normals.contains(&path);
+        jobs.push(DecodeJob::Vtf2d { path, keep_mips });
     }
     for (key, (path, active)) in job_plan.frames {
         jobs.push(DecodeJob::Frames { key, path, active });
@@ -320,7 +352,7 @@ fn plan_one(vfs: &Vfs, name: &str, hdr: bool, jobs: &mut JobPlan) -> PlannedMate
     let base = super::base_texture::path(&def, super::refract::base_key(normal_map))
         .map_err(|e| format!("{name}: {e:#}"));
     if let Ok(path) = &base {
-        jobs.vtf_2d.insert(path.clone());
+        jobs.add_base(path, &def, &material);
     }
     let planned = |key: &str, jobs: &mut JobPlan| {
         def.properties.get(key).map(|v| {
@@ -551,11 +583,10 @@ fn decode_parallel(
 
 fn run_decode_job(vfs: &Vfs, job: &DecodeJob, picmip: i32, allow_bc: bool) -> DecodedValue {
     match job {
-        DecodeJob::Vtf2d(path) => {
+        DecodeJob::Vtf2d { path, keep_mips } => {
             let res = match vfs.read(path) {
-                Ok(Some(data)) => {
-                    decode_2d_vtf(path, &data, picmip, allow_bc).map_err(|e| Some(format!("{e:#}")))
-                }
+                Ok(Some(data)) => decode_map_image(path, &data, (picmip, allow_bc), *keep_mips)
+                    .map_err(|e| Some(format!("{e:#}"))),
                 Ok(None) => Err(None),
                 Err(e) => Err(Some(format!("{e:#}"))),
             };
@@ -1023,6 +1054,67 @@ mod tests {
             errors[0].contains("d_over") && errors[0].contains("budget"),
             "{errors:?}"
         );
+    }
+
+    #[test]
+    fn refract_normal_and_mask_share_authored_levels_and_budget() {
+        let game = TempGame::new("refract_mips");
+        game.write_tiny_vtf("pane", [120, 130, 250, 127]);
+        let path = game.root.join("hl2/materials/pane.vtf");
+        let mut bytes = std::fs::read(&path).unwrap();
+        bytes[16] = 2; // The original 1x1 texel precedes the 2x1 level in the file.
+        bytes[56] = 2;
+        bytes.extend([120, 130, 250, 255].repeat(2));
+        let ordinary = decode_2d_vtf("pane", &bytes, 0, true).unwrap();
+        assert_eq!(ordinary.pixel_format, vtf::GpuFormat::Rgba8);
+        assert_eq!(ordinary.data.len(), 8);
+        std::fs::write(path, bytes).unwrap();
+        let names = BTreeSet::from(["pane".to_owned(), "other".to_owned()]);
+        for name in &names {
+            std::fs::write(
+                game.root.join(format!("hl2/materials/{name}.vmt")),
+                r#""Refract" { "$normalmap" "pane" "$envmap" "env_cubemap" }"#,
+            )
+            .unwrap();
+        }
+        let vfs = Vfs::mount_game(&game.root, "hl2").unwrap();
+        let progress = hl2_ui::gameui::loading::ProgressReport::default();
+        let cancel = super::super::work::Cancellation::default();
+        let load = |budget| {
+            load_names(
+                &vfs,
+                &names,
+                Vec::new(),
+                (0, false, true),
+                budget,
+                (&progress, &cancel),
+            )
+            .unwrap()
+        };
+        let (materials, errors) = load(12);
+        assert!(errors.is_empty(), "{errors:?}");
+        let pane = &materials["pane"];
+        let normal = pane.base.as_ref().unwrap();
+        assert!(Arc::ptr_eq(normal, pane.envmap_mask.as_ref().unwrap()));
+        assert!(Arc::ptr_eq(
+            normal,
+            materials["other"].base.as_ref().unwrap()
+        ));
+        assert_eq!(normal.pixel_format, vtf::GpuFormat::Rgba8Mips(2));
+        assert_eq!(normal.top_level(), ordinary.data);
+        let image = crate::rendering::gpu_image_filtered(
+            (**normal).clone(),
+            true,
+            pane.base_srgb(),
+            hl2_ui::config::Filtering::Trilinear,
+        );
+        assert_eq!(image.texture_descriptor.mip_level_count, 2);
+        assert_eq!(
+            image.texture_descriptor.format,
+            bevy::render::render_resource::TextureFormat::Rgba8Unorm
+        );
+        assert_eq!(image.data.unwrap()[11], 127);
+        assert!(load(11).0["pane"].base.is_none());
     }
 
     #[test]

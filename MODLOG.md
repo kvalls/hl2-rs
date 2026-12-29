@@ -539,6 +539,243 @@
 - Still open — The replacement tests have not run yet. macOS and ordinary play are **not tested**.
 - Next — Run both corrected tests and finish the other installed suites.
 
+## 2026-12-29 - The small flare and overlapping wall marks in the release build (session 92)
+
+- **Agent and model** — Codex desktop `gpt-6.3-astra`.
+- **Changed** — Recorded the packaged results for `49679a9f` and `61cccc42` alongside the
+  first apartment throw. These observations use the same Windows executable `ADE48C685F7A46EC`.
+- **Why** — The previous build blocked a small light with an invisible panel and kept both
+  close wall splats after the second hit.
+- **Tested how** — Compared the installed game and two releases. After the station 01 opening,
+  start the eye at (−11870,−10854,−826), pitch 6, yaw 180. Advance Y by two units four times.
+  At station 02 use (−4252,−224,1), pitch 0. Throw bugbait at yaw 180 then 177, compare with
+  a single 177 hit, and separately throw at 180, 176, 172 and 168 degrees. Let each mark settle.
+- **Result** — The smaller light appeared at the first three stops and disappeared at the last
+  two. The larger one stayed visible. The second close hit replaced the first. Its image error
+  against the single hit fell from 2.374 to 0.130 RMS in the sampled region. The fourth wide
+  hit replaced the third, leaving three marks. Both patterns agree with the installed views.
+- **Replay correction** — Of 21 selected gameplay replays, only `crowbar-surfaces` failed.
+  At three fixed positions the crowbar created 3, 4 and 4 marks on the same spot in each
+  group. Coverage above 90% replaces a mark. Changed just the 14 active counts, preserving
+  all 11 creations and all other fields. The focused rerun and station 03 walk passed with
+  `JOBS=1`. Workspace tests passed on Windows (4,183 passed, 337 ignored) and 12 focused
+  installed tests passed.
+- **Pictures** — Ten scripted captures completed with zero pose or visibility mismatches.
+  The jump into Barney's room missed a template actor as recorded in the existing gap list.
+  Two older gaze assertions expected exact raw targets. Both also miss on `fbffb28c`.
+  The renderer reports the smoothed target since `93347985`. Monitor and player selections
+  agreed on both builds, with rendered target positions 0.265 and 0.063 units apart.
+- **Still broken or not tested** — The two installed blood patterns differed from each other.
+  Our blood still has a darker center. Blood on static props, ordinary play and other platforms
+  are **not tested** here. Two green camera lenses were visible. A third view was inconclusive.
+- **Next** — Compare blood placement, opacity and lighting separately, then check the far screen.
+
+## 2026-12-29 - First apartment TV throw verified (session 98)
+
+- **Agent and model** — Codex desktop `gpt-6.3-astra`.
+- **Changed** — Validation of `9f859903` in the combined private release `ADE48C685F7A46EC`.
+  The flat landing correction requires one loaded corner and an approaching center of mass.
+- **Why** — The previous release rebounded into the room. A separate scripted break could only
+  demonstrate the appearance of glass.
+- **Tested how** — On Windows, ran 25 focused unit tests and two owned tests using the simulation
+  test library and cached dependencies. Compared the same pickup, retreat and throw to the earlier
+  release and to the owned game. The new script issued one attack and no break command.
+- **Result** — All 27 passed, including a flat held box and a single follow-up with and without
+  contact prediction. Release TV positions matched the prior build through tick 535. The pane fired
+  its break output at 8.04 s. Six pieces at alpha 128 appeared at tick 536. The TV crossed the glass
+  plane by tick 539, moved outside and came to rest on the ground. All 1,001 play log records read.
+- **Still broken or not tested** — The green TV picture, rotation, shard motion and lighting differ.
+  The two usual startup resource and final duplicate screenshot warnings remained. The scripted
+  throw does not establish a campaign walk, frame cost or other platforms. Wider checks are separate.
+- **Next** — Keep the existing impact and carry controls. Compare other approach angles and spins
+  before extending the rule beyond the second corner on fixed glass.
+
+## 2026-12-29 - A rotating prop can strike glass twice (session 98)
+
+- **Agent and model** — Codex desktop `gpt-6.3-astra`. Session 92's posters helper supplied the isolated
+  collision trace. The native observation and candidate checks are separate.
+- **Changed** — For fixed breakable glass, follow the loaded corner of a fresh contact into the next
+  physics step. Check for an approaching loaded point while the previous corner moves away. Count
+  the body's response once, bounded by the measured normal velocity change after gravity. Only
+  brush damage receives this additional hit. On destruction restore spin and velocity through the
+  same inflictor calculation as other breakables. Keep the initial damaging hit's motion for the
+  same body's follow-up strike. No change to health, damage tables, launch impulse or tick length.
+- **Why** — The owned first throw produced three collision callbacks in under 5 ms. The pane mass
+  went from 125.94 kg to 2 kg after the first. Our pair filter suppressed the following corner.
+  An isolated reconstruction delivered 71.84 then 40.59 N·s normal impulse, with only the first
+  reaching damage. Reporting all persistent contacts would include stale impulses.
+- **Tested how** — Compare the first apartment throw in `d1_trainstation_03` and inspect the impulse,
+  spin, pane mass, damage and subsequent crossing. Check flat and held contacts and restored spin.
+- **Result** — The original controlled throw left 5 HP in the isolated reconstruction. The packaged
+  release on `f2653fcf` also left the window unbroken before the separate control. The instrumented
+  Windows candidate passed both owned tests and 24 focused unit tests. With predictive contacts,
+  the two strikes delivered 64.37 then 48.08 N·s normal impulse, dealt 10 then 75 damage and sent
+  the set through. A new flat landing test caught an extra response. Restrict tracking to a single
+  loaded corner and a center still approaching the pane. Clean rerun pending.
+- **Still broken or not tested** — The two solvers respond at different times. Matching every spin,
+  other platforms, separate frame cost and an ordinary campaign playthrough are **not tested**.
+- **Next** — Verify the unforced throw in a packaged build and repeat the existing glass controls.
+
+## 2026-12-29 - Brush visibility, wall marks and the apartment cable (session 92)
+
+- **Agent and model** — Codex desktop `gpt-6.3-astra`, including helpers light, sprites and posters.
+- **Changes** — Recognize both orders of triangle indices in the wall mark test. Reuse the
+  visibility row for the effect eye and cache brush bounds checks by pose and row. Keep
+  separate sky objects and retain blockers if the row is unknown or the map was opened up.
+  Correct the installed sprite fixture to exercise a material with both requested modes.
+- **Why** — The packaged wall mesh has reversed triangles. Two splats five units apart both
+  remained visible on the plaster in 02. In 01 the depth query included a panel that the
+  renderer culled. Near clipping alone left the smaller flare hidden in all five views.
+- **Checks** — Windows release `DB00E1269D09DCEA` passed 15 selected gameplay replays.
+  Debug tests across the four affected libraries passed 2,804 with 287 ignored, followed by
+  eight installed checks. After the fixture correction, `f2653fcf` passed 589 host tests,
+  two installed probes, formatting, architecture and strict release Clippy across the workspace.
+  A mixed-mode assertion had failed on an earlier installation check. The original maps
+  used only glow modes for those materials. The office map contains both glow and additive
+  instances of the same sprite.
+- **Results** — Two green camera lenses reappeared. One camera angle remains inconclusive.
+  Sixteen alternating cable runs used the same executable, Ryzen 7 3700X and RTX 3070.
+  Median mean frame time changed from 7.80 to 7.14 ms with MSAA off and from 7.09 to
+  7.03 ms at 4×. In 24 additional full scene runs on the same host, the TV and door means
+  differed by about 0.1 ms. The office changed from 6.61 to 5.42 ms. Median prop loading
+  increased by 37 to 72 ms. The host monitor lacked background load samples.
+  See [measurements](docs/performance.md).
+- **Open and next** — The checks above predate the final panel and winding changes. Retest both
+  on the packaged build. Blood stains in 02 remain darker. A separate controlled TV throw
+  still bounced off the glass. The isolated contact test showed a second corner engaging
+  one step after first contact. The fixture reached the glass one tick later than the package.
+  Measure the actual throw without a forced break before judging any change.
+
+## 2026-12-29 - Station light, glass, glows and foreground clipping (session 92)
+
+- **Agent and model** — Codex desktop `gpt-6.3-astra`, including helpers light, posters and sprites.
+- **Changes** — Move the world near plane to seven units. Test static decal receivers within four
+  units and layer wall marks by material and lightmap. Constrain shared model light samples to the
+  proper leaf. Interpolate diffuse light on plain models where the vertex stage can read the existing
+  light buffer. Use hard edges for coincident spotlight cones when computing missing static prop
+  colors. Retain the mip levels of static refraction textures. Cull water with world visibility.
+  Clip a glow's visibility rectangle to the frame, weight the result by area and retire removed beams.
+- **Why** — The office haze follows the two lights outside the frame. The camera, decal, model and water
+  differences show up near the train, apartment windows, lit doors and teleport destinations. The map
+  removes both beams beneath the core while their endpoints still exist.
+- **Checks** — SDK, installed data, private engine review and Windows 1280 × 720 views at matching eyes.
+  The first release build ran out of memory. A single-job retry compiled the reflected-light experiment
+  but failed during metadata generation. Its binary matched the compiler output. A later preview's
+  wrapper failed after copying. Verified that executable and all 21 assets independently. The next
+  clean preview (`B76E4915C4688C88`, quick profile) includes the cable and glass work of sessions
+  97–99. Nine gameplay checks passed with one job, covering glass, gib lifetime, two prop breaks,
+  two carried-object cases, door inputs, a decal on a door and a monitor.
+- **Results** — The gradients on the lit doors of 04 and 06 follow the installed game. The blast frame
+  at 05 changed from RGB 76/76/69 to 9/11/8 against 8/9/7. The extra water overhead disappeared. Both
+  sides of that water remain visible in the other area. At four units under the surface both games
+  show an edge on row 87, stronger here. The train hall ivy, overlapping posters, near obstructions,
+  removed core beam and flare at the frame edge improved. One office angle retains some haze. Two
+  apartment window views improved. A sill at 03 changed from 144/140/127 to 229/226/212 against
+  231/229/217. The frosted panes lost their strong distant stripes but are slightly bright.
+- **Motion and marks** — On `fbffb28c` an external window recording at 0.4 speed showed three distinct
+  elbow positions in 11.1 ms of game time after shooting a resting body on 02. The measured rates
+  during recoil were 68 frames per real second here and 79.5 in the installed game. The 120 fps
+  request did not produce that many distinct samples. Rest poses and recoil differed. A single
+  bugbait mark on a static barricade and another on plaster have the same orientation as in the
+  installed game. The barricade mark is slightly higher here. This does not establish blood behavior.
+- **Release comparison** — On Windows, `C86100C41C799F4D` passed the 03 walk and 13 gameplay replays
+  for carrying, throwing, the gravity gun, pallets, pickups and glass. All four window views improved
+  with both the illumination point and the hard light boundary. At (-4320,-4952,341) the fixed sill
+  changed from 118/119/118 to 237/232/209 versus 235/229/204. At (-4718,-4894,316) it changed from
+  113/108/96 to 172/167/154 versus 174/170/157. The upper return in the first view is still dim.
+- **Apartment TV** — Joined the changes from 97–99. Center the carried collision bounds and apply the
+  angular impulse along the body's inertia axes on release. The lower edge now lands at row 456 in all
+  four samples, previously 449. Three matching throws in the installed game show about −1°, 4° and
+  18° of apparent roll just before the glass changes. All three break the pane. The release build
+  reaches a comparable angle and rebounds. Keep the 15 health requirement. Separate the next contact
+  from the first before changing damage. A forced break tests the fragments independently.
+- **Review** — Limit the stored glass mass to panes without a physics body. Preserve an unlit fragment's
+  lighting flags during a fade and register local reflections on models loaded later. Replace covered
+  temporary marks per flat brush face. Clip glow depth queries at the camera near plane. The older
+  quick profile passed 2,785 library tests and six installed checks but missed two expected panics
+  with debug assertions off. Strict Clippy exposed a rope test lint and a missing sky test argument.
+  The installed sprite test on main requested a depth-tested material for glow-only inputs. Test the
+  original three sets and the two draw paths sharing a texture on the fifth station map.
+- **Limits and next** — The first camera visibility change still left both test views dark. macOS
+  retains fragment lighting to stay within the Metal buffer limit. Timing, full validation and
+  ordinary campaign play are **not tested** on this combination. No station is cleared.
+
+## 2026-12-29 - Keep the TV power cord dark while the eye turns
+
+- Agent/model: Codex desktop, `gpt-6.3-astra`, Session 97.
+- Changed: `rope.wesl` gives the solid centre and translucent fringe one projected outline and
+  complementary coverage. The main texture still spans the centre. Under MSAA the main strip keeps
+  its full width and the backing has zero width. Added a shader source check and a moving mesh UV
+  check in `rendering/ropes.rs`. No world shader, geometry count or rope physics change.
+- Why: on the first apartment TV in `d1_trainstation_03` bright wedges moved over a black cord.
+  The textured backing crossed the solid strip in depth and blended over it. Disabling only the
+  backing cleared the wedges. Source SDK `game/client/c_rope.cpp` draws it first. See DESIGN 14z-z97.
+- Tested how: Windows, Ryzen 7 3700X, RTX 3070. Compared the same retained release executable with
+  stock and changed shaders at 1280×720, trilinear. Held the eye still, then turned 3.5 degrees in
+  14 steps, with gusts enabled and disabled. Compared a second angle with retail. Checked coverage
+  with separate colours for the two strips, with AA off and 4× MSAA selected.
+- Result: the cord stayed dark in all 32 wind-on samples. Before, bright patches covered 35–73% of
+  its sampled centre during the turn. After, none did. A repeat with wind off also stayed dark.
+  The coloured fringe was visible along the edges during the turn with AA off and absent with 4×.
+  Eight launches exited cleanly. All reported the same resource warning and three unrelated decal
+  misses. Formatting, architecture and diff checks passed.
+- Still broken or not tested: this isolates appearance before pickup. Cord removal, throw physics,
+  retail gust motion, other maps, macOS and ordinary play **not tested** here. No new draw pass,
+  but the fringe now uses a fragment coverage test. Frame cost **not tested**.
+- Next: run `cargo test --locked -p hl2-bevy --lib rendering::ropes`, strict Clippy, replay and
+  picture checks, and compare frame times on a rope-heavy view in the combined build.
+
+## 2026-12-29 - Disconnect the apartment TV cord and remember damage to fixed glass
+
+- Agent/model: Codex desktop, `gpt-6.3-astra`, Session 98.
+- Changed: `RopeSpec` retains the entity that starts each link. The host forgets temporary indices during
+  preparation and checks for removal before moving the endpoints or testing for rest. The two material
+  strips share one removal check. Installing them no longer needs a temporary list. Separately, a
+  positive impact on fixed glass now leaves its mass at 2 kg for later hits. Breaking removes the override.
+- Why: pulling the first-floor TV away from its outlet sent Kill to its rope in both games. Only our
+  cord stretched after the screen went dark. The BSP has a filtered trigger around the set and no
+  physical cable joint to it. Source SDK `game/server/func_break.cpp` sets mass before applying damage.
+  We used that mass for an object passing through, then forgot it if the pane survived.
+- Tested how: controlled `d1_trainstation_03` pickup and throw in the Windows release package before
+  changes, in retail and in a combined diagnostic build through `64e36f85`. Compared images, event logs
+  and release poses. Rejected incomplete early draws and repeated after 330 extra ticks. Also varied
+  spin in an isolated owned-map physics test. Rope formatting, architecture and diff checks passed.
+- Result: the cord disappears after Kill in the warmed preview. The TV struck the pane for 10 of
+  15 health, bounced onto the table and left the pane intact. Retail broke it. A later explicit
+  Break worked in ours. The impact mass change in `d6237b85` affects subsequent hits only.
+- Still broken or **not tested**: first throw, exact native spin, a second impact on this pane,
+  the later mass change in a package, new unit tests, Clippy, frame cost and replays remain open.
+  No campaign walk or other platform tested here.
+- Next: run `cargo test --locked -p hl2-simulation -p hl2-bevy --lib ropes` and
+  `cargo test --locked -p hl2-simulation --lib breakables::contact`. Check the first and second
+  contact impulses and spin against retail before changing the event rules.
+
+## 2026-12-29 - Session 99 · Glass from breakable brushes
+
+- **Agent/model** — Codex desktop `gpt-6.3-astra`, Session 99. No subagents.
+- **Changed** — Random-direction glass from a `func_breakable` now samples the full chunk set and
+  brush volume. The pieces start at alpha 128, spin, trace points against the world, rebound and
+  settle. A two-second fade starts after 2.5–3.5 seconds even in view. Unlit model glass with
+  only a reflection over black can use a nearby map cubemap on its own material at spawn.
+- **Why** — The apartment TV window in `d1_trainstation_03` uses one breakable brush. The old
+  prop path limited it to three shapes, created opaque rigid bodies and postponed the fade in
+  view. Its unlit material lost the only source of colour when no reflection was bound.
+- **Tested how** — Inspected the installed brush, chunk set and material, compared the SDK and
+  matched native functions, and reviewed controlled retail and baseline Rust captures and logs.
+  Windows formatting, architecture and whitespace checks passed. The first architecture check
+  caught an overlong draw function. Extracting expired-piece cleanup fixed it.
+- **Result** — Retail broke the glass on the calibrated throw and showed pale, thin pieces. An
+  earlier throw with a shorter retreat rebounded. The Rust TV rebounded too. A forced break
+  changed the bars and produced six dark pieces, all still alpha 255 after 5.78 seconds. Those
+  are observations before the changes. Added tests for counts, shapes, motion, fade, reflection
+  selection, private materials and the installed brush and models.
+- **Still broken or not tested** — New tests, compilation, Clippy, frame cost, replays and new
+  pictures **not tested**. The lighting sample stays at spawn. Exact ground contacts, directed
+  breaks, impact sounds and the TV's ability to break the pane remain open. No campaign walk.
+- **Next** — Run the simulation `gibs` and host `effects::gibs` and `assets::envmap_select` tests
+  including owned files. Check the progressive glass replay separately. Compare the same TV
+  throw, a forced control and simulation time for shards with the same view and timing.
+
 ## 2026-12-29 - Glows and beams are as bright as retail's
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`), session 91. No subagents.

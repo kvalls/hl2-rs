@@ -42,6 +42,8 @@ struct Located<'a> {
 pub struct Mark {
     pub id: usize,
     pub vertices: Vec<decals::DecalVertex>,
+    /// Only temporary brush decals participate in face-local replacement.
+    pub(crate) faces: overlap::Faces,
     pub material: String,
     pub entity: usize,
     pub scale: f32,
@@ -70,6 +72,7 @@ pub struct StudioDecal {
     pub radius: f32,
 }
 mod npc;
+mod overlap;
 mod surface_index;
 pub use npc::RICOCHET_SOUND;
 /// The surface of a model that names none; most HL2 humans and Combine name this one.
@@ -767,17 +770,20 @@ impl Impacts {
             [1.; 3]
         };
         let radius = f32::from(texture.image.width) * factor * 0.5 / scale;
-        let vertices = surface_index::project(surfaces, index, face, (center, normal), radius);
+        let (vertices, faces) =
+            surface_index::project(surfaces, index, face, (center, normal), radius);
         if vertices.is_empty() {
             self.unclippable += 1;
             return;
         }
+        faces.replace(&mut self.marks, hit.entity);
         if self.marks.len() >= 256 {
             self.marks.remove(0);
         }
         self.marks.push(Mark {
             id: self.created,
             vertices,
+            faces,
             material: material.into(),
             entity: hit.entity,
             scale,

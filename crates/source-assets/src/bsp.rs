@@ -9,6 +9,7 @@ use std::{
 };
 
 mod overlay_build;
+pub(crate) mod prop_light;
 
 pub struct Bsp {
     pub version: u32,

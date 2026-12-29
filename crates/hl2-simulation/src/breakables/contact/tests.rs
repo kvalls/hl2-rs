@@ -83,7 +83,7 @@ fn drop_ball(
     held: &dyn Fn(usize) -> bool,
 ) -> f32 {
     let body = physics.entity_body(world.entities.len() - 1).unwrap();
-    physics.blend_velocity(body, Vec3::NEG_Z * speed, 1.);
+    physics.set_body_velocity(body, Vec3::NEG_Z * speed, Vec3::ZERO);
     for _ in 0..4 {
         physics.tick(TICK);
         queue_brush_damage(physics, world, scene, held);
@@ -170,6 +170,149 @@ fn physics_hits_hurt_a_brush() {
 }
 
 #[test]
+fn resting_contact_does_not_repeat_the_blow() {
+    let own = [("material", "0"), ("health", "50000")];
+    let (world, mut scene, mut physics) = floor("func_breakable", &own, Some(15.));
+    let body = physics.entity_body(4).unwrap();
+    physics.set_body_velocity(body, Vec3::NEG_Z * 260., Vec3::ZERO);
+    for _ in 0..60 {
+        physics.tick(TICK);
+        assert!(physics.pane_strikes().is_empty());
+        queue_brush_damage(&physics, &world, &mut scene, &|_| true);
+        assert!(scene.entity_damage.is_empty());
+    }
+    assert_eq!(scene.brush_mass(&world, 0), Some(40.));
+}
+
+#[test]
+fn a_broken_brush_restores_the_incoming_spin_as_well_as_speed() {
+    let (world, mut scene, mut physics) = floor(
+        "func_breakable",
+        &[("material", "0"), ("health", "1")],
+        Some(50.),
+    );
+    let body = physics.entity_body(4).unwrap();
+    physics.set_body_velocity(body, Vec3::NEG_Z * 800., Vec3::X * 70.);
+    for _ in 0..4 {
+        physics.tick(TICK);
+        queue_brush_damage(&physics, &world, &mut scene, &|_| false);
+        if scene.entity_damage.is_empty() {
+            continue;
+        }
+        let hit = physics
+            .resolved_collisions
+            .iter()
+            .find(|e| e.entities.contains(&Some(4)))
+            .unwrap();
+        let side = usize::from(hit.entities[1] == Some(4));
+        let expected = hit.spins[side];
+        assert!(expected.length() > 0.1);
+        let damage = std::mem::take(&mut scene.entity_damage);
+        Inventory::default().apply_projectile_damage(damage, &world, &mut scene, &mut physics);
+        assert!(scene.states[0].killed);
+        assert!(physics.bodies[body].angvel().distance(expected) < 0.001);
+        return;
+    }
+    panic!("no impact");
+}
+
+#[test]
+#[ignore = "requires owned HL2 installation"]
+fn owned_apartment_tv_first_throw_breaks_the_pane() {
+    let root = source_assets::install::discover().unwrap();
+    let vfs = source_assets::vpk::Vfs::mount(&root).unwrap();
+    let bytes = vfs.read("maps/d1_trainstation_03.bsp").unwrap().unwrap();
+    let bsp = source_assets::bsp::Bsp::parse(&bytes).unwrap();
+    let mut world = bsp.world("d1_trainstation_03").unwrap();
+    source_assets::models::append_models(&mut world, &vfs);
+    source_assets::bone_followers::resolve(&mut world, &vfs);
+    source_assets::converted_props::resolve(&mut world, &vfs);
+    let named = |name| {
+        world
+            .entities
+            .iter()
+            .position(|e| e.is_named(name))
+            .unwrap()
+    };
+    let tv = named("prop_flr1tv4_body");
+    let pane = named("window_flr1rm3_2_breakable");
+    let results = [true, false].map(|near| first_throw(&world, tv, pane, near));
+    assert_eq!(
+        results, [true; 2],
+        "first throw with and without contact prediction"
+    );
+}
+
+fn first_throw(world: &World, tv: usize, pane: usize, near_player: bool) -> bool {
+    let mut scene = Scene::new(world);
+    let mut physics = Physics::new(world);
+    for _ in 0..4 {
+        physics.tick(TICK);
+    }
+    let body = physics.entity_body(tv).unwrap();
+    if near_player {
+        // Approaching the TV enables predictive contacts on the prop. Keep that state
+        // without leaving a player body in the isolated throw.
+        let p = player(Vec3::new(-4474., -4920., 256.5), Vec3::ZERO);
+        physics.update_player_shadow(&crate::physics::ShadowMove::new(&p, p.feet, None), TICK);
+        physics.remove_player_shadow();
+        assert!(physics.bodies[body].soft_ccd_prediction() > 0.);
+    }
+    // Controlled release from the apartment replay, six degrees up after backing away.
+    let start = Vec3::new(-4432., -4899.028, 325.72015);
+    let (up, ahead) = 6f32.to_radians().sin_cos();
+    let velocity = Vec3::new(0., -ahead, up) * (4000. / 15.);
+    assert!(physics.place_body(tv, start, Vec3::Y * 90., velocity));
+    let torque = Vec3::new(-19.8412, -36.2487, -5.4612);
+    let spin = crate::physics::drives::spin_by(&physics.bodies[body], torque * 1f32.to_radians());
+    physics.bodies[body].set_angvel(spin, true);
+    let mut inventory = Inventory::default();
+    let mut followups = 0;
+    for _ in 1..=42 {
+        physics.tick(TICK);
+        followups += physics
+            .pane_strikes()
+            .iter()
+            .filter(|hit| hit.entities.contains(&Some(pane)))
+            .count();
+        queue_brush_damage(&physics, world, &mut scene, &|_| false);
+        let damage = std::mem::take(&mut scene.entity_damage);
+        inventory.apply_projectile_damage(damage, world, &mut scene, &mut physics);
+    }
+    let position = physics.body_state(body).unwrap().position;
+    scene.states[pane].killed && position.y < -4983. && followups == 1
+}
+
+#[test]
+fn surviving_fixed_glass_keeps_its_new_mass_for_later_impacts() {
+    for (material, held, mass) in [("0", false, 2.), ("0", true, 40.), ("1", false, 40.)] {
+        let own = [("material", material), ("health", "50000")];
+        let mut it = floor("func_breakable", &own, Some(50.));
+        assert_eq!(it.1.brush_mass(&it.0, 0), Some(40.));
+        drop_ball(&mut it, 800., &|_| held);
+        assert!(!it.1.states[0].killed);
+        assert_eq!(it.1.breakable_health(&it.0, 0) < 50000., !held);
+        assert_eq!(it.1.brush_mass(&it.0, 0), Some(mass));
+        send(&it.0, &mut it.1, &mut it.2, "SetMass", "100");
+        assert_eq!(it.1.brush_mass(&it.0, 0), Some(100.));
+    }
+}
+
+#[test]
+fn disabled_glass_with_a_body_does_not_store_a_second_mass() {
+    let own = [
+        ("spawnflags", "32768"),
+        ("material", "0"),
+        ("health", "50000"),
+    ];
+    let mut it = floor("func_physbox", &own, Some(50.));
+    assert!(it.2.object_body(0).is_some());
+    drop_ball(&mut it, 800., &|_| false);
+    assert!(it.1.breakable_health(&it.0, 0) < 50000.);
+    assert!(!it.1.breakables.masses.contains_key(&0));
+}
+
+#[test]
 fn a_held_object_breaks_only_what_the_first_hit_breaks() {
     let held = |id: usize| id == 4;
     for (flags, broken) in [("0", false), ("512", true)] {
@@ -189,7 +332,7 @@ fn physdamagescale_scales_the_hit() {
             send(&it.0, &mut it.1, &mut it.2, "physdamagescale", scale);
         }
         let body = it.2.entity_body(4).unwrap();
-        it.2.blend_velocity(body, Vec3::NEG_Z * 800., 1.);
+        it.2.set_body_velocity(body, Vec3::NEG_Z * 800., Vec3::ZERO);
         let mut amount = 0.;
         for _ in 0..4 {
             it.2.tick(TICK);

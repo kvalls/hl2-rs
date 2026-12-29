@@ -1005,6 +1005,47 @@ mod tests {
         );
     }
 
+    #[test]
+    #[ignore = "requires an owned installed Half-Life 2 copy"]
+    fn owned_station_wall_marks_replace_after_render_winding() {
+        use glam::Vec3;
+        use hl2_simulation::entities::Scene;
+        use hl2_simulation::impacts::Impacts;
+        use hl2_simulation::physics::{Physics, RayHit};
+        use hl2_simulation::weapon_bugbait::SPLAT_DECAL;
+
+        let root = source_assets::install::discover().unwrap();
+        let vfs = Vfs::mount(&root).unwrap();
+        let data = vfs.read("maps/d1_trainstation_02.bsp").unwrap().unwrap();
+        let bsp = Bsp::parse(&data).unwrap();
+        let mut world = bsp.world("d1_trainstation_02").unwrap();
+        normalize_bsp_render_winding(&mut world);
+        let mut impacts = Impacts::new(&vfs, &world);
+        let physics = Physics::new(&world);
+        let scene = Scene::new(&world);
+        // On this plaster wall the 64-unit stain straddles the fan diagonal.
+        let place = |impacts: &mut Impacts, offset: f32| {
+            let hit = RayHit {
+                entity: usize::MAX,
+                position: Vec3::new(-4352., -212. + offset, -1.),
+                normal: Vec3::X,
+                hitgroup: 0,
+                bone: None,
+            };
+            impacts.add_decal(hit, SPLAT_DECAL, &world, &physics, &scene);
+        };
+        place(&mut impacts, 0.);
+        place(&mut impacts, 5.25);
+        assert_eq!((impacts.created, impacts.marks.len()), (2, 1));
+        assert_eq!(impacts.marks[0].id, 1);
+        impacts.marks.clear();
+        for offset in [0., 7., 14., 21.5] {
+            place(&mut impacts, offset);
+        }
+        let ids = impacts.marks.iter().map(|m| m.id).collect::<Vec<_>>();
+        assert_eq!(ids, [2, 3, 5]);
+    }
+
     fn tiny_vtf() -> Vec<u8> {
         let mut bytes = vec![0; 80];
         bytes[..4].copy_from_slice(b"VTF\0");

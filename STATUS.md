@@ -120,6 +120,91 @@ but the first sample was brighter. The center still washes out. The airboat repl
 with zero expected outcome differences. On Station 05, check the moving
 `viewcontrol_ickycam` during `splash_icky` separately. The camera starts 0.4 seconds earlier.
 
+**Session 98, 2026-12-29, first throw verified.** `9f859903` passed 25 focused tests and two
+installed tests on Windows, including the flat landing correction. Combined release
+`ADE48C685F7A46EC` broke the apartment pane with the first throw and no break command.
+The positions matched `DB00E1269D09DCEA` through the two contact steps. At 450 ms after
+attack the old TV center was 14.9 units inside the window and the new one 21.5 units outside.
+The new TV settled outside at Y −5213.07, Z 8.50. The pane emitted six translucent shards.
+Reproduce with the side view first and the throw below. See
+`owned_apartment_tv_first_throw_breaks_the_pane`. The two games still differ in spin,
+shard paths and the active monitor picture. Broader play, other platforms and the isolated
+performance cost are **not tested** here.
+
+**Session 98, 2026-12-29, first throw follow-up.** Release `DB00E1269D09DCEA` on the simulation
+in `f2653fcf` kept the apartment window intact. In `d1_trainstation_03`, face the first-floor TV from
+eye (-4432, -4896, 320.5), yaw -90, pitch 19.5. Pick it up, lift to pitch -6, back away for 16 ticks,
+wait 30 ticks and throw. Check the first hit and the opposite corner in the next 15 ms. The native
+TV struck the same pane three times. Its spin went from 72 to 1101, 1165 and 281 degrees/s and
+the normal impulses were 32.49, 14.96 and 66.24 N·s. The first changed its victim's mass to 2 kg.
+The isolated reconstruction without predictive contacts first touched one tick later than the
+release. It dealt 10 damage and lost the next event while the contact pair remained active.
+Starting beside the set at eye (-4474, -4920, 320.5) enables predictive contacts. The instrumented
+candidate then matched the packaged positions within 0.0013 units through tick 535. Spin changed
+from 90 to 653 then 235 degrees/s. The window broke and the TV passed through. A flat box exposed
+an extra response in the first version. Recheck the single-corner restriction.
+Do not treat a later scripted break, a resting pair or the impulse cached on a separating point
+as evidence of another strike. Check `owned_apartment_tv_first_throw_breaks_the_pane` and the
+unforced packaged throw before accepting the change.
+
+**Session 92, 2026-12-29.** Main reached `fbffb28c` after both platform jobs passed on `dad164a0`
+and session 93 explained the small avoidance difference in barrier-hum. The combined Windows preview
+`B76E4915C4688C88` passed nine selected gameplay replays. Two expected panics were missing in
+that profile with debug assertions off. Release `C86100C41C799F4D` passed 13 selected gameplay
+replays and the 03 walk. Recorded views improved on the 04 and 06 doors, 05 blast frame and water,
+06 posters, 01 foreground and core and all four 03 window views. The moving yellow bars and fixed
+white reveals are separate. At (-4320,-4952,341) the sill now reads 237/232/209 versus 235/229/204.
+The lintel is still dim. Reflected light alone barely changed the sill. The hard light boundary alone
+left two windows dark. The first build ran out of memory. The retry compiled but failed during
+package metadata generation. Camera glows were absent at (-3294,-181,91) after the first change.
+After excluding collision-only grates from the glow test, release `DB00E1269D09DCEA`
+showed the green lens at two station views. The third view remains inconclusive. The smaller
+flare beneath the core remained missing after near clipping. From (-11870,-10850,-826) a
+wall panel hidden by the view's visibility set still blocked the glow. A new check uses the
+effect eye for moving brushes. Release `ADE48C685F7A46EC` showed the flare at Y −10854,
+−10852 and −10850 and hid it at −10848 and −10846, as in the installed game. The same build
+replaced overlapping marks on station 02 plaster in both controlled patterns. Blood still looks
+too dark. Check the dark notch on the far screen of 01 and the sloping panel in 05. A shot in 02
+showed intermediate poses between ticks in the release build. It did not establish a matching
+physical response. The held TV is now at the measured height. Three throws from matching positions
+in the installed game broke the pane despite very different rotations. After the rebound on
+`DB00E1269D09DCEA`, the first throw on `ADE48C685F7A46EC` broke the pane and the TV landed
+outside. The broadcast and debris motion still differ. No station is clear.
+
+**Session 97 (2026-12-29).** The black cord on the first apartment TV in `d1_trainstation_03`
+showed bright triangular patches on `fbffb28c`. With the shader from `f7676727`, they disappeared
+in controlled packaged captures at eye (-4455, -4933, 301), pitch 13 down, yaw -78 through -74.5.
+At eye (-4474, -4920, 320.5), pitch 25 down, yaw -58, FOV 75 the cord was dark in both retail
+and the corrected view. The camera, textures and wind were checked separately. For the larger
+comparison see MODLOG. Pending combined tests, strict Clippy, replays and timing. This does not
+verify that the cord detaches when the TV moves or that the map plays through.
+
+**Session 98 (2026-12-29), apartment TV.** In `d1_trainstation_03` stand at feet
+(-4432, -4896, 256), yaw -90, looking down 19.5 degrees. Use `prop_flr1tv4_body`, lift to 6 degrees
+above horizontal, back up for 16 ticks, let go of movement for 30 ticks and press primary attack.
+The release eye was (-4432, -4844.90, 320.03) in both games. Retail removed the cord and the TV
+shattered `window_flr1rm3_2_breakable`. In the earlier Windows package the cord stayed visible
+after Kill and the set bounced onto the table. Only a later explicit Break removed the pane.
+One shorter retreat failed to break it in retail too. A recording with no executed movement was
+rejected. These are controlled comparisons. The combined Windows preview `fa27d0d41f7ad9ba`
+includes the cord fix through `64e36f85`. Initial frames were missing scenery. With a 4.95 s
+lead-in, the cord was present before Use and gone after Kill. Both preview throws hit the same pane
+for 10 of 15 health. The throw records precede a truncated final log row. An isolated physics
+test varied initial spin from 0 to 3.2 degrees/s and changed the result from 20 damage to 10.
+The later fixed-glass mass change in `d6237b85` is **not tested** in a package. Only one collision
+with the pane was reported. Compare angular velocity and successive contact impulses before
+adjusting the throw. An ordinary playthrough remains **not tested** here.
+
+**Session 99 · Apartment window glass (2026-12-29, work in progress).** In a controlled
+`d1_trainstation_03` throw from eye (-4432, -4896, 320), pitch 19.5, yaw -90, the retail TV broke
+`window_flr1rm3_2_breakable` and the bars switched to body 1. In the baseline Rust run the TV
+rebounded. Forcing `ent_fire window_flr1rm3_2_breakable Break` produced black pieces. All six
+still had alpha 255 after 5.78 seconds. The pane is a single brush. Check the bars and falling
+pieces independently. Changes through `6879cdfe` address loose glass after a break only. Build,
+tests, timing and paired pictures of this change **not tested**. Repeat the throw, record the
+break source, check reflections and transparency immediately, then fade at +4 s and removal
+by +5.6 s. Keep a forced break separate from a successful throw. See DESIGN 14z-z99.
+
 Every replay and every walk through a map fails by itself (2026-12-29, owner's decision) when its log names something the
 map asks for in vain that `test-inputs/expected/gaps/<map>.json` does not explain. The walks are a group of the replays
 (`GROUP=walks`, nine maps, 10 minutes); they also fail for what did not load, a dead player, no level change, and

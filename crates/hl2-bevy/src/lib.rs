@@ -243,9 +243,10 @@ impl Plugin for TextureCapsPlugin {
     }
 }
 
-const PRELOADED_SHADER_PATHS: [&str; 9] = [
+const PRELOADED_SHADER_PATHS: [&str; 10] = [
     "shaders/source_uniforms.wesl",
     "shaders/source_fog.wesl",
+    "shaders/model_pose.wesl",
     "shaders/source.wesl",
     "shaders/source_depth.wesl",
     "shaders/effects.wesl",
@@ -789,6 +790,7 @@ mod tests {
     #[test]
     fn preloaded_shader_paths_cover_material_pipelines() {
         assert!(PRELOADED_SHADER_PATHS.contains(&"shaders/source.wesl"));
+        assert!(PRELOADED_SHADER_PATHS.contains(&"shaders/model_pose.wesl"));
         assert!(PRELOADED_SHADER_PATHS.contains(&"shaders/source_depth.wesl"));
         assert!(PRELOADED_SHADER_PATHS.contains(&"shaders/source_uniforms.wesl"));
     }

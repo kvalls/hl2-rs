@@ -15,6 +15,7 @@
 //! random chunk models).
 use crate::physics::Physics;
 
+mod glass;
 mod point;
 mod shots;
 use glam::{Quat, Vec3};
@@ -87,6 +88,14 @@ pub struct RagdollGib {
     pub fade_time: f32,
 }
 
+/// Only rigid pieces participate in the prop simulation.
+#[derive(Clone, Debug)]
+enum Motion {
+    Rigid,
+    Point(point::PointMotion),
+    Glass(glass::Shard),
+}
+
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Gib {
     pub id: u64,
@@ -99,18 +108,17 @@ pub struct Gib {
     pub body: RigidBodyHandle,
     pub position: Vec3,
     pub rotation: Quat,
-    /// m_clrRender alpha (255 opaque; kRenderTransTexture once fading starts).
+    /// Render opacity. Temporary glass is translucent from birth.
     pub alpha: u8,
-    /// When SUB_FadeOut first runs (spawn + fadetime); infinite without a fade time.
+    /// Start of the fade, or infinity if the piece stays.
     pub fade_at: f64,
     #[serde(skip)]
     next_think: f64,
     /// Local center of the gib's collision bounds (WorldSpaceCenter).
     #[serde(skip)]
     center: Vec3,
-    /// A point gib's MOVETYPE_FLYGRAVITY state (no VPhysics body).
     #[serde(skip)]
-    point: Option<point::PointMotion>,
+    motion: Motion,
 }
 impl Gib {
     /// The host's mesh key: the model path, with "#skin" for other skins.
@@ -161,38 +169,26 @@ impl Gibs {
         time: f64,
     ) {
         for parent in breaks {
-            let performance = world
-                .entities
-                .get(parent.entity)
+            let entity = world.entities.get(parent.entity);
+            let performance = entity
                 .and_then(|e| e.get("PerformanceMode"))
                 .and_then(|v| v.trim().parse::<i32>().ok());
             if performance == Some(PM_NO_GIBS) {
                 continue;
             }
-            // CBreakableProp::Break: params.defCollisionGroup is the prop's own group.
-            let parent_debris = world
-                .entities
-                .get(parent.entity)
-                .and_then(|e| e.get("spawnflags"))
-                .and_then(|v| v.trim().parse::<u32>().ok())
-                .is_some_and(|flags| flags & 4 != 0);
-            if let Some((mins, maxs, name)) = parent.brush_chunks {
-                let size = maxs - mins;
-                let area_count =
-                    ((size.x * size.y + size.y * size.z + size.z * size.x) / 432.).clamp(1., 15.);
-                let burst_origin = parent.origin + parent.rotation * ((mins + maxs) * 0.5);
-                self.spawn_chunk_set(
-                    &parent,
-                    (name, area_count as usize, 0),
-                    (mins, maxs, burst_origin),
-                    (world, physics, time),
-                );
+            if let Some(brush) = parent.brush_chunks {
+                self.spawn_brush(&parent, brush, performance, world, physics, time);
                 continue;
             }
             let Some(list) = world.model_breaks.get(&parent.model_key) else {
                 self.spawn_chunks(&parent, world, physics, time);
                 continue;
             };
+            // CBreakableProp::Break: params.defCollisionGroup is the prop's own group.
+            let parent_debris = entity
+                .and_then(|e| e.get("spawnflags"))
+                .and_then(|v| v.trim().parse::<u32>().ok())
+                .is_some_and(|flags| flags & 4 != 0);
             for gib in list {
                 let key = format!("{}#0", gib.model);
                 let (position, mut velocity) = parent.piece_motion(gib);
@@ -280,7 +276,7 @@ impl Gibs {
             fade_at,
             next_think: fade_at,
             center,
-            point: None,
+            motion: Motion::Rigid,
         });
         self.spawned += 1;
     }
@@ -294,6 +290,41 @@ impl Gibs {
         self.rng ^= self.rng << 17;
         min + (self.rng >> 40) as f32 / (1u64 << 24) as f32 * (max - min)
     }
+    fn spawn_brush(
+        &mut self,
+        parent: &PropBreak,
+        (mins, maxs, name): (Vec3, Vec3, &str),
+        performance: Option<i32>,
+        world: &World,
+        physics: &mut Physics,
+        time: f64,
+    ) {
+        let size = maxs - mins;
+        let count =
+            ((size.x * size.y + size.y * size.z + size.z * size.x) / 432.).min(15.) as usize;
+        let models = chunk_models(world, name);
+        if world
+            .entities
+            .get(parent.entity)
+            .is_some_and(glass::random_break)
+        {
+            let count = if performance == Some(3) && count > 0 {
+                (count / 2).max(1) // PM_REDUCED_GIBS
+            } else {
+                count
+            };
+            self.spawn_glass(parent, (mins, size), models, count, physics, time);
+            return;
+        }
+        let burst_origin = parent.origin + parent.rotation * ((mins + maxs) * 0.5);
+        self.spawn_chunk_set(
+            parent,
+            (models, count.max(1), 0),
+            (mins, maxs, burst_origin),
+            (world, physics, time),
+        );
+    }
+
     /// PropBreakableCreateAll without .phy gibs: `breakable_count` chunks of the
     /// prop_data chunk set, each a random model no larger than the prop allows, at a
     /// random point on the mid plane across the prop's smallest axis, moving at the
@@ -321,53 +352,42 @@ impl Gibs {
         };
         self.spawn_chunk_set(
             parent,
-            (name, data.breakable_count as usize, data.breakable_skin),
+            (
+                chunk_models(world, name),
+                data.breakable_count as usize,
+                data.breakable_skin,
+            ),
             (mins, maxs, parent.origin),
             (world, physics, time),
         );
     }
-    /// Spawns `count` chunk models from the `name` chunk set across `mins..maxs`, bursting
+    /// Spawns `count` chunk models from the given set across `mins..maxs`, bursting
     /// radially from `burst_origin`.
     fn spawn_chunk_set(
         &mut self,
         parent: &PropBreak,
-        spec: (&str, usize, i32),
+        spec: (&[String], usize, i32),
         box_pose: (Vec3, Vec3, Vec3),
         ctx: (&World, &mut Physics, f64),
     ) {
-        let (name, count, skin) = spec;
+        let (set, count, skin) = spec;
         let (mins, maxs, burst_origin) = box_pose;
         let (world, physics, time) = ctx;
-        if count == 0 {
+        if set.is_empty() || count == 0 {
             return;
         }
-        // GetRandomChunkModel: the first set whose name starts with the requested one.
-        let Some((_, set)) = world
-            .breakable_chunks
-            .iter()
-            .find(|(set, _)| set.starts_with(name))
-        else {
-            return;
-        };
         let size = maxs - mins;
         let smallest = smallest_axis(size);
         // CPropData::ParsePropFromKV: drop the smallest axis, floor(area / 32^2).
         let mut flat = size;
         flat[smallest] = 1.;
         let max_size = (flat.x * flat.y * flat.z / (32. * 32.)).floor() as usize;
+        let choices = &set[..=max_size.min(set.len() - 1)];
         for _ in 0..count {
-            if set.is_empty() {
-                break;
-            }
-            let last = max_size.min(set.len() - 1);
-            // RandomInt(0, last).
-            let index = ((self.random(0., 1.) * (last + 1) as f32) as usize).min(last);
-            let model = &set[index];
+            let model = self.pick_chunk(choices);
             let key = format!("{model}#0");
             if !world.model_physics.contains_key(&key) {
-                if !self.skipped.contains(model) {
-                    self.skipped.push(model.clone());
-                }
+                self.skip(model);
                 continue;
             }
             let mut normalized = Vec3::new(
@@ -404,6 +424,12 @@ impl Gibs {
             );
         }
     }
+    /// Choose uniformly from a nonempty slice, already limited by size for props.
+    fn pick_chunk<'a>(&mut self, choices: &'a [String]) -> &'a str {
+        let index = self.random(0., choices.len() as f32) as usize;
+        &choices[index.min(choices.len() - 1)]
+    }
+
     /// Pose read-back and SUB_FadeOut once per tick. `forward` is the player's view
     /// direction; `held` says whether the player holds an entity (FVPHYSICS_PLAYER_HELD).
     pub fn tick(
@@ -415,37 +441,51 @@ impl Gibs {
         forward: Vec3,
         held: impl Fn(usize) -> bool,
     ) {
-        let mut removed = Vec::new();
-        for gib in &mut self.active {
+        let before = self.active.len();
+        self.active.retain_mut(|gib| {
+            if let Motion::Glass(shard) = &mut gib.motion {
+                gib.alpha = glass::alpha(time - gib.fade_at);
+                if gib.alpha == 0 {
+                    return false;
+                }
+                shard.step(&mut gib.position, &mut gib.rotation, physics, dt);
+                return true;
+            }
             if let Some(state) = physics.body_state(gib.body) {
                 gib.position = state.position;
                 gib.rotation = state.rotation;
             }
             if time < gib.next_think {
-                continue;
+                return true;
             }
             if held(gib.entity()) || in_view(gib.world_center() - eye, forward) {
                 gib.next_think = time + 1.;
                 gib.alpha = 255;
-                continue;
+                return true;
             }
             // SUB_PerformFadeOut: speed = max(1, int(256 * min(frametime, 0.1))).
             let speed = ((256. * dt.min(0.1)) as i32).max(1);
             gib.alpha = (i32::from(gib.alpha) - speed).max(0) as u8;
             if gib.alpha == 0 {
-                removed.push(gib.id);
-            } else {
-                gib.next_think = time;
+                if matches!(gib.motion, Motion::Rigid) {
+                    physics.remove_body(gib.body);
+                }
+                return false;
             }
-        }
-        for id in removed {
-            if let Some(index) = self.active.iter().position(|g| g.id == id) {
-                let gib = self.active.remove(index);
-                physics.remove_body(gib.body);
-                self.removed += 1;
-            }
-        }
+            gib.next_think = time;
+            true
+        });
+        self.removed += before - self.active.len();
     }
+}
+
+/// GetRandomChunkModel takes the first set whose name starts with the requested one.
+fn chunk_models<'a>(world: &'a World, name: &str) -> &'a [String] {
+    world
+        .breakable_chunks
+        .iter()
+        .find(|(set, _)| set.starts_with(name))
+        .map_or(&[], |(_, models)| models.as_slice())
 }
 
 /// CBaseCombatCharacter::FInViewCone for the player: `los` from the eye against `forward`.
