@@ -77,6 +77,42 @@ fn runtime_children_resolve_their_parents_by_slot_after_reordering() {
 }
 
 #[test]
+fn restoring_a_group_preserves_the_last_writer_of_a_named_input() {
+    let (mut original, mut before) = sample();
+    for value in [1, 2] {
+        let relay = modkit_core::Entity {
+            properties: vec![
+                ("classname".into(), "logic_relay".into()),
+                ("targetname".into(), "group".into()),
+                ("OnTrigger".into(), format!("two,SetValue,{value},0,-1")),
+            ],
+        };
+        before.spawn_entity(&mut original, relay);
+    }
+    assert!(before.send_named("group", "Trigger", "", 0.125));
+    let saved = EntitySnapshot::capture(&original, &before, "testgame", 1, 2).unwrap();
+    for order in [[1, 0], [0, 1]] {
+        let mut world = counters(["one", "two"]);
+        let mut after = Scene::new(&world);
+        let definitions: Vec<_> = saved.runtime_entities(&world, "testgame").unwrap().cloned().collect();
+        let mut slots = [0, 1, 0, 0];
+        for i in order {
+            slots[i + 2] = after.spawn_entity(&mut world, definitions[i].clone());
+        }
+        let result = saved.restore_into(&world, &mut after, "testgame", &slots);
+        if order == [1, 0] {
+            assert!(result.is_err());
+            assert!(after.queue.is_empty());
+        } else {
+            result.unwrap();
+            after.time += 0.125;
+            after.deliver_due(&world, Vec3::ZERO);
+            assert_eq!(after.states[1].value, 2.);
+        }
+    }
+}
+
+#[test]
 fn incompatible_creation_records_and_bad_parent_graphs_fail_before_staging() {
     let (world, before) = sample();
     let mut block = EntitySnapshot::capture(&world, &before, "testgame", 1, 2).unwrap();

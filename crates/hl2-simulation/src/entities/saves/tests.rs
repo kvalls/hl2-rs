@@ -85,6 +85,7 @@ fn bad_input_blocks_leave_the_destination_queue_untouched() {
         |s| s.map = "other".into(),
         |s| s.time = f64::NAN,
         |s| s.sequence = u64::MAX,
+        |s| s.sequence = u64::MAX - 1,
         |s| s.inputs[1].sequence = 1,
         |s| s.inputs[1].sequence = 3,
         |s| s.inputs[1].delay = f64::INFINITY,
@@ -98,6 +99,19 @@ fn bad_input_blocks_leave_the_destination_queue_untouched() {
         corrupt(&mut block);
         reject(block, &[0, 1]);
     }
+}
+
+#[test]
+fn an_extra_entity_cannot_lose_its_startup_inputs() {
+    let mut world = counters(["one", "two"]);
+    let mut scene = Scene::new(&world);
+    let saved = IoSnapshot::capture(&scene, "a", 9).unwrap();
+    let definition = world.entities[0].clone();
+    let extra = scene.spawn_entity(&mut world, definition);
+    scene.send(extra, "SetValue", "5");
+    assert!(saved.restore_into(&mut scene, "a", &[0, 1]).is_err());
+    scene.deliver_due(&world, Vec3::ZERO);
+    assert_eq!(scene.states[extra].value, 5.);
 }
 
 #[test]

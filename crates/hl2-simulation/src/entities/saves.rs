@@ -212,7 +212,9 @@ impl IoSnapshot {
             "missing game or map"
         );
         ensure!(self.time.is_finite(), "invalid saved clock");
-        ensure!(self.sequence < u64::MAX, "input sequence exhausted");
+        // Keep the high bit free on load. One input can enqueue many outputs, so
+        // accepting a counter one short of wrapping would still break ordering.
+        ensure!(self.sequence <= u64::MAX / 2, "input sequence exhausted");
         let mut previous = 0;
         for input in &self.inputs {
             ensure!(
@@ -238,7 +240,10 @@ impl IoSnapshot {
             "wrong game or map"
         );
         ensure!(scene.time.is_finite(), "invalid destination clock");
-        ensure!(slots.len() == self.outputs.len(), "incomplete entity table");
+        ensure!(
+            slots.len() == self.outputs.len() && slots.len() == scene.states.len(),
+            "incomplete entity table"
+        );
         let mut seen = vec![false; scene.states.len()];
         for &id in slots {
             let used = seen.get_mut(id).context("invalid destination entity")?;

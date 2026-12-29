@@ -165,7 +165,7 @@ impl EntitySnapshot {
     }
 
     /// Check the freshly loaded map and return the runtime creation records in save order.
-    /// The caller can assign different destination slots and must retain that mapping.
+    /// Keep surviving entities in creation order. Deleted slots may move, so retain the mapping.
     pub fn runtime_entities(&self, world: &World, game: &str) -> Result<impl Iterator<Item = &Entity>> {
         self.io.validate()?;
         self.validate()?;
@@ -184,8 +184,15 @@ impl EntitySnapshot {
         let count = self.entities.len();
         ensure!(world.name == scene.map && world.entities.len() == count
             && scene.states.len() == count && slots.len() == count, "incomplete candidate");
+        let mut previous_live = None;
         for (i, (&slot, saved)) in slots.iter().zip(&self.entities).enumerate() {
             ensure!(i >= self.authored as usize || i == slot, "authored slot moved");
+            // Named, class and wildcard inputs resolve at delivery in world order.
+            // Remapping their direct references alone cannot preserve that order.
+            if !saved.killed {
+                ensure!(previous_live.is_none_or(|id| id < slot), "entity delivery order changed");
+                previous_live = Some(slot);
+            }
             ensure!(world.entities.get(slot).is_some_and(|e| e.properties == saved.definition.properties),
                 "different staged entity");
         }
