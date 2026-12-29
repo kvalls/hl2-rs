@@ -21,16 +21,19 @@ struct Piece {
     vertices: Range<usize>,
 }
 
-/// Flat BSP faces append a fresh fan to the batch. Verify its first triangle
-/// even if only a later triangle was clipped. Displacement cells use a grid.
+/// Flat BSP faces append a fresh fan to the batch. The host swaps the last
+/// two indices for rendering. In either winding the smaller of those indices
+/// advances by one per triangle. Check back to the start to exclude grids.
 fn fan_base(surface: &Surface, triangle: usize) -> Option<u32> {
     let triangles = surface.indices.as_chunks::<3>().0;
     let [base, b, c] = triangles[triangle];
-    if b <= base || c != b + 1 {
+    let low = b.min(c);
+    if low <= base || b.abs_diff(c) != 1 {
         return None;
     }
-    let start = triangle.checked_sub((b - base - 1) as usize)?;
-    (triangles[start] == [base, base + 1, base + 2]).then_some(base)
+    let offset = low - base - 1;
+    let start = triangle.checked_sub(offset as usize)?;
+    (triangles[start] == [base, b - offset, c - offset]).then_some(base)
 }
 
 impl Faces {
