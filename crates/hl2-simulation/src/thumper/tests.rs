@@ -27,6 +27,39 @@ fn step(prop: &mut Thumper, clip: Option<&Clip>) -> Update {
     prop.think(prop.next_think(), clip).unwrap()
 }
 
+#[test]
+#[ignore = "requires an owned installed Half-Life 2 copy"]
+fn owned_coast_thumpers_strike_once_per_idle_cycle() {
+    let root = source_assets::install::discover().unwrap();
+    let vfs = source_assets::vpk::Vfs::mount(&root).unwrap();
+    let wanted = ["idle".to_owned()].into();
+    for (map, frames, hit) in [("d2_coast_03", 86, HIT), ("d2_coast_12", 87, LARGE_HIT)] {
+        let entities = source_assets::bsp::read_entities(&root.join(format!("hl2/maps/{map}.bsp"))).unwrap();
+        let (id, entity) = entities.iter().enumerate().find(|(_, e)| e.class() == CLASS).unwrap();
+        let rig = source_assets::animation::load(&vfs, entity.get("model").unwrap(), &wanted).unwrap();
+        assert!(rig.attachment(super::HAMMER).is_some());
+        let idle = &rig.clips["idle"];
+        assert!(idle.looping);
+        assert_eq!(idle.frames.len(), frames);
+        let mut prop = Thumper::spawn(id, entity, Duration::ZERO, 1.).unwrap();
+        let mut strikes = Vec::new();
+        // The first step advances by 0.2 s, then each think advances by 0.1 s.
+        // Six seconds crosses the two strike events and both clip wraps.
+        for _ in 0..59 {
+            let update = step(&mut prop, Some(idle));
+            for strike in update.strikes {
+                assert_eq!(names(strike), [DUST, hit]);
+                strikes.push(update.elapsed);
+            }
+        }
+        assert_eq!(strikes.len(), 2, "{map} at {strikes:?}");
+        for (cycle, at) in strikes.into_iter().enumerate() {
+            let due = cycle as f32 * idle.duration() + 83. / 30.;
+            assert!((due..=due + 0.1).contains(&at), "{map} due {due} at {at}");
+        }
+    }
+}
+
 fn clip(frames: usize, cycle: f32) -> Clip {
     Clip {
         frames: vec![Vec::new(); frames],
