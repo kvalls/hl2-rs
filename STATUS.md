@@ -41,13 +41,15 @@ After excluding collision-only grates from the glow test, release `DB00E1269D09D
 showed the green lens at two station views. The third view remains inconclusive. The smaller
 flare beneath the core remained missing after near clipping. From (-11870,-10850,-826) a
 wall panel hidden by the view's visibility set still blocked the glow. A new check uses the
-effect eye for moving brushes. Retest it along with overlapping splats on the station 02
-plaster wall after the host reverses triangle order. Also check
-the dark notch on the far screen of 01 and the dark sloping panel in 05. A controlled shot in 02
+effect eye for moving brushes. Release `ADE48C685F7A46EC` showed the flare at Y −10854,
+−10852 and −10850 and hid it at −10848 and −10846, as in the installed game. The same build
+replaced overlapping marks on station 02 plaster in both controlled patterns. Blood still looks
+too dark. Check the dark notch on the far screen of 01 and the sloping panel in 05. A shot in 02
 showed intermediate poses between ticks in the release build. It did not establish a matching
 physical response. The held TV is now at the measured height. Three throws from matching positions
-in the installed game broke the pane despite very different rotations. The TV rebounds here. A
-separate forced break produced six translucent pieces that faded out by 5.6 seconds. No station is clear.
+in the installed game broke the pane despite very different rotations. After the rebound on
+`DB00E1269D09DCEA`, the first throw on `ADE48C685F7A46EC` broke the pane and the TV landed
+outside. The broadcast and debris motion still differ. No station is clear.
 
 **Session 97 (2026-12-29).** The black cord on the first apartment TV in `d1_trainstation_03`
 showed bright triangular patches on `fbffb28c`. With the shader from `f7676727`, they disappeared

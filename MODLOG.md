@@ -1,5 +1,36 @@
 # MODLOG
 
+## 2026-12-29 - The small flare and overlapping wall marks in the release build (session 92)
+
+- **Agent and model** — Codex desktop `gpt-6.3-astra`.
+- **Changed** — Recorded the packaged results for `49679a9f` and `61cccc42` alongside the
+  first apartment throw. These observations use the same Windows executable `ADE48C685F7A46EC`.
+- **Why** — The previous build blocked a small light with an invisible panel and kept both
+  close wall splats after the second hit.
+- **Tested how** — Compared the installed game and two releases. After the station 01 opening,
+  start the eye at (−11870,−10854,−826), pitch 6, yaw 180. Advance Y by two units four times.
+  At station 02 use (−4252,−224,1), pitch 0. Throw bugbait at yaw 180 then 177, compare with
+  a single 177 hit, and separately throw at 180, 176, 172 and 168 degrees. Let each mark settle.
+- **Result** — The smaller light appeared at the first three stops and disappeared at the last
+  two. The larger one stayed visible. The second close hit replaced the first. Its image error
+  against the single hit fell from 2.374 to 0.130 RMS in the sampled region. The fourth wide
+  hit replaced the third, leaving three marks. Both patterns agree with the installed views.
+- **Replay correction** — Of 21 selected gameplay replays, only `crowbar-surfaces` failed.
+  At three fixed positions the crowbar created 3, 4 and 4 marks on the same spot in each
+  group. Coverage above 90% replaces a mark. Changed just the 14 active counts, preserving
+  all 11 creations and all other fields. The focused rerun and station 03 walk passed with
+  `JOBS=1`. Workspace tests passed on Windows (4,183 passed, 337 ignored) and 12 focused
+  installed tests passed.
+- **Pictures** — Ten scripted captures completed with zero pose or visibility mismatches.
+  The jump into Barney's room missed a template actor as recorded in the existing gap list.
+  Two older gaze assertions expected exact raw targets. Both also miss on `fbffb28c`.
+  The renderer reports the smoothed target since `93347985`. Monitor and player selections
+  agreed on both builds, with rendered target positions 0.265 and 0.063 units apart.
+- **Still broken or not tested** — The two installed blood patterns differed from each other.
+  Our blood still has a darker center. Blood on static props, ordinary play and other platforms
+  are **not tested** here. Two green camera lenses were visible. A third view was inconclusive.
+- **Next** — Compare blood placement, opacity and lighting separately, then check the far screen.
+
 ## 2026-12-29 - First apartment TV throw verified (session 98)
 
 - **Agent and model** — Codex desktop `gpt-6.3-astra`.
