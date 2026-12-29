@@ -18,8 +18,8 @@
   `d1_trainstation_06` beside retail; the picture checks of this build pass. Replays, alone: `test_manhacks` and
   the bottle pass before and after the lamps' change. `barrier-hum` FAILS since that change and on this build: the player
   ends 1.1 units beside the recorded place (1.0 is allowed). The cause is not proven, so nothing was recorded anew.
-  Every actor, poster, lamp and prop of `d1_trainstation_02` to `_05` was photographed in both games and looked at
-  (125 views); what differs is listed in STATUS.md.
+  Every actor, poster, lamp and prop of `d1_trainstation_01` to `_06` was photographed in both games and looked at
+  (about 190 views, one moment each); what differs is listed in STATUS.md.
 - Result: over the last six seconds of the reactor shot the gold of the beams is (209, 157, 45) and in retail (219, 166, 34);
   before, it was about two thirds of that. Lamps have their halos: Source draws a world glow (`rendermode` 9) without a
   depth test and only asks whether its proxy is in sight, ours tested every pixel, so the housing of nearly every lamp
@@ -31,7 +31,7 @@
 - Still broken or not tested: glass or smoke in front of a sprite no longer dims it; sprites that blend by alpha
   (`$spriterendermode` 1, 2, 4, 8) still do so in linear light; a scale above 1 stops at the colour's 255 (four sprites
   of the episodes). The replays of the whole suite and the walks ran on the build before this change, not on this one.
-- Next: the differences listed in STATUS.md; the views of `d1_trainstation_01` and `_06`, taken and not looked at.
+- Next: the differences listed in STATUS.md.
 
 ## 2026-12-29 - The opening's train is chrome, and its teleporter hides the ball of light
 

@@ -34,13 +34,17 @@ picture's display values, and a lamp's housing no longer cuts its halo away (`ca
 sprite_modes main_pass`, `cargo test --locked -p hl2-simulation --lib -- env_sprite env_beam`). In retail Kleiner does not
 come along from 05 to 06 (seen: he is listed on 05, nobody of that name on 06).
 
-Open on the six station maps, found by photographing every actor, poster, lamp and prop of 02 to 05 in both games:
+Open on the six station maps, found by photographing their actors, posters, lamps and props in both games:
 - 03: sunlit window reveals are grey (retail: bright yellow) with dashed stripes along the frames; a bottle is missing on a
   table; a citizen sits who walks about in retail; a door beside the man who braces it is not where retail has it.
 - 05: a glow lays a grey haze over Breen's office; the frame of the blast window is too bright; the teleporter's rings stand
-  high instead of low; the crow in the desert is missing. 04: a dark band at the top of a door.
-- Surfaces a few units before the eye are drawn that retail does not draw.
-- The views of 01 and 06 are taken and not looked at. A shot body was not compared with retail yet.
+  high instead of low; the crow in the desert is missing.
+- 04 and 06: a lamp's light ends in a sharp edge across a door that retail shades evenly (the SDK lights models without a
+  bump map per vertex, ours per pixel). 06: posters that overlap lie in another order.
+- 01: the security cameras' green glow is missing; ivy on a far wall that retail does not draw (perhaps the fade distances of
+  static props, not proven).
+- Surfaces a few units before the eye are drawn that retail does not draw (the SDK's near plane is at 7 units).
+- A shot body was not compared with retail yet.
 - `barrier-hum` fails by a tenth of a unit since the walkers go through doorways like retail's; cause not proven.
 `test_manhacks` failed once in a
 batch and passed alone on the same build, so something in a replay still depends on how busy the computer is.
