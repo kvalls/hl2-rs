@@ -4546,6 +4546,58 @@ train updates and vehicle loop creation agree. Keep the existing lookup in the h
   vehicle crossfade, launcher impact and message output. Check installed station inputs before changing callers.
   Leave the channel allocator, mixer and station actors alone.
 
+14z-z79. Restoring a saved game (2026-12-29, plan)
+
+Resume at a completed simulation tick. A saved game must preserve what a player can do next, including
+an input due on the next tick, a spent output and a dead actor. The first target is a round trip within
+one map in the same game and build. Use a versioned HL2-RS format in the application's writable data.
+Leave the installed game's save directory alone. Reading or writing native save files is outside this plan.
+
+**What to preserve.** Source SDK `game/shared/saverestore.cpp` distinguishes entity references, times,
+ticks, positions and ordinary values. `game/server/gameinterface.cpp` restores entities before dependent
+blocks and finishes with a post-restore pass. `game/server/cbase.cpp` keeps delayed I/O and its participants.
+The same map may contain runtime spawns, multiple entities with the same name and deleted entities whose
+old slots still matter. A Hammer ID or a target name alone cannot identify a saved object.
+
+1. In `hl2-simulation`, start with owned data for the format version, game, map, tick, simulation clock,
+   an entity table and delayed I/O. Use save-local indices, with explicit player and absent references.
+   Keep a named target unresolved until delivery. Convert a direct target to a reference and remap it
+   along with caller and activator. Keep input, parameter, output identity where available, opener position,
+   sequence counter and ordering at equal deadlines. Save deadlines relative to the snapshot clock,
+   including overdue work. Preserve special timer values separately. Validate references and arithmetic
+   before producing a queue. This step has no connection to live map loads or the menu.
+2. Add capture and restore in pairs by owner. Snapshot after the complete fixed step and before consuming
+   the next input. Include the entity creation records, killed slots, parents, transforms, remaining output
+   uses, globals and map-local clocks first. Then cover the player, weapons and inventory, physics bodies,
+   constraints and contacts, NPC tasks, random state, scenes, timers, projectiles, vehicles, effects and
+   sustained sound state. Preserve each system's clock domain. Rebuild handles, queries and derived caches.
+   Do not serialize host objects or replay transient one-shot requests. Reject an unsupported active system
+   before replacing a good slot. Track per-system coverage with fixtures.
+3. Let the host encode, bound and validate the snapshot on a worker. For a write, use a temporary sibling
+   and replace the selected slot only after success. Scope slots by game. Reject an unknown version, a
+   different game or map revision, corrupt data and oversized counts before installing anything. For a
+   load, stage the map, assets, entity slots and dependent systems separately. Resolve links in a second
+   pass. Keep the current world, clocks, input and pending requests intact on failure. Swap only after
+   validation, before any presentation of the new world. Bypass transition carry and fresh-map spawning.
+   A surviving eligible `logic_auto` thinks after 0.2 s, firing `OnLoadGame` then `OnMapSpawn`, respecting its
+   global gate and fire-once flag (Source SDK `game/server/logicauto.cpp`).
+4. Route `logic_autosave` through the same writer. In SDK `game/server/logicentities.cpp` and the installed
+   server's static control flow, ordinary Save requests a save directly. SaveDangerous first considers
+   promotion of a live earlier candidate, then checks the minimum health to take a new one. Keep the
+   candidate separate until the deadline and the second health check. Test death, expiry, overlap and
+   failed writes. Keep automatic transition saves separate. For `player_loadsaved`, implement the fade,
+   hold, freeze and delayed reload in `game/server/player.cpp` against the last committed usable slot.
+5. After a successful headless round trip, expose the existing load and save commands through GameUI.
+   Retain the selected game's menu argument, use installed strings, reuse the dialog and focus controls,
+   and gate saving on an eligible running game. Cover cancellation, overwrite, empty lists, invalid saves
+   and errors without losing the paused session.
+
+**Acceptance.** Compare an uninterrupted run against save, fresh process, restore and identical subsequent
+inputs. Compare tick state, delayed event order, actor and prop state, health, inventory, view and sound
+starts. Include a moving parent, a removed template child, two same-time events, an exhausted output and
+a failed load during pause. Compare autosave and delayed reload timing with the installed game before
+enabling them. No station behavior changes while the initial data model is under test.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.
