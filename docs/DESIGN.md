@@ -4728,6 +4728,16 @@ old slots still matter. A Hammer ID or a target name alone cannot identify a sav
    and gate saving on an eligible running game. Cover cancellation, overwrite, empty lists, invalid saves
    and errors without losing the paused session.
 
+**Entity table checkpoint.** Keep authored slots in map order, with runtime creation records after
+them, including deleted slots. Preserve repeated key/value pairs and the exact slot for each parent.
+Stage the records in a separate world before applying the common state. Verify every definition and
+the whole parent graph first. Reject cycles and invalid or missing references. Restore local offsets
+without consulting the current pose and discard cached attachment frames. Restore globals, transforms,
+visibility, collision flags, counter values, outputs and delayed inputs together. Test two runtime
+entities with the same name created in a different order, a deleted object with a pending event,
+and late validation failures leaving the destination unchanged. This block does not yet support
+resuming a live map.
+
 **Acceptance.** Compare an uninterrupted run against save, fresh process, restore and identical subsequent
 inputs. Compare tick state, delayed event order, actor and prop state, health, inventory, view and sound
 starts. Include a moving parent, a removed template child, two same-time events, an exhausted output and
