@@ -2,7 +2,7 @@
 //! Prepare the authored entities in order, then stage each runtime definition,
 //! including deleted objects. The host checks the map revision before staging.
 use super::IoSnapshot;
-use crate::entities::{Parent, Scene, State};
+use crate::entities::{MapLoad, Parent, Scene, State};
 use crate::globals::Globals;
 use anyhow::{ensure, Result};
 use glam::{Quat, Vec3};
@@ -260,6 +260,7 @@ impl EntitySnapshot {
             saved.apply(&mut scene.states[slot], slots);
         }
         scene.globals = self.globals.clone();
+        scene.arm_logic_autos(MapLoad::SavedGame);
         Ok(())
     }
 }

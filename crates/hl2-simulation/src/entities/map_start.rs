@@ -9,7 +9,7 @@ const LOGIC_AUTO_THINK: f64 = 0.2;
 /// SF_AUTO_FIREONCE.
 const FIRE_ONCE: u32 = 1;
 
-/// gpGlobals->eLoadType, without the saved games there are none of yet.
+/// The load reason for logic_auto (SDK gpGlobals->eLoadType).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MapLoad {
     #[default]
@@ -18,6 +18,8 @@ pub enum MapLoad {
     Transition,
     /// The level behind the main menu.
     Background,
+    /// Only a staged snapshot uses this reason. There is no live load command yet.
+    SavedGame,
 }
 impl MapLoad {
     fn output(self) -> &'static str {
@@ -25,13 +27,20 @@ impl MapLoad {
             Self::NewGame => "OnNewGame",
             Self::Transition => "OnMapTransition",
             Self::Background => "OnBackgroundMap",
+            Self::SavedGame => "OnLoadGame",
         }
     }
 }
 
 impl Scene {
-    pub(super) fn schedule_logic_autos(&mut self, load: MapLoad) {
+    /// A staged scene already has the spawn hold. Reset only the reason and
+    /// deadline after validating and installing the saved state.
+    pub(super) fn arm_logic_autos(&mut self, load: MapLoad) {
         self.logic_auto_at = Some((self.time + LOGIC_AUTO_THINK, load));
+    }
+
+    pub(super) fn schedule_logic_autos(&mut self, load: MapLoad) {
+        self.arm_logic_autos(load);
         // The client draws nothing of the map before that think's outputs have run (the
         // owner saw d1_trainstation_01's G-Man, in front of the master player start, for
         // the 0.2 s before OnNewGame's viewcontrol_black and intro fade): black until it.
@@ -176,6 +185,53 @@ mod tests {
         assert_eq!(fired(&world, MapLoad::NewGame, &[]), new);
         let behind = ["a>b1", "a>s2", "a>s1"];
         assert_eq!(fired(&world, MapLoad::Background, &[]), behind);
+    }
+
+    #[test]
+    fn only_a_successful_restore_changes_the_load_reason_and_deadline() {
+        use crate::entities::saves::EntitySnapshot;
+        use crate::globals::GlobalState;
+        let load = ("OnLoadGame", "load,Trigger,,0,-1");
+        let world = World {
+            name: "test".into(),
+            entities: vec![
+                auto(
+                    "enabled",
+                    &[
+                        ("globalstate", "ready"),
+                        load,
+                        ("OnNewGame", "new,Trigger,,0,-1"),
+                        ("OnMapSpawn", "spawn,Trigger,,0,-1"),
+                    ],
+                ),
+                auto("disabled", &[("globalstate", "later"), load]),
+                auto("removed", &[load]),
+            ],
+            ..Default::default()
+        };
+        let mut before = Scene::new(&world);
+        before.globals.set_state("ready", GlobalState::On);
+        before.remove_entity(2);
+        let saved = EntitySnapshot::capture(&world, &before, "test", 0, 3).unwrap();
+        let mut after = Scene::new(&world);
+        after.time = 10.;
+        let original = after.logic_auto_at;
+        assert!(saved
+            .restore_into(&world, &mut after, "other", &[0, 1, 2])
+            .is_err());
+        assert_eq!(after.logic_auto_at, original);
+        saved
+            .restore_into(&world, &mut after, "test", &[0, 1, 2])
+            .unwrap();
+        assert_eq!(after.screen_fades.len(), 1);
+        after.time = 10.195;
+        after.think_logic_autos(&world);
+        assert!(after.queue.is_empty());
+        after.time = 10.21;
+        after.think_logic_autos(&world);
+        after.think_logic_autos(&world);
+        let targets: Vec<_> = after.queue.iter().map(|p| p.target.as_str()).collect();
+        assert_eq!(targets, ["load", "spawn"]);
     }
 
     #[test]

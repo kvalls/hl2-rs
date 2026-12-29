@@ -4782,6 +4782,14 @@ with a pending event and late validation failures leaving the destination unchan
 destination slots to be covered and reserve the high bit of the saved sequence counter for growth
 after a restore. This block does not yet support resuming a live map.
 
+**Activation after staging.** On successful installation of the entity block into an isolated scene,
+arm the existing logic-auto think at the destination clock plus 0.2 s, with the saved-game reason.
+Reuse the candidate's existing black hold. A failed stage leaves the original schedule untouched.
+Check the reason, global gate and output order synthetically. In the 69 installed campaign maps no
+`logic_auto` has an `OnLoadGame` connection. For an installed check, compare the recurring and spent
+`OnMapSpawn` connections on the same Hammer ID in `d1_town_02` and `d1_town_02a`. In the latter the
+fire-once auto should have been removed entirely. This step does not select a slot or enter a map.
+
 **Acceptance.** Compare an uninterrupted run against save, fresh process, restore and identical subsequent
 inputs. Compare tick state, delayed event order, actor and prop state, health, inventory, view and sound
 starts. Include a moving parent, a removed template child, two same-time events, an exhausted output and

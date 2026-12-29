@@ -197,6 +197,43 @@ fn owned_station_trigger_keeps_one_delayed_autosave_after_restore() {
 }
 
 #[test]
+#[ignore = "requires an installed owned HL2 copy"]
+fn owned_restored_autos_repeat_only_surviving_spawn_actions() {
+    let maps = source_assets::install::discover().unwrap().join("hl2/maps");
+    for (name, removed) in [("d1_town_02", false), ("d1_town_02a", true)] {
+        let entities =
+            source_assets::bsp::read_entities(&maps.join(format!("{name}.bsp"))).unwrap();
+        let auto = entities
+            .into_iter()
+            .find(|e| e.get("hammerid") == Some("2026776"))
+            .unwrap();
+        let world = World {
+            name: name.into(),
+            entities: vec![auto],
+            ..Default::default()
+        };
+        let mut before = Scene::new(&world);
+        before.think_logic_autos_now(&world);
+        assert_eq!(before.queue.len(), if removed { 2 } else { 5 });
+        before.time = 1.;
+        before.deliver_due(&world, Vec3::ZERO);
+        assert!(before.queue.is_empty());
+        let saved = EntitySnapshot::capture(&world, &before, "hl2", 67, 1).unwrap();
+        let mut after = Scene::new(&world);
+        saved.restore_into(&world, &mut after, "hl2", &[0]).unwrap();
+        assert_eq!(after.states[0].killed, removed);
+        after.think_logic_autos_now(&world);
+        if removed {
+            assert!(after.queue.is_empty());
+        } else {
+            let mut fired: Vec<_> = after.queue.iter().map(|p| p.input.to_lowercase()).collect();
+            fired.sort_unstable();
+            assert_eq!(fired, ["turnoff", "turnon"]);
+        }
+    }
+}
+
+#[test]
 fn invalid_offsets_or_pending_inputs_leave_queue_globals_and_poses_alone() {
     let (world, before) = sample();
     let mut block = EntitySnapshot::capture(&world, &before, "testgame", 1, 2).unwrap();
