@@ -34,8 +34,15 @@ picture's display values, and a lamp's housing no longer cuts its halo away (`ca
 sprite_modes main_pass`, `cargo test --locked -p hl2-simulation --lib -- env_sprite env_beam`). In retail Kleiner does not
 come along from 05 to 06 (seen: he is listed on 05, nobody of that name on 06).
 
-Open on the six station maps, in this order: the wall lamp at (-10236, -4067, 401) of 06, which has no halo; every actor,
-vehicle, poster and animated prop looked at in both games; a shot body beside retail. `test_manhacks` failed once in a
+Open on the six station maps, found by photographing every actor, poster, lamp and prop of 02 to 05 in both games:
+- 03: sunlit window reveals are grey (retail: bright yellow) with dashed stripes along the frames; a bottle is missing on a
+  table; a citizen sits who walks about in retail; a door beside the man who braces it is not where retail has it.
+- 05: a glow lays a grey haze over Breen's office; the frame of the blast window is too bright; the teleporter's rings stand
+  high instead of low; the crow in the desert is missing. 04: a dark band at the top of a door.
+- Surfaces a few units before the eye are drawn that retail does not draw.
+- The views of 01 and 06 are taken and not looked at. A shot body was not compared with retail yet.
+- `barrier-hum` fails by a tenth of a unit since the walkers go through doorways like retail's; cause not proven.
+`test_manhacks` failed once in a
 batch and passed alone on the same build, so something in a replay still depends on how busy the computer is.
 
 The station maps have their actors back (2026-12-28, from the owner's playtest). Since the merge of PR #5 nothing was

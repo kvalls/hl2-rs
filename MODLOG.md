@@ -15,19 +15,23 @@
 - Tested how: `cargo test --locked -p hl2-bevy --lib -- sprite_modes main_pass`,
   `cargo test --locked -p hl2-simulation --lib -- env_sprite env_beam projectile_visuals`; the opening
   recorded beside retail and its beams measured at the same moments; two halls of `d1_trainstation_02` and two views of
-  `d1_trainstation_06` beside retail; replays `test_manhacks`, `barrier-hum` and the bottle on both builds.
+  `d1_trainstation_06` beside retail; the picture checks of this build pass. Replays, alone: `test_manhacks` and
+  the bottle pass before and after the lamps' change. `barrier-hum` FAILS since that change and on this build: the player
+  ends 1.1 units beside the recorded place (1.0 is allowed). The cause is not proven, so nothing was recorded anew.
+  Every actor, poster, lamp and prop of `d1_trainstation_02` to `_05` was photographed in both games and looked at
+  (125 views); what differs is listed in STATUS.md.
 - Result: over the last six seconds of the reactor shot the gold of the beams is (209, 157, 45) and in retail (219, 166, 34);
   before, it was about two thirds of that. Lamps have their halos: Source draws a world glow (`rendermode` 9) without a
   depth test and only asks whether its proxy is in sight, ours tested every pixel, so the housing of nearly every lamp
   cut its halo away (`env_sprite.rs`). The ceiling lamps of the entrance hall look like retail's.
   Frame time (RTX 3070, Ryzen 7 3700X, 1920x1080, two builds in turn): all passes
-  of the graphics card take 0.33 ms on the plaza before and 0.32 now, 0.39 and 0.36 in Kleiner's lab, 0.31 and 0.30 in
+  of the graphics card take 0.33 ms on the plaza before and 0.32 now, 0.39 and 0.36 in Kleiner's lab (two passes of one name before, both counted), 0.31 and 0.30 in
   the opening; the layer is 0.01 of it. Mean frame times 6.9 and 7.5 ms (one run with a hitch of 90 ms), 6.1 and 6.1,
   6.7 and 6.7, as far apart as two runs of one build.
 - Still broken or not tested: glass or smoke in front of a sprite no longer dims it; sprites that blend by alpha
   (`$spriterendermode` 1, 2, 4, 8) still do so in linear light; a scale above 1 stops at the colour's 255 (four sprites
-  of the episodes). The wall lamp at (-10236, -4067, 401) of `d1_trainstation_06` still has no halo; retail's has.
-- Next: that lamp; then every actor, poster and prop of the station maps beside retail.
+  of the episodes). The replays of the whole suite and the walks ran on the build before this change, not on this one.
+- Next: the differences listed in STATUS.md; the views of `d1_trainstation_01` and `_06`, taken and not looked at.
 
 ## 2026-12-29 - The opening's train is chrome, and its teleporter hides the ball of light
 
