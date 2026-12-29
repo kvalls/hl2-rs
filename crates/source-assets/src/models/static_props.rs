@@ -45,6 +45,7 @@ pub(super) struct StaticPropGeometry<'a> {
     pub root: &'a [Surface],
     /// The lamps of the map's static props so far.
     pub lamps: &'a mut PropLamps,
+    pub light: Option<&'a crate::bsp::prop_light::PropLight<'a>>,
 }
 
 /// The map's surfaces with its static props in them, the cube map of each, and the props' lamps.
@@ -77,23 +78,11 @@ pub(super) fn append_static_prop_surfaces(
         vfs,
         root,
         lamps,
+        light: sampler,
     } = geometry;
     let rotate = rotation(instance.angles);
     let probe = prop_probe_origin(world, index, rotate, illumination.position);
     let cubemap = nearest_cubemap(&world.cubemap_origins, probe);
-    // Static props without baked vertex lighting use the light cache at their
-    // illumination origin; evaluate it once per vertex here. The lamps that something
-    // switches are in neither: the vertices name them.
-    let mut light_uv = Vec2::ZERO;
-    let light = world.lighting.as_deref().map(|data| {
-        let reach = data.reach(probe);
-        light_uv = lamps.list(&reach);
-        let mut state = reach.steady().clone();
-        if illumination.ambient_boost() {
-            data.boost(&mut state, probe);
-        }
-        state
-    });
     // The pak-mounted VFS holds one VHV per BSP static-prop ordinal. Both
     // locals live for this call so the parsed records can borrow the bytes.
     let vhv_bytes = vfs.read(&format!("sp_{index}.vhv")).ok().flatten();
@@ -101,6 +90,20 @@ pub(super) fn append_static_prop_surfaces(
         .as_deref()
         .and_then(|data| crate::vhv::parse(data).ok())
         .filter(|lighting| lighting.checksum == checksum);
+    // A valid VHV already includes the reflected light. Styled lamps are drawn separately.
+    let mut light_uv = Vec2::ZERO;
+    let light = world.lighting.as_deref().map(|data| {
+        let ambient = sampler
+            .filter(|_| baked.is_none())
+            .and_then(|s| s.ambient(data, probe));
+        let reach = data.reach_with_ambient(probe, ambient);
+        light_uv = lamps.list(&reach);
+        let mut state = reach.steady().clone();
+        if illumination.ambient_boost() {
+            data.boost(&mut state, probe);
+        }
+        state
+    });
     let baked_colors = baked.as_ref().map(baked_color_table);
     for surface in root {
         let material = match instance.look.is_empty() {
@@ -210,6 +213,35 @@ mod tests {
     use super::{baked_color, baked_color_table};
 
     #[test]
+    #[ignore = "requires owned HL2 installation"]
+    fn owned_station03_window_probe() {
+        let vfs = crate::vpk::Vfs::mount(&crate::install::discover().unwrap()).unwrap();
+        let bytes = vfs.read("maps/d1_trainstation_03.bsp").unwrap().unwrap();
+        let bsp = crate::bsp::Bsp::parse_with(&bytes, true).unwrap();
+        let data = bsp.model_lighting_with(true).unwrap();
+        let prop = &bsp.static_props[39];
+        let levels =
+            super::super::geometry::read_model_levels(&vfs, &prop.model, prop.skin, prop.body, 0)
+                .unwrap();
+        let rotation = super::rotation(prop.angles);
+        let point = prop.origin + rotation * (levels.illumination.position * prop.scale);
+        let leaf = data.reach(point);
+        let sampler = crate::bsp::prop_light::PropLight::new(&bsp);
+        let cube = sampler.ambient(&data, point).unwrap();
+        let prop_light = data.reach_with_ambient(point, Some(cube));
+        let sun = data
+            .lights
+            .iter()
+            .find(|l| l.kind == modkit_core::lighting::EmitType::Sky)
+            .unwrap();
+        assert!(!data.sees_sky(point, -sun.normal));
+        let window = prop_light.steady().ambient;
+        eprintln!("static {window:?}, leaf {:?}", leaf.steady().ambient);
+        assert!(window[0].x > leaf.steady().ambient[0].x);
+        assert!(window[4].x > window[2].x);
+    }
+
+    #[test]
     fn baked_color_looks_up_strip_group_records() {
         let table = vec![vec![[1, 2, 3, 255], [4, 5, 6, 255]], vec![[7, 8, 9, 255]]];
         assert_eq!(
@@ -310,6 +342,7 @@ mod tests {
                     vfs: &vfs,
                     root: &levels.root,
                     lamps: &mut Default::default(),
+                    light: None,
                 },
                 &mut batches,
             );
@@ -402,6 +435,7 @@ mod tests {
                 vfs: &crate::vpk::Vfs::default(),
                 root: &root,
                 lamps: &mut Default::default(),
+                light: None,
             };
             super::append_static_prop_surfaces(&world, index, instance, geometry, &mut batches);
         }
@@ -475,6 +509,7 @@ mod tests {
                 vfs: &crate::vpk::Vfs::default(),
                 root: &root,
                 lamps: &mut lamps,
+                light: None,
             };
             let instance = &world.model_instances[0];
             super::append_static_prop_surfaces(&world, 0, instance, geometry, &mut batches);

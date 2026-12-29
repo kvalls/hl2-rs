@@ -117,10 +117,18 @@ impl LightingData {
 
     /// Finds the lights that reach `point`.
     pub fn reach(&self, point: Vec3) -> Reach {
+        self.reach_with_ambient(point, None)
+    }
+
+    /// A static prop can have a cube gathered at its exact origin. Such a cube does not include
+    /// the world lights that the map compiler folded into the leaf samples for moving models.
+    pub fn reach_with_ambient(&self, point: Vec3, ambient: Option<[Vec3; 6]>) -> Reach {
         let point = self.open_sample(point);
-        let leaf = self.leaf_at(point);
+        let leaf = ambient.is_none().then(|| self.leaf_at(point)).flatten();
         let mut steady = Layer::default();
-        if let Some(leaf) = leaf {
+        if let Some(cube) = ambient {
+            steady.cube = cube;
+        } else if let Some(leaf) = leaf {
             steady.cube = self.leaf_ambient(leaf, point);
         }
         let mut reach = Reach {

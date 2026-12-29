@@ -188,6 +188,7 @@ impl Version {
     fn read_models(
         &mut self,
         input: &Input,
+        bsp: &Bsp,
         (other, relooked, fresh): (&BTreeSet<usize>, &BTreeSet<usize>, &[usize]),
     ) {
         let world = &mut self.world;
@@ -203,7 +204,7 @@ impl Version {
             .iter()
             .map(|&i| self.entities[i].entity.clone())
             .collect();
-        source_assets::models::append_models_lod(world, &input.vfs, input.root_lod);
+        source_assets::models::append_map_models(world, &input.vfs, input.root_lod, Some(bsp));
         crate::assets::envmap_select::place_probes(world);
         // What extensions add to rigs, for models that only the swap brings.
         if !fresh.is_empty() {
@@ -452,8 +453,9 @@ pub(super) fn prepare(input: &Input, cancel: &Cancellation) -> Result<Prepared> 
     let map = &input.name.1;
     let bytes = input.vfs.read(&format!("maps/{map}.bsp"))?;
     let bytes = bytes.with_context(|| format!("maps/{map}.bsp not found"))?;
-    let decoded = Bsp::parse_with(&bytes, input.quality.1)?.world(map)?;
+    let bsp = Bsp::parse_with(&bytes, input.quality.1)?;
     drop(bytes);
+    let decoded = bsp.world(map)?;
     cancel.check()?;
     let base = Base {
         entities: decoded.entities.len(),
@@ -503,8 +505,9 @@ pub(super) fn prepare(input: &Input, cancel: &Cancellation) -> Result<Prepared> 
     let fresh = lineup.kept.iter().enumerate();
     let fresh: Vec<usize> = fresh.filter(|(_, k)| k.is_none()).map(|(i, _)| i).collect();
     let relooked = relooked(&old.world, &new.world);
-    old.read_models(input, (&removed[0], &relooked, &[]));
-    new.read_models(input, (&removed[1], &relooked, &fresh));
+    old.read_models(input, &bsp, (&removed[0], &relooked, &[]));
+    new.read_models(input, &bsp, (&removed[1], &relooked, &fresh));
+    drop(bsp);
     let back = returning.iter().map(|(_, added)| added.entity.clone());
     new.world.entities.extend(back);
     cancel.check()?;

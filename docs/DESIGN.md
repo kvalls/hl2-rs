@@ -4528,6 +4528,28 @@ Source's Sprite shader reads and writes without sRGB unless the material says `$
 - Limits: glass or smoke in front of a sprite no longer dims it. Sprites that blend by alpha (`$spriterendermode` 1, 2, 4, 8) still do so in linear light.
 - Validation: unit tests (which materials, the order of the draws); the opening's beams, street lamps, the sun and a spotlight beside retail; frame time on the plaza, in the lab and in the opening; all replays and pictures.
 
+14z-z53. Static prop light at the apartment windows (session 92)
+
+Trace the unbaked prop's actual model probe and vertex normals on station 03. Check for light lost at sky
+visibility, byte encoding or drawing. The Source SDK's `common_vs_fxc.h` restores a factor of two before
+decoding static light. Keep authored vertex data separate from computed light and preserve switched lamps.
+Test a sunlit and a shaded face, check all four apartment views against the installed game and compare a
+shaded prop away from the windows. Treat the frame stripes as a separate observation until explained.
+
+The static cache with `r_radiosity 4` uses 162 directions, while entities use leaf samples. The model
+probe on the nearest frame misses the sun by the corner of the wall. Keep that point and gather
+reflected light from the BSP node faces there, once on the map worker when baked lighting is absent.
+Reduce it to six directions before adding local lights. The cache for moving models stays unchanged.
+
+14z-z54. Screen edges and glow coverage (session 92)
+
+Separate the area a glow projects into the current frame from the part of that area visible through
+occluders. Use the actual 3D viewport and vertical field of view, including the minimum five-pixel
+diameter in Source SDK `game/client/c_pixel_visibility.cpp`. Cast rays only within the clipped rectangle,
+then apply its area fraction after occlusion smoothing. Reuse the same visibility history for light glows
+and sprite glows. Check a proxy crossing two edges, one entirely out of view, a small distant glow and a
+partial obstruction. Compare the station 05 office, the edge of the station 01 frame and a centered glow.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.
