@@ -4528,6 +4528,20 @@ Source's Sprite shader reads and writes without sRGB unless the material says `$
 - Limits: glass or smoke in front of a sprite no longer dims it. Sprites that blend by alpha (`$spriterendermode` 1, 2, 4, 8) still do so in linear light.
 - Validation: unit tests (which materials, the order of the draws); the opening's beams, street lamps, the sun and a spotlight beside retail; frame time on the plaza, in the lab and in the opening; all replays and pictures.
 
+14z-z77f. Crowbar entry into water (2026-12-29)
+
+- Check the segment from the swing origin to the actual hit or, for a miss,
+  the full reach. Source SDK `game/server/basebludgeonweapon.cpp` and the
+  retail server's static water check require a dry start and wet endpoint.
+  At the first crossing request a scale-eight splash through the existing
+  water and slime effect and sound path.
+- Wet hits retain damage, trigger attacks and ammo crate use. Keep the existing
+  order of crate use before the host's decision to draw and sound a dry impact.
+  Leave bullet traces and their splash selection unchanged.
+- Test dry and wet swings, misses beyond the shortened hull, blockers, slime,
+  the absence of duplicate impacts and the crate path. Compare actual timing,
+  sound and appearance separately in the packaged and installed games.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.
