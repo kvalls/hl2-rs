@@ -62,7 +62,7 @@ No map is finished today.
 
 **d1_trainstation_01**
 
-- Barney's helmet: two faults fixed, not compared with retail since.
+- Barney's helmet: two faults fixed, compared with retail on 2026-12-29: the same.
 - The flight of `trainstation_scanner_1` and the police of `cop_spawner_1` were never looked at.
 - What the passengers say and do on Use was never compared.
 - The cop who points his gun at the player (`AI_AIM`) is built, not compared.

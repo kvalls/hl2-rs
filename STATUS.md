@@ -16,12 +16,13 @@ All 70 gameplay replays, 34 UI replays and nine walks pass (`JOBS=1 python scrip
 Ryzen 7 3700X). Four outcomes were recorded anew, each explained in MODLOG.
 
 146 materials get the bump map, reflection or tint that stands in their shader's DirectX 9 block; before, floors and
-walls of the station had none (`cargo test --locked -p source-assets --lib vmt_vars`). Compared with retail in one
-corridor of 01 only.
+walls of the station had none (`cargo test --locked -p source-assets --lib vmt_vars`). Compared with
+retail in a corridor of 01 and in seven views of 02, 04, 05 and 06.
 
-Barney's helmet looks like retail's all the way to the control room. Open on the six station maps, in this order: the
-station's walls and floors beside retail after the material fix, the citizen led away on 01 who steps aside in front of
-the door (retail's does not), a shot body beside retail, Kleiner over the level change from 05 to 06 in retail, and
+Barney's helmet looks like retail's all the way to the control room. Open on the six station maps, in this order: models
+lit by lamps that are switched off (133 lamps in 23 maps have a switch that models ignore; seen on the frame of
+Kleiner's teleporter on 05, blue in ours, black in retail), the citizen led away on 01 who steps aside in front of the
+door (retail's does not), a shot body beside retail, Kleiner over the level change from 05 to 06 in retail, and
 then every actor, vehicle, poster and animated prop looked at in both games.
 
 The station maps have their actors back (2026-12-28, from the owner's playtest). Since the merge of PR #5 nothing was
