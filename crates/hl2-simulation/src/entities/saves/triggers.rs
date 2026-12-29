@@ -1,5 +1,5 @@
 //! Isolated save and reload decisions (DESIGN 14z-z79). These issue requests only.
-//! Source SDK game/server/logicentities.cpp, gameinterface.cpp and player.cpp.
+//! Source SDK game/server/logicentities.cpp, triggers.cpp, gameinterface.cpp and player.cpp.
 
 use crate::entities::number;
 use crate::player_damage::{ScreenFade, FFADE_OUT};
@@ -19,18 +19,74 @@ pub struct Autosave {
 
 impl Autosave {
     pub fn from_entity(entity: &Entity) -> Option<Self> {
-        (entity.class() == "logic_autosave").then(|| Self {
+        (entity.class() == "logic_autosave").then(|| Self::settings(entity))
+    }
+
+    fn settings(entity: &Entity) -> Self {
+        Self {
             minimum_hit_points: number(entity, "MinimumHitPoints", 0.) as i32,
             commit_health: number(entity, "MinHitPointsToCommit", 0.) as i32,
             new_level_unit: number(entity, "NewLevelUnit", 0.) != 0.,
-        })
+        }
     }
 
     /// Ordinary Save has no trigger-level health check.
-    pub fn save(self) -> Request {
-        Request::Save {
-            new_level_unit: self.new_level_unit,
+    pub fn save(self) -> Vec<Request> {
+        let mut requests = Vec::new();
+        self.begin_unit(&mut requests);
+        requests.push(Request::Save);
+        requests
+    }
+
+    fn begin_unit(self, requests: &mut Vec<Request>) {
+        if self.new_level_unit {
+            requests.push(Request::NewLevelUnit);
         }
+    }
+}
+
+/// Single-player trigger_autosave. The caller supplies eligible touches while enabled.
+#[derive(Debug)]
+pub struct TouchAutosave {
+    settings: Autosave,
+    delay: f64,
+    consumed: bool,
+}
+
+impl TouchAutosave {
+    pub fn from_entity(entity: &Entity) -> Option<Self> {
+        (entity.class() == "trigger_autosave").then(|| Self {
+            settings: Autosave::settings(entity),
+            delay: number(entity, "DangerousTimer", 0.) as f64,
+            consumed: false,
+        })
+    }
+
+    pub fn consumed(&self) -> bool {
+        self.consumed
+    }
+
+    /// None denotes a non-player contact. Remove a consumed trigger even if health blocked capture.
+    pub fn touch(
+        &mut self,
+        state: &mut DangerousSave,
+        player: Option<Player>,
+        now: f64,
+    ) -> Result<Vec<Request>> {
+        let Some(player) = player.filter(|_| !self.consumed) else {
+            return Ok(Vec::new());
+        };
+        let requests = if self.delay == 0. {
+            self.settings.save()
+        } else {
+            // This brush sets only the shared deadline. A logic_autosave can have
+            // supplied a commit threshold for the previous, still pending candidate.
+            let mut settings = self.settings;
+            settings.commit_health = state.pending.map_or(0, |p| p.commit_health);
+            state.request(settings, player, now, self.delay)?
+        };
+        self.consumed = true;
+        Ok(requests)
     }
 }
 
@@ -52,12 +108,11 @@ impl Player {
 /// A writer may publish only a successfully staged candidate of the same generation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Request {
-    Save {
-        new_level_unit: bool,
-    },
+    /// Start a fresh transition history in this game's own save data.
+    NewLevelUnit,
+    Save,
     Stage {
         generation: u64,
-        new_level_unit: bool,
     },
     Promote(u64),
 }
@@ -69,7 +124,7 @@ struct Candidate {
     commit_health: i32,
 }
 
-/// All logic_autosave entities share a single pending safety check.
+/// All logic_autosave and trigger_autosave entities share a single pending safety check.
 #[derive(Debug, Default)]
 pub struct DangerousSave {
     generation: u64,
@@ -100,11 +155,11 @@ impl DangerousSave {
                 self.pending = None;
             }
         }
+        trigger.begin_unit(&mut requests);
         if capture {
             self.generation += 1;
             requests.push(Request::Stage {
                 generation: self.generation,
-                new_level_unit: trigger.new_level_unit,
             });
             // A zero absolute deadline is the server's inactive sentinel.
             self.pending = (deadline != 0.).then_some(Candidate {

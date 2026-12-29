@@ -1,4 +1,4 @@
-use super::{Autosave, DangerousSave, Player, Reload, Request};
+use super::{Autosave, DangerousSave, Player, Reload, Request, TouchAutosave};
 use crate::player_damage::{ScreenFade, FFADE_OUT};
 use modkit_core::Entity;
 
@@ -22,10 +22,7 @@ fn player(health: i32) -> Player {
 }
 
 fn stage(generation: u64) -> Request {
-    Request::Stage {
-        generation,
-        new_level_unit: false,
-    }
+    Request::Stage { generation }
 }
 
 fn pending() -> DangerousSave {
@@ -39,23 +36,80 @@ fn pending() -> DangerousSave {
 fn ordinary_save_is_independent_of_the_capture_threshold() {
     let mut trigger = autosave();
     trigger.new_level_unit = true;
-    assert_eq!(
-        trigger.save(),
-        Request::Save {
-            new_level_unit: true
-        }
-    );
+    assert_eq!(trigger.save(), [Request::NewLevelUnit, Request::Save]);
     let mut state = DangerousSave::default();
-    assert!(state
-        .request(trigger, player(5), 1., 4.)
+    assert_eq!(
+        state.request(trigger, player(5), 1., 4.).unwrap(),
+        [Request::NewLevelUnit]
+    );
+    assert_eq!(
+        state.request(trigger, player(6), 2., 4.).unwrap(),
+        [Request::NewLevelUnit, stage(1)]
+    );
+}
+
+fn brush(delay: &str) -> TouchAutosave {
+    let e = Entity {
+        properties: vec![
+            ("classname".into(), "trigger_autosave".into()),
+            ("MinimumHitPoints".into(), "20".into()),
+            ("NewLevelUnit".into(), "1".into()),
+            ("DangerousTimer".into(), delay.into()),
+        ],
+    };
+    assert!(Autosave::from_entity(&e).is_none());
+    TouchAutosave::from_entity(&e).unwrap()
+}
+
+#[test]
+fn ordinary_brush_ignores_nonplayers_and_consumes_one_player_touch() {
+    let mut trigger = brush("0");
+    let mut state = pending();
+    assert!(trigger.touch(&mut state, None, 11.).unwrap().is_empty());
+    assert!(!trigger.consumed());
+    assert_eq!(
+        trigger.touch(&mut state, Some(player(1)), 12.).unwrap(),
+        [Request::NewLevelUnit, Request::Save]
+    );
+    assert!(trigger.consumed());
+    assert!(trigger
+        .touch(&mut state, Some(player(100)), 13.)
         .unwrap()
         .is_empty());
     assert_eq!(
-        state.request(trigger, player(6), 2., 4.).unwrap(),
-        [Request::Stage {
-            generation: 1,
-            new_level_unit: true
-        }]
+        state.expire(15., Some(player(6))),
+        Some(Request::Promote(1))
+    );
+}
+
+#[test]
+fn failed_brush_health_check_still_starts_a_unit_and_consumes_the_trigger() {
+    let mut trigger = brush("3");
+    let mut state = pending();
+    assert_eq!(
+        trigger.touch(&mut state, Some(player(19)), 14.).unwrap(),
+        [Request::Promote(1), Request::NewLevelUnit]
+    );
+    assert!(trigger.consumed());
+    assert_eq!(state.expire(18., Some(player(100))), None);
+}
+
+#[test]
+fn dangerous_brush_replaces_the_timer_without_setting_a_new_commit_threshold() {
+    let mut state = pending();
+    assert_eq!(
+        brush("3").touch(&mut state, Some(player(20)), 12.).unwrap(),
+        [Request::Promote(1), Request::NewLevelUnit, stage(2)]
+    );
+    assert_eq!(state.expire(15., Some(player(20))), None);
+    assert_eq!(state.expire(15.1, Some(player(5))), None);
+    assert_eq!(
+        brush("3").touch(&mut state, Some(player(20)), 16.).unwrap(),
+        [Request::NewLevelUnit, stage(3)]
+    );
+    assert_eq!(
+        state.expire(19.1, Some(player(5))),
+        Some(Request::Promote(3))
     );
 }
 

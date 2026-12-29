@@ -4770,6 +4770,13 @@ old slots still matter. A Hammer ID or a target name alone cannot identify a sav
    and gate saving on an eligible running game. Cover cancellation, overwrite, empty lists, invalid saves
    and errors without losing the paused session.
 
+**Touch saves.** In single player a `trigger_autosave` consumes the first player touch, including a
+failed health check. A zero DangerousTimer requests an ordinary save. A nonzero timer uses the shared
+dangerous candidate, retaining its current commit threshold (Source SDK `game/server/triggers.cpp`).
+Represent NewLevelUnit as an ordered request for the game's own transition history even if health
+blocks a new capture. Test overlaps, low health, repeated touches and ordinary saves in isolation.
+Keep live trigger routing disabled until state coverage and the writer are ready.
+
 **Entity table checkpoint.** Keep authored slots in map order, with runtime creation records after
 them, including deleted slots. Preserve repeated key/value pairs and the exact slot for each parent.
 Stage the records in a separate world before applying the common state. Verify every definition and

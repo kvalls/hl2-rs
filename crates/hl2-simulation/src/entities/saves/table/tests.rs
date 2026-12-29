@@ -230,12 +230,7 @@ fn owned_station_trigger_keeps_one_delayed_autosave_after_restore() {
     assert_eq!(after.targets(&world, pending), [1]);
     // Exercise the decision separately. Live Save input dispatch needs a writer.
     let autosave = Autosave::from_entity(&world.entities[1]).unwrap();
-    assert_eq!(
-        autosave.save(),
-        Request::Save {
-            new_level_unit: false
-        }
-    );
+    assert_eq!(autosave.save(), [Request::Save]);
 }
 
 #[test]
