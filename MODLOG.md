@@ -1,5 +1,24 @@
 # MODLOG
 
+## 2026-12-29 - Session 94 water spray near the camera
+
+- Agent/model — Codex desktop, `gpt-6.3-astra`, session 94 including the independent review.
+- Changed — The eight spray particles now fade over 16–64 units of forward depth. The same
+  helper serves energy core sprites. The waterline still clips each puff independently.
+- Why — A wet crowbar miss filled much more of the view with white spray than the installed
+  game. The Source SDK simple emitter and a static review of the retail client both support
+  this depth range. See DESIGN 14z-z77f.
+- Tested how — At a fixed particle age, projected the same splash at several depths with a
+  lateral offset and compared the drops and ripple. Repeated the five-package Windows checks
+  described below for `9ef283e9`.
+- Result — 3,343 regular tests passed, including all twelve water splash tests. Cargo
+  skipped 234 tests. Ten selected installed fixtures passed. Formatting, architecture
+  and strict all-target Clippy passed.
+- Still broken or not tested — The full installed suites have not been repeated together.
+  The earlier visual comparison predates the fade. Its visual effect is **not tested** yet.
+- Next — Repeat the same missed swing, check the later spray against retail and run
+  the airboat replay. Station 05 also starts a moving camera just before a scripted splash.
+
 ## 2026-12-29 - Session 94 validation through 5af80d50
 
 - Agent/model — Codex desktop, `gpt-6.3-astra`, session 94.
