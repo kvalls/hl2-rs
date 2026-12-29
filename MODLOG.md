@@ -1,5 +1,21 @@
 # MODLOG
 
+## 2026-12-29 - Surfaces with a bump map are as bright as retail's
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`), session 90. No subagents.
+- Changed: the three directional light maps of a bump-lit surface are scaled, texel by texel and colour by colour, so
+  that their mean is the flat light map (`source-assets/src/lighting.rs` `balanced`; Source SDK
+  `utils/vrad/lightmap.cpp` LinearToBumpedLightmap). Until now they were used as the map stores them.
+- Why: on the roofs of `d1_trainstation_04` planks, metal and tiles were darker than in retail while the bricks beside
+  them were right. The dark ones are lit through three light maps, and light from the front gives each of these only
+  1/sqrt(3) of what the surface gets. It concerns every floor, wall and roof of the game with such light maps.
+- Tested how: `cargo test --locked -p source-assets --lib lighting`; five views of 02, 04 and 06 in both games.
+- Result: light of planks, metal in the sun and tiles against retail: 0.58, 0.56, 0.64 before, 0.99, 1.00, 1.00 now;
+  bricks 0.98 as before.
+- Still broken or not tested: where several light styles meet on one surface each is balanced by itself. Other maps were
+  **not looked at**. The work is done when a map loads; its loading time was **not measured**.
+- Next: models lit by lamps that are switched off.
+
 ## 2026-12-29 - Walls and floors get the bump maps and reflections of their DirectX 9 block
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`), session 90. No subagents.
@@ -16,8 +32,8 @@
   were compared too: on 06 a smooth white patch on the concrete floor is gone, as in retail; the others hardly change.
 - Still broken or not tested: the materials that only later maps use were **not looked at**. The same views showed that
   models are lit by lamps that are switched off: the frame of Kleiner's teleporter on 05 is blue in ours and black in
-  retail. The switch (light style) of a map's lamp is read but never used for models; 133 lamps in 23 maps have one.
-  Not fixed yet. The roof of 04 is darker than retail's at (-4709, -3443, 695), yaw 150; cause not known. Where a material has both blocks, that HDR's comes first follows from its name.
+  retail, where it lights up when the lamp is switched on. The switch (light style) of a map's lamp is read but never used for models; 133 lamps in 23 maps have one.
+  Not fixed yet. The roof of 04 was darker than retail's: fixed the same day (see above). Where a material has both blocks, that HDR's comes first follows from its name.
   Frame time standing on the plaza of `d1_trainstation_02` (RTX 3070, Ryzen 7 3700X, 1920x1080, three builds in turn):
   5.80 ms before this session, 5.85 ms before this change, 5.75 ms with it; one single frame of 39 ms in one run of the
   newest build was not looked into.

@@ -153,8 +153,10 @@ pub fn build(lumps: &[Vec<u8>], hdr: bool) -> Result<(Vec<Lightmap>, Vec<Option<
         let atlas = &mut pages[page];
         copy_samples_with_border(&mut atlas.rgba, SIZE, (x, y, width, height), samples);
         if let (Some(bump_pages), Some(bump_src)) = (atlas.bump.as_deref_mut(), bump_samples) {
-            for (dst, src) in bump_pages.iter_mut().zip(bump_src) {
-                copy_samples_with_border(dst, SIZE, (x, y, width, height), src);
+            let face = (x, y, width, height);
+            for (dst, light) in bump_pages.iter_mut().zip(balanced(samples, bump_src)) {
+                write_styles(dst, SIZE, face, &[(0, light)], &|_| 1.);
+                border(dst, SIZE, face);
             }
         }
         refs.push(Some(FaceLight {
@@ -192,6 +194,27 @@ fn decode(sample: &[u8; 4]) -> [f32; 3] {
     [0, 1, 2].map(|i| sample[i] as f32 * scale / 255.)
 }
 
+/// The three directional light maps of a face, each texel's colours scaled so that their mean
+/// is the flat map's (Source SDK `utils/vrad/lightmap.cpp` LinearToBumpedLightmap): the compiler
+/// stores what falls on the three tilted directions, which for light from the front is only
+/// 1/sqrt(3) of what the surface gets.
+fn balanced(flat: &[u8], bumps: [&[u8]; 3]) -> [Vec<[f32; 3]>; 3] {
+    let read = |samples: &[u8]| -> Vec<[f32; 3]> {
+        samples.as_chunks::<4>().0.iter().map(decode).collect()
+    };
+    let mut bumps = bumps.map(read);
+    for (i, goal) in read(flat).iter().enumerate() {
+        for (c, goal) in goal.iter().enumerate() {
+            let mean = bumps.iter().map(|b| b[i][c]).sum::<f32>() / 3.;
+            let scale = if mean > 0. { goal / mean } else { 0. };
+            for bump in &mut bumps {
+                bump[i][c] *= scale;
+            }
+        }
+    }
+    bumps
+}
+
 /// Faces lit by a style other than 0 with every style's samples (`refs` from [`build`]).
 pub fn styled_faces(
     lumps: &[Vec<u8>],
@@ -224,12 +247,10 @@ pub fn styled_faces(
                 samples.as_chunks::<4>().0.iter().map(decode).collect(),
             ));
             if bumped {
-                for (b, bump) in bump_layers.iter_mut().enumerate() {
-                    let b_samples = bytes(data, base + (b + 1) * texels * 4, texels * 4)?;
-                    bump.push((
-                        u16::from(style),
-                        b_samples.as_chunks::<4>().0.iter().map(decode).collect(),
-                    ));
+                let map = |n: usize| bytes(data, base + n * texels * 4, texels * 4);
+                let maps = balanced(samples, [map(1)?, map(2)?, map(3)?]);
+                for (bump, light) in bump_layers.iter_mut().zip(maps) {
+                    bump.push((u16::from(style), light));
                 }
             }
         }
@@ -450,6 +471,28 @@ mod tests {
     }
 
     #[test]
+    fn directional_light_maps_are_as_bright_together_as_the_flat_one() {
+        // Light from the front: each direction gets 1/sqrt(3) of it; from the side: one gets all.
+        let flat = [200, 100, 0, 0, 90, 90, 90, 1];
+        let front = [115, 58, 0, 0, 0, 90, 0, 0];
+        let side = [115, 58, 0, 0, 0, 0, 0, 0];
+        let maps = balanced(&flat, [&front, &front, &side]);
+        for (texel, goal) in flat.as_chunks::<4>().0.iter().map(decode).enumerate() {
+            for (c, goal) in goal.into_iter().enumerate() {
+                let mean = maps.iter().map(|m| m[texel][c]).sum::<f32>() / 3.;
+                let lit = maps.iter().any(|m| m[texel][c] > 0.);
+                assert!(if lit {
+                    (mean - goal).abs() < 1e-4
+                } else {
+                    mean == 0.
+                });
+            }
+        }
+        assert!((maps[0][0][0] - 200. / 255.).abs() < 1e-4 && maps[2][1][1] == 0.);
+        assert!((maps[0][1][1] - 1.5 * 180. / 255.).abs() < 1e-4);
+    }
+
+    #[test]
     fn surf_bumplight_separates_pages_and_packs_four_directional_subpages() {
         let mut lumps = vec![vec![]; 64];
         let mut texinfo_flat = vec![0u8; 72];
@@ -471,14 +514,14 @@ mod tests {
         // 1 flat sample + 4 subpages * 2 styles for f1.
         lumps[8] = vec![
             128, 128, 128, 0, // f0 flat
-            255, 0, 0, 0, // f1 style 0 sub0 (flat)
+            85, 170, 85, 0, // f1 style 0 sub0 (flat, the mean of the three below)
             0, 255, 0, 0, // f1 style 0 sub1 (b0)
             0, 0, 255, 0, // f1 style 0 sub2 (b1)
             255, 255, 0, 0, // f1 style 0 sub3 (b2)
-            64, 0, 0, 0, // f1 style 33 sub0
-            0, 64, 0, 0, // f1 style 33 sub1
-            0, 0, 64, 0, // f1 style 33 sub2
-            64, 64, 0, 0, // f1 style 33 sub3
+            21, 42, 21, 0, // f1 style 33 sub0
+            0, 63, 0, 0, // f1 style 33 sub1
+            0, 0, 63, 0, // f1 style 33 sub2
+            63, 63, 0, 0, // f1 style 33 sub3
         ];
 
         let (mut pages, refs) = build(&lumps, true).unwrap();
@@ -502,6 +545,6 @@ mod tests {
         compose_styles(&mut pages[r1.page], r1.page, &styled, value);
         let rect0 = compose_face_bump(&styled[0], 0, value).unwrap();
         let bumped_g = half::f16::from_bits(rect0[(3 + 1) * 4 + 1]).to_f32();
-        assert!((bumped_g - (1.0 + 32.0 / 255.0)).abs() < 1e-2);
+        assert!((bumped_g - (1.0 + 31.5 / 255.0)).abs() < 1e-2);
     }
 }

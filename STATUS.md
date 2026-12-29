@@ -19,6 +19,9 @@ Ryzen 7 3700X). Four outcomes were recorded anew, each explained in MODLOG.
 walls of the station had none (`cargo test --locked -p source-assets --lib vmt_vars`). Compared with
 retail in a corridor of 01 and in seven views of 02, 04, 05 and 06.
 
+Floors, walls and roofs with bump-lit light maps are as bright as retail's (`cargo test --locked -p source-assets --lib
+lighting`); before, they were up to 44 % too dark in the sun. Measured on the roof of 04 only.
+
 Barney's helmet looks like retail's all the way to the control room. Open on the six station maps, in this order: models
 lit by lamps that are switched off (133 lamps in 23 maps have a switch that models ignore; seen on the frame of
 Kleiner's teleporter on 05, blue in ours, black in retail), the citizen led away on 01 who steps aside in front of the
