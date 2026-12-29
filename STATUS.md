@@ -10,7 +10,12 @@ white reveals are separate. At (-4320,-4952,341) the sill now reads 237/232/209 
 The lintel is still dim. Reflected light alone barely changed the sill. The hard light boundary alone
 left two windows dark. The first build ran out of memory. The retry compiled but failed during
 package metadata generation. Camera glows were absent at (-3294,-181,91) after the first change.
-Check collision-only brush models. Look again at the missing smaller flare beneath the core,
+After excluding collision-only grates from the glow test, release `DB00E1269D09DCEA`
+showed the green lens at two station views. The third view remains inconclusive. The smaller
+flare beneath the core remained missing after near clipping. From (-11870,-10850,-826) a
+wall panel hidden by the view's visibility set still blocked the glow. A new check uses the
+effect eye for moving brushes. Retest it along with overlapping splats on the station 02
+plaster wall after the host reverses triangle order. Also check
 the dark notch on the far screen of 01 and the dark sloping panel in 05. A controlled shot in 02
 showed intermediate poses between ticks in the release build. It did not establish a matching
 physical response. The held TV is now at the measured height. Three throws from matching positions

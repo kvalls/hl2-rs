@@ -1,5 +1,9 @@
 # Optimization backlog
 
+The [station measurements](performance.md#station-effects-on-windows-2026-12-29)
+include a cable shader comparison with MSAA off and at 4×. The Windows host monitor
+could not establish comparable background load. Keep the existing performance gates open.
+
 ## Work order by dependency
 
 Take independent steps first. Skip blocked work and preserve each item's

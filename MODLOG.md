@@ -1,5 +1,35 @@
 # MODLOG
 
+## 2026-12-29 - Brush visibility, wall marks and the apartment cable (session 92)
+
+- **Agent and model** — Codex desktop `gpt-6.3-astra`, including helpers light, sprites and posters.
+- **Changes** — Recognize both orders of triangle indices in the wall mark test. Reuse the
+  visibility row for the effect eye and cache brush bounds checks by pose and row. Keep
+  separate sky objects and retain blockers if the row is unknown or the map was opened up.
+  Correct the installed sprite fixture to exercise a material with both requested modes.
+- **Why** — The packaged wall mesh has reversed triangles. Two splats five units apart both
+  remained visible on the plaster in 02. In 01 the depth query included a panel that the
+  renderer culled. Near clipping alone left the smaller flare hidden in all five views.
+- **Checks** — Windows release `DB00E1269D09DCEA` passed 15 selected gameplay replays.
+  Debug tests across the four affected libraries passed 2,804 with 287 ignored, followed by
+  eight installed checks. After the fixture correction, `f2653fcf` passed 589 host tests,
+  two installed probes, formatting, architecture and strict release Clippy across the workspace.
+  A mixed-mode assertion had failed on an earlier installation check. The original maps
+  used only glow modes for those materials. The office map contains both glow and additive
+  instances of the same sprite.
+- **Results** — Two green camera lenses reappeared. One camera angle remains inconclusive.
+  Sixteen alternating cable runs used the same executable, Ryzen 7 3700X and RTX 3070.
+  Median mean frame time changed from 7.80 to 7.14 ms with MSAA off and from 7.09 to
+  7.03 ms at 4×. In 24 additional full scene runs on the same host, the TV and door means
+  differed by about 0.1 ms. The office changed from 6.61 to 5.42 ms. Median prop loading
+  increased by 37 to 72 ms. The host monitor lacked background load samples.
+  See [measurements](docs/performance.md).
+- **Open and next** — The checks above predate the final panel and winding changes. Retest both
+  on the packaged build. Blood stains in 02 remain darker. A separate controlled TV throw
+  still bounced off the glass. The isolated contact test showed a second corner engaging
+  one step after first contact. The fixture reached the glass one tick later than the package.
+  Measure the actual throw without a forced break before judging any change.
+
 ## 2026-12-29 - Station light, glass, glows and foreground clipping (session 92)
 
 - **Agent and model** — Codex desktop `gpt-6.3-astra`, including helpers light, posters and sprites.

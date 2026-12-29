@@ -1,4 +1,44 @@
 # Performance measurements - 2026-10-05
+
+## Station effects on Windows (2026-12-29)
+
+Ryzen 7 3700X, RTX 3070, Windows 11, Vulkan, release, 1280 × 720, full HDR, high shadows,
+world water, trilinear filtering and motion blur. Runs used `--uncapped --profile` with the
+developer overlay, no parallel builds or games, and one editor open. Each scene used one
+warm-up per build, followed by A B B A A B. Columns show the median of three run means and
+the medians of their p95 and p99 upper bounds, in ms. The Windows host provider returned
+insufficient telemetry, even for the adjacent A repeats. The measurements describe these
+runs only. Background load could account for the differences.
+
+The cable control used the same executable from `fbffb28c` and the same 20 other shaders.
+Only `rope.wesl` changed. The camera in `d1_trainstation_03` was at (-4455, -4933, 301),
+yaw -78, looking 13 degrees down for 700 ticks. The rope pipeline reported the requested
+sample counts. Consecutive baseline means without MSAA were 7.62 and 7.80 ms. At 4× they
+were 7.05 and 7.09 ms.
+
+| Scene | Before, mean / p95 / p99 | After, mean / p95 / p99 |
+|---|---|---|
+| Apartment cable, MSAA off | 7.80 / 12 / 19 | 7.14 / 11 / 14 |
+| Apartment cable, 4× MSAA | 7.09 / 11 / 14 | 7.03 / 10 / 13 |
+
+The next comparisons use the same host and alternating order without MSAA, comparing
+`fbffb28c` with release `db00e1269d09dcea` (lighting, decals, visibility and glass together).
+Treat these as whole scene timings. The 670-tick apartment run includes a forced break at tick
+285 to exercise fragments. It cannot establish whether the throw alone breaks the glass.
+The other two cameras remained still for 700 ticks.
+
+| Scene | Before, mean / p95 / p99 | After, mean / p95 / p99 | Median prop loading, before / after |
+|---|---|---|---|
+| 03, apartment TV and fragments | 6.47 / 9 / 12 | 6.56 / 10 / 12 | 195 / 232 |
+| 04, door at (-7365, -3996, 445) | 5.40 / 8 / 10 | 5.51 / 8 / 10 | 157 / 208 |
+| 05, office at (-13564, -110, 66) | 6.61 / 11 / 14 | 5.42 / 8 / 10 | 270 / 342 |
+
+Prop loading runs once per map. The slowest 04 prop load took 523 ms, against 196 and
+208 ms on the two other measured candidate runs. Median request-to-install times for 03
+were 1,148 and 1,157 ms. For 04 they were 1,070 and 1,065 ms, and for 05 they were
+1,436 and 1,563 ms. Profile the lighting work separately before attributing the difference
+to any one change.
+
 ## Windows before and after PR #5, direct drawing, and two stutters (2026-12-27)
 
 Windows 11, Ryzen 7 3700X, RTX 3070, Vulkan, release builds, a 1920x1080 window on the second monitor, muted,
