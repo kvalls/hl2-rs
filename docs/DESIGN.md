@@ -4633,6 +4633,21 @@ Leave the camera motor and its pose interpolation alone. This step has no runtim
   Scene input routing, world queries, hit application, presentation and a
   comparison in both games remain separate work.
 
+14z-z77. Scripted runs to hint groups (2026-12-29)
+
+For `aiscripted_schedule` order 2, try a nonempty `goalent` as a ground hint group
+when no entity has that name or class. Preserve player and named destinations and the
+shared path-corner lookup. The Source SDK in `game/server/scripted.cpp` and the installed
+server's static behavior allow hints of any type, including type zero. Reuse the live
+hint records and locks. Take the first available group member in map order, skipping
+disabled, removed and occupied nodes. The native recent-hint cache and reuse delay
+remain open. Leave other orders, busy selection and actor matching unchanged.
+
+Test a group run with several actors, precedence, unavailable nodes, missing targets
+and path orders. Read only the installed entity lumps for the six station maps and
+three City 17 maps to check which schedules need a group. Check movement separately
+when campaign comparisons reach these maps.
+
 14z-z78. Textured screen modulation (Session 94, 2026-12-29)
 
 The binoculars in `d2_coast_03` use a coloured `Modulate` overlay with `$mod2x 1`. Its channels can brighten
