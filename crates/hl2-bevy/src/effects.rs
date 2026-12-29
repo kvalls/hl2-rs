@@ -164,6 +164,9 @@ impl Effects {
                 .into_iter()
                 .map(|(material_name, mesh)| {
                     let material = part_material(&material_name, cache, materials);
+                    if let Some(def) = cache.definitions.get(&material_name) {
+                        self.gib_reflections.record(&material, def);
+                    }
                     (meshes.add(mesh), material)
                 })
                 .collect();

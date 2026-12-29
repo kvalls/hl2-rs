@@ -185,6 +185,16 @@ fn surviving_fixed_glass_keeps_its_new_mass_for_later_impacts() {
 }
 
 #[test]
+fn disabled_glass_with_a_body_does_not_store_a_second_mass() {
+    let own = [("spawnflags", "32768"), ("material", "0"), ("health", "50000")];
+    let mut it = floor("func_physbox", &own, Some(50.));
+    assert!(it.2.object_body(0).is_some());
+    drop_ball(&mut it, 800., &|_| false);
+    assert!(it.1.breakable_health(&it.0, 0) < 50000.);
+    assert!(!it.1.breakables.masses.contains_key(&0));
+}
+
+#[test]
 fn a_held_object_breaks_only_what_the_first_hit_breaks() {
     let held = |id: usize| id == 4;
     for (flags, broken) in [("0", false), ("512", true)] {

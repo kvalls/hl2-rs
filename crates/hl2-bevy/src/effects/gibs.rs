@@ -163,6 +163,23 @@ fn remove_expired(
     });
 }
 
+/// A fade must never turn an unlit template into a lit model.
+fn update_lighting(m: &mut SourceMaterial, sample: impl FnOnce() -> rendering::ModelLighting) {
+    if m.lighting.params.w == 0. {
+        m.lighting = sample();
+    }
+}
+
+fn update_alpha(m: &mut SourceMaterial, alpha: u8, authored: AlphaMode) {
+    m.tint.w = f32::from(alpha) / 255.;
+    // Glass uses kRenderTransTexture from the first draw.
+    m.alpha = if alpha < 255 {
+        AlphaMode::Blend
+    } else {
+        authored
+    };
+}
+
 /// Update each piece's private material, including opacity from the first draw.
 pub fn present_gibs(
     mut commands: Commands,
@@ -223,38 +240,41 @@ pub fn present_gibs(
             effects.gibs.insert(id, spawned);
         }
         let center = position;
-        let shown = effects.gib_state.get(&id);
-        let refresh = shown.is_none_or(|(last, lamps, old_alpha)| {
+        let shown = effects.gib_state.get(&id).copied();
+        let relight = shown.is_none_or(|(last, lamps, _)| {
             last.distance_squared(center) >= 1.
-                || *old_alpha != alpha
-                || lighting.is_some_and(|data| data.styles.changed_since(*lamps))
+                || lighting.is_some_and(|data| data.styles.changed_since(lamps))
         });
+        let fade = shown.is_none_or(|(_, _, old)| old != alpha);
         effects.gib_draws += effects.gibs[&id].len();
         let parts = &effects.gibs[&id];
-        let light = lighting.filter(|_| refresh).map(|l| l.state_at(center));
+        let mut light = None;
         for (entity, material, authored) in parts {
             if let Ok(mut current) = draws.get_mut(*entity) {
                 *current = transform;
             }
-            if !refresh {
+            if !relight && !fade {
                 continue;
             }
             if let Some(mut m) = materials.get_mut(material) {
-                if let Some(light) = &light {
-                    m.lighting = rendering::ModelLighting::from_state(light, false);
+                if let Some(data) = lighting.filter(|_| relight) {
+                    update_lighting(&mut m, || {
+                        let state = light.get_or_insert_with(|| data.state_at(center));
+                        rendering::ModelLighting::from_state(state, false)
+                    });
                 }
-                m.tint.w = f32::from(alpha) / 255.;
-                // Glass uses kRenderTransTexture from the first draw.
-                m.alpha = if alpha < 255 {
-                    AlphaMode::Blend
-                } else {
-                    *authored
-                };
+                if fade {
+                    update_alpha(&mut m, alpha, *authored);
+                }
             }
         }
-        if refresh {
+        if relight {
             let lamps = light.map(|l| l.mark).unwrap_or_default();
             effects.gib_state.insert(id, (center, lamps, alpha));
+        } else if fade
+            && let Some(state) = effects.gib_state.get_mut(&id)
+        {
+            state.2 = alpha;
         }
     }
 }
@@ -294,6 +314,8 @@ mod tests {
         probes.bind(&handle, &mut copy, None, at);
         assert_eq!(copy.envmap_tint.w, 0.);
         probes.bind(&handle, &mut copy, Some(&cubes), at);
+        super::update_lighting(&mut copy, || panic!("unlit glass sampled local lights"));
+        assert_eq!(copy.lighting, template.lighting);
         assert_eq!((copy.envmap, copy.envmap_tint.w), (near, 1.));
         assert_eq!(materials.get(&handle).unwrap().envmap_tint.w, 0.);
 

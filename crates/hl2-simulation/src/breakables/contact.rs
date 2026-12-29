@@ -229,7 +229,7 @@ fn hit_brush(
     // A fixed brush has no body to remember that change for the next impact.
     let glass = brush_material(entity) == super::GLASS;
     let brush_mass = if glass { 2. } else { mass.max(1.) };
-    if glass && own <= 0. && mass != brush_mass {
+    if glass && own <= 0. && mass != brush_mass && physics.object_body(id).is_none() {
         scene.breakables.masses.insert(id, brush_mass);
     }
     let body = physics.colliders.get(event.colliders[other]);
