@@ -5,7 +5,9 @@ use anyhow::{ensure, Context, Result};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
+mod table;
 pub mod triggers;
+pub use table::EntitySnapshot;
 
 const VERSION: u32 = 1;
 

@@ -1,0 +1,123 @@
+use super::super::tests::counters;
+use super::{EntitySnapshot, Link, Parent, Quat, Scene, Vec3, World};
+use crate::globals::GlobalState;
+
+fn sample() -> (World, Scene) {
+    let world = counters(["one", "two"]);
+    let mut scene = Scene::new(&world);
+    scene.states[0].value = 7.;
+    scene.states[0].origin = Vec3::new(1., 2., 3.);
+    scene.globals.set_state("door", GlobalState::On);
+    scene.send_delayed(0, "Add", "5", 0.125);
+    (world, scene)
+}
+
+fn link(parent: u32) -> Link {
+    Link {
+        entity: parent,
+        attachment: None,
+        origin: Vec3::ZERO,
+        rotation: Quat::IDENTITY,
+    }
+}
+
+#[test]
+fn runtime_children_resolve_their_parents_by_slot_after_reordering() {
+    let (mut original, mut before) = sample();
+    let mut template = original.entities[0].clone();
+    template.properties.extend([
+        ("OnHitMax".into(), "one,Add,2,0,-1".into()),
+        ("OnHitMax".into(), "two,Add,4,0,-1".into()),
+    ]);
+    let first = before.spawn_entity(&mut original, template.clone());
+    let second = before.spawn_entity(&mut original, template);
+    before.states[first].origin = Vec3::new(100., 200., 300.);
+    before.states[second].parent = Some(Parent::from_local(first, None, Vec3::X, Quat::IDENTITY));
+    before.states[second].value = 9.;
+    before.send_delayed(second, "Add", "3", 0.125);
+    let saved = EntitySnapshot::capture(&original, &before, "testgame", 100, 2).unwrap();
+    let data = serde_json::to_vec(&saved).unwrap();
+    let block: EntitySnapshot = serde_json::from_slice(&data).unwrap();
+    assert_eq!(block.clock(), (100, before.time));
+
+    let mut world = counters(["one", "two"]);
+    let mut after = Scene::new(&world);
+    let definitions: Vec<_> = block.runtime_entities(&world, "testgame").unwrap().cloned().collect();
+    assert_eq!(definitions.len(), 2);
+    assert_eq!(definitions[0].properties, original.entities[first].properties);
+    let mut slots = [0, 1, 0, 0];
+    for (i, entity) in definitions.into_iter().enumerate().rev() {
+        slots[i+2] = after.spawn_entity(&mut world, entity);
+    }
+    after.time = 10.;
+    block.restore_into(&world, &mut after, "testgame", &slots).unwrap();
+    let child = slots[second];
+    let parent = slots[first];
+    assert_eq!(after.states[child].parent.as_ref().unwrap().entity, parent);
+    after.follow_parent(&world, child);
+    assert_eq!(after.states[child].origin, before.states[first].origin + Vec3::X);
+    assert_eq!(after.states[0].origin, before.states[0].origin);
+    assert!(after.globals.is_on("DOOR"));
+    after.time += 0.125;
+    after.deliver_due(&world, Vec3::ZERO);
+    assert_eq!(after.states[0].value, 12.);
+    assert_eq!(after.states[child].value, 12.);
+    assert_eq!(after.states[parent].value, 0.);
+}
+
+#[test]
+fn a_deleted_slot_keeps_the_caller_of_an_already_queued_action() {
+    let (mut world, mut before) = sample();
+    let spawned = world.entities[1].clone();
+    let id = before.spawn_entity(&mut world, spawned);
+    before.queue[0].caller = id;
+    before.states[id].killed = true;
+    before.states[id].visible = false;
+    let block = EntitySnapshot::capture(&world, &before, "testgame", 1, 2).unwrap();
+    let mut after = Scene::new(&world);
+    block.restore_into(&world, &mut after, "testgame", &[0, 1, 2]).unwrap();
+    assert!(after.states[id].killed);
+    assert!(!after.states[id].is_visible());
+    assert_eq!(after.queue[0].caller, id);
+    after.time += 0.125;
+    after.deliver_due(&world, Vec3::ZERO);
+    assert_eq!(after.states[0].value, 12.);
+}
+
+#[test]
+fn incompatible_creation_records_and_bad_parent_graphs_fail_before_staging() {
+    let (world, before) = sample();
+    let mut block = EntitySnapshot::capture(&world, &before, "testgame", 1, 2).unwrap();
+    assert!(block.runtime_entities(&world, "another").is_err());
+    let different = counters(["one", "different"]);
+    assert!(block.runtime_entities(&different, "testgame").is_err());
+    block.entities[0].parent = Some(link(1));
+    for id in [0, 1, 2] {
+        block.entities[1].parent = Some(link(id));
+        assert!(block.runtime_entities(&world, "testgame").is_err());
+    }
+}
+
+#[test]
+fn invalid_offsets_or_pending_inputs_leave_queue_globals_and_poses_alone() {
+    let (world, before) = sample();
+    let mut block = EntitySnapshot::capture(&world, &before, "testgame", 1, 2).unwrap();
+    let mut after = Scene::new(&world);
+    after.send(1, "SetValue", "86");
+    let unchanged = |scene: &Scene| {
+        assert_eq!(scene.queue.len(), 1);
+        assert_eq!(scene.queue[0].parameter, "86");
+        assert_eq!(scene.states[0].origin, Vec3::ZERO);
+        assert_eq!(scene.states[0].value, 0.);
+        assert!(!scene.globals.is_on("door"));
+    };
+    let mut bad = link(0);
+    bad.rotation = Quat::from_xyzw(0., 0., 0., 0.);
+    block.entities[1].parent = Some(bad);
+    assert!(block.restore_into(&world, &mut after, "testgame", &[0, 1]).is_err());
+    unchanged(&after);
+    block.entities[1].parent = None;
+    block.io.inputs[0].activator = super::super::Participant::Entity(2);
+    assert!(block.restore_into(&world, &mut after, "testgame", &[0, 1]).is_err());
+    unchanged(&after);
+}

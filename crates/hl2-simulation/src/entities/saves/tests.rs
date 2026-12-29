@@ -3,7 +3,7 @@ use crate::entities::Scene;
 use glam::Vec3;
 use modkit_core::{Entity, World};
 
-fn counters(names: [&str; 2]) -> World {
+pub(super) fn counters(names: [&str; 2]) -> World {
     let entities = names
         .into_iter()
         .map(|name| Entity {
