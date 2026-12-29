@@ -58,7 +58,7 @@ pub(super) fn add_static_decals(
         }
     }
     world.surfaces.extend(ordinary);
-    super::decal_order::separate(added, &mut world.surfaces)
+    super::decal_order::separate(added, &mut world.surfaces, &mut world.overlays)
 }
 fn decal_spec(vfs: &Vfs, material: &str) -> Result<(glam::Vec2, bool)> {
     let definition = definition(vfs, material, 0, true)?;
@@ -165,6 +165,7 @@ fn entity_decal(world: &mut World, origin: glam::Vec3, size: glam::Vec2, materia
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::assets::decal_order::separate;
     use modkit_core::{BrushModel, Entity, Surface, Vertex};
 
     fn wall() -> Surface {
@@ -212,13 +213,74 @@ mod tests {
             .map(|(id, x)| (id, projected(x)))
             .collect();
         let mut ordinary = Vec::new();
-        let layered = super::super::decal_order::separate(pieces, &mut ordinary);
+        let layered = separate(pieces, &mut ordinary, &mut Vec::new());
         assert_eq!(ordinary.len(), 1);
         let layers: Vec<_> = layered.iter().map(|(_, layer)| layer.order).collect();
         assert_eq!(layers, [0, 1, 2]);
         for (_, layer) in &layered[1..] {
             assert_eq!(layer.bounds, layered[0].1.bounds);
         }
+    }
+
+    fn patch(material: &str, x: f32, page: usize) -> Surface {
+        let mut surface = wall();
+        surface.material = material.into();
+        surface.lightmap = Some(page);
+        for vertex in &mut surface.vertices {
+            vertex.position.x += x;
+            vertex.normal = glam::Vec3::Y;
+        }
+        surface
+    }
+
+    #[test]
+    fn an_earlier_use_on_the_same_page_sets_the_order_on_another_wall() {
+        for (page, expected) in [(0, ["z", "a"]), (1, ["a", "z"])] {
+            let pieces = vec![
+                (0, patch("z", 200., page)),
+                (1, patch("a", 0., 0)),
+                (2, patch("z", 10., 0)),
+            ];
+            let mut ordinary = Vec::new();
+            let layered = separate(pieces, &mut ordinary, &mut Vec::new());
+            assert_eq!(ordinary.len(), 1);
+            let order: Vec<_> = layered
+                .iter()
+                .map(|(surface, layer)| (surface.material.as_str(), layer.order))
+                .collect();
+            assert_eq!(order, [(expected[0], 0), (expected[1], 1)]);
+        }
+    }
+
+    #[test]
+    fn a_repeated_material_draws_earlier_within_its_original_group() {
+        let pieces = vec![
+            (0, patch("paper", 0., 0)),
+            (1, patch("ink", 10., 0)),
+            (2, patch("paper", 20., 0)),
+        ];
+        let layered = separate(pieces, &mut Vec::new(), &mut Vec::new());
+        let positions: Vec<_> = layered
+            .iter()
+            .map(|(surface, _)| surface.vertices[0].position.x)
+            .collect();
+        assert_eq!(positions, [20., 0., 10.]);
+    }
+
+    #[test]
+    fn a_poster_draws_above_the_overlay_it_touches() {
+        let mut overlays = vec![patch("ivy", 0., 0), patch("far", 200., 0)];
+        let pieces = vec![(0, patch("poster", 50., 0))];
+        let mut ordinary = Vec::new();
+        let layered = separate(pieces, &mut ordinary, &mut overlays);
+        assert!(ordinary.is_empty());
+        assert_eq!(overlays.len(), 1);
+        assert_eq!(overlays[0].material, "far");
+        assert_eq!(layered.len(), 2);
+        assert_eq!(layered[0].0.material, "ivy");
+        assert_eq!(layered[1].0.material, "poster");
+        assert_eq!(layered[0].1.bounds, layered[1].1.bounds);
+        assert!(layered[0].1.order < layered[1].1.order);
     }
 
     fn entity(pairs: &[(&str, &str)]) -> Entity {

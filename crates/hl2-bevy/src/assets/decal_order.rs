@@ -1,8 +1,8 @@
-//! Load-time ordering of translucent infodecals that share a patch of wall.
+//! Load-time ordering of translucent infodecals and the BSP overlays beneath them.
 use crate::coords::source_to_bevy;
 use bevy::{math::Vec3, shape::Aabb3d};
 use modkit_core::Surface;
-use std::collections::BTreeMap;
+use std::{cmp::Reverse, collections::BTreeMap};
 
 #[derive(Clone, Copy)]
 pub(crate) struct DecalLayer {
@@ -58,12 +58,53 @@ fn root(parents: &mut [usize], mut i: usize) -> usize {
     i
 }
 
-/// Keep ordinary material batching for isolated pieces. The remaining pieces
-/// must survive batching in their original placement order.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Placement {
+    first_use: usize,
+    // On a given face each successive decal is prepended to its material's draw list.
+    id: Reverse<usize>,
+}
+
+/// Retail draws overlays first, then lightmapped decals by material and page in
+/// first-use order. An isolated piece can establish the order for another wall.
+fn draw_order(
+    pieces: Vec<(usize, Surface)>,
+    overlays: &mut Vec<Surface>,
+) -> Vec<(Option<Placement>, Surface)> {
+    let mut first = BTreeMap::new();
+    let placements: Vec<_> = pieces
+        .iter()
+        .map(|(id, surface)| Placement {
+            first_use: *first
+                .entry((surface.material.as_str(), surface.lightmap))
+                .or_insert(*id),
+            id: Reverse(*id),
+        })
+        .collect();
+    let start = overlays.len();
+    let mut ordered = Vec::with_capacity(start + pieces.len());
+    ordered.extend(overlays.drain(..).map(|surface| (None, surface)));
+    ordered.extend(
+        pieces
+            .into_iter()
+            .zip(placements)
+            .map(|((_, surface), placement)| (Some(placement), surface)),
+    );
+    ordered[start..].sort_by_key(|(placement, _)| *placement);
+    ordered
+}
+
+/// Keep ordinary material batching for isolated pieces. Overlays alone do
+/// not start a group, but an overlapping decal brings them into its draw.
 pub(super) fn separate(
     pieces: Vec<(usize, Surface)>,
     ordinary: &mut Vec<Surface>,
+    overlays: &mut Vec<Surface>,
 ) -> Vec<(Surface, DecalLayer)> {
+    if pieces.is_empty() {
+        return Vec::new();
+    }
+    let pieces = draw_order(pieces, overlays);
     let boxes: Vec<_> = pieces.iter().map(|(_, s)| bounds(s)).collect();
     let mut parents: Vec<_> = (0..pieces.len()).collect();
     let mut sweep = parents.clone();
@@ -97,7 +138,11 @@ pub(super) fn separate(
         let group = root(&mut parents, i);
         let (bounds, count) = groups[&group];
         if count == 1 {
-            ordinary.push(surface);
+            if placement.is_some() {
+                ordinary.push(surface);
+            } else {
+                overlays.push(surface);
+            }
         } else {
             let (last, order) = orders.entry(group).or_insert((placement, 0));
             if *last != placement {

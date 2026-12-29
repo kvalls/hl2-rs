@@ -4528,7 +4528,7 @@ Source's Sprite shader reads and writes without sRGB unless the material says `$
 - Limits: glass or smoke in front of a sprite no longer dims it. Sprites that blend by alpha (`$spriterendermode` 1, 2, 4, 8) still do so in linear light.
 - Validation: unit tests (which materials, the order of the draws); the opening's beams, street lamps, the sun and a spotlight beside retail; frame time on the plaza, in the lab and in the opening; all replays and pictures.
 
-14z-z56. Close foreground in the world view (2026-12-29)
+14z-z56. Close foreground and overlapping wall marks (2026-12-29)
 
 Set the world camera's near plane to seven world units when it is created. The Source SDK
 (`game/client/view.h`, `game/client/view.cpp`) and the retail client's view setup agree on that
@@ -4539,6 +4539,19 @@ Water reflections already inherit the world lens.
 Test points on both sides of the plane, including one away from the centre of the view.
 Compare the train window and lights on station 01, the stair railings on 03 and the cables
 near both monitors on 05 with retail from the same eyes. Check a normal walking view as well.
+
+The retail world renderer draws BSP overlays before static decals. For the translucent
+lightmapped posters on station 06 it reuses a draw group on each subsequent use of a material
+and lightmap pair. Register pairs in first-use order at load time, including isolated pieces.
+Within a pair, the renderer prepends each mark to its draw list, so the earliest placement
+on the same face comes out on top. Where a BSP overlay and an infodecal share paint, include
+both in the existing group with a common sort centre and draw the overlay underneath.
+Leave isolated overlays and decals in their normal batches. Ordering among BSP overlays
+themselves, differences in lightmap packing and other vertex formats remain separate questions.
+
+Test a material used on two stacks, a change of lightmap page, and a poster covering an
+overlay. Compare both station 06 stacks and single posters and the station 03 ivy beside
+retail, and run the existing angle sweep over the canal graffiti.
 
 ## Paused: private decompilation coverage (passes01-14 record)
 
