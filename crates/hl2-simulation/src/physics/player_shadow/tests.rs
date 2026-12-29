@@ -382,11 +382,12 @@ fn owned_player_walks_into_boxes_and_can_back_out() {
         "{}",
         player.feet
     );
-    let at = physics.entity_pose(id).unwrap().0;
+    let (at, rotation) = physics.entity_pose(id).unwrap();
     assert!(
-        at.distance(Vec3::new(-3357., -2603., 76.)) < 4.,
+        at.distance(Vec3::new(-3357., -2603., 76.)) <= 4.,
         "box at {at}"
     );
+    assert!((rotation * Vec3::Z).z > 0.95, "box tilted at {rotation:?}");
 }
 
 /// A platform moved like a lift or train, its top at height 0.

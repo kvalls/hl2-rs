@@ -29,12 +29,17 @@ fn runtime_children_resolve_their_parents_by_slot_after_reordering() {
         ("OnHitMax".into(), "one,Add,2,0,-1".into()),
         ("OnHitMax".into(), "two,Add,4,0,-1".into()),
     ]);
-    let first = before.spawn_entity(&mut original, template.clone());
-    let second = before.spawn_entity(&mut original, template);
+    let [first, second, deleted] = ["A", "B", "C"].map(|marker| {
+        let mut entity = template.clone();
+        entity.properties.push(("marker".into(), marker.into()));
+        before.spawn_entity(&mut original, entity)
+    });
     before.states[first].origin = Vec3::new(100., 200., 300.);
     before.states[second].parent = Some(Parent::from_local(first, None, Vec3::X, Quat::IDENTITY));
     before.states[second].value = 9.;
     before.send_delayed(second, "Add", "3", 0.125);
+    before.queue[0].caller = deleted;
+    before.states[deleted].killed = true;
     let saved = EntitySnapshot::capture(&original, &before, "testgame", 100, 2).unwrap();
     let data = serde_json::to_vec(&saved).unwrap();
     let block: EntitySnapshot = serde_json::from_slice(&data).unwrap();
@@ -43,14 +48,20 @@ fn runtime_children_resolve_their_parents_by_slot_after_reordering() {
     let mut world = counters(["one", "two"]);
     let mut after = Scene::new(&world);
     let definitions: Vec<_> = block.runtime_entities(&world, "testgame").unwrap().cloned().collect();
-    assert_eq!(definitions.len(), 2);
-    assert_eq!(definitions[0].properties, original.entities[first].properties);
-    let mut slots = [0, 1, 0, 0];
-    for (i, entity) in definitions.into_iter().enumerate().rev() {
-        slots[i+2] = after.spawn_entity(&mut world, entity);
+    assert_eq!(definitions.len(), 3);
+    let mut slots = [0, 1, 0, 0, 0];
+    for i in [2, 0, 1] {
+        assert_eq!(definitions[i].properties, original.entities[i + 2].properties);
+        slots[i + 2] = after.spawn_entity(&mut world, definitions[i].clone());
     }
+    assert_eq!(slots, [0, 1, 3, 4, 2]);
     after.time = 10.;
+    assert!(block.restore_into(&world, &mut after, "testgame", &[0, 1, 4, 2, 3]).is_err());
+    assert!(after.queue.is_empty());
+    assert!(!after.states[slots[deleted]].killed);
     block.restore_into(&world, &mut after, "testgame", &slots).unwrap();
+    assert!(after.states[slots[deleted]].killed);
+    assert_eq!(after.queue[0].caller, slots[deleted]);
     let child = slots[second];
     let parent = slots[first];
     assert_eq!(after.states[child].parent.as_ref().unwrap().entity, parent);
@@ -63,25 +74,6 @@ fn runtime_children_resolve_their_parents_by_slot_after_reordering() {
     assert_eq!(after.states[0].value, 12.);
     assert_eq!(after.states[child].value, 12.);
     assert_eq!(after.states[parent].value, 0.);
-}
-
-#[test]
-fn a_deleted_slot_keeps_the_caller_of_an_already_queued_action() {
-    let (mut world, mut before) = sample();
-    let spawned = world.entities[1].clone();
-    let id = before.spawn_entity(&mut world, spawned);
-    before.queue[0].caller = id;
-    before.states[id].killed = true;
-    before.states[id].visible = false;
-    let block = EntitySnapshot::capture(&world, &before, "testgame", 1, 2).unwrap();
-    let mut after = Scene::new(&world);
-    block.restore_into(&world, &mut after, "testgame", &[0, 1, 2]).unwrap();
-    assert!(after.states[id].killed);
-    assert!(!after.states[id].is_visible());
-    assert_eq!(after.queue[0].caller, id);
-    after.time += 0.125;
-    after.deliver_due(&world, Vec3::ZERO);
-    assert_eq!(after.states[0].value, 12.);
 }
 
 #[test]

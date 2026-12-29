@@ -233,6 +233,7 @@ fn owned_install_pages_tab_in_reading_order() {
         ]
     );
     let gamepad = order(Panel::Gamepad);
+    assert_eq!(gamepad, ["JoyScale", "Autoaim", "WeaponSelection"]);
     let read: Vec<(f32, f32)> = {
         let list = layout_widgets(&res, Panel::Gamepad, page_rect(), &draft, &draft.config);
         gamepad
