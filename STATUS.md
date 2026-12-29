@@ -11,7 +11,13 @@ The first input to change the passer-by's route remains unisolated. No campaign 
 `ONLY=test_manhacks JOBS=1` produced two results on the same fbffb28c Windows package.
 The isolated run failed the hover check at 3700. Both actors were flying, 6.08 units
 above spawn instead of 27.98 in the passing run. Both reached different seats by 5160
-in both reports. The earlier seat failure remains open. See MODLOG for the timing data.
+in both reports. A third run at 8 times speed passed. The first recorded poses of
+the two flying actors preceded tick 3700 by 129, 96 and 159 ticks respectively.
+The earlier seat failure remains open. See MODLOG for the timing data.
+
+The station comparison frames come from separate capture batches. The archived reports
+lack matching samples for the 15 views reviewed. See `docs/playtests.md` for the
+unresolved observations and the separate television throw test. No new retail walk.
 
 All six archived station walk logs ended mid-record and five skipped a host tick at
 a map change. The new walk reader rejects each of them. The buffered writer and the

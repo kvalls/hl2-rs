@@ -71,6 +71,11 @@ No map is finished today.
 
 **d1_trainstation_02**
 
+- In one plaza comparison a police officer appears in retail and the same spot is empty in
+  our view. Two officers share the name `metropolice_plaza`. Time the departure of each
+  individual across separate starts before assigning a duration. The two pictures alone
+  cannot establish how long either stayed.
+
 - People who meet at the plaza bench walk around each other now (replay `test_manhacks`); not watched beside retail.
   Two who stand hull to hull from the start still do not get past each other: neither does Source's own rule, by the SDK.
 - The entrance doors' wood shone too much; changed on 2026-12-28, the views are not compared again.
@@ -80,17 +85,34 @@ No map is finished today.
 
 **d1_trainstation_03**
 
+- The first-floor television test at fbffb28c shows three separate gaps. Both games
+  logged the cord's `Kill` input, yet the cord stayed visible in our capture. The retail
+  throw broke the pane before the later explicit `Break` command, which found no target.
+  Our throw left the pane intact. Only the explicit command broke it. The dark fragments
+  in that control are useful for checking appearance, never as evidence of impact damage.
+- In the archived views the bottle beside the seated man is visible in retail only.
+  The mattress bends around an object in our view and the body at the sofa lies in a
+  different pose. No settling or removal history accompanies those frames.
+- One report shows `npc_flr2_citizen2` seated in six samples between ticks 300 and 979.
+  That is one run. The standing and sitting pictures span separate capture batches.
+  The stairwell by the door bracer also has different sight lines. The states of the
+  door and the armoured car need the event history for the same run as the image.
 - The second half of the raid was never compared.
 - Check again: the armoured car in the street does not drive; `fleeing_citizen_1` stops at (-3904, -4476) and cowers,
   retail's runs on to (-4002, -4135); kicked furniture and cans are silent.
 
 **d1_trainstation_04**
 
+- An open door in one view and a closed one in another cannot show whether either
+  flying camera activated the trigger. Camera paths and trigger times are unpaired.
 - The two armoured cars drive to their second place at the times of retail's event log (path corners 2, 4 and 7 at 5.9, 13.6 and 17.1 s after the start; retail 6.0, 13.2 and 16.1); until 2026-12-29 the second one tipped over in the last bend. Their drive was **not watched** side by side.
 - Check again: the ride in the lift, whose shells no longer collide.
 
 **d1_trainstation_05**
 
+- A clear view shows the rings near the floor in retail and raised in our capture.
+  Compare the animation at the same event time. The desert bird is cut off at the
+  edge of the retail frame. Its absence from our picture leaves its spawn unresolved.
 - Lamarr's jump that starts the failure was not seen in the packaged game yet.
 - The beach with the crows and the Ichthyosaur is there again, but not compared with retail.
 - Never compared: the picture over the view in the teleporter, its lightning, the trails round Alyx, the displays of the
@@ -100,8 +122,10 @@ No map is finished today.
 
 **d1_trainstation_06**
 
-- Whether Kleiner comes along from the lab: by the map files he cannot in retail; not walked there yet.
-- A sprint over the level change: fixed, checked by a unit test only.
+- Session 91 reported that Kleiner stayed behind in retail. Check that the actor is
+  present before departure when interpreting the transfer list in a packaged walk.
+- Sprint transfer has a unit test. The standard route replaces the last step with a
+  wait on arrival. It cannot certify a continuously held sprint across loading.
 - The scraping of broken boards ends now; not compared with retail.
 - Check again: the pallet in the first wagon lies flat, in retail it leans; the scanners in the sky.
 

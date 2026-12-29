@@ -1,5 +1,25 @@
 # MODLOG
 
+## 2026-12-29 - Session 93, record the limits of station comparisons
+
+- **Agent and model** — Codex desktop, `gpt-6.3-astra`. The television captures and
+  event logs came from session 98.
+- **Changed** — Updated the station playtest notes with what the archived views and
+  the controlled television throw show. Kept the forced pane break separate.
+- **Why** — The picture sets combine runs, so label order cannot establish a sequence
+  of movements or the duration of a pause.
+- **Tested how** — Checked 15 labelled views against retained reports. Read both
+  television event logs and reviewed the corresponding image sequences. Replayed
+  `ONLY=test_manhacks JOBS=1 TIMESCALE=8` on the same Windows package as the two
+  earlier runs and compared the first pose records.
+- **Result** — None of the 15 labels had a matching sample in the retained batch reports.
+  At 8 times speed the hover rise was 30.64 units and both seats passed. At 16 times
+  speed the first logged poses for both actors were at ticks 3571 and 3604. At 8 times
+  speed they were at 3541. The check sampled tick 3700 in all three runs.
+- **Still broken or not tested** — A first logged pose does not establish a spawn tick.
+  No synchronized retail motion comparison or new retail walk. No station cleared.
+- **Next** — Check the traces on fresh packaged walks.
+
 ## 2026-12-29 - Session 93, distinguish sprint input from suit activity in walk logs
 
 - **Agent and model** — Codex desktop, `gpt-6.3-astra`, with one reviewer on the same model.
