@@ -1,5 +1,15 @@
 # STATUS
 
+**Session 99 · Apartment window glass (2026-12-29, work in progress).** In a controlled
+`d1_trainstation_03` throw from eye (-4432, -4896, 320), pitch 19.5, yaw -90, the retail TV broke
+`window_flr1rm3_2_breakable` and the bars switched to body 1. In the baseline Rust run the TV
+rebounded. Forcing `ent_fire window_flr1rm3_2_breakable Break` produced black pieces. All six
+still had alpha 255 after 5.78 seconds. The pane is a single brush. Check the bars and falling
+pieces independently. Changes through `6879cdfe` address loose glass after a break only. Build,
+tests, timing and paired pictures of this change **not tested**. Repeat the throw, record the
+break source, check reflections and transparency immediately, then fade at +4 s and removal
+by +5.6 s. Keep a forced break separate from a successful throw. See DESIGN 14z-z99.
+
 Every replay and every walk through a map fails by itself (2026-12-29, owner's decision) when its log names something the
 map asks for in vain that `test-inputs/expected/gaps/<map>.json` does not explain. The walks are a group of the replays
 (`GROUP=walks`, nine maps, 10 minutes); they also fail for what did not load, a dead player, no level change, and
