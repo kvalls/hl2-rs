@@ -4528,6 +4528,18 @@ Source's Sprite shader reads and writes without sRGB unless the material says `$
 - Limits: glass or smoke in front of a sprite no longer dims it. Sprites that blend by alpha (`$spriterendermode` 1, 2, 4, 8) still do so in linear light.
 - Validation: unit tests (which materials, the order of the draws); the opening's beams, street lamps, the sun and a spotlight beside retail; frame time on the plaza, in the lab and in the opening; all replays and pictures.
 
+14z-z56. Close foreground in the world view (2026-12-29)
+
+Set the world camera's near plane to seven world units when it is created. The Source SDK
+(`game/client/view.h`, `game/client/view.cpp`) and the retail client's view setup agree on that
+distance. The existing one-unit plane lets the train window frame, stair railings and cables
+close to the eye hide much more of the view. Keep the separate viewmodel and monitor projections.
+Water reflections already inherit the world lens.
+
+Test points on both sides of the plane, including one away from the centre of the view.
+Compare the train window and lights on station 01, the stair railings on 03 and the cables
+near both monitors on 05 with retail from the same eyes. Check a normal walking view as well.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.
