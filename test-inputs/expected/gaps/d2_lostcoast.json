@@ -23,6 +23,12 @@
     "./models/lostcoast/props_monastery/destroyed_walls03.mdl skin 0: unsafe asset path: ./models/lostcoast/props_monastery/destroyed_walls03.mdl": "Lost Coast comes after Half-Life 2 (owner); not looked at yet",
     "./models/lostcoast/props_monastery/destroyed_walls02.mdl skin 0: unsafe asset path: ./models/lostcoast/props_monastery/destroyed_walls02.mdl": "Lost Coast comes after Half-Life 2 (owner); not looked at yet",
     "./models/props_c17/handrail04_singlerise.mdl skin 0: unsafe asset path: ./models/props_c17/handrail04_singlerise.mdl": "Lost Coast comes after Half-Life 2 (owner); not looked at yet",
-    "./models/props_c17/handrail04_brokensinglerise.mdl skin 0: unsafe asset path: ./models/props_c17/handrail04_brokensinglerise.mdl": "Lost Coast comes after Half-Life 2 (owner); not looked at yet"
+    "./models/props_c17/handrail04_brokensinglerise.mdl skin 0: unsafe asset path: ./models/props_c17/handrail04_brokensinglerise.mdl": "Lost Coast comes after Half-Life 2 (owner); not looked at yet",
+    "npc_fisherman": "Lost Coast comes after Half-Life 2 (owner); not looked at yet"
+  },
+  "inputs": {
+    "env_entity_maker.SetParent:missing-attachment": "Lost Coast comes after Half-Life 2 (owner); not looked at yet",
+    "logic_choreographed_scene.missing-scene:scenes/lostcoast/fisherman_playerdeath.vcd": "Lost Coast comes after Half-Life 2 (owner); not looked at yet",
+    "env_tonemap_controller.BlendTonemapScale": "Lost Coast comes after Half-Life 2 (owner); not looked at yet"
   }
 }

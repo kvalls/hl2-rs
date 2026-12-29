@@ -25,6 +25,12 @@
   },
   "models": {
     "models/props_combine/combine_light001a.mdl: static-prop solid mode Some(2) is unsupported; using render collision fallback": "Episode One comes after Half-Life 2 (owner); not looked at yet",
-    "models/props_combine/combine_light002a.mdl: static-prop solid mode Some(2) is unsupported; using render collision fallback": "Episode One comes after Half-Life 2 (owner); not looked at yet"
+    "models/props_combine/combine_light002a.mdl: static-prop solid mode Some(2) is unsupported; using render collision fallback": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "npc_stalker": "Episode One comes after Half-Life 2 (owner); not looked at yet"
+  },
+  "inputs": {
+    "func_areaportal.Open": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "material_modify_control.StartAnimSequence": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "npc_alyx.EnableAlwaysTransition": "Episode One comes after Half-Life 2 (owner); not looked at yet"
   }
 }

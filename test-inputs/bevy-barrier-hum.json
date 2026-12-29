@@ -4,7 +4,7 @@
   {"tick":200,"label":"at-barrier"},
   {"tick":600,"label":"walk-out","forward":-1},
   {"tick":740,"label":"outside"},
-  {"tick":1000,"label":"return","eye":[-1856,-963,60],"yaw":90,"pitch":0,"forward":1},
+  {"tick":1000,"label":"return","eye":[-1856, -780, 60],"yaw":90,"pitch":0,"forward":1},
   {"tick":1140,"label":"at-barrier-again"},
   {"tick":1540,"label":"leave-again","forward":-1},
   {"tick":1680,"label":"outside-again"},

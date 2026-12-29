@@ -19,6 +19,7 @@
     "vo/episode_1/c17/al_antlionsuphere.wav": "Episode One comes after Half-Life 2 (owner); not looked at yet",
     "vo/episode_1/intro/kl_fellowcitizens17.wav": "Episode One comes after Half-Life 2 (owner); not looked at yet",
     "vo/episode_1/intro/kl_fellowcitizens18.wav": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "vo/episode_1/intro/kl_fellowcitizens19.wav": "Episode One comes after Half-Life 2 (owner); not looked at yet",
     "vo/episode_1/intro/kl_fellowcitizens20.wav": "Episode One comes after Half-Life 2 (owner); not looked at yet",
     "vo/episode_1/intro/kl_fellowcitizens21.wav": "Episode One comes after Half-Life 2 (owner); not looked at yet",
     "vo/episode_1/intro/kl_fellowcitizens22.wav": "Episode One comes after Half-Life 2 (owner); not looked at yet",
@@ -154,6 +155,7 @@
     "vo/npc/female01/ow01.wav": "Episode One comes after Half-Life 2 (owner); not looked at yet",
     "vo/npc/female01/ow02.wav": "Episode One comes after Half-Life 2 (owner); not looked at yet",
     "vo/npc/female01/pain01.wav": "Episode One comes after Half-Life 2 (owner); not looked at yet",
+    "vo/npc/female01/pain02.wav": "Episode One comes after Half-Life 2 (owner); not looked at yet",
     "vo/npc/female01/pain03.wav": "Episode One comes after Half-Life 2 (owner); not looked at yet",
     "vo/npc/female01/pain04.wav": "Episode One comes after Half-Life 2 (owner); not looked at yet",
     "vo/npc/female01/pain05.wav": "Episode One comes after Half-Life 2 (owner); not looked at yet",
@@ -274,5 +276,8 @@
     "weapons/stunstick/stunstick_fleshhit2.wav": "Episode One comes after Half-Life 2 (owner); not looked at yet",
     "weapons/stunstick/stunstick_swing1.wav": "Episode One comes after Half-Life 2 (owner); not looked at yet",
     "weapons/stunstick/stunstick_swing2.wav": "Episode One comes after Half-Life 2 (owner); not looked at yet"
+  },
+  "models": {
+    "npc_strider": "Episode One comes after Half-Life 2 (owner); not looked at yet"
   }
 }

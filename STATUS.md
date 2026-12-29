@@ -1,23 +1,33 @@
 # STATUS
 
+Every replay and every walk through a map fails by itself (2026-12-29, owner's decision) when its log names something the
+map asks for in vain that `test-inputs/expected/gaps/<map>.json` does not explain. The walks are a group of the replays
+(`GROUP=walks`, nine maps, 10 minutes); they also fail for what did not load, a dead player, no level change, and
+whoever walks 8 seconds long on one spot. The build of before the makers' fix fails and names them. See MODLOG
+2026-12-29 and docs/validation.md "Walks".
+
+What the check found is answered: people blink, a scene's cop aims, citizens stay away from the cops' posts, birds keep
+to the places that are switched on, wounds and deaths name who did it, the last level's scripts, materials and solids that
+were missing load. People walk around each other as Source has them do it: nobody is stuck any more at the plaza bench of
+`d1_trainstation_02` (`test_manhacks`). The second armoured car of `d1_trainstation_04` no longer tips over. A dead body
+is drawn whole between two ticks, the likely cause of the owner's odd shots at bodies: **not seen** in the packaged game.
+Barney's 24 health in `d3_c17_09` (`campaign_squad`) are right: that map wounds him itself.
+All 70 gameplay replays, 34 UI replays and nine walks pass (`JOBS=1 python scripts/checks/replays.py`, 25 minutes on a
+Ryzen 7 3700X). Four outcomes were recorded anew, each explained in MODLOG.
+
+Barney's helmet looks like retail's all the way to the control room. Open on the six station maps, in this order: a
+bright spot on the floor of the dark corridor of 01 (seen from (-3586, -506), yaw 17 to 22; not in retail's pictures),
+the citizen led away on 01 who steps aside in front of the door (retail's does not), a shot body beside retail, Kleiner
+over the level change from 05 to 06 in retail, and then every actor, vehicle, poster and animated prop looked at in
+both games.
+
 The station maps have their actors back (2026-12-28, from the owner's playtest). Since the merge of PR #5 nothing was
 made that only a maker names: 111 `npc_maker`s in 18 campaign maps, cops' manhacks, crabs in canisters. That gives the
 crows, Kleiner at the window and later Ravenholm's zombies back. Also: Lamarr and the Ichthyosaur, Breen's poster, both
 armoured cars and the gunships of `d1_trainstation_04`, the two men of the cafeteria, blood on bodies; NPCs, doors and
 props cross level changes, and the picture stands still with the LOADING box meanwhile. A sprint ends after a level
-change, and broken wood stops scraping. Open from his list: shots at dead bodies, the citizen stuck at the plaza bench
-of `d1_trainstation_02`, Barney's helmet beside retail. Run
-`cargo test --locked -p hl2-simulation --lib -- ai::spawn gunship wash`. Read the lines
-`Unimplemented entity input:` at the end of each run's log: they had named the makers. See MODLOG 2026-12-28.
-
-Not merged into main yet: two gameplay replays fail. `test_manhacks`: people who meet face to face beside a bench block
-each other for good (first version of a fix: branch `wip/sidestep-20261228`, one of its tests still fails).
-`campaign_squad`: Barney loses 5 health when he arrives in `d3_c17_09`, cause not known. The other 68 gameplay and all 34
-UI replays pass: `ONLY="test_manhacks campaign_squad" python scripts/checks/replays.py` repeats the two.
-
-Next, before those two replays (owner, 2026-12-28): every replay and every walk through a map fails by itself when its
-log has an `Unimplemented entity input:` line that is not on a recorded list, and the walks take their maps from
-`test-inputs/routes`, so that none is forgotten. Until then somebody has to read those lines.
+change, and broken wood stops scraping. Run `cargo test --locked -p hl2-simulation --lib -- ai::spawn gunship wash`. See
+MODLOG 2026-12-28.
 
 `d1_trainstation_03` can be walked to its exit again (2026-12-27): the woman who looks out of the kitchen on the
 first floor lets the player in. `Deactivate` of a busy goal lets everybody go whom the goal names, also when it never
