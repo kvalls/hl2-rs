@@ -4535,6 +4535,13 @@ In d1_trainstation_01 the ivy across the tracks is an infodecal. Its origin lies
 - Keep the five-unit trace and brush candidate bounds. Share the plane test for impacts and static decals on world faces and brush models. Keep prop fade and overlay ordering separate.
 - Test distances inside, exactly at and beyond the cutoff from both sides, plus a brush inside trace range whose face is too far away. Compare the packaged view across the tracks with retail and check the train's window cracks and the secret door's poster.
 
+14z-z57 follow-up. The Combine camera's green light (2026-12-29)
+
+In d1_trainstation_01 the camera mounts are surrounded by invisible brush entities with grate contents. A projectile ray stops inside one of these boxes even when the player can see the lens. Source SDK `game/server/hl2/npc_combinecamera.cpp` and retail server.dll 0x10353cc0 put the world glow at attachment 2, the model's light. Source SDK `game/client/c_sprite.cpp` uses the visible fraction of the glow proxy. Its default radius is two units in `game/shared/Sprite.cpp`.
+
+- Send only the camera's world glow through the map sprites' visibility query. Keep a short fade history for each lit camera and discard its history when absent. Prepare the same depth data for maps with cameras alone. Leave scanner eyes, photo flashes and gameplay collisions unchanged.
+- Test open, partial and hidden views, disappearing lights and cameras that share a view. Check the original projectile-ray hit, compare the light over the monitor with retail and check an opaque obstruction and a camera seen from behind.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.

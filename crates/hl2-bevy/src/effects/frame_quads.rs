@@ -163,6 +163,7 @@ pub(super) fn env_sprites(
         pose,
         &mut source.quads,
     );
+    source.camera_glows((right, up), elapsed, refresh, open);
 }
 
 /// How much of a glow's proxy (its middle, radius and width over height) is in the open. What

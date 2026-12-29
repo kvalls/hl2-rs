@@ -122,7 +122,7 @@ impl Mode {
 impl Depth {
     pub(crate) fn load(world: &World, materials: &BTreeMap<String, MaterialData>) -> Self {
         let can_be_hidden = |e: &modkit_core::Entity| {
-            matches!(e.class(), "env_sun" | "env_lightglow")
+            matches!(e.class(), "env_sun" | "env_lightglow" | "npc_combine_camera")
                 || hl2_simulation::env_sprite::is_glow(e)
         };
         if !world.entities.iter().any(can_be_hidden) {
@@ -255,6 +255,24 @@ impl Probe<'_> {
 mod tests {
     use super::{Cone, Mask, Mode};
     use glam::{Vec2, Vec3};
+
+    #[test]
+    fn a_camera_alone_requires_glow_depth() {
+        let mut world = modkit_core::World::default();
+        world.surfaces.push(modkit_core::Surface {
+            background: false,
+            material: "wall".into(),
+            vertices: Vec::new(),
+            indices: Vec::new(),
+            lightmap: None,
+            flex_source: None,
+        });
+        assert!(!super::Depth::load(&world, &Default::default()).is_ready());
+        world.entities.push(modkit_core::Entity {
+            properties: vec![("classname".into(), "npc_combine_camera".into())],
+        });
+        assert!(super::Depth::load(&world, &Default::default()).is_ready());
+    }
 
     #[test]
     fn mask_samples_repeat_transforms_and_backfaces() {
