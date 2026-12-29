@@ -153,10 +153,40 @@ No map is finished today.
   movement steps logged 212 consecutive sprint ticks through 35319. On tick
   35320 in 06 the route was waiting, the request and device were off and AUX
   read 68.75. Power recovered to 100. The original route never requested sprint.
+- The packaged held-input check used the original 05 route plus a movement
+  script with one command per tick from 35336 to 35370 inclusive. Each command
+  set only `forward` to 1 and `sprint` to true alongside its tick. This kept
+  the route from inserting its arrival wait until the keys were released.
+  Sprint was requested and active on all 35 ticks, six in 05 through 35341 and
+  29 in 06 from 35342. On 35371 both signals went off. AUX read 94.539 and
+  recovered to 100 by 35461. No position or inventory was set. This checks
+  scripted commands across the transition. Physical keyboard input during the
+  load is **not tested**.
 - The 06 walk lost one HP at each of steps 40 and 52. Both the earlier and
   8fcda181 walk finished at tick 6374 with 98 HP and the same 529 I/O records.
 - The scraping of broken boards ends now; not compared with retail.
 - Check again: the pallet in the first wagon lies flat, in retail it leans; the scanners in the sky.
+
+**What crossed in the station walks**
+
+The six standard 8fcda181 walks reported 69 arrivals. The earlier walks had the
+same counts and classes. On 01 a storage crate's recorded arrival position differed
+by 0.007 units. All arrival records from 02 through 06 matched the earlier walks.
+
+| From | Recorded arrivals |
+| --- | --- |
+| 01 | 38 physics props, four rotating doors and one dynamic prop |
+| 02 | One rotating door |
+| 03 | `citizen_DoorBracer`, `door_bracerProp` and one physics prop |
+| 04 | Alyx and one dynamic prop |
+| 05 | Nine physics props and one rotating door |
+| 06 | Ten physics props |
+
+The 03 report lists ragdoll 793 separately from the physics prop named
+`lady_mattress` (260). Neither appears among arrivals. The report lists no
+rejected candidates or overlap with the transition volume. The play log includes
+changes to nearby objects only. These walks cannot settle eligibility for ragdolls,
+fires, linked physics objects or followers outside the volume.
 
 **d1_canals_01** (begun, waits for the maps above)
 

@@ -1,5 +1,25 @@
 # MODLOG
 
+## 2026-12-29 - Session 93, check a held sprint across 05 to 06
+
+- **Agent and model** — Codex desktop, `gpt-6.3-astra`, with two reviewers on the same model.
+- **Changed** — Recorded the held and released sprint checks, arrival classes on
+  all six walks and the replay results without optional tracing.
+- **Why** — The route starts waiting on arrival. To distinguish loss of suit state
+  from input release we need commands that continue across the level change.
+- **Tested how** — On Windows ran the 8fcda181 package with the original 05
+  route and `--movement-script` for the 35 ticks in `docs/playtests.md`. Read both
+  sides of the transition. Compared the six standard walks with earlier arrivals.
+  Ran `ONLY=test_manhacks JOBS=1` at its new default, then `ONLY=barrier-hum JOBS=1`.
+- **Result** — All 35 ticks had both sprint signals on, including 29 ticks on 06.
+  Both went off at tick 35371 and charge reached 100 at 35461. No position or
+  inventory was set. The six standard routes had 69 arrivals. The plain objective
+  run passed at 8 times speed with a rise of 31.82 units and both rebels seated.
+  All ten barrier samples matched the recorded run exactly.
+- **Still broken or not tested** — No physical keyboard test or new retail comparison.
+  The reports do not identify rejected entities at the transition.
+- **Next** — Verify the host tests and strict lint checks.
+
 ## 2026-12-29 - Session 93, give the objective replay more frames
 
 - **Agent and model** — Codex desktop, `gpt-6.3-astra`, with three reviewers on the same model.

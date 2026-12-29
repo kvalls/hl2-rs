@@ -17,8 +17,9 @@ On 8fcda181 at 16 times speed the first logged pose preceded the same sample by
 99 ticks. Both actors rose only 3.48 units and the check failed. The report still
 showed distinct seats. At 8 times speed on the same package the first pose preceded
 the sample by 168 ticks and the rise was 30.62 units. Both 11,860-tick traces were
-complete. This check defaults to 8. Use `TIMESCALE=16` to investigate the faster
-run. The earlier seat failure remains open.
+complete. This check defaults to 8. With both optional logs off the default passed
+with a rise of 31.82 units and two distinct seats. Use `TIMESCALE=16` to investigate
+the faster run. The earlier seat failure remains open.
 
 The station comparison frames come from separate capture batches. The archived reports
 lack matching samples for the 15 views reviewed. See `docs/playtests.md` for the
@@ -31,6 +32,13 @@ last door inputs. The 8fcda181 package logged all 80 rows and both inputs at 1.2
 All six station routes reached their next maps alive with 89,146 complete rows.
 On 06 the player ended with 98 HP as in the older walk. On 03 step 22 started
 listening 15.56 s after the event. The wait still times out. See `docs/playtests.md`.
+
+The 05 sprint controls used full routes. One released the key on arrival. The
+other sent 35 forward and sprint commands across the transition, six ticks in 05
+and 29 in 06. Both the requested key and suit device stayed active in every one
+of those ticks. AUX recovered to 100 after release. Physical input during loading
+and the native comparison are **not tested**. Arrival lists give no reason for
+excluding an object. Ragdolls, fire, constraints and distant followers remain open.
 
 On Windows the local Git snapshot test
 failed in two temporary directories. Restoring a mocked environment discarded empty
