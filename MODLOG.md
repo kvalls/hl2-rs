@@ -1,5 +1,25 @@
 # MODLOG
 
+## 2026-12-29 - First apartment TV throw verified (session 98)
+
+- **Agent and model** — Codex desktop `gpt-6.3-astra`.
+- **Changed** — Validation of `9f859903` in the combined private release `ADE48C685F7A46EC`.
+  The flat landing correction requires one loaded corner and an approaching center of mass.
+- **Why** — The previous release rebounded into the room. A separate scripted break could only
+  demonstrate the appearance of glass.
+- **Tested how** — On Windows, ran 25 focused unit tests and two owned tests using the simulation
+  test library and cached dependencies. Compared the same pickup, retreat and throw to the earlier
+  release and to the owned game. The new script issued one attack and no break command.
+- **Result** — All 27 passed, including a flat held box and a single follow-up with and without
+  contact prediction. Release TV positions matched the prior build through tick 535. The pane fired
+  its break output at 8.04 s. Six pieces at alpha 128 appeared at tick 536. The TV crossed the glass
+  plane by tick 539, moved outside and came to rest on the ground. All 1,001 play log records read.
+- **Still broken or not tested** — The green TV picture, rotation, shard motion and lighting differ.
+  The two usual startup resource and final duplicate screenshot warnings remained. The scripted
+  throw does not establish a campaign walk, frame cost or other platforms. Wider checks are separate.
+- **Next** — Keep the existing impact and carry controls. Compare other approach angles and spins
+  before extending the rule beyond the second corner on fixed glass.
+
 ## 2026-12-29 - A rotating prop can strike glass twice (session 98)
 
 - **Agent and model** — Codex desktop `gpt-6.3-astra`. Session 92's posters helper supplied the isolated
