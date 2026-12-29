@@ -4528,6 +4528,20 @@ Source's Sprite shader reads and writes without sRGB unless the material says `$
 - Limits: glass or smoke in front of a sprite no longer dims it. Sprites that blend by alpha (`$spriterendermode` 1, 2, 4, 8) still do so in linear light.
 - Validation: unit tests (which materials, the order of the draws); the opening's beams, street lamps, the sun and a spotlight beside retail; frame time on the plaza, in the lab and in the opening; all replays and pictures.
 
+14z-z97. Keep cable smoothing at the edges (2026-12-29)
+
+The black power cord beside the first apartment TV in `d1_trainstation_03` shows bright triangles that
+move as the eye turns. Suppressing only its translucent backing clears them. Source SDK
+`game/client/c_rope.cpp` draws that layer first, covers its centre with the solid cord and omits the
+extra layer under hardware antialiasing. Here the transparent phase runs last. Two ribbons of different
+widths through the same points can cross in depth.
+
+Use the same projected outline for both layers and assign each sample to the centre or the fringe.
+Keep the centre's own texture range, distant minimum width and the single-strip path. With MSAA use
+the main ribbon at full width. Keep this local to rope rendering. Check the strip UVs after movement,
+compare a fixed eye and slow turn with the backing-only control removed, then check wind, MSAA and
+the apartment side view beside retail. Confirm rendering cost and replays before integration.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.
