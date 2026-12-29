@@ -72,9 +72,11 @@ No map is finished today.
 **d1_trainstation_02**
 
 - In one plaza comparison a police officer appears in retail and the same spot is empty in
-  our view. Two officers share the name `metropolice_plaza`. Time the departure of each
-  individual across separate starts before assigning a duration. The two pictures alone
-  cannot establish how long either stayed.
+  our view. Two officers share the name `metropolice_plaza`. In three scripted reloads
+  on fbffb28c, actor 427 at (-2076, -2272) first showed a walk animation at 10.095 s
+  of scene time. The first logged position over two units from the post came at
+  10.290, 10.305 and 10.305 s. One earlier walk also reached that distance at 10.290 s.
+  Repeated retail starts and a matching observation path are **not tested**.
 
 - People who meet at the plaza bench walk around each other now (replay `test_manhacks`); not watched beside retail.
   Two who stand hull to hull from the start still do not get past each other: neither does Source's own rule, by the SDK.
@@ -94,7 +96,8 @@ No map is finished today.
   The mattress bends around an object in our view and the body at the sofa lies in a
   different pose. No settling or removal history accompanies those frames.
 - One report shows `npc_flr2_citizen2` seated in six samples between ticks 300 and 979.
-  That is one run. The standing and sitting pictures span separate capture batches.
+  Two archived walks first record `sit_ground` at 3.375 s after the idle-to-sit
+  animation starts at 1.275 s. The pictures span separate capture batches.
   The stairwell by the door bracer also has different sight lines. The states of the
   door and the armoured car need the event history for the same run as the image.
 - The second half of the raid was never compared.
@@ -124,7 +127,7 @@ No map is finished today.
 
 - Session 91 reported that Kleiner stayed behind in retail. Check that the actor is
   present before departure when interpreting the transfer list in a packaged walk.
-- Sprint transfer has a unit test. The standard route replaces the last step with a
+- Sprint transfer has a unit test. The route replaces the current and remaining steps with a
   wait on arrival. It cannot certify a continuously held sprint across loading.
 - The scraping of broken boards ends now; not compared with retail.
 - Check again: the pallet in the first wagon lies flat, in retail it leans; the scanners in the sky.
@@ -148,8 +151,8 @@ No map is finished today.
 `--play-log` records the player and changes to characters and nearby objects. Each map
 marker precedes that map's first recorded tick. The host tick `k` runs from 1 to the
 report's `render.simulation.host_tick` across a change of level. Scene time `t` can reset.
-`--io-trace` records the map's events. New walk checks require both files from this launch
-and reject skipped ticks, repeats and a truncated last line.
+`--io-trace` records the map's events. New walk checks require both files from this launch.
+They check the play log for skipped ticks, repeats and a truncated last line.
 
 For sprint checks read the last tick before a map marker and the first tick after it.
 `keys` gives the forward and side axes. `sprint` is the requested key. With a suit and

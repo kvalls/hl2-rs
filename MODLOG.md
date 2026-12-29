@@ -1,5 +1,20 @@
 # MODLOG
 
+## 2026-12-29 - Session 93, time the plaza departure in retained runs
+
+- **Agent and model** — Codex desktop, `gpt-6.3-astra`, with one reviewer on the same model.
+- **Changed** — Added observed departure and seating times to `docs/playtests.md`.
+- **Why** — Two plaza officers share a target name. A single view cannot distinguish
+  their departure times or measure variation across runs.
+- **Tested how** — Read the logged poses by entity ID and scene time. Compared one
+  station walk and three `test_manhacks` reloads for 02, and two archived walks for 03.
+  Used the first recorded position more than two horizontal units from the post.
+- **Result** — Actor 427 crossed that threshold 10.290 to 10.305 s into the scene.
+  Actor 834 first played the sitting sequence at 3.375 s in both archived walks.
+- **Still broken or not tested** — Scripted reloads share inputs. Random variation
+  in ordinary play and repeated retail timing are **not tested**.
+- **Next** — Compare with the newly packaged walks.
+
 ## 2026-12-29 - Session 93, record the limits of station comparisons
 
 - **Agent and model** — Codex desktop, `gpt-6.3-astra`. The television captures and
