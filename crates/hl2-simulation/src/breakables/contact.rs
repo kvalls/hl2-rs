@@ -150,7 +150,7 @@ impl Scene {
         }
     }
 
-    /// The compiled mass of a brush that does not move, or the one SetMass gave it.
+    /// The mass of a fixed brush after any SetMass inputs or damaging glass impacts.
     fn brush_mass(&self, world: &World, id: usize) -> Option<f32> {
         let set = self.breakables.masses.get(&id).copied();
         set.or_else(|| {
@@ -225,6 +225,13 @@ fn hit_brush(
     if amount <= 0. {
         return;
     }
+    // Glass changes mass after calculating the damage, even if the pane survives.
+    // A fixed brush has no body to remember that change for the next impact.
+    let glass = brush_material(entity) == super::GLASS;
+    let brush_mass = if glass { 2. } else { mass.max(1.) };
+    if glass && own <= 0. && mass != brush_mass {
+        scene.breakables.masses.insert(id, brush_mass);
+    }
     let body = physics.colliders.get(event.colliders[other]);
     if let Some(body) = body
         .and_then(|c| c.parent())
@@ -234,11 +241,7 @@ fn hit_brush(
             brush: id,
             body,
             velocity: event.pre_velocities[other],
-            // Glass resets its mass to 2 so what breaks it keeps going.
-            brush_mass: match brush_material(entity) {
-                super::GLASS => 2.,
-                _ => mass.max(1.),
-            },
+            brush_mass,
             slices: event.entities[other].is_some_and(|id| slices(world, id)),
         });
     }

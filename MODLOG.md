@@ -62,6 +62,31 @@
 - Next: run `cargo test --locked -p hl2-bevy --lib rendering::ropes`, strict Clippy, replay and
   picture checks, and compare frame times on a rope-heavy view in the combined build.
 
+## 2026-12-29 - Disconnect the apartment TV cord and remember damage to fixed glass
+
+- Agent/model: Codex desktop, `gpt-6.3-astra`, Session 98.
+- Changed: `RopeSpec` retains the entity that starts each link. The host forgets temporary indices during
+  preparation and checks for removal before moving the endpoints or testing for rest. The two material
+  strips share one removal check. Installing them no longer needs a temporary list. Separately, a
+  positive impact on fixed glass now leaves its mass at 2 kg for later hits. Breaking removes the override.
+- Why: pulling the first-floor TV away from its outlet sent Kill to its rope in both games. Only our
+  cord stretched after the screen went dark. The BSP has a filtered trigger around the set and no
+  physical cable joint to it. Source SDK `game/server/func_break.cpp` sets mass before applying damage.
+  We used that mass for an object passing through, then forgot it if the pane survived.
+- Tested how: controlled `d1_trainstation_03` pickup and throw in the Windows release package before
+  changes, in retail and in a combined diagnostic build through `64e36f85`. Compared images, event logs
+  and release poses. Rejected incomplete early draws and repeated after 330 extra ticks. Also varied
+  spin in an isolated owned-map physics test. Rope formatting, architecture and diff checks passed.
+- Result: the cord disappears after Kill in the warmed preview. The TV struck the pane for 10 of
+  15 health, bounced onto the table and left the pane intact. Retail broke it. A later explicit
+  Break worked in ours. The impact mass change in `d6237b85` affects subsequent hits only.
+- Still broken or **not tested**: first throw, exact native spin, a second impact on this pane,
+  the later mass change in a package, new unit tests, Clippy, frame cost and replays remain open.
+  No campaign walk or other platform tested here.
+- Next: run `cargo test --locked -p hl2-simulation -p hl2-bevy --lib ropes` and
+  `cargo test --locked -p hl2-simulation --lib breakables::contact`. Check the first and second
+  contact impulses and spin against retail before changing the event rules.
+
 ## 2026-12-29 - Glows and beams are as bright as retail's
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`), session 91. No subagents.

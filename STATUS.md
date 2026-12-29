@@ -22,6 +22,22 @@ and the corrected view. The camera, textures and wind were checked separately. F
 comparison see MODLOG. Pending combined tests, strict Clippy, replays and timing. This does not
 verify that the cord detaches when the TV moves or that the map plays through.
 
+**Session 98 (2026-12-29), apartment TV.** In `d1_trainstation_03` stand at feet
+(-4432, -4896, 256), yaw -90, looking down 19.5 degrees. Use `prop_flr1tv4_body`, lift to 6 degrees
+above horizontal, back up for 16 ticks, let go of movement for 30 ticks and press primary attack.
+The release eye was (-4432, -4844.90, 320.03) in both games. Retail removed the cord and the TV
+shattered `window_flr1rm3_2_breakable`. In the earlier Windows package the cord stayed visible
+after Kill and the set bounced onto the table. Only a later explicit Break removed the pane.
+One shorter retreat failed to break it in retail too. A recording with no executed movement was
+rejected. These are controlled comparisons. The combined Windows preview `fa27d0d41f7ad9ba`
+includes the cord fix through `64e36f85`. Initial frames were missing scenery. With a 4.95 s
+lead-in, the cord was present before Use and gone after Kill. Both preview throws hit the same pane
+for 10 of 15 health. The throw records precede a truncated final log row. An isolated physics
+test varied initial spin from 0 to 3.2 degrees/s and changed the result from 20 damage to 10.
+The later fixed-glass mass change in `d6237b85` is **not tested** in a package. Only one collision
+with the pane was reported. Compare angular velocity and successive contact impulses before
+adjusting the throw. An ordinary playthrough remains **not tested** here.
+
 Every replay and every walk through a map fails by itself (2026-12-29, owner's decision) when its log names something the
 map asks for in vain that `test-inputs/expected/gaps/<map>.json` does not explain. The walks are a group of the replays
 (`GROUP=walks`, nine maps, 10 minutes); they also fail for what did not load, a dead player, no level change, and
