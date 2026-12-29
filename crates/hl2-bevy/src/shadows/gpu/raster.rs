@@ -261,12 +261,14 @@ fn alpha_group(
             let w = u32::from(i.width);
             let h = u32::from(i.height);
             let (format, bytes_per_row) = match i.pixel_format {
-                vtf::GpuFormat::Rgba8 => (TextureFormat::Rgba8Unorm, 4 * w),
+                vtf::GpuFormat::Rgba8 | vtf::GpuFormat::Rgba8Mips(_) => {
+                    (TextureFormat::Rgba8Unorm, 4 * w)
+                }
                 vtf::GpuFormat::Bc1 => (TextureFormat::Bc1RgbaUnorm, 8 * w.div_ceil(4)),
                 vtf::GpuFormat::Bc2 => (TextureFormat::Bc2RgbaUnorm, 16 * w.div_ceil(4)),
                 vtf::GpuFormat::Bc3 => (TextureFormat::Bc3RgbaUnorm, 16 * w.div_ceil(4)),
             };
-            (w, h, format, bytes_per_row, i.data.as_slice())
+            (w, h, format, bytes_per_row, i.top_level())
         });
     let size = Extent3d {
         width: w,

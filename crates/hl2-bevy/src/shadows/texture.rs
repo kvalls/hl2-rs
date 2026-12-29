@@ -180,13 +180,7 @@ impl Textures {
                 .alphas
                 .get(&surface.material)
                 .map(|(picture, opacity)| {
-                    let rgba = match picture.pixel_format {
-                        vtf::GpuFormat::Rgba8 => {
-                            std::borrow::Cow::Borrowed(picture.data.as_slice())
-                        }
-                        _ => std::borrow::Cow::Owned(picture.to_rgba8()),
-                    };
-                    (picture.width, picture.height, rgba, *opacity)
+                    (picture.width, picture.height, rgba_level(picture), *opacity)
                 });
             let alpha = decoded.as_ref().map(|(w, h, rgba, opacity)| {
                 move |uv: glam::Vec2| sample_rgba_alpha(*w, *h, rgba, uv) * *opacity
@@ -222,6 +216,15 @@ impl Textures {
     }
 }
 
+fn rgba_level(picture: &vtf::GpuImage) -> std::borrow::Cow<'_, [u8]> {
+    match picture.pixel_format {
+        vtf::GpuFormat::Rgba8 | vtf::GpuFormat::Rgba8Mips(_) => {
+            std::borrow::Cow::Borrowed(picture.top_level())
+        }
+        _ => std::borrow::Cow::Owned(picture.to_rgba8()),
+    }
+}
+
 fn sample_rgba_alpha(width: u16, height: u16, rgba: &[u8], uv: glam::Vec2) -> f32 {
     let (w, h) = (u32::from(width).max(1), u32::from(height).max(1));
     let x = (uv.x.rem_euclid(1.) * w as f32) as u32 % w;
@@ -233,9 +236,6 @@ fn sample_rgba_alpha(width: u16, height: u16, rgba: &[u8], uv: glam::Vec2) -> f3
 /// A texture's alpha at a repeating texture coordinate (nearest texel).
 #[cfg(test)]
 pub(super) fn texel_alpha(picture: &vtf::GpuImage, uv: glam::Vec2) -> f32 {
-    let rgba = match picture.pixel_format {
-        vtf::GpuFormat::Rgba8 => std::borrow::Cow::Borrowed(picture.data.as_slice()),
-        _ => std::borrow::Cow::Owned(picture.to_rgba8()),
-    };
+    let rgba = rgba_level(picture);
     sample_rgba_alpha(picture.width, picture.height, &rgba, uv)
 }

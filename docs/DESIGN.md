@@ -4542,6 +4542,11 @@ Two independent changes, checked separately.
 - World water should follow the same per-view BSP visibility as other map surfaces. The reflection camera already tests whether to render a reflection, independently of whether a surface itself belongs in the view. Use the existing visibility component on the water mesh so each active camera tests its bounds. Keep miniature sky water on its own layer. Preserve the existing fallback for missing visibility data and cameras inside solid.
 - Test that top and bottom surfaces participate while sky water stays separate. Check the two teleport destinations on Station 05 with the installed BSP, including a view from below the water. Compare the dunes and both sides of the water with retail. Recheck monitor and fallback visibility tests.
 
+Follow-up on frosted doors
+
+- The normal map on Station 03's glass reduces the alpha of each smaller level. This reduces both refraction and reflection with distance. Keep the authored levels for static Refract normal maps on the parallel map load path. Store the levels together in the existing texture buffer so the base, mask and aliases share one decode, budget charge and upload. Preserve the existing picmip policy, block compression, animated textures and late loads. CPU texel reads and silhouette passes still see the top level only.
+- Test ordering and alpha, byte accounting, single-level fallback, deduplication and the GPU descriptor. Check the installed glass close up and from the stairwell. Compare the two panes with retail and check a moving refractive material separately.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.
