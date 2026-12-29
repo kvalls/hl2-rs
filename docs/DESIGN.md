@@ -4562,6 +4562,37 @@ Two independent changes, checked separately.
 - Reuse vertex colour RGB and expose only the existing light rows to the vertex stage. Leave morph targets on the default pose path. Keep fragment lighting on macOS, where skinned morph prepasses with motion vectors previously exhausted Metal vertex buffer slots when the storage buffers were visible there.
 - Test open and solid neighboring leaves, slanted boundaries, sharing within a leaf, material choice, and unchanged special draws. Compare the blast window and tube on 05, the bars on 03 and the spotlit doors on 01, 04 and 06 with retail. Check packaged shaders, character movement, replays and frame costs before release.
 
+14z-z56. Close foreground and overlapping wall marks (2026-12-29)
+
+Set the world camera's near plane to seven world units when it is created. The Source SDK
+(`game/client/view.h`, `game/client/view.cpp`) and the retail client's view setup agree on that
+distance. The existing one-unit plane lets the train window frame, stair railings and cables
+close to the eye hide much more of the view. Keep the separate viewmodel and monitor projections.
+Water reflections already inherit the world lens.
+
+Test points on both sides of the plane, including one away from the centre of the view.
+Compare the train window and lights on station 01, the stair railings on 03 and the cables
+near both monitors on 05 with retail from the same eyes. Check a normal walking view as well.
+
+The retail world renderer draws BSP overlays before static decals. For the translucent
+lightmapped posters on station 06 it reuses a draw group on each subsequent use of a material
+and lightmap pair. Register pairs in first-use order at load time, including isolated pieces.
+Within a pair, the renderer prepends each mark to its draw list, so the earliest placement
+on the same face comes out on top. Where a BSP overlay and an infodecal share paint, include
+both in the existing group with a common sort centre and draw the overlay underneath.
+Leave isolated overlays and decals in their normal batches. Ordering among BSP overlays
+themselves, differences in lightmap packing and other vertex formats remain separate questions.
+
+Test a material used on two stacks, a change of lightmap page, and a poster covering an
+overlay. Compare both station 06 stacks and single posters and the station 03 ivy beside
+retail, and run the existing angle sweep over the canal graffiti.
+
+On a live map edit, identical triangles may acquire a different draw order or shared bounds.
+Include both in the surface comparison on the worker and when cutting faces from the live
+map. A new draw takes the same material sort bias as at load. Test a change of order or
+bounds without moving any vertices, moving into or out of a group, and an unchanged stack.
+Compare a live change and a reload with matching content.
+
 14z-z58. Water in separate visible areas
 
 - World water should follow the same per-view BSP visibility as other map surfaces. The reflection camera already tests whether to render a reflection, independently of whether a surface itself belongs in the view. Use the existing visibility component on the water mesh so each active camera tests its bounds. Keep miniature sky water on its own layer. Preserve the existing fallback for missing visibility data and cameras inside solid.

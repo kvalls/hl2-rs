@@ -63,7 +63,21 @@ pub(crate) struct Extended {
     /// The live brush models of those, by the ones they have in the map.
     pub(crate) copies: BTreeMap<usize, usize>,
     /// Surfaces drawn in an order of their own (static decals over one another).
-    pub(crate) layered: BTreeSet<usize>,
+    layered: BTreeMap<usize, DecalLayer>,
+}
+
+impl Extended {
+    pub(crate) fn at_load(map: &crate::assets::LoadedMap) -> Self {
+        let start = map.world.surfaces.len() - map.decal_layers.len();
+        Self {
+            layered: (start..).zip(map.decal_layers.iter().copied()).collect(),
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn layer(&self, surface: usize) -> Option<DecalLayer> {
+        self.layered.get(&surface).copied()
+    }
 }
 
 /// What the host's draws need to follow.
@@ -103,7 +117,7 @@ impl Gameplay {
         let props = props_that_go(&self.world, &new.props[0])?;
         let coming = new.lineup.kept.iter().filter(|k| k.is_none()).count();
         self.check_capacity(coming + new.returning.len(), spawn_limit())?;
-        let cut = self.cut_faces(new)?;
+        let cut = self.cut_faces(new, extended)?;
         let mut follow = Followup::default();
         let mut brushes = Vec::new();
         let mut returned = Vec::new();
@@ -120,7 +134,7 @@ impl Gameplay {
                 let layer = faces.layer;
                 let index = add_faces(world, faces, &extended.layered);
                 if let Some(layer) = layer {
-                    extended.layered.insert(index);
+                    extended.layered.insert(index, layer);
                     follow.layers.push((index, layer));
                 }
                 surfaces.insert(index);
@@ -193,9 +207,16 @@ impl Gameplay {
     }
 
     /// The surfaces that lose triangles, as they will be.
-    fn cut_faces(&self, new: &mut Prepared) -> Result<Vec<(usize, Surface)>, String> {
+    fn cut_faces(
+        &self,
+        new: &mut Prepared,
+        extended: &Extended,
+    ) -> Result<Vec<(usize, Surface)>, String> {
         let surfaces = self.world.surfaces.iter().enumerate();
-        let cut = surfaces.filter_map(|(i, surface)| Some((i, new.removed.take(surface)?)));
+        let cut = surfaces.filter_map(|(i, surface)| {
+            let layer = extended.layer(i);
+            Some((i, new.removed.take_layer(surface, layer)?))
+        });
         let cut = cut.collect();
         match new.removed.count() {
             0 => Ok(cut),
@@ -367,13 +388,19 @@ fn gone(prop: &ModelInstance) -> ModelInstance {
 
 /// Puts new faces on the map, on a surface that draws the same way if there is one; returns
 /// its index.
-fn add_faces(world: &mut World, faces: NewFaces, layered: &BTreeSet<usize>) -> usize {
+fn add_faces(world: &mut World, faces: NewFaces, layered: &BTreeMap<usize, DecalLayer>) -> usize {
     let key = faces.surface.key();
     let probe = |i: &usize| world.surface_cubemap_probes.get(i).copied();
-    let mut same = (0..world.surfaces.len()).filter(|i| {
-        world.surfaces[*i].key() == key && !layered.contains(i) && probe(i) == faces.probe
+    // A layer needs its own draw. An empty slot from an earlier edit can be reused
+    // when it has exactly the same order and shared bounds.
+    let same = (0..world.surfaces.len()).find(|i| {
+        let surface = &world.surfaces[*i];
+        (faces.layer.is_none() || surface.indices.is_empty())
+            && surface.key() == key
+            && layered.get(i).copied() == faces.layer
+            && probe(i) == faces.probe
     });
-    if let Some(index) = same.next().filter(|_| faces.layer.is_none()) {
+    if let Some(index) = same {
         append(&mut world.surfaces[index], &faces.surface);
         return index;
     }

@@ -76,7 +76,8 @@ pub(super) fn spawn(
         msaa,
         Projection::Perspective(PerspectiveProjection {
             fov: 2. * ((75f32.to_radians() / 2.).tan() / (4. / 3.)).atan(),
-            near: 1.,
+            // Source SDK game/client/view.h, VIEW_NEARZ for the world view.
+            near: 7.,
             far: 32000.,
             ..default()
         }),
@@ -95,4 +96,31 @@ pub(super) fn spawn(
             crate::loose_models::LAYER,
         ]),
     ));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FlyCamera, Options, spawn};
+    use bevy::camera::CameraProjection;
+    use bevy::prelude::{Projection, Vec3, Vec4, With, World};
+
+    #[test]
+    fn world_clips_at_seven_units_of_forward_depth() {
+        let (options, _) = Options::parse_from(Vec::new(), Default::default()).unwrap();
+        let mut world = World::new();
+        spawn(&mut world.commands(), None, &options, Vec3::ZERO, 0.);
+        world.flush();
+        let mut camera = world.query_filtered::<&Projection, With<FlyCamera>>();
+        let Projection::Perspective(lens) = camera.single(&world).unwrap() else {
+            panic!("expected a perspective world view");
+        };
+        let projection = lens.get_clip_from_view();
+        for x in [0., 2.] {
+            // Off centre the nearer point is over seven units from the eye.
+            let near = projection * Vec4::new(x, 0., -6.99, 1.);
+            let far = projection * Vec4::new(x, 0., -7.01, 1.);
+            assert!(near.z > near.w);
+            assert!(far.z < far.w);
+        }
+    }
 }
