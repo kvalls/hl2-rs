@@ -1,5 +1,24 @@
 # MODLOG
 
+## 2026-12-29 - Session 93, check what the walk samples cover
+
+- **Agent and model** — Codex desktop, `gpt-6.3-astra`, with three reviewers on the same model.
+- **Changed** — Documented the intervals missed by the station reports, the 03 timeout,
+  observations on arrival at 06 and the separate replay timing experiment.
+- **Why** — The selected report samples omitted a luggage scene and a group of crows.
+  A successful change of map also concealed a missed event on the route.
+- **Tested how** — On Windows ran the 8fcda181 package with `GROUP=walks JOBS=1`
+  and `ONLY=walk_d1_trainstation_01` through `05` separately. Compared the host tick,
+  I/O, report and actor logs. Repeated `ONLY=test_manhacks JOBS=1 TIMESCALE=16`.
+- **Result** — All five routes reached their next maps alive. All 524 I/O records on
+  03 matched the earlier run, including the barrier's removal before step 22.
+  The new 16 times replay failed the hover check after 99 ticks since the first
+  logged poses. Both actors reached their seats before the sample. All 11,860
+  play log rows were complete and in order.
+- **Still broken or not tested** — A change of pose cannot establish visibility.
+  The first 05 walk had no sprint input. No new retail walk or paired video.
+- **Next** — Finish 06, run the two sprint controls and compare slower replays.
+
 ## 2026-12-29 - Session 93, check scene clocks and both sprint readings
 
 - **Agent and model** — Codex desktop, `gpt-6.3-astra`, with three reviewers on the same model.

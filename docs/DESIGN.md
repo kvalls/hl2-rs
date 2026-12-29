@@ -4551,6 +4551,19 @@ Keep the axes unchanged. Test a request with an idle device, unavailable suit st
 and release after a map change. Compare the outgoing and incoming ticks in walk logs.
 The first active tick after loading cannot by itself prove what happened during loading.
 
+14z-z62. Reproduce the objective replay at two simulation speeds (2026-12-29)
+
+The simulation evaluates the test script at host ticks. The objective plugin can see the
+result on a later frame and submit a command for another frame. At 16 times speed the
+first pose of a pair of actors varied by 33 ticks between two runs of the same package.
+The check at tick 3700 passed in one and failed in the other.
+
+Compare runs at 8 and 16 times speed, with and without optional logs. Keep every input,
+sample tick, placement, height and seat assertion. If the slower control holds, use 8 as
+the default only for this check, as allowed by step 1b. Print the effective speed and
+keep explicit `TIMESCALE` values for reproductions. Preserve the failing run. Any missed
+seat remains a failure. This does not impose a deterministic frame clock on the host.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.

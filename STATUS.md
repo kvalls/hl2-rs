@@ -13,15 +13,23 @@ The isolated run failed the hover check at 3700. Both actors were flying, 6.08 u
 above spawn instead of 27.98 in the passing run. Both reached different seats by 5160
 in both reports. A third run at 8 times speed passed. The first recorded poses of
 the two flying actors preceded tick 3700 by 129, 96 and 159 ticks respectively.
-The earlier seat failure remains open. See MODLOG for the timing data.
+On 8fcda181 at 16 times speed the first logged pose preceded the same sample by
+99 ticks. Both actors rose only 3.48 units and the check failed. The report still
+showed distinct seats. All 11,860 ticks were logged once. Keep the 16 times run
+for diagnosis. The earlier seat failure remains open.
 
 The station comparison frames come from separate capture batches. The archived reports
 lack matching samples for the 15 views reviewed. See `docs/playtests.md` for the
 unresolved observations and the separate television throw test. No new retail walk.
 
 All six archived station walk logs ended mid-record and five skipped a host tick at
-a map change. The new walk reader rejects each of them. The buffered writer and the
-last I/O drain await packaged verification. On Windows the local Git snapshot test
+a map change. The new walk reader rejects each of them. On the first 80 ticks of
+`bevy-door-inputs.json`, the earlier package left 74 complete rows and lost the
+last door inputs. The 8fcda181 package logged all 80 rows and both inputs at 1.20 s.
+The first five station routes reached their next maps alive. On 03 step 22 started
+listening 15.56 s after the event. The wait still times out. See `docs/playtests.md`.
+
+On Windows the local Git snapshot test
 failed in two temporary directories. Restoring a mocked environment discarded empty
 inherited Git settings for child processes. Reusing the snapshot's Git helper
 fixed this. All non-skipped tests passed again with the original environment.

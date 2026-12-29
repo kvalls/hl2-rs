@@ -62,6 +62,11 @@ No map is finished today.
 
 **d1_trainstation_01**
 
+- The `luggage` sample in the 8fcda181 walk is at 107.070 s. The scene starts at
+  107.44 s and the cop's sequence begins at 107.610 s. By the next sample at
+  120.135 s it is over. The play log carries the clip name and body yaw but no arm
+  or weapon direction. The report's `blink` fields belong to cameras. Neither the
+  cop's aim nor the passengers' eyelids can be judged from these samples.
 - Barney's helmet: two faults fixed, compared with retail on 2026-12-29: the same.
 - The flight of `trainstation_scanner_1` and the police of `cop_spawner_1` were never looked at.
 - What the passengers say and do on Use was never compared.
@@ -75,7 +80,8 @@ No map is finished today.
   our view. Two officers share the name `metropolice_plaza`. In three scripted reloads
   on fbffb28c, actor 427 at (-2076, -2272) first showed a walk animation at 10.095 s
   of scene time. The first logged position over two units from the post came at
-  10.290, 10.305 and 10.305 s. One earlier walk also reached that distance at 10.290 s.
+  10.290, 10.305 and 10.305 s. The earlier walk and the 8fcda181 walk both reached
+  that distance at 10.290 s.
   Repeated retail starts and a matching observation path are **not tested**.
 
 - People who meet at the plaza bench walk around each other now (replay `test_manhacks`); not watched beside retail.
@@ -96,16 +102,23 @@ No map is finished today.
   The mattress bends around an object in our view and the body at the sofa lies in a
   different pose. No settling or removal history accompanies those frames.
 - One report shows `npc_flr2_citizen2` seated in six samples between ticks 300 and 979.
-  Two archived walks first record `sit_ground` at 3.375 s after the idle-to-sit
+  Two archived walks and the 8fcda181 walk first record `sit_ground` at 3.375 s after the idle-to-sit
   animation starts at 1.275 s. The pictures span separate capture batches.
   The stairwell by the door bracer also has different sight lines. The states of the
   door and the armoured car need the event history for the same run as the image.
+- Step 22 of the 03 walk began listening at 41.220 s for the barrier's removal.
+  Its only `brush_breakin_blockplayer1.Kill` input had already arrived at 25.66 s.
+  The nine-second timeout occurred in the previous walk and at 8fcda181. All 524
+  I/O lines matched. Reaching the exit does not verify that the player saw the break-in.
 - The second half of the raid was never compared.
 - Check again: the armoured car in the street does not drive; `fleeing_citizen_1` stops at (-3904, -4476) and cowers,
   retail's runs on to (-4002, -4135); kicked furniture and cans are silent.
 
 **d1_trainstation_04**
 
+- At 8fcda181 the report has 18 position and speed samples for vehicle 173 and 11
+  for 478. Both moved. The report has no vehicle orientation and the play log records
+  the drivers' poses. Neither establishes that the second vehicle stayed upright.
 - An open door in one view and a closed one in another cannot show whether either
   flying camera activated the trigger. Camera paths and trigger times are unpaired.
 - The two armoured cars drive to their second place at the times of retail's event log (path corners 2, 4 and 7 at 5.9, 13.6 and 17.1 s after the start; retail 6.0, 13.2 and 16.1); until 2026-12-29 the second one tipped over in the last bend. Their drive was **not watched** side by side.
@@ -113,6 +126,12 @@ No map is finished today.
 
 **d1_trainstation_05**
 
+- The 8fcda181 walk has no report sample between 422.445 and 498.630 s. During
+  that gap the play log records `lamarr` under two IDs and ten `crows` from
+  452.910 to 455.925 s, then `lab_crow` from 456.030 to 459.525 s. No `crow_kill`
+  record was found. Appearance and disappearance in a log do not establish visibility.
+  Each of the eight rings keeps one recorded origin height. The rendered height of
+  the moving parts still needs a visual comparison.
 - A clear view shows the rings near the floor in retail and raised in our capture.
   Compare the animation at the same event time. The desert bird is cut off at the
   edge of the retail frame. Its absence from our picture leaves its spawn unresolved.
@@ -125,8 +144,9 @@ No map is finished today.
 
 **d1_trainstation_06**
 
-- Session 91 reported that Kleiner stayed behind in retail. Check that the actor is
-  present before departure when interpreting the transfer list in a packaged walk.
+- Session 91 reported that Kleiner stayed behind in retail. In the 8fcda181 walk
+  his actor 1213 was still present before departure. The arrivals list contained
+  nine physics props and one rotating door. No NPC crossed in this walk.
 - Sprint transfer has a unit test. The route replaces the current and remaining steps with a
   wait on arrival. It cannot certify a continuously held sprint across loading.
 - The scraping of broken boards ends now; not compared with retail.
