@@ -32,10 +32,17 @@ Staging must preserve all slots since SetParent can pick a deleted namesake. It 
 global keys before installing them.
 The staged scene now arms the saved-game reason for surviving logic autos. No installed campaign
 auto has an `OnLoadGame` connection. Recurring and spent `OnMapSpawn` actions still matter.
-Autosave and reload decisions have no live callers. No save command, slot, map load or UI is enabled.
+Autosave, first player touch and reload decisions have no live callers. No save command, slot,
+map load or UI is enabled.
 Release code `cbd37e0a` passed audio-scenes, entities-weapons, crowbar-surfaces and the packaged
 Station 03, 04 and 05 walk checks. Station 03 still gave up on the break-in after nine seconds
 at step 22. Known gaps include autosave, portal inputs and scene targets. No map is cleared here.
+At eye (3608, 1576, −437) looking down 45 degrees on `d1_canals_06`, a missed crowbar swing
+produced a splash in the package and retail. A dry miss 20 units higher in the package had no
+splash or splash cue. The first one-frame retail input produced no visible swing. A six-frame
+press did. The package spray has a much brighter center and more visible straight edges.
+The eight spray particles lack the near fade from 16 to 64 units of forward depth. Test its
+effect separately without changing the ripple or the streaks.
 
 Every replay and every walk through a map fails by itself (2026-12-29, owner's decision) when its log names something the
 map asks for in vain that `test-inputs/expected/gaps/<map>.json` does not explain. The walks are a group of the replays

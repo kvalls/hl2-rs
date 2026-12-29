@@ -1,5 +1,26 @@
 # MODLOG
 
+## 2026-12-29 - First player touch and a controlled crowbar miss
+
+- Agent/model — Codex desktop, `gpt-6.3-astra`, session 94 including the water reviewer.
+- Changed — Model one player touch for `trigger_autosave` in the disconnected save module.
+  Separate the request to start a new level unit from the decision to capture a dangerous save.
+- Why — A non-player does not consume the trigger. A player with insufficient health can consume
+  it and still start a new unit. A timed brush updates the deadline without replacing the commit
+  health threshold of a pending candidate.
+- Tested how — Checked the SDK and static retail server paths and added three touch tests.
+  For the earlier water change, compared a crowbar miss in the release build and the installed
+  game at (3608, 1576, −437), yaw 0, pitch 45 degrees down on `d1_canals_06`. Repeated the
+  packaged miss 20 units higher. Examined reports before and after the tick 120 swing.
+- Result — Both packaged runs showed one shot, zero hits, zero impact decals and no failed audio
+  requests. Only the wet miss added `Physics.WaterSplash` after the swing cue. Retail's one-frame
+  press immediately after unpausing produced no visible swing. A six-frame press did, showing
+  a bright center with a translucent plume. The package saturated a larger area in both samples.
+- Still open — Both package runs were muted. Exact animation time, equal exposure, audible gain,
+  contacts against submerged targets, slime and ordinary play are **not tested**. Touch decisions
+  still need a working save system before they can be connected to the scene.
+- Next — Test the camera-depth fade on the spray while preserving the other splash particles.
+
 ## 2026-12-29 - Installed suites, packaged controls and saved parent order
 
 - Agent/model — Codex desktop, `gpt-6.3-astra`, session 94 including the independent reviewers.
