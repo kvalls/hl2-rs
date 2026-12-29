@@ -181,6 +181,14 @@ class Walks(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "play log line 3:"):
             walks.treading(iter([first, one, '{"k":2\n']), last_tick=2)
 
+    def test_invalid_scene_time_cannot_hide_someone_walking_in_place(self):
+        start = ['{"map":"first"}\n', '{"k":1,"t":0,"a":[[2,"npc","","walk",0,[0,0,0],0]]}\n']
+        self.assertIn("first", walks.treading(start + ['{"k":2,"t":9}\n'], last_tick=2))
+        for stamp in ("null", "true", '"9"', "NaN", "1e999", "-Infinity"):
+            end = '{"k":2,"t":' + stamp + '}\n'
+            with self.subTest(stamp=stamp), self.assertRaisesRegex(ValueError, "line 3 has invalid scene time"):
+                walks.treading(start + [end], last_tick=2)
+
     def test_a_walk_cannot_reuse_old_traces_or_opt_out_of_tick_checks(self):
         report = self.report(self.LEFT)
         name = "walk_d1_a_01"

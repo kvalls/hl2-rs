@@ -68,6 +68,9 @@ def play_rows(play_log: Iterable[str], last_tick: int | None) -> Iterable[dict]:
                 marker = False
                 if type(row.get("k")) is not int or row["k"] != tick:
                     raise ValueError(f"play log line {number} expected tick {tick}, got {row.get('k')!r}")
+                now = row.get("t")
+                if type(now) not in (int, float) or not math.isfinite(now):
+                    raise ValueError(f"play log line {number} has invalid scene time {now!r}")
         yield row
     if marker:
         raise ValueError("play log ended with a map marker")

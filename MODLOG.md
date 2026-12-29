@@ -1,5 +1,20 @@
 # MODLOG
 
+## 2026-12-29 - Session 93, check scene clocks and both sprint readings
+
+- **Agent and model** — Codex desktop, `gpt-6.3-astra`, with three reviewers on the same model.
+- **Changed** — Reject invalid scene times in new walk logs. Exercise both directions
+  of disagreement between the sprint request and the suit's device in the writer test.
+- **Why** — A nonfinite timestamp made a nine-second wait disappear from the check
+  for walking in place. Testing just the idle device would miss a constant false value.
+- **Tested how** — On Windows ran `python3 -m unittest discover -s scripts/checks`
+  and the architecture check. The new example covers a real nine-second wait and
+  six invalid times. Scene clocks can still reset on a level change.
+- **Result** — 232 Python tests passed and 17 skipped. Architecture passed.
+- **Still broken or not tested** — The writer test is **not tested** at this checkpoint.
+  The archived reader still tolerates incomplete historical logs.
+- **Next** — Run the writer and scheduling tests and verify the packaged transitions.
+
 ## 2026-12-29 - Session 93, time the plaza departure in retained runs
 
 - **Agent and model** — Codex desktop, `gpt-6.3-astra`, with one reviewer on the same model.

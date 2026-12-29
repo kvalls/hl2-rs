@@ -238,6 +238,7 @@ fn write(mut log: ResMut<PlayLog>, simulation: Res<Simulation>, game: Option<Res
 mod tests {
     use super::*;
     use bevy::ecs::schedule::{LogLevel, ScheduleBuildSettings, Schedules};
+    use hl2_simulation::suit_power::Device;
     use modkit_core::{Entity, World};
 
     #[test]
@@ -286,6 +287,14 @@ mod tests {
             .insert_resource(PlayLog::create(&path).unwrap())
             .add_systems(FixedUpdate, write);
         for tick in [0, 1, 1, 2, 2] {
+            // Deliberately separate the key and the power state in both directions.
+            app.world_mut()
+                .resource_mut::<Gameplay>()
+                .scene
+                .flashlight
+                .power()
+                .unwrap()
+                .set(Device::Sprint, tick == 1, 0.);
             let mut sim = app.world_mut().resource_mut::<Simulation>();
             sim.host_tick = tick;
             sim.input.sprint = tick == 2;
@@ -315,10 +324,13 @@ mod tests {
         assert_eq!(rows.len(), 5);
         assert_eq!(rows[0]["map"], "test");
         assert_eq!(rows[1]["k"], 1);
+        assert_eq!(rows[1]["sprint"], false);
+        assert_eq!(rows[1]["aux"]["sprint"], true);
+        assert_eq!(rows[1]["aux"]["power"], 100.0);
         assert_eq!(rows[2]["k"], 2);
         assert_eq!(rows[2]["sprint"], true);
         assert_eq!(rows[2]["aux"]["sprint"], false);
-        assert_eq!(rows[2]["aux"]["power"], 100.0);
+        assert!(rows[2]["aux"]["power"].as_f64().unwrap() < 100.0);
         assert_eq!(rows[3]["map"], "next");
         assert_eq!(rows[4]["k"], 3);
         assert_eq!(rows[4]["sprint"], false);
