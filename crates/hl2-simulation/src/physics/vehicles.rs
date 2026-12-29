@@ -43,9 +43,14 @@ impl Physics {
             return;
         };
         let own = body.mass_properties().local_mprops;
-        let loaded = wheels.fold(own, |sum, (at, mass)| {
+        let sum = wheels.fold(own, |sum, (at, mass)| {
             sum + MassProperties::new(vector(at), mass, Vec3::ZERO)
         });
+        // They stay on the ground when the body rolls on its springs: no part of how it turns.
+        let turning = own.principal_inertia() * (sum.mass() / own.mass());
+        let frame = own.principal_inertia_local_frame;
+        let loaded =
+            MassProperties::with_principal_inertia_frame(sum.local_com, sum.mass(), turning, frame);
         body.set_additional_mass_properties(loaded, true);
         body.recompute_mass_properties_from_colliders(&self.colliders);
     }

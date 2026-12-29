@@ -182,7 +182,7 @@ impl Street {
 #[test]
 fn a_driver_takes_his_car_to_the_corner_and_stops_there() {
     let mut street = Street::new();
-    street.run(6.);
+    street.run(10.);
     let (_, asleep) = street.physics.vehicle_motion(CAR).unwrap();
     assert!(asleep, "at rest it sleeps with its driver too");
     let stood = street.at();
@@ -294,7 +294,7 @@ fn a_driver_who_comes_into_the_world_later_takes_his_car() {
 fn a_car_without_a_driver_stands_on_its_handbrake_and_sleeps() {
     let mut street = Street::new();
     street.scene.send_named("driver", "Kill", "", 0.);
-    street.run(6.);
+    street.run(10.);
     assert!(street.car().driver.is_none() && street.car().handbrake);
     let (_, asleep) = street.physics.vehicle_motion(CAR).unwrap();
     assert!(

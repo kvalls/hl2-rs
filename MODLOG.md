@@ -42,7 +42,8 @@
   change. The wheels are 400 of its 1,200 kg: it tipped at 0.88 g and met 0.89 g there.
 - Tested how: `cargo test --locked -p hl2-simulation --lib wheels_weigh` and, over the installed map,
   `cargo test --locked -p hl2-simulation --lib owned_apc_stays -- --ignored`; the events of both cars beside retail's.
-- Result: the car stays upright through the bend and comes to the end of its path.
+- Result: the car stays upright through the bend and comes to the end of its path. The wheels only lower the centre of mass:
+  a first version also slowed the body's roll on its springs, and a parked car trembled for seconds (macOS CI found it).
 - Still broken or not tested: the cars start 1.5 s later than retail's reach full speed; not watched side by side.
 - Next: the picture of the street in both games.
 
