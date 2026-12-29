@@ -1,9 +1,32 @@
 # MODLOG
 
+## 2026-12-29 - Session 93, keep the clocks and actor state for replay failures
+
+- Agent/model: Codex desktop, `gpt-6.3-astra`, including the reporting helper and two
+  read-only reviewers. Session metadata also identifies this model for the preceding entry.
+- Changed: `test_manhacks` records the rendered frame count, objective frames and active
+  seconds alongside host ticks and scene seconds. A failed hover or seat check names both
+  actors and their measurements. The original height, distance, movement, animation,
+  weapon and distinct seat requirements remain.
+- Why: a single unseated actor at the finale in an earlier run did not show how long the
+  actor waited. An isolated rerun exposed a separate failure at the earlier hover check.
+- Tested how: Windows, same package at fbffb28c, `ONLY=test_manhacks JOBS=1` with I/O and
+  play logs at 16 times speed, once during compilation and once with builds excluded.
+  Rechecked both reports with the new diagnostics. Ran
+  `python3 -m unittest discover -s scripts/checks -p test_replays_evidence.py` (34 passed).
+- Result: the first passed, the isolated run failed. At host tick 3700 the two runs had
+  scene times 55.170 and 55.155 s. The task unlocked at 52.155 and 52.530 active seconds.
+  Both actors were flying 27.98 units above spawn on the first run and 6.08 on the second
+  (over 10 required). In the second, the pose log shows both higher earlier. It measures
+  a different origin from the AI sample. Both reports show distinct seats at the finale.
+- Still broken or not tested: this proves a variable outcome on the same package. It does
+  not establish load as its cause. The earlier seat failure was not reproduced.
+- Next: verify log completeness and check the fixed schedule for ambiguous system access.
+
 ## 2026-12-29 - Session 93, first departure in the barrier sound replay
 
-- Agent/model: Codex desktop, GPT-6 family, exact model ID not recorded. Two read-only Codex
-  helpers (same family, exact IDs not recorded) reviewed reports and scheduling.
+- Agent/model: Codex desktop, `gpt-6.3-astra` including two read-only helpers who reviewed
+  reports and scheduling. The app metadata confirmed the model after the first commit.
 - Changed: refreshed only the feet at `walk-out` and `outside` in the expected `barrier-hum`
   outcome. No runtime, script, sound check or tolerance change.
 - Why: at tick 600 the new Y coordinate rounds to -632.4, 1.1 from the recorded -633.5.

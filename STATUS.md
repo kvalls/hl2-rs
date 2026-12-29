@@ -8,6 +8,11 @@ still play the sound and the final position matches exactly. Reproduce with
 `ONLY=barrier-hum JOBS=1 python3 scripts/checks/replays.py` on the current package.
 The first input to change the passer-by's route remains unisolated. No campaign gap closed.
 
+`ONLY=test_manhacks JOBS=1` produced two results on the same fbffb28c Windows package.
+The isolated run failed the hover check at 3700. Both actors were flying, 6.08 units
+above spawn instead of 27.98 in the passing run. Both reached different seats by 5160
+in both reports. The earlier seat failure remains open. See MODLOG for the timing data.
+
 ## Previous checks
 
 Every replay and every walk through a map fails by itself (2026-12-29, owner's decision) when its log names something the
