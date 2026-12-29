@@ -37,6 +37,31 @@
   separately. macOS retains fragment lighting to stay within the Metal buffer limit. Timing, full
   validation and ordinary campaign play are **not tested** on this combination. No station is cleared.
 
+## 2026-12-29 - Keep the TV power cord dark while the eye turns
+
+- Agent/model: Codex desktop, `gpt-6.3-astra`, Session 97.
+- Changed: `rope.wesl` gives the solid centre and translucent fringe one projected outline and
+  complementary coverage. The main texture still spans the centre. Under MSAA the main strip keeps
+  its full width and the backing has zero width. Added a shader source check and a moving mesh UV
+  check in `rendering/ropes.rs`. No world shader, geometry count or rope physics change.
+- Why: on the first apartment TV in `d1_trainstation_03` bright wedges moved over a black cord.
+  The textured backing crossed the solid strip in depth and blended over it. Disabling only the
+  backing cleared the wedges. Source SDK `game/client/c_rope.cpp` draws it first. See DESIGN 14z-z97.
+- Tested how: Windows, Ryzen 7 3700X, RTX 3070. Compared the same retained release executable with
+  stock and changed shaders at 1280×720, trilinear. Held the eye still, then turned 3.5 degrees in
+  14 steps, with gusts enabled and disabled. Compared a second angle with retail. Checked coverage
+  with separate colours for the two strips, with AA off and 4× MSAA selected.
+- Result: the cord stayed dark in all 32 wind-on samples. Before, bright patches covered 35–73% of
+  its sampled centre during the turn. After, none did. A repeat with wind off also stayed dark.
+  The coloured fringe was visible along the edges during the turn with AA off and absent with 4×.
+  Eight launches exited cleanly. All reported the same resource warning and three unrelated decal
+  misses. Formatting, architecture and diff checks passed.
+- Still broken or not tested: this isolates appearance before pickup. Cord removal, throw physics,
+  retail gust motion, other maps, macOS and ordinary play **not tested** here. No new draw pass,
+  but the fringe now uses a fragment coverage test. Frame cost **not tested**.
+- Next: run `cargo test --locked -p hl2-bevy --lib rendering::ropes`, strict Clippy, replay and
+  picture checks, and compare frame times on a rope-heavy view in the combined build.
+
 ## 2026-12-29 - Glows and beams are as bright as retail's
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`), session 91. No subagents.

@@ -14,6 +14,14 @@ showed intermediate poses between ticks in the release build. It did not establi
 physical response. The apartment TV still bounces off glass on the first hit. A separate forced
 break produced six translucent pieces that faded out by 5.6 seconds. No campaign gate has moved.
 
+**Session 97 (2026-12-29).** The black cord on the first apartment TV in `d1_trainstation_03`
+showed bright triangular patches on `fbffb28c`. With the shader from `f7676727`, they disappeared
+in controlled packaged captures at eye (-4455, -4933, 301), pitch 13 down, yaw -78 through -74.5.
+At eye (-4474, -4920, 320.5), pitch 25 down, yaw -58, FOV 75 the cord was dark in both retail
+and the corrected view. The camera, textures and wind were checked separately. For the larger
+comparison see MODLOG. Pending combined tests, strict Clippy, replays and timing. This does not
+verify that the cord detaches when the TV moves or that the map plays through.
+
 Every replay and every walk through a map fails by itself (2026-12-29, owner's decision) when its log names something the
 map asks for in vain that `test-inputs/expected/gaps/<map>.json` does not explain. The walks are a group of the replays
 (`GROUP=walks`, nine maps, 10 minutes); they also fail for what did not load, a dead player, no level change, and
