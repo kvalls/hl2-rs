@@ -1,5 +1,32 @@
 # MODLOG
 
+## 2026-12-29 - Session 93, give the objective replay more frames
+
+- **Agent and model** — Codex desktop, `gpt-6.3-astra`, with three reviewers on the same model.
+- **Changed** — Only `test_manhacks` defaults to 8 times speed. Its check log names
+  the launch speed. `TIMESCALE` still overrides the default, including fractional
+  speeds and 16 for diagnosis. The input, sample ticks and assertions are unchanged.
+  Added notes on the complete station logs and the sprint release control.
+- **Why** — On two Windows packages the 16 times check sometimes observed the
+  actors too soon after their first pose. The objective plugin observes changes
+  and dispatches commands on frames. Its outputs do not have a fixed age at a
+  particular host tick. The fixed simulation still steps by 15 ms.
+- **Tested how** — On 8fcda181 ran `ONLY=test_manhacks JOBS=1` with `TIMESCALE=16`
+  and `TIMESCALE=8` and both optional logs. Ran `GROUP=walks JOBS=1` for each of the
+  six station routes and a copy of 05 with sprint on the final two movement steps.
+  Ran `python3 -m unittest discover -s scripts/checks`.
+- **Result** — At tick 3700 the first run had 99 ticks since the first recorded poses
+  and 3.48 units of rise. It failed. The slower run had 168 ticks and 30.62 units
+  of rise and passed. Each report showed different seats for the two rebels. Both
+  logs included all 11,860 ticks. The six standard walks reached the next maps alive
+  with all 89,146 ticks. The separate sprint control released on arrival. On Windows
+  233 Python tests passed and 17 skipped.
+- **Still broken or not tested** — The 16 times failure remains reproducible. The
+  earlier 18-second wait for a seat has not recurred here. Repeatability under
+  arbitrary load and the default run without logs are **not tested** at this checkpoint.
+- **Next** — Confirm the default without optional logging and check a held sprint
+  across the change to 06.
+
 ## 2026-12-29 - Session 93, check what the walk samples cover
 
 - **Agent and model** — Codex desktop, `gpt-6.3-astra`, with three reviewers on the same model.

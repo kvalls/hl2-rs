@@ -149,6 +149,12 @@ No map is finished today.
   nine physics props and one rotating door. No NPC crossed in this walk.
 - Sprint transfer has a unit test. The route replaces the current and remaining steps with a
   wait on arrival. It cannot certify a continuously held sprint across loading.
+- In the 8fcda181 package a copy of the 05 route with `sprint` on its last two
+  movement steps logged 212 consecutive sprint ticks through 35319. On tick
+  35320 in 06 the route was waiting, the request and device were off and AUX
+  read 68.75. Power recovered to 100. The original route never requested sprint.
+- The 06 walk lost one HP at each of steps 40 and 52. Both the earlier and
+  8fcda181 walk finished at tick 6374 with 98 HP and the same 529 I/O records.
 - The scraping of broken boards ends now; not compared with retail.
 - Check again: the pallet in the first wagon lies flat, in retail it leans; the scanners in the sky.
 
@@ -177,7 +183,10 @@ They check the play log for skipped ticks, repeats and a truncated last line.
 For sprint checks read the last tick before a map marker and the first tick after it.
 `keys` gives the forward and side axes. `sprint` is the requested key. With a suit and
 power state, `aux.sprint` shows whether the sprint device is on and `aux.power` gives
-the remaining charge. A route may be waiting after arrival even if the step number
+the latest charge. The flashlight system updates charge in `PostUpdate` using frame
+time. A series of fixed ticks can therefore have the same reading while the device
+is on. Do not divide a jump in charge between two rows by 15 ms to infer a drain rate.
+A route may be waiting after arrival even if the step number
 stayed the same. These samples alone cannot show a key release during a load.
 
 `--speed N` runs the same ticks N times as fast.

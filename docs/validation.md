@@ -3491,7 +3491,9 @@ suite reads row by row). Each check gets its own settings file (`HL2RS_SETTINGS`
 UI and gameplay checks run side by side and `bin/hl2-config.json` (and a game running from `bin/`)
 is never touched. `JOBS` checks run at once, longest first by the previous run's durations
 (`artifacts/replays/durations.json`); checks that edit the staged game's shaders each run their own copy of it. Gameplay replays run
-with `--timescale` (`TIMESCALE`, default 16): the same 15 ms ticks, up to 16 times faster than real time.
+with `--timescale` (`TIMESCALE`, default 16) at up to 16 times real time with the same 15 ms ticks.
+`test_manhacks` defaults to 8 because objective commands cross frame boundaries. Its log shows
+the effective speed. Set `TIMESCALE=16 ONLY=test_manhacks JOBS=1` to reproduce the faster check.
 Other launches run `--uncapped --max-fps 240 --timescale 4` (`UI_TIMESCALE`, default 4): frames about
 four times as fast, each covering the game time of a 60 fps frame, capped so a fast game never
 starves the one beside it. Checks marked `real_time` (countdowns, frame-timed blur, sway and HUD

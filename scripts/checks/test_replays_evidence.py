@@ -36,6 +36,19 @@ class PasserbyProgress(unittest.TestCase):
 
 
 class ManhackEvidence(unittest.TestCase):
+    @patch("builtins.print")
+    def test_only_the_objective_run_defaults_to_eight_and_keeps_explicit_speeds(self, log):
+        for configured in (None, "1", "3.5", "16"):
+            env = {} if configured is None else {"TIMESCALE": configured}
+            with self.subTest(speed=configured), patch.object(os, "environ", env), \
+                    patch.object(replays, "game", side_effect=Failure("mock launch")) as launch:
+                self.assertEqual(replays.timescale(), configured or "16")
+                with self.assertRaisesRegex(Failure, "mock launch"):
+                    replays.check_test_manhacks()
+                args = launch.call_args.args
+                self.assertEqual(args[args.index("--timescale") + 1], configured or "8")
+                log.assert_called_with(f"test_manhacks timescale={configured or '8'}")
+
     def test_timeline_frames_and_sample_ticks_use_their_own_clocks(self):
         samples = [{"label": "ready", "host_tick": 600, "frame": [1280, 720], "gameplay": {"time": 8.6699998}},
                    {"label": "cleared", "host_tick": 3700, "gameplay": {"time": 55.17}},

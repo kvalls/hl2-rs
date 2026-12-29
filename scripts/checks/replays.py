@@ -37,6 +37,7 @@ Environment (no arguments, so the command line never changes):
   JOBS=4                   run 4 checks at once, longest first (without JOBS: one game per 3 CPU
                            cores and per 4 GB of memory beyond 4 GB, three on a 10-core 16 GB Mac)
   TIMESCALE=16             gameplay replays run their ticks this many times faster (1 = real time)
+                           test_manhacks defaults to 8 unless TIMESCALE is set
   UI_TIMESCALE=4           other launches run unpaced and this many times faster, except checks
                            marked real_time (1 = real time)
   WINDOWED=1               also run the windowed checks of this platform
@@ -93,9 +94,9 @@ LAUNCHES: list[dict] = []
 GAPS = gaps.Seen(OUT / "gaps.json")
 
 
-def timescale() -> str:
+def timescale(default: str = "16") -> str:
     """How many times faster gameplay replays run their ticks."""
-    return os.environ.get("TIMESCALE", "16")
+    return os.environ.get("TIMESCALE", default)
 
 
 def config_file() -> Path:
@@ -1934,8 +1935,12 @@ def check_test_manhacks():
     sets up the player (mortal, suit, crowbar, .357 6+6, full armor) and 10 manhacks in on_start,
     awards reserve SMG ammo alongside the SMG, and strips weapons/ammo/suit + restores invulnerability on completion."""
     script = REPO / "test-inputs/bevy-test-manhacks.json"
+    # Objectives dispatch commands across frames. At 16x the same package gave the
+    # actors 96 or 129 ticks before the hover check, with different outcomes.
+    speed = timescale(default="8")
+    print(f"test_manhacks timescale={speed}")
     run = game("test_manhacks", "--map", "d1_trainstation_02", "--movement-script", str(script),
-               "--timescale", timescale())
+               "--timescale", speed)
     check_report(run, json.loads(script.read_text(encoding="utf-8")), "d1_trainstation_02")
     print(manhack_timing(run))
     output = run.console()["output"]
