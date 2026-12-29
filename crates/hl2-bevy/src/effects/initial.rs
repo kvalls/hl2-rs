@@ -22,6 +22,7 @@ impl Effects {
             smoke: Default::default(),
             marks: BTreeMap::new(),
             grenade_meshes,
+            gib_reflections: Default::default(),
             grenades: BTreeMap::new(),
             stuck: BTreeMap::new(),
             viewmodel_quads: Default::default(),

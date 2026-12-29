@@ -4539,6 +4539,10 @@ of `func_breakable_surf` have their own behavior.
   volume and its surface area count. Pass half opacity to the existing model draws from birth.
 - Give these pieces spin, slow gravity, world-only point collision and a timed fade even in view.
   Keep the existing rigid bodies for prop fragments, the shooter path and the TV impact unchanged.
+- The installed shards have an unlit material with only a reflection over black. Let those models
+  request a nearby sample. Bind an uploaded map cubemap when a reflective piece appears, unless
+  plain materials are selected. Keep the spawn sample for its short life. Following a moving
+  group lighting origin and materials with a separate reflection mask remain outside this slice.
 - Test the six pieces of a 38 by 1 by 72 window, small and capped counts, model selection, motion,
   collision and lifetime. Check an installed window, then compare the same throw in both games
   before impact, as the glass falls and after it fades. Check the intact pane and broken bars

@@ -182,6 +182,8 @@ pub struct Effects {
     smoke: smoke::Smoke,
     marks: BTreeMap<usize, (Entity, Handle<Mesh>)>,
     grenade_meshes: BTreeMap<String, Vec<ModelPart>>,
+    /// Unmasked, unlit model parts that need a local reflection when spawned.
+    gib_reflections: gibs::Reflections,
     /// Gib draws by gib id: entity, its own material (lighting and fade alpha) and the
     /// material's authored alpha mode.
     gibs: BTreeMap<u64, Vec<(Entity, Handle<rendering::SourceMaterial>, AlphaMode)>>,
@@ -300,6 +302,7 @@ pub fn install(
     let (white, black_cube, flashlight, _) = rendering::fallback_images(images, cookie, TRILINEAR);
     let white_bump_array = rendering::fallback_bump_array(images);
     let mut grenade_meshes = BTreeMap::new();
+    let mut gib_reflections = gibs::Reflections::default();
     let mut bases = BTreeMap::new();
     for (model, surface) in loaded
         .effects
@@ -334,6 +337,7 @@ pub fn install(
         );
         mat.lightmap_bump = white_bump_array.clone();
         let material = materials.add(mat);
+        gib_reflections.record(&material, definition);
         grenade_meshes.entry(model).or_insert_with(Vec::new).push((
             meshes.add(rendering::mesh_from_surface(surface, definition)),
             material,
@@ -346,6 +350,7 @@ pub fn install(
         loaded.effects.model_errors.clone(),
     );
     installed.sun_depth = loaded.effects.sun_depth.clone();
+    installed.gib_reflections = gib_reflections;
     commands.insert_resource(installed);
 }
 pub fn adopt(source: ProjectileVisuals, scripted: ScriptedEffects, commands: &mut Commands) {
