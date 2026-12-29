@@ -137,11 +137,13 @@ mod tests {
     fn the_effects_vertex_shader_poses_skinned_marks() {
         let shader = include_str!("../../assets/shaders/effects.wesl");
         let vertex = &shader[..shader.find("@fragment").unwrap()];
+        assert!(vertex.contains("return pose_model(vertex);"));
+        let pose = include_str!("../../assets/shaders/model_pose.wesl");
         for part in [
             "@if(SKINNED)\n    let world_from_local = skinning::skin_model(",
             "@if(!SKINNED)\n    let world_from_local = mesh_world_from_local;",
         ] {
-            assert!(vertex.replace("\r\n", "\n").contains(part), "{part}");
+            assert!(pose.replace("\r\n", "\n").contains(part), "{part}");
         }
     }
 

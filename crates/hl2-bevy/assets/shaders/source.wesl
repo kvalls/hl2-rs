@@ -1,5 +1,9 @@
 import package::shaders::source_fog as fog;
 import package::shaders::source_uniforms::material;
+@if(SOURCE_VERTEX_STAGE)
+import package::shaders::model_pose::pose_model;
+@if(SOURCE_VERTEX_STAGE)
+import bevy_pbr::render::forward_io::Vertex;
 import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_functions;
 import bevy_pbr::render::mesh_view_bindings::{view, clustered_lights, lights, directional_shadow_textures, directional_shadow_textures_comparison_sampler, view_transmission_texture, view_transmission_sampler};
@@ -768,6 +772,22 @@ fn mod2x_factor(texel: vec3<f32>) -> vec3<f32> {
     let frame = vec3(0.3);
     return srgb_to_linear(2.0 * texel * frame) / srgb_to_linear(frame);
 }
+// On plain VertexLitGeneric models the rasterizer interpolates the light between vertices.
+// Lit draws ignore authored RGB, so reuse those channels and leave alpha intact.
+@if(SOURCE_VERTEX_STAGE)
+@vertex
+fn vertex(input: Vertex) -> VertexOutput {
+    var mesh = pose_model(input);
+    let slot = light_slot_index(input.instance_index);
+    if light_params(slot).x > 0.5 {
+        let basis = light_basis(slot);
+        let p = (basis * mesh.world_position).xyz;
+        let n = normalize((basis * vec4(mesh.world_normal, 0.0)).xyz);
+        mesh.color = vec4(model_light(slot, p, n), mesh.color.a);
+    }
+    return mesh;
+}
+@if(!SOURCE_VERTEX_STAGE)
 @fragment
 fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     let no_fog = (u32(material.envmap_saturation.w + 0.5) & 32u) != 0u;
@@ -976,7 +996,12 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
                 surface = bump_normal(mesh, normalize(surface), normal.rgb * 2.0 - 1.0);
             }
             let n = normalize((basis * vec4(surface, 0.0)).xyz);
-            rgb = linear_base * model_light(lslot, p, n);
+            @if(SOURCE_VERTEX_LIGHT) {
+                rgb = linear_base * mesh.color.rgb;
+            }
+            @if(!SOURCE_VERTEX_LIGHT) {
+                rgb = linear_base * model_light(lslot, p, n);
+            }
             var v = vec3(0.0);
             @if(SOURCE_PHONG) {
                 // The viewmodel camera is at the draw-space origin. Rotate the

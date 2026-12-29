@@ -180,8 +180,6 @@ pub struct SourceMaterial {
     #[texture(23)]
     #[sampler(24)]
     pub(crate) phong_exponent: Handle<Image>,
-    // The source fragment shader owns these buffers. Reserving them in the vertex stage
-    // consumes Metal slots needed by skinned morph prepasses.
     /// Every eye's iris projection rows ([`crate::eyes::EYE_ROWS`]).
     #[storage(20, read_only, visibility(fragment))]
     pub(crate) eye_rows: Handle<bevy::render::storage::ShaderBuffer>,
@@ -189,7 +187,10 @@ pub struct SourceMaterial {
     #[storage(21, read_only, visibility(fragment))]
     pub(crate) material_rows: Handle<bevy::render::storage::ShaderBuffer>,
     /// Per-entity model lighting rows ([`crate::material_slots`]).
-    #[storage(22, read_only, visibility(fragment))]
+    /// Metal needs the vertex buffer slots for skinned morph prepasses with motion vectors.
+    /// Elsewhere the plain model vertex shader also reads this buffer.
+    #[cfg_attr(target_os = "macos", storage(22, read_only, visibility(fragment)))]
+    #[cfg_attr(not(target_os = "macos"), storage(22, read_only))]
     pub(crate) light_rows: Handle<bevy::render::storage::ShaderBuffer>,
     pub(crate) decal_order: usize,
     pub(crate) alpha: AlphaMode,

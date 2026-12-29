@@ -4534,6 +4534,7 @@ Two independent changes, checked separately.
 
 - Keep a model's light sample in the BSP leaf containing its illumination point. A light-cache cell can cross a window or a door. Use the leaf in the cache key and constrain the proposed sample by the leaf planes before the world obstruction check. Reuse the point selection for cubemaps. Preserve the stationary draw shortcut and the separate static prop bake.
 - On a normally lit model without a normal map or Phong shading, evaluate the ambient cube and local diffuse lights at the posed vertices, then interpolate in linear light (Source SDK `materialsystem/stdshaders/vertexlit_and_unlit_generic_vs20.fxc`). Keep texture, normal and specular work on the fragment path. Preserve the existing skinning, light slots, fallback uniforms and draw-to-lighting transform.
+- Reuse vertex colour RGB and expose only the existing light rows to the vertex stage. Leave morph targets on the default pose path. Keep fragment lighting on macOS, where skinned morph prepasses with motion vectors previously exhausted Metal vertex buffer slots when the storage buffers were visible there.
 - Test open and solid neighboring leaves, slanted boundaries, sharing within a leaf, material choice, and unchanged special draws. Compare the blast window and tube on 05, the bars on 03 and the spotlit doors on 01, 04 and 06 with retail. Check packaged shaders, character movement, replays and frame costs before release.
 
 ## Paused: private decompilation coverage (passes01-14 record)
