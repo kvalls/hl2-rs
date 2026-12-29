@@ -4528,6 +4528,21 @@ Source's Sprite shader reads and writes without sRGB unless the material says `$
 - Limits: glass or smoke in front of a sprite no longer dims it. Sprites that blend by alpha (`$spriterendermode` 1, 2, 4, 8) still do so in linear light.
 - Validation: unit tests (which materials, the order of the draws); the opening's beams, street lamps, the sun and a spotlight beside retail; frame time on the plaza, in the lab and in the opening; all replays and pictures.
 
+14z-z77. Scripted runs to hint groups (2026-12-29)
+
+For `aiscripted_schedule` order 2, try a nonempty `goalent` as a ground hint group
+when no entity has that name or class. Preserve player and named destinations and the
+shared path-corner lookup. The Source SDK in `game/server/scripted.cpp` and the installed
+server's static behavior allow hints of any type, including type zero. Reuse the live
+hint records and locks. Take the first available group member in map order, skipping
+disabled, removed and occupied nodes. The native recent-hint cache and reuse delay
+remain open. Leave other orders, busy selection and actor matching unchanged.
+
+Test a group run with several actors, precedence, unavailable nodes, missing targets
+and path orders. Read only the installed entity lumps for the six station maps and
+three City 17 maps to check which schedules need a group. Check movement separately
+when campaign comparisons reach these maps.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.
