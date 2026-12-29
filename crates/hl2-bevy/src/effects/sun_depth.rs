@@ -424,7 +424,7 @@ mod tests {
                 length,
             };
             let beam = depth.beam(game, sky, cone);
-            depth.blocked(game, sky, &beam, (eye, dir, distance))
+            depth.blocked(game, sky, &beam, (eye, dir, distance), 0.)
         };
         assert!(!blocked(false, eye, light.sky_distance(eye, dir).unwrap()));
         assert!(blocked(true, scaled, crate::sky::FACE_DISTANCE));
