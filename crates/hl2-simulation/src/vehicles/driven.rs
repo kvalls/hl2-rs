@@ -162,24 +162,20 @@ impl Driven {
     /// Its body gets the script's mass and its wheels.
     fn set_up(&self, id: usize, physics: &mut Physics) -> Option<Car> {
         let params = &self.script.params;
-        let per_axle = params.wheels_per_axle as f32;
-        let wheels = params
-            .axles
-            .iter()
-            .map(|a| a.wheel.mass * per_axle)
-            .sum::<f32>();
-        // The body takes the wheels' share as well.
         let own = match params.body.mass {
             mass if mass > 0. => mass,
             _ => physics.entity_mass(id)?,
         };
         let body = VehicleBody {
-            mass: own + wheels,
+            mass: own,
             ..params.body.clone()
         };
         if !physics.set_up_vehicle(id, &body, 0.) {
             return None;
         }
+        let weight = |wheel: usize| params.axles[wheel / params.wheels_per_axle.max(1)].wheel.mass;
+        let wheels = self.wheels.iter().enumerate();
+        physics.add_wheels(id, wheels.map(|(index, w)| (w.anchor, weight(index))));
         Some(Car::new(
             physics.entity_body(id)?,
             params.clone(),

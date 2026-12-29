@@ -230,3 +230,30 @@ fn owned_apc_shoots_up_the_gun_room_of_the_canals() {
     let hates = battle.ai.relationship_overrides.get(&pair);
     assert_eq!(hates, Some(&crate::ai::relationships::Disposition::HT));
 }
+
+/// The second car of the street outside takes its whole way, as retail's does in 17.4 s: with the
+/// wheels' weight at the middle of its body it tipped over in the last bend.
+#[test]
+#[ignore = "requires an installed owned HL2 copy; the second APC of d1_trainstation_04"]
+fn owned_apc_stays_on_its_wheels_through_the_last_bend() {
+    let mut map = Map::new("d1_trainstation_04");
+    let (car, end) = (map.named("apc2"), map.named("apc2_path_10"));
+    let end = map.world.entities[end].origin();
+    let start = "apc2_relay_start_apc2_moving";
+    map.scene.send_named(start, "Trigger", "", 1.);
+    let (mut upright, mut nearest) = (1.0f32, (f32::INFINITY, 0.));
+    for tick in 0..(24. / TICK) as usize {
+        map.step();
+        let (at, rotation) = map.physics.entity_pose(car).unwrap();
+        upright = upright.min((rotation * Vec3::Z).z);
+        let distance = at.truncate().distance(end.truncate());
+        if distance < nearest.0 {
+            nearest = (distance, map.scene.time);
+        }
+        if tick % 66 == 0 {
+            println!("{:.1} s: at {at:.0}, upright {upright:.2}", map.scene.time);
+        }
+    }
+    println!("nearest to the end {nearest:?}");
+    assert!(upright > 0.8 && nearest.0 < 200., "{upright} {nearest:?}");
+}

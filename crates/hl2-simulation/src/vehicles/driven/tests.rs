@@ -306,3 +306,20 @@ fn a_car_without_a_driver_stands_on_its_handbrake_and_sleeps() {
     street.run(0.1);
     assert!(!street.car().handbrake);
 }
+
+#[test]
+fn wheels_weigh_where_they_hang() {
+    let mut street = Street::new();
+    street.run(0.1);
+    let car = street.car();
+    let (own, axles) = (&car.script.params.body, &car.script.params.axles);
+    let wheels: f32 = axles.iter().map(|a| a.wheel.mass * 2.).sum();
+    let body = street.physics.entity_body(CAR).unwrap();
+    let props = street.physics.bodies[body].mass_properties().local_mprops;
+    assert!((props.mass() - own.mass - wheels).abs() < 0.1);
+    // Lower than the middle of the body alone by the wheels' share.
+    let hub = car.wheels[0].anchor.z;
+    let middle = props.local_com.z / 0.0254;
+    let alone = middle + (middle - hub) * wheels / own.mass;
+    assert!(hub < middle && middle < alone, "{hub} {middle} {alone}");
+}
