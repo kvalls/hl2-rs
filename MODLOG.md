@@ -1,5 +1,22 @@
 # MODLOG
 
+## 2026-12-29 - Installed fixtures and delivery order during restore
+
+- Agent/model — Codex desktop, `gpt-6.3-astra`, session 94 with the save, audio and overlay reviewers.
+- Changed — Checked both coast thumper models against their animation data. Require a complete
+  destination, room for the input counter to grow and stable ordering of surviving entities when
+  restoring a snapshot. Added tests for a partial destination and two relays writing one counter.
+- Why — Inputs by name, class and wildcard visit matches in world order. Reversing two live relays
+  could change the last value even if every direct reference was remapped correctly.
+- Tested how — On Windows at `9af1884c`, ran the three focused installed tests in each of
+  `hl2-simulation` and `hl2-ui` with `cargo test --locked -p <crate> --lib -- --ignored <filters>`,
+  then `cargo test --locked -p source-ui --lib`. Formatted the four packages and ran the architecture check.
+- Result — All six installed tests passed, including both repaired baseline failures, thumper strikes,
+  group goals, binocular texture and teleporter frames. All 174 toolkit tests passed. Architecture passed.
+- Still open — These were focused reruns. The latest save tests, host, packaged overlay and gameplay
+  checks are **not tested** at this checkpoint. Saving is disconnected from the game.
+- Next — Run the complete touched libraries, check host sound mixing and compare the packaged overlay.
+
 ## 2026-12-29 - Crowbar splashes, dry waves and the first combined tests
 
 - Agent/model — Codex desktop, `gpt-6.3-astra`, session 94 with the water, sound and test helpers.

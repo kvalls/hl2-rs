@@ -3,7 +3,9 @@
 **Session 94** (2026-12-29). Windows owned-install baseline `fbffb28c`, using
 `cargo test --locked -p <crate> -- --ignored`. Assets passed 86/86, UI 29/30, simulation 123/124.
 The installed mouse page enables two more controls off macOS. A temporary collision dump depended
-on private input. Both test repairs await verification. No gameplay changes in these tests.
+on private input. Both repaired tests passed on `9af1884c` without changing gameplay. The focused
+installed tests also passed for two coast thumpers, scripted group goals, the binocular material
+and all three teleporter overlays. The UI toolkit passed 174 tests.
 Map extensions passed 9/9. The first regular test run through `3b8b0999` passed 1,972 simulation
 and 407 UI tests. Named patches already inherit the script channel. Raw train, engine, message
 and launcher channels and missile sound cleanup have passing simulation tests (DESIGN 14z-z70).
@@ -16,6 +18,7 @@ can now load a Modulate texture. The blend approximation and camera exit still n
 Dog and antlion maker decisions are isolated. A wet crowbar swing now requests a splash on either
 a hit or a miss. The new host tests, swing tests and save table still await the combined run.
 DESIGN 14z-z79 sets out save and restore. Common entity state and delayed I/O can be staged together.
+Staging must preserve live creation order so named inputs reach duplicate targets in order.
 Autosave and reload decisions have no live callers. No save command, slot, map load or UI is enabled.
 
 Every replay and every walk through a map fails by itself (2026-12-29, owner's decision) when its log names something the
