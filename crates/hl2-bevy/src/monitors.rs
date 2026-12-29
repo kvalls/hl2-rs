@@ -146,12 +146,7 @@ pub fn present(
             .and_then(|m| m.parse::<usize>().ok())
             .and_then(|id| game.world.brush_models.iter().find(|b| b.id == id));
         let bounds = brush.map_or((state.origin, state.origin), |b| {
-            let center = state.origin + state.rotation * ((b.mins + b.maxs) * 0.5);
-            let extent = (b.maxs - b.mins) * 0.5;
-            let r = glam::Mat3::from_quat(state.rotation);
-            let extent =
-                r.x_axis.abs() * extent.x + r.y_axis.abs() * extent.y + r.z_axis.abs() * extent.z;
-            (center - extent, center + extent)
+            crate::visibility::brush_bounds(b, (state.origin, state.rotation))
         });
         // During the variant warm-up after a map install (O9) every eligible monitor counts as
         // seen, so the monitor camera (`Msaa::Off`) compiles its pipelines behind the loading

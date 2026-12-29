@@ -4,6 +4,7 @@ use crate::{
     rendering::{actor_poses::ActorPoses, draw_hidden},
     simulation::Simulation,
     tick_blend::{TickBlend, drawn_pose},
+    visibility::{BrushTest, SourceVisibility},
 };
 use glam::{Mat4, Quat, Vec3};
 use modkit_core::{Surface, Vertex, World, animation::skin, studio_decals::ray_triangle};
@@ -14,6 +15,7 @@ pub(in crate::effects) struct Scene {
     models: Arc<[Model]>,
     mapped: Arc<[bool]>,
     active: Vec<Active>,
+    brush_tests: Vec<BrushTest>,
 }
 struct Model {
     id: usize,
@@ -106,6 +108,7 @@ impl Scene {
             models: models.into(),
             mapped: mapped.into(),
             active: Vec::new(),
+            brush_tests: vec![BrushTest::default(); world.brush_models.len()],
         }
     }
 
@@ -115,8 +118,12 @@ impl Scene {
         sim: &Simulation,
         blend: Option<&TickBlend>,
         poses: Option<&ActorPoses>,
+        (eye, visibility): (Vec3, Option<&mut SourceVisibility>),
     ) {
         self.active.clear();
+        let mut view = visibility
+            .filter(|_| !self.brush_tests.is_empty())
+            .and_then(|v| v.brush_view(eye, &game.world.opened));
         for (index, m) in self.models.iter().enumerate() {
             if draw_hidden(game, m.id, None) {
                 continue;
@@ -126,7 +133,19 @@ impl Scene {
             };
             let bones = match &m.mesh {
                 Mesh::Studio(key) => poses.and_then(|p| p.held(&game.world.name, m.id, key)),
-                Mesh::Brush(_) => None,
+                Mesh::Brush(i) => {
+                    // Omit the triangles only. Keep the model mapped, or a solid
+                    // collider would replace the panel the renderer didn't draw.
+                    if !m.sky
+                        && let Some(view) = &mut view
+                        && let Some(brush) = game.world.brush_models.get(*i)
+                        && let Some(last) = self.brush_tests.get_mut(*i)
+                        && !view.visible(brush, (origin, rotation), last)
+                    {
+                        continue;
+                    }
+                    None
+                }
             };
             self.active.push(Active {
                 index,
@@ -339,6 +358,47 @@ fn clipping_a_scaled_model_uses_world_distances() {
 }
 
 #[test]
+fn culled_brush_stays_mapped_and_returns_with_the_camera_or_the_brush() {
+    let panel = modkit_core::Entity {
+        properties: vec![
+            ("classname".into(), "func_wall".into()),
+            ("model".into(), "*1".into()),
+        ],
+    };
+    let world = World {
+        entities: vec![panel.clone(), panel],
+        background_entities: vec![1],
+        brush_models: vec![modkit_core::BrushModel {
+            id: 1,
+            surfaces: vec![test_triangle()],
+            mins: -Vec3::ONE,
+            maxs: Vec3::ONE,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let mut scene = Scene::load(&world, |_| Mode::Solid(true));
+    let mut game = Gameplay::synthetic(world);
+    let ahead = Vec3::X * 10.;
+    let sim = Simulation::new(&game.world, ahead, 0., 0., true, Vec::new());
+    let mut pvs = SourceVisibility::new(Ok(crate::visibility::test_index(0)), false);
+    let mut check = |eye, origin, seen| {
+        game.scene.states[0].origin = origin;
+        game.scene.states[1].origin = origin;
+        scene.refresh(&game, &sim, None, None, (eye, Some(&mut pvs)));
+        assert!(scene.mapped(0));
+        assert_eq!(scene.active.iter().any(|a| a.index == 0), seen);
+        assert!(scene.active.iter().any(|a| a.index == 1), "separate sky");
+    };
+    check(ahead, -ahead, false);
+    check(ahead, -ahead, false);
+    check(-ahead, -ahead, true);
+    check(ahead, -ahead, false);
+    check(ahead, ahead, true);
+    check(ahead, -Vec3::X * 1.01, true); // Coplanar padding reaches the visible leaf.
+}
+
+#[test]
 fn only_resolved_drawable_brushes_skip_collision_fallback_without_faces() {
     use modkit_core::{BrushModel, Entity, ModelInstance};
     let entity = |class: &str, model: &str| Entity {
@@ -386,15 +446,53 @@ fn only_resolved_drawable_brushes_skip_collision_fallback_without_faces() {
     assert_eq!(scene.models[0].id, 2);
 }
 
-#[test]
-#[ignore = "requires the owned Half-Life 2 installation"]
-fn owned_camera_grates_stop_collision_rays_but_write_no_depth() {
-    use hl2_simulation::physics::Physics;
+#[cfg(test)]
+fn station_one_geometry() -> (source_assets::bsp::Bsp, World) {
     use source_assets::{bsp::Bsp, install, vpk::Vfs};
     let vfs = Vfs::mount(&install::discover().unwrap()).unwrap();
     let data = vfs.read("maps/d1_trainstation_01.bsp").unwrap().unwrap();
     let bsp = Bsp::parse(&data).unwrap();
     let world = bsp.world("d1_trainstation_01").unwrap();
+    (bsp, world)
+}
+
+#[test]
+#[ignore = "requires the owned Half-Life 2 installation"]
+fn owned_reactor_panel_crosses_the_glow_ray_but_is_outside_the_view_pvs() {
+    let (bsp, mut world) = station_one_geometry();
+    let mut pvs = SourceVisibility::new(bsp.visibility_index(), false);
+    let mut test = BrushTest::default();
+    let pose = (Vec3::ZERO, Quat::IDENTITY);
+    let eye = Vec3::new(-11870., -10850., -826.);
+    let flare = Vec3::new(-12208., -11086., -846.);
+    let panel = world.brush_models.iter_mut().find(|b| b.id == 136).unwrap();
+    crate::assets::render_winding(panel.surfaces.iter_mut());
+    let cone = Cone {
+        eye,
+        dir: (flare - eye).normalize(),
+        length: eye.distance(flare) - 2.,
+        spread: 0.,
+    };
+    let mode = Mode::Solid(false);
+    assert!(panel.surfaces.iter().any(|s| {
+        cone.triangles(s, &mode, None)
+            .iter()
+            .any(|t| t.stops((eye, cone.dir, cone.length), 0.))
+    }));
+    let mut visible = |at| {
+        pvs.brush_view(at, &world.opened)
+            .unwrap()
+            .visible(panel, pose, &mut test)
+    };
+    assert!(!visible(eye));
+    assert!(visible(flare));
+}
+
+#[test]
+#[ignore = "requires the owned Half-Life 2 installation"]
+fn owned_camera_grates_stop_collision_rays_but_write_no_depth() {
+    use hl2_simulation::physics::Physics;
+    let (_, world) = station_one_geometry();
     let scene = Scene::load(&world, |_| Mode::Solid(true));
     let physics = Physics::new(&world);
     for name in ["camera_clip_1", "camera_clip_2"] {

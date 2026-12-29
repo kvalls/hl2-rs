@@ -1,7 +1,7 @@
 //! Quads added every frame from the scene: env_beam segments and active stunsticks' halos.
 use super::Effects;
 use crate::gameplay::Gameplay;
-use bevy::prelude::Res;
+use bevy::prelude::{Res, ResMut};
 use hl2_simulation::env_lightglow::{Coverage, Sight};
 mod proxy;
 
@@ -11,6 +11,7 @@ pub(super) type Frame<'w> = (
     Option<Res<'w, crate::performance::Performance>>,
     crate::tick_blend::Blend<'w>,
     Option<Res<'w, crate::rendering::actor_poses::ActorPoses>>,
+    Option<ResMut<'w, crate::visibility::SourceVisibility>>,
 );
 
 /// A uniform 0..1 from the effects' xorshift state.
@@ -23,7 +24,7 @@ pub(super) fn xorshift(rng: &mut u64) -> f32 {
 
 /// The view map effects face: script_intro's camera view when it shows one (the HL1 room is
 /// only seen through it), else the player's view.
-fn effect_view(
+pub(super) fn effect_view(
     game: &Gameplay,
     (eye, direction): ([f32; 3], glam::Vec3),
 ) -> (glam::Vec3, glam::Vec3) {
@@ -91,12 +92,11 @@ pub(super) fn env_sprites(
     game: &Gameplay,
     effects: &mut Effects,
     physics: &hl2_simulation::physics::Physics,
-    view: ([f32; 3], glam::Vec3),
+    (eye, forward): (glam::Vec3, glam::Vec3),
     (elapsed, refresh): (f32, bool),
     sky: Option<&crate::sky::Sky>,
     (aspect, fov, height): (f32, f32, u32),
 ) {
-    let (eye, forward) = effect_view(game, view);
     let right = forward.cross(glam::Vec3::Z).normalize_or(glam::Vec3::Y);
     let up = right.cross(forward).normalize_or(glam::Vec3::Z);
     let states = &game.scene.states;
