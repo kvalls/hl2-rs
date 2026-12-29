@@ -1096,7 +1096,10 @@ mod tests {
         let pane = &materials["pane"];
         let normal = pane.base.as_ref().unwrap();
         assert!(Arc::ptr_eq(normal, pane.envmap_mask.as_ref().unwrap()));
-        assert!(Arc::ptr_eq(normal, materials["other"].base.as_ref().unwrap()));
+        assert!(Arc::ptr_eq(
+            normal,
+            materials["other"].base.as_ref().unwrap()
+        ));
         assert_eq!(normal.pixel_format, vtf::GpuFormat::Rgba8Mips(2));
         assert_eq!(normal.top_level(), ordinary.data);
         let image = crate::rendering::gpu_image_filtered(
