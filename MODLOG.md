@@ -1,5 +1,44 @@
 # MODLOG
 
+## 2026-12-29 - Crowbar splashes, dry waves and the first combined tests
+
+- Agent/model — Codex desktop, `gpt-6.3-astra`, session 94 with the water, sound and test helpers.
+- Changed — A crowbar can enter water or slime on a hit or miss. Check the actual swing, preserve
+  crate activation and replace the dry impact with a splash and its sound. Distinguish a raw dry-mix
+  file from a sentence group. Added mixer tests for separate static voices and the raw caller channel.
+- Why — The crowbar never asked for a water effect. A leading `#` on an ordinary wave incorrectly
+  sent it to the sentence player. Two engine patches on one emitter must retain separate voices.
+- Tested how — Reviewed SDK and static server paths, the existing shot effects and the installed
+  sound scripts. Added five swing tests. Checked the first combined simulation and UI checkpoint
+  with `cargo test --locked -p hl2-simulation -p hl2-ui --lib --no-fail-fast` on Windows.
+- Result — Through `3b8b0999`, 1,972 simulation and 407 UI tests passed, including the six isolated
+  actor and mine modules, shadows, hint groups, combat safe zones, thumpers, sound requests, overlay
+  preparation and delayed I/O. 156 installed tests were excluded. The retail telescope view showed
+  green scanlines after StartOverlays and cleared after StopOverlays at the same fixed eye.
+- Still open — The new swing and host tests came later. Packaged comparisons, live listening,
+  bullet origin accuracy, the telescope exit control and distant water are **not tested** here.
+  Some script gains are missing from patches. Swimming and scrapes already include gain factors.
+- Next — Test the new code together. Check dry swings, installed channels and the packaged overlay.
+
+## 2026-12-29 - Entity slots, save requests, Dog and antlion makers
+
+- Agent/model — Codex desktop, `gpt-6.3-astra`, session 94 with the save, Dog and maker helpers.
+- Changed — Stage common transforms, parent links, deleted slots, collision flags, counter values,
+  globals and output state together. Check the parent graph before resolving links. Added isolated
+  decisions for dangerous autosave promotion, delayed reload, Dog's pickup and throw requests and
+  the antlion maker's spawn pool and placement. See DESIGN 14z-z77d, z77e and z79.
+- Why — Names can repeat, and removing a caller need not cancel its delayed actions. A second save
+  can promote an earlier one. Separate reload entities can have the same target name. A named pickup
+  may address a non-prop, and a depleted spawn pool can recover.
+- Tested how — Compared SDK paths and static retail behavior with authored inputs. Added round trips
+  with three same-name runtime entities in a different order and a deleted caller, failure checks for
+  invalid links and tests of the isolated requests, deadlines and placement decisions.
+- Result — The shared parent constructor starts with an empty pose cache. No new save inputs or actor
+  registrations run in the current game. The table requires matching authored definitions.
+- Still open — Tests of this checkpoint, actual reload, menu and disk slots, live Dog physics and
+  placement of spawned actors are **not tested** here. Other state owners still need restore support.
+- Next — Check the table and decisions in the combined run before adding more state owners.
+
 ## 2026-12-29 - Scripted runs, combat busy goals and thumper decisions
 
 - Agent/model — Codex desktop, `gpt-6.3-astra`, session 94 with the goals, zones and thumper helpers.

@@ -4,16 +4,19 @@
 `cargo test --locked -p <crate> -- --ignored`. Assets passed 86/86, UI 29/30, simulation 123/124.
 The installed mouse page enables two more controls off macOS. A temporary collision dump depended
 on private input. Both test repairs await verification. No gameplay changes in these tests.
-Map extensions passed 9/9. The sound audit found that named patches already inherit the script channel. Raw train, engine,
-message and launcher channels and missile sound cleanup are pending tests (DESIGN 14z-z70).
+Map extensions passed 9/9. The first regular test run through `3b8b0999` passed 1,972 simulation
+and 407 UI tests. Named patches already inherit the script channel. Raw train, engine, message
+and launcher channels and missile sound cleanup have passing simulation tests (DESIGN 14z-z70).
 Antlion and hopper decisions now have isolated modules (14z-z71 and z72). Both still need runtime
-integration. Named shadow inputs have a dispatch test awaiting execution. No new map is cleared.
+integration. Named shadow input dispatch passed its test. No new map is cleared.
 Monk, turret, strider and sniper decisions also remain isolated. Existing wheel, dropship and
 gunship implementations supersede the earlier drafts. Scripted runs now check hint groups after
 a failed name lookup. Safe zones and thumper decisions have no live callers. Binocular overlays
 can now load a Modulate texture. The blend approximation and camera exit still need comparison.
-DESIGN 14z-z79 sets out save and restore. The isolated I/O record captures pending events and
-remaining output connections. No save command, slot, map load or UI has been enabled.
+Dog and antlion maker decisions are isolated. A wet crowbar swing now requests a splash on either
+a hit or a miss. The new host tests, swing tests and save table still await the combined run.
+DESIGN 14z-z79 sets out save and restore. Common entity state and delayed I/O can be staged together.
+Autosave and reload decisions have no live callers. No save command, slot, map load or UI is enabled.
 
 Every replay and every walk through a map fails by itself (2026-12-29, owner's decision) when its log names something the
 map asks for in vain that `test-inputs/expected/gaps/<map>.json` does not explain. The walks are a group of the replays
