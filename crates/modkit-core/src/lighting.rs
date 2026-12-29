@@ -326,20 +326,55 @@ impl LightingData {
     pub fn build_index(&mut self) {
         self.index = Some(LightingIndex::build(&self.lights, &self.brushes));
     }
-    /// Where the light cache reads the world for `point` (r_lightcachecenter, on by default): the
-    /// middle of its cell, then that at the point's own height, whichever the point can reach
-    /// past opaque leaves, else the point itself.
+    /// Keep a centered light sample on the model's side of the BSP partitions. A clear trace
+    /// through a pane of glass can still lead to an entirely different ambient cube.
     pub fn cache_point(&self, point: Vec3) -> Vec3 {
         let [x, y, z] = cache_cell(point).map(|edge| edge as f32);
         let center = Vec3::new(x + 16., y + 16., z + 64.);
-        let level = Vec3::new(center.x, center.y, point.z);
-        [center, level]
-            .into_iter()
-            .find(|target| self.trace(point, *target).is_none())
-            .unwrap_or(point)
+        let leaf = self.leaf_at(point);
+        let middle = self.leaf_at(center);
+        let solid = middle
+            .and_then(|i| self.leaves.get(i))
+            .is_some_and(|l| l.contents & MASK_OPAQUE != 0);
+        if !solid {
+            let sample = if middle == leaf {
+                center
+            } else {
+                self.constrain_sample(point, center)
+            };
+            if self.trace(point, sample).is_none() {
+                return sample;
+            }
+        }
+        // The middle may be in the floor or ceiling. Try again at the model's height.
+        let level = self.constrain_sample(point, center.with_z(point.z));
+        if self.trace(point, level).is_none() {
+            level
+        } else {
+            point
+        }
+    }
+
+    fn constrain_sample(&self, point: Vec3, mut sample: Vec3) -> Vec3 {
+        let original = self.walk_leaf(point, |node, side| {
+            let sign = if side == 0 { 1. } else { -1. };
+            let depth = sign * (node.normal.dot(sample) - node.distance);
+            if depth < 0. {
+                sample += node.normal * (sign * (0.5 - depth));
+            }
+        });
+        // On oblique cuts a later projection can cross a previous plane.
+        if original == self.leaf_at(sample) {
+            sample
+        } else {
+            point
+        }
     }
     /// Containing leaf of a point, or None for malformed trees.
     pub fn leaf_at(&self, point: Vec3) -> Option<usize> {
+        self.walk_leaf(point, |_, _| {})
+    }
+    fn walk_leaf(&self, point: Vec3, mut visit: impl FnMut(&LightNode, usize)) -> Option<usize> {
         if !point.is_finite() {
             return None;
         }
@@ -350,7 +385,9 @@ impl LightingData {
                 return (leaf < self.leaves.len()).then_some(leaf);
             }
             let node = self.nodes.get(id as usize)?;
-            id = node.children[usize::from(node.normal.dot(point) < node.distance)];
+            let side = usize::from(node.normal.dot(point) < node.distance);
+            visit(node, side);
+            id = node.children[side];
         }
         None
     }
@@ -875,15 +912,32 @@ mod tests {
         let low = Vec3::new(5., 3., 10.);
         assert_eq!(ceiling.cache_point(low), Vec3::new(16., 16., 10.));
 
-        // Solid below x = 20: neither is in reach, so the point stands for itself.
+        // Solid below x = 20: the fallback stays half a unit inside the open leaf.
         let mut wall = split_world();
         wall.nodes[0].distance = 20.;
         let beside = Vec3::new(25., 3., 10.);
-        assert_eq!(wall.cache_point(beside), beside);
+        assert_eq!(wall.cache_point(beside), Vec3::new(20.5, 16., 10.));
 
         // A point inside solid reaches nothing.
         let inside = Vec3::new(-40., 3., 10.);
         assert_eq!(split_world().cache_point(inside), inside);
+    }
+
+    #[test]
+    fn another_open_leaf_does_not_lend_its_light_to_the_model() {
+        let mut data = split_world();
+        data.leaves[1].contents = 0;
+        data.nodes[0].distance = 12.;
+        let p = Vec3::new(5., 7., 8.);
+        let center = Vec3::new(16., 16., 64.);
+        assert!(data.trace(p, center).is_none());
+        assert_eq!(data.cache_point(p), Vec3::new(11.5, 16., 64.));
+        data.nodes[0].normal = Vec3::new(-1., -1., 0.).normalize();
+        data.nodes[0].distance = -13.;
+        let sample = data.cache_point(p);
+        assert_eq!(data.leaf_at(p), data.leaf_at(sample));
+        assert!((sample.dot(data.nodes[0].normal) + 12.5).abs() < 0.0001);
+        assert_eq!(sample.z, center.z);
     }
 
     #[test]

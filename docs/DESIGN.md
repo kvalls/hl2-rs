@@ -4553,6 +4553,20 @@ partial obstruction. Compare the station 05 office, the edge of the station 01 f
 Packaging the static sampler is a separate experiment. Leave it out of the picture fixes until the
 fixed part of the window and load cost have both been checked.
 
+14z-z55. Lighting on doors and window frames
+
+Two independent changes, checked separately.
+
+- Keep a model's light sample in the BSP leaf containing its illumination point. A light-cache cell can cross a window or a door. Use the leaf in the cache key and constrain the proposed sample by the leaf planes before the world obstruction check. Reuse the point selection for cubemaps. Preserve the stationary draw shortcut and the separate static prop bake.
+- On a normally lit model without a normal map or Phong shading, evaluate the ambient cube and local diffuse lights at the posed vertices, then interpolate in linear light (Source SDK `materialsystem/stdshaders/vertexlit_and_unlit_generic_vs20.fxc`). Keep texture, normal and specular work on the fragment path. Preserve the existing skinning, light slots, fallback uniforms and draw-to-lighting transform.
+- Reuse vertex colour RGB and expose only the existing light rows to the vertex stage. Leave morph targets on the default pose path. Keep fragment lighting on macOS, where skinned morph prepasses with motion vectors previously exhausted Metal vertex buffer slots when the storage buffers were visible there.
+- Test open and solid neighboring leaves, slanted boundaries, sharing within a leaf, material choice, and unchanged special draws. Compare the blast window and tube on 05, the bars on 03 and the spotlit doors on 01, 04 and 06 with retail. Check packaged shaders, character movement, replays and frame costs before release.
+
+14z-z58. Water in separate visible areas
+
+- World water should follow the same per-view BSP visibility as other map surfaces. The reflection camera already tests whether to render a reflection, independently of whether a surface itself belongs in the view. Use the existing visibility component on the water mesh so each active camera tests its bounds. Keep miniature sky water on its own layer. Preserve the existing fallback for missing visibility data and cameras inside solid.
+- Test that top and bottom surfaces participate while sky water stays separate. Check the two teleport destinations on Station 05 with the installed BSP, including a view from below the water. Compare the dunes and both sides of the water with retail. Recheck monitor and fallback visibility tests.
+
 14z-z59. Removing beams and their scheduled strikes (session 92)
 
 The opening relay removes the two continuous beams under the core. Their endpoints can survive the

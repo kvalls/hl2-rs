@@ -597,6 +597,7 @@ pub struct MaterialKey {
     two_sided: bool,
     may_discard: bool,
     model_lit: bool,
+    vertex_light: bool,
     envmap: bool,
     translucent: bool,
     modulate: ModulateBlend,
@@ -621,12 +622,22 @@ impl From<&SourceMaterial> for MaterialKey {
         } else {
             ModulateBlend::None
         };
+        let model_lit = material.lighting.params.x > 0.5
+            || material.dynamic.z >= 0.
+            || (material.parameters.w > 0.5 && material.parameters.w < 1.5);
+        let studio_normal = material.envmap_saturation.w as u32 & STUDIO_NORMAL_BIT != 0;
         Self {
             two_sided: material.two_sided,
             may_discard: !matches!(material.alpha, AlphaMode::Opaque) || material.parameters.x > 0.,
-            model_lit: material.lighting.params.x > 0.5
-                || material.dynamic.z >= 0.
-                || (material.parameters.w > 0.5 && material.parameters.w < 1.5),
+            model_lit,
+            // Only ordinary models can reuse the vertex colour for diffuse illumination.
+            // On macOS light_rows is fragment-only to fit Metal's vertex buffer budget.
+            vertex_light: !cfg!(target_os = "macos")
+                && model_lit
+                && !studio_normal
+                && !material.phong
+                && material.parameters.z == 0.
+                && material.parameters.w == 0.,
             envmap: material.envmap_tint.w > 0.5,
             translucent: matches!(
                 material.alpha,
@@ -640,15 +651,25 @@ impl From<&SourceMaterial> for MaterialKey {
             bump_lightmap: material.lighting.params.y > 0.5,
             prop_lamps: material.lighting.params.x < 0.5 && material.lighting.params.z > 0.5,
             phong: material.phong,
-            studio_normal: material.envmap_saturation.w as u32 & STUDIO_NORMAL_BIT != 0,
+            studio_normal,
             clouds: material.parameters.w == CLOUDS,
         }
     }
 }
 
+const SOURCE_SHADER: &str = "shaders/source.wesl";
+
+/// Keep prepasses on their own vertex output and leave morph targets to Bevy's mesh shader.
+fn can_pose_model(path: Option<&std::path::Path>, defs: &[bevy::shader::ShaderDefVal]) -> bool {
+    path.is_some_and(|path| path.ends_with(SOURCE_SHADER))
+        && defs.contains(&"VERTEX_COLORS".into())
+        && defs.contains(&"VERTEX_NORMALS".into())
+        && !defs.contains(&"MORPH_TARGETS".into())
+}
+
 impl bevy::pbr::Material for SourceMaterial {
     fn fragment_shader() -> bevy::shader::ShaderRef {
-        "shaders/source.wesl".into()
+        SOURCE_SHADER.into()
     }
     fn prepass_fragment_shader() -> bevy::shader::ShaderRef {
         "shaders/source_depth.wesl".into()
@@ -693,6 +714,15 @@ impl bevy::pbr::Material for SourceMaterial {
             depth.depth_write_enabled = Some(true);
         }
         if let Some(fragment) = &mut descriptor.fragment {
+            let vertex = &mut descriptor.vertex;
+            if key.bind_group_data.vertex_light
+                && can_pose_model(fragment.shader.path().map(|p| p.path()), &vertex.shader_defs)
+            {
+                vertex.shader = fragment.shader.clone();
+                vertex.shader_defs.push("SOURCE_VERTEX_STAGE".into());
+                vertex.shader_defs.push("SOURCE_MODEL_LIT".into());
+                fragment.shader_defs.push("SOURCE_VERTEX_LIGHT".into());
+            }
             if !key.bind_group_data.translucent {
                 fragment.shader_defs.push("SOURCE_OPAQUE".into());
             }
@@ -1152,6 +1182,7 @@ mod tests {
         );
         let world_key = MaterialKey::from(&world);
         assert!(!world_key.model_lit);
+        assert!(!world_key.vertex_light);
         assert!(!world_key.envmap);
 
         let mut world_refl = world.clone();
@@ -1165,6 +1196,7 @@ mod tests {
         let model_key = MaterialKey::from(&model);
         assert!(model_key.model_lit);
         assert!(!model_key.envmap);
+        assert_eq!(model_key.vertex_light, !cfg!(target_os = "macos"));
 
         let eye = make_material(
             &MaterialData::default(),
@@ -1174,6 +1206,7 @@ mod tests {
             (&white, &cube, &cookie),
         );
         assert!(MaterialKey::from(&eye).model_lit);
+        assert!(!MaterialKey::from(&eye).vertex_light);
 
         let mut sky = world;
         sky.parameters.w = -2.;
@@ -1181,6 +1214,45 @@ mod tests {
         let sky_key = MaterialKey::from(&sky);
         assert!(!sky_key.model_lit);
         assert!(!sky_key.envmap);
+    }
+
+    #[test]
+    fn only_plain_model_lighting_can_reuse_vertex_rgb() {
+        let mut model = SourceMaterial::default();
+        model.dynamic.z = 3.;
+        let vertex_light = |mat: &SourceMaterial| MaterialKey::from(mat).vertex_light;
+        assert_eq!(vertex_light(&model), !cfg!(target_os = "macos"));
+        model.phong = true;
+        assert!(!vertex_light(&model));
+        model.phong = false;
+        model.envmap_saturation.w = STUDIO_NORMAL_BIT as f32;
+        assert!(!vertex_light(&model));
+        model.envmap_saturation.w = 0.;
+        model.parameters.z = refract::REFRACT_OUTPUT;
+        assert!(!vertex_light(&model));
+        model.parameters.z = 0.;
+        for mode in [-2., 1., BLEND_SECOND_BASE, 3.] {
+            model.parameters.w = mode;
+            assert!(!vertex_light(&model));
+        }
+    }
+
+    #[test]
+    fn vertex_lighting_keeps_depth_and_morph_vertex_shaders() {
+        use std::path::Path;
+
+        let colour = Some(Path::new(SOURCE_SHADER));
+        let mut defs = vec!["VERTEX_NORMALS".into()];
+        assert!(!can_pose_model(colour, &defs));
+        defs.push("VERTEX_COLORS".into());
+        assert!(can_pose_model(colour, &defs));
+        defs.push("SKINNED".into());
+        assert!(can_pose_model(colour, &defs));
+        assert!(!can_pose_model(None, &defs));
+        let depth = Some(Path::new("shaders/source_depth.wesl"));
+        assert!(!can_pose_model(depth, &defs));
+        defs.push("MORPH_TARGETS".into());
+        assert!(!can_pose_model(colour, &defs));
     }
 
     #[test]
