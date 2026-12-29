@@ -77,8 +77,9 @@ Map extensions passed 9/9. The debug plugin passed 1/1 with an unused Bevy-only 
 The first installed host build was stopped during dependency compilation under memory pressure.
 The second failed before testing with E0463 for `bevy_tasks` while compiling `bevy_ecs` in a mixed
 dependency cache. Using a separate clean target, 72 of 73 host tests passed. The sprite test
-expects a depth-tested material for three cases that only have glow variants. Session 92 owns
-the fixture correction. Total across six packages before repairs was 320/323.
+expects a depth-tested material for three cases that only have glow variants. Session 92
+reported a passing installed check for the corrected mixed-mode fixture on its branch.
+Total across six packages before repairs was 320/323. The full suites have not been repeated.
 The first combined regular build stopped before tests with E0460 for `vmdl` and `cgmath`
 in another mixed cache. The combined retry used a separate consistent target. Through `5af80d50`
 the five changed packages passed all 3,342 regular tests (234 ignored), then ten focused
@@ -110,8 +111,14 @@ At eye (3608, 1576, −437) looking down 45 degrees on `d1_canals_06`, a missed 
 produced a splash in the package and retail. A dry miss 20 units higher in the package had no
 splash or splash cue. The first one-frame retail input produced no visible swing. A six-frame
 press did. The package spray has a much brighter center and more visible straight edges.
-The eight spray particles lack the near fade from 16 to 64 units of forward depth. Test its
-effect separately without changing the ripple or the streaks.
+Revision `9ef283e9` adds the missing fade to the eight spray particles. It uses forward depth
+from 16 to 64 units and leaves the ripple and streaks alone (DESIGN 14z-z77f).
+The same five packages passed 3,343 regular tests (234 ignored) and ten focused installed
+checks. Formatting, architecture and strict all-target Clippy passed. A combined Windows
+package repeated the wet miss with identical inputs. The later upper spray was more transparent
+but the first sample was brighter. The center still washes out. The airboat replay passed
+with zero expected outcome differences. On Station 05, check the moving
+`viewcontrol_ickycam` during `splash_icky` separately. The camera starts 0.4 seconds earlier.
 
 Every replay and every walk through a map fails by itself (2026-12-29, owner's decision) when its log names something the
 map asks for in vain that `test-inputs/expected/gaps/<map>.json` does not explain. The walks are a group of the replays

@@ -5,7 +5,7 @@
 //! with a beam.
 use super::{between, square, Corner, View, SQUARE_UV};
 use crate::entities::{named, number, Scene};
-use crate::projectile_visuals::Quad;
+use crate::projectile_visuals::{simple_particle_fade, Quad};
 use crate::projectiles::{Effect, EffectKind};
 use crate::sounds::{entity_emitter, SoundRequest};
 use glam::Vec3;
@@ -191,12 +191,11 @@ impl EnergyCores {
                 continue;
             }
             for particle in &core.particles {
-                // CSimpleEmitter fades what is near the eye, from 64 units to 16.
-                let near = ((particle.position - view.eye).dot(forward) - 16.) / 48.;
+                let near = simple_particle_fade((particle.position - view.eye).dot(forward));
                 if near <= 0. {
                     continue;
                 }
-                let corners = particle.corners(view, near.min(1.));
+                let corners = particle.corners(view, near);
                 let key = (*id, particle.material);
                 sprites.entry(key).or_default().extend(corners);
             }

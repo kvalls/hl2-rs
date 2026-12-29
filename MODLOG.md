@@ -240,6 +240,45 @@
   Other platforms and ordinary play are **not tested**.
 - Next: check the timing variability in `test_manhacks` on the same package.
 
+## 2026-12-29 - Session 94 packaged water comparison
+
+- Agent/model — Codex desktop, `gpt-6.3-astra`, session 94.
+- Changed — Recorded the combined Windows release check for `9ef283e9`. No runtime edits.
+- Why — The depth test isolates spray alpha. It cannot show how the rendered plume looks.
+- Tested how — Verified the executable and 21 shaders. Repeated the fixed-eye wet miss on
+  `d1_canals_06` with identical inputs and settings, comparing ticks 124 and 132 with the
+  previous package and corresponding phases of the retail swing. Ran `scripts/checks/replays.py`
+  with `ONLY=airboat`, `JOBS=1` and the same package.
+- Result — One swing, one splash cue, no dry impact, no failed mixer requests. The upper spray
+  was more transparent in the later image. The airboat moved 1,288 units and reached 600.88
+  units per second, slowed to 18.07, then let the player exit 76 units away. No differences
+  from expected outcomes.
+- Still broken or not tested — The first sample was brighter and the center still washes out.
+  The shared package contains other changes. The particle age, exposure and swing pose may
+  differ. The same 76 missing VOX words and a Bevy resource warning persist. Playback was muted.
+  Listening, wet hits against a target, slime and the moving Station 05 camera are **not tested**.
+- Next — Compare lighting at a fixed particle age and inspect the scripted Station 05 splash
+  as the camera moves. Keep those checks separate from driving, hit detection and cue dispatch.
+
+## 2026-12-29 - Session 94 water spray near the camera
+
+- Agent/model — Codex desktop, `gpt-6.3-astra`, session 94 including the independent review.
+- Changed — The eight spray particles now fade over 16–64 units of forward depth. The same
+  helper serves energy core sprites. The waterline still clips each puff independently.
+- Why — A wet crowbar miss filled much more of the view with white spray than the installed
+  game. The Source SDK simple emitter and a static review of the retail client both support
+  this depth range. See DESIGN 14z-z77f.
+- Tested how — At a fixed particle age, projected the same splash at several depths with a
+  lateral offset and compared the drops and ripple. Repeated the five-package Windows checks
+  described below for `9ef283e9`.
+- Result — 3,343 regular tests passed, including all twelve water splash tests. Cargo
+  skipped 234 tests. Ten selected installed fixtures passed. Formatting, architecture
+  and strict all-target Clippy passed.
+- Still broken or not tested — The full installed suites have not been repeated together.
+  The earlier visual comparison predates the fade. Its visual effect is **not tested** yet.
+- Next — Repeat the same missed swing, check the later spray against retail and run
+  the airboat replay. Station 05 also starts a moving camera just before a scripted splash.
+
 ## 2026-12-29 - Session 94 validation through 5af80d50
 
 - Agent/model — Codex desktop, `gpt-6.3-astra`, session 94.
