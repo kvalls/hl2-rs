@@ -173,7 +173,11 @@ impl Driven {
         if !physics.set_up_vehicle(id, &body, 0.) {
             return None;
         }
-        let weight = |wheel: usize| params.axles[wheel / params.wheels_per_axle.max(1)].wheel.mass;
+        let weight = |wheel: usize| {
+            params.axles[wheel / params.wheels_per_axle.max(1)]
+                .wheel
+                .mass
+        };
         let wheels = self.wheels.iter().enumerate();
         physics.add_wheels(id, wheels.map(|(index, w)| (w.anchor, weight(index))));
         Some(Car::new(
