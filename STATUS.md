@@ -1,5 +1,16 @@
 # STATUS
 
+**Session 98, 2026-12-29, first throw verified.** `9f859903` passed 25 focused tests and two
+installed tests on Windows, including the flat landing correction. Combined release
+`ADE48C685F7A46EC` broke the apartment pane with the first throw and no break command.
+The positions matched `DB00E1269D09DCEA` through the two contact steps. At 450 ms after
+attack the old TV center was 14.9 units inside the window and the new one 21.5 units outside.
+The new TV settled outside at Y −5213.07, Z 8.50. The pane emitted six translucent shards.
+Reproduce with the side view first and the throw below. See
+`owned_apartment_tv_first_throw_breaks_the_pane`. The two games still differ in spin,
+shard paths and the active monitor picture. Broader play, other platforms and the isolated
+performance cost are **not tested** here.
+
 **Session 98, 2026-12-29, first throw follow-up.** Release `DB00E1269D09DCEA` on the simulation
 in `f2653fcf` kept the apartment window intact. In `d1_trainstation_03`, face the first-floor TV from
 eye (-4432, -4896, 320.5), yaw -90, pitch 19.5. Pick it up, lift to pitch -6, back away for 16 ticks,
