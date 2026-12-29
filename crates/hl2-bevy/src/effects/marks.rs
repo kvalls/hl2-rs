@@ -14,14 +14,22 @@ pub(super) fn present(
     ),
     meshes: &mut Assets<Mesh>,
 ) {
-    let dead: Vec<_> = effects
+    // Replacement on one brush face can shrink a mark that still covers a second
+    // face. Its ID stays the same, but its old mesh must go.
+    let stale: Vec<_> = effects
         .marks
-        .keys()
-        .copied()
-        .filter(|id| !game.impacts.marks.iter().any(|m| m.id == *id))
+        .iter()
+        .filter_map(|(&id, (_, _, count))| {
+            let current = game
+                .impacts
+                .marks
+                .iter()
+                .any(|m| m.id == id && m.vertices.len() == *count);
+            (!current).then_some(id)
+        })
         .collect();
-    for id in dead {
-        if let Some((entity, handle)) = effects.marks.remove(&id) {
+    for id in stale {
+        if let Some((entity, handle, _)) = effects.marks.remove(&id) {
             commands.entity(entity).try_despawn();
             meshes.remove(&handle);
         }
@@ -70,7 +78,9 @@ pub(super) fn present(
                     (DecalDraw { id: mark.id }, bevy::light::NotShadowCaster),
                 ))
                 .id();
-            effects.marks.insert(mark.id, (entity, mesh));
+            effects
+                .marks
+                .insert(mark.id, (entity, mesh, mark.vertices.len()));
         }
         let entity = effects.marks[&mark.id].0;
         commands.entity(entity).insert((

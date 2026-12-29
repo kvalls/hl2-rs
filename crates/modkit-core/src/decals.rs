@@ -161,6 +161,18 @@ pub fn on_faces_triangles(
     normal: Vec3,
     radius: f32,
 ) -> Vec<DecalVertex> {
+    on_faces_with_spans(surfaces, triangles, center, normal, radius, |_, _, _, _| {})
+}
+/// As `on_faces_triangles`, reporting the surface and triangle, face normal and range
+/// of output vertices for each triangle that contributed to the mark.
+pub fn on_faces_with_spans(
+    surfaces: &[Surface],
+    triangles: impl IntoIterator<Item = (usize, usize)>,
+    center: Vec3,
+    normal: Vec3,
+    radius: f32,
+    mut record: impl FnMut(usize, usize, Vec3, std::ops::Range<usize>),
+) -> Vec<DecalVertex> {
     let mut result = Vec::new();
     let Some(hit) = Frame::new(center, normal, radius) else {
         return result;
@@ -180,7 +192,11 @@ pub fn on_faces_triangles(
             .flatten();
         let frame = own.as_ref().unwrap_or(&hit);
         let len = frame.cut(p, &mut polygon);
+        let start = result.len();
         frame.push(&polygon, len, face * 0.06, &mut result);
+        if result.len() > start {
+            record(s, t, face, start..result.len());
+        }
     }
     result
 }
@@ -463,6 +479,22 @@ mod tests {
             ],
             indices: vec![0, 1, 2, 0, 3, 1],
         }
+    }
+
+    #[test]
+    fn clipping_reports_only_the_vertices_added_by_each_triangle() {
+        let wall = [lit_wall()];
+        let mut spans = Vec::new();
+        let vertices = on_faces_with_spans(
+            &wall,
+            [(0, 0), (0, 1)],
+            Vec3::new(10., 0., 80.),
+            Vec3::Y,
+            5.,
+            |s, t, n, range| spans.push((s, t, n, range)),
+        );
+        assert!(!vertices.is_empty());
+        assert_eq!(spans, [(0, 1, Vec3::Y, 0..vertices.len())]);
     }
 
     #[test]

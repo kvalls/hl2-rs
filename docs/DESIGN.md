@@ -4646,6 +4646,28 @@ random draws, the linear impulse and the damage rules. Test an asymmetric rotate
 release. Compare the first-floor television's flight and pane contact in station 03 and repeat the pickup
 replay. A different spin can change which corner hits first. It does not imply the pane must break.
 
+14z-z59d. Repeated impacts on a brush face (2026-12-29)
+
+On the plaster wall in station 02 a second BeerSplash at the same spot leaves the settled image
+unchanged in the owned game. A throw about twelve units to the side adds a second stain. The SDK
+distinguishes ordinary brush decals from permanent map decals and model hits. The owned engine
+selects old marks on each receiving face by the fraction of the old projected rectangle covered.
+
+Record which output vertices of a temporary impact belong to each flat brush face during clipping.
+Use the face fan within its material batch and the struck entity in local space, including moving
+brushes. Retire only the covered piece of a mark. Keep its ID on remaining faces and refresh the
+draw mesh when it shrinks. Keep one creation per successful hit and the existing global limit.
+Leave model hits, terrain and permanent map decorations alone.
+
+Test exact and offset throws, the overlap thresholds, ties, different sizes and materials,
+adjacent faces in one batch, separate entities and the unlit FIFO. Compare the same two throws
+and offset control in a packaged build against the owned game once particles have cleared.
+
+The owned game confirms the boundary. Throws at yaw 180 then 177 leave the same image as 177
+alone (RMS 0.001). At 180 then 176 both remain. Following those with 172 and 168 removes the mark
+at 172, the closest of the three. Use these views to distinguish replacement from simply ignoring
+the second throw.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.

@@ -319,19 +319,24 @@ pub(super) fn project(
     face: bool,
     (center, normal): (GVec3, GVec3),
     radius: f32,
-) -> Vec<decals::DecalVertex> {
-    match (index, face) {
-        (Some(index), true) => {
-            let near = index.near(decals::reach(center, normal, radius));
-            decals::on_faces_triangles(surfaces, near, center, normal, radius)
+) -> (Vec<decals::DecalVertex>, super::overlap::Faces) {
+    let near = index.map(|i| i.near(decals::reach(center, normal, radius)));
+    let mut faces = super::overlap::Faces::default();
+    let vertices = match (near, face) {
+        (Some(triangles), true) => faces.project(surfaces, triangles, center, normal, radius),
+        (None, true) => faces.project(
+            surfaces,
+            decals::all_triangles(surfaces),
+            center,
+            normal,
+            radius,
+        ),
+        (Some(triangles), false) => {
+            decals::project_triangles(surfaces, triangles, center, normal, radius)
         }
-        (Some(index), false) => {
-            let near = index.near(decals::reach(center, normal, radius));
-            decals::project_triangles(surfaces, near, center, normal, radius)
-        }
-        (None, true) => decals::on_faces(surfaces, center, normal, radius),
         (None, false) => decals::project(surfaces, center, normal, radius),
-    }
+    };
+    (vertices, faces)
 }
 
 /// Baked light (linear) at `point` on the lightmapped face of `surfaces` it lies on.
@@ -658,6 +663,7 @@ mod tests {
                         for radius in [2., 6.] {
                             let mark = |index| {
                                 project(&surfaces, index, false, (center, normal), radius)
+                                    .0
                                     .iter()
                                     .map(|v| (v.position, v.uv))
                                     .collect::<Vec<_>>()

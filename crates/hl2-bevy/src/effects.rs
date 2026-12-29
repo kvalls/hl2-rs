@@ -180,7 +180,7 @@ pub struct Effects {
     quads: QuadLayer,
     sky_quads: QuadLayer,
     smoke: smoke::Smoke,
-    marks: BTreeMap<usize, (Entity, Handle<Mesh>)>,
+    marks: BTreeMap<usize, (Entity, Handle<Mesh>, usize)>,
     grenade_meshes: BTreeMap<String, Vec<ModelPart>>,
     /// Gib draws by gib id: entity, its own material (lighting and fade alpha) and the
     /// material's authored alpha mode.
