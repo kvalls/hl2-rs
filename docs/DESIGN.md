@@ -4518,6 +4518,16 @@ A glow's visibility is the share of its proxy that passes the depth test (Source
 - Limits: the share of the proxy inside the frame and the least size of five pixels are not done.
 - Validation: unit tests; the teleporter's ball over time beside retail; frame time on the maps with the most glow sprites (d1_eli_01 86, ep1_citadel_03 86, d2_prison_05 45).
 
+14z-z52. Sprites and beams add to display values (2026-12-29)
+
+Source's Sprite shader reads and writes without sRGB unless the material says `$nosrgb 0` (Source SDK `materialsystem/stdshaders/sprite_dx9.cpp`): its additive modes add texel x colour x alpha to the values the screen shows, and stop at white. Nearly all map sprites (1,900), 440 of 490 beams and the 925 spotlights use it. Ours blended in linear light, so a glow over a lit wall was far too dim, and the beams of the opening's teleporter reached (91, 64, 1) where retail's reach (209, 145, 1). Spotlights did add display values, each over a copy of the frame, so two of them in one place did not add up.
+
+- `Look::gamma` says that a material is Sprite's. An additive draw of one has the shading mode -1 (`effects/sprite_modes.rs`), a spotlight's beam -2.
+- Those draws go last in their view (`rendering/main_pass.rs` `Split`) and into a layer of display values (`rendering/gamma_layer.rs`): 8 bits, the view's samples, tested against its depth, cleared to black. One fullscreen pass adds the layer to the frame. The sky, monitors and reflections have it too (`simple_pass.rs`). A view without such a draw in sight has no layer and no pass; the frame copy for spotlights is gone.
+- Light glows and the sun are UnlitGeneric, which converts both ways: linear light again, times `$hdrcolorscale`. They had shared the spotlights' mode since 2026-12-23.
+- Limits: glass or smoke in front of a sprite no longer dims it. Sprites that blend by alpha (`$spriterendermode` 1, 2, 4, 8) still do so in linear light.
+- Validation: unit tests (which materials, the order of the draws); the opening's beams, street lamps, the sun and a spotlight beside retail; frame time on the plaza, in the lab and in the opening; all replays and pictures.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.

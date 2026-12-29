@@ -1,13 +1,13 @@
 //! env_sprite (SDK shared/sprite.cpp CSprite; client c_sprite.cpp DrawSprite and
 //! StandardGlowBlend). A named sprite starts hidden unless SF_SPRITE_STARTON (1); an unnamed one
 //! shows; ShowSprite, HideSprite and ToggleSprite switch it. Drawn as a material-oriented quad the
-//! size of its texture times `scale`, additive with rendercolor x renderamt:
+//! size of its texture times `scale`, additive with rendercolor x renderamt x HDRColorScale:
 //! kRenderTransAdd (5) depth-tested; kRenderGlow (3) without depth test, faded by
 //! (1200 / distance)^2 (at most 1), hidden by what is drawn before it (the pixel-visibility
 //! query, sampled across GlowProxySize) and grown by distance / 200 so it keeps its
 //! screen size; kRenderWorldGlow (9) fades and hides the same but keeps its world size, as does
 //! a glow with kRenderFxNoDissipation (renderfx 14), which also skips the fade. Other
-//! render modes, frame animation, and the HDR color scale are not modeled.
+//! render modes and frame animation are not modeled.
 use crate::entities::number;
 use crate::env_lightglow::Sight;
 use crate::projectile_visuals::Quad;
@@ -52,6 +52,8 @@ struct Sprite {
     steady: bool,
     rgb: [f32; 3],
     alpha: u8,
+    /// HDRColorScale: the shader multiplies the color by it.
+    hdr: f32,
     on: bool,
 }
 
@@ -126,6 +128,7 @@ fn spawn_one(e: &Entity) -> Option<Sprite> {
         steady: number(e, "renderfx", 0.) as u8 == NO_DISSIPATION,
         rgb: (rgb / 255.).to_array(),
         alpha,
+        hdr: number(e, "HDRColorScale", 1.).max(0.),
         on: !named || number(e, "spawnflags", 0.) as u32 & STARTON != 0,
     })
 }
@@ -218,7 +221,7 @@ impl EnvSprites {
             }
             let color = s
                 .rgb
-                .map(|c| (c * blend * 255.).round().clamp(0., 255.) as u8);
+                .map(|c| (c * s.hdr * blend * 255.).round().clamp(0., 255.) as u8);
             if color == [0; 3] {
                 continue;
             }
@@ -355,6 +358,7 @@ mod tests {
                     ("model", "materials/Sprites/light_glow03.vmt"),
                     ("rendermode", "5"),
                     ("renderamt", "128"),
+                    ("HDRColorScale", ".5"),
                     ("origin", "0 0 100"),
                 ]),
                 sprite(&[("model", "sprites/glow01.spr"), ("rendermode", "0")]),
@@ -378,13 +382,13 @@ mod tests {
         let seen = &mut Visibility::default();
         let open = |_: Vec3, _, _| 1.;
         sprites.quads(view, (&fx, 0.), at, size, sight(seen, 1., open), &mut out);
-        // Only the unnamed additive one shows, half bright, 32 units across.
+        // Only the unnamed additive one shows, half of half bright, 32 units across.
         assert_eq!(out.len(), 1);
         assert_eq!(
             out[0].material,
             DrawVariant::DepthTested.material_key("sprites/light_glow03")
         );
-        assert_eq!(out[0].color, [128, 128, 128, 255]);
+        assert_eq!(out[0].color, [64, 64, 64, 255]);
         assert!((out[0].positions[2].y - out[0].positions[0].y - 32.).abs() < 1e-4);
         assert!(sprites.input(0, "showsprite", ""));
         out.clear();

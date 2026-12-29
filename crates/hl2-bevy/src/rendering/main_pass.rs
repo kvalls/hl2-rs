@@ -20,11 +20,12 @@ use bevy::{
         system::{Local, Res, ResMut, SystemParam},
     },
     log::error,
-    pbr::{Transmissive3d, main_transmissive_pass_3d},
+    pbr::{PreparedMaterial, RenderMaterialInstances, Transmissive3d, main_transmissive_pass_3d},
     render::{
         Render, RenderApp, RenderSystems,
         camera::ExtractedCamera,
         diagnostic::RecordDiagnostics,
+        erased_render_asset::ErasedRenderAssets,
         extract_component::{ExtractComponent, ExtractComponentPlugin},
         render_phase::{ViewBinnedRenderPhases, ViewSortedRenderPhases, sort_phase_system},
         render_resource::{PipelineCache, RenderPassDescriptor, StoreOp},
@@ -53,8 +54,53 @@ pub(crate) enum RefractionOrder {
 #[extract_app(RenderApp)]
 pub(crate) struct SortCenter(pub bevy::math::Vec3);
 
+/// What a translucent draw goes with, in drawing order: the world, the others, or the gamma layer
+/// (`gamma_layer`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Part {
+    Overlay,
+    Ordinary,
+    Gamma,
+}
+
+/// Where a view's sorted translucent draws part.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Split {
+    /// How many draw with the world, ahead of the refraction copy.
+    overlays: usize,
+    /// Where the quads of the gamma layer begin.
+    pub(super) gamma: usize,
+    pub(super) draws: usize,
+}
+
+impl Split {
+    /// The split of draws in this order, and whether they lie part by part already.
+    fn of(parts: impl Iterator<Item = Part>) -> (Self, bool) {
+        let (mut split, mut last, mut sorted) = (Self::default(), Part::Overlay, true);
+        for part in parts {
+            split.overlays += usize::from(part == Part::Overlay);
+            split.gamma += usize::from(part != Part::Gamma);
+            split.draws += 1;
+            sorted &= last <= part;
+            last = part;
+        }
+        (split, sorted)
+    }
+}
+
 #[derive(Resource, Default)]
-struct RefractionSplits(std::collections::HashMap<RetainedViewEntity, usize>);
+pub(super) struct DrawSplits(std::collections::HashMap<RetainedViewEntity, Split>);
+
+impl DrawSplits {
+    /// A view's split; one without translucent draws has an empty one.
+    pub(super) fn of(&self, view: &RetainedViewEntity) -> Split {
+        self.0.get(view).copied().unwrap_or_default()
+    }
+    pub(super) fn has_gamma(&self, view: &RetainedViewEntity) -> bool {
+        let split = self.of(view);
+        split.gamma < split.draws
+    }
+}
 
 pub struct MainPassPlugin;
 
@@ -63,11 +109,12 @@ impl Plugin for MainPassPlugin {
         app.add_plugins((
             ExtractComponentPlugin::<RefractionOrder>::default(),
             ExtractComponentPlugin::<SortCenter>::default(),
+            super::gamma_layer::GammaLayerPlugin,
         ));
         let Some(render_app) = app.get_sub_app_mut(RenderApp) else {
             return;
         };
-        render_app.init_resource::<RefractionSplits>().add_systems(
+        render_app.init_resource::<DrawSplits>().add_systems(
             Render,
             sort_refraction_background
                 .after(sort_phase_system::<Transparent3d>)
@@ -93,6 +140,7 @@ impl Plugin for MainPassPlugin {
             (
                 main_pass_3d.before(main_transmissive_pass_3d),
                 water_transparent_pass.after(main_transmissive_pass_3d),
+                super::gamma_layer::draw.after(water_transparent_pass),
             )
                 .in_set(Core3dSystems::MainPass),
         );
@@ -106,7 +154,7 @@ struct MainPhases<'w> {
     transparent: Res<'w, ViewSortedRenderPhases<Transparent3d>>,
     transmissive: Res<'w, ViewSortedRenderPhases<Transmissive3d>>,
     pipelines: Res<'w, PipelineCache>,
-    splits: Res<'w, RefractionSplits>,
+    splits: Res<'w, DrawSplits>,
 }
 
 /// Whether a translucent draw goes ahead of the others: surface overlays always, blended
@@ -127,6 +175,8 @@ struct SortInputs<'w, 's> {
     order: Query<'w, 's, (&'static MainEntity, &'static RefractionOrder)>,
     centers: Query<'w, 's, (&'static MainEntity, &'static SortCenter)>,
     views: Query<'w, 's, &'static ExtractedView>,
+    instances: Res<'w, RenderMaterialInstances>,
+    materials: Res<'w, ErasedRenderAssets<PreparedMaterial>>,
 }
 
 /// Draws with a [`SortCenter`] take its view depth, then the phase is sorted back to front again.
@@ -154,7 +204,8 @@ fn resort_by_centers(
 /// Surface overlays (map decals and overlays, projected shadows) draw with the world, before
 /// every other translucent draw, as in Source: sorted by mesh origin they could land after a
 /// nearer beam or sprite and cover it. With glass in view, blended surfaces behind it also move
-/// ahead of the refraction copy. Effect quads first take their real depth ([`SortCenter`]).
+/// ahead of the refraction copy. Effect quads first take their real depth ([`SortCenter`]). Those of
+/// the gamma layer go last.
 fn sort_refraction_background(
     transmissive: Res<ViewSortedRenderPhases<Transmissive3d>>,
     mut transparent: ResMut<ViewSortedRenderPhases<Transparent3d>>,
@@ -162,17 +213,16 @@ fn sort_refraction_background(
         order,
         centers,
         views,
+        instances,
+        materials,
     }: SortInputs,
     (mut order_by_entity, mut center_by_entity): (
         Local<EntityMap<RefractionOrder>>,
         Local<EntityMap<bevy::math::Vec3>>,
     ),
-    mut splits: ResMut<RefractionSplits>,
+    mut splits: ResMut<DrawSplits>,
 ) {
     splits.0.clear();
-    if order.is_empty() && centers.is_empty() {
-        return;
-    }
     // Material phase items identify their mesh by its main-world entity.
     order_by_entity.clear();
     order_by_entity.extend(order.iter().map(|(&entity, &order)| (entity, order)));
@@ -193,25 +243,23 @@ fn sort_refraction_background(
                 .then_some(item.distance)
             })
         });
-        let early = |item: &Transparent3d| {
-            draws_early(
-                order_by_entity.get(&item.entity.1).copied(),
-                item.distance,
-                glass_depth,
-            )
+        let part = |item: &Transparent3d| {
+            let mesh = item.entity.1;
+            let order = order_by_entity.get(&mesh).copied();
+            if draws_early(order, item.distance, glass_depth) {
+                Part::Overlay
+            } else if crate::effects::adds_in_gamma(mesh, &instances, &materials) {
+                Part::Gamma
+            } else {
+                Part::Ordinary
+            }
         };
-        let count = transparent
-            .items
-            .values()
-            .filter(|item| early(item))
-            .count();
-        if !transparent.items.values().take(count).all(early) {
-            // Keep the back-to-front order within each half, including coplanar decals.
-            transparent
-                .items
-                .sort_by(|_, a, _, b| early(b).cmp(&early(a)));
+        let (split, sorted) = Split::of(transparent.items.values().map(part));
+        if !sorted {
+            // Keeps the back-to-front order within each part, including coplanar decals.
+            transparent.items.sort_by_cached_key(|_, item| part(item));
         }
-        splits.0.insert(*view, count);
+        splits.0.insert(*view, split);
     }
 }
 
@@ -258,10 +306,8 @@ fn draw_main(
         .get(key)
         .is_some_and(|p| !p.items.is_empty());
     let transparent = phases.transparent.get(key).filter(|p| !p.items.is_empty());
-    let overlay_count = phases.splits.0.get(key).copied().unwrap_or(0);
-    if delayed_transparent
-        && (!has_transmission || transparent.is_none_or(|p| p.items.len() == overlay_count))
-    {
+    let split = phases.splits.of(key);
+    if delayed_transparent && (!has_transmission || split.overlays == split.gamma) {
         return;
     }
     let diagnostics = ctx.diagnostic_recorder();
@@ -303,11 +349,11 @@ fn draw_main(
     }
     if let Some(transparent) = transparent {
         let range = if delayed_transparent {
-            overlay_count..transparent.items.len()
+            split.overlays..split.gamma
         } else if has_transmission {
-            0..overlay_count
+            0..split.overlays
         } else {
-            0..transparent.items.len()
+            0..split.gamma
         };
         if !range.is_empty()
             && let Err(err) = transparent.render_range(&mut pass, world, view_entity, range)
@@ -320,7 +366,20 @@ fn draw_main(
 
 #[cfg(test)]
 mod tests {
-    use super::{RefractionOrder, draws_early};
+    use super::{Part, RefractionOrder, Split, draws_early};
+
+    #[test]
+    fn a_views_draws_part_into_overlays_the_others_and_the_gamma_layer() {
+        use Part::{Gamma, Ordinary, Overlay};
+        let of = |parts: &[Part]| {
+            let (split, sorted) = Split::of(parts.iter().copied());
+            ((split.overlays, split.gamma, split.draws), sorted)
+        };
+        assert_eq!(of(&[]), ((0, 0, 0), true));
+        assert_eq!(of(&[Overlay, Ordinary, Ordinary]), ((1, 3, 3), true));
+        assert_eq!(of(&[Overlay, Ordinary, Gamma]), ((1, 2, 3), true));
+        assert_eq!(of(&[Gamma, Ordinary, Overlay, Gamma]), ((1, 2, 4), false));
+    }
 
     #[test]
     fn surface_overlays_draw_early_without_glass() {

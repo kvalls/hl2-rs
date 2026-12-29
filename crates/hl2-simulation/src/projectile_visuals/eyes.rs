@@ -7,11 +7,10 @@ use crate::ai::scanner::flash::EyeFlare;
 use crate::physics::Physics;
 use glam::Vec3;
 
-/// A sprite's color at `brightness` of 1: SRC_ALPHA scales the light it adds, not the color's
-/// gamma value.
+/// A sprite's color at `brightness` of 1: the Sprite shader's alpha scales the display value that
+/// it adds.
 pub(crate) fn dimmed(color: [u8; 3], brightness: f32) -> [u8; 3] {
-    let share = brightness.clamp(0., 1.).powf(1. / 2.2);
-    color.map(|c| (f32::from(c) * share).round() as u8)
+    color.map(|c| (f32::from(c) * brightness.clamp(0., 1.)).round() as u8)
 }
 
 impl ProjectileVisuals {

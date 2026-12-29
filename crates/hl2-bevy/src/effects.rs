@@ -27,6 +27,7 @@ use hl2_simulation::{
     map_effects::scripted_effects::ScriptedEffects, projectile_visuals::ProjectileVisuals,
     projectiles::ProjectileKind,
 };
+pub(crate) use material::adds_in_gamma;
 pub(crate) use model_reading::read_effect_model_lod;
 use modkit_core::Surface;
 pub use prepared::PreparedEffects;
@@ -60,12 +61,15 @@ pub struct EffectMaterial {
 pub struct EffectKey {
     kind: usize,
     ignore_z: bool,
+    /// Drawn into the gamma layer (`rendering::gamma_layer`).
+    gamma: bool,
 }
 impl From<&EffectMaterial> for EffectKey {
     fn from(m: &EffectMaterial) -> Self {
         Self {
             kind: m.kind,
             ignore_z: m.ignore_z,
+            gamma: m.parameters.w < 0.,
         }
     }
 }

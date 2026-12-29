@@ -20,12 +20,12 @@ use hl2_simulation::ai::scanner::{
 };
 use hl2_simulation::weapon_rpg::DOT_SPRITE;
 
-/// The shader's mode for a sprite: below 0 a spotlight's, added in gamma space as Source's Sprite
-/// shader does, -2 for its beam, which also fades out along its length.
-pub(super) fn shading(name: &str) -> f32 {
-    match name {
-        BEAM_SPRITE => -2.,
-        HALO_SPRITE => -1.,
+/// The shader's mode for a sprite that is drawn as `kind`: below 0 one that adds to display values
+/// (`rendering::gamma_layer`), -2 for a spotlight's beam, which also fades out along its length.
+fn shading(name: &str, sprite: &Sprite, kind: usize) -> f32 {
+    match kind {
+        ADDITIVE if name == BEAM_SPRITE => -2.,
+        ADDITIVE if sprite.look.gamma => -1.,
         _ => 0.,
     }
 }
@@ -150,12 +150,18 @@ fn sprite_image(sprite: &Sprite) -> Image {
     image
 }
 
-fn map_parameters(name: &str, variant: DrawVariant, (opacity, light): (f32, f32)) -> Vec4 {
-    // The installed UnlitGeneric glow uses a linear HDR multiplier. Use the
-    // linear tint path, leaving ordinary sprites sharing this texture alone.
+/// A map's sprite adds whatever its material blends by. A light glow is UnlitGeneric's, and its
+/// `$hdrcolorscale` multiplies linear light, where the shader takes a factor of the colour.
+fn map_parameters(name: &str, variant: DrawVariant, sprite: &Sprite, opacity: f32) -> Vec4 {
     match variant {
-        DrawVariant::HdrGlow(bits) => Vec4::new(0.001, opacity, f32::from_bits(bits), -1.),
-        _ => Vec4::new(0.001, opacity, light, shading(name)),
+        DrawVariant::HdrGlow(bits) => {
+            let scale = f32::from_bits(bits).powf(1. / 2.2);
+            Vec4::new(0.001, opacity, scale, 0.)
+        }
+        _ => {
+            let shading = shading(name, sprite, ADDITIVE);
+            Vec4::new(0.001, opacity, sprite.look.brightness, shading)
+        }
     }
 }
 
@@ -170,7 +176,7 @@ pub(super) fn materials(
     let particles = prepared.sprites.particle_materials();
     for (name, sprite) in &prepared.sprites.sprites {
         let fogless = !sprite.look.fogged || particles.contains(name);
-        let (opacity, light) = (opacity(sprite, fogless), sprite.look.brightness);
+        let opacity = opacity(sprite, fogless);
         let texture = images.add(sprite_image(sprite));
         let mut add = |key: String, parameters, kind, ignore_z| {
             if kind == ADDITIVE {
@@ -195,8 +201,8 @@ pub(super) fn materials(
                 _ => 0.001,
             },
             opacity,
-            light,
-            shading(name),
+            sprite.look.brightness,
+            shading(name, sprite, sprite.kind),
         );
         let map_sprite = prepared.map_sprites.get(name);
         if map_sprite.is_none_or(|sprite| sprite.needs_base_material) {
@@ -214,7 +220,7 @@ pub(super) fn materials(
             add(
                 variant.material_key(name),
                 // An additive draw takes the texture's alpha whatever the material blends by.
-                map_parameters(name, variant, (opacity.clamp(-1., 1.), light)),
+                map_parameters(name, variant, sprite, opacity.clamp(-1., 1.)),
                 ADDITIVE,
                 variant != DrawVariant::DepthTested,
             );
@@ -226,18 +232,39 @@ pub(super) fn materials(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hl2_simulation::projectile_visuals::Look;
 
+    fn sprite(kind: usize, look: Look) -> Sprite {
+        let image = source_assets::vtf::Image {
+            width: 1,
+            height: 1,
+            rgba: vec![255; 4],
+            format: 0,
+            mips: Vec::new(),
+            translucent: true,
+        };
+        Sprite {
+            orientation: env_sprite::Orientation::Parallel,
+            image: std::sync::Arc::new(image),
+            kind,
+            look,
+            ignore_z: false,
+        }
+    }
+
+    /// The shader multiplies the colour, then converts: a factor of light goes in converted.
     #[test]
-    fn sun_hdr_scales_remain_linear_and_distinct_from_shared_glows() {
+    fn a_light_glows_scale_multiplies_linear_light() {
         let name = hl2_simulation::env_lightglow::MATERIAL;
-        let glow = DrawVariant::Glow;
+        let (glow, sprite) = (DrawVariant::Glow, sprite(3, Look::default()));
         for scale in [0.0f32, 0.5, 0.7, 1., 3.5] {
             let variant = DrawVariant::HdrGlow(scale.to_bits());
             assert_ne!(variant.material_key(name), glow.material_key(name));
-            let parameters = map_parameters(name, variant, (1., 1.));
-            assert_eq!((parameters.z, parameters.w), (scale, -1.));
+            let parameters = map_parameters(name, variant, &sprite, 1.);
+            assert!((parameters.z.powf(2.2) - scale).abs() < 0.001, "{scale}");
+            assert_eq!(parameters.w, 0., "UnlitGeneric adds linear light");
         }
-        assert_eq!(map_parameters(name, glow, (1., 1.)).z, 1.);
+        assert_eq!(map_parameters(name, glow, &sprite, 1.).z, 1.);
     }
 
     #[test]
@@ -279,40 +306,36 @@ mod tests {
     /// The sign tells the shader about the fog, the size how much the texture's alpha counts.
     #[test]
     fn a_sprites_strength_and_its_fog_share_a_number() {
-        let look = hl2_simulation::projectile_visuals::Look {
+        let look = Look {
             opacity: 0.25,
+            brightness: 0.5,
             ..Default::default()
         };
-        let image = source_assets::vtf::Image {
-            width: 1,
-            height: 1,
-            rgba: vec![255; 4],
-            format: 0,
-            mips: Vec::new(),
-            translucent: true,
-        };
-        let image = std::sync::Arc::new(image);
-        let sprite = |kind| Sprite {
-            orientation: env_sprite::Orientation::Parallel,
-            image: image.clone(),
-            kind,
-            look,
-            ignore_z: false,
-        };
+        let sprite = |kind| sprite(kind, look);
         assert_eq!(opacity(&sprite(1), false), 0.25);
         assert_eq!(opacity(&sprite(1), true), -0.25);
         assert_eq!(opacity(&sprite(0), false), 2.);
         assert_eq!(opacity(&sprite(0), true), -2.);
-        let drawn = map_parameters("sprites/a", DrawVariant::Glow, (-0.25, 0.5));
-        assert_eq!(drawn.y, -0.25);
+        let drawn = map_parameters("sprites/a", DrawVariant::Glow, &sprite(3), -0.25);
+        assert_eq!((drawn.y, drawn.z), (-0.25, 0.5));
     }
 
     #[test]
-    fn only_a_spotlight_adds_in_gamma_space() {
-        assert_eq!(shading(BEAM_SPRITE), -2.);
-        assert_eq!(shading(HALO_SPRITE), -1.);
-        assert_eq!(shading(EYE_SPRITE), 0.);
-        assert_eq!(shading(DOT_SPRITE), 0.);
+    fn an_additive_sprite_of_the_sprite_shader_adds_to_display_values() {
+        let gamma = Look {
+            gamma: true,
+            ..Default::default()
+        };
+        let mode = |name, kind, look| shading(name, &sprite(kind, look), kind);
+        assert_eq!(mode(BEAM_SPRITE, 3, gamma), -2.);
+        assert_eq!(mode(HALO_SPRITE, 3, gamma), -1.);
+        assert_eq!(mode(EYE_SPRITE, 3, gamma), -1.);
+        // Blended by alpha, and another shader's.
+        assert_eq!(mode("sprites/smoke", 2, gamma), 0.);
+        assert_eq!(mode("effects/laser1_noz", 3, Look::default()), 0.);
+        // A map draws a sprite additively whatever its material blends by.
+        let drawn = map_parameters("sprites/glow06", DrawVariant::Glow, &sprite(0, gamma), 1.);
+        assert_eq!(drawn.w, -1.);
     }
 
     #[test]

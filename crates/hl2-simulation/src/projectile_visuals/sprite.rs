@@ -19,6 +19,8 @@ pub struct Look {
     pub brightness: f32,
     /// Without `$nofog`.
     pub fogged: bool,
+    /// The Sprite shader's, which adds to the picture's display values (`$nosrgb`, on by default).
+    pub gamma: bool,
     /// `$spritesize`, half the width of an env_particlescript's sprite.
     pub size: f32,
     /// How many pictures are loaded, and AnimatedTexture's in a second.
@@ -33,6 +35,7 @@ impl Default for Look {
             opacity: 1.,
             brightness: 1.,
             fogged: true,
+            gamma: false,
             size: 100.,
             frames: 1,
             rate: 0.,
@@ -69,6 +72,7 @@ fn look(vfs: &Vfs, material: &str) -> Option<Look> {
         opacity: first("$alpha").unwrap_or(usual.opacity),
         brightness: first("$color2").unwrap_or(usual.brightness),
         fogged: first("$nofog").unwrap_or(0.) == 0.,
+        gamma: material.key.eq_ignore_ascii_case("sprite") && first("$nosrgb").unwrap_or(1.) != 0.,
         size: first("$spritesize").unwrap_or(usual.size),
         rate: rate.and_then(|r| r.parse().ok()).unwrap_or(0.),
         ..usual

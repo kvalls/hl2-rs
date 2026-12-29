@@ -50,6 +50,7 @@ fn simple_schedule() -> Schedule {
     schedule.add_systems(
         (
             simple_pass_3d,
+            super::gamma_layer::draw,
             upscaling.run_if(|flag: Res<NeedsSimpleUpscaling>| flag.0.load(Ordering::Relaxed)),
         )
             .chain(),
@@ -104,6 +105,7 @@ struct SimplePhases<'w> {
     opaque: Res<'w, ViewBinnedRenderPhases<Opaque3d>>,
     alpha_mask: Res<'w, ViewBinnedRenderPhases<AlphaMask3d>>,
     transparent: Res<'w, ViewSortedRenderPhases<Transparent3d>>,
+    splits: Res<'w, super::main_pass::DrawSplits>,
     clear_color_global: Res<'w, ClearColor>,
     needs_upscaling: Res<'w, NeedsSimpleUpscaling>,
 }
@@ -117,13 +119,16 @@ fn use_direct_output(
     has_write && msaa == Msaa::Off && out_format == Some(main_format)
 }
 
+/// Where the pass draws. A view with a gamma layer adds that to its main texture afterwards.
 fn resolve_target_attachment<'a>(
     target: &'a ViewTarget,
     msaa: Msaa,
     clear: Option<Option<Color>>,
+    has_layer: bool,
     needs_upscaling: &NeedsSimpleUpscaling,
 ) -> bevy::render::render_resource::RenderPassColorAttachment<'a> {
     if let Some(clear) = clear
+        && !has_layer
         && use_direct_output(
             true,
             msaa,
@@ -171,11 +176,18 @@ fn simple_pass_3d(world: &World, view: SimpleView, phases: SimplePhases, mut ctx
         ),
         CameraOutputMode::Skip => None,
     };
-    let color_attachment = resolve_target_attachment(target, *msaa, clear, &phases.needs_upscaling);
+    let split = phases.splits.of(&extracted_view.retained_view_entity);
+    let has_layer = split.gamma < split.draws;
+    let color_attachment =
+        resolve_target_attachment(target, *msaa, clear, has_layer, &phases.needs_upscaling);
     let diagnostics = ctx.diagnostic_recorder();
     let diagnostics = diagnostics.as_deref();
     let color_attachments = [Some(color_attachment)];
-    let depth_stencil_attachment = Some(depth.get_attachment(StoreOp::Discard));
+    let depth_stencil_attachment = Some(depth.get_attachment(if has_layer {
+        StoreOp::Store
+    } else {
+        StoreOp::Discard
+    }));
     let mut render_pass = ctx.begin_tracked_render_pass(RenderPassDescriptor {
         label: Some("simple_pass_3d"),
         color_attachments: &color_attachments,
@@ -201,8 +213,9 @@ fn simple_pass_3d(world: &World, view: SimpleView, phases: SimplePhases, mut ctx
         error!("Error encountered while rendering simple 3D alpha-mask phase {err:?}");
     }
     if let Some(transparent_phase) = transparent_phase
-        && !transparent_phase.items.is_empty()
-        && let Err(err) = transparent_phase.render(&mut render_pass, world, view_entity)
+        && split.gamma > 0
+        && let Err(err) =
+            transparent_phase.render_range(&mut render_pass, world, view_entity, 0..split.gamma)
     {
         error!("Error encountered while rendering simple 3D transparent phase {err:?}");
     }

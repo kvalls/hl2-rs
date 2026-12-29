@@ -2118,6 +2118,19 @@ def check_pallet_gibs_fade(run: Run) -> None:
     holds("every gib out of view is gone by the end (debris never piles up)", not lingering, lingering)
 
 
+def check_bottle_breaks(run: Run) -> None:
+    """One pistol shot breaks the bottle it is aimed at, and the second goes into the shelf. The
+    pieces fly among three more bottles, and which of those they break differs between builds."""
+    samples = run.samples()
+    broken = {label: {e["entity"] for e in s["gameplay"]["entities"] if e["killed"]} for label, s in samples.items()}
+    before, shot = broken["look"], broken["shot1"]
+    expect("the first shot breaks the bottle aimed at", shot - before, {samples["look"]["ray_entity"]})
+    expect("the second shot breaks nothing", broken["later"], broken["after1"])
+    holds("its pieces break at most the bottles beside it", len(broken["later"] - before) <= 4)
+    made = samples["later"]["gameplay"]["gibs"]["spawned"]
+    expect("every broken bottle leaves three pieces", made, 3 * len(broken["later"] - before))
+
+
 def check_door_inputs(run: Run) -> None:
     """Linked doors open away from the player and close again, by OpenAwayFrom and then by hand."""
     doors_swing_away(run, "", 0)
@@ -2330,6 +2343,8 @@ UNSTABLE = {
     # gib rules are checked instead (check_pallet_gibs_fade, gibs_add_up).
     "bevy-monitors-kleiner-scene": {"gibs.removed"},
     "bevy-pallet-gibs-fade": {"hits", "ray", "gibs.removed"},
+    # Its pieces break one, two or three of the bottles beside it (check_bottle_breaks).
+    "bevy-pistol-breaks-bottle-skin4": {"hits", "kills", "gibs.spawned"},
     "bevy-pallet-launched-into-wall": {"hits", "ray"},
 }
 FEET_TOLERANCE = 1.0  # units
@@ -2535,6 +2550,7 @@ GAMEPLAY_CHECKS: dict[str, Callable[[Run], None]] = {
     "bevy-security-scene": check_security_scene,
     "bevy-use-deny": check_use_deny,
     "bevy-pallet-gibs-fade": check_pallet_gibs_fade,
+    "bevy-pistol-breaks-bottle-skin4": check_bottle_breaks,
     "bevy-movement": check_movement,
     "bevy-entities-weapons": check_entities_weapons,
     "bevy-door-inputs": check_door_inputs,

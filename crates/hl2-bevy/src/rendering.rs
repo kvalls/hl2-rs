@@ -58,6 +58,7 @@ pub(crate) mod render_fx;
 pub(crate) use render_fx::present_render_fx;
 mod render_color;
 pub(crate) use render_color::adopt_render_colors;
+pub(crate) mod gamma_layer;
 pub(crate) mod main_pass;
 pub(crate) mod ropes;
 pub(crate) mod runtime;

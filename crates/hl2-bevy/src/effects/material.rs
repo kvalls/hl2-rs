@@ -1,15 +1,37 @@
 //! Material blending and opaque/masked effect prepass contract.
-use super::EffectMaterial;
+use super::{EffectKey, EffectMaterial};
 use bevy::{
     mesh::MeshVertexBufferLayoutRef,
-    pbr::{MaterialPipeline, MaterialPipelineKey},
+    pbr::{MaterialPipeline, MaterialPipelineKey, PreparedMaterial, RenderMaterialInstances},
     prelude::{AlphaMode, Material},
-    render::render_resource::{
-        BlendComponent, BlendFactor, BlendOperation, BlendState, CompareFunction,
-        RenderPipelineDescriptor, SpecializedMeshPipelineError,
+    render::{
+        erased_render_asset::ErasedRenderAssets,
+        render_resource::{
+            BlendComponent, BlendFactor, BlendOperation, BlendState, CompareFunction,
+            RenderPipelineDescriptor, SpecializedMeshPipelineError,
+        },
+        sync_world::MainEntity,
     },
     shader::ShaderRef,
 };
+use std::any::TypeId;
+
+/// Whether a mesh is drawn with a sprite of the gamma layer.
+pub(crate) fn adds_in_gamma(
+    mesh: MainEntity,
+    instances: &RenderMaterialInstances,
+    materials: &ErasedRenderAssets<PreparedMaterial>,
+) -> bool {
+    let Some(id) = instances.instances.get(&mesh).map(|drawn| drawn.asset_id) else {
+        return false;
+    };
+    let key = |material: &PreparedMaterial| material.properties.material_key.to_key::<EffectKey>();
+    id.type_id() == TypeId::of::<EffectMaterial>()
+        && materials
+            .get(id)
+            .is_some_and(|material| key(material).gamma)
+}
+
 impl Material for EffectMaterial {
     fn vertex_shader() -> ShaderRef {
         "shaders/effects.wesl".into()
@@ -29,11 +51,6 @@ impl Material for EffectMaterial {
             1 => AlphaMode::Mask(0.5),
             _ => AlphaMode::Blend,
         }
-    }
-    /// The gamma-space sprites (`sprite_modes::shading`) need the frame below them. Bevy copies it
-    /// only in views that have one in sight.
-    fn reads_view_transmission_texture(&self) -> bool {
-        self.parameters.w < 0.
     }
     fn specialize(
         _: &MaterialPipeline,
@@ -55,15 +72,16 @@ impl Material for EffectMaterial {
         {
             fragment.shader_defs.push("EFFECT_ADDITIVE".into());
         }
-        if let Some(blend) = effect_blend(key.bind_group_data.kind) {
-            for target in descriptor
-                .fragment
-                .as_mut()
-                .into_iter()
-                .flat_map(|f| &mut f.targets)
-                .flatten()
-            {
-                target.blend = Some(blend);
+        let blend = effect_blend(key.bind_group_data.kind);
+        for target in (descriptor.fragment.iter_mut())
+            .flat_map(|f| &mut f.targets)
+            .flatten()
+        {
+            if blend.is_some() {
+                target.blend = blend;
+            }
+            if key.bind_group_data.gamma {
+                target.format = crate::rendering::gamma_layer::FORMAT;
             }
         }
         crate::rendering::shader_variants::tag(descriptor);
