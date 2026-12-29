@@ -113,8 +113,8 @@ pub(super) fn inertia_along(body: &RigidBody, axis: Vec3) -> f32 {
         .element_sum()
 }
 
-/// What a torque impulse around a body's mass center does to its spin.
-pub(super) fn spin_by(body: &RigidBody, torque: Vec3) -> Vec3 {
+/// World change in spin (rad/s) from a world torque impulse about the mass center (kg m²/s).
+pub(crate) fn spin_by(body: &RigidBody, torque: Vec3) -> Vec3 {
     let props = body.mass_properties().local_mprops;
     let frame = *body.rotation() * props.principal_inertia_local_frame;
     let (turn, inertia) = (frame.inverse() * torque, props.principal_inertia());

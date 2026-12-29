@@ -6,18 +6,14 @@ use crate::{
     entities::{number, Scene},
     gameplay::{Inventory, Weapon},
     grab::{self, GrabController, DOT_30DEGREE, HOLD_MAX_ERROR, SCALE},
-    physics::{is_projectile_entity, Physics},
+    physics::{drives::spin_by, is_projectile_entity, Physics},
     player_use::UseView,
 };
 use glam::Vec3;
 use modkit_core::World;
+use std::collections::BTreeMap;
 
 pub const USE_DENY: &str = "HL2Player.UseDeny";
-
-fn vector(v: Vec3) -> Vec3 {
-    Vec3::new(v.x, v.y, v.z)
-}
-use std::collections::BTreeMap;
 
 /// CHL2_Player::PickupObject -> CanPickupObject(pObject, 35, 128).
 pub const MAX_MASS: f32 = 35.;
@@ -173,19 +169,17 @@ impl Inventory {
             // massFactor = RemapVal(clamp(mass, 0.5, 15), 0.5, 15, 0.5, 4).
             let factor = 0.5 + (mass.clamp(0.5, 15.) - 0.5) / 14.5 * 3.5;
             let impulse = forward.normalize_or_zero() * THROW_FORCE * factor;
-            // ApplyTorqueCenter(RandomAngularImpulse(-10, 10) x massFactor). The torque's
-            // inertia scaling is inside vphysics.dll; approximated as deg/s per kg.
-            let spin = Vec3::new(self.random(), self.random(), self.random()) * 10. * factor
-                / mass.max(0.5);
+            // ApplyTorqueCenter takes a world impulse in degrees. Detach restored the
+            // body's inertia. Only the linear impulse needs the inch-to-metre scale.
+            let torque = Vec3::new(self.random(), self.random(), self.random()) * 10. * factor;
             if let Some(body) = physics
                 .dynamic
                 .get(&id)
                 .and_then(|h| physics.bodies.get_mut(*h))
             {
-                let j = impulse * SCALE;
-                body.apply_impulse(Vec3::new(j.x, j.y, j.z), true);
-                let w = body.angvel() + vector(spin * (std::f32::consts::PI / 180.));
-                body.set_angvel(w, true);
+                body.apply_impulse(impulse * SCALE, true);
+                let delta = spin_by(body, torque * (std::f32::consts::PI / 180.));
+                body.set_angvel(body.angvel() + delta, true);
             }
             return;
         }
@@ -232,15 +226,19 @@ mod tests {
     }
     /// A floating 16-unit cube prop (entity 0) of `mass` kg at `at` (synthetic).
     fn prop(at: Vec3, mass: f32) -> Physics {
+        box_prop(at, mass, Vec3::splat(8. * SCALE))
+    }
+
+    fn box_prop(at: Vec3, mass: f32, half_metres: Vec3) -> Physics {
         let mut physics = Physics::default();
         let body = physics.bodies.insert(
             RigidBodyBuilder::dynamic()
                 .gravity_scale(0.)
-                .translation(vector(at * SCALE)),
+                .translation(at * SCALE),
         );
         let (bodies, colliders) = (&mut physics.bodies, &mut physics.colliders);
         colliders.insert_with_parent(
-            ColliderBuilder::cuboid(8. * SCALE, 8. * SCALE, 8. * SCALE)
+            ColliderBuilder::cuboid(half_metres.x, half_metres.y, half_metres.z)
                 .mass(mass)
                 .user_data(1),
             body,
@@ -351,6 +349,42 @@ mod tests {
         // The pistol was redeployed.
         assert_eq!(inv.active, "weapon_pistol");
         assert_eq!(inv.animation, "draw");
+    }
+
+    #[test]
+    fn hand_throw_adds_world_torque_using_the_rotated_box_inertia() {
+        let world = world();
+        let mut scene = Scene::new(&world);
+        let at = Vec3::new(50., 0., 64.);
+        let mut physics = box_prop(at, 15., Vec3::new(0.2, 0.3, 0.4));
+        assert!(physics.place_body(0, at, Vec3::Y * 90., Vec3::ZERO));
+        let handle = physics.dynamic[&0];
+        let mut inv = Inventory::default();
+        let mut draws = inv.clone();
+        inv.carry = GrabController::attach(&mut physics, 0, Vec3::X, true, None);
+        assert!(inv.carrying());
+        let prior = Vec3::new(0.1, -0.2, 0.3);
+        physics.bodies[handle].set_angvel(prior, true);
+        inv.carry_tick(
+            &BTreeMap::new(),
+            &world,
+            &mut scene,
+            &mut physics,
+            Vec3::Z * 64.,
+            Vec3::X,
+            Vec3::ZERO,
+            false,
+            true,
+            false,
+        );
+        // A 15 kg cuboid has Ixx = 15 * (0.3² + 0.4²) / 3 = 1.25 kg m².
+        // The quarter turn swaps X and Y. The impulse factor at 15 kg is four.
+        let inertia = Vec3::new(1., 1.25, 0.65);
+        let random = Vec3::new(draws.random(), draws.random(), draws.random());
+        let expected = prior + random * 40_f32.to_radians() / inertia;
+        let actual = physics.bodies[handle].angvel();
+        assert!((actual - expected).length() < 1e-4, "{actual:?} vs {expected}");
+        assert_eq!(inv.random(), draws.random());
     }
 
     #[test]
