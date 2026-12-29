@@ -659,7 +659,8 @@ mod tests {
         let aabb = update_rope_mesh(&mut mesh, &moved, 2.0).expect("updated");
         assert!(aabb.half_extents.y > 10.0);
         // Both coverage tests need the same unbroken 0..1 cross-section after motion.
-        let Some(VertexAttributeValues::Float32x2(uv)) = mesh.attribute(Mesh::ATTRIBUTE_UV_0) else {
+        let Some(VertexAttributeValues::Float32x2(uv)) = mesh.attribute(Mesh::ATTRIBUTE_UV_0)
+        else {
             panic!("rope UVs");
         };
         assert_eq!(uv.len(), v.len() * 2);
