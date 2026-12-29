@@ -39,6 +39,7 @@ pub struct HudMaterial {
 }
 #[derive(Clone, Copy, Hash, PartialEq, Eq)]
 pub struct HudMaterialKey {
+    /// With modulation, add the second product for a 2x multiplier.
     additive: bool,
     modulate: bool,
 }
@@ -47,6 +48,31 @@ impl From<&HudMaterial> for HudMaterialKey {
         Self {
             additive: material.additive,
             modulate: material.modulate,
+        }
+    }
+}
+impl HudMaterialKey {
+    fn color_blend(self) -> Option<BlendComponent> {
+        if self.modulate {
+            // The texture stores half the gain. Both terms keep gains up to 2 on an
+            // 8-bit target, while a solid screen fade uses only the second term.
+            Some(BlendComponent {
+                src_factor: if self.additive {
+                    BlendFactor::Dst
+                } else {
+                    BlendFactor::Zero
+                },
+                dst_factor: BlendFactor::Src,
+                operation: BlendOperation::Add,
+            })
+        } else if self.additive {
+            Some(BlendComponent {
+                src_factor: BlendFactor::SrcAlpha,
+                dst_factor: BlendFactor::One,
+                operation: BlendOperation::Add,
+            })
+        } else {
+            None
         }
     }
 }
@@ -63,23 +89,8 @@ impl Material2d for HudMaterial {
         _: &MeshVertexBufferLayoutRef,
         key: Material2dKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
-        let color = if key.bind_group_data.modulate {
-            // Frame x color.
-            Some(BlendComponent {
-                src_factor: BlendFactor::Zero,
-                dst_factor: BlendFactor::Src,
-                operation: BlendOperation::Add,
-            })
-        } else if key.bind_group_data.additive {
-            Some(BlendComponent {
-                src_factor: BlendFactor::SrcAlpha,
-                dst_factor: BlendFactor::One,
-                operation: BlendOperation::Add,
-            })
-        } else {
-            None
-        };
-        if let Some(color) = color {
+        let blend = key.bind_group_data;
+        if let Some(color) = blend.color_blend() {
             for target in descriptor
                 .fragment
                 .as_mut()
@@ -87,6 +98,11 @@ impl Material2d for HudMaterial {
                 .flat_map(|f| &mut f.targets)
                 .flatten()
             {
+                if blend.modulate && blend.additive {
+                    target
+                        .write_mask
+                        .remove(bevy::render::render_resource::ColorWrites::ALPHA);
+                }
                 target.blend = Some(BlendState {
                     color,
                     alpha: BlendComponent::OVER,
@@ -251,6 +267,8 @@ pub struct Hud {
     textures: HashMap<usize, GpuTexture>,
     white: Option<(Handle<HudMaterial>, Handle<HudMaterial>)>,
     modulate: Option<Handle<HudMaterial>>,
+    // Keep the CPU frame alive with its upload so its pointer stays unique.
+    multipliers: HashMap<usize, (Texture2D, Handle<HudMaterial>)>,
     atlas: atlas::Atlas,
     pool: Vec<(Entity, Handle<Mesh>, Vec<QuadGeometry>)>,
     scratch_quads: Vec<Quad>,
@@ -275,12 +293,13 @@ impl Hud {
         self.timing.observe(now, performance.is_some());
     }
     pub fn report(&self) -> serde_json::Value {
+        let owned_textures = self.textures.len() + self.multipliers.len();
         if let Some(weapon) = &self.source.weapon {
             let captions = &weapon.captions;
             let state = captions.state.borrow();
             let captions = serde_json::json!({"dictionaries":captions.captions.dictionaries.iter().map(|d| d.len()).collect::<Vec<_>>(),
                 "errors":captions.errors,"processed":state.processed,"queued":state.streams().collect::<Vec<_>>(),"recent":state.recent,"missing":state.missing});
-            return serde_json::json!({"quads":self.quads,"pooled_meshes":self.pool.len(),"owned_textures":self.textures.len(),"atlas_pages":self.atlas.pages(),"viewport":[self.source.canvas.width(),self.source.canvas.height()], "frame":weapon.frame(), "panels":weapon.panel_rects(), "power":weapon.power_report(), "captions":captions});
+            return serde_json::json!({"quads":self.quads,"pooled_meshes":self.pool.len(),"owned_textures":owned_textures,"atlas_pages":self.atlas.pages(),"viewport":[self.source.canvas.width(),self.source.canvas.height()], "frame":weapon.frame(), "panels":weapon.panel_rects(), "power":weapon.power_report(), "captions":captions});
         }
         let captions = serde_json::json!({
             "dictionaries": Vec::<usize>::new(),
@@ -290,7 +309,7 @@ impl Hud {
             "recent": Vec::<String>::new(),
             "missing": Vec::<String>::new(),
         });
-        serde_json::json!({"quads":self.quads,"pooled_meshes":self.pool.len(),"owned_textures":self.textures.len(),"atlas_pages":self.atlas.pages(),"viewport":[self.source.canvas.width(),self.source.canvas.height()], "frame":serde_json::Value::Null, "panels":serde_json::Value::Null, "power":serde_json::Value::Null, "captions":captions})
+        serde_json::json!({"quads":self.quads,"pooled_meshes":self.pool.len(),"owned_textures":owned_textures,"atlas_pages":self.atlas.pages(),"viewport":[self.source.canvas.width(),self.source.canvas.height()], "frame":serde_json::Value::Null, "panels":serde_json::Value::Null, "power":serde_json::Value::Null, "captions":captions})
     }
     pub fn new(canvas: source_ui::canvas::Canvas, weapon: Option<hl2_ui::hud::WeaponHud>) -> Self {
         let diagnostic_font = source_ui::bitmap_text::BitmapFont::load(18.);
@@ -299,6 +318,7 @@ impl Hud {
             textures: HashMap::new(),
             white: None,
             modulate: None,
+            multipliers: HashMap::new(),
             atlas: atlas::Atlas::default(),
             pool: vec![],
             scratch_quads: vec![],
@@ -322,11 +342,7 @@ impl Hud {
         images: &mut Assets<Image>,
         materials: &mut Assets<HudMaterial>,
     ) -> (Handle<HudMaterial>, atlas::UvMap) {
-        fn upload(
-            texture: &Texture2D,
-            images: &mut Assets<Image>,
-            materials: &mut Assets<HudMaterial>,
-        ) -> (Handle<HudMaterial>, Handle<HudMaterial>) {
+        fn upload_image(texture: &Texture2D, images: &mut Assets<Image>) -> Handle<Image> {
             let mut image = Image::new(
                 Extent3d {
                     width: u32::from(texture.0.width),
@@ -342,7 +358,14 @@ impl Hud {
                 FilterMode::Nearest => ImageSamplerDescriptor::nearest(),
                 FilterMode::Linear => ImageSamplerDescriptor::linear(),
             });
-            let handle = images.add(image);
+            images.add(image)
+        }
+        fn upload(
+            texture: &Texture2D,
+            images: &mut Assets<Image>,
+            materials: &mut Assets<HudMaterial>,
+        ) -> (Handle<HudMaterial>, Handle<HudMaterial>) {
+            let handle = upload_image(texture, images);
             (
                 materials.add(HudMaterial {
                     texture: handle.clone(),
@@ -357,24 +380,24 @@ impl Hud {
             )
         }
         if quad.modulate {
+            if let Some(cpu) = &quad.texture {
+                let (_, material) = self.multipliers.entry(cpu.id()).or_insert_with(|| {
+                    let handle = materials.add(HudMaterial {
+                        texture: upload_image(cpu, images),
+                        additive: true,
+                        modulate: true,
+                    });
+                    (cpu.clone(), handle)
+                });
+                return (material.clone(), atlas::UvMap::Own);
+            }
             let material = self
                 .modulate
                 .get_or_insert_with(|| {
                     let white = Texture2D::from_rgba8(1, 1, &[255; 4]);
-                    let mut image = Image::new(
-                        Extent3d {
-                            width: 1,
-                            height: 1,
-                            depth_or_array_layers: 1,
-                        },
-                        TextureDimension::D2,
-                        white.0.rgba.clone(),
-                        TextureFormat::Rgba8Unorm,
-                        RenderAssetUsages::RENDER_WORLD,
-                    );
-                    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor::nearest());
+                    white.set_filter(FilterMode::Nearest);
                     materials.add(HudMaterial {
-                        texture: images.add(image),
+                        texture: upload_image(&white, images),
                         additive: false,
                         modulate: true,
                     })
@@ -790,6 +813,37 @@ fn ai_disabled_message(ai: &hl2_simulation::ai::runtime::AiRuntime) -> bool {
 mod tests {
     use super::*;
     use source_ui::canvas::{Color, Rect};
+
+    #[test]
+    fn textured_modulation_reuses_its_own_image_and_both_blend_terms() {
+        let canvas = source_ui::canvas::Canvas::default();
+        let texture = Texture2D::from_rgba8(2, 1, &[110, 188, 213, 255, 0, 0, 0, 255]);
+        canvas.modulate_texture_2x(&texture);
+        canvas.modulate(source_ui::canvas::WHITE);
+        let quads = canvas.drain();
+        let geometry = QuadGeometry::of(&quads[0], Vec2::new(1280., 720.));
+        assert_eq!(geometry.uvs, [[0., 0.], [0., 1.], [1., 1.], [1., 0.]]);
+        let mut hud = Hud::new(canvas, None);
+        let mut images = Assets::<Image>::default();
+        let mut materials = Assets::<HudMaterial>::default();
+        let mut draw = |quad| hud.material(quad, &mut images, &mut materials);
+        let (first, uv) = draw(&quads[0]);
+        let (fade, _) = draw(&quads[1]);
+        assert_eq!(draw(&quads[0]).0, first);
+        assert!(matches!(uv, atlas::UvMap::Own));
+        assert_ne!(first, fade);
+        assert_eq!(images.len(), 2);
+        let blend = |handle: &Handle<HudMaterial>| {
+            HudMaterialKey::from(materials.get(handle).unwrap())
+                .color_blend()
+                .unwrap()
+        };
+        assert_eq!(blend(&first).src_factor, BlendFactor::Dst);
+        assert_eq!(blend(&first).dst_factor, BlendFactor::Src);
+        assert_eq!(blend(&fade).src_factor, BlendFactor::Zero);
+        assert_eq!(blend(&fade).dst_factor, BlendFactor::Src);
+    }
+
     #[test]
     fn a_world_without_npcs_shows_no_ai_disabled_message() {
         let game = crate::gameplay::Gameplay::synthetic(modkit_core::World::default());

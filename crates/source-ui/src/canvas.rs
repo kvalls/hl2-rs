@@ -100,6 +100,9 @@ impl Texture2D {
     pub fn size(&self) -> Vec2 {
         vec2(self.width(), self.height())
     }
+    fn bounds(&self) -> Rect {
+        Rect::new(0., 0., self.width(), self.height())
+    }
     pub fn set_filter(&self, filter: FilterMode) {
         *self.0.filter.borrow_mut() = filter;
     }
@@ -122,7 +125,7 @@ pub struct Quad {
     pub destination: Rect,
     pub color: Color,
     pub additive: bool,
-    /// Multiplies the frame by the color (a modulate ScreenFade).
+    /// Multiplies the frame by the color, or twice the sampled RGB for a textured multiplier.
     pub modulate: bool,
     /// Per-vertex destination corners and colors, in the order top-left, bottom-left,
     /// bottom-right, top-right of `destination` (the damage indicator's trapezoids).
@@ -318,11 +321,22 @@ impl Canvas {
     }
     /// A full-viewport quad that multiplies the frame by `color` (alpha ignored).
     pub fn modulate(&self, color: Color) {
+        self.multiplier(None, color);
+    }
+    /// A full-viewport multiplier. The texture stores half the desired linear gain in display
+    /// RGB so it can also brighten the frame. Alpha is already accounted for in the gain.
+    pub fn modulate_texture_2x(&self, texture: &Texture2D) {
+        self.multiplier(Some(texture.clone()), WHITE);
+    }
+    fn multiplier(&self, texture: Option<Texture2D>, color: Color) {
         let mut state = self.0.lock().expect("HUD canvas");
         let viewport = state.viewport;
+        let source = texture
+            .as_ref()
+            .map_or(Rect::new(0., 0., 1., 1.), Texture2D::bounds);
         state.commands.push(Quad {
-            texture: None,
-            source: Rect::new(0., 0., 1., 1.),
+            texture,
+            source,
             destination: Rect::new(0., 0., viewport.x, viewport.y),
             color,
             additive: false,
@@ -357,9 +371,7 @@ pub fn draw_texture_ex(
     color: Color,
     params: DrawTextureParams,
 ) {
-    let source = params
-        .source
-        .unwrap_or(Rect::new(0., 0., texture.width(), texture.height()));
+    let source = params.source.unwrap_or_else(|| texture.bounds());
     let size = params.dest_size.unwrap_or(source.size());
     canvas.quad(
         Some(texture.clone()),
@@ -456,6 +468,29 @@ mod tests {
 
     fn white() -> Color {
         Color::new(1., 1., 1., 1.)
+    }
+
+    #[test]
+    fn modulation_covers_the_viewport_and_keeps_the_next_blend() {
+        let canvas = Canvas::default();
+        canvas.resize(900., 500.);
+        canvas.set_frame(150., 600.);
+        canvas.additive(true);
+        let texture = Texture2D::from_rgba8(3, 2, &[128; 24]);
+        canvas.modulate(WHITE);
+        canvas.modulate_texture_2x(&texture);
+        canvas.rectangle(0., 0., 30., 10., WHITE);
+        let quads = canvas.drain();
+        assert!(quads[0].texture.is_none());
+        assert_eq!(quads[1].texture.as_ref().unwrap().id(), texture.id());
+        assert_eq!(quads[0].source, Rect::new(0., 0., 1., 1.));
+        assert_eq!(quads[1].source, Rect::new(0., 0., 3., 2.));
+        for quad in &quads[..2] {
+            assert!(quad.modulate && !quad.additive);
+            assert_eq!(quad.destination, Rect::new(0., 0., 900., 500.));
+        }
+        assert!(quads[2].additive && !quads[2].modulate);
+        assert_eq!(quads[2].destination.x, 150.);
     }
 
     #[test]

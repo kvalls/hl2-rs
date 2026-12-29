@@ -4633,6 +4633,22 @@ Leave the camera motor and its pose interpolation alone. This step has no runtim
   Scene input routing, world queries, hit application, presentation and a
   comparison in both games remain separate work.
 
+14z-z78. Textured screen modulation (Session 94, 2026-12-29)
+
+The binoculars in `d2_coast_03` use a coloured `Modulate` overlay with `$mod2x 1`. Its channels can brighten
+as well as darken the view. Keep the existing overlay timing and the draw between the fade and the HUD.
+
+- Read the material and prepare its texture on the map worker. Source SDK `materialsystem/stdshaders/modulate_dx9.cpp`
+  and `modulate_ps2x.fxc` mix from half grey by the tinted texel's alpha, then multiply the frame once or twice.
+  The installed shader setup also selects these two blends. Neither exposure nor `$additive` scales this product.
+- Use one textured full-viewport quad and cache its material for the life of the map. The HUD blends in linear light.
+  Approximate the display-space product at display brightness 0.3 as in `source.wesl`. Store half the linear
+  multiplier in display encoding for the existing HUD shader. Adding both products of source and destination
+  permits gains through 2. Stronger gains clamp, and filtering after conversion can change the edges.
+- Test neutral, tinted and transparent texels, the full viewport with a narrower HUD, material reuse and separation
+  from flat fades. Load the installed binoculars and all three existing teleporter pictures. Compare a packaged
+  start and stop with the same view in retail before claiming visual parity.
+
 14z-z79. Restoring a saved game (2026-12-29, plan)
 
 Resume at a completed simulation tick. A saved game must preserve what a player can do next, including
