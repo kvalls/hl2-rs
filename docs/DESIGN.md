@@ -4528,6 +4528,21 @@ Source's Sprite shader reads and writes without sRGB unless the material says `$
 - Limits: glass or smoke in front of a sprite no longer dims it. Sprites that blend by alpha (`$spriterendermode` 1, 2, 4, 8) still do so in linear light.
 - Validation: unit tests (which materials, the order of the draws); the opening's beams, street lamps, the sun and a spotlight beside retail; frame time on the plaza, in the lab and in the opening; all replays and pictures.
 
+14z-z75. Isolated strider decisions (2026-12-29)
+
+- Keep the strider's posture, walk calculations, weapon decisions and damage rules
+  under `ai::strider`. Exercise them with supplied observations and synthetic time.
+  Leave the existing model, scanner, motor, template and schedule paths alone.
+  The station's scripted walk must continue to use its existing code.
+- Source SDK `game/server/hl2/npc_strider.cpp` and a static check of the retail
+  server show that the minigun schedules its next round from the actual shot time.
+  Add the base game's 200 ms interval as an integer duration. Compare the resulting
+  deadline to simulation time so rounding cannot push a round into the next think.
+- Test the instant before and at the deadline, late thinks, sustained fire and the
+  pause after three rounds on a lone player. Check the existing posture, corner,
+  damage and foot event cases in isolation. Runtime inputs, targeting, collision,
+  effects and scripted movement need separate integration and comparison in both games.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.
