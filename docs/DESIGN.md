@@ -4541,6 +4541,12 @@ starting keyframe. In `game/client/c_rope.cpp` removal also takes the rope out o
   and throw at the same window and compare both the held cord and the impact with retail. Investigate the
   unbroken pane separately before changing any collision response, throw speed or damage calculation.
 
+The matched throw hits the right fixed pane for 10 of 15 health. Source SDK `game/server/func_break.cpp`
+changes the mass of glass to 2 kg after a positive impact calculation, before damage is applied. Retain
+that value for the next hit on a fixed pane through the existing SetMass state. Check a surviving pane,
+a held prop, a non-glass surface and a later explicit SetMass. Keep the first hit and the selection of
+new contacts unchanged. A second hit in the same throw is unconfirmed.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.

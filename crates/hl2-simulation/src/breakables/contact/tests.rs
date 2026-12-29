@@ -170,6 +170,21 @@ fn physics_hits_hurt_a_brush() {
 }
 
 #[test]
+fn surviving_fixed_glass_keeps_its_new_mass_for_later_impacts() {
+    for (material, held, mass) in [("0", false, 2.), ("0", true, 40.), ("1", false, 40.)] {
+        let own = [("material", material), ("health", "50000")];
+        let mut it = floor("func_breakable", &own, Some(50.));
+        assert_eq!(it.1.brush_mass(&it.0, 0), Some(40.));
+        drop_ball(&mut it, 800., &|_| held);
+        assert!(!it.1.states[0].killed);
+        assert_eq!(it.1.breakable_health(&it.0, 0) < 50000., !held);
+        assert_eq!(it.1.brush_mass(&it.0, 0), Some(mass));
+        send(&it.0, &mut it.1, &mut it.2, "SetMass", "100");
+        assert_eq!(it.1.brush_mass(&it.0, 0), Some(100.));
+    }
+}
+
+#[test]
 fn a_held_object_breaks_only_what_the_first_hit_breaks() {
     let held = |id: usize| id == 4;
     for (flags, broken) in [("0", false), ("512", true)] {

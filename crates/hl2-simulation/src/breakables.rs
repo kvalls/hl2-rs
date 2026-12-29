@@ -31,7 +31,7 @@ pub struct Breakables {
     breaking: Vec<Breaking>,
     /// SetMass inputs the physics has not taken yet.
     mass_changes: Vec<(usize, f32)>,
-    /// SetMass on brushes that do not move: only impacts read it.
+    /// Mass set by inputs or glass impacts on fixed brushes. Only impacts read it.
     masses: BTreeMap<usize, f32>,
     contact: contact::Contact,
 }
@@ -156,6 +156,7 @@ pub(crate) fn finish(world: &World, scene: &mut Scene, physics: &mut Physics) {
         }
         hits::record_prop_break(world, scene, physics, id);
         scene.on_item_crate_break(world, id, breaker);
+        scene.breakables.masses.remove(&id);
         scene.remove_entity(id);
         physics.set_entity(id, origin, rotation, false);
         contact::pass_through(scene, physics, id);
