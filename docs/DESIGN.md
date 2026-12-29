@@ -4613,6 +4613,10 @@ In d1_trainstation_01 the camera mounts are surrounded by invisible brush entiti
 - Send only the camera's world glow through the map sprites' visibility query. Keep a short fade history for each lit camera and discard its history when absent. Prepare the same depth data for maps with cameras alone. Leave scanner eyes, photo flashes and gameplay collisions unchanged.
 - Test open, partial and hidden views, disappearing lights and cameras that share a view. Check the original projectile-ray hit, compare the light over the monitor with retail and check an opaque obstruction and a camera seen from behind.
 
+The first packaged comparison still lacked the green light over the monitor and at the edge of the doorway. The visibility query checks collision as a fallback for entities without known draw geometry. A successfully resolved brush model with zero surfaces has a known result for that query. It writes no depth. Record it as mapped without adding any triangles. Keep fallback for missing models and empty studio meshes, and preserve projectile collisions.
+
+- Test the depth list with an empty brush, a missing brush, a visible brush and an empty studio model. Check the installed camera grates retain collision while contributing no depth. Repeat the two views against retail, including an opaque obstruction as a negative control.
+
 14z-z58. Water in separate visible areas
 
 - World water should follow the same per-view BSP visibility as other map surfaces. The reflection camera already tests whether to render a reflection, independently of whether a surface itself belongs in the view. Use the existing visibility component on the water mesh so each active camera tests its bounds. Keep miniature sky water on its own layer. Preserve the existing fallback for missing visibility data and cameras inside solid.

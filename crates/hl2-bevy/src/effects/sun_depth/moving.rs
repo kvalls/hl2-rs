@@ -51,11 +51,12 @@ impl Scene {
             let Some(surfaces) = mesh.surfaces(world) else {
                 return;
             };
-            if !crate::assets::visible_entity(world, id)
-                || surfaces.is_empty()
-                || scale <= 0.
-                || id >= mapped.len()
-            {
+            if !crate::assets::visible_entity(world, id) || scale <= 0. || id >= mapped.len() {
+                return;
+            }
+            // A resolved BSP brush with no draw faces writes no depth. Its collision
+            // volume must not be used as a fallback, even when it stops projectiles.
+            if surfaces.is_empty() && matches!(mesh, Mesh::Studio(_)) {
                 return;
             }
             mapped[id] = true;
@@ -288,10 +289,10 @@ impl Beam<'_> {
     }
 }
 
-#[test]
-fn posed_triangle_moves_out_of_the_ray() {
+#[cfg(test)]
+fn test_triangle() -> Surface {
     use modkit_core::{Vertex, animation::Weights};
-    let s = Surface {
+    Surface {
         material: String::new(),
         background: false,
         lightmap: None,
@@ -310,7 +311,82 @@ fn posed_triangle_moves_out_of_the_ray() {
                 }),
             })
             .to_vec(),
+    }
+}
+
+#[test]
+fn only_resolved_drawable_brushes_skip_collision_fallback_without_faces() {
+    use modkit_core::{BrushModel, Entity, ModelInstance};
+    let entity = |class: &str, model: &str| Entity {
+        properties: vec![
+            ("classname".into(), class.into()),
+            ("model".into(), model.into()),
+        ],
     };
+    let studio = ModelInstance {
+        entity: Some(4),
+        model: "empty.mdl".into(),
+        scale: 1.,
+        ..Default::default()
+    };
+    let world = World {
+        entities: vec![
+            entity("func_brush", "*1"),
+            entity("func_brush", "*2"),
+            entity("func_brush", "*3"),
+            entity("trigger_multiple", "*1"),
+            entity("prop_dynamic", &studio.model),
+        ],
+        brush_models: vec![
+            BrushModel {
+                id: 1,
+                ..Default::default()
+            },
+            BrushModel {
+                id: 3,
+                surfaces: vec![test_triangle()],
+                ..Default::default()
+            },
+        ],
+        model_assets: [(studio.asset_key(), Vec::new())].into(),
+        model_instances: vec![studio],
+        ..Default::default()
+    };
+    let scene = Scene::load(&world, |_| Mode::Solid(true));
+    assert!(scene.mapped(0));
+    assert!(!scene.mapped(1));
+    assert!(scene.mapped(2));
+    assert!(!scene.mapped(3));
+    assert!(!scene.mapped(4));
+    assert_eq!(scene.models.len(), 1);
+    assert_eq!(scene.models[0].id, 2);
+}
+
+#[test]
+#[ignore = "requires the owned Half-Life 2 installation"]
+fn owned_camera_grates_stop_collision_rays_but_write_no_depth() {
+    use hl2_simulation::physics::Physics;
+    use source_assets::{bsp::Bsp, install, vpk::Vfs};
+    let vfs = Vfs::mount(&install::discover().unwrap()).unwrap();
+    let data = vfs.read("maps/d1_trainstation_01.bsp").unwrap().unwrap();
+    let bsp = Bsp::parse(&data).unwrap();
+    let world = bsp.world("d1_trainstation_01").unwrap();
+    let scene = Scene::load(&world, |_| Mode::Solid(true));
+    let physics = Physics::new(&world);
+    for name in ["camera_clip_1", "camera_clip_2"] {
+        let id = world.entities.iter().position(|e| e.is_named(name)).unwrap();
+        let center = world.entities[id].origin();
+        let from = center - Vec3::X * 32.;
+        let blocked = |keep: &dyn Fn(usize) -> bool| physics.view_blocked(from, center, keep);
+        assert!(blocked(&|i| i == id), "{name} has no collision");
+        assert!(!blocked(&|i| i == id && !scene.mapped(i)), "{name}");
+        assert!(scene.models.iter().all(|model| model.id != id), "{name}");
+    }
+}
+
+#[test]
+fn posed_triangle_moves_out_of_the_ray() {
+    let s = test_triangle();
     // A narrow and a wide cone leave out nothing that one of their rays meets.
     let test = |offset, spread, dir: Vec3| {
         let cone = Cone {
