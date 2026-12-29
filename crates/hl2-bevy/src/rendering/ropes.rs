@@ -625,6 +625,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn smoothing_uses_complementary_coverage_on_one_outline() {
+        let shader = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/assets/shaders/rope.wesl"
+        ));
+        let (vertex, fragment) = shader.split_once("@fragment").unwrap();
+        let (_, smooth) = vertex.split_once("@if(!MULTISAMPLED)").unwrap();
+        // A second width lets the transparent material cross the core in depth.
+        assert!(!smooth.contains("params.back"));
+        assert!(fragment.contains("covered = !inside;"));
+        assert!(fragment.contains("covered = inside;"));
+        assert!(fragment.contains("if !covered { discard; }"));
+    }
+
+    #[test]
     fn build_and_update_rope_mesh_keeps_strip_topology_and_updates_positions() {
         let pts = vec![
             glam::Vec3::new(0.0, 0.0, 100.0),
@@ -643,6 +658,14 @@ mod tests {
         ];
         let aabb = update_rope_mesh(&mut mesh, &moved, 2.0).expect("updated");
         assert!(aabb.half_extents.y > 10.0);
+        // Both coverage tests need the same unbroken 0..1 cross-section after motion.
+        let Some(VertexAttributeValues::Float32x2(uv)) = mesh.attribute(Mesh::ATTRIBUTE_UV_0) else {
+            panic!("rope UVs");
+        };
+        assert_eq!(uv.len(), v.len() * 2);
+        for (pair, along) in uv.chunks_exact(2).zip(v) {
+            assert_eq!(pair, [[0.0, along], [1.0, along]]);
+        }
         let Some(VertexAttributeValues::Float32x3(pos)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION)
         else {
             panic!("positions");
