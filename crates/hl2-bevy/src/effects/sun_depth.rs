@@ -6,6 +6,8 @@ use bevy::prelude::AlphaMode;
 use glam::{Vec2, Vec3};
 use hl2_simulation::physics::Physics;
 use modkit_core::World;
+#[cfg(test)]
+pub(super) use moving::test_triangle;
 pub(super) use moving::{Beam, Cone};
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -167,15 +169,17 @@ impl Depth {
         self.1.beam(game, sky, cone)
     }
 
-    /// Whether something in the world stops a ray of `beam` from `eye`.
+    /// Whether something stops a ray of `beam`. Clip drawn geometry to the view.
+    /// Entities without geometry retain their collision fallback from the eye.
     pub(super) fn obstructed(
         &self,
         game: &Gameplay,
         physics: &Physics,
         beam: &Beam<'_>,
         (eye, ray, distance): (Vec3, Vec3, f32),
+        skip: f32,
     ) -> bool {
-        self.blocked(game, false, beam, (eye, ray, distance))
+        self.blocked(game, false, beam, (eye, ray, distance), skip)
             || physics.view_blocked(eye, eye + ray * distance, &|id| {
                 !self.1.mapped(id) && game.scene.states.get(id).is_some_and(|s| s.is_visible())
             })
@@ -187,14 +191,15 @@ impl Depth {
         sky: bool,
         beam: &Beam<'_>,
         (eye, dir, distance): (Vec3, Vec3, f32),
+        skip: f32,
     ) -> bool {
-        beam.blocked(dir, distance, game.scene.time as f32)
+        beam.blocked(dir, skip..distance, game.scene.time as f32)
             || game.impacts.static_depth_blocked(
                 &game.world.surfaces,
                 sky,
-                eye,
+                eye + dir * skip,
                 dir,
-                distance,
+                distance - skip,
                 |i, uv, front| {
                     self.mode(&game.world, i)
                         .is_some_and(|mode| mode.covers(uv, front, game.scene.time as f32))
@@ -236,7 +241,7 @@ impl Probe<'_> {
                 return Some(Cover::Shape);
             };
             let ray = (self.eye, ray, distance);
-            let hit = (self.depth).obstructed(self.game, self.physics, &beam, ray);
+            let hit = (self.depth).obstructed(self.game, self.physics, &beam, ray, 0.);
             *blocked += usize::from(hit);
             hit.then_some(Cover::Shape)
         });
@@ -246,7 +251,7 @@ impl Probe<'_> {
         let beam = self.depth.beam(self.game, true, cone(eye));
         main * sample_grid::<()>(|x, y| {
             let ray = (eye, sample(x, y), crate::sky::FACE_DISTANCE);
-            let hit = self.depth.blocked(self.game, true, &beam, ray);
+            let hit = self.depth.blocked(self.game, true, &beam, ray, 0.);
             *sky_blocked += usize::from(hit);
             hit.then_some(Cover::Shape)
         })

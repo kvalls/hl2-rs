@@ -2,6 +2,7 @@
 //! units at the proxy depth, where area ratios equal their projected values.
 use super::super::sun_depth::Cone;
 use super::{Cover, sample_grid};
+use crate::startup_cameras::WORLD_NEAR;
 use glam::{Vec2, Vec3};
 use hl2_simulation::env_lightglow::Coverage;
 
@@ -32,6 +33,10 @@ impl View {
         }
     }
 
+    pub fn past_near(&self, point: Vec3) -> bool {
+        (point - self.eye).dot(self.forward) >= WORLD_NEAR
+    }
+
     pub fn clipped(&self, center: Vec3, radius: f32, aspect: f32) -> Option<Rect> {
         let delta = center - self.eye;
         let depth = delta.dot(self.forward);
@@ -43,7 +48,11 @@ impl View {
         let size = radius.max(depth * self.min_radius) * std::f32::consts::FRAC_1_SQRT_2;
         let span = Vec2::new(size, size / aspect.max(0.01));
         let offset = delta - delta.normalize() * radius;
-        let half = self.limits * offset.dot(self.forward);
+        let proxy_depth = offset.dot(self.forward);
+        if proxy_depth < WORLD_NEAR {
+            return None;
+        }
+        let half = self.limits * proxy_depth;
         let xy = Vec2::new(offset.dot(self.right), offset.dot(self.up));
         let low = (-half - xy).max(-span);
         let high = (half - xy).min(span);
@@ -58,6 +67,7 @@ impl View {
             right: self.right * extent.x,
             up: self.up * extent.y,
             on_screen: share.x * share.y,
+            near_fraction: WORLD_NEAR / proxy_depth,
         })
     }
 }
@@ -68,6 +78,8 @@ pub(super) struct Rect {
     right: Vec3,
     up: Vec3,
     on_screen: f32,
+    /// Every sample lies in the same view-parallel plane.
+    pub near_fraction: f32,
 }
 
 impl Rect {
@@ -128,6 +140,19 @@ mod tests {
                 .is_none()
         );
         assert!(view.clipped(-center, 8., 1.).is_none());
+    }
+
+    #[test]
+    fn near_plane_clips_the_offset_proxy_and_uses_forward_depth() {
+        let view = view(600);
+        assert!(view.clipped(Vec3::X * 8., 2., 1.).is_none());
+        assert!(!view.past_near(Vec3::new(6., 6., 0.)));
+        assert!(view.past_near(Vec3::new(7., 7., 0.)));
+        let rect = view.clipped(Vec3::new(80., 80., 0.), 2., 1.).unwrap();
+        rect.coverage::<()>(|point| {
+            assert!((point.x * rect.near_fraction - 7.).abs() < 0.0001);
+            None
+        });
     }
 
     #[test]

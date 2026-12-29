@@ -280,17 +280,19 @@ impl Triangle<'_> {
 }
 
 impl Beam<'_> {
-    /// Whether a model stops the beam's ray along `dir` within `distance`.
-    pub(super) fn blocked(&self, dir: Vec3, distance: f32, time: f32) -> bool {
+    /// Whether a model stops the ray along `dir` in the given world-space interval.
+    pub(super) fn blocked(&self, dir: Vec3, span: std::ops::Range<f32>, time: f32) -> bool {
         self.0.iter().any(|near| {
-            let ray = (near.eye, near.inverse * dir, distance / near.scale);
+            let local = near.inverse * dir;
+            let start = near.eye + local * (span.start / near.scale);
+            let ray = (start, local, (span.end - span.start) / near.scale);
             near.triangles.iter().any(|t| t.stops(ray, time))
         })
     }
 }
 
 #[cfg(test)]
-fn test_triangle() -> Surface {
+pub(in crate::effects) fn test_triangle() -> Surface {
     use modkit_core::{Vertex, animation::Weights};
     Surface {
         material: String::new(),
@@ -312,6 +314,28 @@ fn test_triangle() -> Surface {
             })
             .to_vec(),
     }
+}
+
+#[test]
+fn clipping_a_scaled_model_uses_world_distances() {
+    let surface = test_triangle();
+    let mode = Mode::Solid(true);
+    let cone = Cone {
+        eye: -Vec3::X * 3.,
+        dir: Vec3::X,
+        spread: 0.,
+        length: 10.,
+    };
+    let beam = Beam(vec![Near {
+        eye: cone.eye,
+        inverse: Quat::IDENTITY,
+        scale: 2.,
+        triangles: cone.triangles(&surface, &mode, None),
+    }]);
+    // The local triangle lies three local units and six world units from the eye.
+    assert!(beam.blocked(Vec3::X, 5.0..8., 0.));
+    assert!(!beam.blocked(Vec3::X, 7.0..8., 0.));
+    assert!(!beam.blocked(Vec3::X, 3.0..5., 0.));
 }
 
 #[test]
@@ -374,7 +398,11 @@ fn owned_camera_grates_stop_collision_rays_but_write_no_depth() {
     let scene = Scene::load(&world, |_| Mode::Solid(true));
     let physics = Physics::new(&world);
     for name in ["camera_clip_1", "camera_clip_2"] {
-        let id = world.entities.iter().position(|e| e.is_named(name)).unwrap();
+        let id = world
+            .entities
+            .iter()
+            .position(|e| e.is_named(name))
+            .unwrap();
         let center = world.entities[id].origin();
         let from = center - Vec3::X * 32.;
         let blocked = |keep: &dyn Fn(usize) -> bool| physics.view_blocked(from, center, keep);

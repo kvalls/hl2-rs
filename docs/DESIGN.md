@@ -4646,6 +4646,19 @@ random draws, the linear impulse and the damage rules. Test an asymmetric rotate
 release. Compare the first-floor television's flight and pane contact in station 03 and repeat the pickup
 replay. A different spin can change which corner hits first. It does not imply the pane must break.
 
+14z-z59e. Near clipping for world glow visibility (session 92)
+
+The Source SDK tests a glow proxy against drawn depth (`game/client/c_pixel_visibility.cpp`).
+In station 01 the small reactor flare disappears as a wall crosses the world camera's near plane.
+Use that same plane for each sample of the view-parallel proxy. Keep the opaque brush shortcut
+for entries in view and the wall fallback when depth is unavailable. For closer entries, test
+the remaining segment against drawn surfaces, including moving models. Keep collision fallback
+for unmapped entities. Leave gameplay traces and the sun and sky queries unchanged.
+
+Test an oblique ray, a clipped proxy, a second blocker beyond the plane and scaled moving geometry.
+Compare the five fixed station 01 viewpoints after the intro. The small flare should show only at
+the first three. Check the larger flare and a normally occluded glow as controls.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.
