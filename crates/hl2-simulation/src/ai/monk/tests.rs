@@ -82,8 +82,14 @@ fn retreat_depends_on_both_height_and_distance() {
     assert_eq!(retreat(Vec3::X * 180.), "SCHED_MONK_BACK_AWAY_AND_RELOAD");
     assert_eq!(retreat(Vec3::X * 181.), "SCHED_RELOAD");
     assert_eq!(retreat(Vec3::new(100., 0., -24.)), "SCHED_RELOAD");
-    assert_eq!(retreat(Vec3::new(100., 0., -23.)), "SCHED_MONK_BACK_AWAY_AND_RELOAD");
-    assert_eq!(translate("SCHED_RELOAD", &Context::default()), "SCHED_RELOAD");
+    assert_eq!(
+        retreat(Vec3::new(100., 0., -23.)),
+        "SCHED_MONK_BACK_AWAY_AND_RELOAD"
+    );
+    assert_eq!(
+        translate("SCHED_RELOAD", &Context::default()),
+        "SCHED_RELOAD"
+    );
 }
 
 #[test]
