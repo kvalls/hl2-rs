@@ -3,7 +3,14 @@
 //! being flipped on its back, fleeing thumpers, running to bug bait and the orders its maker gives.
 //! The episodes' worker (spit, poison burst) is not here. What needs the world (room to dig out, a
 //! jump's arc, whom a claw meets) comes in as facts and leaves as [`Order`]s for the stage that
-//! moves it (`runtime::antlions`). Behavior after the SDK, not compared with retail.
+//! would move it. This module has no runtime registration. The decision tests run in isolation.
+
+mod schedules;
+mod sounds;
+
+pub use schedules::add_schedules;
+pub use sounds::SOUNDS;
+
 use super::assault::Assault;
 use super::conditions::{
     Cond, Conditions, COND_CAN_MELEE_ATTACK1, COND_CAN_MELEE_ATTACK2, COND_ENEMY_TOO_FAR,
@@ -14,8 +21,7 @@ use super::conditions::{
 use super::metropolice::CopRequest;
 use super::roll;
 use super::schedule::{
-    base_select_schedule, AiNpc, Behavior, Context, Goal, Motor, Schedule, Schedules, TaskArg,
-    TaskStatus,
+    base_select_schedule, AiNpc, Behavior, Context, Goal, Motor, TaskArg, TaskStatus,
 };
 use super::state::NpcState;
 use glam::Vec3;
@@ -70,152 +76,6 @@ pub const COND_CAN_JUMP: Cond = Cond(LAST_SHARED_CONDITION + 2);
 pub const COND_RECEIVED_ORDERS: Cond = Cond(LAST_SHARED_CONDITION + 4);
 pub const COND_IN_WATER: Cond = Cond(LAST_SHARED_CONDITION + 5);
 pub const COND_CAN_JUMP_AT_TARGET: Cond = Cond(LAST_SHARED_CONDITION + 6);
-
-/// Every sound its code starts (the host prepares them).
-pub const SOUNDS: &[&str] = &[
-    "NPC_Antlion.RunOverByVehicle",
-    "NPC_Antlion.MeleeAttack",
-    "NPC_Antlion.Footstep",
-    "NPC_Antlion.BurrowIn",
-    "NPC_Antlion.BurrowOut",
-    "NPC_Antlion.FootstepSoft",
-    "NPC_Antlion.FootstepHeavy",
-    "NPC_Antlion.MeleeAttackSingle",
-    "NPC_Antlion.MeleeAttackDouble",
-    "NPC_Antlion.Distracted",
-    "NPC_Antlion.Idle",
-    "NPC_Antlion.Pain",
-    "NPC_Antlion.Land",
-    "NPC_Antlion.WingsOpen",
-    "NPC_Antlion.LoopingAgitated",
-];
-
-/// Its schedules in the SDK's text form, with the class conditions that interrupt them.
-const SCHEDULES: &[(&str, &str, &[Cond])] = &[
-    (
-        "SCHED_ANTLION_JUMP",
-        "Tasks TASK_STOP_MOVING 0 TASK_ANTLION_FACE_JUMP 0 \
-         TASK_PLAY_SEQUENCE ACTIVITY:ACT_ANTLION_JUMP_START TASK_ANTLION_JUMP 0 \
-         Interrupts COND_TASK_FAILED",
-        &[],
-    ),
-    (
-        "SCHED_ANTLION_WAIT_UNBORROW",
-        "Tasks TASK_ANTLION_BURROW_WAIT 0 \
-         TASK_SET_SCHEDULE SCHEDULE:SCHED_ANTLION_WAIT_FOR_CLEAR_UNBORROW \
-         Interrupts COND_TASK_FAILED",
-        &[],
-    ),
-    (
-        "SCHED_ANTLION_BURROW_WAIT",
-        "Tasks TASK_SET_FAIL_SCHEDULE SCHEDULE:SCHED_ANTLION_BURROW_WAIT \
-         TASK_ANTLION_BURROW_WAIT 1 TASK_ANTLION_FIND_BURROW_OUT_POINT 1024 \
-         TASK_SET_SCHEDULE SCHEDULE:SCHED_ANTLION_WAIT_FOR_CLEAR_UNBORROW \
-         Interrupts COND_TASK_FAILED",
-        &[],
-    ),
-    (
-        "SCHED_ANTLION_BURROW_IN",
-        "Tasks TASK_SET_FAIL_SCHEDULE SCHEDULE:SCHED_CHASE_ENEMY_FAILED TASK_ANTLION_BURROW 0 \
-         TASK_PLAY_SEQUENCE ACTIVITY:ACT_ANTLION_BURROW_IN TASK_ANTLION_VANISH 0 \
-         TASK_SET_SCHEDULE SCHEDULE:SCHED_ANTLION_BURROW_WAIT Interrupts COND_TASK_FAILED",
-        &[],
-    ),
-    (
-        "SCHED_ANTLION_BURROW_OUT",
-        "Tasks TASK_SET_FAIL_SCHEDULE SCHEDULE:SCHED_ANTLION_BURROW_WAIT \
-         TASK_ANTLION_UNBURROW 0 TASK_PLAY_SEQUENCE ACTIVITY:ACT_ANTLION_BURROW_OUT \
-         Interrupts COND_TASK_FAILED",
-        &[],
-    ),
-    (
-        "SCHED_ANTLION_WAIT_FOR_UNBORROW_TRIGGER",
-        "Tasks TASK_ANTLION_WAIT_FOR_TRIGGER 0 Interrupts COND_TASK_FAILED",
-        &[],
-    ),
-    (
-        "SCHED_ANTLION_WAIT_FOR_CLEAR_UNBORROW",
-        "Tasks TASK_SET_FAIL_SCHEDULE SCHEDULE:SCHED_ANTLION_BURROW_WAIT \
-         TASK_ANTLION_CHECK_FOR_UNBORROW 1 TASK_SET_SCHEDULE SCHEDULE:SCHED_ANTLION_BURROW_OUT \
-         Interrupts COND_TASK_FAILED",
-        &[],
-    ),
-    (
-        "SCHED_ANTLION_FLEE_THUMPER",
-        "Tasks TASK_SET_FAIL_SCHEDULE SCHEDULE:SCHED_IDLE_STAND \
-         TASK_ANTLION_GET_THUMPER_ESCAPE_PATH 0 TASK_WAIT_FOR_MOVEMENT 0 TASK_STOP_MOVING 0 \
-         TASK_PLAY_SEQUENCE ACTIVITY:ACT_ANTLION_DISTRACT_ARRIVED Interrupts COND_TASK_FAILED",
-        &[COND_FLIPPED],
-    ),
-    (
-        "SCHED_ANTLION_FLEE_PHYSICS_DANGER",
-        "Tasks TASK_SET_FAIL_SCHEDULE SCHEDULE:SCHED_CHASE_ENEMY \
-         TASK_ANTLION_GET_PHYSICS_DANGER_ESCAPE_PATH 1024 TASK_WAIT_FOR_MOVEMENT 0 \
-         TASK_STOP_MOVING 0 Interrupts COND_TASK_FAILED",
-        &[],
-    ),
-    (
-        "SCHED_ANTLION_CHASE_BUGBAIT",
-        "Tasks TASK_STOP_MOVING 0 TASK_ANTLION_GET_PATH_TO_BUGBAIT 0 TASK_WAIT_FOR_MOVEMENT 0 \
-         TASK_STOP_MOVING 0 TASK_ANTLION_FACE_BUGBAIT 0 Interrupts COND_CAN_MELEE_ATTACK1 \
-         COND_SEE_ENEMY COND_LIGHT_DAMAGE COND_HEAVY_DAMAGE",
-        &[],
-    ),
-    (
-        "SCHED_ANTLION_FLIP",
-        "Tasks TASK_STOP_MOVING 0 TASK_PLAY_SEQUENCE ACTIVITY:ACT_ANTLION_FLIP \
-         Interrupts COND_TASK_FAILED",
-        &[],
-    ),
-    (
-        "SCHED_ANTLION_RUN_TO_FIGHT_GOAL",
-        "Tasks TASK_SET_TOLERANCE_DISTANCE 128 TASK_ANTLION_GET_PATH_TO_SAVEPOSITION 0 \
-         TASK_RUN_PATH 0 TASK_WAIT_FOR_MOVEMENT 0 TASK_ANTLION_REACH_FIGHT_GOAL 0 \
-         Interrupts COND_NEW_ENEMY COND_HEAVY_DAMAGE COND_LIGHT_DAMAGE",
-        &[COND_CAN_JUMP],
-    ),
-    (
-        "SCHED_ANTLION_RUN_TO_FOLLOW_GOAL",
-        "Tasks TASK_SET_TOLERANCE_DISTANCE 128 TASK_ANTLION_GET_PATH_TO_SAVEPOSITION 0 \
-         TASK_RUN_PATH 0 TASK_WAIT_FOR_MOVEMENT 0 Interrupts COND_NEW_ENEMY COND_HEAVY_DAMAGE",
-        &[COND_CAN_JUMP],
-    ),
-    (
-        "SCHED_ANTLION_BUGBAIT_IDLE_STAND",
-        "Tasks TASK_STOP_MOVING 0 TASK_FACE_PLAYER 0 TASK_SET_ACTIVITY ACTIVITY:ACT_IDLE \
-         TASK_WAIT 2 Interrupts COND_NEW_ENEMY COND_HEAVY_DAMAGE COND_LIGHT_DAMAGE \
-         COND_HEAR_DANGER COND_HEAR_COMBAT COND_GIVE_WAY",
-        &[COND_CAN_JUMP],
-    ),
-    (
-        "SCHED_ANTLION_BURROW_AWAY",
-        "Tasks TASK_STOP_MOVING 0 TASK_ANTLION_BURROW 0 \
-         TASK_PLAY_SEQUENCE ACTIVITY:ACT_ANTLION_BURROW_IN TASK_ANTLION_VANISH 1 Interrupts",
-        &[],
-    ),
-    (
-        "SCHED_ANTLION_POUNCE",
-        "Tasks TASK_STOP_MOVING 0 TASK_FACE_ENEMY 0 TASK_ANNOUNCE_ATTACK 1 \
-         TASK_PLAY_SEQUENCE ACTIVITY:ACT_ANTLION_POUNCE Interrupts COND_TASK_FAILED",
-        &[],
-    ),
-    (
-        "SCHED_ANTLION_POUNCE_MOVING",
-        "Tasks TASK_STOP_MOVING 0 TASK_FACE_ENEMY 0 TASK_ANNOUNCE_ATTACK 1 \
-         TASK_PLAY_SEQUENCE ACTIVITY:ACT_ANTLION_POUNCE_MOVING Interrupts COND_TASK_FAILED",
-        &[],
-    ),
-];
-
-pub fn add_schedules(schedules: &mut Schedules) {
-    for (name, text, class) in SCHEDULES {
-        let mut schedule = Schedule::parse(name, text).expect("antlion schedule");
-        for condition in *class {
-            schedule.interrupts.set(*condition);
-        }
-        schedules.0.insert((*name).into(), schedule);
-    }
-}
 
 /// AntlionMoveState_e: what it does while it has no enemy.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -375,9 +235,6 @@ impl Antlion {
     fn between(&mut self, from: f32, to: f32) -> f64 {
         f64::from(from + (to - from) * roll(&mut self.seed))
     }
-    fn say(&mut self, sound: &'static str) {
-        self.requests.push(CopRequest::Sound(sound));
-    }
     /// FInViewCone: narrow once it has an enemy.
     pub fn field_of_view(&self, has_enemy: bool) -> f32 {
         if has_enemy {
@@ -398,39 +255,6 @@ impl Antlion {
     pub fn on_its_back(activity: &str) -> bool {
         matches!(activity, "ACT_ANTLION_FLIP" | "ACT_ANTLION_ZAP_FLIP")
     }
-    /// SetWings.
-    pub fn set_wings(&mut self, open: bool) {
-        if self.wings == open {
-            return;
-        }
-        self.wings = open;
-        let value = usize::from(open);
-        self.requests.push(CopRequest::SetBodygroup {
-            group: WINGS_GROUP,
-            value,
-        });
-        self.loop_sound("NPC_Antlion.WingsOpen", open);
-    }
-    fn loop_sound(&mut self, cue: &'static str, on: bool) {
-        use crate::sounds::PatchOp;
-        let op = if on {
-            PatchOp::Play {
-                volume: 1.,
-                pitch: 100.,
-            }
-        } else {
-            PatchOp::Stop
-        };
-        self.requests.push(CopRequest::Patch { cue, op });
-    }
-    /// Event_Killed: its wings and its running sound stop.
-    pub fn silence(&mut self) {
-        self.set_wings(false);
-        if std::mem::take(&mut self.agitated) {
-            self.loop_sound("NPC_Antlion.LoopingAgitated", false);
-        }
-    }
-
     /// BurrowUse: its maker, the player's use or the Unburrow input brings it up.
     pub fn dig_out(&mut self, npc: &mut AiNpc) {
         npc.force_schedule("SCHED_ANTLION_WAIT_UNBORROW");
@@ -614,18 +438,6 @@ impl Antlion {
             }
         }
     }
-    /// ShouldPlayIdleSound and IdleSound: one think in 21, four seconds apart.
-    pub fn idle_sound(&mut self, state: NpcState, now: f64) {
-        let idles = matches!(state, NpcState::Idle | NpcState::Alert);
-        if !idles || self.hidden || self.start_burrowed || self.idle_delay > now {
-            return;
-        }
-        if self.between(0., 21.) < 1. {
-            self.say("NPC_Antlion.Idle");
-            self.idle_delay = now + 4.;
-        }
-    }
-
     /// ShouldJump up to its MoveLimit: where it would jump to, if it should try at all.
     pub fn jump_target(&mut self, view: &JumpView) -> Option<Vec3> {
         if self.jump_time > view.now || !view.on_ground || self.jump_disabled || self.hidden {
@@ -949,7 +761,7 @@ impl Behavior for Antlion {
         }
         base_select_schedule(npc, ctx, false)
     }
-    fn translate_schedule(&mut self, name: &str, _npc: &AiNpc, _ctx: &Context) -> String {
+    fn translate_schedule(&mut self, name: &str, _npc: &mut AiNpc, _ctx: &Context) -> String {
         let follows = self.allied || self.follow_goal.is_some();
         if follows && matches!(name, "SCHED_IDLE_STAND" | "SCHED_ALERT_STAND") {
             return "SCHED_ANTLION_BUGBAIT_IDLE_STAND".into();
@@ -1000,13 +812,13 @@ impl Behavior for Antlion {
     fn start_task(
         &mut self,
         npc: &mut AiNpc,
-        task: &str,
+        task_name: &str,
         arg: &TaskArg,
         ctx: &Context,
         motor: &mut dyn Motor,
     ) -> Option<TaskStatus> {
         use TaskStatus::{Complete, Failed, Running};
-        Some(match task {
+        Some(match task_name {
             "TASK_ANNOUNCE_ATTACK" => {
                 self.say("NPC_Antlion.MeleeAttackSingle");
                 Complete
@@ -1079,14 +891,14 @@ impl Behavior for Antlion {
     fn run_task(
         &mut self,
         npc: &mut AiNpc,
-        task: &str,
-        _arg: &TaskArg,
+        task_name: &str,
+        _: &TaskArg,
         ctx: &Context,
         motor: &mut dyn Motor,
     ) -> Option<TaskStatus> {
         use TaskStatus::{Complete, Running};
         let done = |finished: bool| if finished { Complete } else { Running };
-        Some(match task {
+        Some(match task_name {
             "TASK_ANTLION_FACE_JUMP" => {
                 let yaw = self.saved_jump.y.atan2(self.saved_jump.x).to_degrees();
                 done(motor.face(Goal::Yaw(yaw)))

@@ -1,5 +1,12 @@
-use super::super::schedule::tests::FakeMotor;
-use super::*;
+use super::super::schedule::{tests::FakeMotor, Schedules};
+use super::schedules::SCHEDULES;
+use super::{
+    add_schedules, swipe_condition, AiNpc, Antlion, Behavior, Cond, Conditions, Context,
+    CopRequest, Heard, JumpView, MoveState, NpcState, Order, Struck, TaskArg, TaskStatus, Vec3,
+    COND_CAN_JUMP, COND_CAN_MELEE_ATTACK1, COND_CAN_MELEE_ATTACK2, COND_FLIPPED,
+    COND_NOT_FACING_ATTACK, COND_TOO_FAR_TO_ATTACK, SWIPE_RANGE, WINGS_GROUP,
+};
+use crate::sounds::PatchOp;
 
 fn combat(ant: &mut Antlion, conditions: &[Cond]) -> String {
     let mut npc = AiNpc::new(1);
@@ -14,6 +21,59 @@ fn at(now: f64) -> Context {
         now,
         ..Default::default()
     }
+}
+
+#[test]
+fn wing_and_running_loops_change_once_per_transition() {
+    let mut ant = Antlion::new(false, false, 7);
+    let mut npc = AiNpc::new(1);
+    let play = PatchOp::Play {
+        volume: 1.,
+        pitch: 100.,
+    };
+    let wings = |op| CopRequest::Patch {
+        cue: "NPC_Antlion.WingsOpen",
+        op,
+    };
+    let running = |op| CopRequest::Patch {
+        cue: "NPC_Antlion.LoopingAgitated",
+        op,
+    };
+    let body = |value| CopRequest::SetBodygroup {
+        group: WINGS_GROUP,
+        value,
+    };
+
+    npc.activity = "ACT_GLIDE".into();
+    for _ in 0..2 {
+        ant.set_wings(true);
+        ant.preschedule(&mut npc, false);
+    }
+    assert_eq!(ant.requests, [body(1), wings(play)]);
+    ant.requests.clear();
+
+    npc.activity = "ACT_ANTLION_RUN_AGITATED".into();
+    ant.preschedule(&mut npc, false);
+    ant.preschedule(&mut npc, false);
+    assert_eq!(
+        ant.requests,
+        [running(play), body(0), wings(PatchOp::Destroy)]
+    );
+    ant.requests.clear();
+
+    ant.set_wings(true);
+    ant.silence();
+    ant.silence();
+    assert_eq!(
+        ant.requests,
+        [
+            body(1),
+            wings(play),
+            body(0),
+            wings(PatchOp::Destroy),
+            running(PatchOp::Destroy)
+        ]
+    );
 }
 
 #[test]
@@ -156,7 +216,7 @@ fn it_jumps_only_at_a_far_enemy_that_moved_since_the_last_try() {
     );
     ant.jump_found(Vec3::X * 1000., Vec3::new(600., 0., 400.));
     assert_eq!(ant.jump_target(&view(950., 1.)), None, "it hardly moved");
-    assert!(ant.jump_time >= 2. && ant.jump_time <= 3.);
+    assert!((2. ..=3.).contains(&ant.jump_time));
     assert_eq!(ant.jump_target(&view(1300., 1.5)), None, "too soon");
     assert!(ant.jump_target(&view(1300., 3.1)).is_some());
     ant.jump_disabled = true;
@@ -175,7 +235,7 @@ fn a_jump_takes_off_at_its_event_and_ends_with_a_landing() {
     ant.anim_event("AE_ANTLION_START_JUMP", &at(1.));
     assert!(ant.wings);
     assert_eq!(ant.orders, [Order::Jump(Vec3::new(600., 0., 400.))]);
-    assert!(ant.jump_time >= 3. && ant.jump_time <= 7.);
+    assert!((3. ..=7.).contains(&ant.jump_time));
     ant.orders.clear();
     let (mut npc, mut motor) = (AiNpc::new(1), FakeMotor::default());
     npc.enemy = Some(crate::ai::metropolice::PLAYER);
@@ -214,7 +274,7 @@ fn blasts_impacts_and_the_gravity_gun_turn_it_over() {
     let Some(Order::Toss(push)) = ant.orders.pop() else {
         panic!("not thrown");
     };
-    assert!(push.x >= 500. && push.x <= 1000. && push.z == 64.);
+    assert!((500. ..=1000.).contains(&push.x) && push.z == 64.);
     assert_eq!(combat(&mut ant, &[COND_FLIPPED]), "SCHED_ANTLION_FLIP");
     assert!(!ant.flipped, "taken");
     // The gun needs no damage; in the air nothing turns it.
@@ -243,10 +303,7 @@ fn a_thumper_drives_it_out_of_its_reach() {
     });
     assert_eq!(combat(&mut ant, &[]), "SCHED_ANTLION_FLEE_THUMPER");
     let (mut npc, mut motor) = (AiNpc::new(1), FakeMotor::default());
-    let (task, arg) = (
-        "TASK_ANTLION_GET_THUMPER_ESCAPE_PATH",
-        TaskArg::Number(0.),
-    );
+    let (task, arg) = ("TASK_ANTLION_GET_THUMPER_ESCAPE_PATH", TaskArg::Number(0.));
     let status = ant.start_task(&mut npc, task, &arg, &Context::default(), &mut motor);
     assert_eq!(status, Some(TaskStatus::Complete));
     let goal = motor.path.expect("a way out");

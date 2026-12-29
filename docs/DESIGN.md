@@ -4528,6 +4528,18 @@ Source's Sprite shader reads and writes without sRGB unless the material says `$
 - Limits: glass or smoke in front of a sprite no longer dims it. Sprites that blend by alpha (`$spriterendermode` 1, 2, 4, 8) still do so in linear light.
 - Validation: unit tests (which materials, the order of the draws); the opening's beams, street lamps, the sun and a spotlight beside retail; frame time on the plaza, in the lab and in the opening; all replays and pictures.
 
+14z-z71. Test the antlion decisions in isolation (2026-12-29)
+
+Adapt the existing antlion module to the current `Behavior` interface. Keep its schedules in a
+child module. The only shared change is the module declaration. Leave registration, map inputs,
+movement, damage, playback and presentation untouched so the station comparisons can continue.
+
+Check the schedules, simulated motor and transitions with `cargo test --locked -p hl2-simulation
+--lib ai::antlion`. Include repeated wing and activity changes, silence, and the independence of
+the two looping sound requests. Compare with Source SDK `game/server/hl2/npc_antlion.cpp` and
+the installed server's static behavior. These tests cover decisions and requests only. Runtime
+integration needs separate checks for landing, impacts, navigation and sound playback.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.
