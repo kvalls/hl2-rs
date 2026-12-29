@@ -87,6 +87,32 @@
   `cargo test --locked -p hl2-simulation --lib breakables::contact`. Check the first and second
   contact impulses and spin against retail before changing the event rules.
 
+## 2026-12-29 - Session 99 · Glass from breakable brushes
+
+- **Agent/model** — Codex desktop `gpt-6.3-astra`, Session 99. No subagents.
+- **Changed** — Random-direction glass from a `func_breakable` now samples the full chunk set and
+  brush volume. The pieces start at alpha 128, spin, trace points against the world, rebound and
+  settle. A two-second fade starts after 2.5–3.5 seconds even in view. Unlit model glass with
+  only a reflection over black can use a nearby map cubemap on its own material at spawn.
+- **Why** — The apartment TV window in `d1_trainstation_03` uses one breakable brush. The old
+  prop path limited it to three shapes, created opaque rigid bodies and postponed the fade in
+  view. Its unlit material lost the only source of colour when no reflection was bound.
+- **Tested how** — Inspected the installed brush, chunk set and material, compared the SDK and
+  matched native functions, and reviewed controlled retail and baseline Rust captures and logs.
+  Windows formatting, architecture and whitespace checks passed. The first architecture check
+  caught an overlong draw function. Extracting expired-piece cleanup fixed it.
+- **Result** — Retail broke the glass on the calibrated throw and showed pale, thin pieces. An
+  earlier throw with a shorter retreat rebounded. The Rust TV rebounded too. A forced break
+  changed the bars and produced six dark pieces, all still alpha 255 after 5.78 seconds. Those
+  are observations before the changes. Added tests for counts, shapes, motion, fade, reflection
+  selection, private materials and the installed brush and models.
+- **Still broken or not tested** — New tests, compilation, Clippy, frame cost, replays and new
+  pictures **not tested**. The lighting sample stays at spawn. Exact ground contacts, directed
+  breaks, impact sounds and the TV's ability to break the pane remain open. No campaign walk.
+- **Next** — Run the simulation `gibs` and host `effects::gibs` and `assets::envmap_select` tests
+  including owned files. Check the progressive glass replay separately. Compare the same TV
+  throw, a forced control and simulation time for shards with the same view and timing.
+
 ## 2026-12-29 - Glows and beams are as bright as retail's
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`), session 91. No subagents.

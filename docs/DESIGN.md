@@ -4726,6 +4726,26 @@ that value for the next hit on a fixed pane through the existing SetMass state. 
 a held prop, a non-glass surface and a later explicit SetMass. Keep the first hit and the selection of
 new contacts unchanged. A second hit in the same throw is unconfirmed.
 
+14z-z99. Glass debris from breakable brushes (2026-12-29)
+
+The apartment window by the TV in `d1_trainstation_03` is a `func_breakable`. Its OnBreak changes
+the bars separately. The brush disappears as a unit and sends temporary model pieces (Source SDK
+`game/server/func_break.cpp` and `game/client/c_te_legacytempents.cpp`). The progressive panes
+of `func_breakable_surf` have their own behavior.
+
+- For glass brushes with random debris direction, use the whole preloaded chunk set, the brush
+  volume and its surface area count. Pass half opacity to the existing model draws from birth.
+- Give these pieces spin, slow gravity, world-only point collision and a timed fade even in view.
+  Keep the existing rigid bodies for prop fragments, the shooter path and the TV impact unchanged.
+- The installed shards have an unlit material with only a reflection over black. Let those models
+  request a nearby sample. Bind an uploaded map cubemap when a reflective piece appears, unless
+  plain materials are selected. Keep the spawn sample for its short life. Following a moving
+  group lighting origin and materials with a separate reflection mask remain outside this slice.
+- Test the six pieces of a 38 by 1 by 72 window, small and capped counts, model selection, motion,
+  collision and lifetime. Check an installed window, then compare the same throw in both games
+  before impact, as the glass falls and after it fades. Check the intact pane and broken bars
+  separately from the free pieces. Directed breaks and shard impact sounds remain separate work.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.

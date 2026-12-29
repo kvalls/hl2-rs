@@ -7,7 +7,7 @@
 //! at most 0.9). On a floor (normal z > 0.7) a velocity left under 30 u/s stops the gib and
 //! its spin where it lies: retail gibs do not roll. Not modeled: per-side surface
 //! elasticity (the "default" surfaceprop is used), BounceGibTouch's impact sounds and blood.
-use super::{Gib, Gibs};
+use super::{Gib, Gibs, Motion};
 use crate::env_shooter::GibShot;
 use crate::physics::{Physics, ProjectileHull};
 use glam::Vec3;
@@ -118,7 +118,7 @@ impl Gibs {
         );
         let a = shot.angular_degrees;
         if let Some(gib) = self.active.last_mut() {
-            gib.point = Some(PointMotion {
+            gib.motion = Motion::Point(PointMotion {
                 velocity: shot.velocity,
                 angles: shot.angles,
                 // InitPointGib's QAngle(pitch, yaw, roll) rates (the shot's x, y, z axes).
@@ -144,7 +144,7 @@ impl Gibs {
                 position,
                 rotation,
                 center,
-                point: Some(motion),
+                motion: Motion::Point(motion),
                 ..
             } = gib
             else {
@@ -193,6 +193,13 @@ mod tests {
         }
     }
 
+    fn point_motion(gib: &Gib) -> &PointMotion {
+        let Motion::Point(motion) = &gib.motion else {
+            panic!("expected point gib")
+        };
+        motion
+    }
+
     #[test]
     fn point_gibs_fall_bounce_and_stop_where_they_land_without_a_body() {
         let world = world();
@@ -204,14 +211,14 @@ mod tests {
         let mut lowest = f32::MAX;
         let mut bounced = false;
         for _ in 0..200 {
-            let before = gibs.active[0].point.clone().expect("point").velocity;
+            let before = point_motion(&gibs.active[0]).velocity;
             gibs.move_points(&world, &physics, 0.015);
-            let after = gibs.active[0].point.as_ref().expect("point").velocity;
+            let after = point_motion(&gibs.active[0]).velocity;
             bounced |= before.z < 0. && after.z > 0.;
             lowest = lowest.min(gibs.active[0].position.z);
         }
         let gib = &gibs.active[0];
-        let motion = gib.point.as_ref().expect("point");
+        let motion = point_motion(gib);
         assert!(bounced, "one bounce off the floor");
         assert!(motion.resting && motion.spin == Vec3::ZERO, "{motion:?}");
         assert!(
