@@ -143,6 +143,42 @@ fn heard(world: &World, scene: &mut Scene, seconds: f32) -> Vec<String> {
 }
 
 #[test]
+fn raw_door_motion_and_handles_use_their_own_channels() {
+    use crate::entities::door_sounds::DoorSound;
+    for (class, motion) in [
+        ("func_door", Some(6)),
+        ("func_door_rotating", Some(6)),
+        ("func_movelinear", Some(4)),
+        ("func_water_analog", Some(4)),
+        ("prop_door_rotating", None),
+    ] {
+        let (mut world, mut scene) = sounding(class, &[]);
+        let sounds = world.door_sounds.get_mut(&0).unwrap();
+        sounds.opening = "test/move.WAV".into();
+        sounds.opened = "test/end.wav".into();
+        sounds.locked = "test/handle.wav".into();
+        scene.time = 2.;
+        scene.door_sound(&world, 0, DoorSound::Moves { open: true });
+        scene.door_sound(&world, 0, DoorSound::Arrives { open: true });
+        scene.door_sound(&world, 0, DoorSound::Moves { open: false });
+        scene.door_sound(&world, 0, DoorSound::Handle { locked: true });
+        let channels: Vec<_> = scene
+            .sounds
+            .iter()
+            .filter(|s| !s.stop)
+            .map(|s| s.channel)
+            .collect();
+        assert_eq!(channels, [motion, motion, None, Some(3)], "{class}");
+        if class != "prop_door_rotating" {
+            let stop = &scene.sounds[1];
+            assert!(stop.stop);
+            assert_eq!(stop.name, scene.sounds[0].name);
+            assert_eq!(stop.emitter, scene.sounds[0].emitter);
+        }
+    }
+}
+
+#[test]
 fn a_prop_door_is_heard_at_its_handle_on_its_way_and_at_its_end() {
     let (world, mut scene) = sounding("prop_door_rotating", &[("spawnflags", "8192")]);
     scene.use_entity_at(&world, 0, Vec3::new(50., 0., 0.));

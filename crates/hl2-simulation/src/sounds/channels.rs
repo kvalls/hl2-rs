@@ -1,6 +1,7 @@
 //! Source SDK soundflags.h channels used by sound scripts and mixer rules.
 
 pub(crate) const WEAPON: i32 = 1;
+pub(crate) const VOICE: i32 = 2;
 pub(crate) const ITEM: i32 = 3;
 pub(crate) const BODY: i32 = 4;
 pub(crate) const STATIC: i32 = 6;
@@ -8,7 +9,7 @@ pub(crate) const STATIC: i32 = 6;
 const NAMES: [(&str, i32); 8] = [
     ("CHAN_AUTO", 0),
     ("CHAN_WEAPON", WEAPON),
-    ("CHAN_VOICE", 2),
+    ("CHAN_VOICE", VOICE),
     ("CHAN_ITEM", ITEM),
     ("CHAN_BODY", BODY),
     ("CHAN_STREAM", 5),

@@ -4543,6 +4543,11 @@ train updates and vehicle loop creation agree. Keep the existing lookup in the h
 - A train's raw movement and a vehicle's raw engine use `CHAN_STATIC`. A train's start and stop cues use `CHAN_ITEM`
   for raw waves. Raw launch sounds use `CHAN_WEAPON`, flight and message sounds `CHAN_BODY`. Stop a missile's flight sound by
   emitter and cue on impact or removal beyond the world bounds. Keep the one-second repeat interval.
+- For ordinary sounds with a matching stop, keep raw brush door motion and arrivals on `CHAN_STATIC`,
+  linear movers on `CHAN_BODY`, handle sounds on `CHAN_ITEM` and vehicle skids on `CHAN_VOICE`.
+  The raw fallback belongs to the individual call. A crash or prop door movement takes a different path.
+  Check two projectiles sharing a cue with one launcher, repeating and stopping one within a frame.
+  Playback from a wave's loop marker and stopping at an intermediate mover position are separate work.
 - Named patches already pass through the host's script lookup. This covers manhacks, scanners, the three zombie
   families, helicopters, gunships, dropships, airboat motor and gun, leeches, healing, flames, canisters, swimming,
   flares, the gravity gun, energy balls, chopper bombs and physics scrapes. Wall chargers emit and stop a normal

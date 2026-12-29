@@ -210,6 +210,20 @@ mod tests {
     }
 
     #[test]
+    fn stopping_one_repeated_flight_keeps_the_launcher_and_the_other_missile() {
+        let mut app = app();
+        let sound = |id, channel| SoundRequest {
+            emitter: Some(id),
+            channel: Some(channel),
+            ..LOOP.into()
+        };
+        let requests = vec![sound(7, 1), sound(8, 4), sound(9, 4), sound(8, 4), stop(8)];
+        assert_eq!(frame(&mut app, requests), [7, 9]);
+        assert_eq!(frame(&mut app, Vec::new()), [7, 9]);
+        assert_eq!(app.world().resource::<Audio>().channels.playing(), (2, 0));
+    }
+
+    #[test]
     fn a_raw_patch_keeps_the_callers_channel() {
         let mut app = app();
         let mut train = patch(7, PLAY);
