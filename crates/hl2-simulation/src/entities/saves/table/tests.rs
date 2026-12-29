@@ -145,6 +145,58 @@ fn incompatible_creation_records_and_bad_parent_graphs_fail_before_staging() {
 }
 
 #[test]
+#[ignore = "requires an installed owned HL2 copy"]
+fn owned_station_trigger_keeps_one_delayed_autosave_after_restore() {
+    use super::super::triggers::{Autosave, Request};
+    let path = source_assets::install::discover()
+        .unwrap()
+        .join("hl2/maps/d1_trainstation_06.bsp");
+    let entities = source_assets::bsp::read_entities(&path).unwrap();
+    let find = |id| {
+        entities
+            .iter()
+            .find(|e| e.get("hammerid") == Some(id))
+            .unwrap()
+            .clone()
+    };
+    // Isolate the installed trigger and destination. The trigger stops the
+    // siren immediately and requests a save later on the same output.
+    let world = World {
+        name: "d1_trainstation_06".into(),
+        entities: vec![find("621216"), find("683404")],
+        ..Default::default()
+    };
+    let mut before = Scene::new(&world);
+    before.fire(0, "OnTrigger", usize::MAX);
+    before.time = 0.045;
+    before.deliver_due(&world, Vec3::ZERO);
+    assert_eq!(before.queue.len(), 1);
+    let saved = EntitySnapshot::capture(&world, &before, "hl2", 3, 2).unwrap();
+    let data = serde_json::to_vec(&saved).unwrap();
+    let block: EntitySnapshot = serde_json::from_slice(&data).unwrap();
+    let mut after = Scene::new(&world);
+    after.time = 20.;
+    block
+        .restore_into(&world, &mut after, "hl2", &[0, 1])
+        .unwrap();
+    after.fire(0, "OnTrigger", usize::MAX);
+    assert_eq!(after.queue.len(), 1);
+    let pending = &after.queue[0];
+    assert_eq!((pending.caller, pending.activator), (0, usize::MAX));
+    assert!(pending.input.eq_ignore_ascii_case("Save"));
+    assert!((pending.due - 20.055).abs() < 1e-6);
+    assert_eq!(after.targets(&world, pending), [1]);
+    // Exercise the decision separately. Live Save input dispatch needs a writer.
+    let autosave = Autosave::from_entity(&world.entities[1]).unwrap();
+    assert_eq!(
+        autosave.save(),
+        Request::Save {
+            new_level_unit: false
+        }
+    );
+}
+
+#[test]
 fn invalid_offsets_or_pending_inputs_leave_queue_globals_and_poses_alone() {
     let (world, before) = sample();
     let mut block = EntitySnapshot::capture(&world, &before, "testgame", 1, 2).unwrap();
