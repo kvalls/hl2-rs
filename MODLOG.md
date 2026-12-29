@@ -1,5 +1,31 @@
 # MODLOG
 
+## 2026-12-29 - A rotating prop can strike glass twice (session 98)
+
+- **Agent and model** — Codex desktop `gpt-6.3-astra`. Session 92's posters helper supplied the isolated
+  collision trace. The native observation and candidate checks are separate.
+- **Changed** — For fixed breakable glass, follow the loaded corner of a fresh contact into the next
+  physics step. Check for an approaching loaded point while the previous corner moves away. Count
+  the body's response once, bounded by the measured normal velocity change after gravity. Only
+  brush damage receives this additional hit. On destruction restore spin and velocity through the
+  same inflictor calculation as other breakables. Keep the initial damaging hit's motion for the
+  same body's follow-up strike. No change to health, damage tables, launch impulse or tick length.
+- **Why** — The owned first throw produced three collision callbacks in under 5 ms. The pane mass
+  went from 125.94 kg to 2 kg after the first. Our pair filter suppressed the following corner.
+  An isolated reconstruction delivered 71.84 then 40.59 N·s normal impulse, with only the first
+  reaching damage. Reporting all persistent contacts would include stale impulses.
+- **Tested how** — Compare the first apartment throw in `d1_trainstation_03` and inspect the impulse,
+  spin, pane mass, damage and subsequent crossing. Check flat and held contacts and restored spin.
+- **Result** — The original controlled throw left 5 HP in the isolated reconstruction. The packaged
+  release on `f2653fcf` also left the window unbroken before the separate control. The instrumented
+  Windows candidate passed both owned tests and 24 focused unit tests. With predictive contacts,
+  the two strikes delivered 64.37 then 48.08 N·s normal impulse, dealt 10 then 75 damage and sent
+  the set through. A new flat landing test caught an extra response. Restrict tracking to a single
+  loaded corner and a center still approaching the pane. Clean rerun pending.
+- **Still broken or not tested** — The two solvers respond at different times. Matching every spin,
+  other platforms, separate frame cost and an ordinary campaign playthrough are **not tested**.
+- **Next** — Verify the unforced throw in a packaged build and repeat the existing glass controls.
+
 ## 2026-12-29 - Station light, glass, glows and foreground clipping (session 92)
 
 - **Agent and model** — Codex desktop `gpt-6.3-astra`, including helpers light, posters and sprites.

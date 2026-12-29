@@ -519,9 +519,9 @@ pub struct Physics {
     pub collisions: Vec<PhysicsCollision>,
     /// This step's active sliding friction contacts for `PhysFrictionSound`.
     pub frictions: Vec<friction::PhysicsFriction>,
-    /// The same with the velocities around each impact, one per pair of objects, for impact
-    /// damage (see resolve_collisions).
+    /// One impact per object pair with velocities for damage (see resolve_collisions).
     pub resolved_collisions: Vec<PhysicsCollision>,
+    panes: collisions::PaneContacts,
     touching: std::collections::HashSet<(ColliderHandle, ColliderHandle)>,
     pair_times: HashMap<(ColliderHandle, ColliderHandle), f64>,
     /// Simulated seconds (sum of tick dt).

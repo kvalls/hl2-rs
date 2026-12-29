@@ -7,6 +7,9 @@ use glam::Vec3;
 use rapier3d::prelude::{Collider, ColliderHandle, RigidBody, RigidBodyHandle};
 use std::collections::{HashMap, HashSet};
 
+mod panes;
+pub(super) use panes::PaneContacts;
+
 /// One VPhysics-style collision event (gamevcollisionevent_t subset).
 #[derive(Clone, Debug)]
 pub struct PhysicsCollision {
@@ -65,6 +68,10 @@ struct Pushes {
     restitution: f32,
     /// From everything else.
     others: Vec3,
+}
+
+fn gravity_step(body: &RigidBody, dt: f32) -> Vec3 {
+    Vec3::Z * (-600. * SCALE * dt * body.gravity_scale())
 }
 
 impl Physics {
@@ -188,17 +195,27 @@ impl Physics {
                 continue;
             }
             let mut event = event.clone();
-            let impact = self.impact([a, b], before, event.speed * SCALE, dt);
-            for (side, (object, push)) in [(a, impact), (b, -impact)].into_iter().enumerate() {
-                if let Some((body, velocity, spin)) = self.moving(object, before) {
-                    event.spins[side] = spin;
-                    event.pre_velocities[side] = velocity / SCALE;
-                    event.post_velocities[side] = (velocity + push / body.mass()) / SCALE;
-                }
-            }
+            self.resolve_event(&mut event, [a, b], before, dt);
             resolved.push(event);
         }
+        self.resolve_panes(&resolved, before, dt, &seen);
         self.resolved_collisions = resolved;
+    }
+    fn resolve_event(
+        &self,
+        event: &mut PhysicsCollision,
+        [a, b]: [Object; 2],
+        before: &HashMap<RigidBodyHandle, PreStep>,
+        dt: f32,
+    ) {
+        let impact = self.impact([a, b], before, event.speed * SCALE, dt);
+        for (side, (object, push)) in [(a, impact), (b, -impact)].into_iter().enumerate() {
+            if let Some((body, velocity, spin)) = self.moving(object, before) {
+                event.spins[side] = spin;
+                event.pre_velocities[side] = velocity / SCALE;
+                event.post_velocities[side] = (velocity + push / body.mass()) / SCALE;
+            }
+        }
     }
     fn object(&self, collider: ColliderHandle) -> Option<Object> {
         let collider = self.colliders.get(collider)?;
@@ -239,7 +256,7 @@ impl Physics {
                 continue;
             };
             let pushes = self.pushes(body, objects[1 - side]);
-            let gravity = Vec3::Z * (-600. * SCALE * dt * body.gravity_scale());
+            let gravity = gravity_step(body, dt);
             let rest =
                 (body.linvel() - velocity - gravity) * body.mass() - pushes.pair - pushes.others;
             let along = pushes.pair.normalize_or_zero();

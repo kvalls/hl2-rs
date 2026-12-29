@@ -156,14 +156,6 @@ impl Physics {
         true
     }
 
-    /// Moves a body's velocity toward `velocity` (units/s) by `share`.
-    pub(crate) fn blend_velocity(&mut self, body: RigidBodyHandle, velocity: Vec3, share: f32) {
-        if let Some(body) = self.bodies.get_mut(body).filter(|b| b.is_dynamic()) {
-            let blended = (velocity * super::SCALE).lerp(body.linvel(), 1. - share);
-            body.set_linvel(blended, true);
-        }
-    }
-
     /// Takes in the body of a prop or box of the map.
     pub(super) fn add_object(&mut self, id: usize, body: RigidBodyHandle, hold: Option<Hold>) {
         match hold {
