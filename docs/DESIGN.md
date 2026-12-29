@@ -4587,6 +4587,20 @@ reload boundaries, gun stance, zombie counts, default aim probability, a failed 
 and schedule parsing. A separate integration needs to check timed walking, weapon
 ownership, firing events and speech in the game.
 
+14z-z74. Floor and ceiling turret decisions (Session 94, 2026-12-29)
+
+Keep the two turrets in one engine-free decision module. Supply the current target, muzzle, body, carrying
+state and animation progress. Emit requests for motion, sounds, shots and entity outputs. A return to rest
+must wait for the caller's facing result before closing. Share enemy memory and cone math with existing NPCs.
+Leave the camera motor and its pose interpolation alone. This step has no runtime dispatch.
+
+- Check Source SDK `game/server/hl2/npc_turret_floor.cpp` and `npc_turret_ceiling.cpp` against the installed
+  server's spawn, search, firing and self-destruct routines. Cover the initial delay, a floor unit starting
+  on its side, a ceiling unit's different acquisition and empty-gun sounds and the stopped alarm before a new pitch.
+- Test both classes on synthetic ticks with controlled muzzle poses, visibility, ammunition, animation and inputs.
+  Integration still needs actual attachments, target selection, collision and damage handling, sounds and outputs.
+  Compare activation, firing and shutdown at matching times in a package and retail when those hooks exist.
+
 14z-z79. Restoring a saved game (2026-12-29, plan)
 
 Resume at a completed simulation tick. A saved game must preserve what a player can do next, including

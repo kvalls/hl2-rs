@@ -42,6 +42,7 @@ pub mod state;
 pub mod talker;
 pub mod track_pather;
 pub mod turn;
+pub mod turret;
 pub mod zombie;
 
 /// The next number in [0, 1) of a class's own dice.
