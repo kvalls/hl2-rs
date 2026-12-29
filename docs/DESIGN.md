@@ -4775,9 +4775,10 @@ them, including deleted slots. Preserve repeated key/value pairs and the exact s
 Stage the records in a separate world before applying the common state. Verify every definition and
 the whole parent graph first. Reject cycles and invalid or missing references. Restore local offsets
 without consulting the current pose and discard cached attachment frames. Restore globals, transforms,
-visibility, collision flags, counter values, outputs and delayed inputs together. A deleted runtime
-slot may move. Surviving objects must keep their relative order because named, class and wildcard
-inputs visit them in world order. Test two same-name relays writing to one counter, a deleted caller
+visibility, collision flags, counter values, outputs and delayed inputs together. Preserve slot order
+even for deleted runtime objects. Named, class and wildcard inputs visit objects in world order,
+and SetParent looks up the first name match before checking liveness. Test a deleted parent sharing
+a live parent's name, two same-name relays writing to one counter, a deleted caller
 with a pending event and late validation failures leaving the destination unchanged. Require all
 destination slots to be covered and reserve the high bit of the saved sequence counter for growth
 after a restore. This block does not yet support resuming a live map.

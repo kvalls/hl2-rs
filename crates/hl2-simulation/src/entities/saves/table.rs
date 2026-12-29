@@ -159,6 +159,12 @@ impl EntitySnapshot {
     fn validate(&self) -> Result<()> {
         let n = self.entities.len();
         ensure!(
+            self.globals.states().all(|(name, _)| {
+                !name.is_empty() && !name.bytes().any(|b| b.is_ascii_uppercase())
+            }),
+            "invalid global name"
+        );
+        ensure!(
             self.authored as usize <= n && n == self.io.outputs.len(),
             "invalid entity count"
         );
@@ -185,7 +191,7 @@ impl EntitySnapshot {
     }
 
     /// Check the freshly loaded map and return the runtime creation records in save order.
-    /// Keep surviving entities in creation order. Deleted slots may move, so retain the mapping.
+    /// Keep every slot in creation order, including deleted objects.
     pub fn runtime_entities(
         &self,
         world: &World,
@@ -230,21 +236,10 @@ impl EntitySnapshot {
                 && slots.len() == count,
             "incomplete candidate"
         );
-        let mut previous_live = None;
         for (i, (&slot, saved)) in slots.iter().zip(&self.entities).enumerate() {
-            ensure!(
-                i >= self.authored as usize || i == slot,
-                "authored slot moved"
-            );
-            // Named, class and wildcard inputs resolve at delivery in world order.
-            // Remapping their direct references alone cannot preserve that order.
-            if !saved.killed {
-                ensure!(
-                    previous_live.is_none_or(|id| id < slot),
-                    "entity delivery order changed"
-                );
-                previous_live = Some(slot);
-            }
+            // SetParent takes the first name match even if that object has been killed.
+            // Moving a deleted slot can therefore redirect a pending input.
+            ensure!(i == slot, "entity delivery order changed");
             ensure!(
                 world
                     .entities

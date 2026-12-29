@@ -22,7 +22,7 @@ fn link(parent: u32) -> Link {
 }
 
 #[test]
-fn runtime_children_resolve_their_parents_by_slot_after_reordering() {
+fn runtime_children_resolve_their_parents_by_creation_slot() {
     let (mut original, mut before) = sample();
     let mut template = original.entities[0].clone();
     template.properties.extend([
@@ -54,14 +54,11 @@ fn runtime_children_resolve_their_parents_by_slot_after_reordering() {
         .collect();
     assert_eq!(definitions.len(), 3);
     let mut slots = [0, 1, 0, 0, 0];
-    for i in [2, 0, 1] {
-        assert_eq!(
-            definitions[i].properties,
-            original.entities[i + 2].properties
-        );
-        slots[i + 2] = after.spawn_entity(&mut world, definitions[i].clone());
+    for (i, definition) in definitions.into_iter().enumerate() {
+        assert_eq!(definition.properties, original.entities[i + 2].properties);
+        slots[i + 2] = after.spawn_entity(&mut world, definition);
     }
-    assert_eq!(slots, [0, 1, 3, 4, 2]);
+    assert_eq!(slots, [0, 1, 2, 3, 4]);
     after.time = 10.;
     assert!(block
         .restore_into(&world, &mut after, "testgame", &[0, 1, 4, 2, 3])
@@ -88,6 +85,31 @@ fn runtime_children_resolve_their_parents_by_slot_after_reordering() {
     assert_eq!(after.states[0].value, 12.);
     assert_eq!(after.states[child].value, 12.);
     assert_eq!(after.states[parent].value, 0.);
+}
+
+#[test]
+fn a_deleted_namesake_cannot_move_ahead_of_a_pending_parent() {
+    let (mut original, mut before) = sample();
+    let pair = counters(["pair", "pair"]);
+    for parent in pair.entities {
+        before.spawn_entity(&mut original, parent);
+    }
+    before.states[3].killed = true;
+    before.send_delayed(1, "SetParent", "pair", 0.125);
+    let block = EntitySnapshot::capture(&original, &before, "testgame", 1, 2).unwrap();
+    let mut after = Scene::new(&original);
+    assert!(block
+        .restore_into(&original, &mut after, "testgame", &[0, 1, 3, 2])
+        .is_err());
+    assert!(after.queue.is_empty());
+    assert!(!after.states[2].killed);
+    block
+        .restore_into(&original, &mut after, "testgame", &[0, 1, 2, 3])
+        .unwrap();
+    after.time += 0.125;
+    after.deliver_due(&original, Vec3::ZERO);
+    assert_eq!(after.states[1].parent.as_ref().unwrap().entity, 2);
+    assert!(after.states[3].killed);
 }
 
 #[test]
@@ -127,6 +149,26 @@ fn restoring_a_group_preserves_the_last_writer_of_a_named_input() {
             after.deliver_due(&world, Vec3::ZERO);
             assert_eq!(after.states[1].value, 2.);
         }
+    }
+}
+
+#[test]
+fn malformed_globals_do_not_replace_the_candidates_state() {
+    let (world, before) = sample();
+    let block = EntitySnapshot::capture(&world, &before, "testgame", 1, 2).unwrap();
+    for bad in ["DOOR", ""] {
+        let mut data = serde_json::to_value(&block).unwrap();
+        let names = data["globals"]["table"].as_object_mut().unwrap();
+        let entry = names.remove("door").unwrap();
+        names.insert(bad.into(), entry);
+        let invalid: EntitySnapshot = serde_json::from_value(data).unwrap();
+        let mut after = Scene::new(&world);
+        after.globals.set_state("gate", GlobalState::On);
+        assert!(invalid
+            .restore_into(&world, &mut after, "testgame", &[0, 1])
+            .is_err());
+        assert!(after.globals.is_on("gate"));
+        assert!(after.queue.is_empty());
     }
 }
 
