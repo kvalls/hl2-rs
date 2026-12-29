@@ -1,5 +1,21 @@
 # MODLOG
 
+## 2026-12-29 - Save delayed inputs and output connections together
+
+- Agent/model — Codex desktop, `gpt-6.3-astra`, session 94 with the save research helper.
+- Changed — Added a versioned simulation I/O record (DESIGN 14z-z79). It remaps caller, activator
+  and direct targets, keeps symbolic names for delivery and rebases deadlines to the candidate clock.
+  It replaces the queue and ordered connection lists only after validating both.
+- Why — The last use of a connection can leave an action in flight. Restoring fresh map outputs would
+  let a one-shot action fire twice. Entity names alone cannot distinguish multiple instances.
+- Tested how — Reviewed SDK restore, server output and event queue handling and the installed server's
+  static output save and restore paths. Added tests for remapping, a changed clock, equal deadlines,
+  spent connections, invalid references, duplicates and failed restoration. Ran formatting.
+- Result — The record has no live callers. The game still never writes or loads a save.
+- Still open — Test execution and gameplay are **not tested** at this checkpoint. The host, full scene
+  state, slot storage, menu, autosave inputs and delayed reload still need implementation.
+- Next — Verify the data model before adding more state owners.
+
 ## 2026-12-29 - Isolated antlion and hopper tests, prop shadow inputs
 
 - Agent/model — Codex desktop, `gpt-6.3-astra`, session 94 with the antlion and mine helpers.

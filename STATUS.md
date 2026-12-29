@@ -8,6 +8,8 @@ Map extensions passed 9/9. The sound audit found that named patches already inhe
 message and launcher channels and missile sound cleanup are pending tests (DESIGN 14z-z70).
 Antlion and hopper decisions now have isolated modules (14z-z71 and z72). Both still need runtime
 integration. Named shadow inputs have a dispatch test awaiting execution. No new map is cleared.
+DESIGN 14z-z79 sets out save and restore. The isolated I/O record captures pending events and
+remaining output connections. No save command, slot, map load or UI has been enabled.
 
 Every replay and every walk through a map fails by itself (2026-12-29, owner's decision) when its log names something the
 map asks for in vain that `test-inputs/expected/gaps/<map>.json` does not explain. The walks are a group of the replays
