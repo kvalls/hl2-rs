@@ -1,5 +1,34 @@
 # MODLOG
 
+## 2026-12-29 - Glows and beams are as bright as retail's
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`), session 91. No subagents.
+- Changed: sprites and beams whose material uses the `Sprite` shader add to the values the screen shows, as Source's
+  shader does, and overlapping ones add up to white. They are drawn last in their view into a layer of their own, which
+  one fullscreen pass adds to the picture (`rendering/gamma_layer.rs`, `rendering/main_pass.rs` `Split`,
+  `effects/sprite_modes.rs`; docs/DESIGN.md 14z-z52). The copy of the picture that every spotlight read is gone. Map
+  sprites and beams follow their `HDRColorScale` (`env_sprite.rs`, `env_beam.rs`). Light glows and the sun add linear
+  light again, as their `UnlitGeneric` materials do; since 2026-12-23 they had shared the spotlights' way by mistake.
+  The replay `pistol-breaks-bottle-skin4` checks the bottle that is aimed at, no longer how many beside it break: that
+  number went from 3 to 6, 9 and back with every other build.
+- Why: the beams of the teleporter in the opening of `d1_trainstation_01` were a third as bright as retail's.
+- Tested how: `cargo test --locked -p hl2-bevy --lib -- sprite_modes main_pass`,
+  `cargo test --locked -p hl2-simulation --lib -- env_sprite env_beam projectile_visuals`; the opening
+  recorded beside retail and its beams measured at the same moments; two halls of `d1_trainstation_02` and two views of
+  `d1_trainstation_06` beside retail; replays `test_manhacks`, `barrier-hum` and the bottle on both builds.
+- Result: over the last six seconds of the reactor shot the gold of the beams is (209, 157, 45) and in retail (219, 166, 34);
+  before, it was about two thirds of that. Lamps have their halos: Source draws a world glow (`rendermode` 9) without a
+  depth test and only asks whether its proxy is in sight, ours tested every pixel, so the housing of nearly every lamp
+  cut its halo away (`env_sprite.rs`). The ceiling lamps of the entrance hall look like retail's.
+  Frame time (RTX 3070, Ryzen 7 3700X, 1920x1080, two builds in turn): all passes
+  of the graphics card take 0.33 ms on the plaza before and 0.32 now, 0.39 and 0.36 in Kleiner's lab, 0.31 and 0.30 in
+  the opening; the layer is 0.01 of it. Mean frame times 6.9 and 7.5 ms (one run with a hitch of 90 ms), 6.1 and 6.1,
+  6.7 and 6.7, as far apart as two runs of one build.
+- Still broken or not tested: glass or smoke in front of a sprite no longer dims it; sprites that blend by alpha
+  (`$spriterendermode` 1, 2, 4, 8) still do so in linear light; a scale above 1 stops at the colour's 255 (four sprites
+  of the episodes). The wall lamp at (-10236, -4067, 401) of `d1_trainstation_06` still has no halo; retail's has.
+- Next: that lamp; then every actor, poster and prop of the station maps beside retail.
+
 ## 2026-12-29 - The opening's train is chrome, and its teleporter hides the ball of light
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`), session 91. No subagents.

@@ -29,9 +29,14 @@ on (`cargo test --locked -p modkit-core -p hl2-bevy --lib -- lighting lamps`). T
 through the door behind the cop (replay `led-away`). In the opening the train's rails are chrome, and the ball of light
 in the teleporter is hidden by the machine as in retail. All of 2026-12-29, see MODLOG.
 
-Open on the six station maps, in this order: the beams of the opening's teleporter, darker than retail's; a shot body
-beside retail; Kleiner over the level change from 05 to 06 in retail; and then every actor, vehicle, poster and animated
-prop looked at in both games.
+The beams of the opening's teleporter are as bright as retail's, and lamps have their halos: sprites and beams add to the
+picture's display values, and a lamp's housing no longer cuts its halo away (`cargo test --locked -p hl2-bevy --lib --
+sprite_modes main_pass`, `cargo test --locked -p hl2-simulation --lib -- env_sprite env_beam`). In retail Kleiner does not
+come along from 05 to 06 (seen: he is listed on 05, nobody of that name on 06).
+
+Open on the six station maps, in this order: the wall lamp at (-10236, -4067, 401) of 06, which has no halo; every actor,
+vehicle, poster and animated prop looked at in both games; a shot body beside retail. `test_manhacks` failed once in a
+batch and passed alone on the same build, so something in a replay still depends on how busy the computer is.
 
 The station maps have their actors back (2026-12-28, from the owner's playtest). Since the merge of PR #5 nothing was
 made that only a maker names: 111 `npc_maker`s in 18 campaign maps, cops' manhacks, crabs in canisters. That gives the

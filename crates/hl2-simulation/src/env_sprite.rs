@@ -5,7 +5,7 @@
 //! kRenderTransAdd (5) depth-tested; kRenderGlow (3) without depth test, faded by
 //! (1200 / distance)^2 (at most 1), hidden by what is drawn before it (the pixel-visibility
 //! query, sampled across GlowProxySize) and grown by distance / 200 so it keeps its
-//! screen size; kRenderWorldGlow (9) fades and hides the same but keeps its world size, as does
+//! screen size; kRenderWorldGlow (9) is drawn, fades and hides the same but keeps its world size, as does
 //! a glow with kRenderFxNoDissipation (renderfx 14), which also skips the fade. Other
 //! render modes and frame animation are not modeled.
 use crate::entities::number;
@@ -83,8 +83,8 @@ fn drawn_scale(scale: f32) -> f32 {
 fn sprite_material(e: &Entity) -> Option<(String, u8, DrawVariant)> {
     let mode = number(e, "rendermode", 0.) as u8;
     let variant = match mode {
-        GLOW => DrawVariant::Glow,
-        ADD | WORLD_GLOW => DrawVariant::DepthTested,
+        GLOW | WORLD_GLOW => DrawVariant::Glow,
+        ADD => DrawVariant::DepthTested,
         _ => return None,
     };
     let name = material_name(e.get("model")?);
@@ -372,6 +372,9 @@ mod tests {
                 ("sprites/light_glow03".into(), DrawVariant::DepthTested),
             ]
         );
+        // A lamp's halo lies inside its housing, so neither glow asks for the depth.
+        let halo = sprite(&[("model", "sprites/glow06.spr"), ("rendermode", "9")]);
+        assert_eq!(sprite_material(&halo).unwrap().2, DrawVariant::Glow);
         let mut sprites = EnvSprites::default();
         sprites.spawn(&world);
         let fx = crate::render_fx::RenderFxTable::default();
