@@ -10,6 +10,7 @@
 //! reconstructed.
 mod interrupts;
 pub(crate) mod orders;
+pub mod safe_zones;
 mod teleport;
 
 use super::conditions::COND_PROVOKED;
