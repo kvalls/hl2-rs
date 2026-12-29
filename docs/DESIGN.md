@@ -4528,6 +4528,20 @@ Source's Sprite shader reads and writes without sRGB unless the material says `$
 - Limits: glass or smoke in front of a sprite no longer dims it. Sprites that blend by alpha (`$spriterendermode` 1, 2, 4, 8) still do so in linear light.
 - Validation: unit tests (which materials, the order of the draws); the opening's beams, street lamps, the sun and a spotlight beside retail; frame time on the plaza, in the lab and in the opening; all replays and pictures.
 
+14z-z74. Floor and ceiling turret decisions (Session 94, 2026-12-29)
+
+Keep the two turrets in one engine-free decision module. Supply the current target, muzzle, body, carrying
+state and animation progress. Emit requests for motion, sounds, shots and entity outputs. A return to rest
+must wait for the caller's facing result before closing. Share enemy memory and cone math with existing NPCs.
+Leave the camera motor and its pose interpolation alone. This step has no runtime dispatch.
+
+- Check Source SDK `game/server/hl2/npc_turret_floor.cpp` and `npc_turret_ceiling.cpp` against the installed
+  server's spawn, search, firing and self-destruct routines. Cover the initial delay, a floor unit starting
+  on its side, a ceiling unit's different acquisition and empty-gun sounds and the stopped alarm before a new pitch.
+- Test both classes on synthetic ticks with controlled muzzle poses, visibility, ammunition, animation and inputs.
+  Integration still needs actual attachments, target selection, collision and damage handling, sounds and outputs.
+  Compare activation, firing and shutdown at matching times in a package and retail when those hooks exist.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.
