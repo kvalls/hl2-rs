@@ -27,6 +27,7 @@ pub mod line_of_fire;
 pub mod manhack;
 pub mod memory;
 pub mod metropolice;
+pub mod monk;
 pub mod moveshoot;
 pub mod police;
 pub mod relationships;

@@ -4575,6 +4575,18 @@ distances, the delays and the different hop for `Modification` 1.
   gravity gun and input routing, sounds, visuals and explosions need a separate
   integration and a comparison in both games. Roller mines are a different class.
 
+14z-z73. Check the monk's decisions separately from the actor (2026-12-29)
+
+Keep the existing monk decisions and schedule definitions together in `ai/monk.rs`.
+Use an isolated context for enemy distance, height, danger, ammunition and aim.
+Leave the shared humanoid, weapons, speech, map inputs and schedule registration unchanged.
+
+Compare the thresholds with Source SDK `game/server/hl2/npc_monk.cpp` and static server
+evidence. Run `cargo test --locked -p hl2-simulation --lib ai::monk` for the retreat and
+reload boundaries, gun stance, zombie counts, default aim probability, a failed retreat
+and schedule parsing. A separate integration needs to check timed walking, weapon
+ownership, firing events and speech in the game.
+
 14z-z79. Restoring a saved game (2026-12-29, plan)
 
 Resume at a completed simulation tick. A saved game must preserve what a player can do next, including
