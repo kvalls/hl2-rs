@@ -157,6 +157,9 @@ pub struct GrabController {
     pub entity: usize,
     /// Object rotation in player space (m_attachedAnglesPlayerSpace).
     relative: Quat,
+    /// From the collision box center to the mass center, in object space (inches).
+    #[serde(skip)]
+    mass_offset: Vec3,
     /// m_flLoadWeight / m_savedMass.
     pub saved_mass: f32,
     saved_gravity: f32,
@@ -214,6 +217,10 @@ impl GrabController {
         physics.drag_disabled.insert(handle);
         let body = physics.bodies.get_mut(handle)?;
         let saved_mass = body.mass();
+        let mass_offset = crate::physics::body_bounds::local_bounds(body, &physics.colliders)
+            .map_or(Vec3::ZERO, |bounds| {
+                (body.mass_properties().local_mprops.local_com - bounds.center()) / SCALE
+            });
         let saved_props = authored.then(|| body.mass_properties().local_mprops);
         if let Some(props) = saved_props.filter(|p| p.inv_mass > 0.) {
             // Scale mass and inertia together so the shape's inertia stays consistent.
@@ -230,6 +237,7 @@ impl GrabController {
         let grab = Self {
             entity: id,
             relative,
+            mass_offset,
             saved_mass,
             saved_gravity: body.gravity_scale(),
             saved_rot_damping: body.angular_damping(),
@@ -352,6 +360,7 @@ impl GrabController {
         Self {
             entity: id,
             relative: eye_rotation(forward, false).inverse() * rotation,
+            mass_offset: Vec3::ZERO,
             saved_mass: mass,
             saved_gravity: 1.,
             saved_rot_damping: 0.,
@@ -421,11 +430,13 @@ impl GrabController {
         if delta.length() < radius {
             end = nearest + delta.normalize_or(aim) * radius;
         }
-        self.target = end;
         self.target_rotation = match self.carry_angles {
             Some(preferred) => preferred.target(forward),
             None => eye_rotation(forward, self.ignore_pitch) * self.relative,
         };
+        // The hand aims the bounds center at the endpoint. The velocity we set moves
+        // the mass center, whose offset turns with the requested pose.
+        self.target = end + self.target_rotation * self.mass_offset;
         let mut v = (self.target - position) / HOLD_STEP;
         if v.length() > HOLD_MAX_SPEED {
             v = v.normalize() * HOLD_MAX_SPEED;
@@ -438,6 +449,39 @@ impl GrabController {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn carry_turns_the_bounds_center_to_the_aim_even_when_mass_is_off_center() {
+        let eye = Vec3::Z * 64.;
+        let middle = Vec3::X * 2.;
+        let reach = 24. + PLAYER_RADIUS + 4.;
+        for offset in [Vec3::ZERO, Vec3::new(1., 0., -0.5)] {
+            let mut physics = Physics::default();
+            let props = MassProperties::new((middle + offset) * SCALE, 5., Vec3::ONE);
+            let body = physics.bodies.insert(
+                RigidBodyBuilder::dynamic()
+                    .translation((eye + Vec3::X * reach - middle) * SCALE)
+                    .additional_mass_properties(props),
+            );
+            physics.colliders.insert_with_parent(
+                ColliderBuilder::cuboid(4. * SCALE, 4. * SCALE, 4. * SCALE)
+                    .translation(middle * SCALE)
+                    .density(0.)
+                    .user_data(1),
+                body,
+                &mut physics.bodies,
+            );
+            physics.dynamic.insert(0, body);
+            physics.bodies[body].recompute_mass_properties_from_colliders(&physics.colliders);
+            let mut grab = GrabController::attach(&mut physics, 0, Vec3::X, true, None).unwrap();
+            for aim in [Vec3::X, Vec3::Y] {
+                assert!(grab.update(&mut physics, eye, aim, Vec3::ZERO, false, HOLD_MAX_ERROR));
+                let expected = eye + aim * (reach + offset.x) + Vec3::Z * offset.z;
+                assert!(grab.target.distance(expected) < 1e-3, "{:?}", grab.target);
+            }
+        }
+    }
+
     #[test]
     fn a_spinning_blade_is_held_level_with_the_view_tilted_five_degrees_up() {
         let level = CarryAngles::Eye(source_angles([-5., 0., 0.]));

@@ -4646,6 +4646,18 @@ random draws, the linear impulse and the damage rules. Test an asymmetric rotate
 release. Compare the first-floor television's flight and pane contact in station 03 and repeat the pickup
 replay. A different spin can change which corner hits first. It does not imply the pane must break.
 
+14z-z59c. Where a held prop rests (2026-12-29)
+
+The Source SDK grab controller stores the entity's bounds center in object space and turns the offset
+with the desired pose (`game/server/hl2/weapon_physcannon.cpp`, `game/shared/collisionproperty.h`).
+The station 03 television has a symmetric hull and an off-center mass. Its screen in the held pose
+sits higher than in the owned game before any throw.
+
+The solver steers the center of mass. Cache the local displacement from the collision bounds center
+to that point on attachment and rotate it with the requested orientation. Keep the existing distance
+and release rules. Test both a shifted box and a centered mass, including a change in yaw. Check the
+settled pose and the unforced throw separately in station 03, and replay pickup and gravity gun cases.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.
