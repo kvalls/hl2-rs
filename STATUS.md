@@ -4,8 +4,10 @@
 `cargo test --locked -p <crate> -- --ignored`. Assets passed 86/86, UI 29/30, simulation 123/124.
 The installed mouse page enables two more controls off macOS. A temporary collision dump depended
 on private input. Both test repairs await verification. No gameplay changes in these tests.
-The sound audit found that named patches already inherit the script channel. Raw train, engine,
+Map extensions passed 9/9. The sound audit found that named patches already inherit the script channel. Raw train, engine,
 message and launcher channels and missile sound cleanup are pending tests (DESIGN 14z-z70).
+Antlion and hopper decisions now have isolated modules (14z-z71 and z72). Both still need runtime
+integration. Named shadow inputs have a dispatch test awaiting execution. No new map is cleared.
 
 Every replay and every walk through a map fails by itself (2026-12-29, owner's decision) when its log names something the
 map asks for in vain that `test-inputs/expected/gaps/<map>.json` does not explain. The walks are a group of the replays

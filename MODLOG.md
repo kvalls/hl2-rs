@@ -1,5 +1,24 @@
 # MODLOG
 
+## 2026-12-29 - Isolated antlion and hopper tests, prop shadow inputs
+
+- Agent/model — Codex desktop, `gpt-6.3-astra`, session 94 with the antlion and mine helpers.
+  The earlier decision modules came from Claude Code, Claude Opus 5.6.
+- Changed — Isolated the antlion schedules and sounds, updated the behavior interface and loop stops,
+  and brought the hopper's decisions and contact tests into the test build. Corrected hopper timing,
+  target tracking and the cavern variant. Added a test through named shadow inputs on three prop classes.
+- Why — The older hopper files had no module declaration, and their scene adapter depended on missing
+  APIs. The antlion code needed current request types. The shadow inputs already reach the render table.
+- Tested how — Compared the relevant SDK files and inspected the installed server's static behavior.
+  Checked architecture and patch whitespace. The antlion module passed strict simulation Clippy in isolation.
+  The installed map extension tests passed 9/9 on the baseline.
+- Result — Both decision modules are isolated from the live scene. The older wheel, dropship and gunship
+  work overlaps newer code and was left out. No station actor or shadow behavior changed.
+- Still open — Combined tests, visual shadow checks, game integration and ordinary play are **not tested**.
+  Antlion landing prediction and vehicle occupants need further work. Hoppers still need physics and input
+  routing. The supplied wheels did not include a driveable buggy.
+- Next — Run the joined suites and compare the affected later-map cases when their runtime hooks exist.
+
 ## 2026-12-29 - Choose the channel when a raw sound has no script
 
 - Agent/model — Codex desktop, `gpt-6.3-astra`, session 94 including the sound audit helper.

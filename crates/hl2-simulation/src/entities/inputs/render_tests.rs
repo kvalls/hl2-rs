@@ -25,6 +25,31 @@ fn scene(entities: &[&[(&str, &str)]]) -> (World, Scene) {
 }
 
 #[test]
+fn named_shadow_inputs_reach_props_without_changing_their_visibility() {
+    let (world, mut scene) = scene(&[
+        &[("classname", "prop_physics"), ("targetname", "group")],
+        &[
+            ("classname", "prop_dynamic"),
+            ("targetname", "group"),
+            ("disableshadows", "1"),
+        ],
+        &[("classname", "func_physbox"), ("targetname", "group")],
+        &[("classname", "prop_physics"), ("targetname", "other")],
+    ]);
+    let visible: Vec<_> = scene.states.iter().map(|state| state.visible).collect();
+    for (input, enabled) in [("DisableShadow", false), ("EnableShadow", true)] {
+        assert!(scene.send_named("group", input, "", 0.));
+        scene.tick(&world, Vec3::ZERO, 0.015);
+        for (id, was_visible) in visible.iter().enumerate() {
+            let expected = (id < 3).then_some(enabled);
+            assert_eq!(scene.render_fx.shadow(id), expected, "{input} on {id}");
+            assert_eq!(scene.states[id].visible, *was_visible);
+        }
+        assert!(!scene.render_fx.has_colors());
+    }
+}
+
+#[test]
 fn a_brush_that_starts_invisible_appears_with_its_alpha() {
     let (world, mut scene) = scene(&[BRUSH]);
     assert!(!scene.states[0].visible && scene.render_fx.is_empty());
