@@ -4528,6 +4528,22 @@ Source's Sprite shader reads and writes without sRGB unless the material says `$
 - Limits: glass or smoke in front of a sprite no longer dims it. Sprites that blend by alpha (`$spriterendermode` 1, 2, 4, 8) still do so in linear light.
 - Validation: unit tests (which materials, the order of the draws); the opening's beams, street lamps, the sun and a spotlight beside retail; frame time on the plaza, in the lab and in the opening; all replays and pictures.
 
+14z-z99. Glass debris from breakable brushes (2026-12-29)
+
+The apartment window by the TV in `d1_trainstation_03` is a `func_breakable`. Its OnBreak changes
+the bars separately. The brush disappears as a unit and sends temporary model pieces (Source SDK
+`game/server/func_break.cpp` and `game/client/c_te_legacytempents.cpp`). The progressive panes
+of `func_breakable_surf` have their own behavior.
+
+- For glass brushes with random debris direction, use the whole preloaded chunk set, the brush
+  volume and its surface area count. Pass half opacity to the existing model draws from birth.
+- Give these pieces spin, slow gravity, world-only point collision and a timed fade even in view.
+  Keep the existing rigid bodies for prop fragments, the shooter path and the TV impact unchanged.
+- Test the six pieces of a 38 by 1 by 72 window, small and capped counts, model selection, motion,
+  collision and lifetime. Check an installed window, then compare the same throw in both games
+  before impact, as the glass falls and after it fades. Check the intact pane and broken bars
+  separately from the free pieces. Directed breaks and shard impact sounds remain separate work.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.
