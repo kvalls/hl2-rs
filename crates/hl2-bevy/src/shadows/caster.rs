@@ -32,6 +32,8 @@ pub(super) struct Caster {
     pub id: usize,
     pub key: String,
     scale: f32,
+    /// Its `disableshadows` key leaves it a shadow, or its class has one.
+    authored: bool,
     /// An NPC: its shadow reaches static props.
     pub npc: bool,
     /// Pose parameters: the silhouette changes every frame (`SHADOWS_RENDER_TO_TEXTURE_DYNAMIC`).
@@ -65,19 +67,19 @@ pub(super) struct Caster {
 }
 
 impl Caster {
-    /// A caster for entity `id` with a studio model `key`, when it casts (`ShadowCastType`: a rig,
-    /// drawn, no `disableshadows`).
+    /// A caster for entity `id` with a studio model `key`, when it can cast (`ShadowCastType`: a
+    /// rig, drawn). One with `disableshadows` waits for the map to switch its shadow on.
     pub fn of(world: &World, id: usize, (key, scale): (String, f32)) -> Option<Self> {
         let rig = world.rigs.get(&key)?;
         let entity = &world.entities[id];
         let casts = crate::assets::visible_entity(world, id)
             // CPropScalable::Spawn: EF_NOSHADOW.
-            && ![scalable_props::CLASS, scalable_props::CORE_BALL].contains(&entity.class())
-            && entity
-                .get("disableshadows")
-                .is_none_or(|v| v.trim().parse::<i32>().unwrap_or(0) == 0);
+            && ![scalable_props::CLASS, scalable_props::CORE_BALL].contains(&entity.class());
         casts.then(|| Self {
             id,
+            authored: entity
+                .get("disableshadows")
+                .is_none_or(|v| v.trim().parse::<i32>().unwrap_or(0) == 0),
             dynamic: !rig.pose_parameters.is_empty(),
             npc: entity.class().starts_with("npc_"),
             key,
@@ -112,6 +114,7 @@ impl Caster {
     ) -> Self {
         Self {
             id: 0,
+            authored: true,
             key: String::new(),
             scale: 1.,
             npc: false,
@@ -138,6 +141,11 @@ impl Caster {
             use_atlas,
             rect,
         }
+    }
+
+    /// Whether it has a shadow now: as authored, until an input says otherwise.
+    pub fn casts(&self, scene: &hl2_simulation::entities::Scene) -> bool {
+        scene.render_fx.shadow(self.id).unwrap_or(self.authored)
     }
 
     /// Forgets where the frame was built, so the next update rebuilds it.
@@ -266,7 +274,7 @@ impl Caster {
             .map(
                 |rig| match (actor_poses, entity_stamp(game, rig, self.id, blend)) {
                     (Some(poses), Some(stamp)) => {
-                        poses.pose(game, (&self.key, rig), self.id, &stamp)
+                        poses.pose((game, blend), (&self.key, rig), self.id, &stamp)
                     }
                     _ => std::sync::Arc::new(game.scene.actor_matrices(rig, self.id)),
                 },
@@ -294,7 +302,7 @@ pub(super) fn under_caster(game: &Gameplay, casters: &[Caster], id: usize) -> bo
     while let Some(parent) = at
         && depth < 16
     {
-        if casters.iter().any(|c| c.id == parent) {
+        if (casters.iter()).any(|c| c.id == parent && c.casts(&game.scene)) {
             return true;
         }
         at = game
@@ -403,7 +411,7 @@ mod tests {
 
         let mut poses = ActorPoses::default();
         let stamp = entity_stamp(&game, &rig, 0, None).expect("visible animated entity");
-        poses.pose(&game, ("hero.mdl#0", &rig), 0, &stamp);
+        poses.pose((&game, None), ("hero.mdl#0", &rig), 0, &stamp);
         assert_eq!((poses.composed, poses.reused), (1, 0));
 
         let mut textures = Textures::batch_only();

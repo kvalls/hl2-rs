@@ -252,7 +252,7 @@ fn collect_actor_poses<'a>(
             Some((
                 id,
                 match entity_stamp(game, rig, id, blend) {
-                    Some(stamp) => shared.pose(game, (key, rig), id, &stamp),
+                    Some(stamp) => shared.pose((game, blend), (key, rig), id, &stamp),
                     None => Arc::new(game.scene.actor_matrices(rig, id)),
                 },
             ))

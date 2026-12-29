@@ -33,13 +33,13 @@ pub fn entity_stamp(
         return None;
     }
     let clip = state.animation.as_str();
-    // A ragdoll's pose comes from its solids (pose_signature changes per ragdoll frame), so a
-    // prop_ragdoll without a clip still samples.
-    let time = crate::tick_blend::drawn_sequence_time(game, blend, id);
-    let key = match rig.clips.get(clip) {
-        Some(definition) => super::sample_key(definition, time),
-        None if ragdoll => 0,
-        None => return None,
+    let (key, time) = if ragdoll {
+        // A body's pose comes from its solids: a new one per ragdoll frame (`pose_signature`),
+        // and in every drawn frame while it moves.
+        (blend.map_or(0, |b| b.body_key(&game.scene, id)), 0.)
+    } else {
+        let time = crate::tick_blend::drawn_sequence_time(game, blend, id);
+        (super::sample_key(rig.clips.get(clip)?, time), time)
     };
     Some(PoseStamp {
         clip: clip.to_owned(),
@@ -91,7 +91,10 @@ impl ActorPoses {
     /// skeleton with this stamp is held.
     pub fn pose(
         &mut self,
-        game: &crate::gameplay::Gameplay,
+        (game, blend): (
+            &crate::gameplay::Gameplay,
+            Option<&crate::tick_blend::TickBlend>,
+        ),
         (rig_key, rig): (&str, &Rig),
         id: usize,
         stamp: &PoseStamp,
@@ -109,7 +112,10 @@ impl ActorPoses {
         }
         self.composed += 1;
         let time = f32::from_bits(stamp.time);
-        let matrices = Arc::new(game.scene.actor_matrices_at(rig, id, time));
+        let matrices = blend
+            .and_then(|b| b.body(&game.scene, id))
+            .unwrap_or_else(|| game.scene.actor_matrices_at(rig, id, time));
+        let matrices = Arc::new(matrices);
         match entries.iter_mut().find(|held| held.rig == rig_key) {
             Some(held) => (held.stamp, held.matrices) = (stamp.clone(), matrices.clone()),
             None => entries.push(HeldPose {
@@ -145,16 +151,16 @@ mod tests {
         let mut game = crate::gameplay::Gameplay::synthetic(world);
         let rig = Rig::default();
         let mut poses = ActorPoses::default();
-        let first = poses.pose(&game, ("citizen", &rig), 7, &stamp(1));
-        let again = poses.pose(&game, ("citizen", &rig), 7, &stamp(1));
+        let first = poses.pose((&game, None), ("citizen", &rig), 7, &stamp(1));
+        let again = poses.pose((&game, None), ("citizen", &rig), 7, &stamp(1));
         assert!(std::sync::Arc::ptr_eq(&first, &again));
         assert_eq!((poses.composed, poses.reused), (1, 1));
-        poses.pose(&game, ("citizen", &rig), 7, &stamp(2));
-        poses.pose(&game, ("citizen_head", &rig), 7, &stamp(2));
-        poses.pose(&game, ("citizen", &rig), 8, &stamp(2));
+        poses.pose((&game, None), ("citizen", &rig), 7, &stamp(2));
+        poses.pose((&game, None), ("citizen_head", &rig), 7, &stamp(2));
+        poses.pose((&game, None), ("citizen", &rig), 8, &stamp(2));
         assert_eq!((poses.composed, poses.reused), (4, 1));
         std::sync::Arc::make_mut(&mut game.world).name = "d1_trainstation_03".into();
-        poses.pose(&game, ("citizen", &rig), 7, &stamp(2));
+        poses.pose((&game, None), ("citizen", &rig), 7, &stamp(2));
         assert_eq!(
             (poses.composed, poses.reused),
             (5, 1),

@@ -314,7 +314,9 @@ pub fn present_entities(
         let matrices = poses
             .entry((animation.key.clone(), clip, key, layer_key))
             .or_insert_with(|| match &stamp {
-                Some((id, s)) => actor_poses.pose(&game, (&animation.key, rig), *id, s),
+                Some((id, s)) => {
+                    actor_poses.pose((&game, blend.as_deref()), (&animation.key, rig), *id, s)
+                }
                 None => {
                     let time = crate::tick_blend::drawn_time(&game, blend.as_deref());
                     Arc::new(game.inventory.viewmodel_matrices(rig, time))

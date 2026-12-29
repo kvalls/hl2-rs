@@ -5,13 +5,16 @@
 //! NPCs, which HL2-RS moves and animates every tick (retail moves its NPCs at think rate and
 //! draws them `cl_interp` back instead). An entity's base sequence time is blended with its
 //! root, so feet stay planted; the scene clock is blended for whatever presentation samples
-//! time (the viewmodel, its bob, screen shake). View angles stay per frame.
+//! time (the viewmodel, its bob, screen shake). A body's bones are blended with its root, as
+//! retail's physics places every solid between two of its steps. View angles stay per frame.
 use bevy::prelude::{
     App, DetectChanges, Fixed, FixedUpdate, IntoScheduleConfigs, Plugin, Query, Res, ResMut,
     Resource, RunFixedMainLoop, Time, Vec3,
 };
 
 use crate::{gameplay::Gameplay, rendering::SourceEntity, simulation::Simulation};
+use hl2_simulation::entities::Scene;
+use std::collections::BTreeMap;
 
 /// One tick's move over this distance (units) is a teleport and is not blended: an
 /// approximation of retail's no-interpolation flag.
@@ -35,6 +38,9 @@ pub struct TickBlend {
     previous_view: Option<Vec3>,
     previous_time: Option<f64>,
     punch: Option<glam::Vec3>,
+    /// The bones of every body (`Scene::ragdoll_matrices`) and the ragdoll frame they are of.
+    bodies: BTreeMap<usize, Vec<glam::Mat4>>,
+    bodies_frame: Option<u64>,
     /// Ground NPCs' eased step heights by entity id (see [`track_npc_steps`]).
     steps: Vec<NpcStep>,
     /// `Time<Fixed>::overstep_fraction`: 0 at the previous tick, toward 1 at the current one.
@@ -62,6 +68,50 @@ impl TickBlend {
             pose.0.z += step.previous + (step.current - step.previous) * self.alpha;
         }
         pose
+    }
+    /// `pose` of an entity that may have become a body in this tick: that moves its root from
+    /// the feet to the hip, which is no way it went.
+    fn root(&self, scene: &Scene, id: usize, current: Pose) -> Pose {
+        if scene.ragdoll_matrices.contains_key(&id) && !self.bodies.contains_key(&id) {
+            return current;
+        }
+        self.pose(id, current)
+    }
+    /// Keeps the bones of every body as they are now; copies nothing while all bodies rest.
+    fn keep_bodies(&mut self, scene: &Scene) {
+        if self.bodies_frame == Some(scene.ragdoll_frame) {
+            return;
+        }
+        self.bodies_frame = Some(scene.ragdoll_frame);
+        (self.bodies).retain(|id, _| scene.ragdoll_matrices.contains_key(id));
+        for (&id, bones) in &scene.ragdoll_matrices {
+            self.bodies.entry(id).or_default().clone_from(bones);
+        }
+    }
+    /// Body `id`'s bones at the previous tick and at the current one, when it moved between them.
+    fn moved_body<'a>(
+        &'a self,
+        scene: &'a Scene,
+        id: usize,
+    ) -> Option<(&'a [glam::Mat4], &'a [glam::Mat4])> {
+        if self.bodies_frame == Some(scene.ragdoll_frame) {
+            return None;
+        }
+        let (before, now) = (self.bodies.get(&id)?, scene.ragdoll_matrices.get(&id)?);
+        (before.len() == now.len() && before != now).then_some((before, now))
+    }
+    /// What tells body `id` as drawn this frame from the same tick's other frames: 0 at rest.
+    pub(crate) fn body_key(&self, scene: &Scene, id: usize) -> u32 {
+        self.moved_body(scene, id)
+            .map_or(0, |_| self.alpha.to_bits() | 1)
+    }
+    /// The bones of a body that moves as drawn this frame. They hang from its root, which is
+    /// blended too: with those of the current tick alone, limbs that lie still would jump
+    /// against the hip's way in every tick.
+    pub(crate) fn body(&self, scene: &Scene, id: usize) -> Option<Vec<glam::Mat4>> {
+        let (before, now) = self.moved_body(scene, id)?;
+        let bones = before.iter().zip(now);
+        Some(bones.map(|(b, n)| *b + (*n - *b) * self.alpha).collect())
     }
     /// The view origin as drawn this frame, given its value at the current tick.
     pub fn view(&self, current: Vec3) -> Vec3 {
@@ -138,7 +188,7 @@ pub(crate) fn drawn_pose(
     id: usize,
 ) -> Option<Pose> {
     let current = tick_pose(game, sim, id)?;
-    Some(blend.map_or(current, |b| b.pose(id, current)))
+    Some(blend.map_or(current, |b| b.root(&game.scene, id, current)))
 }
 
 /// The scene clock as drawn this frame (blended when `blend` is present).
@@ -187,6 +237,7 @@ fn record(
     };
     blend.previous_time = Some(game.scene.time);
     blend.punch = Some(game.inventory.punch.angle);
+    blend.keep_bodies(&game.scene);
     let len = game.scene.states.len();
     blend.previous.resize(len, None);
     blend.previous_sequence.resize(len, None);
@@ -258,6 +309,8 @@ fn advance(mut blend: ResMut<TickBlend>, fixed: Res<Time<Fixed>>, game: Option<R
         blend.previous_time = None;
         blend.punch = None;
         blend.steps.clear();
+        blend.bodies.clear();
+        blend.bodies_frame = None;
     }
     blend.alpha = fixed.overstep_fraction().clamp(0., 1.);
 }
@@ -319,6 +372,47 @@ mod tests {
         // Halfway through the tick, halfway between the two eased offsets.
         let drawn = blend.pose(1, (glam::Vec3::new(0., 0., 18.), glam::Quat::IDENTITY));
         assert_eq!(drawn.0.z, 18. - 7.5);
+    }
+
+    /// Shots push a body's hip; the leg that lies on the ground stays there in every frame.
+    #[test]
+    fn a_limb_that_lies_still_stays_in_place_while_the_hip_moves() {
+        let bone = |x: f32| glam::Mat4::from_translation(glam::Vec3::X * x);
+        let mut scene = Scene::default();
+        let mut blend = TickBlend {
+            alpha: 0.25,
+            previous: vec![Some(at(-30., 0.))],
+            ..Default::default()
+        };
+        blend.keep_bodies(&scene);
+        // The tick he falls in: drawn where the body is, not on the way from his feet.
+        scene.ragdoll_matrices.insert(0, vec![bone(0.), bone(10.)]);
+        scene.ragdoll_frame += 1;
+        assert_eq!(blend.root(&scene, 0, at(0., 0.)).0.x, 0.);
+        assert_eq!(
+            (blend.body(&scene, 0), blend.body_key(&scene, 0)),
+            (None, 0)
+        );
+        // The hip goes 4 units, the leg (bone 1) stays at 10.
+        blend.keep_bodies(&scene);
+        blend.previous = vec![Some(at(0., 0.))];
+        scene.ragdoll_matrices.insert(0, vec![bone(0.), bone(6.)]);
+        scene.ragdoll_frame += 1;
+        let keys = [0., 0.25, 0.5, 1.].map(|alpha| {
+            blend.alpha = alpha;
+            let hip = blend.root(&scene, 0, at(4., 0.)).0.x;
+            let bones = blend.body(&scene, 0).unwrap();
+            assert_eq!(hip, 4. * alpha);
+            assert_eq!(hip + bones[1].w_axis.x, 10., "{alpha}");
+            blend.body_key(&scene, 0)
+        });
+        assert!(keys.windows(2).all(|k| k[0] != k[1]) && !keys.contains(&0));
+        // At rest, or paused, it is drawn exactly as it lies.
+        blend.keep_bodies(&scene);
+        assert_eq!(
+            (blend.body(&scene, 0), blend.body_key(&scene, 0)),
+            (None, 0)
+        );
     }
 
     #[test]
