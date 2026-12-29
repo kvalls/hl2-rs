@@ -4616,6 +4616,23 @@ Leave the camera motor and its pose interpolation alone. This step has no runtim
   damage and foot event cases in isolation. Runtime inputs, targeting, collision,
   effects and scripted movement need separate integration and comparison in both games.
 
+14z-z76. Sniper decisions and task deadlines (2026-12-29)
+
+- Keep the sniper's decisions, sweep targets and bullet flight in `ai::sniper`.
+  The caller supplies character observations and traces. The module requests
+  effects and reports bullet contacts. Existing model selection, relationships
+  and player damage rules stay in their owners.
+- Separate the time of a think from the completion of a task. Source SDK
+  `game/server/hl2/proto_sniper.cpp` gives a decoy two seconds of laser paint.
+  The base NPC in `game/server/ai_basenpc.cpp` rounds the wait up to tenths of
+  a second and checks the deadline against the current time. A static check of
+  the retail server confirms those rules. The first think that reaches the
+  deadline may finish the task.
+- Test the instant before and at the deadline, a fractional wait, the first
+  eligible decoy shot in 15 ms ticks, and the existing sweep and bullet cases.
+  Scene input routing, world queries, hit application, presentation and a
+  comparison in both games remain separate work.
+
 14z-z79. Restoring a saved game (2026-12-29, plan)
 
 Resume at a completed simulation tick. A saved game must preserve what a player can do next, including
