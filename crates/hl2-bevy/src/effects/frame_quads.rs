@@ -188,7 +188,11 @@ fn in_the_open(
     // Moving geometry is only needed if a ray cleared the walls.
     let beam = std::cell::LazyCell::new(|| depth.beam(game, false, rect.cone(eye)));
     rect.coverage(|target| {
-        if let Some(brush) = physics.brush_occluder(eye, target) {
+        // A brush entered before the near plane can surround the clipped start.
+        // Let drawn triangles beyond the plane decide instead of tracing from inside.
+        if let Some((brush, point)) = physics.brush_occluder_hit(eye, target)
+            && (!depth.is_ready() || view.past_near(point))
+        {
             return Some(Cover::Brush(brush));
         }
         // A map loaded with no sun or glow has no depth of its own: only walls hide one that
@@ -197,8 +201,11 @@ fn in_the_open(
             return None;
         }
         let delta = target - eye;
-        let ray = (eye, delta.try_normalize()?, delta.length());
-        (depth.obstructed(game, physics, &beam, ray)).then_some(Cover::Shape)
+        let distance = delta.length();
+        let ray = (eye, delta.try_normalize()?, distance);
+        depth
+            .obstructed(game, physics, &beam, ray, distance * rect.near_fraction)
+            .then_some(Cover::Shape)
     })
 }
 
@@ -408,6 +415,57 @@ pub(super) fn sample_grid<T: Eq>(mut sample: impl FnMut(f32, f32) -> Option<Cove
         }
     }
     count as f32 / 16.
+}
+
+#[test]
+fn clipped_entry_uses_drawn_faces_behind_the_near_plane() {
+    use super::sun_depth::{Depth, test_triangle};
+    use glam::Vec3;
+    use hl2_simulation::{impacts::Impacts, physics::Physics};
+    use modkit_core::{Brush, Entity, World};
+
+    let face = |x, front| {
+        let mut s = test_triangle();
+        for v in &mut s.vertices {
+            v.position = v.position * 16. + Vec3::new(x, x, 0.);
+            v.skin = None;
+        }
+        if front {
+            s.indices.reverse();
+        }
+        s
+    };
+    // An angled view through a solid box. The near plane sits inside the box
+    // and its exit faces away. A second front can still hide the proxy.
+    let open = |entry, second: bool| {
+        let mut world = World {
+            entities: vec![Entity {
+                properties: vec![("classname".into(), "env_lightglow".into())],
+            }],
+            brushes: vec![Brush::cuboid(
+                Vec3::new(entry, -32., -32.),
+                Vec3::new(12., 32., 32.),
+                1,
+            )],
+            surfaces: vec![face(entry, true), face(12., false)],
+            ..Default::default()
+        };
+        if second {
+            world.surfaces.push(face(20., true));
+        }
+        let depth = Depth::load(&world, &Default::default());
+        let physics = Physics::new(&world);
+        let mut game = Gameplay::synthetic(world);
+        game.impacts = Impacts::new(&Default::default(), &game.world);
+        let view = proxy::View::new((Vec3::ZERO, -Vec3::Y, Vec3::Z), 2., 1.5, 720);
+        let proxy = (Vec3::new(80., 80., 0.), 2., 1.);
+        let check = |depth: &Depth| in_the_open((&game, depth, &physics), &view, proxy).open;
+        assert_eq!(check(&Depth::default()), 0., "retain the wall fallback");
+        check(&depth)
+    };
+    assert_eq!(open(6., false), 1.);
+    assert_eq!(open(6., true), 0.);
+    assert_eq!(open(9., false), 0.);
 }
 
 #[test]

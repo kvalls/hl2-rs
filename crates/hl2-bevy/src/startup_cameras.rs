@@ -9,6 +9,9 @@ use bevy::prelude::{
 use bevy::render::camera::CameraRenderGraph;
 use bevy::render::renderer::RenderAdapterInfo;
 
+/// Source SDK game/client/view.h, VIEW_NEARZ for the world view.
+pub(crate) const WORLD_NEAR: f32 = 7.;
+
 pub(super) fn spawn(
     commands: &mut Commands,
     adapter: Option<&RenderAdapterInfo>,
@@ -76,8 +79,7 @@ pub(super) fn spawn(
         msaa,
         Projection::Perspective(PerspectiveProjection {
             fov: 2. * ((75f32.to_radians() / 2.).tan() / (4. / 3.)).atan(),
-            // Source SDK game/client/view.h, VIEW_NEARZ for the world view.
-            near: 7.,
+            near: WORLD_NEAR,
             far: 32000.,
             ..default()
         }),
