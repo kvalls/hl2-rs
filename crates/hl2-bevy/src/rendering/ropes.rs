@@ -553,7 +553,10 @@ fn retire_killed(
     strip: bevy::prelude::Entity,
     other: Option<bevy::prelude::Entity>,
 ) -> bool {
-    if source.and_then(|id| scene.states.get(id)).is_none_or(|s| !s.killed) {
+    if source
+        .and_then(|id| scene.states.get(id))
+        .is_none_or(|s| !s.killed)
+    {
         return false;
     }
     commands.entity(strip).try_despawn();
@@ -680,7 +683,12 @@ mod tests {
     #[test]
     fn kill_retires_both_strips_only_for_the_removed_link() {
         let mut map = modkit_core::World::default();
-        map.entities.resize(2, modkit_core::Entity { properties: Vec::new() });
+        map.entities.resize(
+            2,
+            modkit_core::Entity {
+                properties: Vec::new(),
+            },
+        );
         let mut scene = hl2_simulation::entities::Scene::new(&map);
         scene.states[1].killed = true;
         let mut world = bevy::prelude::World::new();
