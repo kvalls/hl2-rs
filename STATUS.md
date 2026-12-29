@@ -1,12 +1,18 @@
 # STATUS
 
-**Session 92, 2026-12-29.** The previous round reached main at `fbffb28c` after both platform jobs
-passed on `dad164a0` and the small avoidance difference in barrier-hum was explained. New station picture
-changes are under test. On 03, hiding static props leaves the narrow yellow rails. Hiding moving models
-leaves the wide white sill and reveals. Treat those as separate checks. On 05, removing light glows
-cleared the haze by the desk but left a dim tube. On 01, the relay removes the two beams beneath the
-core at 36.88 seconds. Verify the opening before and after that event. A first experimental build ran
-out of memory compiling the host. The single-job build passed compilation and its executable matched the staged binary. Metadata generation failed. Four comparison views showed little improvement, so that experiment stays separate. No campaign gate has moved.
+**Session 92, 2026-12-29.** Main reached `fbffb28c` after both platform jobs passed on `dad164a0`
+and session 93 explained the small avoidance difference in barrier-hum. The combined Windows preview
+`B76E4915C4688C88` passed nine selected gameplay replays. In recorded views, the 04 and 06 door light,
+05 blast frame and water visibility, 06 poster stacking, 01 foreground and core, and two of four 03
+window views improved. Station 03's moving yellow bars and fixed white reveals are separate. At
+(-4320,-4952,341) the sill remains too dark. The earlier reflected-light experiment alone barely
+changed it. Its first build ran out of memory. The retry compiled but failed during package metadata
+generation. Camera glows are still absent at (-3294,-181,91) after the first visibility change.
+Check collision-only brush models. Look again at the missing smaller flare beneath the core,
+the dark notch on the far screen of 01 and the dark sloping panel in 05. A controlled shot in 02
+showed intermediate poses between ticks in the release build. It did not establish a matching
+physical response. The apartment TV still bounces off glass on the first hit. A separate forced
+break produced six translucent pieces that faded out by 5.6 seconds. No campaign gate has moved.
 
 Every replay and every walk through a map fails by itself (2026-12-29, owner's decision) when its log names something the
 map asks for in vain that `test-inputs/expected/gaps/<map>.json` does not explain. The walks are a group of the replays

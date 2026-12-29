@@ -1,25 +1,41 @@
 # MODLOG
 
-## 2026-12-29 - Station lighting, clipped glows and the reactor beams (session 92)
+## 2026-12-29 - Station light, glass, glows and foreground clipping (session 92)
 
 - **Agent and model** — Codex desktop `gpt-6.3-astra`, including helpers light, posters and sprites.
-- **Changes** — Keep the camera inside the world projection used by the installed game. Test static decal
-  receivers within four units and separate overlapping marks by material and lightmap order. Keep shared
-  model lighting samples inside each model's BSP leaf. Interpolate diffuse light on plain models where
-  the vertex stage can read the existing light buffer. Cull water with world visibility. Clip the glow
-  test to the frame, weight the result by area and retire persistent beams when removed.
+- **Changes** — Move the world near plane to seven units. Test static decal receivers within four
+  units and layer wall marks by material and lightmap. Constrain shared model light samples to the
+  proper leaf. Interpolate diffuse light on plain models where the vertex stage can read the existing
+  light buffer. Use hard edges for coincident spotlight cones when computing missing static prop
+  colors. Retain the mip levels of static refraction textures. Cull water with world visibility.
+  Clip a glow's visibility rectangle to the frame, weight the result by area and retire removed beams.
 - **Why** — The office haze follows the two lights outside the frame. The camera, decal, model and water
   differences show up near the train, apartment windows, lit doors and teleport destinations. The map
   removes both beams beneath the core while their endpoints still exist.
-- **Checks** — The installed game's camera, entity and glow controls, plus the SDK, BSP data and private
-  engine review, guided these changes. The station 01 walk sends both removal inputs at 36.88 seconds.
-  The earlier apartment probe experiment passed its owned-file check. The first release build ran out of
-  commit memory in the compiler. Package, unit, Clippy and replay results for this group are pending.
-- **Result and limits** — The static probe experiment is separate. Its sampled red channel on the first
-  reveal rose from 0.088 to 0.101. This does not account for the full difference. macOS retains fragment
-  lighting to stay within the Metal buffer limit. No station is cleared.
-- **Next** — Compare the packaged scenes from matching eyes and times, check shader variants, measure
-  the changed paths and rerun the affected replays.
+- **Checks** — SDK, installed data, private engine review and Windows 1280 × 720 views at matching eyes.
+  The first release build ran out of memory. A single-job retry compiled the reflected-light experiment
+  but failed during metadata generation. Its binary matched the compiler output. A later preview's
+  wrapper failed after copying. Verified that executable and all 21 assets independently. The next
+  clean preview (`B76E4915C4688C88`, quick profile) includes the cable and glass work of sessions
+  97–99. Nine gameplay checks passed with one job, covering glass, gib lifetime, two prop breaks,
+  two carried-object cases, door inputs, a decal on a door and a monitor.
+- **Results** — The gradients on the lit doors of 04 and 06 follow the installed game. The blast frame
+  at 05 changed from RGB 76/76/69 to 9/11/8 against 8/9/7. The extra water overhead disappeared. Both
+  sides of that water remain visible in the other area. At four units under the surface both games
+  show an edge on row 87, stronger here. The train hall ivy, overlapping posters, near obstructions,
+  removed core beam and flare at the frame edge improved. One office angle retains some haze. Two
+  apartment window views improved. A sill at 03 changed from 144/140/127 to 229/226/212 against
+  231/229/217. The frosted panes lost their strong distant stripes but are slightly bright.
+- **Motion and marks** — On `fbffb28c` an external window recording at 0.4 speed showed three distinct
+  elbow positions in 11.1 ms of game time after shooting a resting body on 02. The measured rates
+  during recoil were 68 frames per real second here and 79.5 in the installed game. The 120 fps
+  request did not produce that many distinct samples. Rest poses and recoil differed. A single
+  bugbait mark on a static barricade and another on plaster have the same orientation as in the
+  installed game. The barricade mark is slightly higher here. This does not establish blood behavior.
+- **Limits and next** — The first camera visibility change still left both test views dark. The
+  remaining apartment panels include lights already folded into moving-model ambient. Check those
+  separately. macOS retains fragment lighting to stay within the Metal buffer limit. Timing, full
+  validation and ordinary campaign play are **not tested** on this combination. No station is cleared.
 
 ## 2026-12-29 - Glows and beams are as bright as retail's
 
