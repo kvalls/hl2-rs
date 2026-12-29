@@ -4734,6 +4734,22 @@ starting keyframe. In `game/client/c_rope.cpp` removal also takes the rope out o
   and throw at the same window and compare both the held cord and the impact with retail. Investigate the
   unbroken pane separately before changing any collision response, throw speed or damage calculation.
 
+14z-z98a. A second corner striking fixed glass (session 98)
+
+The owned apartment throw produced three collision callbacks against one pane in under five
+milliseconds. The first changed its mass from about 126 kg to 2 kg. Each later hit began with the
+linear and angular motion left by its predecessor. In our 15 ms simulation the set changes its
+leading corner while the pair stays active, which suppresses further collision events.
+
+- Measure both the spin and the impulse at each contact. Check whether a new closing point takes
+  load after the first hit. If so, pass that distinct response to brush damage once, keeping the
+  normal pair filter for resting contacts and for other systems. Never sum a pair's impulse across
+  its points. Keep the existing damage tables, glass health, launch impulse and time step.
+- Check the motion after the break against Source SDK `game/server/physics.cpp` and restore spin
+  alongside linear motion if the brush path drops it. Test a flat impact, held and settling bodies,
+  and the owned throw. Confirm the pane breaks and the set clears the opening on the first throw
+  in a packaged replay with no scripted break.
+
 The matched throw hits the right fixed pane for 10 of 15 health. Source SDK `game/server/func_break.cpp`
 changes the mass of glass to 2 kg after a positive impact calculation, before damage is applied. Retain
 that value for the next hit on a fixed pane through the existing SetMass state. Check a surviving pane,

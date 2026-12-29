@@ -5,7 +5,7 @@
 
 use super::{damageable_health, flags, is_breakable_brush, trigger_only, Attacker, Scene, World};
 use crate::entities::number;
-use crate::impact_damage::{prop_damage, slices, table_named, Impactor};
+use crate::impact_damage::{prop_damage, table_named, Impactor, Inflictor};
 use crate::physics::{Physics, PhysicsCollision};
 use crate::player_damage::{DamageInfo, DMG_CRUSH, DMG_SLASH};
 use crate::projectiles::{Damage, DamageTarget};
@@ -28,8 +28,6 @@ const PROP_PRESSURE: u32 = 0x20;
 const REACH: f32 = 0.25;
 /// The share of the last tick's speed in GetSmoothedVelocity (player.cpp SMOOTHING_FACTOR).
 const SMOOTHING: f32 = 0.9;
-/// VPHYSICS_LARGE_OBJECT_MASS.
-const LARGE_MASS: f32 = 500.;
 
 #[derive(Default)]
 pub(super) struct Contact {
@@ -50,11 +48,8 @@ struct Listed {
 }
 
 struct Knock {
-    brush: usize,
     body: RigidBodyHandle,
-    velocity: Vec3,
-    brush_mass: f32,
-    slices: bool,
+    hit: Inflictor,
 }
 
 fn listed(id: usize, entity: &Entity) -> Option<Listed> {
@@ -170,8 +165,19 @@ pub fn queue_brush_damage(
     scene: &mut Scene,
     held: &dyn Fn(usize) -> bool,
 ) {
-    scene.breakables.contact.knocks.clear();
-    for event in &physics.resolved_collisions {
+    let knocks = &mut scene.breakables.contact.knocks;
+    let mut prior = if physics.pane_strikes().is_empty() {
+        knocks.clear();
+        Vec::new()
+    } else {
+        std::mem::take(knocks)
+    };
+    let fresh = physics
+        .resolved_collisions
+        .iter()
+        .map(|event| (event, false));
+    let continued = physics.pane_strikes().iter().map(|event| (event, true));
+    for (event, continued) in fresh.chain(continued) {
         for side in 0..2 {
             let id = event.entities[side];
             let brush = id.filter(|&id| {
@@ -179,7 +185,14 @@ pub fn queue_brush_damage(
                 is_breakable_brush(class) && scene.states.get(id).is_some_and(|s| !s.killed)
             });
             if let Some(id) = brush.filter(|_| event.entities[1 - side] != id) {
-                hit_brush(physics, world, scene, (id, event, side), held);
+                hit_brush(
+                    physics,
+                    world,
+                    scene,
+                    (id, event, side),
+                    held,
+                    continued.then_some(&mut prior),
+                );
             }
         }
     }
@@ -191,6 +204,7 @@ fn hit_brush(
     scene: &mut Scene,
     (id, event, side): (usize, &PhysicsCollision, usize),
     held: &dyn Fn(usize) -> bool,
+    prior: Option<&mut Vec<Knock>>,
 ) {
     let (entity, other) = (&world.entities[id], 1 - side);
     let Some(health) = damageable_health(world, scene, id) else {
@@ -232,18 +246,24 @@ fn hit_brush(
     if glass && own <= 0. && mass != brush_mass && physics.object_body(id).is_none() {
         scene.breakables.masses.insert(id, brush_mass);
     }
-    let body = physics.colliders.get(event.colliders[other]);
-    if let Some(body) = body
-        .and_then(|c| c.parent())
-        .filter(|_| event.masses[other] > 0.)
-    {
-        scene.breakables.contact.knocks.push(Knock {
-            brush: id,
-            body,
-            velocity: event.pre_velocities[other],
-            brush_mass,
-            slices: event.entities[other].is_some_and(|id| slices(world, id)),
+    let body = physics
+        .colliders
+        .get(event.colliders[other])
+        .and_then(|c| c.parent());
+    if let (Some(body), Some(hit)) = (body, Inflictor::of(world, event, side, brush_mass)) {
+        // Retail queues the corners' damage before restoring the throw. Retain the
+        // first damaging hit's motion only for a second strike on the same pane.
+        let first = prior.and_then(|knocks| {
+            let i = knocks
+                .iter()
+                .position(|k| k.body == body && k.hit.target == id)?;
+            Some(knocks.swap_remove(i))
         });
+        scene
+            .breakables
+            .contact
+            .knocks
+            .push(first.unwrap_or(Knock { body, hit }));
     }
     scene.entity_damage.push(Damage {
         target: DamageTarget::Entity(id),
@@ -257,28 +277,15 @@ fn hit_brush(
 }
 
 /// CCollisionEvent::RestoreDamageInflictorState (physics.cpp): what broke the brush gets back
-/// the speed the hit took, all of it when large or much heavier, less the lighter it is. The
-/// spin is not restored.
+/// a share of its incoming velocity and spin, based on the heaviest brush it damaged.
 pub(super) fn pass_through(scene: &mut Scene, physics: &mut Physics, brush: usize) {
     let knocks = &mut scene.breakables.contact.knocks;
-    while let Some(i) = knocks.iter().position(|k| k.brush == brush) {
-        let Knock {
-            body,
-            velocity,
-            slices,
-            ..
-        } = knocks[i];
+    while let Some(i) = knocks.iter().position(|k| k.hit.target == brush) {
+        let body = knocks[i].body;
         let of_body = knocks.iter().filter(|k| k.body == body);
-        let brush_mass = of_body.map(|k| k.brush_mass).fold(0., f32::max);
+        let brush_mass = of_body.map(|k| k.hit.target_mass).fold(0., f32::max);
+        knocks[i].hit.restore(physics, brush_mass);
         knocks.retain(|k| k.body != body);
-        let mass = physics.bodies.get(body).map_or(0., |b| b.mass());
-        let ratio = (mass / brush_mass).clamp(0.1, 10.);
-        let share = match ratio {
-            _ if mass >= LARGE_MASS || slices => 1.,
-            ratio if ratio < 1. => (ratio - 0.1) / 0.9 * 0.5,
-            ratio => 0.5 + (ratio - 1.) / 9. * 0.5,
-        };
-        physics.blend_velocity(body, velocity, share);
     }
 }
 

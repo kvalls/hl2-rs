@@ -44,6 +44,7 @@ impl Physics {
         for c in self.entity_colliders.remove(&id).unwrap_or_default() {
             self.forget_fixed_collider(c);
         }
+        self.panes.fixed.remove(&id);
     }
 
     fn add_brush_entity_with(&mut self, world: &World, id: usize) {
@@ -61,6 +62,9 @@ impl Physics {
         let position = pose(e.origin(), angles(spawn.unwrap_or(Vec3::ZERO)));
         if self.add_physbox(world, id, e, model, position) {
             return;
+        }
+        if crate::breakables::is_pane(e) {
+            self.panes.fixed.insert(id);
         }
         let passed = crate::entities::pushers::passes_player(e);
         for b in &model.brushes {

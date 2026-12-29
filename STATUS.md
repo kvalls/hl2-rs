@@ -1,5 +1,21 @@
 # STATUS
 
+**Session 98, 2026-12-29, first throw follow-up.** Release `DB00E1269D09DCEA` on the simulation
+in `f2653fcf` kept the apartment window intact. In `d1_trainstation_03`, face the first-floor TV from
+eye (-4432, -4896, 320.5), yaw -90, pitch 19.5. Pick it up, lift to pitch -6, back away for 16 ticks,
+wait 30 ticks and throw. Check the first hit and the opposite corner in the next 15 ms. The native
+TV struck the same pane three times. Its spin went from 72 to 1101, 1165 and 281 degrees/s and
+the normal impulses were 32.49, 14.96 and 66.24 N·s. The first changed its victim's mass to 2 kg.
+The isolated reconstruction without predictive contacts first touched one tick later than the
+release. It dealt 10 damage and lost the next event while the contact pair remained active.
+Starting beside the set at eye (-4474, -4920, 320.5) enables predictive contacts. The instrumented
+candidate then matched the packaged positions within 0.0013 units through tick 535. Spin changed
+from 90 to 653 then 235 degrees/s. The window broke and the TV passed through. A flat box exposed
+an extra response in the first version. Recheck the single-corner restriction.
+Do not treat a later scripted break, a resting pair or the impulse cached on a separating point
+as evidence of another strike. Check `owned_apartment_tv_first_throw_breaks_the_pane` and the
+unforced packaged throw before accepting the change.
+
 **Session 92, 2026-12-29.** Main reached `fbffb28c` after both platform jobs passed on `dad164a0`
 and session 93 explained the small avoidance difference in barrier-hum. The combined Windows preview
 `B76E4915C4688C88` passed nine selected gameplay replays. Two expected panics were missing in
