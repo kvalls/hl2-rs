@@ -767,6 +767,10 @@ impl ShaderLight {
     }
     /// SDK VertexAttenInternal.
     pub fn attenuation_at(&self, point: Vec3) -> f32 {
+        self.falloff(point, false)
+    }
+
+    fn falloff(&self, point: Vec3, static_prop: bool) -> f32 {
         if self.kind == ShaderLightKind::Directional {
             return 1.;
         }
@@ -779,6 +783,11 @@ impl ShaderLight {
             return distance;
         }
         let cos = self.direction.dot(-delta / d.max(1e-6));
+        // The studio CPU path treats coincident cones as a step. For surface
+        // lights a vertex just in front of the panel gets the entire falloff.
+        if static_prop && self.inner == self.outer {
+            return if cos > self.outer { distance } else { 0. };
+        }
         let scale = if self.inner > self.outer {
             1. / (self.inner - self.outer)
         } else {
@@ -815,12 +824,21 @@ impl LightState {
     }
     /// Linear diffuse lighting at a vertex (DoLighting without static light).
     pub fn vertex_light(&self, point: Vec3, normal: Vec3, half_lambert: bool) -> Vec3 {
+        self.diffuse(point, normal, half_lambert, false)
+    }
+
+    /// Studio lighting computed at load for a prop without baked vertex colors.
+    pub fn static_vertex_light(&self, point: Vec3, normal: Vec3) -> Vec3 {
+        self.diffuse(point, normal, false, true)
+    }
+
+    fn diffuse(&self, point: Vec3, normal: Vec3, half_lambert: bool, static_prop: bool) -> Vec3 {
         self.lights
             .iter()
             .fold(self.ambient_light(normal), |sum, light| {
                 sum + light.color()
                     * light.cosine(point, normal, half_lambert)
-                    * light.attenuation_at(point)
+                    * light.falloff(point, static_prop)
             })
     }
 }
@@ -1136,6 +1154,24 @@ mod tests {
         let side = state.vertex_light(Vec3::ZERO, Vec3::X, true);
         assert!((side - (Vec3::X + Vec3::splat(0.25))).length() < 1e-5);
     }
+    #[test]
+    fn static_panel_has_a_hard_edge_but_the_shader_still_uses_the_cone() {
+        let mut panel = point_light(Vec3::ZERO, 10.);
+        panel.kind = EmitType::Surface;
+        panel.normal = Vec3::Y;
+        let state = LightState {
+            lights: vec![shader_light(&panel).unwrap()],
+            ..Default::default()
+        };
+        let sill = Vec3::new(0., 0.01, -2.);
+        let expected = panel.intensity * (-sill.normalize().z / sill.length_squared());
+        assert!((state.static_vertex_light(sill, Vec3::Z) - expected).length() < 1e-5);
+        assert!(state.vertex_light(sill, Vec3::Z, false).x < expected.x * 0.01);
+        for at in [sill.with_y(-0.01), sill.with_y(0.), Vec3::ZERO] {
+            assert_eq!(state.static_vertex_light(at, Vec3::Z), Vec3::ZERO);
+        }
+    }
+
     #[test]
     fn surface_and_spot_lights_convert_like_the_engine() {
         let mut surface = point_light(Vec3::ZERO, 10.);

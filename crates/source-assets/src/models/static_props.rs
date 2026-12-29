@@ -174,7 +174,7 @@ pub fn lit_color(
     let light = if normal == Vec3::ZERO {
         state.ambient.iter().copied().sum::<Vec3>() / 6.
     } else {
-        state.vertex_light(position, normal, false)
+        state.static_vertex_light(position, normal)
     };
     let byte = |c: f32| (c.max(0.).powf(1. / 2.2) * 255.).round().min(255.) as u8;
     [byte(light.x), byte(light.y), byte(light.z), 255]

@@ -4541,6 +4541,12 @@ probe on the nearest frame misses the sun by the corner of the wall. Test gather
 reflected light from the BSP node faces there, once on the map worker when baked lighting is absent.
 Reduce it to six directions before adding local lights. Keep the cache for moving models unchanged.
 
+The reflected-light trial barely changed those faces. The light panel beside the glass is more
+promising. The CPU path uses a hard boundary for a light whose inner and outer cone coincide.
+Check both sides of that plane and a vertex at a grazing angle. Limit this to computing missing
+static prop colors. Keep the shader calculation for moving props and the other callers that match it.
+Check a panel stored separately and another marked as included in the ambient cube independently.
+
 14z-z54. Screen edges and glow coverage (session 92)
 
 Separate the area a glow projects into the current frame from the part of that area visible through
