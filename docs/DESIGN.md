@@ -4707,6 +4707,11 @@ Separate Dog's requests from movement and prop ownership in `ai/dog.rs` (Source 
 - Test dry and wet swings, misses beyond the shortened hull, blockers, slime,
   the absence of duplicate impacts and the crate path. Compare actual timing,
   sound and appearance separately in the packaged and installed games.
+- Fade the eight simple spray particles with forward depth using the same
+  16–64 unit range as energy core sprites (Source SDK `game/client/particles_simple.cpp`).
+  Multiply the existing water-line fade. Keep the ripple and streaks independent.
+  At fixed time move the eye across both thresholds and off-axis. Compare a
+  fixed wet miss against the earlier package and the installed game.
 
 14z-z78. Textured screen modulation (Session 94, 2026-12-29)
 

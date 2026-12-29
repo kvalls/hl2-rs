@@ -85,9 +85,8 @@ fn splash_lighting_whitens_the_tint_and_keeps_some_alpha() {
     assert_eq!(luminosity, 1.);
 }
 
-#[test]
-fn particles_spawn_once_fall_below_the_line_and_expire() {
-    let splash = Splash {
+fn surface_splash() -> Splash {
+    Splash {
         serial: 1,
         time: 0.,
         position: Vec3::ZERO,
@@ -95,7 +94,46 @@ fn particles_spawn_once_fall_below_the_line_and_expire() {
         slime: false,
         ripple: Some(Vec3::ZERO),
         ripple_only: false,
+    }
+}
+
+#[test]
+fn only_the_eight_spray_puffs_fade_by_view_depth() {
+    let mut particles = SplashParticles::default();
+    let mut observe = |depth: f32| {
+        let view = View {
+            time: 0.,
+            eye: Vec3::new(-depth, 100., 0.),
+            direction: Vec3::X,
+            light: &|_| Vec3::ONE,
+        };
+        let mut quads = Vec::new();
+        particles.frame(&[surface_splash()], &view, &mut quads);
+        assert_eq!(particles.live(), 25);
+        let mut alphas = Vec::new();
+        let mut colors = Vec::new();
+        for quad in quads {
+            if quad.material == SPLASH_MATERIAL && quad.uv == crate::explosion_particles::UV {
+                alphas.push(quad.color[3]);
+            } else {
+                colors.push(quad.color);
+            }
+        }
+        (alphas, colors)
     };
+    let (full, other) = observe(64.);
+    assert_eq!(full.len(), 8);
+    assert_eq!(other.len(), 17);
+    let half = full.iter().map(|a| a / 2).collect::<Vec<_>>();
+    assert_eq!(observe(40.), (half, other.clone()));
+    assert_eq!(observe(16.), (Vec::new(), other.clone()));
+    assert_eq!(observe(-5.), (Vec::new(), other.clone()));
+    assert_eq!(observe(100.), (full, other));
+}
+
+#[test]
+fn particles_spawn_once_fall_below_the_line_and_expire() {
+    let splash = surface_splash();
     let light = |_| Vec3::ONE;
     let view = |time| View {
         time,

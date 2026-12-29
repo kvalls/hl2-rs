@@ -3,7 +3,7 @@
 //! the water line and an FX_WaterRipple quad, all tinted by FX_GetSplashLighting. Slime
 //! splashes (`slime_splash_0N` particle systems) are not drawn.
 use super::{Splash, RIPPLE_MATERIAL, SPLASH_MATERIAL};
-use crate::projectile_visuals::{basis, tracer, Quad, TRACER_UV};
+use crate::projectile_visuals::{basis, simple_particle_fade, tracer, Quad, TRACER_UV};
 use glam::{Quat, Vec3};
 
 /// SPLASH_MIN_SPEED, SPLASH_MAX_SPEED.
@@ -285,6 +285,10 @@ impl SplashParticles {
         }
         let (right, up) = basis(view.direction);
         for gout in &self.gouts {
+            let near = simple_particle_fade((gout.position - view.eye).dot(view.direction));
+            if near <= 0. {
+                continue;
+            }
             let size = gout_size(gout);
             // UpdateAlpha with a clip height: fades over the half size under the line.
             let fade = ((gout.position.z - (gout.clip - size * 0.5)) / (size * 0.5).max(1e-3))
@@ -297,7 +301,7 @@ impl SplashParticles {
             out.push(Quad {
                 material: SPLASH_MATERIAL.into(),
                 positions: [p - r - u, p - r + u, p + r + u, p + r - u],
-                color: [cr, cg, cb, byte(gout.alpha * fade * 255.)],
+                color: [cr, cg, cb, byte(gout.alpha * fade * near * 255.)],
                 uv: crate::explosion_particles::UV,
             });
         }

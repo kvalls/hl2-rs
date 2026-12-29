@@ -150,6 +150,11 @@ pub fn tracer(position: Vec3, delta: Vec3, eye: Vec3, width: f32) -> Option<[Vec
     Some([a - side, b - side, b + side, a + side])
 }
 
+/// Default CSimpleEmitter near fade, measured along the view axis.
+pub(crate) fn simple_particle_fade(depth: f32) -> f32 {
+    ((depth - 16.) / 48.).clamp(0., 1.)
+}
+
 pub(crate) fn basis(direction: Vec3) -> (Vec3, Vec3) {
     let direction = direction.normalize_or_zero();
     let mut right = direction.cross(Vec3::Z).normalize_or_zero();
