@@ -193,6 +193,49 @@ mod tests {
     }
 
     #[test]
+    fn a_raw_patch_keeps_the_callers_channel() {
+        let mut app = app();
+        let mut train = patch(7, PLAY);
+        train.channel = Some(channels::CHAN_STATIC);
+        assert_eq!(frame(&mut app, vec![train, patch(8, PLAY)]), [7, 8]);
+        let mut voices = app.world_mut().query::<&SoundPlayer>();
+        let mut by_emitter: Vec<_> = voices
+            .iter(app.world())
+            .map(|voice| (voice.emitter.as_ref().unwrap().0, voice.channel))
+            .collect();
+        by_emitter.sort_unstable();
+        assert_eq!(by_emitter, [(7, channels::CHAN_STATIC), (8, channels::CHAN_AUTO)]);
+        assert_eq!(app.world().resource::<Audio>().channels.playing(), (1, 1));
+    }
+
+    #[test]
+    #[ignore = "requires an owned installed Half-Life 2 copy"]
+    fn installed_manhack_engine_patches_share_an_emitter_on_two_static_channels() {
+        let root = source_assets::install::discover().unwrap();
+        let vfs = Vfs::mount(&root).unwrap();
+        let mut app = app();
+        let mut audio = app.world_mut().resource_mut::<Audio>();
+        audio.library = Library::new(&vfs);
+        // Only the script and its alternatives come from the game. Keep playback silent.
+        let silence = audio.waves[LOOP].clone();
+        let engines = ["NPC_Manhack.EngineSound1", "NPC_Manhack.EngineSound2"];
+        for cue in engines {
+            for path in audio.library.all_alternatives(cue).unwrap() {
+                audio.waves.insert(path, silence.clone());
+            }
+        }
+        let requests = engines.map(|cue| SoundRequest::patch(cue, 7, PLAY));
+        assert_eq!(frame(&mut app, requests.into()), [7, 7]);
+        assert_eq!(app.world().resource::<Audio>().channels.playing(), (0, 2));
+        let end = SoundRequest::patch(engines[0], 7, PatchOp::Destroy);
+        assert_eq!(frame(&mut app, vec![end]), [7]);
+        let mut voices = app.world_mut().query::<&SoundPlayer>();
+        let other = voices.single(app.world()).unwrap();
+        assert_eq!(other.emitter.as_ref().unwrap().1, engines[1]);
+        assert_eq!(other.channel, channels::CHAN_STATIC);
+    }
+
+    #[test]
     fn a_patch_that_starts_and_ends_in_one_frame_leaves_no_voice() {
         for (requests, left) in [
             (vec![patch(7, PLAY)], vec![7]),
