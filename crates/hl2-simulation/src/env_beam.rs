@@ -383,9 +383,11 @@ mod tests {
     #[test]
     fn removing_an_emitter_with_live_endpoints_stops_drawing_and_restriking() {
         let world = World {
-            entities: (0..4).map(|_| Entity {
-                properties: vec![("classname".into(), "info_target".into())],
-            }).collect(),
+            entities: (0..4)
+                .map(|_| Entity {
+                    properties: vec![("classname".into(), "info_target".into())],
+                })
+                .collect(),
             ..Default::default()
         };
         let mut scene = crate::entities::Scene::new(&world);

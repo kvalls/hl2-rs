@@ -716,7 +716,10 @@ impl bevy::pbr::Material for SourceMaterial {
         if let Some(fragment) = &mut descriptor.fragment {
             let vertex = &mut descriptor.vertex;
             if key.bind_group_data.vertex_light
-                && can_pose_model(fragment.shader.path().map(|p| p.path()), &vertex.shader_defs)
+                && can_pose_model(
+                    fragment.shader.path().map(|p| p.path()),
+                    &vertex.shader_defs,
+                )
             {
                 vertex.shader = fragment.shader.clone();
                 vertex.shader_defs.push("SOURCE_VERTEX_STAGE".into());

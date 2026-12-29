@@ -1,7 +1,7 @@
 //! Screen coverage of world-space glow proxies. All clipping is in view-plane
 //! units at the proxy depth, where area ratios equal their projected values.
-use super::{Cover, sample_grid};
 use super::super::sun_depth::Cone;
+use super::{Cover, sample_grid};
 use glam::{Vec2, Vec3};
 use hl2_simulation::env_lightglow::Coverage;
 
@@ -18,11 +18,17 @@ impl View {
     pub fn new((eye, right, up): (Vec3, Vec3, Vec3), aspect: f32, fov: f32, height: u32) -> Self {
         let half = (fov * 0.5).tan();
         Self {
-            eye, right, up,
+            eye,
+            right,
+            up,
             forward: up.cross(right),
             limits: Vec2::new(half * aspect, half),
             // SDK c_pixel_visibility.cpp measures the diameter of a sphere of unit radius.
-            min_radius: if height == 0 { 0. } else { 5. * half / height as f32 },
+            min_radius: if height == 0 {
+                0.
+            } else {
+                5. * half / height as f32
+            },
         }
     }
 
@@ -73,7 +79,11 @@ impl Rect {
         Cone {
             eye,
             dir: delta.normalize_or(Vec3::X),
-            spread: if distance > reach { reach / (distance - reach) } else { f32::INFINITY },
+            spread: if distance > reach {
+                reach / (distance - reach)
+            } else {
+                f32::INFINITY
+            },
             length: distance + reach,
         }
     }
@@ -92,7 +102,12 @@ mod tests {
     use glam::Vec3;
 
     fn view(height: u32) -> View {
-        View::new((Vec3::ZERO, -Vec3::Y, Vec3::Z), 2., std::f32::consts::FRAC_PI_2, height)
+        View::new(
+            (Vec3::ZERO, -Vec3::Y, Vec3::Z),
+            2.,
+            std::f32::consts::FRAC_PI_2,
+            height,
+        )
     }
 
     #[test]
@@ -108,7 +123,10 @@ mod tests {
         assert_eq!(seen.open, 1.);
         let edge = view.clipped(center.with_z(0.), 8., 2.).unwrap();
         assert!((edge.on_screen - 0.5).abs() < 0.0001);
-        assert!(view.clipped(center * Vec3::new(1., 2., 2.), 8., 1.).is_none());
+        assert!(
+            view.clipped(center * Vec3::new(1., 2., 2.), 8., 1.)
+                .is_none()
+        );
         assert!(view.clipped(-center, 8., 1.).is_none());
     }
 

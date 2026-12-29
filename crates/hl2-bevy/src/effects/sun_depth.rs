@@ -122,8 +122,10 @@ impl Mode {
 impl Depth {
     pub(crate) fn load(world: &World, materials: &BTreeMap<String, MaterialData>) -> Self {
         let can_be_hidden = |e: &modkit_core::Entity| {
-            matches!(e.class(), "env_sun" | "env_lightglow" | "npc_combine_camera")
-                || hl2_simulation::env_sprite::is_glow(e)
+            matches!(
+                e.class(),
+                "env_sun" | "env_lightglow" | "npc_combine_camera"
+            ) || hl2_simulation::env_sprite::is_glow(e)
         };
         if !world.entities.iter().any(can_be_hidden) {
             return Self::default();

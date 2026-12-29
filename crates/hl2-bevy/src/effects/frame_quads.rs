@@ -375,7 +375,6 @@ pub(super) fn stunstick_glows(game: &Gameplay, effects: &mut Effects, direction:
     }
 }
 
-
 /// What covers a line of sight.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Cover<T> {
@@ -384,7 +383,6 @@ pub(super) enum Cover<T> {
     /// Something that may have gaps.
     Shape,
 }
-
 
 /// The share of a square's 16 equal cells whose middles nothing covers.
 pub(super) fn sample_grid<T: Eq>(mut sample: impl FnMut(f32, f32) -> Option<Cover<T>>) -> f32 {

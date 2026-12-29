@@ -35,7 +35,9 @@ impl ProjectileVisuals {
         let shows = |f: &&EyeFlare| f.forward.is_none_or(|front| front.dot(view - f.at) > 0.);
         for flare in flares.iter().filter(shows) {
             if flare.sprite == combine_camera::GLOW_SPRITE
-                || physics.projectile_ray(view, flare.at, &[flare.entity]).is_some()
+                || physics
+                    .projectile_ray(view, flare.at, &[flare.entity])
+                    .is_some()
             {
                 continue;
             }
@@ -54,7 +56,10 @@ impl ProjectileVisuals {
         open: impl Fn(Vec3, f32, f32) -> T,
     ) {
         let flares = std::mem::take(&mut self.eye_flares);
-        for flare in flares.iter().filter(|f| f.sprite == combine_camera::GLOW_SPRITE) {
+        for flare in flares
+            .iter()
+            .filter(|f| f.sprite == combine_camera::GLOW_SPRITE)
+        {
             let (seen, active) = self.camera_visibility.entry(flare.entity).or_default();
             *active = true;
             seen.prepare(1);
@@ -70,7 +75,8 @@ impl ProjectileVisuals {
                 self.eye_quad(axes, flare, dimmed(flare.eye.color, fraction));
             }
         }
-        self.camera_visibility.retain(|_, (_, active)| std::mem::take(active));
+        self.camera_visibility
+            .retain(|_, (_, active)| std::mem::take(active));
         self.eye_flares = flares;
     }
 
@@ -124,7 +130,11 @@ mod tests {
             look: Default::default(),
             ignore_z: false,
         };
-        for name in [combine_camera::GLOW_SPRITE, combine_camera::FLASH_SPRITE, EYE_SPRITE] {
+        for name in [
+            combine_camera::GLOW_SPRITE,
+            combine_camera::FLASH_SPRITE,
+            EYE_SPRITE,
+        ] {
             visuals.sprites.insert(name.into(), sprite.clone());
         }
         let light = EyeFlare {
@@ -183,7 +193,11 @@ mod tests {
             ..first
         });
         visuals.camera_glows(AXES, 0.1, true, |at, _, _| {
-            if at == first.at { 0.5_f32 } else { 1.0_f32 }
+            if at == first.at {
+                0.5_f32
+            } else {
+                1.0_f32
+            }
         });
         visuals.eye_flares.remove(0);
         visuals.quads.clear();

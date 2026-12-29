@@ -77,7 +77,10 @@ pub struct Coverage {
 
 impl From<f32> for Coverage {
     fn from(open: f32) -> Self {
-        Self { open, on_screen: 1. }
+        Self {
+            open,
+            on_screen: 1.,
+        }
     }
 }
 
