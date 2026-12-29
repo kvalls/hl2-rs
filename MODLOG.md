@@ -1,5 +1,27 @@
 # MODLOG
 
+## 2026-12-29 - Additional raw sound channels and saved-game activation
+
+- Agent/model — Codex desktop, `gpt-6.3-astra`, session 94 with the sound and save reviewers.
+- Changed — Keep raw brush movement, handles, linear movers and vehicle skids on their SDK channels.
+  Added a host test for a repeated projectile sound sharing a wave with another projectile and its
+  launcher. A restored entity table now schedules the saved-game logic-auto outputs. Restricted a
+  debug plugin folder helper to its Bevy callers. Use fixed-size RGBA slices for overlay preparation.
+- Why — Ordinary play and stop pairs can also have raw names. The lift in `d1_canals_10` has raw start
+  and stop waves. Two live entities with the same name can both respond after restore. A spent action
+  or a removed entity must stay spent or removed. The standalone debug plugin had no use for the helper.
+- Tested how — Checked the SDK and static server paths, then examined the 69 base campaign entity lists
+  and three station door models. Added installed tests for a delayed station save and for repeated actions
+  in the two town maps. Ran the architecture check and checked the edited sources with rustfmt.
+- Result — No raw movement or handle names found on the station doors. No campaign `logic_auto` uses
+  `OnLoadGame`, so that case uses synthetic inputs. Architecture and edited source formatting passed.
+  The merged standalone debug plugin passed its installed test before the warning fix. Strict Clippy
+  reported two constant chunk sizes in the overlay code, now changed to array slices.
+- Still open — These additions await combined tests and a strict lint rerun. The host still plays the
+  lift's ordinary wave once. Repeating from the marked sample and stopping at intermediate positions
+  need separate work. There is no live save writer or load path.
+- Next — Test in a coherent host build, compare the overlay and check the affected replays.
+
 ## 2026-12-29 - Installed fixtures and delivery order during restore
 
 - Agent/model — Codex desktop, `gpt-6.3-astra`, session 94 with the save, audio and overlay reviewers.

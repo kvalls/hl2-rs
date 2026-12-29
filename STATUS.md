@@ -6,7 +6,11 @@ The installed mouse page enables two more controls off macOS. A temporary collis
 on private input. Both repaired tests passed on `9af1884c` without changing gameplay. The focused
 installed tests also passed for two coast thumpers, scripted group goals, the binocular material
 and all three teleporter overlays. The UI toolkit passed 174 tests.
-Map extensions passed 9/9. The first regular test run through `3b8b0999` passed 1,972 simulation
+Map extensions passed 9/9. The debug plugin passed 1/1 with an unused Bevy-only helper warning.
+The first installed host build was stopped during dependency compilation under memory pressure.
+The second failed before testing with E0463 for `bevy_tasks` while compiling `bevy_ecs` in a mixed
+dependency cache. Retrying in a separate clean target with one consistent set of dependencies.
+The first regular test run through `3b8b0999` passed 1,972 simulation
 and 407 UI tests. Named patches already inherit the script channel. Raw train, engine, message
 and launcher channels and missile sound cleanup have passing simulation tests (DESIGN 14z-z70).
 Antlion and hopper decisions now have isolated modules (14z-z71 and z72). Both still need runtime
@@ -19,6 +23,8 @@ Dog and antlion maker decisions are isolated. A wet crowbar swing now requests a
 a hit or a miss. The new host tests, swing tests and save table still await the combined run.
 DESIGN 14z-z79 sets out save and restore. Common entity state and delayed I/O can be staged together.
 Staging must preserve live creation order so named inputs reach duplicate targets in order.
+The staged scene now arms the saved-game reason for surviving logic autos. No installed campaign
+auto has an `OnLoadGame` connection. Recurring and spent `OnMapSpawn` actions still matter.
 Autosave and reload decisions have no live callers. No save command, slot, map load or UI is enabled.
 
 Every replay and every walk through a map fails by itself (2026-12-29, owner's decision) when its log names something the
