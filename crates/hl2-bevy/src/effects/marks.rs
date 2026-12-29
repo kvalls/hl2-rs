@@ -3,6 +3,18 @@ use super::{DecalDraw, Effects, mesh};
 use crate::{gameplay::Gameplay, rendering, simulation::Simulation};
 use bevy::prelude::{Assets, Commands, Mesh, Mesh3d, MeshMaterial3d, Transform, Vec3, Visibility};
 
+/// The host visits its BTreeMap in ID order. Both brush and model impacts append
+/// increasing IDs, and removing old marks preserves that order. Each active mark
+/// can therefore be passed at most once while checking all cached meshes.
+fn mesh_is_current(
+    active: &mut std::iter::Peekable<impl Iterator<Item = (usize, usize)>>,
+    id: usize,
+    vertices: usize,
+) -> bool {
+    while active.next_if(|&(next, _)| next < id).is_some() {}
+    active.peek() == Some(&(id, vertices))
+}
+
 /// Synchronize spawned impact-mark decal entities with the simulation's active marks.
 pub(super) fn present(
     commands: &mut Commands,
@@ -16,24 +28,20 @@ pub(super) fn present(
 ) {
     // Replacement on one brush face can shrink a mark that still covers a second
     // face. Its ID stays the same, but its old mesh must go.
-    let stale: Vec<_> = effects
+    let mut active = game
+        .impacts
         .marks
         .iter()
-        .filter_map(|(&id, (_, _, count))| {
-            let current = game
-                .impacts
-                .marks
-                .iter()
-                .any(|m| m.id == id && m.vertices.len() == *count);
-            (!current).then_some(id)
-        })
-        .collect();
-    for id in stale {
-        if let Some((entity, handle, _)) = effects.marks.remove(&id) {
-            commands.entity(entity).try_despawn();
-            meshes.remove(&handle);
+        .map(|m| (m.id, m.vertices.len()))
+        .peekable();
+    effects.marks.retain(|&id, (entity, handle, count)| {
+        let keep = mesh_is_current(&mut active, id, *count);
+        if !keep {
+            commands.entity(*entity).try_despawn();
+            meshes.remove(&*handle);
         }
-    }
+        keep
+    });
     effects.mark_draws = 0;
     for mark in &game.impacts.marks {
         let (transform, visible) =
@@ -92,5 +100,18 @@ pub(super) fn present(
             },
         ));
         effects.mark_draws += usize::from(visible);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::mesh_is_current;
+
+    #[test]
+    fn ordered_mesh_cleanup_handles_missing_ids_new_marks_and_shortened_geometry() {
+        let mut active = [(1, 3), (2, 6), (4, 9), (7, 12)].into_iter().peekable();
+        let cached = [(0, 3), (2, 6), (3, 9), (4, 15), (7, 12), (9, 3)];
+        let keep = cached.map(|(id, size)| mesh_is_current(&mut active, id, size));
+        assert_eq!(keep, [false, true, false, false, true, false]);
     }
 }
