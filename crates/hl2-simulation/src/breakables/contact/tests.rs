@@ -186,7 +186,11 @@ fn surviving_fixed_glass_keeps_its_new_mass_for_later_impacts() {
 
 #[test]
 fn disabled_glass_with_a_body_does_not_store_a_second_mass() {
-    let own = [("spawnflags", "32768"), ("material", "0"), ("health", "50000")];
+    let own = [
+        ("spawnflags", "32768"),
+        ("material", "0"),
+        ("health", "50000"),
+    ];
     let mut it = floor("func_physbox", &own, Some(50.));
     assert!(it.2.object_body(0).is_some());
     drop_ball(&mut it, 800., &|_| false);

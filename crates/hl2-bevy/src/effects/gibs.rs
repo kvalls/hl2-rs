@@ -271,9 +271,7 @@ pub fn present_gibs(
         if relight {
             let lamps = light.map(|l| l.mark).unwrap_or_default();
             effects.gib_state.insert(id, (center, lamps, alpha));
-        } else if fade
-            && let Some(state) = effects.gib_state.get_mut(&id)
-        {
+        } else if fade && let Some(state) = effects.gib_state.get_mut(&id) {
             state.2 = alpha;
         }
     }
