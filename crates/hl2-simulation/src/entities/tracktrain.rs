@@ -2,7 +2,7 @@
 //! every tick; MOVETYPE_PUSH integrates its velocity and angular velocity).
 
 use super::{number, Scene};
-use crate::sounds::SoundRequest;
+use crate::sounds::{channels, SoundRequest};
 use crate::trains::{
     angle_distance, Links, Push, Train, FIXED_ORIENTATION, NO_CONTROL, NO_PITCH,
     PATH_DISABLE_TRAIN, PATH_TELEPORT,
@@ -437,9 +437,15 @@ fn train_sound(
     volume: f32,
     patch: Option<crate::sounds::PatchOp>,
 ) -> crate::sounds::SoundRequest {
+    let channel = if patch.is_some() {
+        channels::STATIC
+    } else {
+        channels::ITEM
+    };
     crate::sounds::SoundRequest {
-        emitter: Some(id as u64),
+        emitter: Some(crate::sounds::entity_emitter(id)),
         origin: Some(origin),
+        channel: channels::raw(name, channel),
         volume: Some(volume),
         patch,
         ..name.into()

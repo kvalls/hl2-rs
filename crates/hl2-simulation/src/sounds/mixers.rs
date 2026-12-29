@@ -52,7 +52,7 @@ impl SoundMixers {
                             group: fields[0].to_ascii_lowercase(),
                             wave: fields[1].replace('\\', "/").to_ascii_lowercase(),
                             classname: fields[2].to_ascii_lowercase(),
-                            channel: parse_channel(fields[3]),
+                            channel: super::channels::named(fields[3]),
                             sndlvl_min: parse_opt_f32(fields[4]),
                             sndlvl_max: parse_opt_f32(fields[5]),
                         });
@@ -126,20 +126,6 @@ impl SoundMixers {
 fn parse_opt_f32(s: &str) -> Option<f32> {
     let t = s.trim();
     (!t.is_empty()).then(|| t.parse().ok()).flatten()
-}
-
-fn parse_channel(s: &str) -> Option<i32> {
-    match s.trim().to_ascii_lowercase().as_str() {
-        "chan_auto" => Some(0),
-        "chan_weapon" => Some(1),
-        "chan_voice" => Some(2),
-        "chan_item" => Some(3),
-        "chan_body" => Some(4),
-        "chan_stream" => Some(5),
-        "chan_static" => Some(6),
-        "chan_voice2" => Some(7),
-        _ => None,
-    }
 }
 
 fn tokenize(text: &str) -> Vec<String> {

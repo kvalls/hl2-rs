@@ -492,7 +492,7 @@ impl Projectiles {
         for mut projectile in std::mem::take(&mut self.active) {
             projectile.previous_position = projectile.position;
             if projectile.position.abs().max_element() > 16384. {
-                self.left_world(&projectile);
+                self.left_world(&projectile, scene);
                 continue;
             }
             if projectile.expires_at.is_some_and(|end| scene.time >= end) {

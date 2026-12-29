@@ -3,6 +3,7 @@
 
 use super::{Delivery, Scene};
 use crate::entities::number;
+use crate::sounds::channels;
 use glam::Vec3;
 use modkit_core::parse_vec3;
 
@@ -109,7 +110,7 @@ pub(super) fn message(scene: &mut Scene, d: &Delivery) -> bool {
         scene.sounds.push(crate::sounds::SoundRequest {
             origin: Some(scene.states[d.id].origin),
             emitter: Some(crate::sounds::entity_emitter(d.id)),
-            channel: Some(4), // CHAN_BODY
+            channel: channels::raw(cue, channels::BODY),
             volume: Some(if volume > 0. { volume } else { 1. }),
             soundlevel: Some(crate::sounds::spatial::level_from_attenuation(attenuation)),
             ..cue.into()

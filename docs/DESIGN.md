@@ -4528,6 +4528,24 @@ Source's Sprite shader reads and writes without sRGB unless the material says `$
 - Limits: glass or smoke in front of a sprite no longer dims it. Sprites that blend by alpha (`$spriterendermode` 1, 2, 4, 8) still do so in linear light.
 - Validation: unit tests (which materials, the order of the draws); the opening's beams, street lamps, the sun and a spotlight beside retail; frame time on the plaza, in the lab and in the opening; all replays and pictures.
 
+14z-z70. Sound script channels and raw waves (2026-12-29)
+
+Source SDK `game/shared/soundenvelope.cpp` and `game/shared/SoundEmitterSystem.cpp` resolve a named cue's channel
+from its script. A raw WAV or MP3 keeps the channel supplied by the caller. The installed server's patch initialization,
+train updates and vehicle loop creation agree. Keep the existing lookup in the host, including a script that chooses
+`CHAN_AUTO`. Give the simulation one way to express a raw-wave fallback, next to the script channel names.
+
+- A train's raw movement and a vehicle's raw engine use `CHAN_STATIC`. A train's start and stop cues use `CHAN_ITEM`
+  for raw waves. Raw launch sounds use `CHAN_WEAPON`, flight and message sounds `CHAN_BODY`. Stop a missile's flight sound by
+  emitter and cue on impact or removal beyond the world bounds. Keep the one-second repeat interval.
+- Named patches already pass through the host's script lookup. This covers manhacks, scanners, the three zombie
+  families, helicopters, gunships, dropships, airboat motor and gun, leeches, healing, flames, canisters, swimming,
+  flares, the gravity gun, energy balls, chopper bombs and physics scrapes. Wall chargers emit and stop a normal
+  named sound. Check volume scaling separately, since scrapes already include the script multiplier twice.
+- Test mixed-case raw extensions and named cues, including automatic channel selection, train start and end,
+  vehicle crossfade, launcher impact and message output. Check installed station inputs before changing callers.
+  Leave the channel allocator, mixer and station actors alone.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.

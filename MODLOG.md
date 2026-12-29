@@ -1,5 +1,22 @@
 # MODLOG
 
+## 2026-12-29 - Choose the channel when a raw sound has no script
+
+- Agent/model — Codex desktop, `gpt-6.3-astra`, session 94 including the sound audit helper.
+- Changed — Train, engine, message and launcher requests give raw waves the caller's channel. Named cues
+  retain their script's channel, including automatic selection. A missile stops its own flight sound on
+  impact or leaving the world. One table supplies script and mixer channel names. Testing for a raw
+  wave no longer allocates a lowercase copy.
+- Why — The host already resolves named patches. A raw wave lacks that metadata, and messages used
+  to override the channel even for named cues. See DESIGN 14z-z70.
+- Tested how — Reviewed the Source SDK emitter and envelope paths and the installed server's patch,
+  train, vehicle and missile behavior by static analysis. Compared the installed map inputs. Added
+  simulation tests for raw and named cues, fades and stops. Checked the architecture limits.
+- Result — The six station maps use named train cues and no message or launcher sounds in these inputs.
+  Two later raw train movements and a raw launch use the new fallback. No mixer or NPC logic changed.
+- Still open — Unit tests, replays, listening and gameplay are **not tested** at this checkpoint.
+- Next — Run the simulation tests and check the package. Investigate script gain separately from channels.
+
 ## 2026-12-29 - Installed mouse controls and a repeatable box test
 
 - Agent/model — Codex desktop, `gpt-6.3-astra`, session 94.

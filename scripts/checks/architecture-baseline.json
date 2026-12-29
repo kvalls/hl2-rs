@@ -119,7 +119,6 @@
   "crates/hl2-simulation/src/ai/runtime.rs": 2081,
   "crates/hl2-simulation/src/gameplay.rs": 2222,
   "crates/hl2-simulation/src/physics.rs": 1920,
-  "crates/hl2-simulation/src/sounds.rs": 1003,
   "crates/hl2-ui/src/gameui/options.rs": 2519,
   "crates/source-ui/src/widgets.rs": 2176
  },
@@ -265,11 +264,11 @@
  },
  "min_tests": {
   "hl2-advanced-options": 62,
-  "hl2-bevy": 568,
+  "hl2-bevy": 571,
   "hl2-debug": 222,
   "hl2-map-edit": 41,
   "hl2-map-extensions": 290,
-  "hl2-simulation": 1842,
+  "hl2-simulation": 1849,
   "hl2-ui": 405,
   "modkit-core": 138,
   "source-assets": 208,
