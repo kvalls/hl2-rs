@@ -4680,6 +4680,10 @@ needs the target handles and movement, visibility and collision queries, shared 
 reuse deadlines, thumper exclusion, child ownership, reservation and refund across
 deferred copies, death outputs, and checks of actual spawns on the coast.
 
+14z-z77e. Dog's pickup and throw requests (2026-12-29)
+
+Separate Dog's requests from movement and prop ownership in `ai/dog.rs` (Source SDK `game/server/hl2/npc_dog.cpp`). An explicit name can select a roller mine. An unnamed search chooses the nearest eligible physics prop by horizontal Manhattan distance. On a replacement, report any required release before the host searches again. Test the distinction between tracking and holding an object, the caller of a player pickup, wait and catch modes, throw settings and timer resets. Leave input delivery and actor execution unchanged until the host can move, attach, release and throw the actual bodies, consume animation event options and fire outputs at the correct times.
+
 14z-z78. Textured screen modulation (Session 94, 2026-12-29)
 
 The binoculars in `d2_coast_03` use a coloured `Modulate` overlay with `$mod2x 1`. Its channels can brighten
