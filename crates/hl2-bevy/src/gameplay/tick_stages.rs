@@ -732,11 +732,12 @@ impl Gameplay {
     /// The player's bullet and melee hits: ammo crates opened by melee, water splashes,
     /// impact effects and decals.
     fn player_impacts(&mut self, physics: &Physics) {
-        for (hit, melee, direction) in self.inventory.impacts.drain(..) {
-            if melee && self.scene.is_ammo_crate(hit.entity) {
-                self.scene.sounds.push("HL2Player.Use".into());
-                self.scene.use_ammo_crate(&self.world, hit.entity);
-            } else if !melee {
+        for (hit, club, direction) in self.inventory.impacts.drain(..) {
+            if let Some(club) = club {
+                if !club.surface_impact(&self.world, &mut self.scene, hit.entity) {
+                    continue;
+                }
+            } else {
                 self.scene.shot_splash(hit.position, direction);
             }
             self.impacts
