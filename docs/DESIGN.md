@@ -4528,6 +4528,10 @@ Source's Sprite shader reads and writes without sRGB unless the material says `$
 - Limits: glass or smoke in front of a sprite no longer dims it. Sprites that blend by alpha (`$spriterendermode` 1, 2, 4, 8) still do so in linear light.
 - Validation: unit tests (which materials, the order of the draws); the opening's beams, street lamps, the sun and a spotlight beside retail; frame time on the plaza, in the lab and in the opening; all replays and pictures.
 
+14z-z77b. Combat busy goals and safe zones (2026-12-29)
+
+For type 1 busy goals, collect every named volume's world bounds on enable or restore, including disabled triggers (Source SDK `game/server/hl2/ai_behavior_actbusy.cpp`). An active NPC whose center lies strictly inside blocks a fresh selection if the actor hates or fears it or the relationship is in error. Damage to the actor or its player squadmate from inside signals awareness and defers selection for four seconds. Keep the bounds separate from each actor's deadline. Test the six faces, overlapping and disabled volumes, dispositions, damage, expiry and the forced, busy and exit exceptions in `ai/actbusy/safe_zones.rs`. Leave scheduling, damage delivery and ordinary goals unchanged until the host can supply live bounds and attacker identities.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.
