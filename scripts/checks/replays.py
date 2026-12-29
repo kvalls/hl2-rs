@@ -1855,6 +1855,80 @@ def check_objectives_rerun():
     expect("the rerun's tasks start over", sum(t["state"] == "completed" for t in objectives["tasks"]), 0)
 
 
+def manhack_timing(run: Run) -> str:
+    """Keep the objective clock and the sampled scene clock separate across the map reload."""
+    render = run.report["render"]
+    objectives = render["simulation"].get("debug_objectives") or {}
+    entries = (objectives.get("timeline") or {}).get("entries") or []
+    samples = run.samples()
+
+    def stamp(counter, seconds):
+        elapsed = f"{seconds:.3f}" if isinstance(seconds, (int, float)) else "?"
+        return f"{counter}/{elapsed}"
+
+    def sample(label):
+        row = samples.get(label, {})
+        return f"{label}={stamp(row.get('host_tick', '?'), (row.get('gameplay') or {}).get('time'))}"
+
+    wanted = {("trash_talk", "unlock"), ("lure", "complete"), ("defeat", "complete")}
+    events = [f"{e['id']}.{e['event']}={stamp(e.get('frame', '?'), e.get('active_s'))}" for e in entries
+              if (e.get("id"), e.get("event")) in wanted]
+    labels = ("ready", "cleared", "rebel_engagement", "finale")
+    return (f"render frames={render.get('frames', '?')}, objective frame/active_s: {' '.join(events) or '?'}\n"
+            f"sample host_tick/scene_s: {' '.join(map(sample, labels))}")
+
+
+def check_manhack_hover(cleared: dict) -> None:
+    fallback = [e for e in cleared["npc_spawns"] if e.get("request", {}).get("name") == "mh_trash_fallback"]
+    expect("two fallback manhacks spawned when Trash Talk opened", len(fallback), 2)
+    actors = cleared["ai"]["actors"]
+    details, hovering = [], []
+    for spawn in fallback:
+        entity = spawn.get("entity")
+        actor = actors.get(str(entity)) or {}
+        npc = actor.get("npc") or {}
+        start = (spawn.get("placement") or {}).get("origin") or []
+        now = actor.get("origin") or []
+        distance = math.dist(start, [-3706, -916, 84]) if len(start) == 3 else None
+        measured = distance is not None and len(now) == 3
+        hovering.append(npc.get("activity") == "ACT_FLY" and measured
+                        and now[2] > start[2] + 10 and distance > 140)
+        rise = f"{now[2] - start[2]:.2f}" if measured else "?"
+        bin_distance = f"{distance:.2f}" if distance is not None else "?"
+        details.append(f"{entity} {npc.get('schedule')} {npc.get('activity')} rise={rise} bin={bin_distance}")
+    holds("both fallback manhacks have room to hover away from the bin",
+          all(hovering), ", ".join(details))
+
+
+def check_manhack_seats(squad: list, engagement: dict, finale: dict) -> dict:
+    played = {animation["entity"]: animation for animation in finale["animations"]}
+    ready, seated, hints, details = [], [], set(), []
+    for rebel in squad:
+        actor = finale["ai"]["actors"].get(str(rebel)) or {}
+        humanoid = (actor.get("class") or {}).get("Humanoid") or {}
+        busy = humanoid.get("actbusy") or {}
+        hint = (busy.get("hint") or {}).get("entity")
+        clip = played.get(rebel, {})
+        start = (engagement["actors"].get(str(rebel)) or {}).get("origin") or []
+        origin = actor.get("origin") or []
+        moved = math.dist(origin, start) if len(origin) == len(start) == 3 else None
+        ready.append(actor.get("weapon", "?") is None and busy.get("enabled"))
+        hints.add(hint)
+        seated.append(busy.get("busy") and hint is not None and clip.get("clip_loaded") and clip.get("origin")
+                      and (clip.get("animation") or "").lower().startswith("d1_t02_plaza_sit")
+                      and moved is not None and moved > 24)
+        distance = f"{moved:.1f}" if moved is not None else "?"
+        details.append(f"{rebel} {(actor.get('npc') or {}).get('schedule')} weapon={actor.get('weapon', '?')} "
+                       f"enabled={busy.get('enabled')} busy={busy.get('busy')} "
+                       f"hint={hint} forced={busy.get('forced')} forced_hint={busy.get('forced_hint')} moved={distance} "
+                       f"clip={clip.get('animation')} loaded={clip.get('clip_loaded')}")
+    detail = ", ".join(details)
+    holds("the rebels put away their weapons and get act-busy goals", all(ready), squad if all(ready) else detail)
+    holds("both rebels walk to distinct authored seats and play the sitting sequence",
+          all(seated) and len(hints) == 2, detail)
+    return {rebel: played[rebel]["origin"] for rebel in squad}
+
+
 def check_test_manhacks():
     """objectives load cfg/manhack_trilogy.json reloads d1_trainstation_02, arms once loaded,
     sets up the player (mortal, suit, crowbar, .357 6+6, full armor) and 10 manhacks in on_start,
@@ -1863,6 +1937,7 @@ def check_test_manhacks():
     run = game("test_manhacks", "--map", "d1_trainstation_02", "--movement-script", str(script),
                "--timescale", timescale())
     check_report(run, json.loads(script.read_text(encoding="utf-8")), "d1_trainstation_02")
+    print(manhack_timing(run))
     output = run.console()["output"]
     holds("manhack_trilogy loaded and armed without console errors",
           any(line.startswith("objectives: The Manhack Trilogy · ") for line in output)
@@ -1888,14 +1963,7 @@ def check_test_manhacks():
           and any("crowbar — Kill a manhack with the crowbar" in line for line in output),
           output)
     cleared = run.sample("cleared")["gameplay"]
-    fallback = [e for e in cleared["npc_spawns"] if e.get("request", {}).get("name") == "mh_trash_fallback"]
-    expect("two fallback manhacks spawned when Trash Talk opened", len(fallback), 2)
-    actors = cleared["ai"]["actors"]
-    holds("both fallback manhacks have room to hover away from the bin",
-          all(str(e["entity"]) in actors
-              and actors[str(e["entity"])]["npc"]["activity"] == "ACT_FLY"
-              and actors[str(e["entity"])]["origin"][2] > e["placement"]["origin"][2] + 10
-              and math.dist(e["placement"]["origin"], [-3706, -916, 84]) > 140 for e in fallback), fallback)
+    check_manhack_hover(cleared)
     objectives = run.report["render"]["simulation"]["debug_objectives"]
     states = {t["id"]: t["state"] for t in objectives["tasks"]}
     # Commanded NPC damage clears the courtyard and spawns the gibs: "all" completes and the
@@ -1934,20 +2002,7 @@ def check_test_manhacks():
     expect("two rebels came", len(squad), 2)
     holds("the boss died from the attributed rebel hit", (finale["npc_health"].get(str(boss)) or 0) <= 0,
           finale["npc_health"].get(str(boss)))
-    post_fight = [finale["ai"]["actors"][str(rebel)] for rebel in squad]
-    holds("the rebels put away their weapons and get act-busy goals",
-          all(actor["weapon"] is None and actor["class"]["Humanoid"]["actbusy"]["enabled"]
-              for actor in post_fight), squad)
-    seating = [actor["class"]["Humanoid"]["actbusy"] for actor in post_fight]
-    played = {animation["entity"]: animation for animation in finale["animations"]}
-    holds("both rebels walk to distinct authored seats and play the sitting sequence",
-          all(busy["busy"] and busy["hint"] is not None
-              and played[rebel]["clip_loaded"]
-              and played[rebel]["animation"].lower().startswith("d1_t02_plaza_sit")
-              and math.dist(actor["origin"], engagement["actors"][str(rebel)]["origin"]) > 24
-              for actor, rebel, busy in zip(post_fight, squad, seating))
-          and len({busy["hint"]["entity"] for busy in seating}) == 2, seating)
-    check_manhack_rebel_departure(run, {rebel: played[rebel]["origin"] for rebel in squad})
+    check_manhack_rebel_departure(run, check_manhack_seats(squad, engagement, finale))
     holds("the finale's captions ran",
           all(any(line == f"caption: <clr:255,160,40>{text}" for line in output)
               for text in ("Two gibs, one manhack. Somehow, the manhack returned.", "The rebels know its weakness.",

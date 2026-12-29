@@ -35,6 +35,58 @@ class PasserbyProgress(unittest.TestCase):
                     check_passerby_progress(run)
 
 
+class ManhackEvidence(unittest.TestCase):
+    def test_timeline_frames_and_sample_ticks_use_their_own_clocks(self):
+        samples = [{"label": "ready", "host_tick": 600, "frame": [1280, 720], "gameplay": {"time": 8.6699998}},
+                   {"label": "cleared", "host_tick": 3700, "gameplay": {"time": 55.17}},
+                   {"label": "rebel_engagement", "host_tick": 4170, "gameplay": None}]
+        entries = [{"id": name, "event": event, "frame": frame, "active_s": elapsed, "session_s": 99}
+                   for name, event, frame, elapsed in (("trash_talk", "unlock", 81, 52.155),
+                                                       ("lure", "complete", 91, 60.15),
+                                                       ("defeat", "complete", 134, 63.765))]
+        sim = {"samples": samples, "debug_objectives": {"timeline": {"entries": entries}}}
+        run = Run("test_manhacks", 0, {"render": {"frames": 285, "simulation": sim}}, "", None)
+        summary = replays.manhack_timing(run)
+        self.assertIn("trash_talk.unlock=81/52.155 lure.complete=91/60.150 defeat.complete=134/63.765", summary)
+        self.assertIn("ready=600/8.670 cleared=3700/55.170 rebel_engagement=4170/? finale=?/?", summary)
+
+    @patch("builtins.print")
+    def test_hover_keeps_strict_limits_and_reports_both_actors(self, log):
+        spawns = [{"entity": n, "request": {"name": "mh_trash_fallback"},
+                   "placement": {"origin": [-3506, -916, 84]}} for n in (1, 2)]
+        actors = {str(n): {"npc": {"activity": "ACT_FLY"}, "origin": [0, 0, 95]} for n in (1, 2)}
+        cleared = {"npc_spawns": spawns, "ai": {"actors": actors}}
+        replays.check_manhack_hover(cleared)
+        for item, change in ((actors["2"], {"origin": [0, 0, 94]}),
+                             (actors["2"]["npc"], {"activity": "idle"}),
+                             (spawns[1]["placement"], {"origin": [-3566, -916, 84]}),
+                             (actors, {"2": {}})):
+            with self.subTest(change=change), patch.dict(item, change), self.assertRaises(Failure):
+                replays.check_manhack_hover(cleared)
+            self.assertIn("rise=11.00", log.call_args.args[0])
+            self.assertIn(", 2 ", log.call_args.args[0])
+
+    @patch("builtins.print")
+    def test_seats_keep_distinct_hints_loaded_clips_and_strict_movement(self, log):
+        actors = {str(n): {"weapon": None, "origin": [25, 0, 0], "npc": {"schedule": "wait"},
+                          "class": {"Humanoid": {"actbusy": {"busy": True, "enabled": True,
+                                                             "hint": {"entity": n}}}}} for n in (1, 2)}
+        clips = [{"entity": n, "animation": "D1_T02_Plaza_Sit", "clip_loaded": True,
+                  "origin": [25, n, 0]} for n in (1, 2)]
+        finale = {"ai": {"actors": actors}, "animations": clips}
+        engagement = {"actors": {key: {"origin": [0, 0, 0]} for key in actors}}
+        self.assertEqual(replays.check_manhack_seats([1, 2], engagement, finale), {1: [25, 1, 0], 2: [25, 2, 0]})
+        busy = actors["2"]["class"]["Humanoid"]["actbusy"]
+        for item, change in ((actors["2"], {"origin": [24, 0, 0]}), (actors["2"], {"weapon": "held"}),
+                             (busy, {"enabled": False}), (busy, {"busy": False}), (busy, {"hint": {"entity": 1}}),
+                             (clips[1], {"clip_loaded": False}), (clips[1], {"animation": "stand"}),
+                             (finale, {"animations": clips[:1]}), (busy, {"hint": None, "forced": True})):
+            with self.subTest(change=change), patch.dict(item, change), self.assertRaises(Failure):
+                replays.check_manhack_seats([1, 2], engagement, finale)
+            self.assertIn("2 wait", log.call_args.args[0])
+        self.assertIn("hint=None forced=True", log.call_args.args[0])
+
+
 class LeftoverPictures(unittest.TestCase):
     def test_a_picture_of_this_run_is_never_a_leftover(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(replays, "OUT", Path(folder)):
