@@ -1,5 +1,21 @@
 # MODLOG
 
+## 2026-12-29 - Installed mouse controls and a repeatable box test
+
+- Agent/model — Codex desktop, `gpt-6.3-astra`, session 94.
+- Changed — The tab-order test lives beside the other focus tests and expects raw input and acceleration
+  on platforms where the installed mouse page enables them. The player shadow test now runs a diagonal
+  walk, sideways push and retreat with the installed station boxes. It checks every tick for a stuck
+  player and checks the final positions. Both box tests locate the same prop by model and position.
+- Why — One test expected the macOS list on Windows. The other was a temporary diagnostic that required
+  private scene data and printed collisions without checking the result.
+- Tested how — On Windows, `cargo test --locked -p <crate> -- --ignored` at `fbffb28c`, with automatic
+  discovery of the installation. Compared the installed mouse resource and the Windows GameUI constructor.
+- Result — All 86 asset tests passed. The two failures above were the only ones in 30 UI and 124 simulation
+  tests. The architecture check passed after moving the focus test.
+- Still open — The replacement tests have not run yet. macOS and ordinary play are **not tested**.
+- Next — Run both corrected tests and finish the other installed suites.
+
 ## 2026-12-29 - Glows and beams are as bright as retail's
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`), session 91. No subagents.

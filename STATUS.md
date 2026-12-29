@@ -1,5 +1,10 @@
 # STATUS
 
+**Session 94** (2026-12-29). Windows owned-install baseline `fbffb28c`, using
+`cargo test --locked -p <crate> -- --ignored`. Assets passed 86/86, UI 29/30, simulation 123/124.
+The installed mouse page enables two more controls off macOS. A temporary collision dump depended
+on private input. Both test repairs await verification. No gameplay changes in these tests.
+
 Every replay and every walk through a map fails by itself (2026-12-29, owner's decision) when its log names something the
 map asks for in vain that `test-inputs/expected/gaps/<map>.json` does not explain. The walks are a group of the replays
 (`GROUP=walks`, nine maps, 10 minutes); they also fail for what did not load, a dead player, no level change, and

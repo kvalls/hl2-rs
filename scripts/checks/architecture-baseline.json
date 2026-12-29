@@ -278,7 +278,7 @@
  "test_files": {
   "crates/hl2-simulation/src/ai/runtime/tests.rs": 2117,
   "crates/hl2-ui/src/console/tests.rs": 4458,
-  "crates/hl2-ui/src/gameui/options/tests.rs": 2839
+  "crates/hl2-ui/src/gameui/options/tests.rs": 2765
  },
  "untested_modules": [
   "crates/hl2-simulation/src/npc_acttables.rs",

@@ -172,3 +172,81 @@ fn focus_rings_enclose_check_boxes_and_mark_tabs_and_sliders() {
     );
     assert!(!boxes(&h).is_empty());
 }
+
+#[test]
+#[ignore = "requires an owned Half-Life 2 installation"]
+fn owned_install_pages_tab_in_reading_order() {
+    let root = source_assets::install::discover().expect("installed game");
+    let vfs = source_assets::vpk::Vfs::mount(&root).unwrap();
+    let res = GameUiResources::load(&vfs);
+    let draft = Draft::new(Config::default());
+    let order = |panel: Panel| -> Vec<String> {
+        let list = layout_widgets(&res, panel, page_rect(), &draft, &draft.config);
+        control_order(&list, &draft.config)
+            .into_iter()
+            .filter_map(|t| match t {
+                Target::Control(i) => Some(list[i].control.name.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    // Left to right, then top to bottom, as the installed pages read.
+    assert_eq!(
+        order(Panel::Mouse),
+        [
+            "ReverseMouse",
+            "MouseFilter",
+            "Slider",
+            "SensitivityLabel",
+            // OptionsSubMouse.res enables both controls on [!$OSX].
+            #[cfg(not(target_os = "macos"))]
+            "MouseRaw",
+            #[cfg(not(target_os = "macos"))]
+            "MouseAccelerationCheckbox",
+            "Autoaim"
+        ]
+    );
+    assert_eq!(
+        order(Panel::Audio),
+        [
+            "SFXSlider",
+            "MusicSlider",
+            "SpeakerSetup",
+            "SoundQuality",
+            "AudioSpokenLanguage",
+            "CloseCaptionCheck",
+            "snd_mute_losefocus",
+            "ThirdPartySoundCredits"
+        ]
+    );
+    assert_eq!(
+        order(Panel::Video),
+        [
+            "Resolution",
+            "DisplayModeCombo",
+            "AspectRatio",
+            "GammaButton",
+            "HudAspectRatio",
+            "AdvancedButton",
+            "HDR",
+            "ThirdPartyVideoCredits"
+        ]
+    );
+    let gamepad = order(Panel::Gamepad);
+    let read: Vec<(f32, f32)> = {
+        let list = layout_widgets(&res, Panel::Gamepad, page_rect(), &draft, &draft.config);
+        gamepad
+            .iter()
+            .map(|n| {
+                let r = list.iter().find(|w| &w.control.name == n).unwrap().rect;
+                (r.y, r.x)
+            })
+            .collect()
+    };
+    assert!(
+        read.windows(2)
+            .all(|w| w[1].0 > w[0].0 + FOCUS_ROW_TOLERANCE
+                || (w[1].0 - w[0].0).abs() <= FOCUS_ROW_TOLERANCE && w[1].1 > w[0].1),
+        "Gamepad reads in rows: {gamepad:?}"
+    );
+}
