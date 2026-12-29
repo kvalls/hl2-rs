@@ -1,5 +1,22 @@
 # MODLOG
 
+## 2026-12-29 - Session 94 validation through 5af80d50
+
+- Agent/model — Codex desktop, `gpt-6.3-astra`, session 94.
+- Changed — Recorded final Windows results and retained the three original installed-suite failures.
+- Why — The first combined build had stopped before any tests with incompatible cached dependencies.
+- Tested how — Ran `cargo test --locked -p hl2-simulation -p hl2-ui -p source-ui -p hl2-bevy -p hl2-debug --lib --bins --tests --no-fail-fast`
+  in a consistent target. Reused the same test executables for ten installed fixtures with
+  `--ignored --test-threads=1`, one crate at a time. Ran `cargo fmt --check`, architecture and
+  strict `cargo clippy --locked` on those five packages with `--all-targets -- -D warnings`.
+- Result — 3,342 passed, 234 ignored. All ten selected installed checks passed, including the
+  two manhack channels, two saved entity cases, both repaired fixtures and standalone debug plugin.
+  The six isolated actor and mine modules passed 94 tests. Architecture, format and Clippy passed.
+- Still open — Actor decisions need live integration. Save slots, menu use and restoration of a
+  complete game are **not tested**. See the controlled package comparisons below for visual gaps.
+  The separate host sprite fixture correction belongs to session 92.
+- Next — Check the water spray fade separately and keep the station comparisons independent.
+
 ## 2026-12-29 - First player touch and a controlled crowbar miss
 
 - Agent/model — Codex desktop, `gpt-6.3-astra`, session 94 including the water reviewer.

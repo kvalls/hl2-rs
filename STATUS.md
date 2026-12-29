@@ -13,7 +13,9 @@ dependency cache. Using a separate clean target, 72 of 73 host tests passed. The
 expects a depth-tested material for three cases that only have glow variants. Session 92 owns
 the fixture correction. Total across six packages before repairs was 320/323.
 The first combined regular build stopped before tests with E0460 for `vmdl` and `cgmath`
-in another mixed cache. The combined retry uses a separate consistent target too.
+in another mixed cache. The combined retry used a separate consistent target. Through `5af80d50`
+the five changed packages passed all 3,342 regular tests (234 ignored), then ten focused
+installed tests in the same binaries. Formatting, strict all-target Clippy and architecture passed.
 The first regular test run through `3b8b0999` passed 1,972 simulation
 and 407 UI tests. Named patches already inherit the script channel. Raw train, engine, message
 and launcher channels and missile sound cleanup have passing simulation tests (DESIGN 14z-z70).
@@ -26,7 +28,7 @@ can now load a Modulate texture. At a fixed eye on `d2_coast_03` the packaged ga
 both showed the scanlines and cleared them on request. The package is brighter. Test the order
 relative to exposure and bloom, the actual zoom and the camera exit separately.
 Dog and antlion maker decisions are isolated. A wet crowbar swing now requests a splash on either
-a hit or a miss. The new host tests, swing tests and save table still await the combined run.
+a hit or a miss. The host mixer tests, swing tests and staged save tests passed.
 DESIGN 14z-z79 sets out save and restore. Common entity state and delayed I/O can be staged together.
 Staging must preserve all slots since SetParent can pick a deleted namesake. It rejects malformed
 global keys before installing them.
