@@ -95,6 +95,7 @@ fn a_train_starts_on_its_first_path_track_and_follows_the_path_at_its_speed() {
         })
     );
     assert!(patches.contains(&PatchOp::Destroy));
+    assert!(scene.sounds.iter().all(|s| s.channel.is_none()));
     assert!(scene
         .sounds
         .iter()
@@ -112,6 +113,43 @@ fn a_train_starts_on_its_first_path_track_and_follows_the_path_at_its_speed() {
     let (point, yaw) = push.carry(Vec3::new(1., 0., 0.));
     assert!(point.distance(Vec3::new(10., 1., 0.)) < 1e-4, "{point}");
     assert!((yaw - 90.).abs() < 1e-3, "{yaw}");
+}
+
+#[test]
+fn raw_train_patches_use_static_and_their_start_and_stop_use_item() {
+    let mut world = line_world();
+    let props = &mut world.entities[4].properties;
+    props.retain(|(key, _)| !matches!(key.as_str(), "MoveSound" | "StopSound"));
+    props.extend([
+        ("MoveSound".into(), "train/moving.Wav".into()),
+        ("StartSound".into(), "train/start.wav".into()),
+        ("StopSound".into(), "train/end.MP3".into()),
+    ]);
+    let mut scene = Scene::new(&world);
+    scene.tick(&world, Vec3::ZERO, 0.015);
+    scene.send(4, "SetSpeed", "1");
+    for _ in 0..30 {
+        scene.tick(&world, Vec3::ZERO, 0.015);
+    }
+    scene.send(4, "Stop", "");
+    for _ in 0..10 {
+        scene.tick(&world, Vec3::ZERO, 0.015);
+    }
+    let heard: Vec<_> = scene
+        .sounds
+        .iter()
+        .map(|s| (s.name.as_str(), s.channel))
+        .collect();
+    assert_eq!(
+        heard,
+        [
+            ("train/start.wav", Some(3)),
+            ("train/moving.Wav", Some(6)),
+            ("train/moving.Wav", Some(6)),
+            ("train/end.MP3", Some(3)),
+        ]
+    );
+    assert_eq!(scene.sounds[2].patch, Some(crate::sounds::PatchOp::Destroy));
 }
 
 #[test]
@@ -188,12 +226,14 @@ fn env_message_shows_its_titles_message_once() {
 }
 
 #[test]
-fn env_message_uses_body_channel_and_fires_output_even_when_removed() {
-    for (radius, level, volume, gain) in [
-        ("0", 50., "0", 1.),
-        ("1", 66., "5", 0.5),
-        ("2", 75., "10", 1.),
-        ("3", 0., "-1", 1.),
+fn env_message_uses_body_for_raw_waves_and_fires_output_even_when_removed() {
+    let wave = "buttons/button3.wav";
+    for (radius, level, volume, gain, cue, channel) in [
+        ("0", 50., "0", 1., wave, Some(4)),
+        ("1", 66., "5", 0.5, wave, Some(4)),
+        ("2", 75., "10", 1., wave, Some(4)),
+        ("3", 0., "-1", 1., wave, Some(4)),
+        ("0", 50., "0", 1., "Test.Button", None),
     ] {
         let world = World {
             entities: vec![
@@ -201,7 +241,7 @@ fn env_message_uses_body_channel_and_fires_output_even_when_removed() {
                     "env_message",
                     "text",
                     &[
-                        ("messagesound", "buttons/button3.wav"),
+                        ("messagesound", cue),
                         ("messageattenuation", radius),
                         ("messagevolume", volume),
                         ("origin", "10 20 30"),
@@ -219,9 +259,9 @@ fn env_message_uses_body_channel_and_fires_output_even_when_removed() {
         assert!(scene.states[0].killed && scene.states[1].killed);
         assert_eq!(scene.sounds.len(), 1);
         let sound = &scene.sounds[0];
-        assert_eq!(sound.name, "buttons/button3.wav");
+        assert_eq!(sound.name, cue);
         assert_eq!(sound.origin, Some(Vec3::new(10., 20., 30.)));
-        assert_eq!(sound.channel, Some(4));
+        assert_eq!(sound.channel, channel);
         assert_eq!(sound.soundlevel, Some(level));
         assert_eq!(sound.volume, Some(gain));
     }

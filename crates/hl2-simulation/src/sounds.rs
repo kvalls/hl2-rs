@@ -339,8 +339,9 @@ pub fn distance_variant_mono(stereo: &[f32], distmix: f32) -> Vec<f32> {
 }
 
 pub fn raw_wave(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    lower.contains(".wav") || lower.contains(".mp3")
+    name.as_bytes().windows(4).any(|s| {
+        s[0] == b'.' && (s.eq_ignore_ascii_case(b".wav") || s.eq_ignore_ascii_case(b".mp3"))
+    })
 }
 
 /// Sound script playback parameters (SDK CSoundParametersInternal). Intervals use their
@@ -368,23 +369,7 @@ impl Default for ScriptParams {
         }
     }
 }
-/// A script `channel`: an SDK soundflags.h name (`CHAN_WEAPON`) or a number.
-fn channel_value(text: &str) -> Option<i32> {
-    const NAMES: [&str; 8] = [
-        "CHAN_AUTO",
-        "CHAN_WEAPON",
-        "CHAN_VOICE",
-        "CHAN_ITEM",
-        "CHAN_BODY",
-        "CHAN_STREAM",
-        "CHAN_STATIC",
-        "CHAN_VOICE2",
-    ];
-    let text = text.trim();
-    (NAMES.iter().position(|n| n.eq_ignore_ascii_case(text)))
-        .map(|i| i as i32)
-        .or_else(|| text.parse().ok())
-}
+
 fn interval_bounds(text: &str) -> Option<(f32, f32)> {
     let values = text
         .split(',')
@@ -466,13 +451,14 @@ fn script_params(entry: &source_assets::keyvalues::Entry) -> ScriptParams {
             "attenuation" => {
                 params.soundlevel = attenuation_soundlevel(text).unwrap_or(params.soundlevel)
             }
-            "channel" => params.channel = channel_value(text).unwrap_or(params.channel),
+            "channel" => params.channel = channels::script(text).unwrap_or(params.channel),
             _ => {}
         }
     }
     params
 }
 
+pub(crate) mod channels;
 pub mod dsp;
 mod library_state;
 pub mod mixers;

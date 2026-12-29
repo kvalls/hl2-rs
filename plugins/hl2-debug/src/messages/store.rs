@@ -133,6 +133,7 @@ pub(crate) fn private_directory(path: &Path) -> io::Result<()> {
 }
 
 /// Makes such a folder, or accepts the one that is there.
+#[cfg(feature = "bevy")]
 pub(crate) fn ensure_private_directory(path: &Path) -> io::Result<()> {
     match private_directory(path) {
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {

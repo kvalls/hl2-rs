@@ -4,6 +4,7 @@
 //! traits. Every behavior here is "SDK behavior, retail not compared".
 pub mod actbusy;
 pub mod ally_speech;
+pub mod antlion;
 pub mod assault;
 pub mod attack_helicopter;
 pub mod barnacle;
@@ -12,6 +13,7 @@ pub mod bird;
 pub mod combine_camera;
 pub mod conditions;
 pub mod default_schedules;
+pub mod dog;
 pub mod dropship;
 pub mod efficiency;
 pub mod enemy_choice;
@@ -26,6 +28,7 @@ pub mod line_of_fire;
 pub mod manhack;
 pub mod memory;
 pub mod metropolice;
+pub mod monk;
 pub mod moveshoot;
 pub mod police;
 pub mod relationships;
@@ -33,13 +36,16 @@ pub mod runtime;
 pub mod scanner;
 pub mod schedule;
 pub mod senses;
+pub mod sniper;
 pub mod spawn;
 pub mod squad;
 pub mod standoff;
 pub mod state;
+pub mod strider;
 pub mod talker;
 pub mod track_pather;
 pub mod turn;
+pub mod turret;
 pub mod zombie;
 
 /// The next number in [0, 1) of a class's own dice.

@@ -3,10 +3,10 @@
 //! SF_GLOBAL_SET only adds its initial state when the name is not in the table yet.
 //! Names are matched without case.
 use modkit_core::{Entity, World};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GlobalState {
     Off,
     On,
@@ -22,7 +22,8 @@ impl GlobalState {
     }
 }
 
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Globals {
     table: BTreeMap<String, (GlobalState, i32)>,
 }

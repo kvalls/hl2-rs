@@ -67,6 +67,52 @@ and frame-driven plugin work. It does not prove replay determinism.
 
 ## Previous checks
 
+**Session 94** (2026-12-29). Windows owned-install baseline `fbffb28c`, using
+`cargo test --locked -p <crate> -- --ignored`. Assets passed 86/86, UI 29/30, simulation 123/124.
+The installed mouse page enables two more controls off macOS. A temporary collision dump depended
+on private input. Both repaired tests passed on `9af1884c` without changing gameplay. The focused
+installed tests also passed for two coast thumpers, scripted group goals, the binocular material
+and all three teleporter overlays. The UI toolkit passed 174 tests.
+Map extensions passed 9/9. The debug plugin passed 1/1 with an unused Bevy-only helper warning.
+The first installed host build was stopped during dependency compilation under memory pressure.
+The second failed before testing with E0463 for `bevy_tasks` while compiling `bevy_ecs` in a mixed
+dependency cache. Using a separate clean target, 72 of 73 host tests passed. The sprite test
+expects a depth-tested material for three cases that only have glow variants. Session 92 owns
+the fixture correction. Total across six packages before repairs was 320/323.
+The first combined regular build stopped before tests with E0460 for `vmdl` and `cgmath`
+in another mixed cache. The combined retry used a separate consistent target. Through `5af80d50`
+the five changed packages passed all 3,342 regular tests (234 ignored), then ten focused
+installed tests in the same binaries. Formatting, strict all-target Clippy and architecture passed.
+The first regular test run through `3b8b0999` passed 1,972 simulation
+and 407 UI tests. Named patches already inherit the script channel. Raw train, engine, message
+and launcher channels and missile sound cleanup have passing simulation tests (DESIGN 14z-z70).
+Antlion and hopper decisions now have isolated modules (14z-z71 and z72). Both still need runtime
+integration. Named shadow input dispatch passed its test. No new map is cleared.
+Monk, turret, strider and sniper decisions also remain isolated. Existing wheel, dropship and
+gunship implementations supersede the earlier drafts. Scripted runs now check hint groups after
+a failed name lookup. Safe zones and thumper decisions have no live callers. Binocular overlays
+can now load a Modulate texture. At a fixed eye on `d2_coast_03` the packaged game and retail
+both showed the scanlines and cleared them on request. The package is brighter. Test the order
+relative to exposure and bloom, the actual zoom and the camera exit separately.
+Dog and antlion maker decisions are isolated. A wet crowbar swing now requests a splash on either
+a hit or a miss. The host mixer tests, swing tests and staged save tests passed.
+DESIGN 14z-z79 sets out save and restore. Common entity state and delayed I/O can be staged together.
+Staging must preserve all slots since SetParent can pick a deleted namesake. It rejects malformed
+global keys before installing them.
+The staged scene now arms the saved-game reason for surviving logic autos. No installed campaign
+auto has an `OnLoadGame` connection. Recurring and spent `OnMapSpawn` actions still matter.
+Autosave, first player touch and reload decisions have no live callers. No save command, slot,
+map load or UI is enabled.
+Release code `cbd37e0a` passed audio-scenes, entities-weapons, crowbar-surfaces and the packaged
+Station 03, 04 and 05 walk checks. Station 03 still gave up on the break-in after nine seconds
+at step 22. Known gaps include autosave, portal inputs and scene targets. No map is cleared here.
+At eye (3608, 1576, −437) looking down 45 degrees on `d1_canals_06`, a missed crowbar swing
+produced a splash in the package and retail. A dry miss 20 units higher in the package had no
+splash or splash cue. The first one-frame retail input produced no visible swing. A six-frame
+press did. The package spray has a much brighter center and more visible straight edges.
+The eight spray particles lack the near fade from 16 to 64 units of forward depth. Test its
+effect separately without changing the ripple or the streaks.
+
 Every replay and every walk through a map fails by itself (2026-12-29, owner's decision) when its log names something the
 map asks for in vain that `test-inputs/expected/gaps/<map>.json` does not explain. The walks are a group of the replays
 (`GROUP=walks`, nine maps, 10 minutes); they also fail for what did not load, a dead player, no level change, and

@@ -131,7 +131,9 @@ impl AiRuntime {
         let goal = if goal_name.eq_ignore_ascii_case("!player") {
             Some((PLAYER, player_feet))
         } else {
-            named(world, goal_name).map(|id| (id, place(world, scene, id)))
+            named(world, goal_name)
+                .or_else(|| self.run_goal_hint(world, scene, e, goal_name))
+                .map(|id| (id, place(world, scene, id)))
         };
         let Some(goal) = goal else {
             return self.unknown_goal(format!("aiscripted goal {goal_name}"));
@@ -139,6 +141,36 @@ impl AiRuntime {
         for id in targets {
             self.start_scripted_schedule(e, id, goal, scene.time);
         }
+    }
+
+    /// StartSchedule can fall back to a hint group for a run. It searches by position
+    /// without an NPC, so there is no busy activity, state, range or nearest-node filter.
+    /// Use the first available ground hint until the shared recent-hint cache exists.
+    fn run_goal_hint(
+        &self,
+        world: &World,
+        scene: &Scene,
+        script: &modkit_core::Entity,
+        group: &str,
+    ) -> Option<usize> {
+        if group.trim().is_empty()
+            || Order::new(integer(script, "schedule")) != Some(Order::Go { run: true })
+        {
+            return None;
+        }
+        let hint = self.busy_hints.iter().find(|h| {
+            h.group.eq_ignore_ascii_case(group)
+                && !h.disabled
+                && scene.states.get(h.entity).is_some_and(|s| !s.killed)
+                && !self.hint_locks.contains_key(&h.entity)
+        })?;
+        // A classname is also an entity lookup in Source. Do not mask an unresolved
+        // class destination with a group of the same name.
+        (!world
+            .entities
+            .iter()
+            .any(|e| e.class().eq_ignore_ascii_case(group)))
+        .then_some(hint.entity)
     }
 
     /// CAI_ScriptedSchedule::StartSchedule: forcestate first, then the goal as the enemy, then
@@ -276,3 +308,6 @@ impl AiRuntime {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

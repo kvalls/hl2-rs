@@ -4398,7 +4398,12 @@ Source SDK 2013 and the installed maps; the server's strings name the key. Not c
 
 14z-z37. What the map lays over the view and changes on its models (2026-12-26)
 
-- `env_screenoverlay` (`entities/screen_overlay.rs`): StartOverlays, StopOverlays, SwitchOverlay; each material for its time, the last until it is stopped; a second overlay waits for the first to be stopped, as in the client. The picture (`hud/overlays/materials.rs`) lies over the 3D view after the fade and before the HUD, added to it, in the frames and the `$color` of its material and scaled by the exposure. The three of the teleporter (61 frames each) are read with the map. Differences: drawn after bloom, where Source draws it before; `Modulate` materials (the binoculars of d2_coast_03) are not drawn.
+- `env_screenoverlay` (`entities/screen_overlay.rs`) accepts StartOverlays, StopOverlays and SwitchOverlay.
+  Each material runs for its duration and the last stays until stopped. A second overlay waits for the first
+  to stop. The picture (`hud/overlays/materials.rs`) lies over the 3D view after the fade and before the HUD.
+  The teleporter's three additive materials (61 frames each) use their own `$color` and the exposure. The
+  binoculars in `d2_coast_03` use a separate `Modulate` blend (14z-z78). Both paths draw after bloom.
+  Source draws the overlay before bloom.
 - `material_modify_control` (`entities/material_control.rs`): SetMaterialVar on `$frame`, the only variable the campaign sets; all frames of a MaterialModify picture are loaded, and the parent's draws show the one that is set (the eye scanner and the small teleporter in Kleiner's lab, also in d3_c17_01).
 
 Source SDK 2013 and the installed maps and materials. **Not seen in the game yet.** Cost: nothing without the entities; else one lookup per such draw and frame, and one more quad while an overlay shows.
@@ -4563,6 +4568,277 @@ sample tick, placement, height and seat assertion. If the slower control holds, 
 the default only for this check, as allowed by step 1b. Print the effective speed and
 keep explicit `TIMESCALE` values for reproductions. Preserve the failing run. Any missed
 seat remains a failure. This does not impose a deterministic frame clock on the host.
+
+14z-z70. Sound script channels and raw waves (2026-12-29)
+
+Source SDK `game/shared/soundenvelope.cpp` and `game/shared/SoundEmitterSystem.cpp` resolve a named cue's channel
+from its script. A raw WAV or MP3 keeps the channel supplied by the caller. The installed server's patch initialization,
+train updates and vehicle loop creation agree. Keep the existing lookup in the host, including a script that chooses
+`CHAN_AUTO`. Give the simulation one way to express a raw-wave fallback, next to the script channel names.
+
+- A train's raw movement and a vehicle's raw engine use `CHAN_STATIC`. A train's start and stop cues use `CHAN_ITEM`
+  for raw waves. Raw launch sounds use `CHAN_WEAPON`, flight and message sounds `CHAN_BODY`. Stop a missile's flight sound by
+  emitter and cue on impact or removal beyond the world bounds. Keep the one-second repeat interval.
+- For ordinary sounds with a matching stop, keep raw brush door motion and arrivals on `CHAN_STATIC`,
+  linear movers on `CHAN_BODY`, handle sounds on `CHAN_ITEM` and vehicle skids on `CHAN_VOICE`.
+  The raw fallback belongs to the individual call. A crash or prop door movement takes a different path.
+  Check two projectiles sharing a cue with one launcher, repeating and stopping one within a frame.
+  Playback from a wave's loop marker and stopping at an intermediate mover position are separate work.
+- Named patches already pass through the host's script lookup. This covers manhacks, scanners, the three zombie
+  families, helicopters, gunships, dropships, airboat motor and gun, leeches, healing, flames, canisters, swimming,
+  flares, the gravity gun, energy balls, chopper bombs and physics scrapes. Wall chargers emit and stop a normal
+  named sound. Check volume scaling separately, since scrapes already include the script multiplier twice.
+- Test mixed-case raw extensions and named cues, including automatic channel selection, train start and end,
+  vehicle crossfade, launcher impact and message output. Check installed station inputs before changing callers.
+  Leave the channel allocator, mixer and station actors alone.
+
+14z-z71. Test the antlion decisions in isolation (2026-12-29)
+
+Adapt the existing antlion module to the current `Behavior` interface. Keep its schedules in a
+child module. The only shared change is the module declaration. Leave registration, map inputs,
+movement, damage, playback and presentation untouched so the station comparisons can continue.
+
+Check the schedules, simulated motor and transitions with `cargo test --locked -p hl2-simulation
+--lib ai::antlion`. Include repeated wing and activity changes, silence, and the independence of
+the two looping sound requests. Compare with Source SDK `game/server/hl2/npc_antlion.cpp` and
+the installed server's static behavior. These tests cover decisions and requests only. Runtime
+integration needs separate checks for landing, impacts, navigation and sound playback.
+
+14z-z72. Hopper mine decisions (2026-12-29)
+
+The eight City 17 maps with `combine_mine` contain 49 authored hoppers. Source SDK
+`game/server/hl2/combine_mine.cpp` describes how they settle, warn, jump and respond to
+the gravity gun. A static check of the retail server confirms the warning and trigger
+distances, the delays and the different hop for `Modification` 1.
+
+- Keep the decisions in `hl2-simulation::hoppers`. A caller supplies time, support,
+  nearby characters and contacts. The mine records its state and requests effects.
+  At takeoff use the current velocity of the character that triggered the mine.
+- Test the state transitions in isolation, including the exact distance and time
+  boundaries, the first silent lock, a grab released too early and a blocked hop.
+  Check both kinds of mine and the class aliases.
+- This step adds no scene updates. Body creation, target queries, touch delivery,
+  gravity gun and input routing, sounds, visuals and explosions need a separate
+  integration and a comparison in both games. Roller mines are a different class.
+
+14z-z73. Check the monk's decisions separately from the actor (2026-12-29)
+
+Keep the existing monk decisions and schedule definitions together in `ai/monk.rs`.
+Use an isolated context for enemy distance, height, danger, ammunition and aim.
+Leave the shared humanoid, weapons, speech, map inputs and schedule registration unchanged.
+
+Compare the thresholds with Source SDK `game/server/hl2/npc_monk.cpp` and static server
+evidence. Run `cargo test --locked -p hl2-simulation --lib ai::monk` for the retreat and
+reload boundaries, gun stance, zombie counts, default aim probability, a failed retreat
+and schedule parsing. A separate integration needs to check timed walking, weapon
+ownership, firing events and speech in the game.
+
+14z-z74. Floor and ceiling turret decisions (Session 94, 2026-12-29)
+
+Keep the two turrets in one engine-free decision module. Supply the current target, muzzle, body, carrying
+state and animation progress. Emit requests for motion, sounds, shots and entity outputs. A return to rest
+must wait for the caller's facing result before closing. Share enemy memory and cone math with existing NPCs.
+Leave the camera motor and its pose interpolation alone. This step has no runtime dispatch.
+
+- Check Source SDK `game/server/hl2/npc_turret_floor.cpp` and `npc_turret_ceiling.cpp` against the installed
+  server's spawn, search, firing and self-destruct routines. Cover the initial delay, a floor unit starting
+  on its side, a ceiling unit's different acquisition and empty-gun sounds and the stopped alarm before a new pitch.
+- Test both classes on synthetic ticks with controlled muzzle poses, visibility, ammunition, animation and inputs.
+  Integration still needs actual attachments, target selection, collision and damage handling, sounds and outputs.
+  Compare activation, firing and shutdown at matching times in a package and retail when those hooks exist.
+
+14z-z75. Isolated strider decisions (2026-12-29)
+
+- Keep the strider's posture, walk calculations, weapon decisions and damage rules
+  under `ai::strider`. Exercise them with supplied observations and synthetic time.
+  Leave the existing model, scanner, motor, template and schedule paths alone.
+  The station's scripted walk must continue to use its existing code.
+- Source SDK `game/server/hl2/npc_strider.cpp` and a static check of the retail
+  server show that the minigun schedules its next round from the actual shot time.
+  Add the base game's 200 ms interval as an integer duration. Compare the resulting
+  deadline to simulation time so rounding cannot push a round into the next think.
+- Test the instant before and at the deadline, late thinks, sustained fire and the
+  pause after three rounds on a lone player. Check the existing posture, corner,
+  damage and foot event cases in isolation. Runtime inputs, targeting, collision,
+  effects and scripted movement need separate integration and comparison in both games.
+
+14z-z76. Sniper decisions and task deadlines (2026-12-29)
+
+- Keep the sniper's decisions, sweep targets and bullet flight in `ai::sniper`.
+  The caller supplies character observations and traces. The module requests
+  effects and reports bullet contacts. Existing model selection, relationships
+  and player damage rules stay in their owners.
+- Separate the time of a think from the completion of a task. Source SDK
+  `game/server/hl2/proto_sniper.cpp` gives a decoy two seconds of laser paint.
+  The base NPC in `game/server/ai_basenpc.cpp` rounds the wait up to tenths of
+  a second and checks the deadline against the current time. A static check of
+  the retail server confirms those rules. The first think that reaches the
+  deadline may finish the task.
+- Test the instant before and at the deadline, a fractional wait, the first
+  eligible decoy shot in 15 ms ticks, and the existing sweep and bullet cases.
+  Scene input routing, world queries, hit application, presentation and a
+  comparison in both games remain separate work.
+
+14z-z77. Scripted runs to hint groups (2026-12-29)
+
+For `aiscripted_schedule` order 2, try a nonempty `goalent` as a ground hint group
+when no entity has that name or class. Preserve player and named destinations and the
+shared path-corner lookup. The Source SDK in `game/server/scripted.cpp` and the installed
+server's static behavior allow hints of any type, including type zero. Reuse the live
+hint records and locks. Take the first available group member in map order, skipping
+disabled, removed and occupied nodes. The native recent-hint cache and reuse delay
+remain open. Leave other orders, busy selection and actor matching unchanged.
+
+Test a group run with several actors, precedence, unavailable nodes, missing targets
+and path orders. Read only the installed entity lumps for the six station maps and
+three City 17 maps to check which schedules need a group. Check movement separately
+when campaign comparisons reach these maps.
+
+14z-z77b. Combat busy goals and safe zones (2026-12-29)
+
+For type 1 busy goals, collect every named volume's world bounds on enable or restore, including disabled triggers (Source SDK `game/server/hl2/ai_behavior_actbusy.cpp`). An active NPC whose center lies strictly inside blocks a fresh selection if the actor hates or fears it or the relationship is in error. Damage to the actor or its player squadmate from inside signals awareness and defers selection for four seconds. Keep the bounds separate from each actor's deadline. Test the six faces, overlapping and disabled volumes, dispositions, damage, expiry and the forced, busy and exit exceptions in `ai/actbusy/safe_zones.rs`. Leave scheduling, damage delivery and ordinary goals unchanged until the host can supply live bounds and attacker identities.
+
+14z-z77c. Thumper motor and strikes in isolation (2026-12-29)
+
+- Keep `prop_thumper` decisions in the simulation. Supply the selected idle clip,
+  initial rate and simulation time. Advance the clip at the previous rate before
+  changing the motor. Source SDK `game/server/hl2/prop_thumper.cpp` describes
+  the order. The retail server uses the instance radius for each strike.
+- Read named strikes through `Clip::events_between`. The client animation already
+  owns the top sound. Keep one named motor patch and let its script choose the
+  channel. Switch the repellant with power even while the motor coasts.
+- Test coast map keys, startup, shutdown, loop boundaries, missing attachments,
+  the hit and output threshold, and the separate origins of the AI sound and
+  shake. Entity registration, model placement, collision, active antlions and
+  live timing in both games need separate work. Leave station behavior alone.
+
+14z-z77d. Antlion maker pool and placement decisions (2026-12-29)
+
+Keep the decisions for `npc_antlion_template_maker` in a separate simulation module.
+Use Source SDK `game/server/hl2/antlion_maker.cpp`, the installed server's static behavior
+and authored maker settings to check the pool timer, clamped adjustments, live limit,
+ordinary template fallback, near-target checks and grouped burrow hint selection.
+Reuse entity field parsing and the existing hint records. Feed the decisions synthetic
+availability, ground and clearance observations. Test the boundaries in isolation.
+
+Leave the input dispatcher, ordinary makers and actors unchanged. A later integration
+needs the target handles and movement, visibility and collision queries, shared hint
+reuse deadlines, thumper exclusion, child ownership, reservation and refund across
+deferred copies, death outputs, and checks of actual spawns on the coast.
+
+14z-z77e. Dog's pickup and throw requests (2026-12-29)
+
+Separate Dog's requests from movement and prop ownership in `ai/dog.rs` (Source SDK `game/server/hl2/npc_dog.cpp`). An explicit name can select a roller mine. An unnamed search chooses the nearest eligible physics prop by horizontal Manhattan distance. On a replacement, report any required release before the host searches again. Test the distinction between tracking and holding an object, the caller of a player pickup, wait and catch modes, throw settings and timer resets. Leave input delivery and actor execution unchanged until the host can move, attach, release and throw the actual bodies, consume animation event options and fire outputs at the correct times.
+
+14z-z77f. Crowbar entry into water (2026-12-29)
+
+- Check the segment from the swing origin to the actual hit or, for a miss,
+  the full reach. Source SDK `game/server/basebludgeonweapon.cpp` and the
+  retail server's static water check require a dry start and wet endpoint.
+  At the first crossing request a scale-eight splash through the existing
+  water and slime effect and sound path.
+- Wet hits retain damage, trigger attacks and ammo crate use. Keep the existing
+  order of crate use before the host's decision to draw and sound a dry impact.
+  Leave bullet traces and their splash selection unchanged.
+- Test dry and wet swings, misses beyond the shortened hull, blockers, slime,
+  the absence of duplicate impacts and the crate path. Compare actual timing,
+  sound and appearance separately in the packaged and installed games.
+
+14z-z78. Textured screen modulation (Session 94, 2026-12-29)
+
+The binoculars in `d2_coast_03` use a coloured `Modulate` overlay with `$mod2x 1`. Its channels can brighten
+as well as darken the view. Keep the existing overlay timing and the draw between the fade and the HUD.
+
+- Read the material and prepare its texture on the map worker. Source SDK `materialsystem/stdshaders/modulate_dx9.cpp`
+  and `modulate_ps2x.fxc` mix from half grey by the tinted texel's alpha, then multiply the frame once or twice.
+  The installed shader setup also selects these two blends. Neither exposure nor `$additive` scales this product.
+- Use one textured full-viewport quad and cache its material for the life of the map. The HUD blends in linear light.
+  Approximate the display-space product at display brightness 0.3 as in `source.wesl`. Store half the linear
+  multiplier in display encoding for the existing HUD shader. Adding both products of source and destination
+  permits gains through 2. Stronger gains clamp, and filtering after conversion can change the edges.
+- Test neutral, tinted and transparent texels, the full viewport with a narrower HUD, material reuse and separation
+  from flat fades. Load the installed binoculars and all three existing teleporter pictures. Compare a packaged
+  start and stop with the same view in retail before claiming visual parity.
+
+14z-z79. Restoring a saved game (2026-12-29, plan)
+
+Resume at a completed simulation tick. A saved game must preserve what a player can do next, including
+an input due on the next tick, a spent output and a dead actor. The first target is a round trip within
+one map in the same game and build. Use a versioned HL2-RS format in the application's writable data.
+Leave the installed game's save directory alone. Reading or writing native save files is outside this plan.
+
+**What to preserve.** Source SDK `game/shared/saverestore.cpp` distinguishes entity references, times,
+ticks, positions and ordinary values. `game/server/gameinterface.cpp` restores entities before dependent
+blocks and finishes with a post-restore pass. `game/server/cbase.cpp` keeps delayed I/O and its participants.
+The same map may contain runtime spawns, multiple entities with the same name and deleted entities whose
+old slots still matter. A Hammer ID or a target name alone cannot identify a saved object.
+
+1. In `hl2-simulation`, start with owned data for the format version, game, map, tick, simulation clock,
+   an entity table and delayed I/O. Use save-local indices, with explicit player and absent references.
+   Keep a named target unresolved until delivery. Convert a direct target to a reference and remap it
+   along with caller and activator. Keep input, parameter, output identity where available, opener position,
+   sequence counter and ordering at equal deadlines. Save deadlines relative to the snapshot clock,
+   including overdue work. Preserve special timer values separately. Validate references and arithmetic
+   before producing a queue. This step has no connection to live map loads or the menu.
+2. Add capture and restore in pairs by owner. Snapshot after the complete fixed step and before consuming
+   the next input. Include the entity creation records, killed slots, parents, transforms, remaining output
+   uses, globals and map-local clocks first. Then cover the player, weapons and inventory, physics bodies,
+   constraints and contacts, NPC tasks, random state, scenes, timers, projectiles, vehicles, effects and
+   sustained sound state. Preserve each system's clock domain. Rebuild handles, queries and derived caches.
+   Do not serialize host objects or replay transient one-shot requests. Reject an unsupported active system
+   before replacing a good slot. Track per-system coverage with fixtures.
+3. Let the host encode, bound and validate the snapshot on a worker. For a write, use a temporary sibling
+   and replace the selected slot only after success. Scope slots by game. Reject an unknown version, a
+   different game or map revision, corrupt data and oversized counts before installing anything. For a
+   load, stage the map, assets, entity slots and dependent systems separately. Resolve links in a second
+   pass. Keep the current world, clocks, input and pending requests intact on failure. Swap only after
+   validation, before any presentation of the new world. Bypass transition carry and fresh-map spawning.
+   A surviving eligible `logic_auto` thinks after 0.2 s, firing `OnLoadGame` then `OnMapSpawn`, respecting its
+   global gate and fire-once flag (Source SDK `game/server/logicauto.cpp`).
+4. Route `logic_autosave` through the same writer. In SDK `game/server/logicentities.cpp` and the installed
+   server's static control flow, ordinary Save requests a save directly. SaveDangerous first considers
+   promotion of a live earlier candidate, then checks the minimum health to take a new one. Keep the
+   candidate separate until the deadline and the second health check. Test death, expiry, overlap and
+   failed writes. Keep automatic transition saves separate. For `player_loadsaved`, implement the fade,
+   hold, freeze and delayed reload in `game/server/player.cpp` against the last committed usable slot.
+5. After a successful headless round trip, expose the existing load and save commands through GameUI.
+   Retain the selected game's menu argument, use installed strings, reuse the dialog and focus controls,
+   and gate saving on an eligible running game. Cover cancellation, overwrite, empty lists, invalid saves
+   and errors without losing the paused session.
+
+**Touch saves.** In single player a `trigger_autosave` consumes the first player touch, including a
+failed health check. A zero DangerousTimer requests an ordinary save. A nonzero timer uses the shared
+dangerous candidate, retaining its current commit threshold (Source SDK `game/server/triggers.cpp`).
+Represent NewLevelUnit as an ordered request for the game's own transition history even if health
+blocks a new capture. Test overlaps, low health, repeated touches and ordinary saves in isolation.
+Keep live trigger routing disabled until state coverage and the writer are ready.
+
+**Entity table checkpoint.** Keep authored slots in map order, with runtime creation records after
+them, including deleted slots. Preserve repeated key/value pairs and the exact slot for each parent.
+Stage the records in a separate world before applying the common state. Verify every definition and
+the whole parent graph first. Reject cycles and invalid or missing references. Restore local offsets
+without consulting the current pose and discard cached attachment frames. Restore globals, transforms,
+visibility, collision flags, counter values, outputs and delayed inputs together. Preserve slot order
+even for deleted runtime objects. Named, class and wildcard inputs visit objects in world order,
+and SetParent looks up the first name match before checking liveness. Test a deleted parent sharing
+a live parent's name, two same-name relays writing to one counter, a deleted caller
+with a pending event and late validation failures leaving the destination unchanged. Require all
+destination slots to be covered and reserve the high bit of the saved sequence counter for growth
+after a restore. This block does not yet support resuming a live map.
+
+**Activation after staging.** On successful installation of the entity block into an isolated scene,
+arm the existing logic-auto think at the destination clock plus 0.2 s, with the saved-game reason.
+Reuse the candidate's existing black hold. A failed stage leaves the original schedule untouched.
+Check the reason, global gate and output order synthetically. In the 69 installed campaign maps no
+`logic_auto` has an `OnLoadGame` connection. For an installed check, compare the recurring and spent
+`OnMapSpawn` connections on the same Hammer ID in `d1_town_02` and `d1_town_02a`. In the latter the
+fire-once auto should have been removed entirely. This step does not select a slot or enter a map.
+
+**Acceptance.** Compare an uninterrupted run against save, fresh process, restore and identical subsequent
+inputs. Compare tick state, delayed event order, actor and prop state, health, inventory, view and sound
+starts. Include a moving parent, a removed template child, two same-time events, an exhausted output and
+a failed load during pause. Compare autosave and delayed reload timing with the installed game before
+enabling them. No station behavior changes while the initial data model is under test.
 
 ## Paused: private decompilation coverage (passes01-14 record)
 

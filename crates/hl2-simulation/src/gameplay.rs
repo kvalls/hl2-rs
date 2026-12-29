@@ -19,6 +19,7 @@ mod health;
 pub(crate) mod hits;
 mod melee;
 use melee::melee_trace;
+pub use melee::ClubImpact;
 mod precache;
 mod rebase;
 mod strip;
@@ -298,8 +299,8 @@ pub struct Inventory {
     #[serde(skip)]
     pub muzzle_flash_count: u64,
     #[serde(skip)]
-    /// Bullet/melee hits with whether melee and the shot direction.
-    pub impacts: Vec<(crate::physics::RayHit, bool, Vec3)>,
+    /// Trace hits, club effects when applicable and the shot direction.
+    pub impacts: Vec<(crate::physics::RayHit, Option<ClubImpact>, Vec3)>,
     /// TraceBleed world hits and their blood color this tick.
     #[serde(skip)]
     pub blood: Vec<(crate::physics::RayHit, BloodColor)>,
@@ -990,9 +991,9 @@ impl Inventory {
                     }
                     self.tracer_count = self.tracer_count.wrapping_add(1);
                 }
-                // The client's impact (or RagdollImpact for a miss) also strikes the
-                // client ragdolls along the shot; a missed club swing has no impact.
-                if !melee || hit.is_some() {
+                // A bullet may move client ragdolls even when it misses.
+                // ClubImpact handles this for dry melee hits only.
+                if !melee {
                     scene.ragdoll_impacts.push(crate::ragdolls::Impact::Shot {
                         start: eye,
                         end: hit
@@ -1411,7 +1412,7 @@ impl Inventory {
         melee: bool,
         eye: Vec3,
     ) {
-        // Swing sends ACT_VM_HITCENTER for any traced hit, a refusing friend included.
+        let club = melee.then(|| ClubImpact::new(scene, eye, hit.position));
         if melee {
             self.send_activity(world, weapon, "ACT_VM_HITCENTER", scene.time);
         }
@@ -1439,10 +1440,9 @@ impl Inventory {
             self.blood = blood;
             return;
         }
-        // SDK UTIL_ImpactTrace: every bullet and player-crowbar hit plays the hit surface's
-        // impact sound (Impacts::add). The player crowbar has no melee_hit cue of its own;
-        // WeaponSound(MELEE_HIT) is the NPC-operator path.
-        self.impacts.push((hit, melee, direction));
+        // The host handles surface sounds and decals when it drains the queue.
+        // Only NPC operators play a separate MELEE_HIT weapon cue.
+        self.impacts.push((hit, club, direction));
         // CBasePlayer::DoImpactEffect -> the active weapon's: the AR2 adds AR2Impact at
         // endpos + normal before the base impact.
         if weapon.class == "weapon_ar2" && !melee {

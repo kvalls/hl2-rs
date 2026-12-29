@@ -1,6 +1,6 @@
 //! Steering and contact for npc_launcher missiles.
 use super::{Homing, Projectile, ProjectileKind};
-use crate::{entities::Scene, physics::Physics};
+use crate::{entities::Scene, physics::Physics, sounds::channels};
 use glam::Vec3;
 use modkit_core::World;
 
@@ -32,6 +32,7 @@ fn fly_sound_tick(projectile: &mut Projectile, scene: &mut Scene) {
         if let Some(sound) = &projectile.fly_sound {
             scene.sounds.push(crate::sounds::SoundRequest {
                 origin: Some(projectile.position),
+                channel: channels::raw(sound, channels::BODY),
                 emitter: Some(crate::sounds::projectile_emitter(projectile.id)),
                 ..sound.clone().into()
             });

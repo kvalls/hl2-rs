@@ -18,16 +18,25 @@ pub struct Parent {
     followed: Option<Followed>,
 }
 
-#[cfg(test)]
 impl Parent {
-    pub(crate) fn for_test(entity: usize, attachment: Option<String>) -> Self {
+    pub(super) fn from_local(
+        entity: usize,
+        attachment: Option<String>,
+        origin: Vec3,
+        rotation: Quat,
+    ) -> Self {
         Self {
             entity,
             attachment,
-            origin: Vec3::ZERO,
-            rotation: Quat::IDENTITY,
+            origin,
+            rotation,
             followed: None,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(entity: usize, attachment: Option<String>) -> Self {
+        Self::from_local(entity, attachment, Vec3::ZERO, Quat::IDENTITY)
     }
 }
 
@@ -279,13 +288,7 @@ impl Scene {
         } else {
             (Vec3::ZERO, Quat::IDENTITY)
         };
-        self.states[id].parent = Some(Parent {
-            entity: parent,
-            attachment,
-            origin,
-            rotation,
-            followed: None,
-        });
+        self.states[id].parent = Some(Parent::from_local(parent, attachment, origin, rotation));
         self.follow_parent(world, id);
     }
 

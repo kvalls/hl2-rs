@@ -2,7 +2,7 @@
 //! sound of its script plays, by throttle and speed, and what crashes and skids add to it.
 
 use super::crash::crash_sound;
-use crate::sounds::{entity_emitter, PatchOp, SoundRequest};
+use crate::sounds::{channels, entity_emitter, PatchOp, SoundRequest};
 use source_assets::vehicle_script::VehicleSounds;
 
 /// How long a loop fades when another one takes over (StopLoopingSound).
@@ -192,7 +192,10 @@ impl EngineSound {
         if name == self.playing {
             return;
         }
-        let patch = |name: &str, op| SoundRequest::patch(name, entity_emitter(id), op);
+        let patch = |name: &str, op| SoundRequest {
+            channel: channels::raw(name, channels::STATIC),
+            ..SoundRequest::patch(name, entity_emitter(id), op)
+        };
         if let Some(last) = self.playing.take() {
             out.push(patch(&last, PatchOp::FadeOut { seconds: fade }));
         }
@@ -231,7 +234,10 @@ impl EngineSound {
         }
         if let Some(name) = sounds.others.get(SKID_SOUND) {
             out.push(if on {
-                from_car(id, name)
+                SoundRequest {
+                    channel: channels::raw(name, channels::VOICE),
+                    ..from_car(id, name)
+                }
             } else {
                 SoundRequest::stop(name, entity_emitter(id))
             });
@@ -302,6 +308,38 @@ mod tests {
             .filter(|r| starts(r))
             .map(|r| r.name.clone())
             .collect()
+    }
+
+    #[test]
+    fn raw_skids_use_voice_without_overriding_named_skids_or_crashes() {
+        let mut engine = EngineSound::default();
+        let mut cues = sounds();
+        let mut out = Vec::new();
+        engine.squeal(3, &cues, true, &mut out);
+        engine.squeal(3, &cues, false, &mut out);
+        let raw = "test/skid.wav";
+        cues.others.insert(SKID_SOUND.into(), raw.into());
+        engine.squeal(3, &cues, true, &mut out);
+        engine.squeal(3, &cues, false, &mut out);
+        assert_eq!(out[0].channel, None);
+        assert_eq!(out[2].channel, Some(2));
+        assert!(out[3].stop);
+        assert_eq!(out[3].emitter, out[2].emitter);
+        assert_eq!(out[3].name, raw);
+        assert_eq!(from_car(3, raw).channel, None);
+    }
+
+    #[test]
+    fn engine_crossfades_keep_script_channels_and_use_static_for_raw_waves() {
+        let mut engine = EngineSound::default();
+        let mut out = Vec::new();
+        engine.play(7, Some("Engine.Idle".into()), 0.1, &mut out);
+        engine.play(7, Some("*engine/fast.WAV".into()), 0.2, &mut out);
+        engine.play(7, None, 0.3, &mut out);
+        let channels: Vec<_> = out.iter().map(|r| r.channel).collect();
+        assert_eq!(channels, [None, None, Some(6), Some(6)]);
+        assert_eq!(out[1].patch, Some(PatchOp::FadeOut { seconds: 0.2 }));
+        assert_eq!(out[3].patch, Some(PatchOp::FadeOut { seconds: 0.3 }));
     }
 
     #[test]

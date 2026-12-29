@@ -7,6 +7,7 @@
 use crate::ai::{relationships::Disposition, runtime::AiRuntime};
 use crate::entities::{named, number, Scene};
 use crate::projectiles::{ProjectileKind, ProjectileSpawn};
+use crate::sounds::channels;
 use glam::Vec3;
 use modkit_core::World;
 use std::collections::BTreeMap;
@@ -302,6 +303,7 @@ impl Launchers {
         ));
         if !launcher.launch_sound.is_empty() {
             let mut sound: crate::sounds::SoundRequest = launcher.launch_sound.clone().into();
+            sound.channel = channels::raw(&sound.name, channels::WEAPON);
             sound.origin = Some(origin);
             sound.emitter = Some(crate::sounds::entity_emitter(id));
             scene.sounds.push(sound);
@@ -514,7 +516,12 @@ mod tests {
 
     #[test]
     fn path_missile_flies_the_chain_and_detonates_on_the_ground() {
-        let world = world();
+        let mut world = world();
+        let cue = "flight/motor.WAV";
+        world.entities[1].properties.extend([
+            ("LaunchSound".into(), "flight/start.wav".into()),
+            ("FlySound".into(), cue.into()),
+        ]);
         let mut scene = Scene::new(&world);
         let mut physics = Physics::new(&world);
         scene.launcher_inputs.push((1, "fireonce".into(), None));
@@ -523,6 +530,13 @@ mod tests {
         let mut projectiles = crate::projectiles::Projectiles::default();
         projectiles.spawn_npc(shot, 1, &mut scene);
         assert_eq!(projectiles.active.len(), 1);
+        let emitter = crate::sounds::projectile_emitter(projectiles.active[0].id);
+        let launch = scene
+            .sounds
+            .iter()
+            .find(|r| r.name == "flight/start.wav")
+            .unwrap();
+        assert_eq!((launch.channel, launch.emitter), (Some(1), Some(1)));
         let mut damaged = false;
         for _ in 0..600 {
             scene.time += 0.015;
@@ -544,6 +558,47 @@ mod tests {
             "missile detonated at the path end"
         );
         assert!(damaged, "blast reached the player standing at the path end");
+        let flight: Vec<_> = scene.sounds.iter().filter(|r| r.name == cue).collect();
+        let (stop, plays) = flight.split_last().expect("flight sound");
+        assert!(!plays.is_empty());
+        assert!(plays.iter().all(|r| !r.stop && r.channel == Some(4)));
+        assert!(flight.iter().all(|r| r.emitter == Some(emitter)));
+        assert!(stop.stop);
+    }
+
+    #[test]
+    fn missile_leaving_the_world_stops_its_own_scripted_flight_sound() {
+        let mut world = world();
+        let cue = "Launcher.Fly";
+        world.entities[1]
+            .properties
+            .push(("FlySound".into(), cue.into()));
+        let mut scene = Scene::new(&world);
+        let mut physics = Physics::new(&world);
+        scene.launcher_inputs.push((1, "fireonce".into(), None));
+        run(&world, &mut scene, &physics, 3);
+        let (_, shot) = scene.launcher_shots.pop().unwrap();
+        let mut shots = crate::projectiles::Projectiles::default();
+        shots.spawn_npc(shot, 1, &mut scene);
+        let emitter = crate::sounds::projectile_emitter(shots.active[0].id);
+        let mut tick = |shots: &mut crate::projectiles::Projectiles, scene: &mut Scene| {
+            scene.time += 0.15;
+            shots.tick(&world, scene, &mut physics, Vec3::ZERO, false, 0.015);
+        };
+        tick(&mut shots, &mut scene);
+        shots.active[0].position.x = 17000.;
+        tick(&mut shots, &mut scene);
+        let events: Vec<_> = scene
+            .sounds
+            .iter()
+            .filter(|r| r.name == cue)
+            .map(|r| (r.emitter, r.channel, r.stop))
+            .collect();
+        assert_eq!(
+            events,
+            [(Some(emitter), None, false), (Some(emitter), None, true)]
+        );
+        assert!(shots.active.is_empty());
     }
 
     fn homer_world() -> World {

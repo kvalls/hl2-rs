@@ -37,7 +37,8 @@ pub const SMALL_SCORCH_DECALS: [&str; 3] = [
 
 impl Projectiles {
     /// A projectile past the world's bounds is removed; a missile reports that it died.
-    pub(super) fn left_world(&mut self, projectile: &Projectile) {
+    pub(super) fn left_world(&mut self, projectile: &Projectile, scene: &mut Scene) {
+        stop_flight_sound(projectile, scene);
         self.diagnostics.out_of_world += 1;
         if projectile.kind == ProjectileKind::RpgMissile {
             if let Some(owner) = projectile.npc_owner() {
@@ -58,6 +59,7 @@ impl Projectiles {
         (player_feet, player_ducked): (Vec3, bool),
         damage: &mut Vec<super::Damage>,
     ) {
+        stop_flight_sound(projectile, scene);
         self.grenade_explosion(
             (
                 projectile.position,
@@ -853,6 +855,14 @@ pub(super) fn explosion_entity_scorch(
             direction: Vec3::NEG_Z,
             material: pick_scorch(origin, false),
         });
+    }
+}
+
+/// Stop the missile's own FlySound, including a repeat queued on the tick of impact.
+fn stop_flight_sound(projectile: &Projectile, scene: &mut Scene) {
+    if let Some(name) = &projectile.fly_sound {
+        let emitter = crate::sounds::projectile_emitter(projectile.id);
+        scene.sounds.push(SoundRequest::stop(name, emitter));
     }
 }
 

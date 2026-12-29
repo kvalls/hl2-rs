@@ -240,6 +240,266 @@
   Other platforms and ordinary play are **not tested**.
 - Next: check the timing variability in `test_manhacks` on the same package.
 
+## 2026-12-29 - Session 94 validation through 5af80d50
+
+- Agent/model — Codex desktop, `gpt-6.3-astra`, session 94.
+- Changed — Recorded final Windows results and retained the three original installed-suite failures.
+- Why — The first combined build had stopped before any tests with incompatible cached dependencies.
+- Tested how — Ran `cargo test --locked -p hl2-simulation -p hl2-ui -p source-ui -p hl2-bevy -p hl2-debug --lib --bins --tests --no-fail-fast`
+  in a consistent target. Reused the same test executables for ten installed fixtures with
+  `--ignored --test-threads=1`, one crate at a time. Ran `cargo fmt --check`, architecture and
+  strict `cargo clippy --locked` on those five packages with `--all-targets -- -D warnings`.
+- Result — 3,342 passed, 234 ignored. All ten selected installed checks passed, including the
+  two manhack channels, two saved entity cases, both repaired fixtures and standalone debug plugin.
+  The six isolated actor and mine modules passed 94 tests. Architecture, format and Clippy passed.
+- Still open — Actor decisions need live integration. Save slots, menu use and restoration of a
+  complete game are **not tested**. See the controlled package comparisons below for visual gaps.
+  The separate host sprite fixture correction belongs to session 92.
+- Next — Check the water spray fade separately and keep the station comparisons independent.
+
+## 2026-12-29 - First player touch and a controlled crowbar miss
+
+- Agent/model — Codex desktop, `gpt-6.3-astra`, session 94 including the water reviewer.
+- Changed — Model one player touch for `trigger_autosave` in the disconnected save module.
+  Separate the request to start a new level unit from the decision to capture a dangerous save.
+- Why — A non-player does not consume the trigger. A player with insufficient health can consume
+  it and still start a new unit. A timed brush updates the deadline without replacing the commit
+  health threshold of a pending candidate.
+- Tested how — Checked the SDK and static retail server paths and added three touch tests.
+  For the earlier water change, compared a crowbar miss in the release build and the installed
+  game at (3608, 1576, −437), yaw 0, pitch 45 degrees down on `d1_canals_06`. Repeated the
+  packaged miss 20 units higher. Examined reports before and after the tick 120 swing.
+- Result — Both packaged runs showed one shot, zero hits, zero impact decals and no failed audio
+  requests. Only the wet miss added `Physics.WaterSplash` after the swing cue. Retail's one-frame
+  press immediately after unpausing produced no visible swing. A six-frame press did, showing
+  a bright center with a translucent plume. The package saturated a larger area in both samples.
+- Still open — Both package runs were muted. Exact animation time, equal exposure, audible gain,
+  contacts against submerged targets, slime and ordinary play are **not tested**. Touch decisions
+  still need a working save system before they can be connected to the scene.
+- Next — Test the camera-depth fade on the spray while preserving the other splash particles.
+
+## 2026-12-29 - Installed suites, packaged controls and saved parent order
+
+- Agent/model — Codex desktop, `gpt-6.3-astra`, session 94 including the independent reviewers.
+- Changed — Preserve every slot in the common saved entity table, including deleted objects.
+  Reject empty global names and keys containing uppercase ASCII before replacing staged state.
+  Added a pending SetParent case and malformed global records.
+- Why — SetParent takes the first name match. Moving a deleted namesake ahead of a live parent
+  redirects an input. An unreachable global can suppress a saved-game action.
+- Tested how — On Windows ran `cargo test --locked -p <crate> -- --ignored` for source-assets,
+  hl2-ui, hl2-simulation, hl2-map-extensions, hl2-debug and hl2-bevy at `fbffb28c`, one at a time.
+  Checked architecture, formatting and strict Clippy for the five changed packages through
+  `cbd37e0a`. Checked release metadata, ran six packaged replays one at a time and compared a
+  fixed view of the coast binocular overlay to the installed game at 1280 × 720, FOV 75.
+- Result — 320 of 323 baseline tests passed. The corrected mouse and box tests passed separately.
+  The remaining sprite fixture expects a depth-tested variant where the maps request glow.
+  Architecture, formatting and lint passed. Audio scenes, weapons and dry crowbar outcomes matched.
+  The Station 03, 04 and 05 walks reached level changes. The Station 05 trace includes all three
+  teleport overlays. The coast control at eye (2336, 3984, 462.082) turned the scanlines on at
+  6.01 s and off at 6.91 s in the package. Retail shows the same pattern with darker edges and sky.
+- Still open — Retail and package samples match by overlay state. Equal elapsed map time, ordinary
+  zoom and camera exit, wet impact pictures and listening are **not tested**. The SDK draws this
+  overlay before postprocessing. The package draws it after bloom. The contribution of each stage
+  to the color difference is unknown. A raw wave used simultaneously on two channels of one emitter
+  can still share a stop key. Room effects on positive-level dry waves also need checking.
+  Station 03 gave up on the step 22 break-in, and existing gaps remain in all three walk logs.
+- Next — Check the additional save cases in the full package test run and isolate the effect of
+  exposure before changing the overlay transfer curve.
+
+## 2026-12-29 - Additional raw sound channels and saved-game activation
+
+- Agent/model — Codex desktop, `gpt-6.3-astra`, session 94 with the sound and save reviewers.
+- Changed — Keep raw brush movement, handles, linear movers and vehicle skids on their SDK channels.
+  Added a host test for a repeated projectile sound sharing a wave with another projectile and its
+  launcher. A restored entity table now schedules the saved-game logic-auto outputs. Restricted a
+  debug plugin folder helper to its Bevy callers. Use fixed-size RGBA slices for overlay preparation.
+- Why — Ordinary play and stop pairs can also have raw names. The lift in `d1_canals_10` has raw start
+  and stop waves. Two live entities with the same name can both respond after restore. A spent action
+  or a removed entity must stay spent or removed. The standalone debug plugin had no use for the helper.
+- Tested how — Checked the SDK and static server paths, then examined the 69 base campaign entity lists
+  and three station door models. Added installed tests for a delayed station save and for repeated actions
+  in the two town maps. Ran the architecture check and checked the edited sources with rustfmt.
+- Result — No raw movement or handle names found on the station doors. No campaign `logic_auto` uses
+  `OnLoadGame`, so that case uses synthetic inputs. Architecture and edited source formatting passed.
+  The merged standalone debug plugin passed its installed test before the warning fix. Strict Clippy
+  reported two constant chunk sizes in the overlay code, now changed to array slices.
+- Still open — These additions await combined tests and a strict lint rerun. The host still plays the
+  lift's ordinary wave once. Repeating from the marked sample and stopping at intermediate positions
+  need separate work. There is no live save writer or load path.
+- Next — Test in a coherent host build, compare the overlay and check the affected replays.
+
+## 2026-12-29 - Installed fixtures and delivery order during restore
+
+- Agent/model — Codex desktop, `gpt-6.3-astra`, session 94 with the save, audio and overlay reviewers.
+- Changed — Checked both coast thumper models against their animation data. Require a complete
+  destination, room for the input counter to grow and stable ordering of surviving entities when
+  restoring a snapshot. Added tests for a partial destination and two relays writing one counter.
+- Why — Inputs by name, class and wildcard visit matches in world order. Reversing two live relays
+  could change the last value even if every direct reference was remapped correctly.
+- Tested how — On Windows at `9af1884c`, ran the three focused installed tests in each of
+  `hl2-simulation` and `hl2-ui` with `cargo test --locked -p <crate> --lib -- --ignored <filters>`,
+  then `cargo test --locked -p source-ui --lib`. Formatted the four packages and ran the architecture check.
+- Result — All six installed tests passed, including both repaired baseline failures, thumper strikes,
+  group goals, binocular texture and teleporter frames. All 174 toolkit tests passed. Architecture passed.
+- Still open — These were focused reruns. The latest save tests, host, packaged overlay and gameplay
+  checks are **not tested** at this checkpoint. Saving is disconnected from the game.
+- Next — Run the complete touched libraries, check host sound mixing and compare the packaged overlay.
+
+## 2026-12-29 - Crowbar splashes, dry waves and the first combined tests
+
+- Agent/model — Codex desktop, `gpt-6.3-astra`, session 94 with the water, sound and test helpers.
+- Changed — A crowbar can enter water or slime on a hit or miss. Check the actual swing, preserve
+  crate activation and replace the dry impact with a splash and its sound. Distinguish a raw dry-mix
+  file from a sentence group. Added mixer tests for separate static voices and the raw caller channel.
+- Why — The crowbar never asked for a water effect. A leading `#` on an ordinary wave incorrectly
+  sent it to the sentence player. Two engine patches on one emitter must retain separate voices.
+- Tested how — Reviewed SDK and static server paths, the existing shot effects and the installed
+  sound scripts. Added five swing tests. Checked the first combined simulation and UI checkpoint
+  with `cargo test --locked -p hl2-simulation -p hl2-ui --lib --no-fail-fast` on Windows.
+- Result — Through `3b8b0999`, 1,972 simulation and 407 UI tests passed, including the six isolated
+  actor and mine modules, shadows, hint groups, combat safe zones, thumpers, sound requests, overlay
+  preparation and delayed I/O. 156 installed tests were excluded. The retail telescope view showed
+  green scanlines after StartOverlays and cleared after StopOverlays at the same fixed eye.
+- Still open — The new swing and host tests came later. Packaged comparisons, live listening,
+  bullet origin accuracy, the telescope exit control and distant water are **not tested** here.
+  Some script gains are missing from patches. Swimming and scrapes already include gain factors.
+- Next — Test the new code together. Check dry swings, installed channels and the packaged overlay.
+
+## 2026-12-29 - Entity slots, save requests, Dog and antlion makers
+
+- Agent/model — Codex desktop, `gpt-6.3-astra`, session 94 with the save, Dog and maker helpers.
+- Changed — Stage common transforms, parent links, deleted slots, collision flags, counter values,
+  globals and output state together. Check the parent graph before resolving links. Added isolated
+  decisions for dangerous autosave promotion, delayed reload, Dog's pickup and throw requests and
+  the antlion maker's spawn pool and placement. See DESIGN 14z-z77d, z77e and z79.
+- Why — Names can repeat, and removing a caller need not cancel its delayed actions. A second save
+  can promote an earlier one. Separate reload entities can have the same target name. A named pickup
+  may address a non-prop, and a depleted spawn pool can recover.
+- Tested how — Compared SDK paths and static retail behavior with authored inputs. Added round trips
+  with three same-name runtime entities in a different order and a deleted caller, failure checks for
+  invalid links and tests of the isolated requests, deadlines and placement decisions.
+- Result — The shared parent constructor starts with an empty pose cache. No new save inputs or actor
+  registrations run in the current game. The table requires matching authored definitions.
+- Still open — Tests of this checkpoint, actual reload, menu and disk slots, live Dog physics and
+  placement of spawned actors are **not tested** here. Other state owners still need restore support.
+- Next — Check the table and decisions in the combined run before adding more state owners.
+
+## 2026-12-29 - Scripted runs, combat busy goals and thumper decisions
+
+- Agent/model — Codex desktop, `gpt-6.3-astra`, session 94 with the goals, zones and thumper helpers.
+- Changed — A run with an unresolved destination can now use an available ground hint from a
+  matching group. Added separate decisions for occupied combat safe zones, deferral after damage,
+  thumper motor speed, strikes, sounds and repellant power. See DESIGN 14z-z77 through z77c.
+- Why — Four City 17 orders specify groups. Looking up targets only by name loses those orders.
+  Combat busy goals and thumpers need their own timers and spatial tests.
+- Tested how — Reviewed SDK and static server behavior and checked the authored maps. Added
+  synthetic cases and an installed entity-lump check across six station maps and three City 17 maps.
+- Result — Only the run fallback has a live caller. It preserves named goals and skips disabled,
+  killed and locked hints. It uses map order until recent-hint reuse is implemented.
+- Still open — Test execution and live movement are **not tested** at this checkpoint. The safe-zone
+  logic needs active NPC centers, attacker identity and scheduling. Thumpers need model and collision
+  registration, input handling, pose advancement and effects together.
+- Next — Test the combined changes and recheck the coast ladder dismount when adding the body.
+
+## 2026-12-29 - Binocular screen material
+
+- Agent/model — Codex desktop, `gpt-6.3-astra`, session 94 with the binocular helper.
+- Changed — Accept textured Modulate overlays. Prepare their color factors during loading and blend
+  the screen by color channel in the canvas renderer. See DESIGN 14z-z78.
+- Why — The telescope in `d2_coast_03` requests a doubled color product. Its opaque texture can both
+  darken and brighten the image. An opacity mask cannot describe the effect.
+- Tested how — Compared the SDK shader and the retail shader's static blend selection. Checked the
+  installed material, texture and start and stop connections. Added CPU, canvas and owned-file tests.
+- Result — The overlay uses the existing screen input lifetime. The linear approximation is tuned
+  for a display value of 0.3. Gain over two clips and bright backgrounds can differ.
+- Still open — Test execution, visible tint and frame cost are **not tested** at this checkpoint.
+  Interrupting the telescope camera with player input is a separate gap.
+- Next — Compare fixed views before, during and after the overlay in both games.
+
+## 2026-12-29 - Monk, turret, strider and sniper decisions
+
+- Agent/model — Codex desktop, `gpt-6.3-astra`, session 94 and the four module review helpers.
+  The earlier drafts came from Claude Code, Claude Opus 5.6.
+- Changed — Adapted the separate decision modules and tests in DESIGN 14z-z73 through z76.
+  Keep the existing sniper model and relationship rules. The strider schedules a shot from its
+  actual firing time. The sniper waits for its task deadline before firing at a decoy.
+- Why — Existing registrations alone provide no aiming decisions. The earlier shared actor and
+  movement edits would also have changed scripted actors at the station.
+- Tested how — Compared the existing drafts, current code, SDK behavior and static retail server
+  paths. Added timing boundary tests and checked the module boundaries with the architecture check.
+- Result — These four modules have no live callers. The installed models and station paths are unchanged.
+- Still open — Test execution, weapon and actor integration, navigation, damage, effects and live
+  comparisons are **not tested** at this checkpoint.
+- Next — Exercise the modules together and integrate each actor separately with authored fixtures.
+
+## 2026-12-29 - Save delayed inputs and output connections together
+
+- Agent/model — Codex desktop, `gpt-6.3-astra`, session 94 with the save research helper.
+- Changed — Added a versioned simulation I/O record (DESIGN 14z-z79). It remaps caller, activator
+  and direct targets, keeps symbolic names for delivery and rebases deadlines to the candidate clock.
+  It replaces the queue and ordered connection lists only after validating both.
+- Why — The last use of a connection can leave an action in flight. Restoring fresh map outputs would
+  let a one-shot action fire twice. Entity names alone cannot distinguish multiple instances.
+- Tested how — Reviewed SDK restore, server output and event queue handling and the installed server's
+  static output save and restore paths. Added tests for remapping, a changed clock, equal deadlines,
+  spent connections, invalid references, duplicates and failed restoration. Ran formatting.
+- Result — The record has no live callers. The game still never writes or loads a save.
+- Still open — Test execution and gameplay are **not tested** at this checkpoint. The host, full scene
+  state, slot storage, menu, autosave inputs and delayed reload still need implementation.
+- Next — Verify the data model before adding more state owners.
+
+## 2026-12-29 - Isolated antlion and hopper tests, prop shadow inputs
+
+- Agent/model — Codex desktop, `gpt-6.3-astra`, session 94 with the antlion and mine helpers.
+  The earlier decision modules came from Claude Code, Claude Opus 5.6.
+- Changed — Isolated the antlion schedules and sounds, updated the behavior interface and loop stops,
+  and brought the hopper's decisions and contact tests into the test build. Corrected hopper timing,
+  target tracking and the cavern variant. Added a test through named shadow inputs on three prop classes.
+- Why — The older hopper files had no module declaration, and their scene adapter depended on missing
+  APIs. The antlion code needed current request types. The shadow inputs already reach the render table.
+- Tested how — Compared the relevant SDK files and inspected the installed server's static behavior.
+  Checked architecture and patch whitespace. The antlion module passed strict simulation Clippy in isolation.
+  The installed map extension tests passed 9/9 on the baseline.
+- Result — Both decision modules are isolated from the live scene. The older wheel, dropship and gunship
+  work overlaps newer code and was left out. No station actor or shadow behavior changed.
+- Still open — Combined tests, visual shadow checks, game integration and ordinary play are **not tested**.
+  Antlion landing prediction and vehicle occupants need further work. Hoppers still need physics and input
+  routing. The supplied wheels did not include a driveable buggy.
+- Next — Run the joined suites and compare the affected later-map cases when their runtime hooks exist.
+
+## 2026-12-29 - Choose the channel when a raw sound has no script
+
+- Agent/model — Codex desktop, `gpt-6.3-astra`, session 94 including the sound audit helper.
+- Changed — Train, engine, message and launcher requests give raw waves the caller's channel. Named cues
+  retain their script's channel, including automatic selection. A missile stops its own flight sound on
+  impact or leaving the world. One table supplies script and mixer channel names. Testing for a raw
+  wave no longer allocates a lowercase copy.
+- Why — The host already resolves named patches. A raw wave lacks that metadata, and messages used
+  to override the channel even for named cues. See DESIGN 14z-z70.
+- Tested how — Reviewed the Source SDK emitter and envelope paths and the installed server's patch,
+  train, vehicle and missile behavior by static analysis. Compared the installed map inputs. Added
+  simulation tests for raw and named cues, fades and stops. Checked the architecture limits.
+- Result — The six station maps use named train cues and no message or launcher sounds in these inputs.
+  Two later raw train movements and a raw launch use the new fallback. No mixer or NPC logic changed.
+- Still open — Unit tests, replays, listening and gameplay are **not tested** at this checkpoint.
+- Next — Run the simulation tests and check the package. Investigate script gain separately from channels.
+
+## 2026-12-29 - Installed mouse controls and a repeatable box test
+
+- Agent/model — Codex desktop, `gpt-6.3-astra`, session 94.
+- Changed — The tab-order test lives beside the other focus tests and expects raw input and acceleration
+  on platforms where the installed mouse page enables them. The player shadow test now runs a diagonal
+  walk, sideways push and retreat with the installed station boxes. It checks every tick for a stuck
+  player and checks the final positions. Both box tests locate the same prop by model and position.
+- Why — One test expected the macOS list on Windows. The other was a temporary diagnostic that required
+  private scene data and printed collisions without checking the result.
+- Tested how — On Windows, `cargo test --locked -p <crate> -- --ignored` at `fbffb28c`, with automatic
+  discovery of the installation. Compared the installed mouse resource and the Windows GameUI constructor.
+- Result — All 86 asset tests passed. The two failures above were the only ones in 30 UI and 124 simulation
+  tests. The architecture check passed after moving the focus test.
+- Still open — The replacement tests have not run yet. macOS and ordinary play are **not tested**.
+- Next — Run both corrected tests and finish the other installed suites.
+
 ## 2026-12-29 - Glows and beams are as bright as retail's
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`), session 91. No subagents.

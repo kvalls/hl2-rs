@@ -341,102 +341,53 @@ fn a_player_at_rest_on_a_crate_stays_there() {
     }
 }
 
+/// The diagonal walk, sidestep and retreat of bevy-player-walk-into-boxes.
+/// Check the player every tick, including between the replay's samples.
 #[test]
-#[ignore = "tmp"]
-fn tmp_scene() {
-    let map = std::env::var("S77_MAP").unwrap();
-    let scripts = std::env::var("S77_SCENES").unwrap();
-    let game = source_assets::install::discover().unwrap();
-    let vfs = source_assets::vpk::Vfs::mount(&game).unwrap();
-    let data = std::fs::read(game.join(format!("hl2/maps/{map}.bsp"))).unwrap();
-    let mut world = source_assets::bsp::Bsp::parse(&data)
-        .unwrap()
-        .world(&map)
-        .unwrap();
-    source_assets::models::append_models(&mut world, &vfs);
-    for scene in scripts.split(' ') {
-        let text = std::fs::read_to_string(format!("../../test-inputs/{scene}.json")).unwrap();
-        let steps: Vec<serde_json::Value> = serde_json::from_str(&text).unwrap();
-        let num =
-            |s: &serde_json::Value, k: &str| s.get(k).and_then(|v| v.as_f64()).map(|v| v as f32);
-        let mut physics = Physics::new(&world);
-        let eye = steps[0]["eye"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|v| v.as_f64().unwrap() as f32)
-            .collect::<Vec<_>>();
-        let mut player = Player::new(Vec3::new(eye[0], eye[1], eye[2]));
-        let (mut yaw, mut input, mut next) = (0., Input::default(), 0);
-        let (mut stuck, mut total) = (0, 0);
-        let last = steps.last().unwrap()["tick"].as_u64().unwrap();
-        for n in 1..=last {
-            let mut label = None;
-            while next < steps.len() && steps[next]["tick"].as_u64().unwrap() == n {
-                let s = &steps[next];
-                yaw = num(s, "yaw").map_or(yaw, f32::to_radians);
-                input = Input {
-                    forward: num(s, "forward").unwrap_or(0.),
-                    side: num(s, "side").unwrap_or(0.),
-                    yaw,
-                    slow: true,
-                    ..Input::default()
-                };
-                label = s["label"].as_str();
-                next += 1;
-            }
-            tick(&mut physics, &mut player, input);
-            stuck += player.stuck as u32;
-            total += player.stuck as u32;
-            println!(
-                "TCK {n} {:.2} {} {} {:.2}",
-                player.feet,
-                player.grounded,
-                player.stuck,
-                physics
-                    .entity_pose(std::env::var("S77_BOX").map_or(710, |v| v.parse().unwrap()))
-                    .map_or(Vec3::ZERO, |p| p.0)
+#[ignore = "requires an installed owned HL2 copy"]
+fn owned_player_walks_into_boxes_and_can_back_out() {
+    let world = owned_map("d1_trainstation_02");
+    let id = cardboard_box(&world);
+    let mut physics = Physics::new(&world);
+    let mut player = standing_at(Vec3::new(-3356., -2520., 64.));
+    let south = walk(270_f32.to_radians());
+    for n in 1..=410 {
+        let (forward, side) = match n {
+            10..=209 => (1., 0.4),
+            210..=309 => (0., 1.),
+            310..=409 => (-1., 0.),
+            _ => (0., 0.),
+        };
+        tick(
+            &mut physics,
+            &mut player,
+            Input {
+                forward,
+                side,
+                ..south
+            },
+        );
+        assert!(!player.stuck, "stuck at tick {n} at {}", player.feet);
+        if n == 300 {
+            assert!(
+                player.feet.distance(Vec3::new(-3440., -2608., 64.)) < 2.,
+                "{}",
+                player.feet
             );
-            for e in &physics.resolved_collisions {
-                for side in 0..2 {
-                    let Some(id) = e.entities[side] else { continue };
-                    let class = world.entities[id].class().to_string();
-                    if e.masses[side] <= 0. {
-                        continue;
-                    }
-                    let imp = |s: usize| crate::impact_damage::Impactor {
-                        mass: e.masses[s],
-                        pre: e.pre_velocities[s],
-                        post: e.post_velocities[s],
-                        angular: None,
-                    };
-                    let d = crate::impact_damage::prop_damage(
-                        crate::impact_damage::table_named(None),
-                        e.masses[side],
-                        0.1,
-                        imp(side),
-                        imp(1 - side),
-                    );
-                    if e.speed > 30. {
-                        println!("HIT {scene} {n} {id} {class} m {:.1}/{:.1} speed {:.0} own {:.0}>{:.0} other {:.0}>{:.0} damage {d:.1}", e.masses[side], e.masses[1 - side], e.speed, e.pre_velocities[side].length(), e.post_velocities[side].length(), e.pre_velocities[1 - side].length(), e.post_velocities[1 - side].length());
-                    }
-                }
-            }
-            if let Some(l) = label {
-                println!(
-                    "SCN {scene} {l:10} feet {:.2} v {:.0} g {} stuck {stuck} box {:.2}",
-                    player.feet,
-                    player.velocity,
-                    player.grounded,
-                    physics
-                        .entity_pose(std::env::var("S77_BOX").map_or(710, |v| v.parse().unwrap()))
-                        .map_or(Vec3::ZERO, |p| p.0)
-                );
-                stuck = 0;
-            }
         }
-        println!("SCN {scene} total stuck {total}");
     }
+    assert!(player.grounded);
+    assert!(
+        player.feet.distance(Vec3::new(-3440., -2560., 64.)) < 2.,
+        "{}",
+        player.feet
+    );
+    let (at, rotation) = physics.entity_pose(id).unwrap();
+    assert!(
+        at.distance(Vec3::new(-3357., -2603., 76.)) <= 4.,
+        "box at {at}"
+    );
+    assert!((rotation * Vec3::Z).z > 0.95, "box tilted at {rotation:?}");
 }
 
 /// A platform moved like a lift or train, its top at height 0.
@@ -629,6 +580,14 @@ fn owned_map(name: &str) -> modkit_core::World {
     world
 }
 
+fn cardboard_box(world: &modkit_core::World) -> usize {
+    let start = Vec3::new(-3356.25, -2596.04, 76.4253);
+    let is_box = |e: &modkit_core::Entity| {
+        e.origin().distance(start) < 1. && e.get("model").is_some_and(|m| m.contains("cardboard"))
+    };
+    world.entities.iter().position(is_box).unwrap()
+}
+
 #[test]
 #[ignore = "requires an installed owned HL2 copy"]
 fn owned_box_at_a_wall_stays_whole_and_stops_the_player_as_natively() {
@@ -636,11 +595,7 @@ fn owned_box_at_a_wall_stays_whole_and_stops_the_player_as_natively() {
     // stays there, unbroken, however long the player walks on.
     let (native_player, native_box) = (Vec3::new(-3357.3, -2575.2, 64.), -2607.4);
     let world = owned_map("d1_trainstation_02");
-    let start = Vec3::new(-3356.25, -2596.04, 76.4253);
-    let is_box = |e: &modkit_core::Entity| {
-        e.origin().distance(start) < 1. && e.get("model").is_some_and(|m| m.contains("cardboard"))
-    };
-    let id = world.entities.iter().position(is_box).unwrap();
+    let id = cardboard_box(&world);
     let mut physics = Physics::new(&world);
     let mut player = standing_at(Vec3::new(-3356., -2520., 64.03125));
     let south = Input {

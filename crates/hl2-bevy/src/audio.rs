@@ -426,6 +426,12 @@ fn trace_requests(
                 "actor_model":request.actor.as_ref().map(|a| a.model.as_str()),"entity":request.actor.as_ref().and_then(|a| a.entity)}));
     }
 }
+/// A # prefix on a raw file requests dry playback (SDK soundchars.h).
+/// Only a group name uses the same prefix to select a VOX sentence.
+fn is_sentence(name: &str) -> bool {
+    name.starts_with('!') || (name.starts_with('#') && !hl2_simulation::sounds::raw_wave(name))
+}
+
 pub fn queue(
     mut commands: Commands,
     mut audio: ResMut<Audio>,
@@ -513,7 +519,7 @@ pub fn queue(
             );
             continue;
         }
-        if request.name.starts_with('!') || request.name.starts_with('#') {
+        if is_sentence(&request.name) {
             if audio
                 .emit_sentence(&mut commands, &request, paused, &mut captions)
                 .is_none()

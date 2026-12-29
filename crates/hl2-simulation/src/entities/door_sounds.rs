@@ -2,7 +2,7 @@
 //! and func_movelinear.cpp.
 
 use super::{number, Scene};
-use crate::sounds::SoundRequest;
+use crate::sounds::{channels, SoundRequest};
 use glam::Vec3;
 use modkit_core::World;
 
@@ -38,6 +38,14 @@ impl Scene {
             DoorSound::Handle { locked: true } => &sounds.locked,
             DoorSound::Handle { locked: false } => &sounds.unlocked,
         };
+        // PlayLockSounds is shared by brush and prop doors. Only brush doors
+        // specify a static channel for motion. CFuncMoveLinear uses the body.
+        let channel = match (sound, door.class()) {
+            (DoorSound::Handle { .. }, _) => channels::raw(name, channels::ITEM),
+            (_, "func_door" | "func_door_rotating") => channels::raw(name, channels::STATIC),
+            (_, "func_movelinear" | "func_water_analog") => channels::raw(name, channels::BODY),
+            _ => None,
+        };
         match sound {
             // StopMovingSound; a prop door's move sound ends by itself when it has opened.
             DoorSound::Arrives { open } if !open || door.class() != "prop_door_rotating" => {
@@ -62,6 +70,7 @@ impl Scene {
         if !name.is_empty() {
             self.sounds.push(SoundRequest {
                 emitter: Some(id as u64),
+                channel,
                 origin: Some(self.door_center(world, id)),
                 ..name.clone().into()
             });
