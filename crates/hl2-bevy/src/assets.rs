@@ -37,7 +37,7 @@ use source_assets::{
     bsp::Bsp,
     keyvalues::{self, Entry, Value},
     sky::UvTransform,
-    vmt_vars::{direct_properties, material_properties},
+    vmt_vars::{direct_properties, shader_properties},
     vpk::{self, Vfs},
     vtf::{self, GpuImage, Image},
 };
@@ -406,7 +406,7 @@ pub(super) fn definition(vfs: &Vfs, name: &str, depth: usize, hdr: bool) -> Resu
         });
     }
     if !root.key.eq_ignore_ascii_case("patch") {
-        let mut properties = material_properties(root.children(), hdr);
+        let mut properties = shader_properties(root, hdr);
         // Terrain materials can name the DX9 transition shader or its
         // LightmappedGeneric base for the paired bump and reflection keys.
         let blocks: &[&str] = if root.key.eq_ignore_ascii_case("WorldVertexTransition") {

@@ -15,11 +15,14 @@ Barney's 24 health in `d3_c17_09` (`campaign_squad`) are right: that map wounds 
 All 70 gameplay replays, 34 UI replays and nine walks pass (`JOBS=1 python scripts/checks/replays.py`, 25 minutes on a
 Ryzen 7 3700X). Four outcomes were recorded anew, each explained in MODLOG.
 
-Barney's helmet looks like retail's all the way to the control room. Open on the six station maps, in this order: a
-bright spot on the floor of the dark corridor of 01 (seen from (-3586, -506), yaw 17 to 22; not in retail's pictures),
-the citizen led away on 01 who steps aside in front of the door (retail's does not), a shot body beside retail, Kleiner
-over the level change from 05 to 06 in retail, and then every actor, vehicle, poster and animated prop looked at in
-both games.
+146 materials get the bump map, reflection or tint that stands in their shader's DirectX 9 block; before, floors and
+walls of the station had none (`cargo test --locked -p source-assets --lib vmt_vars`). Compared with retail in one
+corridor of 01 only.
+
+Barney's helmet looks like retail's all the way to the control room. Open on the six station maps, in this order: the
+station's walls and floors beside retail after the material fix, the citizen led away on 01 who steps aside in front of
+the door (retail's does not), a shot body beside retail, Kleiner over the level change from 05 to 06 in retail, and
+then every actor, vehicle, poster and animated prop looked at in both games.
 
 The station maps have their actors back (2026-12-28, from the owner's playtest). Since the merge of PR #5 nothing was
 made that only a maker names: 111 `npc_maker`s in 18 campaign maps, cops' manhacks, crabs in canisters. That gives the

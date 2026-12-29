@@ -76,10 +76,40 @@ pub fn material_properties(entries: &[Entry], hdr: bool) -> BTreeMap<String, Str
     }
     properties
 }
+/// A material's vars as a DirectX 9 renderer takes them: its own, and over them those of the
+/// fallback block for its shader, `<shader>_HDR_DX9` under HDR or else `<shader>_DX9`. 146 of
+/// Half-Life 2's materials keep their bump map, reflection or its tint there.
+pub fn shader_properties(root: &Entry, hdr: bool) -> BTreeMap<String, String> {
+    let mut properties = material_properties(root.children(), hdr);
+    let levels: &[&str] = if hdr { &["HDR_DX9", "DX9"] } else { &["DX9"] };
+    let block = |level: &&str| root.get(&format!("{}_{level}", root.key));
+    if let Some(block) = levels.iter().find_map(block) {
+        properties.extend(direct_properties(block.children(), hdr));
+    }
+    properties
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shader_takes_its_directx_9_block() {
+        // The floor of d1_trainstation_01's corridor, shortened.
+        let text = r#""LightmappedGeneric" { "$envmap" "env_cubemap" "$envmaptint" ".7"
+            "LightmappedGeneric_DX9" { "$bumpmap" "n" "$envmaptint" ".8" }
+            "LightmappedGeneric_DX8" { "$envmaptint" ".6" }
+            "lightmappedgeneric_HDR_dx9" { "$bumpmap" "n" "$envmaptint" ".85" } }"#;
+        let root = &crate::keyvalues::parse(text).unwrap()[0];
+        for (hdr, tint) in [(true, ".85"), (false, ".8")] {
+            let vars = shader_properties(root, hdr);
+            assert_eq!(
+                (vars["$bumpmap"].as_str(), vars["$envmaptint"].as_str()),
+                ("n", tint)
+            );
+            assert_eq!(vars["$envmap"], "env_cubemap");
+        }
+    }
     use crate::keyvalues;
     #[test]
     fn dx_level_blocks_apply_like_a_dx95_renderer() {

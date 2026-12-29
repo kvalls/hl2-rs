@@ -1,5 +1,22 @@
 # MODLOG
 
+## 2026-12-29 - Walls and floors get the bump maps and reflections of their DirectX 9 block
+
+- Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`), session 90. No subagents.
+- Changed: a material takes the fallback block of its shader for DirectX 9, `<shader>_HDR_DX9` under HDR and else
+  `<shader>_DX9` (`vmt_vars::shader_properties`); until now only terrain and water did.
+- Why: a bright, smooth spot on the floor of the dark corridor before Barney's room in `d1_trainstation_01`, where
+  retail's reflection is broken into speckles. The floor's bump map and the mask of its reflection stand in that block.
+  146 of the game's 5,292 materials have one: 86 surfaces of the maps had no bump map, 46 no reflection, 18 models
+  (the train tracks) another tint.
+- Tested how: `cargo test --locked -p source-assets --lib vmt_vars`; the corridor recorded in both builds beside retail;
+  all walks (what does not load fails them); picture checks.
+- Result: the floor of the corridor looks like retail's.
+- Still broken or not tested: only that corridor was compared with retail; the other materials follow the same rule and
+  were **not looked at** one by one. Where a material has both blocks, that HDR's comes first follows from its name.
+  @FRAMES@
+- Next: views of the other station maps beside retail.
+
 ## 2026-12-29 - Barney's helmet beside retail
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`), session 90. No subagents.
@@ -9,9 +26,9 @@
   retail over the same way.
 - Result: the same in both games: yellowish under the lamp of the first corridor, a pale mask in the dark one, taken off
   in the control room with the back of the helmet staying on.
-- Still broken or not tested: our dark corridor has a bright spot on the floor (seen from (-3586, -506), yaw 17 to 22)
-  that retail's pictures do not show; cause not known.
-- Next: that spot.
+- Still broken or not tested: the comparison showed a smooth bright spot on the corridor's floor, fixed the same day (see
+  above).
+- Next: a shot body beside retail.
 
 ## 2026-12-29 - The second armoured car of d1_trainstation_04 no longer tips over
 
