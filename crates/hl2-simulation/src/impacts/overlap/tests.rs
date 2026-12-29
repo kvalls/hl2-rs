@@ -229,10 +229,20 @@ fn two_brush_instances_keep_separate_marks_in_their_local_frames() {
 }
 
 #[test]
-fn grid_cells_are_not_brush_fans() {
-    let mut surface = floor();
-    assert_eq!(fan_base(&surface, 1), Some(0));
-    assert_eq!(fan_base(&surface, 3), Some(4));
-    surface.indices = vec![0, 5, 6, 0, 6, 1, 1, 6, 2, 2, 6, 7];
-    assert!((0..4).all(|t| fan_base(&surface, t).is_none()));
+fn brush_fans_and_grid_cells_are_distinct_in_both_windings() {
+    let mut faces = floor();
+    let mut grid = floor();
+    grid.indices = vec![0, 5, 6, 0, 6, 1, 1, 6, 2, 2, 6, 7];
+    for flipped in [false, true] {
+        if flipped {
+            for surface in [&mut faces, &mut grid] {
+                for triangle in surface.indices.as_chunks_mut::<3>().0 {
+                    triangle.swap(1, 2);
+                }
+            }
+        }
+        assert_eq!([0, 1].map(|t| fan_base(&faces, t)), [Some(0); 2]);
+        assert_eq!([2, 3].map(|t| fan_base(&faces, t)), [Some(4); 2]);
+        assert!((0..4).all(|t| fan_base(&grid, t).is_none()));
+    }
 }
