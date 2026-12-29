@@ -43,7 +43,8 @@ pub(super) fn add_static_decals(
             if struck.is_some_and(|id| attach(world, id, origin, (size, &material))) {
                 continue;
             }
-            let pieces = modkit_core::decals::static_decal(&world.surfaces, origin, size, &material);
+            let pieces =
+                modkit_core::decals::static_decal(&world.surfaces, origin, size, &material);
             if pieces.is_empty() && !entity_decal(world, origin, size, &material) {
                 errors.push(format!(
                     "infodecal {material} at {origin}: no surface in reach"
