@@ -4528,6 +4528,20 @@ Source's Sprite shader reads and writes without sRGB unless the material says `$
 - Limits: glass or smoke in front of a sprite no longer dims it. Sprites that blend by alpha (`$spriterendermode` 1, 2, 4, 8) still do so in linear light.
 - Validation: unit tests (which materials, the order of the draws); the opening's beams, street lamps, the sun and a spotlight beside retail; frame time on the plaza, in the lab and in the opening; all replays and pictures.
 
+14z-z77c. Thumper motor and strikes in isolation (2026-12-29)
+
+- Keep `prop_thumper` decisions in the simulation. Supply the selected idle clip,
+  initial rate and simulation time. Advance the clip at the previous rate before
+  changing the motor. Source SDK `game/server/hl2/prop_thumper.cpp` describes
+  the order. The retail server uses the instance radius for each strike.
+- Read named strikes through `Clip::events_between`. The client animation already
+  owns the top sound. Keep one named motor patch and let its script choose the
+  channel. Switch the repellant with power even while the motor coasts.
+- Test coast map keys, startup, shutdown, loop boundaries, missing attachments,
+  the hit and output threshold, and the separate origins of the AI sound and
+  shake. Entity registration, model placement, collision, active antlions and
+  live timing in both games need separate work. Leave station behavior alone.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.
