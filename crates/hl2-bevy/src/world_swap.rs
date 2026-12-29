@@ -56,16 +56,11 @@ struct Waiting {
 
 impl WorldSwaps {
     pub(crate) fn new(loaded: &crate::assets::LoadedMap, audio: Arc<AudioReuse>) -> Self {
-        let surfaces = loaded.world.surfaces.len();
-        let extended = Extended {
-            layered: (surfaces - loaded.decal_layers.len()..surfaces).collect(),
-            ..Default::default()
-        };
         Self {
             vfs: loaded.vfs.clone(),
             audio,
             game: loaded.game.clone(),
-            extended,
+            extended: Extended::at_load(loaded),
             job: None,
             waiting: None,
         }

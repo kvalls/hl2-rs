@@ -216,11 +216,7 @@ struct Live {
 
 impl Live {
     fn new(mut map: LoadedMap, version: usize) -> Self {
-        let surfaces = map.world.surfaces.len();
-        let extended = Extended {
-            layered: (surfaces - map.decal_layers.len()..surfaces).collect(),
-            ..Default::default()
-        };
+        let extended = Extended::at_load(&map);
         map.world = Default::default();
         let known = map.materials.iter();
         Self {
@@ -282,12 +278,23 @@ impl Live {
         surface
     }
 
-    fn check_faces(&self, live: &[Surface], fresh: &[Surface], base: usize) {
-        let mut left = Triangles::of(fresh);
-        for surface in live {
+    fn check_faces(
+        &self,
+        live: &[Surface],
+        fresh: &[Surface],
+        base: usize,
+        layers: Option<&Extended>,
+    ) {
+        let draws = fresh
+            .iter()
+            .enumerate()
+            .map(|(i, surface)| (surface, layers.and_then(|e| e.layer(i))));
+        let mut left = Triangles::of_layers(draws);
+        for (i, surface) in live.iter().enumerate() {
             let surface = self.renumbered(base, surface);
+            let layer = layers.and_then(|_| self.extended.layer(i));
             let rest = left
-                .take(&surface)
+                .take_layer(&surface, layer)
                 .map_or(surface.indices.len(), |r| r.indices.len());
             assert_eq!(
                 rest, 0,
@@ -300,8 +307,13 @@ impl Live {
 
     fn check(&self, fresh: &Live, base: usize) {
         let (world, other) = (&self.game.world, &fresh.game.world);
-        self.check_faces(&world.surfaces, &other.surfaces, base);
-        self.check_faces(&world.overlays, &other.overlays, base);
+        self.check_faces(
+            &world.surfaces,
+            &other.surfaces,
+            base,
+            Some(&fresh.extended),
+        );
+        self.check_faces(&world.overlays, &other.overlays, base, None);
         assert_eq!(
             world.brushes.len().max(other.brushes.len()),
             other.brushes.len()

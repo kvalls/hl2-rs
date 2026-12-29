@@ -1,5 +1,6 @@
 //! Map faces compared triangle by triangle. The load batches faces by material, lightmap page
 //! and 3D-skybox flag, so one that changed is found by its triangles, not by its surface.
+use crate::assets::DecalLayer;
 use modkit_core::{Surface, SurfaceKey, Vertex};
 use std::collections::HashMap;
 
@@ -21,15 +22,40 @@ fn triangle(surface: &Surface, indices: &[u32; 3]) -> [Corner; 3] {
     corners.min([b, c, a]).min([c, a, b])
 }
 
-/// How many times each triangle appears, by the surface key it draws under.
+/// A change to a decal's neighbours can change the draw of an otherwise identical
+/// triangle. Compare its shared bounds bit for bit, as for positions above.
+#[derive(PartialEq, Eq, Hash)]
+struct DrawKey {
+    surface: SurfaceKey,
+    layer: Option<(usize, [u32; 3], [u32; 3])>,
+}
+
+fn draw_key(surface: &Surface, layer: Option<DecalLayer>) -> DrawKey {
+    DrawKey {
+        surface: surface.key(),
+        layer: layer.map(|l| {
+            let min = l.bounds.min.to_array().map(f32::to_bits);
+            let max = l.bounds.max.to_array().map(f32::to_bits);
+            (l.order, min, max)
+        }),
+    }
+}
+
+/// How many times each triangle appears, by the surface and layer it draws under.
 #[derive(Default)]
-pub(crate) struct Triangles(HashMap<SurfaceKey, HashMap<[Corner; 3], usize>>);
+pub(crate) struct Triangles(HashMap<DrawKey, HashMap<[Corner; 3], usize>>);
 
 impl Triangles {
     pub(crate) fn of<'a>(surfaces: impl IntoIterator<Item = &'a Surface>) -> Self {
+        Self::of_layers(surfaces.into_iter().map(|surface| (surface, None)))
+    }
+
+    pub(super) fn of_layers<'a>(
+        surfaces: impl IntoIterator<Item = (&'a Surface, Option<DecalLayer>)>,
+    ) -> Self {
         let mut all = Self::default();
-        for surface in surfaces {
-            let own = all.0.entry(surface.key()).or_default();
+        for (surface, layer) in surfaces {
+            let own = all.0.entry(draw_key(surface, layer)).or_default();
             for t in surface.indices.as_chunks::<3>().0 {
                 *own.entry(triangle(surface, t)).or_default() += 1;
             }
@@ -44,15 +70,23 @@ impl Triangles {
     /// The materials of the triangles in the set.
     pub(crate) fn materials(&self) -> impl Iterator<Item = &str> {
         let shown = self.0.iter().filter(|(_, own)| !own.is_empty());
-        shown.map(|((material, ..), _)| material.as_str())
+        shown.map(|(key, _)| key.surface.0.as_str())
     }
 
     /// Takes the triangles of `surface` out of the set, one for one. Returns the surface with
     /// the triangles the set did not have, or `None` when it had none of them.
     pub(crate) fn take(&mut self, surface: &Surface) -> Option<Surface> {
+        self.take_layer(surface, None)
+    }
+
+    pub(crate) fn take_layer(
+        &mut self,
+        surface: &Surface,
+        layer: Option<DecalLayer>,
+    ) -> Option<Surface> {
         let own = self
             .0
-            .get_mut(&surface.key())
+            .get_mut(&draw_key(surface, layer))
             .filter(|own| !own.is_empty())?;
         let mut taken = 0;
         let mut rest = Vec::new();

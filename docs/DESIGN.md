@@ -4553,6 +4553,12 @@ Test a material used on two stacks, a change of lightmap page, and a poster cove
 overlay. Compare both station 06 stacks and single posters and the station 03 ivy beside
 retail, and run the existing angle sweep over the canal graffiti.
 
+On a live map edit, identical triangles may acquire a different draw order or shared bounds.
+Include both in the surface comparison on the worker and when cutting faces from the live
+map. A new draw takes the same material sort bias as at load. Test a change of order or
+bounds without moving any vertices, moving into or out of a group, and an unchanged stack.
+Compare a live change and a reload with matching content.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.

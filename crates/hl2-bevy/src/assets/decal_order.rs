@@ -4,7 +4,7 @@ use bevy::{math::Vec3, shape::Aabb3d};
 use modkit_core::Surface;
 use std::{cmp::Reverse, collections::BTreeMap};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct DecalLayer {
     pub bounds: Aabb3d,
     pub order: usize,
