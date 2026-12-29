@@ -17,8 +17,8 @@ All six archived station walk logs ended mid-record and five skipped a host tick
 a map change. The new walk reader rejects each of them. The buffered writer and the
 last I/O drain await packaged verification. On Windows the local Git snapshot test
 failed in two temporary directories. Restoring a mocked environment discarded empty
-inherited Git settings for child processes. With `GIT_CONFIG_COUNT=0` for the
-local Python tests alone, all non-skipped tests passed.
+inherited Git settings for child processes. Reusing the snapshot's Git helper
+fixed this. All non-skipped tests passed again with the original environment.
 
 ## Previous checks
 

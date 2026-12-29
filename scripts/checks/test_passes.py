@@ -2,7 +2,6 @@
 import contextlib
 import io
 import os
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -181,9 +180,11 @@ class Snapshot(unittest.TestCase):
     def test_uncommitted_and_new_files_are_in_it_and_the_index_stays(self):
         with tempfile.TemporaryDirectory() as folder:
             repo = Path(folder)
-            git = lambda *args: subprocess.run(
-                ["git", "-C", folder, "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
-                check=True, capture_output=True, text=True).stdout
+            # Use the same explicit environment as snapshot. Restoring a mock of os.environ
+            # can lose empty variables in the native Windows environment inherited by Git.
+            def git(*args):
+                return passes.git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", *args)
+
             git("init", "-q")
             for name in ("kept", "edited"):
                 (repo / name).write_text("one", encoding="utf-8")

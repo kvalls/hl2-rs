@@ -1,5 +1,19 @@
 # MODLOG
 
+## 2026-12-29 - Session 93, keep Git's environment in the snapshot test
+
+- **Agent and model** — Codex desktop, `gpt-6.3-astra`, with one reviewer on the same model.
+- **Changed** — The temporary repository in `test_passes.py` uses the existing
+  `passes.git` helper, which passes Python's environment explicitly to Git.
+- **Why** — On Windows, restoring a mock of `os.environ` left empty settings in
+  Python's mapping but removed them from the native environment. Git initialization
+  then failed with exit 128. Changing the temporary folder made no difference.
+- **Tested how** — Reproduced the error using only a mock and a temporary repository.
+  Ran `python3 -m unittest discover -s scripts/checks` in the original environment.
+- **Result** — 231 passed and 17 skipped on Windows. The architecture check passed.
+- **Still broken or not tested** — Other platforms **not tested**.
+- **Next** — Keep the full discovery run alongside the focused replay tests.
+
 ## 2026-12-29 - Session 93, keep the last tick of a walk
 
 - **Agent and model** — Codex desktop, `gpt-6.3-astra`, with three reviewers on the same model.
