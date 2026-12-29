@@ -358,8 +358,11 @@ fn spawn_draw(
     if draw.background {
         entity.insert((RenderLayers::layer(4), crate::sky::SkyDraw));
     } else {
+        // Reflection selection only controls the reflected image. Both sides of the actual
+        // surface must also belong to the world each camera sees.
         entity.insert((
             RenderLayers::layer(WATER_LAYER),
+            crate::visibility::PvsDraw::default(),
             reflection::WaterSurface {
                 spec: draw.spec,
                 min: draw.bounds.0,
@@ -400,6 +403,59 @@ pub(crate) mod tests {
             has_envmap: above_water,
             frame_rate: 0.,
         }
+    }
+
+    #[test]
+    fn both_sides_of_world_water_use_the_draw_pvs_and_sky_water_stays_separate() {
+        use crate::{assets::water::WaterDraw, sky::SkyDraw, visibility::PvsDraw};
+        use bevy::{ecs::world::World, render::render_resource::PrimitiveTopology};
+
+        for (background, above) in [(false, true), (false, false), (true, true)] {
+            let mut world = World::new();
+            world.init_resource::<Assets<Mesh>>();
+            let draw = WaterDraw {
+                has_normal: false,
+                name: String::new(),
+                centre: glam::Vec3::ZERO,
+                bounds: (glam::Vec3::ZERO, glam::Vec3::ONE),
+                mesh: Mesh::new(PrimitiveTopology::TriangleList, Default::default()),
+                spec: sample_spec(above),
+                background,
+                frames: None,
+            };
+            spawn_draw(&mut world, draw, Handle::default());
+            let mut query = world.query::<(
+                &RenderLayers,
+                Option<&PvsDraw>,
+                Option<&SkyDraw>,
+                Option<&WaterSurface>,
+            )>();
+            let (layers, pvs, sky, surface) = query.single(&world).unwrap();
+            assert_eq!(pvs.is_some(), !background);
+            assert_eq!(sky.is_some(), background);
+            assert_eq!(surface.is_some(), !background);
+            let layer = if background { 4 } else { WATER_LAYER };
+            assert_eq!(layers, &RenderLayers::layer(layer));
+        }
+    }
+
+    #[test]
+    #[ignore = "requires installed Station 05"]
+    fn owned_station_05_water_is_visible_on_both_sides_but_not_from_the_dunes() {
+        use glam::Vec3;
+
+        let root = source_assets::install::discover().unwrap();
+        let vfs = source_assets::vpk::Vfs::mount_game(&root, "hl2").unwrap();
+        let bytes = vfs.read("maps/d1_trainstation_05.bsp").unwrap().unwrap();
+        let bsp = source_assets::bsp::Bsp::parse(&bytes).unwrap();
+        // The entire water surface of the second teleport destination, padded as in test_draw.
+        let pad = Vec3::splat(1. / 32.);
+        let min = Vec3::new(-11832., 223., 10752.) - pad;
+        let max = Vec3::new(-4240., 8496., 10752.) + pad;
+        let seen = |eye| bsp.bounds_in_pvs(eye, min, max).unwrap();
+        assert!(!seen(Vec3::new(3635., -4666., 9890.)));
+        assert!(seen(Vec3::new(-7218., 4688., 10761.)));
+        assert!(seen(Vec3::new(-7218., 4688., 10748.)));
     }
 
     #[test]
