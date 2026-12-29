@@ -9,7 +9,7 @@
 //! a glow with kRenderFxNoDissipation (renderfx 14), which also skips the fade. Other
 //! render modes and frame animation are not modeled.
 use crate::entities::number;
-use crate::env_lightglow::Sight;
+use crate::env_lightglow::{Coverage, Sight};
 use crate::projectile_visuals::Quad;
 use glam::{Quat, Vec3};
 use modkit_core::{Entity, World};
@@ -177,13 +177,13 @@ impl EnvSprites {
 
     /// This frame's quads. `view` is (eye, right, up); `position` gives a sprite entity's
     /// current origin and rotation. The texture supplies size and orientation.
-    pub fn quads(
+    pub fn quads<T: Into<Coverage>>(
         &self,
         (eye, right, up): (Vec3, Vec3, Vec3),
         (render_fx, time): (&crate::render_fx::RenderFxTable, f64),
         position: impl Fn(usize) -> Option<(Vec3, Quat)>,
         size: impl Fn(&str) -> Option<(f32, f32, Orientation)>,
-        mut sight: Sight<'_, impl Fn(Vec3, f32, f32) -> f32>,
+        mut sight: Sight<'_, impl Fn(Vec3, f32, f32) -> T>,
         out: &mut Vec<Quad>,
     ) {
         let forward = up.cross(right);

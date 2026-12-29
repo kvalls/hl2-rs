@@ -715,6 +715,8 @@ pub fn present(
     laps.mark("effects_sun_depth");
     let seen_sky =
         (sky.as_deref()).filter(|_| frame.as_ref().is_none_or(|f| f.budget.flat_sky.is_none()));
+    let aspect = crate::video::frame_aspect(frame.as_deref());
+    let fov = sim.world_camera_fov(sim.view_fov(game.inventory.view_fov(drawn)), aspect);
     frame_quads::env_sprites(
         &game,
         &mut effects,
@@ -722,6 +724,7 @@ pub fn present(
         view,
         (elapsed, frametime > 0.),
         seen_sky,
+        (aspect, fov, sim.frame_size.map_or(0, |[_, h]| h)),
     );
     laps.mark("effects_sprites");
     frame_quads::steam_jets(&game, &mut effects, view);
@@ -732,7 +735,6 @@ pub fn present(
     playing::particle_systems(&game, &sim, &mut effects, direction, seen_sky);
     laps.mark("effects_particles");
     frame_quads::of_the_sky(&game, &mut effects, view);
-    let aspect = crate::video::frame_aspect(frame.as_deref());
     frame_quads::stunstick_glows(&game, &mut effects, direction);
     effects.draws = effects.source.quads.len();
     let viewmodel = viewmodel_quads(&game, &mut effects, (&sim, drawn), aspect);

@@ -1,5 +1,13 @@
 # STATUS
 
+**Session 92, 2026-12-29.** The previous round reached main at `fbffb28c` after both platform jobs
+passed on `dad164a0` and the small avoidance difference in barrier-hum was explained. New station picture
+changes are under test. On 03, hiding static props leaves the narrow yellow rails. Hiding moving models
+leaves the wide white sill and reveals. Treat those as separate checks. On 05, removing light glows
+cleared the haze by the desk but left a dim tube. On 01, the relay removes the two beams beneath the
+core at 36.88 seconds. Verify the opening before and after that event. A first experimental build ran
+out of memory compiling the host. The single-job build passed compilation and its executable matched the staged binary. Metadata generation failed. Four comparison views showed little improvement, so that experiment stays separate. No campaign gate has moved.
+
 Every replay and every walk through a map fails by itself (2026-12-29, owner's decision) when its log names something the
 map asks for in vain that `test-inputs/expected/gaps/<map>.json` does not explain. The walks are a group of the replays
 (`GROUP=walks`, nine maps, 10 minutes); they also fail for what did not load, a dead player, no level change, and

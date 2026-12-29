@@ -46,12 +46,12 @@ impl ProjectileVisuals {
 
     /// A camera's kRenderWorldGlow uses the map sprites' depth query. Invisible collision
     /// brushes around its mount can stop a projectile while leaving the lens in view.
-    pub fn camera_glows(
+    pub fn camera_glows<T: Into<crate::env_lightglow::Coverage>>(
         &mut self,
         axes: (Vec3, Vec3),
         elapsed: f32,
         refresh: bool,
-        open: impl Fn(Vec3, f32, f32) -> f32,
+        open: impl Fn(Vec3, f32, f32) -> T,
     ) {
         let flares = std::mem::take(&mut self.eye_flares);
         for flare in flares.iter().filter(|f| f.sprite == combine_camera::GLOW_SPRITE) {

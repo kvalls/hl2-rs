@@ -2,7 +2,8 @@
 use super::Effects;
 use crate::gameplay::Gameplay;
 use bevy::prelude::Res;
-use hl2_simulation::env_lightglow::Sight;
+use hl2_simulation::env_lightglow::{Coverage, Sight};
+mod proxy;
 
 pub(super) type Frame<'w> = (
     Option<Res<'w, crate::sky::Sky>>,
@@ -93,6 +94,7 @@ pub(super) fn env_sprites(
     view: ([f32; 3], glam::Vec3),
     (elapsed, refresh): (f32, bool),
     sky: Option<&crate::sky::Sky>,
+    (aspect, fov, height): (f32, f32, u32),
 ) {
     let (eye, forward) = effect_view(game, view);
     let right = forward.cross(glam::Vec3::Z).normalize_or(glam::Vec3::Y);
@@ -135,8 +137,9 @@ pub(super) fn env_sprites(
         (!s.killed).then_some((s.origin, s.rotation))
     };
     let axes = (eye, right, up);
+    let view = proxy::View::new(axes, aspect, fov, height);
     let open = |center, radius, aspect| {
-        in_the_open((game, sun_depth, physics), axes, (center, radius, aspect))
+        in_the_open((game, sun_depth, physics), &view, (center, radius, aspect))
     };
     game.scene.sprites.quads(
         axes,
@@ -175,15 +178,16 @@ fn in_the_open(
         &super::sun_depth::Depth,
         &hl2_simulation::physics::Physics,
     ),
-    (eye, right, up): (glam::Vec3, glam::Vec3, glam::Vec3),
+    view: &proxy::View,
     (center, radius, aspect): (glam::Vec3, f32, f32),
-) -> f32 {
-    // Made with the first line of sight that walls leave open.
-    let beam = std::cell::LazyCell::new(|| {
-        let cone = glow_cone(eye, center, radius, aspect);
-        depth.beam(game, false, cone)
-    });
-    proxy_fraction(eye, right, up, center, radius, aspect, |target| {
+) -> Coverage {
+    let Some(rect) = view.clipped(center, radius, aspect) else {
+        return Coverage::default();
+    };
+    let eye = view.eye;
+    // Moving geometry is only needed if a ray cleared the walls.
+    let beam = std::cell::LazyCell::new(|| depth.beam(game, false, rect.cone(eye)));
+    rect.coverage(|target| {
         if let Some(brush) = physics.brush_occluder(eye, target) {
             return Some(Cover::Brush(brush));
         }
@@ -371,28 +375,6 @@ pub(super) fn stunstick_glows(game: &Gameplay, effects: &mut Effects, direction:
     }
 }
 
-/// Every line of sight [`proxy_fraction`] tries from `eye` to a glow.
-fn glow_cone(
-    eye: glam::Vec3,
-    center: glam::Vec3,
-    radius: f32,
-    aspect: f32,
-) -> super::sun_depth::Cone {
-    let delta = center - eye;
-    let half = radius.max(0.) * super::sun_depth::SAMPLE_REACH / aspect.clamp(0.01, 1.);
-    // The rectangle need not face the eye: its corners may lie nearer than its middle.
-    let nearest = delta.length() - radius.max(0.) - half;
-    super::sun_depth::Cone {
-        eye,
-        dir: delta.normalize_or(glam::Vec3::X),
-        spread: if nearest > 0. {
-            half / nearest
-        } else {
-            f32::INFINITY
-        },
-        length: delta.length() + half,
-    }
-}
 
 /// What covers a line of sight.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -403,32 +385,6 @@ pub(super) enum Cover<T> {
     Shape,
 }
 
-// SDK c_pixel_visibility.cpp places a view-parallel rectangle one radius
-// toward the eye. Integrate equal-area cells with the existing collision query.
-fn proxy_fraction<T: Eq>(
-    eye: glam::Vec3,
-    right: glam::Vec3,
-    up: glam::Vec3,
-    center: glam::Vec3,
-    radius: f32,
-    aspect: f32,
-    occluder: impl Fn(glam::Vec3) -> Option<Cover<T>>,
-) -> f32 {
-    let delta = center - eye;
-    if delta.dot(up.cross(right)) <= 0. {
-        return 0.;
-    }
-    if radius <= 0. {
-        return u8::from(occluder(center).is_none()) as f32;
-    }
-    if delta.length_squared() <= radius * radius {
-        return 1.;
-    }
-    let base = center - delta.normalize() * radius;
-    let span = radius * std::f32::consts::FRAC_1_SQRT_2;
-    let sample = |x: f32, y: f32| occluder(base + (right * x + up * (y / aspect.max(0.01))) * span);
-    sample_grid(sample)
-}
 
 /// The share of a square's 16 equal cells whose middles nothing covers.
 pub(super) fn sample_grid<T: Eq>(mut sample: impl FnMut(f32, f32) -> Option<Cover<T>>) -> f32 {
@@ -459,10 +415,11 @@ pub(super) fn sample_grid<T: Eq>(mut sample: impl FnMut(f32, f32) -> Option<Cove
 #[test]
 fn proxy_area_crosses_an_occluding_edge() {
     use glam::Vec3;
+    let view = proxy::View::new((Vec3::ZERO, -Vec3::Y, Vec3::Z), 1., 1., 720);
     let coverage = |radius, edge| {
         let cover = |p: Vec3| (p.y >= edge).then_some(Cover::Brush(()));
         let at = Vec3::X * 100.;
-        proxy_fraction(Vec3::ZERO, -Vec3::Y, Vec3::Z, at, radius, 1., cover)
+        view.clipped(at, radius, 1.).unwrap().coverage(cover).open
     };
     assert_eq!(coverage(8., 0.), 0.5);
     assert_eq!(coverage(8., 2.), 0.75);
@@ -471,7 +428,7 @@ fn proxy_area_crosses_an_occluding_edge() {
     let gap = |cover: fn(bool) -> Cover<bool>| {
         let both_sides = |p: Vec3| (p.y.abs() > 2.).then_some(cover(p.y.is_sign_negative()));
         let at = Vec3::X * 100.;
-        proxy_fraction(Vec3::ZERO, -Vec3::Y, Vec3::Z, at, 8., 1., both_sides)
+        view.clipped(at, 8., 1.).unwrap().coverage(both_sides).open
     };
     assert_eq!(gap(Cover::Brush), 0.5, "between two brushes");
     assert_eq!(gap(|_| Cover::Shape), 0.5, "through the middle of a ring");

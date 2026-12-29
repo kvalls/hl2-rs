@@ -60,7 +60,7 @@ pub struct Sight<'a, F> {
     pub refresh: bool,
     pub open: F,
 }
-impl<F: Fn(Vec3, f32, f32) -> f32> Sight<'_, F> {
+impl<T: Into<Coverage>, F: Fn(Vec3, f32, f32) -> T> Sight<'_, F> {
     /// How brightly glow `i` shines, 0 to 1: what covers or uncovers it does so gradually.
     pub(crate) fn of(&mut self, i: usize, center: Vec3, proxy: f32, aspect: f32) -> f32 {
         let open = || (self.open)(center, proxy, aspect);
@@ -68,40 +68,56 @@ impl<F: Fn(Vec3, f32, f32) -> f32> Sight<'_, F> {
     }
 }
 
+/// The visibility test fades between occlusion results. Clipping follows the camera immediately.
+#[derive(Clone, Copy, Default)]
+pub struct Coverage {
+    pub open: f32,
+    pub on_screen: f32,
+}
+
+impl From<f32> for Coverage {
+    fn from(open: f32) -> Self {
+        Self { open, on_screen: 1. }
+    }
+}
+
 /// Per-map overlay history indexed by the entity iteration order.
 #[derive(Default)]
 pub struct Visibility {
     pub fractions: Vec<f32>,
-    targets: Vec<f32>,
+    targets: Vec<Coverage>,
 }
 impl Visibility {
     pub(crate) fn prepare(&mut self, len: usize) {
         self.fractions.resize(len, 0.);
-        self.targets.resize(len, 0.);
+        self.targets.resize(len, Coverage::default());
     }
     pub(crate) fn clear(&mut self, i: usize) {
         self.fractions[i] = 0.;
-        self.targets[i] = 0.;
+        self.targets[i] = Coverage::default();
     }
-    pub(crate) fn update(
+    pub(crate) fn update<T: Into<Coverage>>(
         &mut self,
         i: usize,
         elapsed: f32,
         refresh: bool,
-        sample: impl FnOnce() -> f32,
+        sample: impl FnOnce() -> T,
     ) -> f32 {
         if refresh {
-            let coverage = sample();
-            self.targets[i] = if coverage >= 0.95 { 1. } else { coverage };
+            let mut coverage = sample().into();
+            if coverage.open >= 0.95 {
+                coverage.open = 1.;
+            }
+            self.targets[i] = coverage;
         }
         // SDK c_pixel_visibility.h default query fade time, in seconds.
         let value = crate::attention::approach(
-            self.targets[i],
+            self.targets[i].open,
             self.fractions[i],
             elapsed.max(0.) / 0.0625,
         );
         self.fractions[i] = value;
-        value
+        value * self.targets[i].on_screen
     }
 }
 
@@ -181,10 +197,10 @@ impl EnvLightGlows {
     }
 
     /// This frame's halos: `pose(id)` gives a live glow's origin and forward.
-    pub fn quads(
+    pub fn quads<T: Into<Coverage>>(
         &self,
         eye: Vec3,
-        mut sight: Sight<'_, impl Fn(Vec3, f32, f32) -> f32>,
+        mut sight: Sight<'_, impl Fn(Vec3, f32, f32) -> T>,
         pose: impl Fn(usize) -> Option<(Vec3, Vec3)>,
         out: &mut Vec<Quad>,
     ) {
@@ -233,6 +249,18 @@ pub(crate) fn overlay(
         color: [shade.x as u8, shade.y as u8, shade.z as u8, 255],
         uv: crate::explosion_particles::UV,
     }
+}
+
+#[test]
+fn clipping_follows_the_frame_without_fading_or_snapping() {
+    let mut seen = Visibility::default();
+    seen.prepare(1);
+    let sample = |open, on_screen| Coverage { open, on_screen };
+    assert_eq!(seen.update(0, 0.1, true, || sample(0.96, 0.5)), 0.5);
+    assert_eq!(seen.update(0, 0., true, || sample(1., 0.96)), 0.96);
+    assert_eq!(seen.update(0, 0., true, || sample(0., 0.)), 0.);
+    assert_eq!(seen.update(0, 0.03125, false, || 1.), 0.);
+    assert_eq!(seen.update(0, 0., true, || sample(1., 0.5)), 0.25);
 }
 
 #[cfg(test)]

@@ -1,5 +1,26 @@
 # MODLOG
 
+## 2026-12-29 - Station lighting, clipped glows and the reactor beams (session 92)
+
+- **Agent and model** — Codex desktop `gpt-6.3-astra`, including helpers light, posters and sprites.
+- **Changes** — Keep the camera inside the world projection used by the installed game. Test static decal
+  receivers within four units and separate overlapping marks by material and lightmap order. Keep shared
+  model lighting samples inside each model's BSP leaf. Interpolate diffuse light on plain models where
+  the vertex stage can read the existing light buffer. Cull water with world visibility. Clip the glow
+  test to the frame, weight the result by area and retire persistent beams when removed.
+- **Why** — The office haze follows the two lights outside the frame. The camera, decal, model and water
+  differences show up near the train, apartment windows, lit doors and teleport destinations. The map
+  removes both beams beneath the core while their endpoints still exist.
+- **Checks** — The installed game's camera, entity and glow controls, plus the SDK, BSP data and private
+  engine review, guided these changes. The station 01 walk sends both removal inputs at 36.88 seconds.
+  The earlier apartment probe experiment passed its owned-file check. The first release build ran out of
+  commit memory in the compiler. Package, unit, Clippy and replay results for this group are pending.
+- **Result and limits** — The static probe experiment is separate. Its sampled red channel on the first
+  reveal rose from 0.088 to 0.101. This does not account for the full difference. macOS retains fragment
+  lighting to stay within the Metal buffer limit. No station is cleared.
+- **Next** — Compare the packaged scenes from matching eyes and times, check shader variants, measure
+  the changed paths and rerun the affected replays.
+
 ## 2026-12-29 - Glows and beams are as bright as retail's
 
 - Agent/model: Claude Code desktop, Claude Opus 5.6 (`claude-opus-5-6`), session 91. No subagents.
