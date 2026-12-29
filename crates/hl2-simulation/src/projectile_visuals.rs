@@ -62,7 +62,7 @@ pub struct Quad {
     pub uv: [[f32; 2]; 4],
 }
 pub struct ProjectileVisuals {
-    /// Scanners' lit eyes and spotlights, and manhacks' glows, this frame, from the host.
+    /// Camera and scanner eyes, spotlights and manhack glows this frame, from the host.
     pub eye_flares: Vec<EyeFlare>,
     pub manhack_glows: Vec<(Vec3, bool)>,
     pub beams: Vec<Beam>,
@@ -108,6 +108,8 @@ pub struct ProjectileVisuals {
     pcf_time: f64,
     /// Beam halos' faded pixel visibility (halo_visibility.rs).
     halos: crate::halo_visibility::HaloVisibility,
+    /// Camera lens visibility and whether the eye appeared this frame, by camera entity.
+    camera_visibility: BTreeMap<usize, (crate::env_lightglow::Visibility, bool)>,
 }
 /// One CTrailParticles TrailParticle of FX_ElectricSpark.
 #[derive(Clone, Debug)]
@@ -201,6 +203,7 @@ impl ProjectileVisuals {
             pcf: Default::default(),
             pcf_time: 0.,
             halos: Default::default(),
+            camera_visibility: BTreeMap::new(),
         }
     }
     fn range(&mut self, low: f32, high: f32) -> f32 {

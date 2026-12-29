@@ -44,7 +44,7 @@ pub(super) fn add_static_decals(
                 continue;
             }
             let pieces =
-                modkit_core::decals::static_decal(&world.surfaces, origin, size, REACH, &material);
+                modkit_core::decals::static_decal(&world.surfaces, origin, size, &material);
             if pieces.is_empty() && !entity_decal(world, origin, size, &material) {
                 errors.push(format!(
                     "infodecal {material} at {origin}: no surface in reach"
@@ -87,8 +87,8 @@ fn decal_spec(vfs: &Vfs, material: &str) -> Result<(glam::Vec2, bool)> {
     Ok((glam::Vec2::new(width, height) * scale, sorted))
 }
 
-/// How far CDecal::StaticDecal looks from the decal's place on every axis.
-const REACH: f32 = 5.;
+/// CDecal::StaticDecal's trace selects the receiving entity. Its faces are tested separately.
+const TRACE_REACH: f32 = 5.;
 
 /// A point of the map in the frame a brush entity's model has where it spawns
 /// (VectorITransform).
@@ -104,7 +104,7 @@ fn model_in_reach(world: &World, entity: usize, origin: glam::Vec3) -> Option<us
     let id = e.get("model")?.strip_prefix('*')?.parse::<usize>().ok()?;
     let index = world.brush_models.iter().position(|m| m.id == id)?;
     let (model, local) = (&world.brush_models[index], in_model(e, origin));
-    let reach = glam::Vec3::splat(REACH);
+    let reach = glam::Vec3::splat(TRACE_REACH);
     let near = local.cmpge(model.mins - reach).all() && local.cmple(model.maxs + reach).all();
     (near && hl2_simulation::brush_solidity::solid(e)).then_some(index)
 }
@@ -114,8 +114,8 @@ fn model_in_reach(world: &World, entity: usize, origin: glam::Vec3) -> Option<us
 /// d1_trainstation_04 belongs to the secret door, though the wall around it is flush with it.
 fn struck_entity(world: &World, origin: glam::Vec3) -> Option<usize> {
     let ends = [
-        origin - glam::Vec3::splat(REACH),
-        origin + glam::Vec3::splat(REACH),
+        origin - glam::Vec3::splat(TRACE_REACH),
+        origin + glam::Vec3::splat(TRACE_REACH),
     ];
     let hit = |brushes: &[modkit_core::Brush], [start, end]: [glam::Vec3; 2]| {
         let (point, solid) = (glam::Vec3::ZERO, hl2_simulation::npc_probe::SOLID_MASK);
@@ -150,7 +150,7 @@ fn attach(
     };
     let local = in_model(&world.entities[entity], origin);
     let surfaces = &mut world.brush_models[index].surfaces;
-    let pieces = modkit_core::decals::static_decal(surfaces, local, size, REACH, material);
+    let pieces = modkit_core::decals::static_decal(surfaces, local, size, material);
     let any = !pieces.is_empty();
     surfaces.extend(pieces);
     any
@@ -201,7 +201,6 @@ mod tests {
                 &receiver,
                 glam::Vec3::new(x, 0., 50.),
                 glam::Vec2::splat(20.),
-                5.,
                 "paint",
             )
             .pop()
@@ -371,6 +370,15 @@ mod tests {
         let at = |x| glam::Vec3::new(x, 0., 50.);
         assert_eq!(struck_entity(&world, at(110.)), Some(0));
         assert_eq!(struck_entity(&world, at(80.)), None);
+        // The trace can reach a door whose face is too far from the decal to take it.
+        let outside = at(110.) - glam::Vec3::Y * 4.58;
+        assert_eq!(struck_entity(&world, outside), Some(0));
+        assert!(!attach(
+            &mut world,
+            0,
+            outside,
+            (glam::Vec2::splat(40.), "poster")
+        ));
         assert!(attach(
             &mut world,
             0,
