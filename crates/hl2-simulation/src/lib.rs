@@ -82,6 +82,7 @@ pub mod steam_jets;
 pub mod suit;
 pub mod suit_power;
 pub mod swimming;
+pub mod thumper;
 pub mod trains;
 pub mod vehicles;
 pub mod view_punch;

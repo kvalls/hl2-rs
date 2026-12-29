@@ -4652,6 +4652,20 @@ when campaign comparisons reach these maps.
 
 For type 1 busy goals, collect every named volume's world bounds on enable or restore, including disabled triggers (Source SDK `game/server/hl2/ai_behavior_actbusy.cpp`). An active NPC whose center lies strictly inside blocks a fresh selection if the actor hates or fears it or the relationship is in error. Damage to the actor or its player squadmate from inside signals awareness and defers selection for four seconds. Keep the bounds separate from each actor's deadline. Test the six faces, overlapping and disabled volumes, dispositions, damage, expiry and the forced, busy and exit exceptions in `ai/actbusy/safe_zones.rs`. Leave scheduling, damage delivery and ordinary goals unchanged until the host can supply live bounds and attacker identities.
 
+14z-z77c. Thumper motor and strikes in isolation (2026-12-29)
+
+- Keep `prop_thumper` decisions in the simulation. Supply the selected idle clip,
+  initial rate and simulation time. Advance the clip at the previous rate before
+  changing the motor. Source SDK `game/server/hl2/prop_thumper.cpp` describes
+  the order. The retail server uses the instance radius for each strike.
+- Read named strikes through `Clip::events_between`. The client animation already
+  owns the top sound. Keep one named motor patch and let its script choose the
+  channel. Switch the repellant with power even while the motor coasts.
+- Test coast map keys, startup, shutdown, loop boundaries, missing attachments,
+  the hit and output threshold, and the separate origins of the AI sound and
+  shake. Entity registration, model placement, collision, active antlions and
+  live timing in both games need separate work. Leave station behavior alone.
+
 14z-z78. Textured screen modulation (Session 94, 2026-12-29)
 
 The binoculars in `d2_coast_03` use a coloured `Modulate` overlay with `$mod2x 1`. Its channels can brighten
