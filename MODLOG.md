@@ -1,5 +1,32 @@
 # MODLOG
 
+## 2026-12-29 - Session 93, verify the host and the retained replay evidence
+
+- **Agent and model** — Codex desktop, `gpt-6.3-astra`, with three reviewers on the same model.
+- **Changed** — Recorded the scope of the schedule check, the two timing estimates
+  and how to identify the launch speed of an individual objective check.
+- **Why** — The suite speed alone can misidentify the run. The same script can
+  observe actors of different ages at the same tick.
+- **Tested how** — On Windows checked the package against the release output and
+  all 20 assets against their sources. Windows PowerShell failed at `Get-FileHash`
+  after staging. Completed the manifest in PowerShell 7. Checked the saved results
+  against that executable's hash, including both sprint controls and the shutdown
+  and hover failures. Ran `python3 -m unittest discover -s scripts/checks`.
+  Ran `cargo test --locked -p hl2-bevy --lib --bins --tests --no-fail-fast -- --test-threads=1`
+  and `cargo fmt --check`. Ran `cargo clippy --locked -p hl2-bevy --all-targets -- -D warnings`,
+  `python3 scripts/checks/architecture.py` and `python3 scripts/checks/replay_coords.py`.
+- **Result** — All 160,239 host ticks in eight walks have exactly one play row.
+  The earlier 80-tick run fails the completeness check. The new one passes and
+  includes the final door inputs. The Python suite had 233 passes and 17 skips.
+  The host had 570 passes and 73 ignored. Bevy found no ambiguous access while
+  building the five host `FixedUpdate` systems with play logging enabled. Formatting,
+  strict Clippy, architecture and replay coordinates passed.
+- **Still broken or not tested** — A fresh I/O file does not prove that every
+  event arrived. The five-system schedule test does not run other schedules,
+  measure frame timing or reproduce the missed seat. No new retail walk.
+- **Next** — In the failing objective run, distinguish the frame that queued a
+  command from the first host tick that consumed it. Keep the 16 times control.
+
 ## 2026-12-29 - Session 93, check a held sprint across 05 to 06
 
 - **Agent and model** — Codex desktop, `gpt-6.3-astra`, with two reviewers on the same model.
