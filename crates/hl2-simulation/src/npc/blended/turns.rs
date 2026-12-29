@@ -110,6 +110,7 @@ mod tests {
             accel: 130.,
             arrival_distance: 0.,
             obstruction: None,
+            aside: None,
             body,
             arrival,
         }

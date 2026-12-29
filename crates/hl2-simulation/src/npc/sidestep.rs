@@ -104,8 +104,13 @@ pub(super) struct Sidestep {
 impl Sidestep {
     /// Where a step goes that would go `ahead`, and the share of its length.
     pub fn step(&self, ahead: Vec3) -> (Vec3, f32) {
-        let way = self.way.and_then(|way| Some((way.try_normalize()?, way)));
-        way.map_or((ahead, 1.), |(to, way)| (to.extend(0.), way.length()))
+        let share = self.way.map_or(1., Vec2::length);
+        (self.direction()).map_or((ahead, 1.), |to| (to.extend(0.), share))
+    }
+
+    /// The direction of the way around.
+    pub fn direction(&self) -> Option<Vec2> {
+        self.way.and_then(Vec2::try_normalize)
     }
     pub fn is_aside(&self) -> bool {
         self.way.is_some()

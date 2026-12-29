@@ -111,6 +111,8 @@ pub(super) struct Plan<'a> {
     pub arrival_distance: f32,
     /// How far it is to what stands in the way.
     pub obstruction: Option<f32>,
+    /// Where it steps when that is not at the waypoint.
+    pub aside: Option<Vec2>,
     /// The body's yaw now.
     pub body: f32,
     /// The yaw to arrive with (None: the last leg's).
@@ -254,6 +256,7 @@ pub(super) fn motion_time<W: NpcCollisionWorld>(
         accel: rule.of(ideal),
         arrival_distance: goal.request.event_distance,
         obstruction: goal.sidestep.distance(goal.feet),
+        aside: goal.sidestep.direction(),
         body: goal.yaw,
         arrival: arrival_yaw(goal, waypoints),
     };
@@ -334,8 +337,9 @@ fn waypoint_nodes(plan: &Plan) -> Vec<Node> {
     let Some(first) = plan.waypoints.first().map(|w| w.truncate()) else {
         return nodes;
     };
-    let ahead =
-        (first - here).normalize_or_zero() * (plan.ideal * MOVE_INTERVAL).min(here.distance(first));
+    // The step itself comes first (ai_path_adjust_speed_on_immediate_turns).
+    let to = (plan.aside).unwrap_or_else(|| (first - here).normalize_or_zero());
+    let ahead = to * (plan.ideal * MOVE_INTERVAL).min(here.distance(first));
     let points: Vec<Vec2> = std::iter::once(here + ahead)
         .chain(plan.waypoints.iter().map(|w| w.truncate()))
         .collect();

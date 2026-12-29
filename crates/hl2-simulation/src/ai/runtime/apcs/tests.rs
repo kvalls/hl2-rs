@@ -41,7 +41,7 @@ fn rig() -> Rig {
             place("gun_base", Vec3::new(0., 0., 50.)),
             place("gun_def", Vec3::new(0., 0., 50.)),
         ],
-        pose_parameters: vec![turns(apc::YAW, 0., 180.), turns(apc::PITCH, -40., 20.)],
+        pose_parameters: vec![turns(apc::YAW, -180., 180.), turns(apc::PITCH, -40., 20.)],
         ..Rig::default()
     }
 }
