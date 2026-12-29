@@ -4528,6 +4528,13 @@ Source's Sprite shader reads and writes without sRGB unless the material says `$
 - Limits: glass or smoke in front of a sprite no longer dims it. Sprites that blend by alpha (`$spriterendermode` 1, 2, 4, 8) still do so in linear light.
 - Validation: unit tests (which materials, the order of the draws); the opening's beams, street lamps, the sun and a spotlight beside retail; frame time on the plaza, in the lab and in the opening; all replays and pictures.
 
+14z-z57. Static decals near a wall (2026-12-29)
+
+In d1_trainstation_01 the ivy across the tracks is an infodecal. Its origin lies 4.58 units from the nearest wall and retail leaves the wall bare. The Source SDK's `game/server/world.cpp` uses a line extending five units along each axis from the origin to select the receiving entity. The engine then tests each face separately. Retail engine.dll 0x10152680 and 0x10151f10 accept planes strictly less than four units away on either side.
+
+- Keep the five-unit trace and brush candidate bounds. Share the plane test for impacts and static decals on world faces and brush models. Keep prop fade and overlay ordering separate.
+- Test distances inside, exactly at and beyond the cutoff from both sides, plus a brush inside trace range whose face is too far away. Compare the packaged view across the tracks with retail and check the train's window cracks and the secret door's poster.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.
