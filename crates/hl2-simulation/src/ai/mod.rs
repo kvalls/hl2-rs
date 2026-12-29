@@ -33,6 +33,7 @@ pub mod runtime;
 pub mod scanner;
 pub mod schedule;
 pub mod senses;
+pub mod sniper;
 pub mod spawn;
 pub mod squad;
 pub mod standoff;
