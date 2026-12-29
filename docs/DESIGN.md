@@ -4528,6 +4528,10 @@ Source's Sprite shader reads and writes without sRGB unless the material says `$
 - Limits: glass or smoke in front of a sprite no longer dims it. Sprites that blend by alpha (`$spriterendermode` 1, 2, 4, 8) still do so in linear light.
 - Validation: unit tests (which materials, the order of the draws); the opening's beams, street lamps, the sun and a spotlight beside retail; frame time on the plaza, in the lab and in the opening; all replays and pictures.
 
+14z-z77e. Dog's pickup and throw requests (2026-12-29)
+
+Separate Dog's requests from movement and prop ownership in `ai/dog.rs` (Source SDK `game/server/hl2/npc_dog.cpp`). An explicit name can select a roller mine. An unnamed search chooses the nearest eligible physics prop by horizontal Manhattan distance. On a replacement, report any required release before the host searches again. Test the distinction between tracking and holding an object, the caller of a player pickup, wait and catch modes, throw settings and timer resets. Leave input delivery and actor execution unchanged until the host can move, attach, release and throw the actual bodies, consume animation event options and fire outputs at the correct times.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.
