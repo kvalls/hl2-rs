@@ -4543,6 +4543,14 @@ last host tick. Make new walk checks require a complete log while keeping archiv
 readable. Check that the existing replay assertions still apply without the log. Build the
 fixed schedule with Bevy's ambiguity detection enabled in a test.
 
+14z-z61. Sprint evidence in optional play logs (2026-12-29)
+
+The two movement axes and route step index do not record a sprint request. Record
+the request separately from the suit's sprint device and power after each tick.
+Keep the axes unchanged. Test a request with an idle device, unavailable suit state,
+and release after a map change. Compare the outgoing and incoming ticks in walk logs.
+The first active tick after loading cannot by itself prove what happened during loading.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.

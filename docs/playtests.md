@@ -121,7 +121,18 @@ No map is finished today.
 .\launch-bevy.cmd --map d1_trainstation_02 --route test-inputs/routes/d1_trainstation_02.json --play-log artifacts/play.jsonl --io-trace artifacts/io.txt --report artifacts/play.json --speed 4 --mute --no-focus
 ```
 
-`--play-log` records the player and every character per tick, `--io-trace` the map's events.
+`--play-log` records the player and changes to characters and nearby objects. Each map
+marker precedes that map's first recorded tick. The host tick `k` runs from 1 to the
+report's `render.simulation.host_tick` across a change of level. Scene time `t` can reset.
+`--io-trace` records the map's events. New walk checks require both files from this launch
+and reject skipped ticks, repeats and a truncated last line.
+
+For sprint checks read the last tick before a map marker and the first tick after it.
+`keys` gives the forward and side axes. `sprint` is the requested key. With a suit and
+power state, `aux.sprint` shows whether the sprint device is on and `aux.power` gives
+the remaining charge. A route may be waiting after arrival even if the step number
+stayed the same. These samples alone cannot show a key release during a load.
+
 `--speed N` runs the same ticks N times as fast.
 
 The walker is `crates/hl2-bevy/src/simulation/route.rs`; `route/fight.rs` fights and takes cover,

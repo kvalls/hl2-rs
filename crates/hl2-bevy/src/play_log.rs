@@ -204,6 +204,17 @@ fn write(mut log: ResMut<PlayLog>, simulation: Res<Simulation>, game: Option<Res
     let mut line = simulation.play_line();
     line["t"] = serde_json::json!((game.scene.time * 1000.).round() / 1000.);
     line["hp"] = serde_json::json!(game.inventory.health.round());
+    // The requested key and the device drawing power can differ, especially over a load.
+    line["sprint"] = simulation.input.sprint.into();
+    if game.inventory.suit
+        && let Some(light) = game.scene.flashlight.state()
+    {
+        let power = &light.suit_power;
+        line["aux"] = serde_json::json!({
+            "sprint": power.on(hl2_simulation::suit_power::Device::Sprint),
+            "power": round(power.power, 3),
+        });
+    }
     let (actors, left) = changed(&mut log.rows, &game);
     if !actors.is_empty() {
         line["a"] = actors.into();
@@ -259,13 +270,25 @@ mod tests {
         };
         let sim = Simulation::new(&world, glam::Vec3::ZERO, 0., 0., false, vec![]);
         let mut app = App::new();
+        let mut game = Gameplay::synthetic(world);
+        game.inventory.suit = true;
+        game.scene.flashlight.step(
+            0,
+            true,
+            None,
+            hl2_simulation::flashlight::Context {
+                suit: true,
+                ..Default::default()
+            },
+        );
         app.insert_resource(sim)
-            .insert_resource(Gameplay::synthetic(world))
+            .insert_resource(game)
             .insert_resource(PlayLog::create(&path).unwrap())
             .add_systems(FixedUpdate, write);
         for tick in [0, 1, 1, 2, 2] {
             let mut sim = app.world_mut().resource_mut::<Simulation>();
             sim.host_tick = tick;
+            sim.input.sprint = tick == 2;
             sim.loading = tick == 2;
             app.world_mut().run_schedule(FixedUpdate);
         }
@@ -273,7 +296,9 @@ mod tests {
             name: "next".into(),
             ..Default::default()
         }));
-        app.world_mut().resource_mut::<Simulation>().loading = false;
+        let mut sim = app.world_mut().resource_mut::<Simulation>();
+        sim.loading = false;
+        sim.input.sprint = false;
         for tick in [2, 3, 3] {
             app.world_mut().resource_mut::<Simulation>().host_tick = tick;
             app.world_mut().run_schedule(FixedUpdate);
@@ -291,8 +316,13 @@ mod tests {
         assert_eq!(rows[0]["map"], "test");
         assert_eq!(rows[1]["k"], 1);
         assert_eq!(rows[2]["k"], 2);
+        assert_eq!(rows[2]["sprint"], true);
+        assert_eq!(rows[2]["aux"]["sprint"], false);
+        assert_eq!(rows[2]["aux"]["power"], 100.0);
         assert_eq!(rows[3]["map"], "next");
         assert_eq!(rows[4]["k"], 3);
+        assert_eq!(rows[4]["sprint"], false);
+        assert!(rows[4].get("aux").is_none());
     }
 
     #[test]

@@ -1,5 +1,20 @@
 # MODLOG
 
+## 2026-12-29 - Session 93, distinguish sprint input from suit activity in walk logs
+
+- **Agent and model** — Codex desktop, `gpt-6.3-astra`, with one reviewer on the same model.
+- **Changed** — Optional play logs include the requested sprint key. With a suit and
+  an available power reading they also include the sprint device state and AUX charge.
+  Movement and route handling are unchanged.
+- **Why** — The step index can stay the same when a route starts waiting on arrival.
+  A position change shows movement but cannot establish which keys were held.
+- **Tested how** — Checked formatting of the changed Rust file and ran the architecture
+  check. Added a synthetic transition with a held request and idle device on departure.
+- **Result** — Both static checks passed on Windows.
+- **Still broken or not tested** — The new test and packaged transition are **not tested**
+  at this checkpoint. The log cannot see key changes between simulation ticks.
+- **Next** — Inspect the two adjacent ticks in the packaged transition.
+
 ## 2026-12-29 - Session 93, keep Git's environment in the snapshot test
 
 - **Agent and model** — Codex desktop, `gpt-6.3-astra`, with one reviewer on the same model.
