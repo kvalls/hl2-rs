@@ -193,6 +193,23 @@ mod tests {
     }
 
     #[test]
+    fn a_dry_world_wave_reaches_its_channel_instead_of_the_sentence_player() {
+        assert!(is_sentence("#GROUP"));
+        assert!(is_sentence("!SENTENCE"));
+        assert!(!is_sentence("#motor.Mp3"));
+        let mut app = app();
+        let request = SoundRequest {
+            emitter: Some(7),
+            channel: Some(channels::CHAN_STATIC),
+            ..format!("#{LOOP}").into()
+        };
+        assert_eq!(frame(&mut app, vec![request]), [7]);
+        let audio = app.world().resource::<Audio>();
+        assert!(audio.library.errors.is_empty());
+        assert_eq!(audio.channels.playing(), (0, 1));
+    }
+
+    #[test]
     fn a_raw_patch_keeps_the_callers_channel() {
         let mut app = app();
         let mut train = patch(7, PLAY);
