@@ -383,7 +383,10 @@ mod tests {
         let random = Vec3::new(draws.random(), draws.random(), draws.random());
         let expected = prior + random * 40_f32.to_radians() / inertia;
         let actual = physics.bodies[handle].angvel();
-        assert!((actual - expected).length() < 1e-4, "{actual:?} vs {expected}");
+        assert!(
+            (actual - expected).length() < 1e-4,
+            "{actual:?} vs {expected}"
+        );
         assert_eq!(inv.random(), draws.random());
     }
 
