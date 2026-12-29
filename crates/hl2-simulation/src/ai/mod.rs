@@ -39,6 +39,7 @@ pub mod spawn;
 pub mod squad;
 pub mod standoff;
 pub mod state;
+pub mod strider;
 pub mod talker;
 pub mod track_pather;
 pub mod turn;

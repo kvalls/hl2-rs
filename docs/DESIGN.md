@@ -4601,6 +4601,21 @@ Leave the camera motor and its pose interpolation alone. This step has no runtim
   Integration still needs actual attachments, target selection, collision and damage handling, sounds and outputs.
   Compare activation, firing and shutdown at matching times in a package and retail when those hooks exist.
 
+14z-z75. Isolated strider decisions (2026-12-29)
+
+- Keep the strider's posture, walk calculations, weapon decisions and damage rules
+  under `ai::strider`. Exercise them with supplied observations and synthetic time.
+  Leave the existing model, scanner, motor, template and schedule paths alone.
+  The station's scripted walk must continue to use its existing code.
+- Source SDK `game/server/hl2/npc_strider.cpp` and a static check of the retail
+  server show that the minigun schedules its next round from the actual shot time.
+  Add the base game's 200 ms interval as an integer duration. Compare the resulting
+  deadline to simulation time so rounding cannot push a round into the next think.
+- Test the instant before and at the deadline, late thinks, sustained fire and the
+  pause after three rounds on a lone player. Check the existing posture, corner,
+  damage and foot event cases in isolation. Runtime inputs, targeting, collision,
+  effects and scripted movement need separate integration and comparison in both games.
+
 14z-z79. Restoring a saved game (2026-12-29, plan)
 
 Resume at a completed simulation tick. A saved game must preserve what a player can do next, including
