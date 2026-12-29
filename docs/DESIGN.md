@@ -4666,6 +4666,20 @@ For type 1 busy goals, collect every named volume's world bounds on enable or re
   shake. Entity registration, model placement, collision, active antlions and
   live timing in both games need separate work. Leave station behavior alone.
 
+14z-z77d. Antlion maker pool and placement decisions (2026-12-29)
+
+Keep the decisions for `npc_antlion_template_maker` in a separate simulation module.
+Use Source SDK `game/server/hl2/antlion_maker.cpp`, the installed server's static behavior
+and authored maker settings to check the pool timer, clamped adjustments, live limit,
+ordinary template fallback, near-target checks and grouped burrow hint selection.
+Reuse entity field parsing and the existing hint records. Feed the decisions synthetic
+availability, ground and clearance observations. Test the boundaries in isolation.
+
+Leave the input dispatcher, ordinary makers and actors unchanged. A later integration
+needs the target handles and movement, visibility and collision queries, shared hint
+reuse deadlines, thumper exclusion, child ownership, reservation and refund across
+deferred copies, death outputs, and checks of actual spawns on the coast.
+
 14z-z78. Textured screen modulation (Session 94, 2026-12-29)
 
 The binoculars in `d2_coast_03` use a coloured `Modulate` overlay with `$mod2x 1`. Its channels can brighten
