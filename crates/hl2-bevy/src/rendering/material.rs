@@ -103,6 +103,15 @@ pub(crate) fn gpu_image_filtered(
 ) -> Image {
     use source_assets::vtf::GpuFormat;
     let format = match (texture.pixel_format, srgb) {
+        (GpuFormat::Rgba8Mips(count), _) => {
+            return packed_mip_image(
+                (texture.width, texture.height),
+                texture.data,
+                u32::from(count),
+                (repeat, srgb),
+                filtering,
+            );
+        }
         (GpuFormat::Rgba8, false) => TextureFormat::Rgba8Unorm,
         (GpuFormat::Rgba8, true) => TextureFormat::Rgba8UnormSrgb,
         (GpuFormat::Bc1, false) => TextureFormat::Bc1RgbaUnorm,
@@ -203,6 +212,22 @@ pub(super) fn mip_image_with_format(
     for mip in chain {
         data.extend_from_slice(&mip.rgba);
     }
+    packed_mip_image(
+        (top.width, top.height),
+        data,
+        chain.len() as u32,
+        (true, srgb),
+        filtering,
+    )
+}
+
+fn packed_mip_image(
+    (width, height): (u16, u16),
+    data: Vec<u8>,
+    levels: u32,
+    (repeat, srgb): (bool, bool),
+    filtering: hl2_ui::config::Filtering,
+) -> Image {
     let format = if srgb {
         TextureFormat::Rgba8UnormSrgb
     } else {
@@ -210,8 +235,8 @@ pub(super) fn mip_image_with_format(
     };
     let mut result = Image::new_uninit(
         Extent3d {
-            width: top.width.into(),
-            height: top.height.into(),
+            width: width.into(),
+            height: height.into(),
             depth_or_array_layers: 1,
         },
         TextureDimension::D2,
@@ -219,8 +244,8 @@ pub(super) fn mip_image_with_format(
         RenderAssetUsages::RENDER_WORLD,
     );
     result.data = Some(data);
-    result.texture_descriptor.mip_level_count = chain.len() as u32;
-    result.sampler = ImageSampler::Descriptor(sampler_descriptor(true, filtering));
+    result.texture_descriptor.mip_level_count = levels;
+    result.sampler = ImageSampler::Descriptor(sampler_descriptor(repeat, filtering));
     result
 }
 

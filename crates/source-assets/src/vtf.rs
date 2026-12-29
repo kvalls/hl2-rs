@@ -248,6 +248,8 @@ pub fn decode_rgba16(data: &[u8], max_dimension: usize) -> Result<Option<Rgba16I
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GpuFormat {
     Rgba8,
+    /// Authored RGBA8 levels packed largest first. The count includes the largest level.
+    Rgba8Mips(u8),
     Bc1,
     Bc2,
     Bc3,
@@ -274,10 +276,20 @@ impl From<Image> for GpuImage {
     }
 }
 impl GpuImage {
+    /// One level for CPU sampling and single-level texture uploads, in the stored format.
+    pub fn top_level(&self) -> &[u8] {
+        if matches!(self.pixel_format, GpuFormat::Rgba8Mips(_)) {
+            let len = usize::from(self.width) * usize::from(self.height) * 4;
+            self.data.get(..len).unwrap_or_default()
+        } else {
+            &self.data
+        }
+    }
+
     /// Decodes compressed GPU texture bytes to RGBA8 for CPU-side texel inspection.
     pub fn to_rgba8(&self) -> Vec<u8> {
         let format = match self.pixel_format {
-            GpuFormat::Rgba8 => return self.data.clone(),
+            GpuFormat::Rgba8 | GpuFormat::Rgba8Mips(_) => return self.top_level().to_vec(),
             GpuFormat::Bc1 => 13,
             GpuFormat::Bc2 => 14,
             GpuFormat::Bc3 => 15,
@@ -371,7 +383,11 @@ fn gpu_frame(data: &[u8], l: &Layout, allow_bc: bool, frame: usize) -> Result<Gp
 /// distance instead of making its own.
 pub fn decode_chain_picmip(data: &[u8], max_dimension: usize, picmip: i32) -> Result<Image> {
     let top = layout_picmip(data, max_dimension, picmip)?;
-    let mut image = decode_face(data, &top, 0)?;
+    decode_chain(data, max_dimension, picmip, &top)
+}
+
+fn decode_chain(data: &[u8], max_dimension: usize, picmip: i32, top: &Layout) -> Result<Image> {
+    let mut image = decode_face(data, top, 0)?;
     image.mips = (1..=top.smaller_mips)
         .map(|below| {
             let level = layout_level_picmip(data, max_dimension, picmip, below)?;
@@ -379,6 +395,38 @@ pub fn decode_chain_picmip(data: &[u8], max_dimension: usize, picmip: i32) -> Re
         })
         .collect::<Result<_>>()?;
     Ok(image)
+}
+
+/// Keep authored levels on a static 2D image that already decodes to RGBA. Animated frames
+/// and textures the device can keep block-compressed retain their existing upload path.
+pub fn decode_static_gpu_chain_picmip(
+    data: &[u8],
+    max_dimension: usize,
+    picmip: i32,
+    allow_bc: bool,
+) -> Result<GpuImage> {
+    const NO_MIP: u32 = 0x100;
+    let top = layout_picmip(data, max_dimension, picmip)?;
+    if top.frames != 1
+        || top.faces != 1
+        || top.flags & NO_MIP != 0
+        || top.smaller_mips == 0
+        || kept_bc(&top, allow_bc).is_some()
+    {
+        return gpu_frame(data, &top, allow_bc, 0);
+    }
+    if top.smaller_mips > top.width.max(top.height).ilog2() as usize {
+        bail!("too many VTF mip levels for the image dimensions");
+    }
+    let mut image = decode_chain(data, max_dimension, picmip, &top)?;
+    let extra = image.bytes() - image.rgba.len();
+    image.rgba.reserve_exact(extra);
+    for level in image.mips.drain(..) {
+        image.rgba.extend_from_slice(&level);
+    }
+    let mut gpu = GpuImage::from(image);
+    gpu.pixel_format = GpuFormat::Rgba8Mips((1 + top.smaller_mips) as u8);
+    Ok(gpu)
 }
 /// All frames of a 2D texture at one mip, checked against the caller's decoded budget
 /// before allocating. VTF storage orders each mip by frame, then cube face.
@@ -774,6 +822,9 @@ mod tests {
         }
         let frames = decode_frame_mips(&d, 512, 1 << 20).unwrap();
         assert_eq!(frames.len(), 2);
+        let single = decode_static_gpu_chain_picmip(&d, 512, 0, true).unwrap();
+        assert_eq!(single.pixel_format, GpuFormat::Rgba8);
+        assert_eq!(single.data, frames[0][0].rgba);
         for (frame, chain) in frames.iter().enumerate() {
             let sizes: Vec<_> = chain.iter().map(|i| (i.width, i.height)).collect();
             assert_eq!(sizes, [(4, 2), (2, 1), (1, 1)]);
@@ -841,6 +892,30 @@ mod tests {
         // A smaller texture detail starts further down the same chain.
         let low = decode_chain_picmip(&d, 512, 1).unwrap();
         assert_eq!((low.rgba, low.mips), (vec![7; 8], vec![vec![9; 4]]));
+        let packed = decode_static_gpu_chain_picmip(&d, 512, 0, true).unwrap();
+        assert_eq!(packed.pixel_format, GpuFormat::Rgba8Mips(3));
+        assert_eq!(packed.data.len(), image.bytes());
+        assert_eq!(packed.top_level(), image.rgba);
+        assert_eq!(packed.to_rgba8(), image.rgba);
+        assert_eq!(&packed.data[32..40], &[7; 8]);
+        assert_eq!(&packed.data[40..], &[9; 4]);
+        let smaller = decode_static_gpu_chain_picmip(&d, 512, 1, true).unwrap();
+        assert_eq!(smaller.pixel_format, GpuFormat::Rgba8Mips(2));
+        assert_eq!(smaller.data, packed.data[32..]);
+        d[20..24].copy_from_slice(&0x100u32.to_le_bytes()); // NOMIP
+        let single = decode_static_gpu_chain_picmip(&d, 512, 0, true).unwrap();
+        assert_eq!(single.pixel_format, GpuFormat::Rgba8);
+        assert_eq!(single.data, image.rgba);
+    }
+    #[test]
+    fn static_mips_preserve_block_compressed_uploads() {
+        let mut d = header(8, 4, 1, 2);
+        d[52..56].copy_from_slice(&13u32.to_le_bytes());
+        d.extend([1; 8]);
+        d.extend([2; 16]);
+        let compressed = decode_static_gpu_chain_picmip(&d, 512, 0, true).unwrap();
+        assert_eq!(compressed.pixel_format, GpuFormat::Bc1);
+        assert_eq!(compressed.data, [2; 16]);
     }
     #[test]
     fn a_cube_keeps_its_mip_chain_face_by_face() {
