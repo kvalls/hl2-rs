@@ -4528,6 +4528,23 @@ Source's Sprite shader reads and writes without sRGB unless the material says `$
 - Limits: glass or smoke in front of a sprite no longer dims it. Sprites that blend by alpha (`$spriterendermode` 1, 2, 4, 8) still do so in linear light.
 - Validation: unit tests (which materials, the order of the draws); the opening's beams, street lamps, the sun and a spotlight beside retail; frame time on the plaza, in the lab and in the opening; all replays and pictures.
 
+14z-z72. Hopper mine decisions (2026-12-29)
+
+The eight City 17 maps with `combine_mine` contain 49 authored hoppers. Source SDK
+`game/server/hl2/combine_mine.cpp` describes how they settle, warn, jump and respond to
+the gravity gun. A static check of the retail server confirms the warning and trigger
+distances, the delays and the different hop for `Modification` 1.
+
+- Keep the decisions in `hl2-simulation::hoppers`. A caller supplies time, support,
+  nearby characters and contacts. The mine records its state and requests effects.
+  At takeoff use the current velocity of the character that triggered the mine.
+- Test the state transitions in isolation, including the exact distance and time
+  boundaries, the first silent lock, a grab released too early and a blocked hop.
+  Check both kinds of mine and the class aliases.
+- This step adds no scene updates. Body creation, target queries, touch delivery,
+  gravity gun and input routing, sounds, visuals and explosions need a separate
+  integration and a comparison in both games. Roller mines are a different class.
+
 ## Paused: private decompilation coverage (passes01-14 record)
 
 Coverage passes ran 2026-10-05 and are paused by the owner's 2026-10-06 decision. The record below is retained as history and future reference. Preserve the original 22-module project, exports and exact-byte catalogue.
