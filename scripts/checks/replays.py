@@ -2640,8 +2640,9 @@ RESTS = {
     "bevy-physcannon-props": [("held-up", 700, (-3530, -2161, 148), 40, "")],
     "bevy-player-push": [("end", 710, (-3360, -2607, 76), 4, "up")],
     "bevy-player-walk-into-boxes": [("end", 710, (-3359, -2602, 76), 6, "up")],
-    # The player steps off its edge; in retail too the box then lies on its side, here.
-    "bevy-player-on-box": [("end", 710, (-3366, -2586, 81), 24, "side")],
+    # The player steps off its edge. From starts a few tenths of a unit apart retail's box then lay on its
+    # side in three runs of five, and stood in two (docs/playtests.md, d1_trainstation_02).
+    "bevy-player-on-box": [("end", 710, (-3366, -2586, 81), 24, "")],
     "bevy-carry-bottle-shove": [("s280", 701, (-3356, -2496, 79), 6, "")],
     # The blocks of the tic-tac-toe, the seats of the swings and the teeter, the carousel's parts.
     "bevy-playground-constraints": [

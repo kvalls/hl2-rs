@@ -145,6 +145,24 @@ impl Scene {
             .collect()
     }
 
+    /// The same for a sequence that goes round: its events come again in every round.
+    pub fn ai_events_of_rounds(
+        &self,
+        world: &World,
+        id: usize,
+        (from, to): (f64, f64),
+    ) -> Vec<(String, i32)> {
+        let length = f64::from(self.ai_sequence_duration(world, id));
+        let Some(state) = self.states.get(id).filter(|_| length > 0.) else {
+            return Vec::new();
+        };
+        let round = |at: f64| ((at - state.animation_started) / length).floor().max(0.) as u32;
+        let rounds = (round(from)..=round(to)).map(|n| f64::from(n) * length);
+        rounds
+            .flat_map(|before| self.ai_events(world, id, from - before, to - before))
+            .collect()
+    }
+
     /// SequenceDuration of the actor's current sequence (0 without a clip).
     pub fn ai_sequence_duration(&self, world: &World, id: usize) -> f32 {
         world

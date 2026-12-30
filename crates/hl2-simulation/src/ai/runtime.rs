@@ -70,6 +70,7 @@ mod setup;
 mod sleep;
 mod speech;
 mod squads;
+mod striders;
 mod toss;
 mod zombies;
 use context::{center_z, eye_z};
@@ -79,9 +80,8 @@ pub const THINK_INTERVAL: f64 = 0.1;
 /// Where an actor's event window starts. Scene::ai_events is open at its start, but
 /// GetAnimationEvent fires events at cycle >= flStart, so a cycle-0 event fires on a
 /// sequence's first frame: a sequence the last gather did not see that started at or after
-/// `since` (the AI started it in its think right after that gather) gets its start inside
-/// the window (the fast headcrab's leap is AE_HEADCRAB_JUMPATTACK at cycle 0). A
-/// sequence the last gather already saw keeps the open window (no replay).
+/// `since` (its think right after that gather started it) gets its start inside the window (the
+/// fast headcrab's leap, AE_HEADCRAB_JUMPATTACK, is at cycle 0). One seen before is not replayed.
 pub fn event_window_start(
     since: f64,
     seen: Option<&(String, f64)>,

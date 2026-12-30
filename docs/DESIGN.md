@@ -7033,5 +7033,13 @@ darkest blood (`impacts/groups.rs`). The draws come from one stream with a fixed
 graph and begins and ends at a node with a clear line to its point; the last leg may stop within the tolerance of its
 goal. A scanner that finds no way to a citizen leaves that one alone for five seconds and goes on with its patrol.
 
+**Striders** (SDK `npc_strider.cpp`, `bone_setup.cpp` `Studio_CPS`; `ai/runtime/striders.rs`). `ai/strider.rs` decides, the
+stage puts a strider 490 units over the ground, sends it along the path_corners an `aiscripted_schedule` names and plays its
+walk, steps, creaks and dust, beside the schedule actors like gunships. Its walk mixes a standing walk of 3 seconds a round
+with a low one of 1.3 by the height of the body; the mixture goes round at the mean of their rates (`Clip::duration_at`),
+2.875 s at full height, where its 101.2 units a second come from as well. Other models' mixtures still take the length of
+their first animation. Validation: the times at its corners and between its steps beside a retail recording. Open: enemies,
+its gun and cannon, damage, stomps, and ways that leave a path.
+
 **The glow of lamps** (SDK `view_beams.cpp`, `c_pixel_visibility.cpp`). The halo at the start of a beam is as bright as the
 share of its proxy that lies on the screen and in the open (`projectile_visuals/halos.rs`), like the glows of sprites.

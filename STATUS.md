@@ -10,8 +10,10 @@ decided the same day that Episode One waits until Half-Life 2 is finished.
 **Stations 01 and 02 against retail**: suitcases that sleep until something reaches them, waiting spots that learn of a
 removed user, lamp halos behind walls, brushes of NPC clip (they had stopped nobody since 2026-11-18), doors that stay
 open or locked as obstacles, a scanner that gives up on people it cannot reach, the player beside loose bodies, and
-marks picked at random. Details: docs/DESIGN.md "What sleeps, what stops people and how far a scanner goes
-(2026-12-30)", open points per map in docs/playtests.md "Maps". Next: `d1_trainstation_03` to `_06`.
+marks picked at random. The strider of 02 walks down its street with its scanner, in retail's time. On 03 the first
+runner of the raid reaches the far room, on 04 Alyx stands still in the lift. Details: docs/DESIGN.md "What sleeps, what
+stops people and how far a scanner goes (2026-12-30)", open points per map in docs/playtests.md "Maps". Next: the open
+points of `d1_trainstation_03` to `_06`, and a light box that retail's player drags along under his feet.
 
 ## Session 100
 

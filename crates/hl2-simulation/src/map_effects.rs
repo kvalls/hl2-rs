@@ -138,15 +138,14 @@ pub(crate) fn burst(scene: &mut Scene, world: &World, id: usize, class: &str, in
     let e = &world.entities[id];
     let state = &scene.states[id];
     let (position, normal) = (state.origin, state.rotation * Vec3::X);
-    let (kind, magnitude, radius) = match (class, input) {
-        ("env_muzzleflash", "fire") => (EffectKind::MapMuzzleFlash, number(e, "scale", 0.), 0.),
+    let (kind, magnitude) = match (class, input) {
+        ("env_muzzleflash", "fire") => (EffectKind::MapMuzzleFlash, number(e, "scale", 0.)),
         ("env_dustpuff", "spawndust") => {
-            let size = number(e, "scale", 0.);
-            let light = light_at(world, position + normal * size) * 255.;
-            let light = light.to_array().map(|c| c.round() as u8);
-            (EffectKind::DustPuff(light), number(e, "speed", 0.), size)
+            let (size, speed) = (number(e, "scale", 0.), number(e, "speed", 0.));
+            dust(scene, world, (position, normal), size, speed);
+            return true;
         }
-        ("env_ar2explosion", "explode") => (EffectKind::Ar2Dust(dust_material(e)), 0., 0.),
+        ("env_ar2explosion", "explode") => (EffectKind::Ar2Dust(dust_material(e)), 0.),
         _ => return false,
     };
     scene.impact_effects.push(Effect {
@@ -156,9 +155,30 @@ pub(crate) fn burst(scene: &mut Scene, world: &World, id: usize, class: &str, in
         position,
         normal,
         at: scene.time,
-        radius,
+        radius: 0.,
     });
     true
+}
+
+/// g_pEffects->Dust: puffs of this size that leave a point in this direction, at this speed.
+pub(crate) fn dust(
+    scene: &mut Scene,
+    world: &World,
+    (position, normal): (Vec3, Vec3),
+    size: f32,
+    speed: f32,
+) {
+    let light = light_at(world, position + normal * size) * 255.;
+    let light = light.to_array().map(|c| c.round() as u8);
+    scene.impact_effects.push(Effect {
+        id: 0,
+        magnitude: speed,
+        kind: EffectKind::DustPuff(light),
+        position,
+        normal,
+        at: scene.time,
+        radius: size,
+    });
 }
 
 impl Scene {

@@ -1,0 +1,135 @@
+use super::super::helicopters::tests::{entity, Rig};
+use super::*;
+use crate::ai::strider::{posture::MAX_HEIGHT, CLASS};
+use modkit_core::animation::{Clip, ClipEvent, ClipLayer, Rig as Skeleton, Sequence};
+use modkit_core::{Brush, ModelInstance};
+
+fn corner(name: &str, target: &str, origin: &str, passed: &str) -> modkit_core::Entity {
+    entity(&[
+        ("classname", "path_corner"),
+        ("targetname", name),
+        ("target", target),
+        ("origin", origin),
+        ("OnPass", passed),
+    ])
+}
+
+/// d1_trainstation_02's strider, on a shorter way: its script names the first corner, the last
+/// one removes it.
+fn street() -> World {
+    World {
+        entities: vec![
+            entity(&[
+                ("classname", CLASS),
+                ("targetname", "strider"),
+                ("origin", "0 0 300"),
+            ]),
+            corner("p1", "p2", "50 0 453", ""),
+            corner("p2", "p3", "500 0 453", ""),
+            corner("p3", "", "500 600 453", "strider,Kill,,0,-1"),
+            entity(&[
+                ("classname", "aiscripted_schedule"),
+                ("targetname", "walk"),
+                ("m_iszEntity", "strider"),
+                ("schedule", "4"),
+                ("goalent", "p1"),
+            ]),
+        ],
+        brushes: vec![Brush::cuboid(
+            Vec3::new(-900., -900., -100.),
+            Vec3::new(1900., 1900., 0.),
+            1,
+        )],
+        ..Default::default()
+    }
+}
+
+/// It walks at its height over the ground, not at the corners' height.
+#[test]
+fn a_script_sends_it_down_the_street_and_the_last_corner_takes_it_away() {
+    let mut r = Rig::new(street());
+    let id = r.named("strider");
+    r.run(1., |_| {});
+    let at = r.scene.states[id].origin;
+    assert!((at - Vec3::Z * MAX_HEIGHT).length() < 1., "{at}");
+    r.scene.send(r.named("walk"), "StartSchedule", "");
+    r.run(5., |_| {});
+    let at = r.scene.states[id].origin;
+    // A second to pick up speed, then four at 101 units.
+    assert!((at.x - 455.).abs() < 25. && at.y.abs() < 1., "{at}");
+    assert!((at.z - MAX_HEIGHT).abs() < 1., "{at}");
+    r.run(4., |_| {});
+    let turned = r.scene.states[id].rotation * Vec3::X;
+    assert!(turned.y > 0.99, "{turned}");
+    r.run(4., |_| {});
+    assert!(r.scene.states[id].killed);
+}
+
+/// A walk of two seconds a round, in which two feet come down.
+fn legs() -> Skeleton {
+    let foot = |cycle, id| ClipEvent {
+        cycle,
+        id,
+        flags: 0,
+        name: String::new(),
+        options: String::new(),
+    };
+    let walk = Clip {
+        events: vec![foot(0.25, 1), foot(0.75, 2)],
+        fps: 10.,
+        looping: true,
+        frames: vec![vec![]; 21],
+        layer: ClipLayer::default(),
+    };
+    Skeleton {
+        view_bounds: (Vec3::ZERO, Vec3::ZERO),
+        bones: vec![],
+        clips: [("walk".to_owned(), walk)].into(),
+        sequences: vec![Sequence::new("walk", "ACT_WALK", 1, 1)],
+        warnings: vec![],
+        pose_parameters: vec![],
+        autoplay: vec![],
+        attachments: vec![],
+        activities: Default::default(),
+        nodes: Default::default(),
+        hitboxes: vec![],
+        bone_surfaces: vec![],
+    }
+}
+
+/// Its feet come down in every round of the walk, not in the first alone.
+#[test]
+fn every_round_of_its_walk_is_heard() {
+    let model = "models/combine_strider.mdl";
+    let mut world = street();
+    world.entities[0]
+        .properties
+        .push(("model".into(), model.into()));
+    world.model_instances.push(ModelInstance {
+        background: false,
+        model: model.into(),
+        origin: Vec3::Z * 300.,
+        angles: Vec3::ZERO,
+        skin: 0,
+        body: 0,
+        scale: 1.,
+        kind: CLASS.into(),
+        solid: false,
+        solid_mode: None,
+        entity: Some(0),
+        look: String::new(),
+    });
+    let key = world.model_instances[0].asset_key();
+    world.rigs.insert(key, legs());
+    let mut r = Rig::new(world);
+    r.scene.send(r.named("walk"), "StartSchedule", "");
+    let mut steps = Vec::new();
+    r.run(8., |r| {
+        let step = |s: &&SoundRequest| s.name == "NPC_Strider.Footstep";
+        if r.heard.iter().filter(step).count() > steps.len() {
+            steps.push(r.scene.time);
+        }
+    });
+    let apart = |w: &[f64]| (w[1] - w[0] - 1.).abs() < 0.02;
+    assert!(steps.len() > 6 && steps.windows(2).all(apart), "{steps:?}");
+}

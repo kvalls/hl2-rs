@@ -1,9 +1,11 @@
-//! Isolated npc_strider decisions for path following, posture, minigun bursts and damage.
-//! See Source SDK `game/server/hl2/npc_strider.cpp`. Callers supply the observations.
-//! World integration, the warp cannon, stomps and navigation off a path remain open.
+//! npc_strider's decisions: path following, posture, minigun bursts and damage. See Source SDK
+//! `game/server/hl2/npc_strider.cpp`. Callers supply the observations: `ai::runtime::striders`
+//! walks them. Enemies, damage in the world, the warp cannon, stomps and navigation off a path
+//! remain open.
 
 pub mod damage;
 pub mod minigun;
+pub mod pack;
 pub mod posture;
 #[cfg(test)]
 mod tests;
@@ -112,6 +114,8 @@ pub struct Strider {
     last_alert: f64,
     playing: &'static str,
     pub smoking: bool,
+    /// Spawn has put it at its height over the ground.
+    pub stands: bool,
 }
 
 impl Strider {
@@ -132,7 +136,13 @@ impl Strider {
             last_alert: f64::MIN,
             playing: "",
             smoking: false,
+            stands: false,
         }
+    }
+
+    /// Neither crouching nor standing up, for which it stops.
+    pub fn free(&self) -> bool {
+        self.body == Body::Free
     }
 
     /// The map's inputs, lowercased. False for one it does not know.

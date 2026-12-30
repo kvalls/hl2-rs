@@ -14,6 +14,8 @@ pub struct MovingParts {
     pub helicopters: crate::ai::attack_helicopter::fleet::Fleet,
     /// The gunships, whose fins move with their flight.
     pub gunships: crate::ai::gunship::Wing,
+    /// The striders, whose bodies hang lower or higher on their legs.
+    pub striders: crate::ai::strider::pack::Pack,
     /// The dropships and their containers.
     pub dropships: crate::ai::dropship::squadron::Squadron,
     /// The APCs' weapons and gunners.

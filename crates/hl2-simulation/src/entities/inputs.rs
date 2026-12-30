@@ -140,6 +140,7 @@ const HANDLERS: &[(&str, Handler)] = &[
     ("npc_helicopter", aircraft::helicopter),
     ("npc_combinedropship", aircraft::dropship),
     (crate::ai::gunship::CLASS, aircraft::gunship),
+    (crate::ai::strider::CLASS, aircraft::strider),
     ("point_spotlight", env::point_spotlight),
     ("env_shake", env::shake),
     ("script_intro", env::script_intro),

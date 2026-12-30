@@ -69,13 +69,13 @@ pub(in crate::ai::runtime) fn on_the_way(npc: &AiNpc) -> bool {
 }
 
 /// The entity of this targetname.
-fn named(world: &World, name: &str) -> Option<usize> {
+pub(in crate::ai::runtime) fn named(world: &World, name: &str) -> Option<usize> {
     let is_named = |n: &str| n.eq_ignore_ascii_case(name);
     (world.entities.iter()).position(|e| e.get("targetname").is_some_and(is_named))
 }
 
 /// Where a goal entity is now.
-fn place(world: &World, scene: &Scene, id: usize) -> Vec3 {
+pub(in crate::ai::runtime) fn place(world: &World, scene: &Scene, id: usize) -> Vec3 {
     let moved = scene.states.get(id).map(|s| s.origin);
     moved
         .filter(|origin| *origin != Vec3::ZERO)
@@ -83,7 +83,7 @@ fn place(world: &World, scene: &Scene, id: usize) -> Vec3 {
 }
 
 /// GetNextPathcorner: the corner's target.
-fn next_corner(world: &World, corner: usize) -> Option<usize> {
+pub(in crate::ai::runtime) fn next_corner(world: &World, corner: usize) -> Option<usize> {
     let name = world.entities[corner].get("target")?;
     named(world, name).filter(|&next| next != corner && !name.is_empty())
 }
@@ -109,6 +109,18 @@ impl AiRuntime {
             || (input == "stopschedule" && !fired)
         {
             return;
+        }
+        let follow = matches!(
+            Order::new(integer(e, "schedule")),
+            Some(Order::Follow { .. })
+        );
+        let (who, path) = (e.get("m_iszEntity"), e.get("goalent"));
+        if follow && input == "startschedule" {
+            let striders = &mut scene.parts.striders;
+            if striders.follow(world, who.unwrap_or(""), path.unwrap_or("")) {
+                self.scripted.fired.insert(script);
+                return;
+            }
         }
         let targets = self.scripted_targets(world, scene, script);
         if input == "stopschedule" {

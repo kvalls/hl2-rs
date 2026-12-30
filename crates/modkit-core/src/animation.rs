@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 mod auto_layer;
 pub use auto_layer::AutoLayer;
 mod mixing;
+mod rounds;
 use mixing::{blend_bones, interpolate, slerp_bones_of, wanted};
 pub use mixing::{
     quaternion_align, quaternion_ma, quaternion_mult, quaternion_scale, quaternion_sm,

@@ -108,8 +108,13 @@ No map is finished today.
   are picked at random as in retail. On walls darker than the middle a mark is still somewhat too dark (`mod2x_factor`).
 - The entrance doors' wood shone too much; changed on 2026-12-28, the views are not compared again.
 - What the people in the food line say and do on Use was never compared.
-- `strider_1` stands still at its spawn, (-1631, -4887, 504), and its escort scanner stays there with it: `npc_strider`
-  takes no order yet. In retail it walks down the street along `strider_1_path_1` to `_7` from 0.8 s after its spawn.
+- `strider_1` walks down the street with its escort scanner since 2026-12-30, each stretch within 0.25 s of retail's time.
+  In retail's one recording it stood for 4.6 s at `strider_1_path_2`, where it found no way on; ours walks on.
+  It aims at nobody and cannot be hurt yet. Its dust and the shaking ground were not compared.
+- A cardboard box under the walking player (`player-on-box`, starts a few tenths of a unit apart): retail's slides along with
+  him, 4 units forward and 8 back, and tips onto its side in 3 of 5 runs when he steps off its edge. Ours moves by about
+  one unit and tips in 1 of 7 (the build before 2026-12-30) or 0 of 7.
+- No entity of this map is a dropship by name; retail's sky over it was not looked at for one.
 - Check again: the trash can lands half as far, and in the sun it is dark green instead of brown.
 
 **d1_trainstation_03**

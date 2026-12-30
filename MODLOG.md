@@ -1,5 +1,29 @@
 # MODLOG
 
+## 2026-12-30 - Session 101, the strider of d1_trainstation_02 walks down its street
+
+- **Agent and model** — Claude Code desktop app, `claude-opus-5-6`.
+- **Changed** — Striders have a stage beside the schedule actors (`ai/runtime/striders.rs`): 490 units over the ground, along
+  the path_corners an `aiscripted_schedule` names, with walk, footsteps, creaks, dust and a shaking ground. A walk mixed of
+  animations of different lengths goes round at their mean rate (`Clip::duration_at`, used by striders only). The replay of
+  a player who steps off a box no longer asks for the box to lie on its side.
+- **Why** — `npc_strider` was no actor: its order was given again every second for nothing, and it stood at its spawn with
+  its escort scanner. Source SDK `npc_strider.cpp` (spawn height, path, feet) and `Studio_CPS`. The box: see below.
+- **Tested how** — Unit tests (path, height, steps in every round, the mixture's length); the route walk of the map with its
+  sounds and the times at the corners beside a retail recording of the same walk; pictures from the street. All replays with
+  the packaged build of 28521e1b, three at a time.
+- **Result** — The stretches between its corners take 5.2, 8.3, 7.6 and 7.4 s, retail's 5.1, 8.3, 7.6 and 7.1. Three steps
+  take 2.87 s, retail's 2.86. The scanner follows. The first try took the low walk's 1.3 s: the legs went twice too fast.
+  Of 114 replays, 111 passed. `player-on-box`: the box fell back upright instead of tipping over. That is no change of this
+  session: with starts a few tenths of a unit apart the released build tips it in 1 of 7, this one in 0 of 7, so the check
+  had passed by luck. The same starts in the retail game: 3 of 5 tip, 2 stand. `walk_d1_canals_01`: the player died in a fight, as in some runs of the released build.
+  `background_fov` fails among three jobs.
+- **Still broken or not tested** — Retail's box slides 4 to 8 units along under the walking player before it tips; ours
+  hardly moves. The strider has no enemy, does not shoot and cannot be hurt. In retail's recording it stood 4.6 s at its
+  second corner without a way on; ours walks on. Its dust and shaking ground were not compared, and its feet are not
+  fitted to the ground.
+- **Next** — The box under the player's feet, then the open points of 03 to 06 (docs/playtests.md "Maps").
+
 ## 2026-12-30 - Session 101, people keep walking while their scene plays an animation
 
 - **Agent and model** — Claude Code desktop app, `claude-opus-5-6`.

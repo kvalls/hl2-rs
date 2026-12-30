@@ -258,6 +258,7 @@ impl Scene {
         self.parts.helicopters.pose(id, rig, &mut params);
         self.parts.dropships.pose(id, rig, &mut params);
         self.parts.gunships.pose(id, rig, &mut params);
+        self.parts.striders.pose(id, rig, &mut params);
         if let Some(gun) = self.parts.guns.get(&id) {
             gun.apply(rig, &mut params);
         }
@@ -310,6 +311,9 @@ impl Scene {
             hash = values.into_iter().fold(hash, mix);
         }
         if let Some(values) = self.parts.gunships.pose_values(id) {
+            hash = values.into_iter().fold(hash, mix);
+        }
+        if let Some(values) = self.parts.striders.pose_values(id) {
             hash = values.into_iter().fold(hash, mix);
         }
         if let Some(gun) = self.parts.guns.get(&id) {
