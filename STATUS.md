@@ -2,10 +2,9 @@
 
 ## Session 101
 
-`main` holds session 100's physics since 2026-12-30 (code of 901dc62b: 4206 tests, strict Clippy, 71 gameplay and 34 UI
-replays, 8 of 9 walks, hosted checks green on Windows and macOS). The ninth walk, `ep1_citadel_00`, ends at its ledge
-with it. This session's player, whom loose bodies no longer hold, reaches the exit there again (4 of 4). The owner
-decided the same day that Episode One waits until Half-Life 2 is finished.
+`main` holds this session's work since 2026-12-30 (code of eb7c7050: 4226 tests, strict Clippy, 71 gameplay and 34 UI
+replays, all 9 walks, hosted checks green on Windows and macOS). `ep1_citadel_00` reaches its exit again since loose
+bodies no longer hold the player. The owner decided the same day that Episode One waits until Half-Life 2 is finished.
 
 **Stations 01 and 02 against retail**: suitcases that sleep until something reaches them, waiting spots that learn of a
 removed user, lamp halos behind walls, brushes of NPC clip (they had stopped nobody since 2026-11-18), doors that stay

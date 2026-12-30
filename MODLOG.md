@@ -19,7 +19,9 @@
   Of 114 replays, 111 passed. `player-on-box`: the box fell back upright instead of tipping over. That is no change of this
   session: with starts a few tenths of a unit apart the released build tips it in 1 of 7, this one in 0 of 7, so the check
   had passed by luck. The same starts in the retail game: 3 of 5 tip, 2 stand. `walk_d1_canals_01`: the player died in a fight, as in some runs of the released build.
-  `background_fov` fails among three jobs.
+  `background_fov` fails among three jobs. With the package of the final code all 114 pass; `test_manhacks` failed once
+  while the PC also compiled and passed alone. A step of the game costs what it did (1.294 ms, before 1.295;
+  `player-on-box`, Ryzen 7 3700X, RTX 3070, five runs of each build in turn).
 - **Still broken or not tested** — Retail's box slides 4 to 8 units along under the walking player before it tips; ours
   hardly moves. The strider has no enemy, does not shoot and cannot be hurt. In retail's recording it stood 4.6 s at its
   second corner without a way on; ours walks on. Its dust and shaking ground were not compared, and its feet are not

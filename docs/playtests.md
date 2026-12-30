@@ -107,7 +107,10 @@ No map is finished today.
 - The blood on the wall was darker than retail's: the first shots always left the darkest marks. Since 2026-12-30 they
   are picked at random as in retail. On walls darker than the middle a mark is still somewhat too dark (`mod2x_factor`).
 - The entrance doors' wood shone too much; changed on 2026-12-28, the views are not compared again.
-- What the people in the food line say and do on Use was never compared.
+- People in the food line on Use: in retail every press gets one of the four `cit_foodline` scenes (rule
+  `CitizenFoodLine`, by the `food_line` context the map gives them; three people asked, the first one twice). Ours: the
+  first in line answers the first press with one of them. Two later presses, and three at each of the two people behind
+  him, got nothing. There the player stood in the place of the person ahead, so ask them from the side first.
 - `strider_1` walks down the street with its escort scanner since 2026-12-30, each stretch within 0.25 s of retail's time.
   In retail's one recording it stood for 4.6 s at `strider_1_path_2`, where it found no way on; ours walks on.
   It aims at nobody and cannot be hurt yet. Its dust and the shaking ground were not compared.
