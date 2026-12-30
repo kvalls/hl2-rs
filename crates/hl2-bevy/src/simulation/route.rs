@@ -350,10 +350,17 @@ impl Walker {
         let seen = if stays { &mounted } else { seen };
         let act = self.reflex(seen, &step);
         hands.takes = self.reaches_for(seen, &step, act.is_some());
-        // Without a round left he has to walk up to whomever the step names.
-        let dry = seen.arms.gun.is_none();
-        let chased = step.chased().or(step.fight.as_ref().filter(|_| dry));
-        let way = match (act, chased.and_then(|name| (seen.place_of)(name))) {
+        // Without a round left he has to walk up to whomever the step names, on his own floor.
+        let on_his_floor = |place: &Vec3| (place.z - seen.feet.z).abs() < fight::CHARGE_UP;
+        let dry = || {
+            let named = step.fight.as_ref().filter(|_| seen.arms.gun.is_none())?;
+            (seen.place_of)(named).filter(on_his_floor)
+        };
+        let chased = match step.chased() {
+            Some(name) => (seen.place_of)(name),
+            None => dry(),
+        };
+        let way = match (act, chased) {
             (Some(act), _) if act.walks_on => act.way.or_else(|| self.way(seen.feet.truncate())),
             (Some(act), _) => act.way,
             (None, Some(place)) => {
@@ -655,7 +662,11 @@ mod tests {
             if (time - event.0).abs() < 0.007 {
                 walker.hear(&[event.1.to_string()]);
             }
-            let statue = |name: &str| (name == "statue").then_some(Vec3::new(200., 300., 64.));
+            let statue = |name: &str| match name {
+                "statue" => Some(Vec3::new(200., 300., 64.)),
+                "balcony" => Some(Vec3::new(200., 300., 192.)),
+                _ => None,
+            };
             let Some(hands) = walker.tick(&Seen {
                 map: if time < next_map { "here" } else { "there" },
                 time: if time < next_map {
@@ -765,6 +776,10 @@ mod tests {
         let trail = walk(steps, 6., (99., ""));
         let near = trail.last().unwrap().0.distance(Vec2::new(200., 300.));
         assert!(near < REACH + 20., "{near} from him");
+        // For somebody on the floor above he goes where the step says, to the stairs.
+        let steps = serde_json::json!([{"go": [0, 400], "fight": "balcony", "timeout": 9}]);
+        let feet = walk(steps, 6., (99., "")).last().unwrap().0;
+        assert!(feet.distance(Vec2::new(0., 400.)) < BRAKING, "{feet}");
     }
 
     #[test]

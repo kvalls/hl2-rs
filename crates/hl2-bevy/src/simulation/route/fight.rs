@@ -28,7 +28,7 @@ const CLUB: f32 = 64.;
 /// him, and with a floor all the way there as far as he sees. From everybody else he walks on.
 const CHARGE: f32 = 250.;
 const FLOOR_AHEAD: f32 = 32.;
-const CHARGE_UP: f32 = 100.;
+pub const CHARGE_UP: f32 = 100.;
 /// How far apart the places are that he remembers of his way, and how many.
 const TRAIL_STEP: f32 = 24.;
 const TRAIL: usize = 60;

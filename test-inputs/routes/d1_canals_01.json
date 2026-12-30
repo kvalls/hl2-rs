@@ -80,7 +80,7 @@
  {"go": [480, -5800], "timeout": 12},
  {"go": [480, -5270], "timeout": 12, "sprint": true, "label": "yard"},
  {"go": [540, -5215], "timeout": 12},
- {"go": [608, -5215], "timeout": 12, "label": "crawl space"},
+ {"go": [608, -5215], "timeout": 12, "wait": 0.1, "label": "crawl space"},
  {"go": [608, -5030], "timeout": 12, "crouch": true},
  {"weapon": "weapon_crowbar", "attack": true, "crouch": true, "look": [608, -4992, 522], "wait": 2.2, "label": "the crate in the way"},
  {"go": [608, -4932], "timeout": 6, "crouch": true, "wait": 0.1},

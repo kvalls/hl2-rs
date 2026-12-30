@@ -5,6 +5,9 @@ use glam::Vec2;
 
 /// Pressing keys for this long (s) without getting on means something is in the way.
 const STUCK_AFTER: f64 = 0.6;
+/// So does walking for this long (s) within one spot (units): he sways in front of it.
+const SWAYS_AFTER: f64 = 2.5;
+const SPOT: f32 = 40.;
 /// How long a step to the side and one try to climb over last (s).
 const SIDESTEP: f64 = 0.5;
 const CLIMB: f64 = 1.5;
@@ -26,6 +29,8 @@ pub enum Try {
 #[derive(Debug, Default)]
 pub struct Past {
     pressed_since: f64,
+    /// Since when he walks, and where he was then or when he last left a spot.
+    spot: Option<(f64, Vec2)>,
     /// When the current try began, and whether he climbs.
     began: Option<(f64, bool)>,
     left: bool,
@@ -37,6 +42,7 @@ impl Past {
     /// He stands because he wants to.
     pub fn rests(&mut self, time: f64) {
         self.pressed_since = time;
+        self.spot = None;
         self.began = None;
     }
 
@@ -46,7 +52,11 @@ impl Past {
         if speed > 25. {
             self.pressed_since = time;
         }
-        let held_up = self.began.is_none() && time - self.pressed_since > STUCK_AFTER;
+        let same = |(_, place): &(f64, Vec2)| place.distance(feet) <= SPOT;
+        let spot = self.spot.filter(same).unwrap_or((time, feet));
+        self.spot = Some(spot);
+        let stands = time - self.pressed_since > STUCK_AFTER;
+        let held_up = self.began.is_none() && (stands || time - spot.0 > SWAYS_AFTER);
         if held_up {
             let again = self.tries > 0 && self.place.distance(feet) < SAME_PLACE;
             self.tries = if again { self.tries + 1 } else { 1 };
@@ -101,6 +111,22 @@ mod tests {
         far.tick(1.3, Vec2::ZERO, 0.);
         let (act, _) = far.tick(2., Vec2::new(100., 0.), 0.);
         assert_eq!(act, Some(Try::Side(-1)));
+    }
+
+    #[test]
+    fn whoever_sways_in_front_of_a_thing_is_held_up_and_a_slow_walker_is_not() {
+        let when = |walk: &dyn Fn(f64) -> Vec2| {
+            let mut past = Past::default();
+            (0..600)
+                .map(|tick| f64::from(tick) * 0.015)
+                .find(|time| past.tick(*time, walk(*time), 60.).1)
+        };
+        let sways = when(&|time| Vec2::new(0., 15. * (time * 4.).sin() as f32));
+        assert!(
+            sways.is_some_and(|time| (2.5..2.6).contains(&time)),
+            "{sways:?}"
+        );
+        assert_eq!(when(&|time| Vec2::X * 30. * time as f32), None);
     }
 
     #[test]
