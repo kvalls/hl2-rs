@@ -2,6 +2,7 @@
 use super::owned::owned_rig;
 use super::*;
 use crate::ai::host::{air_route, PhysicsSight};
+use crate::ai::scanner;
 use crate::ai::senses::SightWorld;
 
 /// CONTENTS_GRATE: a fence that a look goes through and a body does not.
@@ -48,6 +49,25 @@ fn a_scanner_killed_low_goes_at_once_in_a_blast_and_its_death_cry() {
     assert_eq!(r.scene.prop_explosions.len(), 1);
     let cry = crate::ai::scanner::DIE;
     assert!(r.scene.sounds.iter().any(|sound| sound.name == cry));
+}
+
+#[test]
+fn its_light_aims_lower_on_a_citizen_than_its_camera() {
+    let mut r = scanner_rig("1");
+    r.world.entities[1] = entity(&[("classname", "npc_citizen"), ("origin", "0 0 8")]);
+    r.scene = Scene::new(&r.world);
+    for (mode, height) in [(scanner::Mode::Spot, 48.), (scanner::Mode::Photo, 64.)] {
+        let actor = r.ai.actors.get_mut(&0).unwrap();
+        let AiClass::Scanner(s) = &mut actor.class else {
+            panic!("no scanner")
+        };
+        (s.mode, s.inspect) = (mode, Some(1));
+        scanners::gather_air(actor, &r.world, &r.scene, &player_at(500.), 0);
+        let AiClass::Scanner(s) = &actor.class else {
+            panic!("no scanner")
+        };
+        assert_eq!(s.inspect_at, Some(Vec3::Z * (8. + height)), "{mode:?}");
+    }
 }
 
 /// Past its first think, which looks for nobody: with no node to fly to a scanner's patrol fails for

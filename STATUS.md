@@ -4,8 +4,8 @@
 
 `main` holds session 100's physics since 2026-12-30 (code of 901dc62b: 4206 tests, strict Clippy, 71 gameplay and 34 UI
 replays, 8 of 9 walks, hosted checks green on Windows and macOS). The ninth walk, `ep1_citadel_00`, ends at its ledge
-with it; the owner decided the same day that Episode One waits until Half-Life 2 is finished, so this is a named gap
-(`walks.UNFINISHED`, docs/playtests.md "Maps") and no longer holds anything back.
+with it. This session's player, whom loose bodies no longer hold, reaches the exit there again (4 of 4). The owner
+decided the same day that Episode One waits until Half-Life 2 is finished.
 
 **Stations 01 and 02 against retail**: suitcases that sleep until something reaches them, waiting spots that learn of a
 removed user, lamp halos behind walls, brushes of NPC clip (they had stopped nobody since 2026-11-18), doors that stay
@@ -6457,8 +6457,8 @@ Claude Code desktop, `claude-opus-5-5`. No subagents. New branch `wip/session35-
 ### Open bugs and issues for future branches (consolidated 2026-10-28, owner request)
 
 After Half-Life 2 is finished (owner, 2026-12-30):
-- `ep1_citadel_00`: the car the player punts off the ledge stays on it since the impacts of 2026-12-30, and the walk ends
-  there (docs/playtests.md "Maps"). First record in retail's Episode One how far the punted car flies.
+- `ep1_citadel_00`: record in retail's Episode One how far the car flies that the player punts off the ledge
+  (docs/playtests.md "Maps").
 
 Session 88 (MODLOG 2026-12-27):
 - `d1_canals_01a`: a `trigger_multiple` whose parent is a moving `func_tracktrain` (`massacre_machinegun_killtrigger`, at

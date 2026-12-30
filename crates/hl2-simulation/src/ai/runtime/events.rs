@@ -94,6 +94,7 @@ impl AiRuntime {
         scene: &mut Scene,
         controller: &mut Controller,
     ) {
+        self.pushes.forget(id);
         let actor = self.actors.get_mut(&id).expect("actor");
         if actor.npc.state != NpcState::Script {
             actor.npc.set_state(NpcState::Script);

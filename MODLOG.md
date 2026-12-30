@@ -1,5 +1,27 @@
 # MODLOG
 
+## 2026-12-30 - Session 101, people keep walking while their scene plays an animation
+
+- **Agent and model** — Claude Code desktop app, `claude-opus-5-6`.
+- **Changed** — A scene's animation no longer takes its actor from the walk of the same scene (`Scene::posing_scene`):
+  he goes on and shows the animation once he stands. A scanner's spotlight aims three quarters of the way up a citizen,
+  its camera at the eyes as before. A push by the player during a scene is forgotten (`Pushes::forget`). The walk of
+  `d1_trainstation_03` no longer waits for a break-in that is over.
+- **Why** — In the raid on `d1_trainstation_03` the first runner stopped halfway, where his scene's fear animation
+  began, and was beaten there; retail's runs on to the far room. Source SDK `CBaseFlex::ProcessSequenceSceneEvent`
+  fades the animation out for one who moves; `CNPC_CScanner::InspectTargetPosition` has the scanner's rule. In the lift
+  of `d1_trainstation_04` Alyx stepped aside for a player who had touched her nine seconds before, while a scene moved
+  her; `CAI_BaseNPC::ClearTransientConditions` lets go of a push at the end of every think, in a scene too.
+- **Tested how** — Unit tests for all three; the raid and the lift beside retail's recordings of 2026-12-24; route walks
+  of all station maps, `d1_canals_01` and `ep1_citadel_00` at eight times the speed.
+- **Result** — The runner reaches (-4002, -4135) 5.2 s after the raid begins and (-4448, -4128) after 9 s, and his scene
+  sends him to hide after 10.4 s, retail's after 12.2 s: there somebody holds him up for 1.3 s at the first corner.
+  Alyx stands still in the lift all the way down, as in retail. 01 to 06 reach their exits. `ep1_citadel_00` does again,
+  four runs of four, and is off `walks.UNFINISHED`. `d1_canals_01` arrives in 3 of 6 runs of today's builds and in 2 of
+  3 of the released one: the fights differ from run to run, and these runs are too few to tell the builds apart.
+- **Still broken or not tested** — The strider of `d1_trainstation_02` stands at its spawn (docs/playtests.md "Maps").
+- **Next** — The strider, then the open points of 04 to 06.
+
 ## 2026-12-30 - Session 101, stations 01 and 02 against retail: suitcases, clip brushes, doors, scanner, lamp halos, blood
 
 - **Agent and model** — Claude Code desktop app, `claude-opus-5-6`.

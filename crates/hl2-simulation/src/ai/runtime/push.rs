@@ -40,6 +40,11 @@ impl Pushes {
             spots: Spots(spots.map(|e| (e.origin(), 0.)).collect()),
         }
     }
+    /// One in a scene thinks on without use for a push, and each think lets go of it
+    /// (ClearTransientConditions): the scene over, it does not step aside for an old one.
+    pub(super) fn forget(&mut self, id: usize) {
+        self.pushed.remove(&id);
+    }
 }
 
 /// A map's places to step aside to (HINT_PLAYER_ALLY_MOVE_AWAY_DEST) and when each is free.
@@ -291,6 +296,25 @@ mod tests {
         let heard = [0, 1].map(|id| ai.take_push(id, &world, &scene, player, precriminal));
         assert!(ai.pushes.pushed.is_empty(), "a think takes the push");
         heard
+    }
+
+    #[test]
+    fn a_push_during_a_scene_is_forgotten() {
+        let entity = |class: &str| modkit_core::Entity {
+            properties: vec![("classname".into(), class.into())],
+        };
+        let world = World {
+            entities: vec![entity("npc_alyx")],
+            ..Default::default()
+        };
+        let mut scene = Scene::new(&world);
+        let mut ai = AiRuntime::new(&world, None);
+        let mut controller = crate::npc::Controller::new(None, Default::default());
+        let player = walker(-29., 100.);
+        ai.note_pushes(&world, &scene, player, false);
+        assert!(!ai.pushes.pushed.is_empty(), "the player touches her");
+        ai.yield_to_script(0, &world, &mut scene, &mut controller);
+        assert!(!ai.take_push(0, &world, &scene, walker(-90., 0.), false));
     }
 
     #[test]

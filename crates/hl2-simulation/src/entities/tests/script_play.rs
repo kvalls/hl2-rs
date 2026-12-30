@@ -261,11 +261,11 @@ fn a_script_does_not_wait_for_a_scenes_sequence() {
     scene.install_choreography(4, Arc::new(data));
     scene.send(4, "Start", "");
     run(&world, &mut scene, 0.1);
-    assert_eq!(scene.body_sequence_owner(1), Some(4));
+    assert_eq!(scene.posing_scene(1), Some(4));
     scene.send(0, "BeginSequence", "");
     run(&world, &mut scene, 0.05);
     // Free to walk to the mark: the walk is refused to an actor whom a sequence holds.
-    assert_eq!(scene.body_sequence_owner(1), None);
+    assert_eq!(scene.posing_scene(1), None);
 }
 
 /// Dog's bones and the player's way through furniture, by input; other classes do not know them.

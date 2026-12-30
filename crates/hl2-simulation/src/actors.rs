@@ -524,7 +524,7 @@ pub fn tick_npcs(
                 entity,
                 feet: s.origin,
                 yaw_degrees: forward.y.atan2(forward.x).to_degrees(),
-                scripted_by: s.scripted_by.or_else(|| scene.body_sequence_owner(entity)),
+                scripted_by: s.scripted_by.or_else(|| scene.posing_scene(entity)),
             })
         })
         .collect();

@@ -51,7 +51,7 @@ exists, where it is and roughly how it looks.
 | Order | Ready now | First bounded check |
 |---|---|---|
 | 1 | ~~Portal vortex over the Citadel~~ | Done 2026-12-26. |
-| 2 | Episode One, end of `ep1_citadel_00` | Later: Episode One comes after Half-Life 2 (owner, 2026-12-30). It could be played to `ep1_citadel_01` from 2026-12-26 on; since the impacts of 2026-12-30 the car on the ledge stops the walk (docs/playtests.md "Maps"). |
+| 2 | Episode One, end of `ep1_citadel_00` | Later: Episode One comes after Half-Life 2 (owner, 2026-12-30). It can be played to `ep1_citadel_01` since 2026-12-26 (docs/playtests.md "Maps"). |
 | 2b | ~~`Alpha` and `Color` inputs~~ | Done 2026-12-26. |
 | 3 | ~~Combine balls, with the rest of Combine effects~~ | Done 2026-12-26. |
 | 4 | Foot IK | Read the IK rules of the walk and idle sequences of the human models. |
@@ -149,7 +149,7 @@ defect that is still there reopens its row under [Reported in play](#reported-in
 | Map | Confirm |
 |---|---|
 | Lost Coast, new game | After about 6.4 s on the beach the player can move. |
-| `ep1_citadel_00` | It plays from the opening to the car on the ledge, where the walk ends since 2026-12-30 (before: to the level change); the player gets control at about 133 s. |
+| `ep1_citadel_00` | It plays from the opening to the level change; the player gets control at about 133 s. |
 | `d1_trainstation_02` | The Metrocop leaves about 2 s after the can is in the bin. |
 | any door | Doors push the player or wait, never trap them; handles turn on Use. |
 | maps with water | Cardboard boxes skim, float up and bob. |
@@ -209,7 +209,7 @@ Updated 2026-12-25. Every open or partial row was re-read against the code and i
 | NPC decision timing | P3 | minor | **Ready**. Lowered from P1 on 2026-12-25: the measured difference is one tick (15 ms), and O33, which it gated, is rejected. The [timing audit](performance.md#o33-decision-timing-and-workload-audit-2026-12-17) confirms separate think and decision clocks. Live combat spacing was eight ticks versus seven here. Matched hit timing remains open. |
 | Ally and AI coordinators | P1 | gap | Standoffs, battle lines, ally managers and `ai_sound` came with main on 2026-12-26; the standoff of `d1_canals_03` was seen in the packaged game, battle lines and ally managers are tested over the installed maps only. City 17 follow and lead movement work in a controlled replay. **Ready**: speech filters (18 in 15 maps), full formations and speech timing. |
 | NPC scripting state | P2 | gap | Added 2026-12-17. Sleep and speech gates are implemented. The remaining interactions have no current optimization dependency. |
-| Episode One, end of `ep1_citadel_00` | P1 | gap | **Waits until Half-Life 2 is finished (owner, 2026-12-30)**. Open again since that day: the punted car stays on the ledge (docs/playtests.md "Maps"). |
+| Episode One, end of `ep1_citadel_00` | P1 | gap | **Waits until Half-Life 2 is finished (owner, 2026-12-30)**. The walk reaches the level change; how far the punted car flies in retail is not known (docs/playtests.md "Maps"). |
 | `Alpha` and `Color` inputs | P1 | done | Added and done 2026-12-26 (MODLOG "`Alpha` and `Color` inputs"). Every entity takes them but `shadow_control`, whose inputs are the row "Shadow inputs". The debris of `ep1_citadel_00` fades in, `rot_spinners` and the red alarm of `ep1_citadel_01` show. Not compared with the native game, apart from where one wreck comes to rest. |
 | NPC classes without AI | P1 | gap | Added 2026-12-25. **Ready**. The hunter-chopper flies and fights since 2026-12-26. Antlions, striders, turrets, rollermines, stalkers, snipers and hunters only stand there; the dropship flies since 2026-12-26. Gunships fly their paths since 2026-12-28, without gun or enemy. |
 | Breakable brushes, breakable props | P2 | minor | Inputs, damage and contact work. The apartment TV breaks its window by its own three hits since 2026-12-30. Temporary translucent shards await a paired check. Damage to `prop_dynamic` and touch by NPCs remain. |

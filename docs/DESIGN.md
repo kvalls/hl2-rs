@@ -7021,6 +7021,10 @@ door only while that door will open: a brush door that is shut or closing, a hin
 on its way. Any other door is an obstacle like a wall, and the walker steers around its edge (`npc/doors.rs`,
 `EntityScene::show_doors`). Before, everybody walked against an open leaf and waited there.
 
+**A scene's animation and a scene's walk** (SDK `baseflex.cpp`, `ProcessSequenceSceneEvent`). The animation fades out
+for an actor who moves, and he goes on; it shows once he stands (`Scene::posing_scene`). Ours let the animation take the
+actor from his walk: the first runner of the raid on `d1_trainstation_03` stopped halfway and was beaten there.
+
 **Marks** (SDK `decals.cpp`, `GetDecalIndexForName`). A hit leaves any one of its group's marks, picked at random; the
 installed script gives them all the same weight. Ours took them in turn, so the first shots of every game left the same,
 darkest blood (`impacts/groups.rs`). The draws come from one stream with a fixed seed: a replay repeats itself.

@@ -14,6 +14,12 @@ const FLY_REACH: f32 = 1500.;
 /// The share of inspections made with the spotlight; the others are photographs.
 pub const SPOT_SHARE: f32 = 0.25;
 
+/// InspectTargetPosition: where the spotlight aims on somebody who stands on `floor`. A photo is
+/// taken of the eyes.
+pub fn lit_point(eyes: Vec3, floor: f32) -> Vec3 {
+    eyes.with_z(floor + (eyes.z - floor) * 0.75)
+}
+
 /// How long a citizen no way led to is left alone.
 const UNREACHED_DELAY: f64 = 5.;
 

@@ -630,8 +630,14 @@ fn a_walk_goes_on_under_its_own_scenes_sequence() {
     let shown = |scene: &Scene| (scene.states[1].origin.x, scene.states[1].animation.clone());
     assert_eq!(shown(&scene), (40., "run_all".into()));
     assert_eq!(scene.states[3].value, 0., "the scene waits for the walk");
+    assert_eq!(
+        scene.posing_scene(1),
+        None,
+        "its animation does not hold him"
+    );
     walked(&mut scene, 100., None);
     assert_eq!(shown(&scene), (100., "performance".into()));
+    assert_eq!(scene.posing_scene(1), Some(0));
     scene.tick(&world, Vec3::ZERO, 0.2);
     assert_eq!(scene.states[3].value, 1.);
     scene.tick(&world, Vec3::ZERO, 1.);

@@ -108,16 +108,14 @@ No map is finished today.
   are picked at random as in retail. On walls darker than the middle a mark is still somewhat too dark (`mod2x_factor`).
 - The entrance doors' wood shone too much; changed on 2026-12-28, the views are not compared again.
 - What the people in the food line say and do on Use was never compared.
-- Check again: the strider and the dropship over the city are missing; the trash can lands half as far, and in the sun it
-  is dark green instead of brown.
+- `strider_1` stands still at its spawn, (-1631, -4887, 504), and its escort scanner stays there with it: `npc_strider`
+  takes no order yet. In retail it walks down the street along `strider_1_path_1` to `_7` from 0.8 s after its spawn.
+- Check again: the trash can lands half as far, and in the sun it is dark green instead of brown.
 
 **d1_trainstation_03**
 
-- The first-floor television test at fbffb28c shows three separate gaps. Both games
-  logged the cord's `Kill` input, yet the cord stayed visible in our capture. The retail
-  throw broke the pane before the later explicit `Break` command, which found no target.
-  Our throw left the pane intact. Only the explicit command broke it. The dark fragments
-  in that control are useful for checking appearance, never as evidence of impact damage.
+- The first-floor television: at fbffb28c its cord stayed visible after `Kill` and the throw left the pane whole. The
+  cord goes since 2026-12-29 and the pane breaks by the throw's own three hits, as in retail, since 2026-12-30.
 - In the archived views the bottle beside the seated man is visible in retail only.
   The mattress bends around an object in our view and the body at the sofa lies in a
   different pose. No settling or removal history accompanies those frames.
@@ -126,14 +124,14 @@ No map is finished today.
   animation starts at 1.275 s. The pictures span separate capture batches.
   The stairwell by the door bracer also has different sight lines. The states of the
   door and the armoured car need the event history for the same run as the image.
-- Step 22 of the 03 walk began listening at 41.220 s for the barrier's removal.
-  Its only `brush_breakin_blockplayer1.Kill` input had already arrived at 25.66 s.
-  The nine-second timeout occurred in the previous walk and at 8fcda181. All 524
-  I/O lines matched. Reaching the exit does not verify that the player saw the break-in.
+- The break-in starts by itself 12 s after the player comes up the stairs, in both games, and is over when the walk
+  gets there; its events match. Seen from beside the door it was not compared.
 - The second half of the raid was never compared.
 - The armoured car in the street drives and passes its last corner 4.3 s after the order, retail's after 4.15 s.
-- Check again: `fleeing_citizen_1` stops at (-3904, -4476) and cowers,
-  retail's runs on to (-4002, -4135); kicked furniture and cans are silent.
+- Kicked furniture, crates and cans sound in ours since the impacts of 2026-12-30 (by the sound log; the volumes were not
+  compared). Retail's walker also stepped on the paint can at (-4688, -4800), ours goes round it.
+- `fleeing_citizen_1` stopped halfway and cowered; since 2026-12-30 he runs on to (-4002, -4135) and to the far room as
+  in retail, whose cops are slower at the first corner.
 
 **d1_trainstation_04**
 
@@ -143,8 +141,8 @@ No map is finished today.
 - An open door in one view and a closed one in another cannot show whether either
   flying camera activated the trigger. Camera paths and trigger times are unpaired.
 - The two armoured cars drive to their second place at the times of retail's event log (path corners 2, 4 and 7 at 5.9, 13.6 and 17.1 s after the start; retail 6.0, 13.2 and 16.1); until 2026-12-29 the second one tipped over in the last bend. Their drive was **not watched** side by side.
-- Check again: the ride in the lift, whose shells no longer collide. Alyx walks from (-7706, -4013) to (-7795, -4023)
-  inside it at 108 s in ours; in retail she stands still all the way down.
+- Check again: the ride in the lift, whose shells no longer collide. Alyx stands still all the way down, as in retail,
+  since 2026-12-30; before, she stepped aside for a player who had touched her nine seconds earlier, during a scene.
 
 **d1_trainstation_05**
 
@@ -222,13 +220,10 @@ fires, linked physics objects or followers outside the volume.
 
 **ep1_citadel_00** (waits until Half-Life 2 is finished; owner, 2026-12-30)
 
-- Its walk ends at step 72 since the impacts of 2026-12-30: the car (#158) that the player punts off the ledge comes to
-  rest on it at (-6957, 5415, -116), he is held up at (-6966, 5354) and falls into the shaft at (-6813, 5504, -1216).
-  Six runs of six ended there; the build before (ac0d5d48) reached the exit in 3 of 7. One or two more punts in the
-  route bring him to steps 79 to 81, then he falls too.
-- Not known: how far the car flies in retail. Record that punt there first, then correct the physics or the route.
-- `walks.UNFINISHED` names the walk, so the suite reports where it ends without failing, and fails as soon as it
-  reaches the exit again. What else a walk is asked for still holds for it.
+- Its walk reaches the exit again, four runs of four on 2026-12-30, since the player slips past a loose body that only
+  touches him. With the first build of that day's impacts six runs of six ended at step 72: the car (#158) that he
+  punts off the ledge came to rest on it at (-6957, 5415, -116) and he fell into the shaft beside it.
+- Not known: how far the car flies in retail. Record that punt there first.
 
 ## Our build
 
