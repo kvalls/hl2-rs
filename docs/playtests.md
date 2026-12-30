@@ -69,11 +69,21 @@ No map is finished today.
   or weapon direction. The report's `blink` fields belong to cameras. Neither the
   cop's aim nor the passengers' eyelids can be judged from these samples.
 - Barney's helmet: two faults fixed, compared with retail on 2026-12-29: the same.
-- The flight of `trainstation_scanner_1` and the police of `cop_spawner_1` were never looked at.
+- Played from start to exit in both games on 2026-12-30 and compared from the logs. Of 36 actors in the retail player's
+  view all are in ours, and those who stand do so on the same places. 712 of 735 events match, most others are picks
+  by chance (which spot the vortigaunt sweeps, which passer-by comes). Our frames look like retail's older key pictures
+  at 20 steps from the platform to the reveal, except for the corridor below; the steps after it are **not compared**.
+- The luggage cop stuck at the suitcase: fixed that day, he walks to retail's post.
+- Suitcases put down by the passengers (`luggage_phys2`, `luggage_phys`, "start asleep") wake as they appear and remove
+  their hidden wall `suitcase_npcclip_*`; in retail the first wakes 0.4 s later and the second not at all.
+- Passengers removed at the reveal do not tell their waiting spot (`OnNPCStoppedUsing`, `pre_customs:0`); no effect seen.
+- `trainstation_scanner_1` and `_2` are templates nobody makes, and `cop_spawner_1` starts disabled with nothing to
+  enable it: neither appears in retail.
 - What the passengers say and do on Use was never compared.
 - The cop who points his gun at the player (`AI_AIM`) is built, not compared.
-- Check again: Kleiner stands 4 units too high on Barney's screen until he walks; the corridor behind Barney's door is
-  very bright.
+- Kleiner starts 4 units too high but drops to the floor within 0.1 s, 44 s before Barney's screen shows him.
+- The corridor behind Barney's door is still brighter and hazier than retail's on the walk of 2026-12-30, after the
+  change of 2026-12-29.
 
 **d1_trainstation_02**
 

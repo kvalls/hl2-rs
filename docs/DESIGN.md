@@ -6992,3 +6992,8 @@ landing (`owned_props_that_land_upright_tip_over_as_in_the_retail_game`); before
 corner strikes first is chance in both games. Two events of the packaged game were repeated input by input in retail
 and end alike: a cardboard box launched at a wall breaks there, and a box whose edge the player steps off tips onto its
 side. No damage threshold was changed.
+
+**People beside loose bodies.** The solver leaves resting contacts overlapping by up to 0.04 units, retail's keep a gap.
+The trace of an NPC's move therefore lets a loose body reach a quarter of a unit into the hull at its start (`TOUCH`):
+the way into it is blocked, every other way is free. What never gives way still counts as solid from the first
+overlap, so that nobody walks out of a wall. The player's trace has no such allowance yet.

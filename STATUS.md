@@ -5,18 +5,24 @@
 `main` holds the joined work of the parallel day (92 to 94, 97 to 99) since 2026-12-30 (ac0d5d48: every local
 check and replay, hosted checks on Windows and macOS).
 
-**Impacts of physics objects** are solved one at a time by the retail game's law (docs/DESIGN.md "Impacts one
-at a time (2026-12-30)"). The packaged game was compared with recorded retail drops, throws, a gravity gun
-launch and a box tipped over by the player. The television thrown in `d1_trainstation_03` breaks its window by
-its own three hits; the owner's three questions about it are answered by measurement and stay open until he
-closes them.
+**Impacts of physics objects** are solved one at a time by the retail game's law (docs/DESIGN.md "Impacts one at
+a time (2026-12-30)"). The packaged game was compared with recorded retail drops, throws, a gravity gun launch
+and a box tipped over by the player. The television thrown in `d1_trainstation_03` breaks its window by its own
+three hits; the owner's three questions about it are answered by measurement and stay open until he closes them.
 
-Known and open: a barrel pushed on foot falls behind retail's by 4 to 31 units in four seconds; the player
-gets stuck for 2 to 44 ticks beside the second box of `d1_trainstation_02` in 19 of 121 slightly different
-walks (before the change too); the walk through `ep1_citadel_00` reached its exit in 2 of 4 runs on ac0d5d48,
-0 of 3 on 13f654a6 and in one run each on two older builds: in the others the player walks round the wreck he
-punted and off a ledge (step 73). Constrained objects, vehicles and ragdolls are still hit the old way. Next:
-the six station maps from start to exit in both games, beginning with `d1_trainstation_01`.
+Known and open: a barrel pushed on foot falls behind retail's by 4 to 31 units in four seconds; the player gets
+stuck for 2 to 44 ticks beside the second box of `d1_trainstation_02` in 19 of 121 slightly different walks
+(before the change too); the walk through `ep1_citadel_00` fails with the new impacts every time (6 of 6, at the
+same place), where ac0d5d48 reached the exit in 3 of 7 runs: the car the player punts off the ledge stays on it
+and he steps into the shaft beside it (step 72). Retail's car there is **not tested**. The work stays on
+wip/session100-20261230 until this is settled. Constrained objects, vehicles and ragdolls are still hit the old
+way.
+
+**`d1_trainstation_01`** was played from start to exit in both games and compared from the logs
+(docs/playtests.md "Maps"). The luggage cop no longer gets stuck at a suitcase that leans on him: an NPC's trace
+lets go of loose bodies that only touch the hull. Open there: suitcases that wake too early, waiting spots not
+told of a removed NPC, and the corridor behind Barney's door, still too bright. Next: these, then
+`d1_trainstation_02` to `_06`.
 
 ## Session 93
 

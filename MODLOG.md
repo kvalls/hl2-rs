@@ -1,5 +1,36 @@
 # MODLOG
 
+## 2026-12-30 - Session 100, a prop that leans on somebody no longer holds them; station 01 walked in both games
+
+- **Agent and model** — Claude Code desktop app, `claude-opus-5-6`.
+- **Changed** — For the move of an NPC a loose body counts as solid at the start only when it reaches a quarter of a
+  unit into the hull (`TOUCH` in `physics_npc_trace.rs`). Walls, doors and whatever else never gives way stay strict.
+- **Why** — On the walk through `d1_trainstation_01` the luggage cop stepped against the suitcase a passenger had put
+  down and stood there, 18 units above the floor, until the map ended. In retail he walks on to his post. The solver
+  leaves resting contacts overlapping by up to 0.04 units where retail's keep a gap, and the trace took any overlap as
+  a start inside something. Every prop at rest against an NPC could do this, before the new impacts as well.
+- **Tested how** — A new test with a box of one and of two pieces: free away from it and along it, blocked into it,
+  held when it is deep inside or fixed. The map played from start to exit by the same route in both games: retail
+  recorded as a demo, ours with the packaged build at five times the speed. Compared from their logs: everybody in
+  view, the map's inputs and outputs, and the sounds.
+- **Result** — The cop reaches (-3936, -2304), retail's post. 34 of the 36 people, animals and machines the retail
+  player had in view are in ours at their places; the other two are paired by hand (the vortigaunt, the scanner, which
+  chooses its targets by chance). 712 of 735 events match; most others are picks by chance. All 71 gameplay replays keep
+  their outcomes with it, 33 of 34 UI replays pass among three jobs and `background_fov` alone, 8 of 9 route walks
+  reach their exit. `ep1_citadel_00` fails every time since the new impacts (6 of 6; the build before them reached the
+  exit in 3 of 7): the car the player punts off a ledge stays on it, and he steps into the shaft beside it. One or two
+  more punts in the route did not help. The work stays out of `main` until this is settled. 4206 tests, strict Clippy, formatting and architecture pass. Ten pictures compared with
+  the build before the impacts show only the gun's sway and one picture that varies between any two runs. On hosted
+  machines the Windows job of d1121423 passed and its macOS job failed in one test, whose limit on a rolling
+  grenade's height was corrected; the run on this commit was still going when this was written.
+- **Still broken or not tested** — A suitcase made by a `point_template` with "start asleep" wakes at once and removes
+  the hidden wall that leads people round it: the first one 0.4 s before retail's, the second never wakes there. An
+  NPC removed while using a waiting spot does not tell the spot. Our walk's frames were laid beside older key pictures
+  of retail for 20 steps from the platform to the reveal: only the corridor behind Barney's door differs, brighter and
+  hazier in ours. The steps after the reveal were not looked at. The player's own trace has the same strict start as the NPC's had, perhaps the cause of the stuck player beside the
+  second box of `d1_trainstation_02`; **not tested**.
+- **Next** — The car on the ledge in `ep1_citadel_00`, then these, then 02 to 06.
+
 ## 2026-12-30 - Session 100, impacts one at a time and the bodies' own inertia
 
 - **Agent and model** — Claude Code desktop app, `claude-opus-5-6`.
