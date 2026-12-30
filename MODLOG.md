@@ -26,7 +26,9 @@
   grenades lie elsewhere, within the spread of retail's ten throws, so their checks allow that spread now. A bottle on
   a barrel in `d1_trainstation_01` falls a few seconds later than before; retail's bottle was not seen. The airboat
   stops 7 units earlier with its hull's own inertia; **not tested** in retail. `background_fov` failed among three jobs
-  and passed alone. An average step costs 0.205 ms instead of 0.183 with 65 bodies awake.
+  and passed alone. Eight of the nine route walks reach their exit; on `ep1_citadel_00` the player dies at step 72
+  beside the wreck, as in some runs of older builds. An average step costs 0.205 ms instead of 0.183 with 65 bodies
+  awake.
 - **Still broken or not tested** — What a constraint holds, vehicles, ragdolls and the player's own body still take
   hits the old way. A barrel pushed on foot still falls behind retail's by up to 30 units. The player can get
   stuck for up to 44 ticks beside the second box at the start of `d1_trainstation_02` (19 of 121 slightly
