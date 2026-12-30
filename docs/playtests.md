@@ -57,7 +57,8 @@ No map is finished today.
 - `func_areaportal` Open and Close and `logic_autosave` Save do nothing: say of each whether a player can notice.
 - Check again: an NPC takes up its idle 0.1 to 0.2 s late after a script; a used prop door starts at once, in retail
   0.2 s after its handle; a Combine camera's eye glows about seven times too weakly; blood marks are about 1.2 times too
-  large; a pushed barrel falls 20 units behind the native one in four seconds, a rolled grenade lies 36 units off.
+  large; a pushed barrel falls 4 to 31 units behind the native one in four seconds, by how it starts; a rolled grenade
+  lies 13 to 43 units off, by its spin.
 - Never compared: gestures, captions, fades and shakes.
 
 **d1_trainstation_01**
@@ -86,6 +87,8 @@ No map is finished today.
 
 - People who meet at the plaza bench walk around each other now (replay `test_manhacks`); not watched beside retail.
   Two who stand hull to hull from the start still do not get past each other: neither does Source's own rule, by the SDK.
+- In 19 of 121 slightly different walks the player is stuck for 2 to 44 ticks beside the second box, about (-3420,
+  -2608, 80), the same before and after the impacts of 2026-12-30. Retail there is **not tested**.
 - The entrance doors' wood shone too much; changed on 2026-12-28, the views are not compared again.
 - What the people in the food line say and do on Use was never compared.
 - Check again: the strider and the dropship over the city are missing; the trash can lands half as far, and in the sun it

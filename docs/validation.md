@@ -1,5 +1,18 @@
 # Local validation — 2026-10-05
 
+## Impacts of physics objects (2026-12-30)
+
+- Without the game's files: `cargo test --locked -p hl2-simulation --lib physics::impacts`. The three recorded hits of the
+  television started from their recorded state, landings with several corners at the same height, a corner that turns
+  into a wall, limits of speed and spin.
+- With an owned installation, the same command without its last word, then `-- --ignored` and one of these names:
+  `owned_props_that_land_upright` (a can, a barrel and a crate beside their recorded landings), `owned_frag_` (the five
+  recorded throws, 61 spins each), `owned_apartment_tv` (the throws in `d1_trainstation_03`),
+  `owned_props_move_ahead_of_the_player` (a barrel and a crate pushed on foot, the median of five starts).
+- A thrown, pushed or dropped object never lands twice in the same way when anything changes a little. Compare
+  distributions over several starts or spins, never one throw. Drop props away from walls: a barrel that tips over
+  against one stands up again.
+
 ## Checks for the next canals comparison (RY–SI)
 
 1. **Build and regression coverage.** Record the release process result,

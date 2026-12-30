@@ -6951,6 +6951,12 @@ their impulses by less than 0.3 %):
   hit next, a little more elastic each time it is hit again, until none closes. Objects reached that way join.
 - A contact that was hit lasts until it has opened by more than 1.12 units. Until then it belongs to the solver of
   resting contacts and starts no impact: small bounces end there.
+- Two shapes have one contact, where they are nearest, and it is looked up again after each impact. What lands flat is
+  struck at one corner and then at the lowest one, across from it, which leaves a barrel turning at 226 degrees/s. When
+  both are equally near, the second strikes after nine tenths of the gap could have closed with everything moving as
+  fast as it can (`|v| + |w| r`); ours waits 1.2 times that, fitted to the three recorded landings below.
+- After every impact a spin over 3,600 degrees/s goes on with nine tenths of that, a speed over 2,000 units/s with
+  99 hundredths (the limits are the SDK's `public/vphysics/performance.h`). Small things reach the first at each hit.
 
 **Ours.** `physics/impacts/law.rs` is the impulse at one point and `physics/impacts/system.rs` the objects and contacts
 of one step, both plain values with tests. `physics/impacts.rs` joins them to Rapier: the contact hook takes a point
@@ -6980,5 +6986,9 @@ hanging or hinged object is therefore still solved the old way. Each of these mo
 
 **Checks.** The three recorded hits of the television, started from the recorded state: same corners, order and
 moments (within 0.05 ms), speeds within 1 unit/s, spin within 2 %. The five recorded grenade throws, each with 61 spins
-because one spin decides nothing. A can on concrete rises 13 units from a fall of 64 by this law, 2.5 before: **not
-tested** in retail. No damage threshold was changed.
+because one spin decides nothing. A can, a barrel and a crate, dropped upright on the tiles of `d1_trainstation_02` in
+both games: height within 0.6 units and lean within 5 degrees of the recorded ones for the first 9 to 16 ticks after the
+landing (`owned_props_that_land_upright_tip_over_as_in_the_retail_game`); before, the barrel stayed upright. Which
+corner strikes first is chance in both games. Two events of the packaged game were repeated input by input in retail
+and end alike: a cardboard box launched at a wall breaks there, and a box whose edge the player steps off tips onto its
+side. No damage threshold was changed.

@@ -1,5 +1,20 @@
 # Performance measurements - 2026-10-05
 
+## Impacts of physics objects (2026-12-30)
+
+Ryzen 7 3700X, Windows 11, release, no other build or game. `benchmark_station02_physics_step` (owned
+`d1_trainstation_02`, 65 bodies, 300 steps at rest and 300 after all were pushed), the code before and after the impacts
+of session 100 in turn, six runs each. Medians of the six runs, in ms per 15 ms step:
+
+| | mean | median | p95 | max |
+|---|---|---|---|---|
+| At rest, before | 0.042 | 0.035 | 0.074 | 0.100 |
+| At rest, after | 0.054 | 0.050 | 0.110 | 0.200 |
+| All pushed, before | 0.183 | 0.121 | 0.554 | 0.933 |
+| All pushed, after | 0.205 | 0.138 | 0.510 | 1.009 |
+
+A step costs 0.01 to 0.02 ms more, about a thousandth of the time it has. Frame rate in play: **not tested**.
+
 ## Station effects on Windows (2026-12-29)
 
 Ryzen 7 3700X, RTX 3070, Windows 11, Vulkan, release, 1280 × 720, full HDR, high shadows,

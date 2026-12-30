@@ -63,6 +63,7 @@
 "bevy-frag-native d1_trainstation_02 walk -3104 -2018 128",
 "bevy-frag-roll d1_trainstation_02 walk -3104 -2018 128",
 "bevy-frag-use-pickup d1_trainstation_02 walk -3104 -2018 128",
+"bevy-frag-use-pickup d1_trainstation_02 walk -3108 -2060 128",
 "bevy-frag-wall d1_trainstation_02 walk -3000 -1998 128",
 "bevy-gestures-timeline d1_trainstation_01 fly -3376 -252 34",
 "bevy-gestures-timeline d1_trainstation_01 fly -4022 -510 38",

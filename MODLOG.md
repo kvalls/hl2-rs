@@ -8,18 +8,31 @@
   event with its own speed, place, moment and velocities. The guess at a pane's second hit and the fitted brake of
   thrown grenades are gone. A map's props turn with the inertia stored in their collision file. Doors, windows and
   platforms have the surface their model was compiled with. A prop's `overridescript` and the `drag` key are read.
+  After each impact the nearest place of the two shapes is looked up again and the spin limited as in retail, so that
+  a barrel landing flat is thrown over.
 - **Why** — The television thrown at the window of `d1_trainstation_03` met the pane twice in two steps where retail
   told of three hits within 5 ms, and spun otherwise after each. The causes were general: Rapier solves all contacts
   of a step together and softly, the inertia came from the solid shape, brush entities had friction 0.8 and no
   elasticity, and no override of a map was read.
-- **Tested how** — TESTED_HOW
-- **Result** — RESULT
+- **Tested how** — On Windows (Ryzen 7 3700X, RTX 3070), with the packaged build of d1121423: all gameplay and UI
+  replays three at a time (`JOBS=3 python3 scripts/checks/replays.py`), the changed ones again alone. Beside retail,
+  recorded today from the owned game: a can, a barrel, a crate, two cardboard boxes and a plastic crate dropped upright;
+  the player stepping off a box; a box launched at a wall with the gravity gun; ten grenade lobs and ten throws at a
+  wall. The step's cost with `benchmark_station02_physics_step`, old and new in turn (docs/performance.md).
+- **Result** — The television's three hits, the landings and the grenades match as docs/DESIGN.md says. 17 of 71
+  gameplay replays had other outcomes, each for one of these reasons, and were recorded again. A box launched at a wall
+  breaks there, as in retail (5 units from the same place); it survived before. A box whose edge the player steps off
+  ends on its side, as in retail; it fell back before. What lands flat slides aside by some units, as in retail. Thrown
+  grenades lie elsewhere, within the spread of retail's ten throws, so their checks allow that spread now. A bottle on
+  a barrel in `d1_trainstation_01` falls a few seconds later than before; retail's bottle was not seen. The airboat
+  stops 7 units earlier with its hull's own inertia; **not tested** in retail. `background_fov` failed among three jobs
+  and passed alone. An average step costs 0.205 ms instead of 0.183 with 65 bodies awake.
 - **Still broken or not tested** — What a constraint holds, vehicles, ragdolls and the player's own body still take
-  hits the old way. How high a can, a barrel and a crate bounce was **not tested** in retail. The player can get
+  hits the old way. A barrel pushed on foot still falls behind retail's by up to 30 units. The player can get
   stuck for up to 44 ticks beside the second box at the start of `d1_trainstation_02` (19 of 121 slightly
   different walks, the same before this change); retail there is **not tested**. `phys_magnet`, the only other
   user of an override, is not built. The owner's three questions about the television stay open for him to close.
-- **Next** — Compare a dropped can, barrel and crate in both games, then the six station maps from their start.
+- **Next** — The six station maps from start to exit in both games, beginning with 01.
 
 ## 2026-12-29 - Session 93, verify the host and the retained replay evidence
 
