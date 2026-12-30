@@ -6,6 +6,7 @@ mod rays;
 mod runtime_spawns;
 mod shadow;
 mod sight;
+mod surfaces;
 use super::*;
 use modkit_core::movement::{CollisionWorld, Input, Player, TICK};
 fn box_surface(min: Vec3, max: Vec3) -> Surface {
@@ -972,7 +973,8 @@ fn free_bodies_report_new_contacts_once_and_feel_air_drag() {
     let factor = -0.5 * face / 5. * speed * crate::drag::AIR_DENSITY * 0.015;
     let expected = 1000. * (1. + factor);
     assert!((v.x - expected).abs() < 0.5, "{v} vs {expected}");
-    // Drop onto the floor: one event at the fall speed, then resting is silent.
+    // Drop onto the floor: an event at the fall speed, one for each other corner of the same
+    // landing, then resting is silent.
     physics.air_density = 0.;
     physics.set_body_velocity(body, Vec3::ZERO, Vec3::ZERO);
     if let Some(b) = physics.bodies.get_mut(body) {
@@ -994,8 +996,11 @@ fn free_bodies_report_new_contacts_once_and_feel_air_drag() {
     assert_eq!(first.delta_time, f32::MAX);
     assert!(first.surfaceprops.contains(&Some("synthetic_metal".into())));
     assert!(first.entities.iter().all(Option::is_none));
+    let later = &events[1..];
+    let corners = later.iter().take_while(|e| e.delta_time < 0.015).count();
+    assert!(corners <= 3, "{events:?}");
     // Any later contact events are small settling contacts, not new impacts.
-    assert!(events[1..].iter().all(|e| e.speed < 70.), "{events:?}");
+    assert!(later[corners..].iter().all(|e| e.speed < 70.), "{events:?}");
     let rest = physics.body_state(body).unwrap().position;
     assert!((rest.z - 4.).abs() < 1., "{rest}");
 }

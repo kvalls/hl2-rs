@@ -286,7 +286,9 @@ fn owned_converted_props_fall() {
 #[ignore = "requires an installed owned HL2 copy"]
 fn owned_constrained_things_stay_where_they_were_built() {
     let settles = [
-        ("d1_trainstation_02", "swing_seat_1", 1., 5.),
+        // Their weight hangs under the ropes' ends when they have turned by 8.4 and 2.5 degrees.
+        ("d1_trainstation_02", "swing_seat_1", 1., 9.),
+        ("d1_trainstation_02", "swing_seat_2", 1., 3.),
         // A plank that lies loose on its hinge and a block.
         ("d1_canals_01a", "teeter_totter_plank", 4., 20.),
         ("d1_canals_06", "ballast01", 8., 2.),

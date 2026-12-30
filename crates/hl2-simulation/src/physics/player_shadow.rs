@@ -259,8 +259,8 @@ impl Physics {
         let shadow = self
             .player_shadow
             .and_then(|(body, _)| before.get_mut(&body));
-        if let Some((velocity, ..)) = shadow {
-            velocity.z = velocity.z.min(self.shadow.fall.0 * SCALE);
+        if let Some(start) = shadow {
+            start.velocity.z = start.velocity.z.min(self.shadow.fall.0 * SCALE);
         }
     }
 

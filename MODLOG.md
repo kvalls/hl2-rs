@@ -1,5 +1,26 @@
 # MODLOG
 
+## 2026-12-30 - Session 100, impacts one at a time and the bodies' own inertia
+
+- **Agent and model** — Claude Code desktop app, `claude-opus-5-6`.
+- **Changed** — An impact of a physics object is solved by itself, at its own moment inside the step and with the
+  law read off three recorded retail hits (`physics/impacts*`, docs/DESIGN.md "Impacts one at a time"). Each is one
+  event with its own speed, place, moment and velocities. The guess at a pane's second hit and the fitted brake of
+  thrown grenades are gone. A map's props turn with the inertia stored in their collision file. Doors, windows and
+  platforms have the surface their model was compiled with. A prop's `overridescript` and the `drag` key are read.
+- **Why** — The television thrown at the window of `d1_trainstation_03` met the pane twice in two steps where retail
+  told of three hits within 5 ms, and spun otherwise after each. The causes were general: Rapier solves all contacts
+  of a step together and softly, the inertia came from the solid shape, brush entities had friction 0.8 and no
+  elasticity, and no override of a map was read.
+- **Tested how** — TESTED_HOW
+- **Result** — RESULT
+- **Still broken or not tested** — What a constraint holds, vehicles, ragdolls and the player's own body still take
+  hits the old way. How high a can, a barrel and a crate bounce was **not tested** in retail. The player can get
+  stuck for up to 44 ticks beside the second box at the start of `d1_trainstation_02` (19 of 121 slightly
+  different walks, the same before this change); retail there is **not tested**. `phys_magnet`, the only other
+  user of an override, is not built. The owner's three questions about the television stay open for him to close.
+- **Next** — Compare a dropped can, barrel and crate in both games, then the six station maps from their start.
+
 ## 2026-12-29 - Session 93, verify the host and the retained replay evidence
 
 - **Agent and model** — Codex desktop, `gpt-6.3-astra`, with three reviewers on the same model.

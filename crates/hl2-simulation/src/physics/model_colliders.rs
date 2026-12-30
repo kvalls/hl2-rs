@@ -100,8 +100,8 @@ pub(super) fn insert_prop_body(
             physics.always_pickup.insert(id);
         }
     }
-    if let Some(fractions) = solid.and_then(|s| s.drag_fractions) {
-        physics.drag_fractions.insert(body, fractions);
+    if let Some(solid) = solid {
+        physics.note_drag(body, solid);
     }
     Some(body)
 }

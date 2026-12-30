@@ -36,8 +36,8 @@ fn contact_velocity(
 ) -> rapier3d::prelude::Vector {
     c.parent()
         .and_then(|b| before.get(&b))
-        .map_or(rapier3d::prelude::Vector::ZERO, |(v, w, com)| {
-            v + w.cross(contact - com)
+        .map_or(rapier3d::prelude::Vector::ZERO, |start| {
+            start.velocity + start.spin.cross(contact - start.center)
         })
 }
 

@@ -175,12 +175,14 @@ fn resting_contact_does_not_repeat_the_blow() {
     let (world, mut scene, mut physics) = floor("func_breakable", &own, Some(15.));
     let body = physics.entity_body(4).unwrap();
     physics.set_body_velocity(body, Vec3::NEG_Z * 260., Vec3::ZERO);
-    for _ in 0..60 {
+    let mut blows = Vec::new();
+    for tick in 0..100 {
         physics.tick(TICK);
-        assert!(physics.pane_strikes().is_empty());
+        blows.extend((!physics.resolved_collisions.is_empty()).then_some(tick));
         queue_brush_damage(&physics, &world, &mut scene, &|_| true);
         assert!(scene.entity_damage.is_empty());
     }
+    assert!(blows.last().is_some_and(|last| *last < 50), "{blows:?}");
     assert_eq!(scene.brush_mass(&world, 0), Some(40.));
 }
 
@@ -217,8 +219,34 @@ fn a_broken_brush_restores_the_incoming_spin_as_well_as_speed() {
 }
 
 #[test]
-#[ignore = "requires owned HL2 installation"]
-fn owned_apartment_tv_first_throw_breaks_the_pane() {
+fn what_breaks_a_brush_at_a_later_hit_flies_on_as_before_the_first() {
+    let own = [("material", "0"), ("health", "1")];
+    let (world, mut scene, mut physics) = floor("func_breakable", &own, Some(50.));
+    let body = physics.entity_body(4).unwrap();
+    physics.set_body_velocity(body, Vec3::NEG_Z * 800., Vec3::ZERO);
+    while physics.resolved_collisions.is_empty() {
+        physics.tick(TICK);
+    }
+    let first = physics.resolved_collisions[0].clone();
+    let side = usize::from(first.entities[1] == Some(4));
+    let mut second = first.clone();
+    second.pre_velocities[side] *= 0.5;
+    physics.resolved_collisions = vec![first.clone(), second];
+    queue_brush_damage(&physics, &world, &mut scene, &|_| false);
+    let mut damage = std::mem::take(&mut scene.entity_damage);
+    assert_eq!(damage.len(), 2);
+    damage.remove(0);
+    Inventory::default().apply_projectile_damage(damage, &world, &mut scene, &mut physics);
+    assert!(scene.states[0].killed);
+    let velocity = physics.bodies[body].linvel() / crate::physics::SCALE;
+    assert!(
+        velocity.distance(first.pre_velocities[side]) < 0.1,
+        "{velocity}"
+    );
+}
+
+/// The apartment of d1_trainstation_03, with its television and the window it goes through.
+fn apartment() -> (World, usize, usize) {
     let root = source_assets::install::discover().unwrap();
     let vfs = source_assets::vpk::Vfs::mount(&root).unwrap();
     let bytes = vfs.read("maps/d1_trainstation_03.bsp").unwrap().unwrap();
@@ -234,8 +262,90 @@ fn owned_apartment_tv_first_throw_breaks_the_pane() {
             .position(|e| e.is_named(name))
             .unwrap()
     };
-    let tv = named("prop_flr1tv4_body");
-    let pane = named("window_flr1rm3_2_breakable");
+    let (tv, pane) = (
+        named("prop_flr1tv4_body"),
+        named("window_flr1rm3_2_breakable"),
+    );
+    (world, tv, pane)
+}
+
+/// One of the three hits that the retail game told of a throw at the window: how fast they met,
+/// the seconds since the hit before, and how the television moved and spun (degrees per second
+/// about its own axes) after it.
+struct Told {
+    speed: f32,
+    since: f32,
+    velocity: Vec3,
+    spin: Vec3,
+}
+
+const TOLD: [Told; 3] = [
+    Told {
+        speed: 257.958,
+        since: 0.,
+        velocity: Vec3::new(-6.092, -170.028, -112.017),
+        spin: Vec3::new(-104.56, -799.821, 749.979),
+    },
+    Told {
+        speed: 120.131,
+        since: 0.003575,
+        velocity: Vec3::new(-12.844, -130.76, -96.862),
+        spin: Vec3::new(-317.755, -196.864, 1103.002),
+    },
+    Told {
+        speed: 316.946,
+        since: 0.001264,
+        velocity: Vec3::new(-33.284, 43.103, -62.581),
+        spin: Vec3::new(-11.949, 263.819, 96.92),
+    },
+];
+
+/// The television goes on from where the retail game had it before the first hit.
+#[test]
+#[ignore = "requires owned HL2 installation"]
+fn owned_apartment_tv_meets_the_pane_as_the_retail_game_told() {
+    let (world, tv, pane) = apartment();
+    let mut physics = Physics::new(&world);
+    let body = physics.entity_body(tv).unwrap();
+    let start = Vec3::new(-4431.878, -4973.255, 308.217);
+    let angles = Vec3::new(3.343, 86.993, 19.931);
+    // The step adds its share of gravity and drag to what was told of the hit.
+    let velocity = Vec3::new(0., -255.301, -149.357) + Vec3::new(0., -0.575, 8.66);
+    assert!(physics.place_body(tv, start, angles, velocity));
+    let turned = |physics: &Physics| *physics.bodies[body].rotation();
+    let spin = turned(&physics) * (Vec3::new(70.179, 9.962, -11.704) * 1f32.to_radians());
+    physics.bodies[body].set_angvel(spin, true);
+    physics.tick(TICK);
+    let met = |hit: &&crate::physics::PhysicsCollision| hit.entities.contains(&Some(tv));
+    let hits: Vec<_> = physics.resolved_collisions.iter().filter(met).collect();
+    assert_eq!(hits.len(), TOLD.len());
+    for (n, (hit, told)) in hits.iter().zip(&TOLD).enumerate() {
+        let side = usize::from(hit.entities[1] == Some(tv));
+        assert_eq!(hit.entities[1 - side], Some(pane));
+        let after = hits.get(n + 1).map(|next| {
+            let side = usize::from(next.entities[1] == Some(tv));
+            next.spins[side]
+        });
+        let after = after.unwrap_or_else(|| physics.bodies[body].angvel());
+        let spin = turned(&physics).inverse() * after * 1f32.to_degrees();
+        let (velocity, since) = (hit.post_velocities[side], hit.delta_time);
+        let here = format!("{n}: {} after {since} s, {velocity}, {spin}", hit.speed);
+        assert!((hit.speed - told.speed).abs() < 1., "{here}");
+        assert!(n == 0 || (since - told.since).abs() < 5e-5, "{here}");
+        assert!(velocity.distance(told.velocity) < 1., "{here}");
+        assert!(
+            (spin.length() / told.spin.length() - 1.).abs() < 0.02,
+            "{here}"
+        );
+        // It turns by some degrees between a hit and the end of the step.
+        assert!(spin.distance(told.spin) < 100., "{here}");
+    }
+}
+
+#[test]
+#[ignore = "requires owned HL2 installation"]
+fn owned_apartment_tv_first_throw_breaks_the_pane() {
+    let (world, tv, pane) = apartment();
     let results = [true, false].map(|near| first_throw(&world, tv, pane, near));
     assert_eq!(
         results, [true; 2],
@@ -267,20 +377,24 @@ fn first_throw(world: &World, tv: usize, pane: usize, near_player: bool) -> bool
     let spin = crate::physics::drives::spin_by(&physics.bodies[body], torque * 1f32.to_radians());
     physics.bodies[body].set_angvel(spin, true);
     let mut inventory = Inventory::default();
-    let mut followups = 0;
-    for _ in 1..=42 {
+    let mut strikes = 0;
+    for tick in 1..=42 {
         physics.tick(TICK);
-        followups += physics
-            .pane_strikes()
-            .iter()
-            .filter(|hit| hit.entities.contains(&Some(pane)))
-            .count();
+        let events = physics.resolved_collisions.iter();
+        for hit in events.filter(|hit| hit.entities.contains(&Some(pane))) {
+            strikes += 1;
+            eprintln!("tick {tick}: {:.1} units/s, {:?}", hit.speed, hit.position);
+        }
         queue_brush_damage(&physics, world, &mut scene, &|_| false);
         let damage = std::mem::take(&mut scene.entity_damage);
         inventory.apply_projectile_damage(damage, world, &mut scene, &mut physics);
     }
     let position = physics.body_state(body).unwrap().position;
-    scene.states[pane].killed && position.y < -4983. && followups == 1
+    eprintln!(
+        "broken {}, television at {position}",
+        scene.states[pane].killed
+    );
+    scene.states[pane].killed && position.y < -4983. && strikes > 1
 }
 
 #[test]

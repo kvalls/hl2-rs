@@ -376,6 +376,9 @@ pub struct PhysicsSolid {
     /// The collision file's stored drag fractions (VPHY header, stored order), when read.
     #[serde(default)]
     pub drag_fractions: Option<Vec3>,
+    /// Air drag coefficient (`drag`), 1 when absent.
+    #[serde(default)]
+    pub drag: Option<f32>,
 }
 /// A door's sounds, by soundscript name or wave path; an empty one is silent.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -490,6 +493,7 @@ impl Default for PhysicsSolid {
             volume: 0.,
             compact_inertia: None,
             drag_fractions: None,
+            drag: None,
         }
     }
 }

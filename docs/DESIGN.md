@@ -4373,7 +4373,7 @@ Validation: unit tests of the mind, the flight, the gun, the container and the s
 
 14z-z34. Thrown grenades (2026-12-26)
 
-Since rapier 0.36 the sweep of fast bodies leaves out a cylinder inside a compound, which was the grenade's shape: hard throws passed walls 16 units thick. It is a prism of 32 sides now (thrown grenades only: props made at runtime collide as their files say, which matches retail's pushed barrel within 10 units over four seconds, where a round one creeps), whose contacts with large brushes are exact as well (a cylinder's normals leaned by up to 9 degrees). Friction works against the way each contact slides: the solver bounds it by the push that every direction would need, which brakes a long thin body across its way when it lands on one end. A landing brakes half as much, fitted to five throws recorded in retail; the replay of these five is a test of the simulation (`projectiles/frag_replay.rs`). The solver's bound holds for every other body too; whether it shows on props is not known.
+Since rapier 0.36 the sweep of fast bodies leaves out a cylinder inside a compound, which was the grenade's shape: hard throws passed walls 16 units thick. It is a prism of 32 sides now (thrown grenades only: props made at runtime collide as their files say, which matches retail's pushed barrel within 10 units over four seconds, where a round one creeps), whose contacts with large brushes are exact as well (a cylinder's normals leaned by up to 9 degrees). Its landings are impacts like any other object's (see "Impacts one at a time"); the replay of five throws recorded in retail is a test of the simulation (`projectiles/frag_replay.rs`).
 
 14z-z35. Answers to the player (2026-12-26)
 
@@ -6930,3 +6930,55 @@ little to save one start in the life of an installation. No crate is patched and
 
 Validation: first, disk and hot loads of the menu background and three gameplay loads, alternating with the build
 before; unit tests of names, composition and reuse; pictures of three maps from both builds; the replay suite.
+
+## Impacts one at a time (2026-12-30)
+
+**What differed.** The retail game lets a physics object fly freely between two impacts, finds the moment inside
+the 15 ms step at which a contact closes, and solves impacts in the order of time, one contact point each. Rapier
+solves every contact of a step at once, at its start and softly. So a thrown object hit too early or too softly,
+bounced by the product of the two elasticities where retail bounces by the root of it, and what an impact did to an
+object had to be guessed from the impulses of the whole step.
+
+**Retail's impact**, from three recorded hits of the television thrown in `d1_trainstation_03` (the law below misses
+their impulses by less than 0.3 %):
+
+- Elasticity and friction of a pair are the plain products of both materials, limited to 0..1.
+- While the point still closes, equal small impulses act against its velocity, turned to within
+  `atan(friction * (1 + sqrt(elasticity)))` of the normal. The rebound is one impulse along the normal, without
+  friction, up to `sqrt(elasticity)` of the speed the point came with. It leaves with at least 0.6 units/s.
+- An impact is met 0.25 units before the surfaces touch; objects at rest keep 0.5 units.
+- After a hit all other lasting contacts of the two objects are looked at. The one that would still close soonest is
+  hit next, a little more elastic each time it is hit again, until none closes. Objects reached that way join.
+- A contact that was hit lasts until it has opened by more than 1.12 units. Until then it belongs to the solver of
+  resting contacts and starts no impact: small bounces end there.
+
+**Ours.** `physics/impacts/law.rs` is the impulse at one point and `physics/impacts/system.rs` the objects and contacts
+of one step, both plain values with tests. `physics/impacts.rs` joins them to Rapier: the contact hook takes a point
+that is still open and closes within the step faster than 28 units/s (what falls back from an opened contact comes that
+fast) from Rapier's solver; after Rapier's step the objects of those points go through the step again from where they
+began it. A point is hit only if the shapes really meet there. `physics/pre_step.rs` keeps that beginning and lets fast
+objects see their contacts a step ahead. Each impact is one event with its own speed, place, moment and velocities, told
+in the order of time; several may fall into one step. A body keeps one state for the damage it does in a step: its
+motion before the first impact and the heaviest thing it has broken.
+
+What went with it: the guess at the second hit of a pane (`collisions/panes.rs`) and the fitted brake of thrown
+grenades (`physics/sliding.rs`). A grenade is an object like any other now.
+
+**The bodies themselves.** Three things of the installed files that an impact shows:
+
+- A map's props turn with the inertia stored in their collision file, as objects made at runtime already did. It is
+  smaller than that of the solid shape, for a crate by 1.41, so that things turn more easily.
+- Doors, windows and platforms have the surface that the map's compiler gave their model instead of friction 0.8 and
+  no elasticity.
+- `overridescript` (Source SDK `PhysSolidOverride`) changes a prop's mass, inertia, damping or air drag after everything
+  else: 61 props of the citadel weigh 500 kg by it, and the swings of `d1_trainstation_02` come to rest. `phys_magnet`
+  uses it too but is not built.
+
+**Stays with Rapier:** resting and sliding contacts, joints, gravity, the player's own body, ragdolls, vehicles, what a
+constraint holds (an impact that ignores the joint tears it from its hinge) and objects without a skin. An impact on a
+hanging or hinged object is therefore still solved the old way. Each of these moves over only with a test of its own.
+
+**Checks.** The three recorded hits of the television, started from the recorded state: same corners, order and
+moments (within 0.05 ms), speeds within 1 unit/s, spin within 2 %. The five recorded grenade throws, each with 61 spins
+because one spin decides nothing. A can on concrete rises 13 units from a fall of 64 by this law, 2.5 before: **not
+tested** in retail. No damage threshold was changed.

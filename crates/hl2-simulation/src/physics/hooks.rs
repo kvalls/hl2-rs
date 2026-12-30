@@ -1,6 +1,7 @@
 //! Contact hooks: which pairs make contacts (player shadow, hitboxes, ragdoll self
 //! collisions, clip brushes, logic_collision_pair, sleeping bodies) and the per-side
-//! world materials and shared margin applied to solver contacts.
+//! world materials and shared margin applied to solver contacts. Points that close fast go to
+//! `impacts` instead of the solver.
 
 use super::{Physics, WorldSideMaterials};
 use rapier3d::prelude::{
@@ -162,6 +163,12 @@ impl PhysicsHooks for WorldSideMaterials {
                 contact.dist += shared + margin;
             }
         }
+        let handles = [context.rigid_body1, context.rigid_body2];
+        self.take_impacts(
+            (bodies, colliders),
+            (handles, (collider1, collider2)),
+            manifold,
+        );
         if shared > 0. {
             return;
         }

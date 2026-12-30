@@ -1,14 +1,12 @@
 //! A step's new contacts as VPhysics collision events, and what each impact did to its two
 //! objects. VPhysics solves one impact at a time, so an event's velocities differ by that
-//! impact's impulse alone; Rapier solves all contacts of a step together, so a body's whole
-//! change also holds what the floor and its other neighbors did.
+//! impact's impulse alone, as those do that `impacts` solves. What Rapier meets it solves
+//! together with all contacts of a step, so a body's whole change also holds what the floor and
+//! its other neighbors did.
 use super::{Physics, PreStep, SCALE};
 use glam::Vec3;
 use rapier3d::prelude::{Collider, ColliderHandle, RigidBody, RigidBodyHandle};
 use std::collections::{HashMap, HashSet};
-
-mod panes;
-pub(super) use panes::PaneContacts;
 
 /// One VPhysics-style collision event (gamevcollisionevent_t subset).
 #[derive(Clone, Debug)]
@@ -52,6 +50,19 @@ pub struct PhysicsCollision {
 pub fn impact_order(collisions: &mut [PhysicsCollision]) {
     collisions.sort_by(|a, b| b.speed.total_cmp(&a.speed));
 }
+/// Two colliders that met: where (m), when, and how each side moved before and after.
+pub(super) struct Meeting {
+    pub pair: (ColliderHandle, ColliderHandle),
+    pub place: Vec3,
+    /// From the first to the second.
+    pub normal: Vec3,
+    /// How fast they closed (m/s), and the simulated second.
+    pub speed: f32,
+    pub time: f64,
+    /// Velocity and spin (m/s, rad/s).
+    pub before: [(Vec3, Vec3); 2],
+    pub after: [(Vec3, Vec3); 2],
+}
 /// What VPhysics has as one object: a body, an entity's still colliders, or the world (0).
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Object {
@@ -88,7 +99,8 @@ impl Physics {
     /// touched (deltaCollisionTime). Resting contacts that persist raise no event.
     pub(super) fn collect_collisions(&mut self, before: &HashMap<RigidBodyHandle, PreStep>) {
         self.collisions.clear();
-        let mut touching = std::collections::HashSet::new();
+        let mut touching = HashSet::new();
+        let mut met = Vec::new();
         for pair in self.narrow.contact_pairs() {
             if !pair.has_any_active_contact() {
                 continue;
@@ -113,69 +125,92 @@ impl Physics {
             }) else {
                 continue;
             };
-            let normal = manifold.data.normal;
-            let contact = c1.position() * point.local_p1;
-            let velocity = |c: &Collider| {
-                c.parent()
-                    .and_then(|b| before.get(&b))
-                    .map_or(Vec3::ZERO, |(v, w, com)| v + w.cross(contact - com))
-            };
-            let relative = velocity(c1) - velocity(c2);
-            let speed = relative.dot(normal).abs() / SCALE;
-            let stepped = |c: &Collider| c.parent().is_some_and(|b| before.contains_key(&b));
-            if !stepped(c1) && !stepped(c2) {
+            let start = |c: &Collider| c.parent().and_then(|b| before.get(&b)).copied();
+            let starts = [start(c1), start(c2)];
+            if starts.iter().all(Option::is_none) {
                 continue;
             }
-            let last = self.pair_times.insert(key, self.time);
-            let entity = |c: &Collider| (c.user_data as usize).checked_sub(1);
-            let contact_units = Vec3::new(contact.x, contact.y, contact.z) / SCALE;
-            let origin = |c: &Collider| {
-                c.parent()
-                    .and_then(|b| self.bodies.get(b))
-                    .map_or(contact_units, |b| {
-                        let t = b.position().translation;
-                        Vec3::new(t.x, t.y, t.z) / SCALE
-                    })
-            };
-            let dynamic = |c: &Collider| {
-                c.parent()
-                    .and_then(|b| self.bodies.get(b))
-                    .filter(|b| b.is_dynamic())
-            };
-            let pre = |c: &Collider| {
-                c.parent()
-                    .and_then(|b| before.get(&b))
-                    .filter(|_| dynamic(c).is_some())
-                    .map_or(Vec3::ZERO, |(v, _, _)| Vec3::new(v.x, v.y, v.z) / SCALE)
-            };
-            let mass = |c: &Collider| dynamic(c).map_or(0., |b| b.mass());
-            let angular = |c: &Collider| match (dynamic(c), c.parent().and_then(|h| before.get(&h)))
-            {
-                (Some(b), Some((_, w, _))) => angular_motion(b, w),
-                _ => (0., 0.),
-            };
-            self.collisions.push(PhysicsCollision {
-                angular: [angular(c1), angular(c2)],
-                pre_velocities: [pre(c1), pre(c2)],
-                post_velocities: [pre(c1), pre(c2)],
-                masses: [mass(c1), mass(c2)],
-                spins: [Vec3::ZERO; 2],
-                colliders: [pair.collider1, pair.collider2],
-                entities: [entity(c1), entity(c2)],
-                surfaceprops: [
-                    self.collider_materials.get(&pair.collider1).cloned(),
-                    self.collider_materials.get(&pair.collider2).cloned(),
-                ],
-                position: contact_units,
-                origins: [origin(c1), origin(c2)],
-                normal: Vec3::new(normal.x, normal.y, normal.z),
-                speed,
-                delta_time: last.map_or(f32::MAX, |t| (self.time - t) as f32),
+            let place = c1.position() * point.local_p1;
+            let normal = manifold.data.normal;
+            let [first, second] = starts.map(|start| {
+                let start = start.unwrap_or_default();
+                start.velocity + start.spin.cross(place - start.center)
             });
+            let motion = starts.map(|start| start.map_or_default(|s| (s.velocity, s.spin)));
+            met.push(Meeting {
+                pair: key,
+                place,
+                normal,
+                speed: (first - second).dot(normal).abs(),
+                time: self.time,
+                before: motion,
+                after: motion,
+            });
+        }
+        for meeting in &met {
+            let event = self.meeting_event(meeting);
+            self.collisions.extend(event);
         }
         self.forget_pair_times();
         self.touching = touching;
         impact_order(&mut self.collisions);
+    }
+    fn meeting_event(&mut self, met: &Meeting) -> Option<PhysicsCollision> {
+        let colliders = [met.pair.0, met.pair.1];
+        let last = self.pair_times.insert(met.pair, met.time);
+        let sides = [
+            self.colliders.get(colliders[0])?,
+            self.colliders.get(colliders[1])?,
+        ];
+        let body = |side: usize| self.bodies.get(sides[side].parent()?);
+        let moved = |side: usize| body(side).filter(|b| b.is_dynamic());
+        let velocity = |side: usize, motion: &[(Vec3, Vec3); 2]| match moved(side) {
+            Some(_) => motion[side].0 / SCALE,
+            None => Vec3::ZERO,
+        };
+        let place = met.place / SCALE;
+        Some(PhysicsCollision {
+            angular: [0, 1].map(|side| {
+                moved(side).map_or((0., 0.), |b| angular_motion(b, &met.before[side].1))
+            }),
+            pre_velocities: [0, 1].map(|side| velocity(side, &met.before)),
+            post_velocities: [0, 1].map(|side| velocity(side, &met.after)),
+            masses: [0, 1].map(|side| moved(side).map_or(0., |b| b.mass())),
+            spins: [0, 1].map(|side| moved(side).map_or(Vec3::ZERO, |_| met.before[side].1)),
+            colliders,
+            entities: sides.map(|c| (c.user_data as usize).checked_sub(1)),
+            surfaceprops: colliders.map(|c| self.collider_materials.get(&c).cloned()),
+            position: place,
+            origins: [0, 1].map(|side| body(side).map_or(place, |b| b.translation() / SCALE)),
+            normal: met.normal,
+            speed: met.speed / SCALE,
+            delta_time: last.map_or(f32::MAX, |t| (met.time - t) as f32),
+        })
+    }
+    /// Adds the impacts that `impacts` solved, in the order of time and before what Rapier met.
+    pub(super) fn tell_meetings(&mut self, met: &[Meeting]) {
+        let objects = |physics: &Self, met: &Meeting| {
+            [met.pair.0, met.pair.1].map(|collider| physics.object(collider))
+        };
+        let mut told = Vec::with_capacity(met.len());
+        for (index, meeting) in met.iter().enumerate() {
+            let Some(mut event) = self.meeting_event(meeting) else {
+                continue;
+            };
+            // All pieces of an object count for when it was hit last.
+            let [first, second] = objects(self, meeting);
+            let last = met[..index].iter().rev().find(|earlier| {
+                let pair = objects(self, earlier);
+                pair == [first, second] || pair == [second, first]
+            });
+            if let Some(last) = last {
+                event.delta_time = event.delta_time.min((meeting.time - last.time) as f32);
+            }
+            self.touching.insert(meeting.pair);
+            told.push(event);
+        }
+        self.collisions.splice(0..0, told.iter().cloned());
+        self.resolved_collisions.splice(0..0, told);
     }
     /// This step's events with the velocities around their impact, one per pair of objects:
     /// the pieces of a hull and the brushes of a floor are one impact (see [`impact_order`]).
@@ -198,7 +233,6 @@ impl Physics {
             self.resolve_event(&mut event, [a, b], before, dt);
             resolved.push(event);
         }
-        self.resolve_panes(&resolved, before, dt, &seen);
         self.resolved_collisions = resolved;
     }
     fn resolve_event(
@@ -233,8 +267,8 @@ impl Physics {
             return None;
         };
         let body = self.bodies.get(handle).filter(|b| b.is_dynamic())?;
-        let (velocity, spin, _) = before.get(&handle).copied().unwrap_or_default();
-        Some((body, velocity, spin))
+        let start = before.get(&handle).copied().unwrap_or_default();
+        Some((body, start.velocity, start.spin))
     }
     /// The impulse (kg m/s) the contacts of two objects gave the first one in this step.
     /// Rapier reports it along the normals only: friction is what else changed a side's

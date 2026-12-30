@@ -22,6 +22,7 @@ pub mod friction;
 pub mod hitboxes;
 mod hooks;
 mod hull;
+mod impacts;
 mod model_colliders;
 pub mod motion;
 pub mod npc_contacts;
@@ -34,20 +35,21 @@ pub use player_shadow::ShadowMove;
 #[path = "player_convex.rs"]
 mod player_convex;
 mod player_trace;
+mod pre_step;
 mod rays;
 mod round_sweep;
 pub mod sensors;
 mod shadow_push;
 mod sight;
-mod sliding;
 mod solids;
 mod springs;
 pub mod vehicles;
 mod waters;
 mod world_brushes;
 pub use collisions::{impact_order, PhysicsCollision};
-use drag_step::{apply_drag, drag_geometry};
-use solids::{authored_mass_properties, piece_shape, runtime_piece, solid_masses};
+use drag_step::drag_geometry;
+use pre_step::PreStep;
+use solids::{piece_shape, runtime_piece, solid_masses};
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RayHit {
     pub entity: usize,
@@ -344,23 +346,6 @@ fn mesh_shape_with(
         SharedShape::trimesh_with_flags(vertices, indices, flags).ok()
     }
 }
-/// The .phy solid after CPhysicsProp::CreateVPhysics' keyvalue scaling: mass x
-/// massScale (when > 0), inertia x inertiaScale (when > 0, at least 0.5).
-fn authored_solid(
-    solid: &modkit_core::PhysicsSolid,
-    keyvalue: impl Fn(&str) -> Option<f32>,
-) -> modkit_core::PhysicsSolid {
-    let mut solid = solid.clone();
-    if let Some(scale) = keyvalue("massScale").filter(|s| *s > 0.) {
-        solid.mass *= scale;
-    }
-    if let Some(scale) = keyvalue("inertiaScale").filter(|s| *s > 0.) {
-        solid.inertia = (solid.inertia * scale).max(0.5);
-    }
-    // VPhysics rejects non-positive masses; keep the body simulable.
-    solid.mass = solid.mass.max(0.001);
-    solid
-}
 fn surface_material<'a>(world: &'a World, name: &str) -> Option<&'a modkit_core::SurfaceMaterial> {
     world
         .surface_materials
@@ -426,8 +411,6 @@ pub struct BodyState {
     pub velocity: Vec3,
     pub local_angular_degrees: Vec3,
 }
-/// Linear velocity, angular velocity and center of mass before a step.
-type PreStep = (Vec3, Vec3, Vec3);
 /// One world brush side's material: outward plane normal, friction, restitution.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SideMaterial {
@@ -467,12 +450,15 @@ pub struct WorldSideMaterials {
     pub world_disabled_bodies: std::collections::HashSet<RigidBodyHandle>,
     /// Objects that a phys_motor holds on a hinge of its own.
     pub turned_in_place: std::collections::HashSet<RigidBodyHandle>,
+    /// Objects that a constraint holds.
+    pub held: std::collections::HashSet<RigidBodyHandle>,
     /// Objects that hang on the world by two ball sockets: the line they turn about, a point
     /// and a direction (metres).
     pub hung: HashMap<RigidBodyHandle, (Vec3, Vec3)>,
     /// Ragdoll bodies `(serial, debris)` and colliding same-ragdoll pairs (`CRagdollCollisionRules`).
     pub ragdoll_bodies: HashMap<RigidBodyHandle, (u64, bool)>,
     pub ragdoll_pairs: std::collections::HashSet<(RigidBodyHandle, RigidBodyHandle)>,
+    impacts: impacts::Impacts,
 }
 impl WorldSideMaterials {
     /// The side whose outward normal best matches `outward` (from the brush toward
@@ -499,8 +485,6 @@ pub struct Physics {
     multibody: MultibodyJointSet,
     ccd: CCDSolver,
     entity_colliders: BTreeMap<usize, Vec<ColliderHandle>>,
-    /// Colliders braked against their slide (`sliding`), with their friction.
-    sliding: Vec<(ColliderHandle, f32)>,
     world_brush_contents: HashMap<ColliderHandle, u32>,
     pub world_sides: WorldSideMaterials,
     npc_collider_contents: HashMap<ColliderHandle, u32>,
@@ -521,7 +505,6 @@ pub struct Physics {
     pub frictions: Vec<friction::PhysicsFriction>,
     /// One impact per object pair with velocities for damage (see resolve_collisions).
     pub resolved_collisions: Vec<PhysicsCollision>,
-    panes: collisions::PaneContacts,
     touching: std::collections::HashSet<(ColliderHandle, ColliderHandle)>,
     pair_times: HashMap<(ColliderHandle, ColliderHandle), f64>,
     /// Simulated seconds (sum of tick dt).
@@ -549,8 +532,7 @@ pub struct Physics {
     spawn_embedded_checked: bool,
     /// Brush entities' player-solid clip brushes (brush_entities.rs).
     entity_player_clips: Vec<ColliderHandle>,
-    /// Stored drag fractions of bodies from a read collision file (PhysicsSolid).
-    drag_fractions: HashMap<RigidBodyHandle, Vec3>,
+    solid_drag: HashMap<RigidBodyHandle, drag_step::SolidDrag>,
     pub native_shape_count: usize,
     pub native_shape_fallbacks: usize,
     pub skipped: usize,
@@ -768,18 +750,11 @@ impl Physics {
         self.native_shape_fallbacks += usize::from(cached.native_failed);
         let position = pose(instance.origin, angles(instance.angles));
         let entity = instance.entity;
-        let keyvalue = |key: &str| {
-            instance
-                .entity
-                .and_then(|id| world.entities.get(id))
-                .and_then(|e| e.get(key))
-                .and_then(|v| v.parse::<f32>().ok())
-                .filter(|v| v.is_finite())
-        };
-        let solid = authored.map(|solid| authored_solid(solid, keyvalue));
+        let of = entity.and_then(|id| world.entities.get(id));
+        let solid = authored.map(|solid| solids::authored_solid(solid, of));
         let masses = solid
             .as_ref()
-            .map(|s| authored_mass_properties(&cached.shapes, s.mass, s.inertia));
+            .map(|s| solid_masses(s.compact_inertia, &cached.shapes, s.mass, s.inertia));
         let body = model_colliders::insert_prop_body(
             self,
             world,
@@ -993,37 +968,7 @@ impl Physics {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .retain(&self.colliders);
         self.ungate_spawn_embedded();
-        // VPhysics drag controller (drag.rs: retail per-object bases, native air density).
-        let mut before = HashMap::new();
-        for (handle, body) in self.bodies.iter_mut() {
-            if !body.is_dynamic() || body.is_sleeping() || !body.is_enabled() {
-                continue;
-            }
-            if let Some(thickness) = self.ccd_gated.get_mut(&handle) {
-                if *thickness <= 0. {
-                    *thickness = body_thickness(body, &self.colliders);
-                }
-                let fast = body.linvel().length() * dt > *thickness;
-                if body.is_ccd_enabled() != fast {
-                    body.enable_ccd(fast);
-                }
-            }
-            if self.air_density > 0. && !self.drag_disabled.contains(&handle) {
-                let colliders = &self.colliders;
-                let stored = self.drag_fractions.get(&handle).copied();
-                if let Some(geometry) = *self.drag_geometry.entry(handle).or_insert_with(|| {
-                    drag_geometry(body, colliders)
-                        .map(|g| stored.map_or(g, |fractions| g.with_fractions(fractions)))
-                }) {
-                    let angular = !self.angular_drag_disabled.contains(&handle);
-                    apply_drag(body, &geometry, self.air_density, dt, angular);
-                }
-            }
-            before.insert(
-                handle,
-                (body.linvel(), body.angvel(), body.center_of_mass()),
-            );
-        }
+        let mut before = self.before_step(dt);
         let gravity = Vec3::new(0., 0., -600. * SCALE);
         self.work_devices(gravity, dt);
         self.pipeline.step(
@@ -1045,7 +990,6 @@ impl Physics {
             &(),
         );
         self.time += f64::from(dt);
-        self.slide(dt);
         self.rest_devices();
         // physics_performanceparams_t::Defaults (SDK performance.h; CPhysicsHook keeps
         // them): world-space speed limits of 2000 u/s and 3600 deg/s per object.
@@ -1066,6 +1010,7 @@ impl Physics {
         self.collect_collisions(&before);
         self.collect_frictions(&before);
         self.resolve_collisions(&before, dt);
+        self.strike(&before, dt);
         self.start_by_blows();
         self.changed_entity_colliders.clear();
         self.settle_interactive_debris();
@@ -1121,12 +1066,8 @@ impl Physics {
             local_angular_degrees,
             true,
         );
-        if let Some(fractions) = world
-            .model_physics
-            .get(model_key)
-            .and_then(|s| s.drag_fractions)
-        {
-            self.drag_fractions.insert(body, fractions);
+        if let Some(solid) = world.model_physics.get(model_key) {
+            self.note_drag(body, solid);
         }
         body
     }
@@ -1172,10 +1113,11 @@ impl Physics {
         self.record_body_density(body, material);
         for shape in shapes {
             let builder = ColliderBuilder::new(shape).density(0.);
+            let builder = builder
+                .contact_skin(VPHYSICS_CONTACT_MARGIN * SCALE)
+                .active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS);
             let builder = if prop {
                 builder
-                    .contact_skin(VPHYSICS_CONTACT_MARGIN * SCALE)
-                    .active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS)
             } else {
                 builder.collision_groups(and_groups(
                     PROJECTILE_GROUP,
@@ -1190,9 +1132,6 @@ impl Physics {
                 .insert_with_parent(builder, body, &mut self.bodies);
             self.collider_materials
                 .insert(collider, solid.surfaceprop.clone());
-            if !prop {
-                self.slide_by_direction(collider);
-            }
         }
         if let Some(b) = self.bodies.get_mut(body) {
             b.recompute_mass_properties_from_colliders(&self.colliders);
@@ -1601,7 +1540,7 @@ impl Physics {
             self.prop_materials.remove(&id);
         }
         self.forget_object(handle);
-        self.drag_fractions.remove(&handle);
+        self.solid_drag.remove(&handle);
         self.drag_geometry.remove(&handle);
         self.ccd_gated.remove(&handle);
         self.fluids.remove_body(handle);

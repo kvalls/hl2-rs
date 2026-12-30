@@ -1,6 +1,7 @@
 //! Which brush entities get colliders.
 
-use super::{angles, brush_shape, pose, Physics, MASK_SOLID, PLAYER_BRUSH_MASK};
+use super::model_colliders::apply_surface;
+use super::{angles, brush_shape, pose, surface_material, Physics, MASK_SOLID, PLAYER_BRUSH_MASK};
 use crate::brush_solidity::solid;
 use glam::Vec3;
 use modkit_core::Trace;
@@ -44,7 +45,6 @@ impl Physics {
         for c in self.entity_colliders.remove(&id).unwrap_or_default() {
             self.forget_fixed_collider(c);
         }
-        self.panes.fixed.remove(&id);
     }
 
     fn add_brush_entity_with(&mut self, world: &World, id: usize) {
@@ -63,19 +63,19 @@ impl Physics {
         if self.add_physbox(world, id, e, model, position) {
             return;
         }
-        if crate::breakables::is_pane(e) {
-            self.panes.fixed.insert(id);
-        }
         let passed = crate::entities::pushers::passes_player(e);
+        // The map's compiler gave the whole model the surface of most of its faces.
+        let compiled = world.brush_model_physics.get(&model.id);
+        let surface = compiled.map_or("default", |solid| &solid.surfaceprop);
+        let material = surface_material(world, surface);
         for b in &model.brushes {
             let Some(shape) = brush_shape(b) else {
                 continue;
             };
             let clip = b.contents & MASK_SOLID == 0;
-            let builder = ColliderBuilder::new(shape)
+            let builder = apply_surface(ColliderBuilder::new(shape).friction(0.8), material)
                 .position(position)
-                .user_data(id as u128 + 1)
-                .friction(0.8);
+                .user_data(id as u128 + 1);
             let c = self.colliders.insert(if clip {
                 builder.active_hooks(ActiveHooks::FILTER_CONTACT_PAIRS)
             } else {

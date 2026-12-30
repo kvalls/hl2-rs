@@ -1,8 +1,8 @@
 //! func_physbox: a brush entity simulated as one VPhysics object.
 
 use super::{
-    authored_solid, brush_shape, motion, piece_shape, restitution, solid_masses, surface_material,
-    Physics, DEBRIS_GROUPS, MASK_SOLID, SCALE, VPHYSICS_CONTACT_MARGIN,
+    brush_shape, motion, piece_shape, restitution, solid_masses, solids::authored_solid,
+    surface_material, Physics, DEBRIS_GROUPS, MASK_SOLID, SCALE, VPHYSICS_CONTACT_MARGIN,
 };
 use modkit_core::{BrushModel, Entity, World};
 use rapier3d::parry::bounding_volume::BoundingVolume;
@@ -63,7 +63,7 @@ impl Physics {
     /// surfaceprop) and its inertia, awake unless SF_PHYSBOX_ASLEEP, in the debris group
     /// under SF_PHYSBOX_DEBRIS; [`motion`] holds one whose motion starts disabled. Returns
     /// false, leaving the brushes static, when the map has no solid for the model. Not
-    /// modeled: the mass center override, overridescript, FVPHYSICS_DMG_SLICE.
+    /// modeled: the mass center override, FVPHYSICS_DMG_SLICE.
     pub(super) fn add_physbox(
         &mut self,
         world: &World,
@@ -87,9 +87,7 @@ impl Physics {
             return false;
         }
         let shapes: Vec<_> = pieces.iter().map(|(s, _)| s.clone()).collect();
-        let mut solid = authored_solid(compiled, |key| {
-            e.get(key).and_then(|v| v.trim().parse::<f32>().ok())
-        });
+        let mut solid = authored_solid(compiled, Some(e));
         if solid.rotdamping < 1. && long_and_thin(&shapes) {
             solid.rotdamping = 1.;
         }
@@ -132,10 +130,8 @@ impl Physics {
             self.npc_collider_contents.insert(c, contents);
             self.collider_materials.insert(c, solid.surfaceprop.clone());
         }
-        // The compiled solid's stored drag fractions (zeros from vbsp: no air drag).
-        if let Some(fractions) = solid.drag_fractions {
-            self.drag_fractions.insert(body, fractions);
-        }
+        // Its stored drag fractions are zeros from vbsp: no air drag.
+        self.note_drag(body, &solid);
         self.prop_materials.insert(id, solid.surfaceprop);
         self.add_object(id, body, hold);
         if flags & NEVER_PICK_UP != 0 {

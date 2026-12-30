@@ -259,12 +259,14 @@ fn drives_on_in_the_next_map(canals: &Canals) {
     assert!(next.player.eye.distance(next.boat().origin) < 100.);
 }
 
-/// He looks for room and stands beside the boat.
+/// He looks for room and stands beside the boat. Where he ends is settled when he begins to climb
+/// out (`m_vecCurrentExitEndPoint`), so the boat must not drift there meanwhile.
 fn gets_out(canals: &mut Canals) {
     canals.scene.vehicles.keys = Keys::default();
     for _ in 0..20 {
         canals.run(1.);
-        if canals.vehicle().miles_per_hour() <= airboat::LOCK_SPEED {
+        let slow = canals.vehicle().miles_per_hour() <= airboat::LOCK_SPEED;
+        if slow && canals.boat().velocity.length() < 20. {
             break;
         }
     }

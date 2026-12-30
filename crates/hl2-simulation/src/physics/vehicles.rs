@@ -26,6 +26,10 @@ const VEHICLE_GROUPS: InteractionGroups =
 const VEHICLE_CLIP_GROUP: Group = Group::GROUP_11;
 const VEHICLE_CLIP_GROUPS: InteractionGroups = and_groups(VEHICLE_CLIP_GROUP, Group::ALL);
 
+pub(super) fn is_vehicle(collider: &Collider) -> bool {
+    collider.collision_groups().memberships == VEHICLE_GROUP
+}
+
 /// A vehicle meets a brush that only vehicles run into.
 pub(super) fn meets_clip(context: &PairFilterContext) -> bool {
     let group = |c| (context.colliders.get(c)).map(|c: &Collider| c.collision_groups().memberships);

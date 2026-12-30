@@ -455,16 +455,22 @@ impl Inflictor {
 /// on through what its impact broke or killed.
 pub fn restore_inflictors(scene: &mut Scene, physics: &mut Physics) {
     let hits = std::mem::take(&mut scene.aftermath.inflictors);
+    let bodies = hits
+        .iter()
+        .map(|hit| physics.colliders.get(hit.collider)?.parent());
+    let bodies: Vec<_> = bodies.collect();
     let mut restored = std::collections::HashSet::new();
-    for hit in &hits {
+    for (hit, body) in hits.iter().zip(&bodies) {
         let gone = scene.states.get(hit.target).is_some_and(|s| s.dead());
-        if !gone || !restored.insert(hit.collider) {
+        if !gone || !restored.insert(body) {
             continue;
         }
-        // The heaviest thing it damaged in the step.
-        let same = hits.iter().filter(|h| h.collider == hit.collider);
-        let target_mass = same.map(|h| h.target_mass).fold(0., f32::max);
-        hit.restore(physics, target_mass);
+        // As it was before all it hit in the step, by the heaviest thing that it damaged.
+        let same = || hits.iter().zip(&bodies).filter(|(_, own)| *own == body);
+        let target_mass = same().map(|(h, _)| h.target_mass).fold(0., f32::max);
+        if let Some((first, _)) = same().next() {
+            first.restore(physics, target_mass);
+        }
     }
 }
 

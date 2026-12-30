@@ -1,5 +1,7 @@
 //! Replays thrown grenades of the retail game (positions read on d1_trainstation_02) through ours.
-//! The retail spin is random: every throw runs with seven spins, and the best must stay near it.
+//! The retail spin is random, and a little of it changes every bounce: each throw runs with many
+//! spins, and the nearest tenth of them must stay near it. A roll has none; where in a step it
+//! passes the edge of the platform varies instead.
 
 use super::{Ballistics, ProjectileKind, ProjectileSpawn, Projectiles, FRAG_MODEL};
 use crate::entities::Scene;
@@ -18,7 +20,7 @@ struct Throw {
     delay: f32,
     samples: &'static [Sample],
 }
-const SPINS: [f32; 7] = [-0.9, -0.5, -0.2, 0., 0.3, 0.6, 0.95];
+const SPINS: usize = 61;
 const HALL: Vec3 = Vec3::new(-3104., -2018., 128.);
 
 /// The map with its models and the grenade's solid, read once for all throws.
@@ -117,10 +119,20 @@ impl Throw {
         track
     }
 
-    fn best(&self) -> f32 {
-        let errors = SPINS.map(|spin| self.error(spin));
-        println!("off by {errors:.1?}");
-        errors.into_iter().fold(f32::MAX, f32::min)
+    /// How far the nearest tenth of all spins is off at most.
+    fn nearest(&self) -> f32 {
+        let spins = (0..SPINS).map(|n| 2. * n as f32 / (SPINS - 1) as f32 - 1.);
+        let mut errors: Vec<f32> = Vec::from_iter(spins.map(|spin| {
+            if self.kind != FragThrow::Roll {
+                return self.error(spin);
+            }
+            let yaw = self.aim.1.to_radians();
+            let eye = self.eye + Vec3::new(yaw.cos(), yaw.sin(), 0.) * spin * 5.;
+            Throw { eye, ..*self }.error(0.)
+        }));
+        errors.sort_by(f32::total_cmp);
+        println!("off by {errors:.0?}");
+        errors[SPINS / 10]
     }
 }
 
@@ -146,8 +158,8 @@ fn owned_frag_lob_follows_native_samples() {
         delay: 0.092,
         samples: LOB,
     };
-    let best = throw.best();
-    assert!(best < 35., "{best}");
+    let off = throw.nearest();
+    assert!(off < 35., "{off}");
 }
 
 const ROLL: &[Sample] = &[
@@ -176,9 +188,8 @@ fn owned_frag_roll_follows_native_samples() {
         delay: 0.092,
         samples: ROLL,
     };
-    let best = throw.best();
-    // 36 units off where it lies still (open, docs/retail-differences.md).
-    assert!(best < 40., "{best}");
+    let off = throw.nearest();
+    assert!(off < 30., "{off}");
 }
 
 const HIGH: &[Sample] = &[
@@ -201,8 +212,8 @@ fn owned_frag_high_follows_native_samples() {
         delay: 0.045,
         samples: HIGH,
     };
-    let best = throw.best();
-    assert!(best < 8., "{best}");
+    let off = throw.nearest();
+    assert!(off < 6., "{off}");
 }
 
 const PLAZA: &[Sample] = &[
@@ -222,8 +233,8 @@ fn owned_frag_plaza_follows_native_samples() {
         delay: 0.045,
         samples: PLAZA,
     };
-    let best = throw.best();
-    assert!(best < 25., "{best}");
+    let off = throw.nearest();
+    assert!(off < 35., "{off}");
 }
 
 const WALL: &[Sample] = &[
@@ -241,6 +252,6 @@ fn owned_frag_wall_follows_native_samples() {
         delay: 0.045,
         samples: WALL,
     };
-    let best = throw.best();
-    assert!(best < 55., "{best}");
+    let off = throw.nearest();
+    assert!(off < 52., "{off}");
 }

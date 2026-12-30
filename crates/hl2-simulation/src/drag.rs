@@ -29,6 +29,8 @@ pub const DEFAULT_COEFFICIENT: f32 = 1.;
 pub struct DragGeometry {
     pub extents: Vec3,
     pub ortho: Vec3,
+    /// The object's own coefficient.
+    pub coefficient: f32,
 }
 impl DragGeometry {
     /// From body-local hull points in metres.
@@ -59,7 +61,11 @@ impl DragGeometry {
             fraction(projected(|p| Vec2::new(p.x, p.z)), extents.x, extents.z),
             fraction(projected(|p| Vec2::new(p.x, p.y)), extents.x, extents.y),
         );
-        Some(Self { extents, ortho })
+        Some(Self {
+            extents,
+            ortho,
+            coefficient: DEFAULT_COEFFICIENT,
+        })
     }
     /// The projected areas along each axis (square metres).
     pub fn faces(&self) -> Vec3 {

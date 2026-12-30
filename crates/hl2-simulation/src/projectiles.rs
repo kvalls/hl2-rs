@@ -1608,8 +1608,9 @@ mod tests {
         }
         for frag in &samples {
             let axis = crate::physics::angles(frag.angles) * Vec3::Z;
-            // Lying on its side: the origin one radius above the floor, long axis flat.
-            assert!((frag.position.z - 65.8).abs() < 0.5, "{}", frag.position);
+            // Lying on its side, long axis flat, as high as the retail game's rolled one (66.1 to
+            // 66.2 on such a floor): one radius and the gap of a resting contact.
+            assert!((frag.position.z - 66.15).abs() < 0.3, "{}", frag.position);
             assert!(axis.z.abs() < 0.1, "{axis}");
         }
         // Still rolling forward across its axis (native lob: ~150 u/s held after landing).

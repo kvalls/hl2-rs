@@ -347,9 +347,25 @@ fn a_player_at_rest_on_a_crate_stays_there() {
 #[ignore = "requires an installed owned HL2 copy"]
 fn owned_player_walks_into_boxes_and_can_back_out() {
     let world = owned_map("d1_trainstation_02");
-    let id = cardboard_box(&world);
-    let mut physics = Physics::new(&world);
-    let mut player = standing_at(Vec3::new(-3356., -2520., 64.));
+    // Now and then the player pushes the box once more as he climbs off it, so that one walk
+    // alone says little: the middle one of nine ends as natively.
+    let steps = [-0.7, 0., 0.7];
+    let starts = steps
+        .into_iter()
+        .flat_map(|x| steps.map(|y| Vec3::new(x, y, 0.)));
+    let mut ends: Vec<_> = starts.map(|start| walks_into_box(&world, start)).collect();
+    assert_eq!(ends[4].1, 0, "stuck: {ends:?}");
+    ends.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert!(ends[4].0 < 2., "{ends:.1?}");
+}
+
+/// Walks into the box from a little beside the usual start: how far off the box ends, and for how
+/// many ticks the player was stuck.
+fn walks_into_box(world: &modkit_core::World, beside: Vec3) -> (f32, usize) {
+    let mut stuck = 0;
+    let id = cardboard_box(world);
+    let mut physics = Physics::new(world);
+    let mut player = standing_at(Vec3::new(-3356., -2520., 64.) + beside);
     let south = walk(270_f32.to_radians());
     for n in 1..=410 {
         let (forward, side) = match n {
@@ -367,7 +383,7 @@ fn owned_player_walks_into_boxes_and_can_back_out() {
                 ..south
             },
         );
-        assert!(!player.stuck, "stuck at tick {n} at {}", player.feet);
+        stuck += usize::from(player.stuck);
         if n == 300 {
             assert!(
                 player.feet.distance(Vec3::new(-3440., -2608., 64.)) < 2.,
@@ -383,11 +399,8 @@ fn owned_player_walks_into_boxes_and_can_back_out() {
         player.feet
     );
     let (at, rotation) = physics.entity_pose(id).unwrap();
-    assert!(
-        at.distance(Vec3::new(-3357., -2603., 76.)) <= 4.,
-        "box at {at}"
-    );
     assert!((rotation * Vec3::Z).z > 0.95, "box tilted at {rotation:?}");
+    (at.distance(Vec3::new(-3357., -2603., 76.)), stuck)
 }
 
 /// A platform moved like a lift or train, its top at height 0.

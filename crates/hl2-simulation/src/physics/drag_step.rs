@@ -1,6 +1,42 @@
 //! Per-body drag controller steps (`drag.rs` holds the retail bases and queries).
 use glam::Vec3;
-use rapier3d::prelude::{ColliderSet, Pose, RigidBody};
+use modkit_core::PhysicsSolid;
+use rapier3d::prelude::{ColliderSet, Pose, RigidBody, RigidBodyHandle};
+
+/// What a body's solid says about its drag.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct SolidDrag {
+    fractions: Option<Vec3>,
+    coefficient: Option<f32>,
+}
+
+impl super::Physics {
+    pub(super) fn note_drag(&mut self, body: RigidBodyHandle, solid: &PhysicsSolid) {
+        let drag = SolidDrag {
+            fractions: solid.drag_fractions,
+            coefficient: solid.drag,
+        };
+        if drag.fractions.is_some() || drag.coefficient.is_some() {
+            self.solid_drag.insert(body, drag);
+        }
+    }
+}
+
+/// `drag_geometry` with what the body's solid says.
+pub(super) fn own_drag_geometry(
+    body: &RigidBody,
+    colliders: &ColliderSet,
+    solid: Option<&SolidDrag>,
+) -> Option<crate::drag::DragGeometry> {
+    let mut own = drag_geometry(body, colliders)?;
+    if let Some(fractions) = solid.and_then(|s| s.fractions) {
+        own = own.with_fractions(fractions);
+    }
+    if let Some(coefficient) = solid.and_then(|s| s.coefficient) {
+        own.coefficient = coefficient;
+    }
+    Some(own)
+}
 
 /// Body-local hull points (metres) of a body's colliders for its drag geometry.
 pub(super) fn drag_geometry(
@@ -44,7 +80,7 @@ pub(super) fn apply_drag(
     dt: f32,
     angular: bool,
 ) {
-    use crate::drag::{angular_query, linear_query, step_factor, DEFAULT_COEFFICIENT};
+    use crate::drag::{angular_query, linear_query, step_factor};
     let props = body.mass_properties().local_mprops;
     let inertia = props.inv_principal_inertia.powf(0.5);
     let inv_inertia = Vec3::new(
@@ -59,7 +95,7 @@ pub(super) fn apply_drag(
         linear_query(
             geometry.linear_basis(props.inv_mass),
             Vec3::new(local.x, local.y, local.z),
-            DEFAULT_COEFFICIENT,
+            geometry.coefficient,
         ),
         -0.5,
         density,
@@ -77,7 +113,7 @@ pub(super) fn apply_drag(
         angular_query(
             geometry.angular_basis(inv_inertia),
             Vec3::new(local.x, local.y, local.z),
-            DEFAULT_COEFFICIENT,
+            geometry.coefficient,
         ),
         -1.,
         density,

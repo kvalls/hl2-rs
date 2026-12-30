@@ -12,7 +12,7 @@
 //!   and shoot up to its surface. The density is the water's times the body's buoyancy
 //!   ratio (mass over hull volume times material density), as for the lift.
 use super::{body_bounds, Physics, SCALE};
-use crate::drag::{angular_query, linear_query, DragGeometry, DEFAULT_COEFFICIENT};
+use crate::drag::{angular_query, linear_query, DragGeometry};
 use glam::Vec3;
 use rapier3d::parry::bounding_volume::Aabb;
 use rapier3d::prelude::{ColliderSet, RigidBody, RigidBodyHandle};
@@ -163,7 +163,7 @@ impl Physics {
         let query = linear_query(
             geometry.linear_basis(props.inv_mass),
             down,
-            DEFAULT_COEFFICIENT,
+            geometry.coefficient,
         );
         let linear = 0.5 * v.normalize_or_zero().dot(Vec3::NEG_Z) * query * drag_scale;
         body.set_linvel(v * (1. - linear.clamp(0., 1.)), false);
@@ -172,7 +172,7 @@ impl Physics {
         let query = angular_query(
             geometry.angular_basis(inv_inertia),
             degrees,
-            DEFAULT_COEFFICIENT,
+            geometry.coefficient,
         );
         let angular = (0.25 * query * drag_scale).clamp(0., 1.);
         body.set_angvel(w * (1. - angular), false);

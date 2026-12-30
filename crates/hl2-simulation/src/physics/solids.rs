@@ -2,7 +2,7 @@
 
 use super::{vector, SCALE};
 use glam::Vec3;
-use modkit_core::ConvexPiece;
+use modkit_core::{ConvexPiece, Entity, PhysicsSolid};
 use rapier3d::prelude::{MassProperties, SharedShape};
 
 /// One compiled convex piece's hull; None for a degenerate piece.
@@ -12,6 +12,29 @@ pub(super) fn piece_shape(piece: &ConvexPiece) -> Option<SharedShape> {
         return None;
     }
     SharedShape::convex_hull(&vertices.iter().map(|p| vector(*p)).collect::<Vec<_>>())
+}
+
+/// A map entity's solid as `CPhysicsProp::CreateVPhysics` hands it to VPhysics: mass x massScale
+/// (when > 0), inertia x inertiaScale (when > 0, at least 0.5), then its `overridescript`.
+pub(super) fn authored_solid(solid: &PhysicsSolid, entity: Option<&Entity>) -> PhysicsSolid {
+    let mut solid = solid.clone();
+    let text = |key: &str| entity.and_then(|e| e.get(key));
+    let scale = |key: &str| {
+        let scale = text(key).and_then(|v| v.trim().parse::<f32>().ok());
+        scale.filter(|s| s.is_finite() && *s > 0.)
+    };
+    if let Some(scale) = scale("massScale") {
+        solid.mass *= scale;
+    }
+    if let Some(scale) = scale("inertiaScale") {
+        solid.inertia = (solid.inertia * scale).max(0.5);
+    }
+    if let Some(script) = text("overridescript") {
+        source_assets::phy::override_solid(&mut solid, script);
+    }
+    // VPhysics rejects non-positive masses; keep the body simulable.
+    solid.mass = solid.mass.max(0.001);
+    solid
 }
 
 /// The sides of what stands for a round body.
@@ -58,7 +81,8 @@ fn round_prism(vertices: &[Vec3]) -> Option<SharedShape> {
 
 /// A solid's mass properties. VPhysics takes the mass center and the inertia per kilogram
 /// precomputed in the collision model (`compact`, the IVP compact surface's) rather than
-/// ones derived from the hull it simulates.
+/// ones derived from the hull it simulates. Those are smaller than the hull's own, a crate's by
+/// 1.41, so that everything turns more easily than it should.
 pub(super) fn solid_masses(
     compact: Option<(Vec3, Vec3)>,
     shapes: &[SharedShape],
@@ -73,11 +97,7 @@ pub(super) fn solid_masses(
     }
 }
 
-pub(super) fn authored_mass_properties(
-    shapes: &[SharedShape],
-    mass: f32,
-    inertia: f32,
-) -> MassProperties {
+fn authored_mass_properties(shapes: &[SharedShape], mass: f32, inertia: f32) -> MassProperties {
     let unit = shapes
         .iter()
         .map(|s| s.mass_properties(1.))
@@ -95,4 +115,39 @@ pub(super) fn authored_mass_properties(
         composite.principal_inertia() * inertia,
         composite.principal_inertia_local_frame,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_map_scales_a_props_solid_and_its_override_has_the_last_word() {
+        let file = PhysicsSolid {
+            mass: 40.,
+            inertia: 2.,
+            ..Default::default()
+        };
+        let entity = |properties: &[(&str, &str)]| Entity {
+            properties: (properties.iter())
+                .map(|(key, value)| ((*key).into(), (*value).into()))
+                .collect(),
+        };
+        assert_eq!(authored_solid(&file, None), file);
+        let scaled = entity(&[("massScale", "20"), ("inertiaScale", "0.1")]);
+        let solid = authored_solid(&file, Some(&scaled));
+        assert_eq!(
+            (solid.mass, solid.inertia, solid.rotdamping),
+            (800., 0.5, 0.1)
+        );
+        // As on the swings of d1_trainstation_02 and the crates of the citadel.
+        let swing = entity(&[("massScale", "20"), ("overridescript", "rotdamping,3.5")]);
+        let solid = authored_solid(&file, Some(&swing));
+        assert_eq!(
+            (solid.mass, solid.inertia, solid.rotdamping),
+            (800., 2., 3.5)
+        );
+        let heavy = entity(&[("massScale", "20"), ("overridescript", "mass,500")]);
+        assert_eq!(authored_solid(&file, Some(&heavy)).mass, 500.);
+    }
 }

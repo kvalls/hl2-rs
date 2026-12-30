@@ -197,7 +197,9 @@ impl Physics {
 
     fn insert_constraint(&mut self, id: usize, constraint: Constraint, apart: bool) {
         let object = constraint.bodies[1];
+        let bodies = constraint.bodies;
         self.joints.made.insert(id, constraint);
+        self.note_held(bodies);
         self.find_hung(object);
         self.set_apart(id, apart);
         self.refresh_constraint(id);
@@ -635,8 +637,20 @@ impl Physics {
             if let Hold::Joint(joint) = constraint.hold {
                 self.impulses.remove(joint, true);
             }
+            self.note_held(constraint.bodies);
             self.find_hung(constraint.bodies[1]);
             self.wake(constraint.bodies);
+        }
+    }
+
+    /// Notes which of these objects a constraint holds.
+    fn note_held(&mut self, bodies: [RigidBodyHandle; 2]) {
+        for body in bodies {
+            if self.joints.made.values().any(|c| c.bodies.contains(&body)) {
+                self.world_sides.held.insert(body);
+            } else {
+                self.world_sides.held.remove(&body);
+            }
         }
     }
 

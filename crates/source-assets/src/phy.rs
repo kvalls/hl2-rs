@@ -239,9 +239,7 @@ pub fn read_keyvalues(data: &[u8]) -> Result<Vec<keyvalues::Entry>> {
 
 /// The "solid" blocks' VPhysics parameters, in file order. Keys are read in order,
 /// so a repeated key keeps its last value; absent keys keep the SDK defaults
-/// (g_PhysDefaultObjectParams). The key parser itself lives in vphysics.dll, so key
-/// names follow the shipped .phy text: index, mass, inertia, damping, rotdamping,
-/// surfaceprop, volume.
+/// (g_PhysDefaultObjectParams).
 pub fn solids(entries: &[keyvalues::Entry]) -> Vec<modkit_core::PhysicsSolid> {
     entries
         .iter()
@@ -249,24 +247,39 @@ pub fn solids(entries: &[keyvalues::Entry]) -> Vec<modkit_core::PhysicsSolid> {
         .map(|block| {
             let mut solid = modkit_core::PhysicsSolid::default();
             for child in block.children() {
-                let Some(value) = child.text() else {
-                    continue;
-                };
-                let number = value.trim().parse::<f32>().ok().filter(|v| v.is_finite());
-                match child.key.to_lowercase().as_str() {
-                    "index" => solid.index = value.trim().parse().unwrap_or(solid.index),
-                    "mass" => solid.mass = number.unwrap_or(solid.mass),
-                    "inertia" => solid.inertia = number.unwrap_or(solid.inertia),
-                    "damping" => solid.damping = number.unwrap_or(solid.damping),
-                    "rotdamping" => solid.rotdamping = number.unwrap_or(solid.rotdamping),
-                    "volume" => solid.volume = number.unwrap_or(solid.volume),
-                    "surfaceprop" => solid.surfaceprop = value.trim().to_lowercase(),
-                    _ => {}
+                if let Some(value) = child.text() {
+                    read_solid_key(&mut solid, &child.key, value.trim());
                 }
             }
             solid
         })
         .collect()
+}
+
+/// One key of a "solid" block. The key parser itself lives in vphysics.dll, so key names follow
+/// the shipped .phy and map text.
+fn read_solid_key(solid: &mut modkit_core::PhysicsSolid, key: &str, value: &str) {
+    let number = value.parse::<f32>().ok().filter(|v| v.is_finite());
+    match key.to_lowercase().as_str() {
+        "index" => solid.index = value.parse().unwrap_or(solid.index),
+        "mass" => solid.mass = number.unwrap_or(solid.mass),
+        "inertia" => solid.inertia = number.unwrap_or(solid.inertia),
+        "damping" => solid.damping = number.unwrap_or(solid.damping),
+        "rotdamping" => solid.rotdamping = number.unwrap_or(solid.rotdamping),
+        "volume" => solid.volume = number.unwrap_or(solid.volume),
+        "drag" => solid.drag = number.or(solid.drag),
+        "surfaceprop" => solid.surfaceprop = value.to_lowercase(),
+        _ => {}
+    }
+}
+
+/// A map entity's `overridescript` ("mass,500,rotdamping,0.6"): the keys and values of a "solid"
+/// block in one line (SDK `PhysSolidOverride`).
+pub fn override_solid(solid: &mut modkit_core::PhysicsSolid, script: &str) {
+    let mut words = script.split(',').map(str::trim);
+    while let (Some(key), Some(value)) = (words.next(), words.next()) {
+        read_solid_key(solid, key, value);
+    }
 }
 
 /// One solid's bytes (its size, then the VPHY header and IVPS surface) read like a
@@ -755,6 +768,21 @@ mod ragdoll_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn an_override_changes_only_the_keys_it_names() {
+        let mut solid = modkit_core::PhysicsSolid::default();
+        // As the maps write them: one with a space, one with a point for a comma.
+        override_solid(&mut solid, "mass, 300,drag,0,rotdamping,3.5,damping.0.5");
+        let changed = modkit_core::PhysicsSolid {
+            mass: 300.,
+            rotdamping: 3.5,
+            drag: Some(0.),
+            ..Default::default()
+        };
+        assert_eq!(solid, changed);
+        override_solid(&mut solid, "");
+        assert_eq!(solid, changed);
+    }
     fn put32(b: &mut [u8], at: usize, value: u32) {
         b[at..at + 4].copy_from_slice(&value.to_le_bytes());
     }
