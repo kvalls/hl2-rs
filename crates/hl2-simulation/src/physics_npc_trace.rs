@@ -23,6 +23,11 @@ pub(super) fn hull_groups(class: &str) -> InteractionGroups {
 /// Beyond the 1/32 unit trace distance and the Parry fallback's 0.001 minimum half extent.
 const SWEEP_MARGIN: f32 = 0.04;
 
+/// How deep a loose body may press into a hull that only touches it. The solver leaves resting
+/// contacts overlapping by up to 0.04 units and removes more over some steps, where retail's keep a
+/// gap: taken as solid, a suitcase leaning on somebody would hold them for good.
+const TOUCH: f32 = 0.25;
+
 #[derive(Clone, Copy)]
 struct Sweep {
     start: Vec3,
@@ -41,6 +46,15 @@ impl Sweep {
             min: start.min(end) + hull.mins - margin,
             max: start.max(end) + hull.maxs + margin,
         }
+    }
+    /// The same way for a hull smaller by a touch on every side, as far as it is that thick.
+    fn touching(self) -> Self {
+        let inset = ((self.hull.maxs - self.hull.mins) * 0.5).min(Vec3::splat(TOUCH));
+        let hull = Hull {
+            mins: self.hull.mins + inset,
+            maxs: self.hull.maxs - inset,
+        };
+        Self { hull, ..self }
     }
     fn misses_box(&self, min: Vec3, max: Vec3) -> bool {
         self.max.cmplt(min).any() || self.min.cmpgt(max).any()
@@ -152,6 +166,13 @@ impl Physics {
                 != 0
     }
 
+    /// Whether a contact can push the collider's body away.
+    fn is_loose(&self, collider: &Collider) -> bool {
+        collider
+            .parent()
+            .is_some_and(|body| self.bodies[body].is_dynamic())
+    }
+
     /// Convex colliders by their planes. Returns whether a collider only Parry can trace is
     /// near: the shape queries that follow are needed only then.
     fn merge_convex_colliders(
@@ -177,7 +198,11 @@ impl Physics {
                 fallback_near |= !player_convex::supported(collider);
                 if let Some(brush) = cache.brush(handle, collider) {
                     let met = Met::Collider(handle, entity_of(collider));
-                    merge(result, sweep.against(brush, 1), met);
+                    let mut hit = sweep.against(brush, 1);
+                    if hit.start_solid && self.is_loose(collider) {
+                        hit = sweep.touching().against(brush, 1);
+                    }
+                    merge(result, hit, met);
                 }
             }
         }
@@ -209,20 +234,29 @@ impl Physics {
         let overlap_shape = Cuboid::new(vector(
             (half - Vec3::splat(0.015625)).max(Vec3::splat(0.001)),
         ));
+        let core = sweep.touching().hull;
+        let core = Cuboid::new(vector(
+            ((core.maxs - core.mins) * 0.5).max(Vec3::splat(0.001)),
+        ));
         for (handle, _) in self
             .queries(filter)
             .intersect_shape(position, &overlap_shape)
         {
             let collider = &self.colliders[handle];
+            let overlaps = |shape: &Cuboid, at| {
+                rapier3d::parry::query::intersection_test(
+                    collider.position(),
+                    collider.shape(),
+                    at,
+                    shape,
+                )
+                .is_ok_and(|hit| hit.intersecting)
+            };
+            if self.is_loose(collider) && !overlaps(&core, &position) {
+                continue;
+            }
             let all_solid = stationary
-                || (collider.shape().is_convex()
-                    && rapier3d::parry::query::intersection_test(
-                        collider.position(),
-                        collider.shape(),
-                        &end_position,
-                        &overlap_shape,
-                    )
-                    .is_ok_and(|hit| hit.intersecting));
+                || (collider.shape().is_convex() && overlaps(&overlap_shape, &end_position));
             let hit = Trace {
                 fraction: if all_solid { 0. } else { 1. },
                 normal: Vec3::ZERO,

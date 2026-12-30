@@ -1,7 +1,10 @@
 use super::super::tests::{bounds_brush, native_prop_world, npc_config, npc_floor_world};
 use super::*;
 use crate::npc_probe::{ground_move, ActorHull, BlockReason, GroundMove};
+use crate::physics::{pose, SCALE};
+use glam::Quat;
 use modkit_core::World;
+use rapier3d::prelude::{ColliderBuilder, RigidBodyBuilder, SharedShape};
 
 const NPC: usize = 1;
 
@@ -135,4 +138,57 @@ fn physics_objects_against_the_box_touch_it() {
     let nobody = Physics::new(&world);
     assert_eq!(nobody.npc_touching(NPC).count(), 0);
     assert_eq!(nobody.npc_stop(NPC, 0.), None);
+}
+
+/// Somebody on the floor and a box of 40 units, in one piece or two, that reaches `depth` units
+/// into their side.
+fn leaning(depth: f32, loose: bool, pieces: usize) -> Physics {
+    let mut physics = with_npc(&npc_floor_world(), Vec3::ZERO);
+    let body = match loose {
+        true => RigidBodyBuilder::dynamic(),
+        false => RigidBodyBuilder::fixed(),
+    };
+    let at = Vec3::new(33. - depth, 0., 20.);
+    let body = physics.bodies.insert(body.translation(at * SCALE));
+    let half = 20. / pieces as f32;
+    let piece = |i: usize| {
+        let z = half * (2 * i + 1) as f32 - 20.;
+        let shape = SharedShape::cuboid(20. * SCALE, 20. * SCALE, half * SCALE);
+        (pose(Vec3::Z * z, Quat::IDENTITY), shape)
+    };
+    let shape = match pieces {
+        1 => ColliderBuilder::new(piece(0).1),
+        _ => ColliderBuilder::new(SharedShape::compound((0..pieces).map(piece).collect())),
+    };
+    physics
+        .colliders
+        .insert_with_parent(shape, body, &mut physics.bodies);
+    physics.refresh_queries();
+    physics
+}
+
+#[test]
+fn a_prop_that_leans_on_somebody_does_not_hold_them() {
+    let feet = Vec3::Z * 0.0625;
+    let way = |physics: &Physics, to: Vec3| walk(physics, feet, feet + to * 60., &[]);
+    for pieces in [1, 2] {
+        // As deep as the solver leaves a resting contact.
+        let physics = leaning(0.04, true, pieces);
+        for to in [Vec3::NEG_X, Vec3::Y, Vec3::NEG_Y] {
+            let moved = way(&physics, to);
+            assert!(moved.completed, "{pieces} {to}: {:?}", moved.reason);
+        }
+        let into = way(&physics, Vec3::X);
+        assert_eq!(into.reason, Some(BlockReason::Obstructed), "{pieces}");
+        assert!(into.end.x.abs() < 0.01, "{pieces}: {}", into.end);
+        // Well inside one, or in the face of something that never gives way, there is no way out.
+        for (depth, loose) in [(2., true), (0.04, false)] {
+            let held = way(&leaning(depth, loose, pieces), Vec3::NEG_X);
+            assert_eq!(
+                held.reason,
+                Some(BlockReason::StartSolid),
+                "{pieces} {depth}"
+            );
+        }
+    }
 }
