@@ -3,6 +3,7 @@
 //! there is and traces the lines of sight.
 
 use glam::Vec3;
+use serde::Serialize;
 
 /// SCANNER_CIT_INSPECT_DELAY: how long after spawning or an inspection it looks again.
 pub const SEARCH_DELAY: f64 = 10.;
@@ -12,6 +13,25 @@ const GROUND_REACH: f32 = 500.;
 const FLY_REACH: f32 = 1500.;
 /// The share of inspections made with the spotlight; the others are photographs.
 pub const SPOT_SHARE: f32 = 0.25;
+
+/// How long a citizen no way led to is left alone.
+const UNREACHED_DELAY: f64 = 5.;
+
+/// Those a scanner found no way to, and until when they are left alone. The SDK writes the time on
+/// the citizen (SetNextScannerInspectTime), so what one scanner found holds for all of them.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Unreached(Vec<(usize, f64)>);
+impl Unreached {
+    pub fn add(&mut self, subject: usize, now: f64) {
+        self.0
+            .retain(|&(other, until)| other != subject && until > now);
+        self.0.push((subject, now + UNREACHED_DELAY));
+    }
+    pub fn holds(&self, subject: usize, now: f64) -> bool {
+        let held = |&(other, until): &(usize, f64)| other == subject && until > now;
+        self.0.iter().any(held)
+    }
+}
 
 /// Someone it could inspect.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -58,6 +78,18 @@ mod tests {
             feet,
             eyes: feet + Vec3::Z * 64.,
         }
+    }
+
+    #[test]
+    fn someone_no_way_led_to_is_left_alone_for_five_seconds() {
+        let mut unreached = Unreached::default();
+        unreached.add(1, 10.);
+        unreached.add(2, 12.);
+        assert!(unreached.holds(1, 14.9) && unreached.holds(2, 14.9));
+        assert!(!unreached.holds(1, 15.) && unreached.holds(2, 15.));
+        unreached.add(1, 20.);
+        assert!(unreached.holds(1, 24.) && !unreached.holds(2, 20.));
+        assert_eq!(unreached.0.len(), 1);
     }
 
     #[test]

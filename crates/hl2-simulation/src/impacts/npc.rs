@@ -131,7 +131,7 @@ impl Impacts {
             .impact_effects
             .extend(direction.and_then(|d| impact_effect(material, hit, d, at)));
         if let Some(decals) = decals_for(material) {
-            let decal = decals[self.studio_created % decals.len()];
+            let decal = decals[self.pick(decals.len())];
             self.add_studio_decal(hit, decal, direction);
         }
     }

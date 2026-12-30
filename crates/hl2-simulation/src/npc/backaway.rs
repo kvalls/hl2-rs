@@ -20,6 +20,11 @@ impl Controller {
         query: Query<'_>,
     ) -> Option<Vec3> {
         let ground = self.actors.get(&entity)?.ground;
+        let passes = self.passes(entity);
+        let query = Query {
+            excluded_entities: &passes,
+            ..query
+        };
         // NAV_GROUND moves stay on the floor: the away direction is horizontal.
         let away = Vec3::new(feet.x - threat.x, feet.y - threat.y, 0.).normalize_or_zero();
         if away == Vec3::ZERO {
@@ -57,6 +62,11 @@ impl Controller {
         query: Query<'_>,
     ) -> Option<Vec3> {
         let ground = self.actors.get(&entity)?.ground;
+        let passes = self.passes(entity);
+        let query = Query {
+            excluded_entities: &passes,
+            ..query
+        };
         let yaw = forward.y.atan2(forward.x).to_degrees();
         let axis = ((yaw + 180.) / 90.).round() * 90.;
         let ways = [

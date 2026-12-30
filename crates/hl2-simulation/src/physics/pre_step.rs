@@ -26,10 +26,16 @@ impl Physics {
     /// (drag.rs: retail per-object bases, native air density).
     pub(super) fn before_step(&mut self, dt: f32) -> HashMap<RigidBodyHandle, PreStep> {
         self.world_sides.impacts.dt = dt;
+        let untouched = &mut self.world_sides.untouched;
+        untouched.note_moved(&self.changed_entity_colliders);
         let mut before = HashMap::new();
         for (handle, body) in self.bodies.iter_mut() {
             if !body.is_dynamic() || body.is_sleeping() || !body.is_enabled() {
                 continue;
+            }
+            // Something woke it since the last step.
+            if untouched.remove(handle) {
+                body.set_gravity_scale(1., false);
             }
             let travel = body.linvel().length() * dt;
             if let Some(thickness) = self.ccd_gated.get_mut(&handle) {

@@ -386,9 +386,7 @@ impl Motor for SceneMotor<'_> {
             shot.is_none() && behind(fronts, feet)
         };
         let sees = |feet| sight.visible(threat_eye, feet + Vec3::Z * EYE_HEIGHT, &[me, enemy]);
-        let excluded = [me];
         let query = Query {
-            excluded_entities: &excluded,
             transients: self.transients,
             ..Default::default()
         };
@@ -401,21 +399,11 @@ impl Motor for SceneMotor<'_> {
             .filter(in_range)
             .or_else(|| (self.controller).find_los_node((me, origin), threat, min, max, shoots))
     }
-    /// FindBackAwayPos from the NPC's feet, its own body excluded.
+    /// FindBackAwayPos from the NPC's feet.
     fn find_backaway(&mut self, threat: Vec3) -> Option<Vec3> {
         let me = self.entity;
         let feet = self.scene.states[me].origin;
-        let excluded = [me];
-        self.controller.find_backaway(
-            self.physics,
-            me,
-            feet,
-            threat,
-            crate::npc_probe::Query {
-                excluded_entities: &excluded,
-                ..Default::default()
-            },
-        )
+        (self.controller).find_backaway(self.physics, me, feet, threat, Query::default())
     }
     fn step_aside(&mut self, player: Vec3) -> Option<Vec3> {
         let feet = self.scene.states[self.entity].origin;
@@ -433,9 +421,7 @@ impl Motor for SceneMotor<'_> {
         let me = self.entity;
         let state = &self.scene.states[me];
         let (feet, forward) = (state.origin, state.rotation * Vec3::X);
-        let excluded = [me];
         let query = Query {
-            excluded_entities: &excluded,
             transients: self.transients,
             ..Default::default()
         };
@@ -444,12 +430,14 @@ impl Motor for SceneMotor<'_> {
     }
     /// From just off the ground, so that a bird standing on it can leave.
     fn fly_route(&mut self, goal: Vec3, tolerance: f32) -> Option<Vec<Vec3>> {
-        let (world, physics, me) = (self.world, self.physics, self.entity);
-        let hull = flight_hull(world, me);
-        let from = self.scene.states[me].origin + Vec3::Z * FLIGHT_START_LIFT;
-        let reach = |a, b| flight_reach(physics, (a, b), hull, me);
-        self.controller
-            .fly_route(hull, (from, goal, tolerance), reach)
+        let from = self.scene.states[self.entity].origin + Vec3::Z * FLIGHT_START_LIFT;
+        let ground = (self.world, self.physics);
+        air_route(
+            ground,
+            self.controller,
+            self.entity,
+            (from, goal, tolerance),
+        )
     }
     fn fly_patrol(&mut self, length: f32, seed: &mut u64) -> Option<Vec<Vec3>> {
         let (world, physics, me) = (self.world, self.physics, self.entity);
@@ -478,6 +466,25 @@ fn flight_hull(world: &World, id: usize) -> HullType {
     class
         .and_then(crate::ai_hull::class_hull)
         .unwrap_or(HullType::Tiny)
+}
+
+/// The way through the air for `me`.
+pub(super) fn air_route(
+    (world, physics): (&World, &Physics),
+    controller: &mut Controller,
+    me: usize,
+    leg: (Vec3, Vec3, f32),
+) -> Option<Vec<Vec3>> {
+    let hull = flight_hull(world, me);
+    let eyes = crate::ai_hull::eye_height(world.entities[me].class());
+    let reach = |a, b| flight_reach(physics, (a, b), hull, me);
+    // NearestNodeToPoint looks from a unit above the point to where the eyes would be at the node.
+    let in_line = |point: Vec3, node: Vec3| {
+        let (from, to) = (point + Vec3::Z, node + Vec3::Z * eyes);
+        let others = |id: usize| id != me;
+        physics.masked_ray(from, to, FLIGHT_MASK, &others).is_none()
+    };
+    controller.fly_route(hull, leg, reach, in_line)
 }
 
 /// Whether a body can fly a straight leg.

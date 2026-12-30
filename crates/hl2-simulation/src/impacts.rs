@@ -1,8 +1,10 @@
 //! Shared owned impact selection and triangle-clipped marks. No GPU or file I/O in add.
+mod groups;
 mod physics_sounds;
 use crate::{
     entities::Scene,
     physics::{Physics, RayHit},
+    random::Random,
 };
 use glam::Vec3 as GVec3;
 use modkit_core::{decals, Surface, World};
@@ -85,24 +87,6 @@ const FLESH_DECALS: [&str; 5] = [
     "decals/flesh/blood4_subrect",
     "decals/flesh/blood5_subrect",
 ];
-/// UTIL_BloodDecalTrace's "Blood" and "YellowBlood" decal groups (owned
-/// scripts/decals_subrect.txt).
-const BLOOD_DECALS: [&str; 6] = [
-    "decals/blood1_subrect",
-    "decals/blood2_subrect",
-    "decals/blood3_subrect",
-    "decals/blood4_subrect",
-    "decals/blood5_subrect",
-    "decals/blood6_subrect",
-];
-const YELLOW_BLOOD_DECALS: [&str; 6] = [
-    "decals/yblood1_subrect",
-    "decals/yblood2_subrect",
-    "decals/yblood3_subrect",
-    "decals/yblood4_subrect",
-    "decals/yblood5_subrect",
-    "decals/yblood6_subrect",
-];
 #[derive(Default)]
 pub struct Impacts {
     pub marks: Vec<Mark>,
@@ -117,6 +101,7 @@ pub struct Impacts {
     /// Studio decals waiting for the host to build them, and how many were queued.
     pub studio_requests: Vec<StudioDecal>,
     pub studio_created: usize,
+    dice: Random,
     /// World decal -> its `$modelmaterial` (drawn on models instead).
     pub(crate) model_materials: HashMap<String, String>,
     /// The static world's triangles by box, so a mark tests only those it can reach.
@@ -130,9 +115,9 @@ fn decal_materials() -> Vec<String> {
         .chain([crate::weapon_bugbait::SPLAT_DECAL.to_string()])
         .chain(crate::ai::manhack::body::CUT_DECALS.map(String::from))
         .chain(
-            BLOOD_DECALS
+            groups::BLOOD
                 .iter()
-                .chain(&YELLOW_BLOOD_DECALS)
+                .chain(&groups::YELLOW_BLOOD)
                 .chain(&crate::projectiles::detonation::SCORCH_DECALS)
                 .chain(&crate::projectiles::detonation::SMALL_SCORCH_DECALS)
                 .chain(&FLESH_DECALS)
@@ -607,7 +592,8 @@ impl Impacts {
             "N" => "sand",
             _ => "concrete",
         };
-        let material = npc::bullet_hole(family, self.created);
+        // A family has four or five holes.
+        let material = npc::bullet_hole(family, self.pick(4 * 5));
         // AddDecalToStaticProp: a static prop takes the decal on its drawn mesh along the shot.
         let moved = (direction.filter(|_| physics.static_surfaceprop(&hit).is_some()))
             .and_then(|d| crate::static_prop_decals::on_mesh(world, &hit, d));
@@ -679,8 +665,7 @@ impl Impacts {
         });
         self.studio_created += 1;
     }
-    /// UTIL_BloodDecalTrace for a TraceBleed hit: a Blood (red) or YellowBlood decal,
-    /// the group's entries in turn.
+    /// UTIL_BloodDecalTrace for a TraceBleed hit: a Blood (red) or YellowBlood decal.
     pub fn add_blood(
         &mut self,
         hit: RayHit,
@@ -690,10 +675,10 @@ impl Impacts {
         scene: &Scene,
     ) {
         let group = match color {
-            crate::gameplay::BloodColor::Red => &BLOOD_DECALS,
-            crate::gameplay::BloodColor::Yellow => &YELLOW_BLOOD_DECALS,
+            crate::gameplay::BloodColor::Red => &groups::BLOOD,
+            crate::gameplay::BloodColor::Yellow => &groups::YELLOW_BLOOD,
         };
-        let material = group[self.created % group.len()];
+        let material = group[self.pick(group.len())];
         self.add_decal(hit, material, world, physics, scene);
     }
     /// UTIL_DecalTrace: project a loaded decal material onto the surface a trace hit;

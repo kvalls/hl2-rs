@@ -74,16 +74,20 @@ No map is finished today.
   by chance (which spot the vortigaunt sweeps, which passer-by comes). Our frames look like retail's older key pictures
   at 20 steps from the platform to the reveal, except for the corridor below; the steps after it are **not compared**.
 - The luggage cop stuck at the suitcase: fixed that day, he walks to retail's post.
-- Suitcases put down by the passengers (`luggage_phys2`, `luggage_phys`, "start asleep") wake as they appear and remove
-  their hidden wall `suitcase_npcclip_*`; in retail the first wakes 0.4 s later and the second not at all.
-- Passengers removed at the reveal do not tell their waiting spot (`OnNPCStoppedUsing`, `pre_customs:0`); no effect seen.
+- Suitcases put down by the passengers, waiting spots left by removed passengers: fixed on 2026-12-30, the events come as
+  in retail's log.
+- `train_platform_scanner` tries in vain to reach the girl behind the fence, six times, at retail's moments: a brush of
+  NPC clip stops it. Until 2026-12-30 ours flew through such brushes and photographed her. The photo itself, its sound
+  and its flash were not compared.
+- People's eyes are 64 units above the floor in ours for everybody, 70 to 73 by the installed models when nobody sees
+  them; the difference is small and has shown no effect.
 - `trainstation_scanner_1` and `_2` are templates nobody makes, and `cop_spawner_1` starts disabled with nothing to
   enable it: neither appears in retail.
 - What the passengers say and do on Use was never compared.
 - The cop who points his gun at the player (`AI_AIM`) is built, not compared.
 - Kleiner starts 4 units too high but drops to the floor within 0.1 s, 44 s before Barney's screen shows him.
-- The corridor behind Barney's door is still brighter and hazier than retail's on the walk of 2026-12-30, after the
-  change of 2026-12-29.
+- The corridor behind Barney's door was brighter and hazier: the halo of its lamp shone through the wall. Fixed on
+  2026-12-30, the pictures from the reveal to the exit look like retail's.
 
 **d1_trainstation_02**
 
@@ -97,8 +101,11 @@ No map is finished today.
 
 - People who meet at the plaza bench walk around each other now (replay `test_manhacks`); not watched beside retail.
   Two who stand hull to hull from the start still do not get past each other: neither does Source's own rule, by the SDK.
-- In 19 of 121 slightly different walks the player is stuck for 2 to 44 ticks beside the second box, about (-3420,
-  -2608, 80), the same before and after the impacts of 2026-12-30. Retail there is **not tested**.
+- The player stuck beside the second box, about (-3420, -2608, 80), in 19 of 121 slightly different walks: 0 of 121
+  since 2026-12-30 (a loose body that only touches him no longer holds him). In retail he walked over the suitcase to
+  the same corner in one of two walks and hung on its edge for 0.4 s in the other.
+- The blood on the wall was darker than retail's: the first shots always left the darkest marks. Since 2026-12-30 they
+  are picked at random as in retail. On walls darker than the middle a mark is still somewhat too dark (`mod2x_factor`).
 - The entrance doors' wood shone too much; changed on 2026-12-28, the views are not compared again.
 - What the people in the food line say and do on Use was never compared.
 - Check again: the strider and the dropship over the city are missing; the trash can lands half as far, and in the sun it
@@ -124,7 +131,8 @@ No map is finished today.
   The nine-second timeout occurred in the previous walk and at 8fcda181. All 524
   I/O lines matched. Reaching the exit does not verify that the player saw the break-in.
 - The second half of the raid was never compared.
-- Check again: the armoured car in the street does not drive; `fleeing_citizen_1` stops at (-3904, -4476) and cowers,
+- The armoured car in the street drives and passes its last corner 4.3 s after the order, retail's after 4.15 s.
+- Check again: `fleeing_citizen_1` stops at (-3904, -4476) and cowers,
   retail's runs on to (-4002, -4135); kicked furniture and cans are silent.
 
 **d1_trainstation_04**
@@ -135,7 +143,8 @@ No map is finished today.
 - An open door in one view and a closed one in another cannot show whether either
   flying camera activated the trigger. Camera paths and trigger times are unpaired.
 - The two armoured cars drive to their second place at the times of retail's event log (path corners 2, 4 and 7 at 5.9, 13.6 and 17.1 s after the start; retail 6.0, 13.2 and 16.1); until 2026-12-29 the second one tipped over in the last bend. Their drive was **not watched** side by side.
-- Check again: the ride in the lift, whose shells no longer collide.
+- Check again: the ride in the lift, whose shells no longer collide. Alyx walks from (-7706, -4013) to (-7795, -4023)
+  inside it at 108 s in ours; in retail she stands still all the way down.
 
 **d1_trainstation_05**
 

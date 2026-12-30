@@ -403,6 +403,35 @@ fn walks_into_box(world: &modkit_core::World, beside: Vec3) -> (f32, usize) {
     (at.distance(Vec3::new(-3357., -2603., 76.)), stuck)
 }
 
+/// Along the station's boxes from 121 places a little apart: no tick finds the player inside one.
+#[test]
+#[ignore = "requires an installed owned HL2 copy"]
+fn owned_player_never_sticks_beside_the_station_boxes() {
+    let world = owned_map("d1_trainstation_02");
+    let south = walk(270_f32.to_radians());
+    let steps = |n: usize| Vec3::new((n % 11) as f32, (n / 11) as f32, 0.) * 0.3 - 1.5;
+    let mut stuck = Vec::new();
+    for start in 0..121 {
+        let mut physics = Physics::new(&world);
+        let mut player = standing_at(Vec3::new(-3356., -2520., 65.5) + steps(start));
+        let mut ticks = 0;
+        for n in 1..=120 {
+            let (forward, side) = if n < 10 { (0., 0.) } else { (1., 0.4) };
+            let input = Input {
+                forward,
+                side,
+                ..south
+            };
+            tick(&mut physics, &mut player, input);
+            ticks += usize::from(player.stuck);
+        }
+        if ticks > 0 {
+            stuck.push((start, ticks, player.feet));
+        }
+    }
+    assert!(stuck.is_empty(), "{} walks: {stuck:.1?}", stuck.len());
+}
+
 /// A platform moved like a lift or train, its top at height 0.
 fn platform(physics: &mut Physics, speed: Vec3) -> RigidBodyHandle {
     let body = physics.bodies.insert(

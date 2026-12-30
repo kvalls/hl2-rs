@@ -1,4 +1,5 @@
 use super::*;
+use crate::ai::runtime::tests::owned::owned_rig;
 use crate::ai::runtime::PlayerState;
 use crate::npc::Controller;
 use crate::physics::Physics;
@@ -269,32 +270,13 @@ fn owned_fighters_crouch_with_their_guns() {
 
 /// An installed map whose named NPCs are in the world, with the player at `feet`.
 fn owned_map(name: &str, present: &[&str], feet: Vec3) -> Test {
-    let game = source_assets::install::discover().unwrap();
-    let vfs = source_assets::vpk::Vfs::mount(&game).unwrap();
-    let data = std::fs::read(game.join(format!("hl2/maps/{name}.bsp"))).unwrap();
-    let mut world = (source_assets::bsp::Bsp::parse(&data).unwrap())
-        .world(name)
-        .unwrap();
-    source_assets::models::append_models(&mut world, &vfs);
-    let guns = crate::npc_weapons::definitions(&vfs).unwrap();
-    let guns: Vec<String> = guns.into_values().map(|gun| gun.world_model).collect();
-    source_assets::models::append_rigs(&mut world, &vfs, &guns);
-    let mut scene = Scene::new(&world);
-    for (id, e) in world.entities.iter().enumerate() {
-        if present.iter().any(|name| e.is_named(name)) {
-            (scene.states[id].killed, scene.states[id].visible) = (false, true);
-        }
-    }
-    let revision = u32::from_le_bytes(data[1032..1036].try_into().unwrap());
-    let controller = crate::actors::prepare_npcs(&mut world, &vfs, name, revision, &scene);
-    let mut ai = AiRuntime::new(&world, Some(&vfs));
-    ai.enabled = true;
+    let rig = owned_rig(name, present);
     Test {
-        physics: Physics::new(&world),
-        controller,
-        scene,
-        ai,
-        world,
+        physics: rig.physics,
+        controller: rig.controller,
+        scene: rig.scene,
+        ai: rig.ai,
+        world: rig.world,
         player: PlayerState {
             feet,
             on_ground: true,

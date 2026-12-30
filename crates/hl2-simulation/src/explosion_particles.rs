@@ -5,6 +5,7 @@ use crate::{
     physics::Physics,
     projectile_visuals::Quad,
     projectiles::{Effect, EffectKind},
+    random::Random,
 };
 use glam::Vec3;
 use serde::Serialize;
@@ -124,24 +125,6 @@ pub struct Particles {
     seen: BTreeSet<u64>,
     pub diagnostics: Diagnostics,
     last_time: Option<f64>,
-}
-struct Random(u64);
-impl Random {
-    fn unit(&mut self) -> f32 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        (self.0 >> 40) as f32 / (1u32 << 24) as f32
-    }
-    fn float(&mut self, lo: f32, hi: f32) -> f32 {
-        lo + (hi - lo) * self.unit()
-    }
-    fn int(&mut self, lo: i32, hi: i32) -> i32 {
-        lo + ((hi - lo + 1) as f32 * self.unit()) as i32
-    }
-    fn vector(&mut self, lo: f32, hi: f32) -> Vec3 {
-        Vec3::new(self.float(lo, hi), self.float(lo, hi), self.float(lo, hi))
-    }
 }
 impl Particle {
     fn new(kind: Kind, material: &'static str, effect: &Effect, life: f32) -> Self {

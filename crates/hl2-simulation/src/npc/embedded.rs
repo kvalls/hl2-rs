@@ -61,21 +61,6 @@ pub(super) fn lifted<W: NpcCollisionWorld>(
     lands.then(|| top.lerp(feet, down.trace.fraction))
 }
 
-/// Where an actor starts that waited at `feet`: what it waited for may have left it inside the floor.
-pub(super) fn clear_start<W: NpcCollisionWorld>(
-    world: &W,
-    (actor, feet): (usize, Vec3),
-    ground: npc_probe::GroundConfig,
-    transients: &[npc_probe::ActorHull],
-) -> Vec3 {
-    let query = Query {
-        excluded_entities: &[actor],
-        transients,
-        ..Default::default()
-    };
-    lifted(world, feet, ground, query).unwrap_or(feet)
-}
-
 /// CheckStandPosition at the start of a move: Ok(true) when the start is shaky (hanging over an
 /// edge, with a floor in reach), which the move tolerates. An AI mover with nothing under it
 /// falls, as any MOVETYPE_STEP entity off the ground does (created in the air, or what held it up

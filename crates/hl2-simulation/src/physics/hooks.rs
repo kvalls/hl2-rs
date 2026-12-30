@@ -1,11 +1,11 @@
 //! Contact hooks: which pairs make contacts (player shadow, hitboxes, ragdoll self
-//! collisions, clip brushes, logic_collision_pair, sleeping bodies) and the per-side
+//! collisions, clip brushes, logic_collision_pair, untouched sleepers) and the per-side
 //! world materials and shared margin applied to solver contacts. Points that close fast go to
 //! `impacts` instead of the solver.
 
-use super::{Physics, WorldSideMaterials};
+use super::WorldSideMaterials;
 use rapier3d::prelude::{
-    ActiveHooks, ColliderHandle, ContactModificationContext, ModifiableContacts, PairFilterContext,
+    ColliderHandle, ContactModificationContext, ModifiableContacts, PairFilterContext,
     PhysicsHooks, RigidBodyHandle, SolverFlags,
 };
 
@@ -13,56 +13,15 @@ use rapier3d::prelude::{
 /// (metres; four units).
 const SOCKET: f32 = 4. * super::SCALE;
 
-/// A sleeping dynamic body makes no contact with a fixed body or world collider. IVP
-/// (and Rapier 0.26, whose narrow phase left sleeping bodies' pairs out of the solver
-/// and woke them only through moving neighbours) never tests a frozen object against
-/// the world; Rapier 0.36 wakes a body on every new contact, so a prop created asleep
-/// (SF_PHYSPROP_START_ASLEEP) woke on what it rests on at the first step:
-/// d1_trainstation_02's cupcop_can fell into the static trash can under it and set off
-/// trashcan_trigger and the cop's scene. Moving bodies still wake it on contact.
-/// Two bodies created asleep leave each other alone as well: d2_coast_04's road signs stand on
-/// constraints that bear less than they weigh until something wakes them.
-fn both_rest(context: &PairFilterContext) -> bool {
-    let bodies = context.bodies;
-    let sleeping = |b: Option<RigidBodyHandle>| {
-        b.and_then(|b| bodies.get(b))
-            .is_some_and(|b| b.is_dynamic() && b.is_sleeping())
-    };
-    let fixed =
-        |b: Option<RigidBodyHandle>| b.and_then(|b| bodies.get(b)).is_none_or(|b| b.is_fixed());
-    let (first, second) = (context.rigid_body1, context.rigid_body2);
-    let rests = |b| sleeping(b) || fixed(b);
-    rests(first) && rests(second) && (sleeping(first) || sleeping(second))
-}
-
-impl Physics {
-    /// Bodies created asleep (prop_physics and func_physbox start-asleep flags) run the
-    /// contact filter, so the fixed geometry they rest on never wakes them.
-    pub(super) fn filter_sleeping_contacts(&mut self) {
-        let asleep: Vec<ColliderHandle> = self
-            .bodies
-            .iter()
-            .filter(|(_, b)| b.is_dynamic() && b.is_sleeping())
-            .flat_map(|(_, b)| b.colliders().iter().copied())
-            .collect();
-        for c in asleep {
-            if let Some(collider) = self.colliders.get_mut(c) {
-                collider
-                    .set_active_hooks(collider.active_hooks() | ActiveHooks::FILTER_CONTACT_PAIRS);
-            }
-        }
-    }
-}
-
 impl PhysicsHooks for WorldSideMaterials {
     /// The player controller's contact filter: the shadow touches only movable
     /// (dynamic) bodies, never world geometry, doors or the object the player holds.
     fn filter_contact_pair(&self, context: &PairFilterContext) -> Option<SolverFlags> {
-        if both_rest(context) {
-            return None;
-        }
         if self.hitboxes.contains(&context.collider1) || self.hitboxes.contains(&context.collider2)
         {
+            return None;
+        }
+        if self.untouched.undisturbed(context) {
             return None;
         }
         if let (Some(a), Some(b)) = (context.rigid_body1, context.rigid_body2) {

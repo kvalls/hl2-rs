@@ -1,7 +1,7 @@
 //! What the player's hull meets: the map's brushes by their planes, everything else by its
 //! collider, and the water he is in.
 
-use super::{vector, Physics, PLAYER_BRUSH_MASK, PLAYER_GROUPS};
+use super::{touch, vector, Physics, PLAYER_BRUSH_MASK, PLAYER_GROUPS};
 use glam::Vec3;
 use modkit_core::{movement::CollisionWorld, trace_brushes, Liquid, Trace};
 use rapier3d::prelude::QueryFilter;
@@ -37,7 +37,13 @@ impl CollisionWorld for Physics {
                 && !self.is_trace_only(handle)
             {
                 if let Some(brush) = cache.brush(handle, collider) {
-                    let hit = trace_brushes(std::slice::from_ref(brush), start, end, mins, maxs, 1);
+                    let sweep = |(mins, maxs): (Vec3, Vec3)| {
+                        trace_brushes(std::slice::from_ref(brush), start, end, mins, maxs, 1)
+                    };
+                    let mut hit = sweep((mins, maxs));
+                    if hit.start_solid && self.is_loose(collider) {
+                        hit = sweep(touch::core(mins, maxs));
+                    }
                     result.start_solid |= hit.start_solid;
                     result.all_solid |= hit.all_solid;
                     if hit.fraction < result.fraction {

@@ -206,6 +206,7 @@ impl GrabController {
         // CPlayerPickupController::Init / Physgun_OnPhysGunPickup.
         physics.physgun_pickup(id);
         let handle = physics.dynamic.get(&id).copied()?;
+        physics.touch(handle);
         let current = rotation(physics, id).unwrap_or_default();
         let target = center(physics, id)?;
         let authored = physics.bodies.get(handle)?.colliders().iter().all(|c| {

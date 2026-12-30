@@ -1,7 +1,7 @@
 //! NPC hull traces against world brushes, actor bounds and rigid colliders. Walking NPCs run
 //! several per tick, so a trace skips whatever its swept box proves it cannot hit.
 use super::{
-    and_groups, player_convex, pose, trace_brushes, vector, ActorHull, Brush, Collider,
+    and_groups, player_convex, pose, touch, trace_brushes, vector, ActorHull, Brush, Collider,
     ColliderHandle, Cuboid, Group, Hull, HullTrace, InteractionGroups, NpcCollisionWorld, Physics,
     Quat, Query, QueryFilter, ShapeCastOptions, Trace, Vec3, CONTENTS_MONSTER, DEBRIS_GROUP,
     HULL_GROUP, PROJECTILE_GROUP, QUERY_GROUPS, RAGDOLL_GROUP, SCALE, SHADOW_GROUP, WEAPON_GROUP,
@@ -23,11 +23,6 @@ pub(super) fn hull_groups(class: &str) -> InteractionGroups {
 /// Beyond the 1/32 unit trace distance and the Parry fallback's 0.001 minimum half extent.
 const SWEEP_MARGIN: f32 = 0.04;
 
-/// How deep a loose body may press into a hull that only touches it. The solver leaves resting
-/// contacts overlapping by up to 0.04 units and removes more over some steps, where retail's keep a
-/// gap: taken as solid, a suitcase leaning on somebody would hold them for good.
-const TOUCH: f32 = 0.25;
-
 #[derive(Clone, Copy)]
 struct Sweep {
     start: Vec3,
@@ -47,13 +42,10 @@ impl Sweep {
             max: start.max(end) + hull.maxs + margin,
         }
     }
-    /// The same way for a hull smaller by a touch on every side, as far as it is that thick.
+    /// The same way for a hull smaller by a touch on every side.
     fn touching(self) -> Self {
-        let inset = ((self.hull.maxs - self.hull.mins) * 0.5).min(Vec3::splat(TOUCH));
-        let hull = Hull {
-            mins: self.hull.mins + inset,
-            maxs: self.hull.maxs - inset,
-        };
+        let (mins, maxs) = touch::core(self.hull.mins, self.hull.maxs);
+        let hull = Hull { mins, maxs };
         Self { hull, ..self }
     }
     fn misses_box(&self, min: Vec3, max: Vec3) -> bool {
@@ -133,6 +125,12 @@ fn merge_actors(result: &mut HullTrace, sweep: &Sweep, query: Query<'_>) {
 }
 
 impl Physics {
+    /// A brush of the world itself, which traces meet through the map's own planes. The clip
+    /// brushes of a brush entity are listed with them and are met as its other colliders are.
+    fn is_world_brush(&self, handle: ColliderHandle, collider: &Collider) -> bool {
+        entity_of(collider).is_none() && self.world_brush_contents.contains_key(&handle)
+    }
+
     fn accepts_for_npc(
         &self,
         handle: ColliderHandle,
@@ -166,13 +164,6 @@ impl Physics {
                 != 0
     }
 
-    /// Whether a contact can push the collider's body away.
-    fn is_loose(&self, collider: &Collider) -> bool {
-        collider
-            .parent()
-            .is_some_and(|body| self.bodies[body].is_dynamic())
-    }
-
     /// Convex colliders by their planes. Returns whether a collider only Parry can trace is
     /// near: the shape queries that follow are needed only then.
     fn merge_convex_colliders(
@@ -193,7 +184,7 @@ impl Physics {
             .intersect_aabb_conservative(bounds)
         {
             if self.accepts_for_npc(handle, collider, query)
-                && !self.world_brush_contents.contains_key(&handle)
+                && !self.is_world_brush(handle, collider)
             {
                 fallback_near |= !player_convex::supported(collider);
                 if let Some(brush) = cache.brush(handle, collider) {
@@ -213,7 +204,7 @@ impl Physics {
     fn merge_fallback_colliders(&self, result: &mut HullTrace, sweep: &Sweep, query: Query<'_>) {
         let fallback = |handle: ColliderHandle, collider: &Collider| {
             self.accepts_for_npc(handle, collider, query)
-                && !self.world_brush_contents.contains_key(&handle)
+                && !self.is_world_brush(handle, collider)
                 && !player_convex::supported(collider)
         };
         let filter = QueryFilter::default()

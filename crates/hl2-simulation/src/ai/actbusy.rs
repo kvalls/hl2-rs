@@ -354,10 +354,14 @@ impl ActBusy {
         }
         schedule.map(String::from)
     }
-    /// NotifyBusyEnding: the hint is free again (OnNPCStoppedUsing), a busy NPC no longer is
-    /// (OnNPCFinishedBusy) or gave up on its way (OnNPCAbortedMoveTo), and the next search
-    /// waits.
+    /// NotifyBusyEnding: his spot hears that he goes, and the next search waits.
     fn notify_ending(&mut self, ctx: &Context) {
+        self.leave_spot();
+        self.next_search = ctx.now + SEARCH_TIME * (1. + f64::from(ctx.random));
+    }
+    /// The hint is free again (OnNPCStoppedUsing), a busy NPC no longer is (OnNPCFinishedBusy)
+    /// or gave up on its way (OnNPCAbortedMoveTo).
+    pub fn leave_spot(&mut self) {
         let moving = std::mem::take(&mut self.moving_to_busy);
         if let Some(hint) = self.hint.as_ref().filter(|_| self.busy || moving) {
             self.hint_outputs.push((hint.entity, "OnNPCStoppedUsing"));
@@ -369,7 +373,6 @@ impl ActBusy {
             self.outputs.push("OnNPCAbortedMoveTo");
         }
         self.end_busy_at = 0.;
-        self.next_search = ctx.now + SEARCH_TIME * (1. + f64::from(ctx.random));
     }
     /// SelectSchedule. `base` is the NPC's own selection; actbusy acts only when it would
     /// idle (or when forced). None: keep the base schedule.

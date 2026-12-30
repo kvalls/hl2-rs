@@ -1,5 +1,34 @@
 # MODLOG
 
+## 2026-12-30 - Session 101, stations 01 and 02 against retail: suitcases, clip brushes, doors, scanner, lamp halos, blood
+
+- **Agent and model** — Claude Code desktop app, `claude-opus-5-6`.
+- **Changed** — (1) A map object that starts asleep stays untouched until something reaches it (`physics/rest.rs`).
+  (2) An NPC removed at its waiting spot tells the spot, which fires `OnNPCStoppedUsing` and is free again. (3) The halo
+  at the start of a light beam is as bright as the share of it in the open (`projectile_visuals/halos.rs`), the glow
+  depth pass runs for it as well. (4) A scanner that finds no way to a citizen leaves that one alone for five seconds;
+  routes of flyers begin and end at a node in clear view. (5) A brush entity of NPC clip stops NPCs and flyers, except
+  the classes it names; those lists count for actors moved by a scene too. (6) A walk leads only to doors that will
+  open, and around the others. (7) A loose body that only touches the player no longer holds him, as for NPCs since
+  session 100. (8) Marks of blood and bullets are picked at random from their group.
+- **Why** — Each differed from retail on the walks through `d1_trainstation_01` and `_02`; docs/DESIGN.md "What sleeps,
+  what stops people and how far a scanner goes (2026-12-30)" and docs/playtests.md "Maps" name the places. Fault (5)
+  dates from 2026-11-18, when NPC traces began to skip every brush of NPC clip.
+- **Tested how** — New unit tests for each, tests on the installed maps for the suitcases, the girl behind the fence,
+  Barney's hallway and the station boxes. Walks through the six station maps and the first two canal maps with the
+  packaged build. The scanner, the waiting spots and the suitcases beside retail's recorded walk; blood, two retail
+  shots against one of ours on the same wall; the walk past the second box twice in retail.
+- **Result** — The suitcases, the waiting spots and the scanner's six failed tries come at retail's moments. The blood
+  leaves 0.56/0.33/0.32 of the wall's red, green and blue; retail's two shots 0.54/0.30/0.29 and 0.50/0.24/0.23, ours
+  before 0.34/0.15/0.15. The player walked past the second box 121 times without sticking (19 times before). All six
+  station maps are walked to their exits. 4220 tests, strict Clippy, formatting and architecture pass. Of 71 gameplay
+  replays four came out differently: three where the player walks against or stands on boxes, now on retail's path
+  over the suitcase, and `test_manhacks`, whose check asked a rebel who had left for his exit.
+- **Still broken or not tested** — A sleeping prop on a lift that leaves stays in the air; retail there is **not
+  tested**. Marks on walls darker than the middle are still a little too dark. The eye height of people is 64 units for
+  everybody. The scanner's photo was not laid beside retail's.
+- **Next** — The first runner of the raid on `d1_trainstation_03`, then the other open points of 03 to 06.
+
 ## 2026-12-30 - Session 101, the Episode One walk waits until Half-Life 2 is finished
 
 - **Agent and model** — Claude Code desktop app, `claude-opus-5-6`.

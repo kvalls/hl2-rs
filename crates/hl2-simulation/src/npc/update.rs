@@ -1,8 +1,7 @@
 //! What a goal's tick tells the host, and how far its walk has come for the scene that waits.
-use super::{Goal, GoalBlockReason, GoalKey, GoalState};
+use super::{doors::Doors, Goal, GoalBlockReason, GoalKey, GoalState};
 use glam::Vec3;
 use serde::Serialize;
-use std::collections::BTreeSet;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct MoveUpdate {
@@ -54,12 +53,7 @@ impl From<bool> for Progress {
     }
 }
 
-pub(super) fn of(
-    key: GoalKey,
-    goal: &Goal,
-    doors: &BTreeSet<usize>,
-    name: Option<String>,
-) -> MoveUpdate {
+pub(super) fn of(key: GoalKey, goal: &Goal, doors: &Doors, name: Option<String>) -> MoveUpdate {
     // Navigators open a route door ahead of contact: request it while walking the door
     // segment or within 96 units of its start.
     let ahead = |index: usize| goal.route.doors.get(index).copied().flatten();
@@ -74,7 +68,7 @@ pub(super) fn of(
         GoalState::Blocked(GoalBlockReason::Collision {
             blocker: Some(blocker),
             ..
-        }) if doors.contains(blocker) => Some(*blocker),
+        }) if doors.contains(*blocker) => Some(*blocker),
         GoalState::Moving => lookahead,
         _ => None,
     };

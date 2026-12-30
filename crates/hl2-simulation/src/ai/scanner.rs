@@ -276,6 +276,7 @@ pub struct Scanner {
     pub next_search: Option<f64>,
     pub only_players: bool,
     pub never_players: bool,
+    pub unreached: inspect::Unreached,
     /// m_bPhotoTaken, and when the next step of a photograph or an attack comes.
     pub photo_taken: bool,
     photo_wait: f64,
@@ -829,6 +830,9 @@ impl Behavior for Scanner {
             "TASK_CSCANNER_GET_PATH_TO_INSPECT_TARGET" => {
                 let route =
                     (self.inspect_at).and_then(|goal| motor.fly_route(goal, self.tolerance));
+                if let Some(subject) = self.inspect.filter(|_| route.is_none()) {
+                    self.unreached.add(subject, ctx.now);
+                }
                 self.follow(route)
             }
             "TASK_AISCRIPTED_GET_PATH_TO_GOAL" => {

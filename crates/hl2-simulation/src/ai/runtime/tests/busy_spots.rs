@@ -31,6 +31,7 @@ fn beside_a_post(activities: &[&str]) -> Rig {
                 ("origin", "100 0 0"),
                 ("hinttype", "12"),
                 ("hintactivity", "ACT_BUSY_STAND"),
+                ("OnNPCStoppedUsing", "free,Trigger,,0,-1"),
             ]),
         ],
         model_instances: vec![ModelInstance {
@@ -82,6 +83,19 @@ fn nobody_goes_to_a_spot_without_having_its_animation() {
     let busy = r.ai.actors.get_mut(&0).unwrap().class.actbusy_mut();
     let hint = busy.unwrap().hint.as_ref().map(|hint| hint.entity);
     assert_eq!(hint, Some(2));
+}
+
+#[test]
+fn who_dies_or_is_removed_leaves_his_spot_to_others() {
+    let mut r = beside_a_post(&["ACT_IDLE", "ACT_BUSY_STAND"]);
+    run(&mut r, 20, player_at(-3000.));
+    r.ai.rally_locks.insert(1, 0);
+    assert_eq!(r.ai.hint_locks.get(&2), Some(&0));
+    let told = r.scene.diagnostics.outputs_fired;
+    r.scene.states[0].killed = true;
+    run(&mut r, 3, player_at(-3000.));
+    assert!(r.ai.hint_locks.is_empty() && r.ai.rally_locks.is_empty());
+    assert_eq!(r.scene.diagnostics.outputs_fired, told + 1);
 }
 
 #[test]

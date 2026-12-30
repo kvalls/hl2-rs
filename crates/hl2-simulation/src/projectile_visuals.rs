@@ -1,7 +1,7 @@
 //! Shared projectile sprite geometry and owned-material explosion emitters.
 //! Native ambient lighting, pixel visibility and beam tessellation remain partial.
 use crate::ai::scanner::flash::EyeFlare;
-use crate::ai::scanner::spotlight::{Beam, Halo, HALO_SPRITE};
+use crate::ai::scanner::spotlight::Beam;
 use crate::{
     explosion_particles::Particles,
     physics::Physics,
@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, HashMap};
 mod canister_trails;
 mod electric_spark;
 pub(crate) mod eyes;
+mod halos;
 mod sprite;
 mod systems;
 pub use sprite::{load_sprite, load_sprite_sized, material_kind, Look, Sprite, KIND_ALPHA_ADD};
@@ -106,10 +107,9 @@ pub struct ProjectileVisuals {
     pub pcf_library: crate::pcf_runtime::Library,
     pub pcf: crate::pcf_runtime::Runtime,
     pcf_time: f64,
-    /// Beam halos' faded pixel visibility (halo_visibility.rs).
-    halos: crate::halo_visibility::HaloVisibility,
-    /// Camera lens visibility and whether the eye appeared this frame, by camera entity.
-    camera_visibility: BTreeMap<usize, (crate::env_lightglow::Visibility, bool)>,
+    /// How much of each beam's halo and of each camera's lens glow shows.
+    halos_seen: halos::Seen,
+    lenses_seen: halos::Seen,
 }
 /// One CTrailParticles TrailParticle of FX_ElectricSpark.
 #[derive(Clone, Debug)]
@@ -207,8 +207,8 @@ impl ProjectileVisuals {
             pcf_library: Default::default(),
             pcf: Default::default(),
             pcf_time: 0.,
-            halos: Default::default(),
-            camera_visibility: BTreeMap::new(),
+            halos_seen: Default::default(),
+            lenses_seen: Default::default(),
         }
     }
     fn range(&mut self, low: f32, high: f32) -> f32 {
@@ -468,46 +468,14 @@ impl ProjectileVisuals {
     fn scanner_quads(
         &mut self,
         (axes, direction): ((Vec3, Vec3), Vec3),
-        (view, time): (Vec3, f64),
+        view: Vec3,
         physics: &Physics,
     ) {
-        self.halos.begin_frame(time);
         self.beams.retain(|beam| beam.ahead_of(view, direction));
         self.eye_quads(axes, view, physics);
         self.manhack_glow_quads(axes);
         let beams = self.beams.iter().filter_map(|beam| beam.quad(view));
         self.quads.extend(beams);
-        let halos: Vec<_> = self
-            .beams
-            .iter()
-            .filter_map(|beam| beam.halo(view))
-            .collect();
-        for halo in halos {
-            self.halo_quad(halo, axes, view, physics);
-        }
-    }
-
-    /// A spotlight's halo: a kRenderGlow sprite (drawn through walls), dimmed by how much of its
-    /// pixel-visibility proxy the view sees.
-    fn halo_quad(&mut self, halo: Halo, axes: (Vec3, Vec3), view: Vec3, physics: &Physics) {
-        let excluded = [halo.entity];
-        let clear = |point| physics.projectile_ray(view, point, &excluded).is_none();
-        let seen = self.halos.fraction(&halo, view, axes, clear);
-        let before = self.quads.len();
-        self.quad(
-            HALO_SPRITE,
-            halo.at,
-            axes,
-            halo.size,
-            0.,
-            halo.brightness * seen,
-        );
-        if let Some(quad) = self.quads.get_mut(before) {
-            quad.material.push_str(GLOW_SUFFIX);
-            for (channel, tint) in quad.color.iter_mut().zip(halo.color) {
-                *channel = (u16::from(*channel) * u16::from(tint) / 255) as u8;
-            }
-        }
     }
 
     /// C_RocketTrail::Update for ignited missiles: puffs every StartSize/2 units moved
@@ -751,7 +719,7 @@ impl ProjectileVisuals {
         self.quads.clear();
         let axes = basis(direction);
         self.shot_quads(axes, eye, time);
-        self.scanner_quads((axes, direction), (eye, time), physics);
+        self.scanner_quads((axes, direction), eye, physics);
         self.previous
             .retain(|id, _| projectiles.active.iter().any(|p| p.id == *id));
         for ball in projectiles

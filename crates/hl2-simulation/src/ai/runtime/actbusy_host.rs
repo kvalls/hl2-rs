@@ -198,6 +198,20 @@ pub(super) fn unlock_released(busy: &mut ActBusy, id: usize, locks: &mut BTreeMa
     }
 }
 
+impl super::AiRuntime {
+    /// One who died or was removed is busy no longer, and what he held is free for others.
+    pub(super) fn leave_spots(&mut self, id: usize, scene: &mut Scene) {
+        self.rally_locks.retain(|_, holder| *holder != id);
+        let actor = self.actors.get_mut(&id);
+        let busy = actor.and_then(|actor| actor.class.actbusy_mut());
+        if let Some(busy) = busy.filter(|busy| busy.running) {
+            busy.running = false;
+            busy.leave_spot();
+            settle(busy, id, &mut self.hint_locks, scene);
+        }
+    }
+}
+
 /// After a think: CAI_Hint::Lock/Unlock (exit points are never locked), goal outputs, and
 /// the SUB_Remove of an NPC that reached its exit (makers see it through DeathNotice).
 pub(super) fn settle(

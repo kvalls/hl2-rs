@@ -1,4 +1,5 @@
 //! The node graph: usable nodes, routes (CAI_Pathfinder) and the door probes along them.
+use super::doors::Doors;
 use super::links::{self, MoveCaps, Nav};
 use super::{
     Actor, Goal, GoalBlockReason, GoalState, NavRestrictions, PathStats, Route, STALE_RECHECK_TIME,
@@ -222,7 +223,7 @@ fn door_link<W: NpcCollisionWorld>(
     from: Vec3,
     to: Vec3,
     query: Query<'_>,
-    doors: &BTreeSet<usize>,
+    doors: &Doors,
 ) -> bool {
     if doors.is_empty()
         || !npc_probe::fits(world, to, actor.ground.hull, query)
@@ -231,7 +232,7 @@ fn door_link<W: NpcCollisionWorld>(
         return false;
     }
     let moved = npc_probe::ground_move(world, from, to, actor.ground, query);
-    !moved.completed && moved.blocker.is_some_and(|b| doors.contains(&b))
+    !moved.completed && moved.blocker.is_some_and(|b| doors.contains(b))
 }
 impl Route {
     /// A route straight to `end` without graph nodes.
@@ -251,7 +252,7 @@ fn plan<W: NpcCollisionWorld>(
     world: &W,
     graph: Option<&Graph>,
     restrictions: &NavRestrictions,
-    doors: &BTreeSet<usize>,
+    doors: &Doors,
     actor: &Actor,
     start: Vec3,
     destination: Destination,
@@ -392,7 +393,7 @@ pub(super) fn probe_doors<W: NpcCollisionWorld>(
     actor: &Actor,
     entity: usize,
     goal: &mut Goal,
-    door_set: &BTreeSet<usize>,
+    door_set: &Doors,
 ) {
     if door_set.is_empty() {
         return;
@@ -412,7 +413,7 @@ pub(super) fn probe_doors<W: NpcCollisionWorld>(
         let moved = npc_probe::ground_move(world, from, to, actor.ground, query);
         goal.route.doors[index] = moved
             .blocker
-            .filter(|b| !moved.completed && door_set.contains(b));
+            .filter(|b| !moved.completed && door_set.contains(*b));
     }
 }
 pub(super) fn search(
@@ -521,7 +522,7 @@ pub(super) struct Planner<'a> {
     pub(super) graph: Option<&'a Graph>,
     pub(super) extension: Option<&'a super::extend::Extension>,
     pub(super) restrictions: &'a NavRestrictions,
-    pub(super) doors: &'a BTreeSet<usize>,
+    pub(super) doors: &'a Doors,
     pub(super) stale: &'a mut BTreeMap<usize, f64>,
     pub(super) now: f64,
     pub(super) stats: &'a mut PathStats,

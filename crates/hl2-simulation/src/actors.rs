@@ -379,7 +379,6 @@ pub fn register_prepared_actor(
             controller.set_opens_doors(actor, false);
         }
         controller.set_headcrab(actor, crate::ai::headcrab::is_headcrab_class(class));
-        controller.set_nav_ignored(actor, world, class);
         controller.set_hint_limit(actor, world);
         controller.set_move_caps(actor, prepared.move_caps);
     } else {
@@ -388,6 +387,7 @@ pub fn register_prepared_actor(
             .map_err(|e| anyhow::anyhow!("{e:?}"))?;
     }
     controller.set_class(actor, class);
+    controller.set_nav_ignored(actor, world, class);
     if let Some(eye_offset) = prepared.view_offset {
         controller
             .set_view_offset(actor, eye_offset)
@@ -551,6 +551,7 @@ pub fn tick_npcs(
         });
     }
     scene.overlook_player(world, controller);
+    scene.show_doors(world, controller);
     for command in scene.movement_commands.drain(..) {
         match command {
             crate::entities::SceneMoveCommand::Cancel(key) => controller.cancel(key),
@@ -821,6 +822,35 @@ mod tests {
             ),
             ("firewalk".into(), "firewalk".into())
         );
+    }
+    /// d1_trainstation_01: Barney walks through the brush that keeps everybody else out of the
+    /// interrogation hall (`excludednpc`), moved by his scene and not by an AI.
+    #[test]
+    fn a_scripted_actor_passes_the_brushes_that_exclude_its_class() {
+        let brush = [("classname", "func_brush"), ("excludednpc", "npc_barney")];
+        let world = World {
+            entities: vec![modkit_core::Entity {
+                properties: brush.map(|(k, v)| (k.to_owned(), v.to_owned())).to_vec(),
+            }],
+            ..Default::default()
+        };
+        for (class, passes) in [("npc_barney", vec![3, 0]), ("npc_metropolice", vec![3])] {
+            for ai_only in [false, true] {
+                let mut controller = crate::npc::Controller::new(None, Default::default());
+                let prepared = PreparedActor {
+                    class: class.to_owned(),
+                    ai_only,
+                    scale: 1.,
+                    ground: crate::npc::normal_human(1., 18., 1.).unwrap(),
+                    motion: crate::npc::tests::locomotion(),
+                    variants: None,
+                    move_caps: Default::default(),
+                    view_offset: None,
+                };
+                register_prepared_actor(&mut controller, &world, 3, prepared).unwrap();
+                assert_eq!(controller.passes(3), passes, "{class} {ai_only}");
+            }
+        }
     }
     #[test]
     fn prepare_single_actor_skips_classes_without_ground_or_ai_controller() {

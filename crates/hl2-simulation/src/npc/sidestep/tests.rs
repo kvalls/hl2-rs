@@ -1,4 +1,4 @@
-use super::super::tests::{cube, key, locomotion, make_controller, pose, request, world};
+use super::super::tests::{cube, graph, key, locomotion, make_controller, pose, request, world};
 use super::super::{normal_human, GoalState};
 use super::*;
 use crate::npc_probe::ActorHull;
@@ -22,17 +22,68 @@ fn walk(
     target: Vec3,
     seconds: f32,
 ) -> (Vec<Vec3>, GoalState) {
-    const TICK: f32 = 0.015;
     let physics = Physics::new(&world(obstacles));
-    let mut controller = make_controller(None);
+    walk_with(make_controller(None), &physics, others, target, seconds)
+}
+
+fn walk_with(
+    mut controller: Controller,
+    physics: &Physics,
+    others: &[ActorHull],
+    target: Vec3,
+    seconds: f32,
+) -> (Vec<Vec3>, GoalState) {
+    const TICK: f32 = 0.015;
     let mut trail = vec![Vec3::ZERO];
-    controller.request(key(1), request(target), pose(Vec3::ZERO), &physics, &[]);
+    controller.request(key(1), request(target), pose(Vec3::ZERO), physics, &[]);
     for _ in 0..(seconds / TICK) as usize {
         let feet = trail[trail.len() - 1];
-        let updates = controller.tick(&physics, &[pose(feet)], others, TICK, false);
+        let updates = controller.tick(physics, &[pose(feet)], others, TICK, false);
         trail.push(updates.last().map_or(feet, |update| update.feet));
     }
     (trail, controller.status(key(1)).unwrap().clone())
+}
+
+/// d1_trainstation_04's lift: the leaf of the open door reaches four units into the link that
+/// leads out, which is taken as walkable whatever stands in it.
+#[test]
+fn a_walker_goes_around_an_open_door_and_up_to_one_that_will_open() {
+    let leaf = cube(Vec3::new(100., -60., 0.), Vec3::new(102., -9., 112.));
+    let corner = [
+        cube(Vec3::new(-100., 60., 0.), Vec3::new(250., 80., 100.)),
+        cube(Vec3::new(-100., -80., 0.), Vec3::new(400., -60., 100.)),
+    ];
+    let mut map = world(corner.to_vec());
+    map.brush_models = vec![modkit_core::BrushModel {
+        id: 1,
+        surfaces: Vec::new(),
+        brushes: vec![leaf],
+        mins: Vec3::new(100., -60., 0.),
+        maxs: Vec3::new(102., -9., 112.),
+    }];
+    let door = [("classname", "func_door"), ("model", "*1")];
+    map.entities = vec![modkit_core::Entity {
+        properties: door.map(|(k, v)| (k.to_owned(), v.to_owned())).to_vec(),
+    }];
+    let physics = Physics::new(&map);
+    let (hall, end) = (Vec3::X * 330., Vec3::new(330., 400., 0.));
+    let walk = |open: bool| {
+        let mut controller =
+            make_controller(Some(graph(&[Vec3::ZERO, hall, end], &[(0, 1), (1, 2)])));
+        controller.set_doors(&map);
+        controller.see_doors(|_| open);
+        walk_with(controller, &physics, &[], end, 14.)
+    };
+    let (trail, state) = walk(true);
+    let last = trail[trail.len() - 1];
+    assert!(state.is_arrived(), "{state:?} at {last}");
+    let beside = trail.iter().find(|feet| feet.x > 88.).unwrap();
+    assert!((4. ..12.).contains(&beside.y), "{beside}");
+    // One that is still shut it walks straight up to, and waits there.
+    let (trail, state) = walk(false);
+    let last = trail[trail.len() - 1];
+    assert!(!state.is_arrived());
+    assert!((80. ..88.).contains(&last.x), "{last}");
 }
 
 fn widest(trail: &[Vec3]) -> f32 {

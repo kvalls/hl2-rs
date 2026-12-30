@@ -6994,6 +6994,40 @@ and end alike: a cardboard box launched at a wall breaks there, and a box whose 
 side. No damage threshold was changed.
 
 **People beside loose bodies.** The solver leaves resting contacts overlapping by up to 0.04 units, retail's keep a gap.
-The trace of an NPC's move therefore lets a loose body reach a quarter of a unit into the hull at its start (`TOUCH`):
-the way into it is blocked, every other way is free. What never gives way still counts as solid from the first
-overlap, so that nobody walks out of a wall. The player's trace has no such allowance yet.
+The traces of NPCs and of the player therefore let a loose body reach a quarter of a unit into the hull at their start
+(`physics/touch.rs`): the way into it is blocked, every other way is free. What never gives way still counts as solid
+from the first overlap, so that nobody walks out of a wall.
+
+## What sleeps, what stops people and how far a scanner goes (2026-12-30)
+
+Found by walking `d1_trainstation_01` and `_02` in both games; each is a general rule.
+
+**Objects that start asleep.** IVP tests nothing against a sleeping object but what moves, and wakes it when that
+reaches it. Rapier wakes a body for each new contact and for every collider near it that is moved, shown or hidden.
+`physics/rest.rs` keeps the objects with SF_PHYSPROP_START_ASLEEP or SF_PHYSBOX_ASLEEP, and those an input put to sleep,
+as they are until something touches or moves them: no weight, contacts only with what reaches them. 1,050 objects in 61
+installed maps start this way. One that stands on a lift stays in the air when the lift leaves, which is what the SDK
+suggests; retail there is **not tested**.
+
+**Clip brushes of entities.** A `func_brush` made only of NPC clip stops NPCs and flyers and nobody else; the class in its
+`excludednpc` walks through. NPC traces had left these brushes out since 2026-11-18, when they were listed with the
+world's clip brushes to let the player pass. The world's own brushes are met through the map's planes, those of entities
+as colliders (`Physics::is_world_brush`). 158 entities in 44 maps are made this way. The list of classes a brush lets
+through counts for people moved by a scene as well (`Controller::set_nav_ignored` for every actor): Barney walks through
+the brush in his hallway on `d1_trainstation_01`.
+
+**Doors on a walker's way** (SDK `ai_basenpc.cpp`, `OnObstructingDoor` and `OnUpcomingPropDoor`). A walk leads up to a
+door only while that door will open: a brush door that is shut or closing, a hinged one that is shut and not locked or
+on its way. Any other door is an obstacle like a wall, and the walker steers around its edge (`npc/doors.rs`,
+`EntityScene::show_doors`). Before, everybody walked against an open leaf and waited there.
+
+**Marks** (SDK `decals.cpp`, `GetDecalIndexForName`). A hit leaves any one of its group's marks, picked at random; the
+installed script gives them all the same weight. Ours took them in turn, so the first shots of every game left the same,
+darkest blood (`impacts/groups.rs`). The draws come from one stream with a fixed seed: a replay repeats itself.
+
+**Flyers' ways** (SDK `ai_pathfinder.cpp`, `ai_network.cpp`, `npc_scanner.cpp`). A route runs from node to node of the air
+graph and begins and ends at a node with a clear line to its point; the last leg may stop within the tolerance of its
+goal. A scanner that finds no way to a citizen leaves that one alone for five seconds and goes on with its patrol.
+
+**The glow of lamps** (SDK `view_beams.cpp`, `c_pixel_visibility.cpp`). The halo at the start of a beam is as bright as the
+share of its proxy that lies on the screen and in the open (`projectile_visuals/halos.rs`), like the glows of sprites.

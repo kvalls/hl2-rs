@@ -5,7 +5,7 @@
 
 use super::super::{door_sounds::DoorSound, number, sequence_finish, Scene};
 use super::{player_hull, Blocker};
-use crate::{npc_probe::ActorHull, physics::Physics};
+use crate::{npc::Controller, npc_probe::ActorHull, physics::Physics};
 use glam::{Quat, Vec3};
 use modkit_core::{animation::Clip, movement::Player, World};
 
@@ -329,6 +329,20 @@ impl Scene {
             s.angle = angle;
             s.fraction = -s.fraction;
         }
+    }
+
+    /// Before the NPCs move: the doors that do not open for one of them. It goes on up to a brush
+    /// door that is shut or closing (CAI_BaseNPC::OnObstructingDoor), and to a prop door that is
+    /// not locked besides or still swings open (OnUpcomingPropDoor).
+    pub(crate) fn show_doors(&self, world: &World, controller: &mut Controller) {
+        controller.see_doors(|door| {
+            let s = &self.states[door];
+            match self.ent(world, door).class() {
+                "prop_door_rotating" if s.door_closed() => s.locked,
+                "prop_door_rotating" => (s.target - s.fraction).abs() < 0.00001,
+                _ => !s.door_closed(),
+            }
+        });
     }
 
     /// Starts a door on its way: OnOpen or OnClose.

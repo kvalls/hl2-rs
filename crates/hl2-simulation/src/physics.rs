@@ -38,12 +38,14 @@ mod player_convex;
 mod player_trace;
 mod pre_step;
 mod rays;
+mod rest;
 mod round_sweep;
 pub mod sensors;
 mod shadow_push;
 mod sight;
 mod solids;
 mod springs;
+mod touch;
 pub mod vehicles;
 mod waters;
 mod world_brushes;
@@ -458,6 +460,7 @@ pub struct WorldSideMaterials {
     pub ragdoll_bodies: HashMap<RigidBodyHandle, (u64, bool)>,
     pub ragdoll_pairs: std::collections::HashSet<(RigidBodyHandle, RigidBodyHandle)>,
     impacts: impacts::Impacts,
+    untouched: rest::Untouched,
 }
 impl WorldSideMaterials {
     /// The side whose outward normal best matches `outward` (from the brush toward
@@ -618,7 +621,7 @@ impl Physics {
         }
         p.add_devices(world);
         p.add_collision_pairs(world);
-        p.filter_sleeping_contacts();
+        p.leave_all_asleep();
         p.refresh_queries();
         p
     }
@@ -812,7 +815,9 @@ impl Physics {
         if let Some(body) = handle.and_then(|h| self.bodies.get_mut(h)) {
             body.recompute_mass_properties_from_colliders(&self.colliders);
         }
-        self.filter_sleeping_contacts();
+        if let Some(handle) = handle {
+            self.leave_asleep(handle);
+        }
     }
     /// Dynamic bodies the island manager keeps awake.
     pub fn awake_bodies(&self) -> usize {
@@ -884,6 +889,7 @@ impl Physics {
         if !self.changed_entity_colliders.is_empty() {
             let changed = std::mem::take(&mut self.changed_entity_colliders);
             self.set_query_bounds(&changed);
+            self.world_sides.untouched.note_moved(&changed);
             self.changed_entity_colliders = changed;
             self.changed_entity_colliders.clear();
         }
@@ -1636,16 +1642,6 @@ impl Physics {
     /// Mass (kg) of an entity's dynamic VPhysics body.
     pub fn entity_mass(&self, id: usize) -> Option<f32> {
         Some(self.bodies.get(*self.dynamic.get(&id)?)?.mass())
-    }
-    /// The entity's body mass (kg) and whether it is asleep and moveable (IsAsleep, IsMoveable:
-    /// simulated, not motion-disabled), for CZombieSwatEntitiesEnum.
-    pub fn entity_rest_state(&self, id: usize) -> Option<(f32, bool, bool)> {
-        let body = self.bodies.get(*self.dynamic.get(&id)?)?;
-        Some((
-            body.mass(),
-            body.is_sleeping(),
-            body.is_dynamic() && body.is_enabled(),
-        ))
     }
     /// IPhysicsObject::AddVelocity: world velocity (units/s) and local angular velocity (deg/s)
     /// added to the entity's body, which wakes.

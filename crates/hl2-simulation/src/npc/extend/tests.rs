@@ -165,8 +165,10 @@ fn what_hangs_on_a_door_is_left_out_of_links_with_it() {
     ];
     let mut controller = make_controller(None);
     controller.set_doors(&map);
-    assert_eq!(
-        controller.door_parts.iter().copied().collect::<Vec<_>>(),
-        [1]
-    );
+    assert_eq!(controller.doors.with_parts(), [0, 1]);
+    // It is met as the door is: what opens with it is walked up to, what stays is walked around.
+    let opens = |controller: &super::Controller| [0, 1, 2].map(|id| controller.doors.will_open(id));
+    assert_eq!(opens(&controller), [true, true, false]);
+    controller.see_doors(|door| door == 0);
+    assert_eq!(opens(&controller), [false; 3]);
 }

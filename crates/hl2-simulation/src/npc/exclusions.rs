@@ -44,6 +44,13 @@ impl Controller {
     }
 }
 
+impl Controller {
+    /// What the moves of `entity` pass, for the searches that try some out.
+    pub(crate) fn passes(&self, entity: usize) -> Vec<usize> {
+        excluded_for(&self.headcrabs, self.actors.get(&entity), entity)
+    }
+}
+
 /// The entities a move of `entity` passes: itself (every crab for a crab) and its
 /// nav-ignored entities.
 pub(super) fn excluded_for(

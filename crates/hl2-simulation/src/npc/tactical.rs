@@ -79,6 +79,11 @@ impl Controller {
         if self.own_places(entity).is_some() {
             return None;
         }
+        let passes = self.passes(entity);
+        let query = Query {
+            excluded_entities: &passes,
+            ..query
+        };
         let right = Vec3::new(forward.y, -forward.x, 0.).normalize_or_zero() * LATERAL_STEP;
         (1..=LATERAL_CHECKS)
             .flat_map(|step| [-step, step])

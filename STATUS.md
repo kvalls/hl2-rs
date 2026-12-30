@@ -7,6 +7,12 @@ replays, 8 of 9 walks, hosted checks green on Windows and macOS). The ninth walk
 with it; the owner decided the same day that Episode One waits until Half-Life 2 is finished, so this is a named gap
 (`walks.UNFINISHED`, docs/playtests.md "Maps") and no longer holds anything back.
 
+**Stations 01 and 02 against retail**: suitcases that sleep until something reaches them, waiting spots that learn of a
+removed user, lamp halos behind walls, brushes of NPC clip (they had stopped nobody since 2026-11-18), doors that stay
+open or locked as obstacles, a scanner that gives up on people it cannot reach, the player beside loose bodies, and
+marks picked at random. Details: docs/DESIGN.md "What sleeps, what stops people and how far a scanner goes
+(2026-12-30)", open points per map in docs/playtests.md "Maps". Next: `d1_trainstation_03` to `_06`.
+
 ## Session 100
 
 `main` held the joined work of the parallel day (92 to 94, 97 to 99) since 2026-12-30 (ac0d5d48: every local

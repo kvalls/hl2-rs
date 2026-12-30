@@ -24,6 +24,7 @@ impl Physics {
 
     /// What is left to do for them after the step.
     pub(super) fn rest_devices(&mut self) {
+        self.rest_untouched();
         self.join_late();
         self.rest_pulleys();
         self.break_overloaded();

@@ -65,6 +65,7 @@ impl AiRuntime {
                 controller.forget(key);
                 scene.ai_forget_move(key);
             }
+            self.leave_spots(id, scene);
         }
         out
     }

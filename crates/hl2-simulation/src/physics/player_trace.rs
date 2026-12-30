@@ -1,6 +1,6 @@
 //! Non-convex player hull overlap/cast helpers for `Physics::trace_hull`.
 
-use super::{player_convex, vector, Physics, PLAYER_GROUPS};
+use super::{player_convex, touch, vector, Physics, PLAYER_GROUPS};
 use glam::Vec3;
 use modkit_core::Trace;
 use rapier3d::prelude::{Collider, ColliderHandle, Cuboid, Pose, QueryFilter};
@@ -37,13 +37,22 @@ impl Physics {
         let position = Pose::from_translation(vector(start + center));
         let end_position = Pose::from_translation(vector(end + center));
 
-        let mut overlapping = Vec::new();
-        for (handle, _) in self
+        let (inner, outer) = touch::core(-half, half);
+        let core = Cuboid::new(vector(((outer - inner) * 0.5).max(Vec3::splat(0.001))));
+        let holds = |handle: ColliderHandle| {
+            let collider = &self.colliders[handle];
+            !self.is_loose(collider) || {
+                let (at, shape) = (collider.position(), collider.shape());
+                rapier3d::parry::query::intersection_test(at, shape, &position, &core)
+                    .is_ok_and(|hit| hit.intersecting)
+            }
+        };
+        let overlapping: Vec<ColliderHandle> = self
             .queries(filter)
             .intersect_shape(position, &overlap_shape)
-        {
-            overlapping.push(handle);
-        }
+            .map(|(handle, _)| handle)
+            .filter(|&handle| holds(handle))
+            .collect();
         result.start_solid |= !overlapping.is_empty();
         // The overlap region of a convex collider and a translating hull is
         // convex: overlapping both endpoints proves this entire segment is solid.

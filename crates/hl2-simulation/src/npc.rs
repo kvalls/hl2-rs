@@ -357,10 +357,7 @@ pub struct Controller {
     actors: BTreeMap<usize, Actor>,
     goals: BTreeMap<GoalKey, Goal>,
     pending: Vec<MoveUpdate>,
-    /// Door entities NPC routes may pass through by opening them.
-    doors: BTreeSet<usize>,
-    /// What hangs on a door, such as its window panes.
-    door_parts: BTreeSet<usize>,
+    doors: doors::Doors,
     /// Actors in HL2COLLISION_GROUP_HEADCRAB (CHalfLife2::ShouldCollide: never with
     /// each other): their moves pass the other crabs.
     headcrabs: BTreeSet<usize>,
@@ -419,8 +416,7 @@ impl Controller {
             actors: BTreeMap::new(),
             goals: BTreeMap::new(),
             pending: Vec::new(),
-            doors: BTreeSet::new(),
-            door_parts: BTreeSet::new(),
+            doors: Default::default(),
             headcrabs: BTreeSet::new(),
             stats: PathStats::default(),
             clock: 0.,
@@ -755,6 +751,12 @@ impl Controller {
                     .get(&key.actor)
                     .ok_or(GoalBlockReason::MissingActor)?;
                 let track = actor.locomotion.track(goal.request.style)?;
+                let excluded = exclusions::excluded_for(&self.headcrabs, Some(actor), key.actor);
+                let query = Query {
+                    excluded_entities: &excluded,
+                    transients,
+                    ..Default::default()
+                };
                 let replan = std::mem::take(&mut goal.link.replan);
                 if replan || matches!(goal.state, GoalState::Blocked(_)) {
                     goal.retry_time += dt;
@@ -762,8 +764,8 @@ impl Controller {
                         return Ok(());
                     }
                     goal.retry_time = 0.;
-                    let waited = (key.actor, goal.feet);
-                    goal.feet = embedded::clear_start(world, waited, actor.ground, transients);
+                    let feet = goal.feet;
+                    goal.feet = embedded::lifted(world, feet, actor.ground, query).unwrap_or(feet);
                     goal.route = planner!(self).route(
                         world,
                         actor,
@@ -774,12 +776,6 @@ impl Controller {
                     goal.next = 0;
                     goal.state = GoalState::Moving;
                 }
-                let excluded = exclusions::excluded_for(&self.headcrabs, Some(actor), key.actor);
-                let query = Query {
-                    excluded_entities: &excluded,
-                    transients,
-                    ..Default::default()
-                };
                 if links::traverse(world, actor, goal, query, dt, &mut self.stats)? {
                     return Ok(());
                 }
@@ -798,7 +794,7 @@ impl Controller {
                 let crowd = sidestep::Crowd {
                     apart: &excluded,
                     walking: &self.walking,
-                    doors: (&self.doors, &self.door_parts),
+                    doors: &self.doors,
                 };
                 let moved = advance(world, actor, goal, track, (query, &crowd), dt);
                 probe_doors(world, actor, key.actor, goal, &self.doors);
@@ -806,7 +802,7 @@ impl Controller {
             })();
             if let Err(reason) = outcome {
                 let actor_block = |b: usize| {
-                    self.doors.contains(&b) || transients.iter().any(|t| t.entity == Some(b))
+                    self.doors.will_open(b) || transients.iter().any(|t| t.entity == Some(b))
                 };
                 if let Some(link) = failed_link(routed, goal, &reason, actor_block) {
                     self.stale.insert(link, self.clock + STALE_LINK_TIME);
@@ -1026,7 +1022,7 @@ pub(crate) mod tests {
             }],
         }
     }
-    pub(super) fn locomotion() -> Locomotion {
+    pub(crate) fn locomotion() -> Locomotion {
         Locomotion {
             tracks: BTreeMap::from([
                 (MoveStyle::Walk, track(80., 80.)),

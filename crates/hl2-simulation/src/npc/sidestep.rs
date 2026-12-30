@@ -7,10 +7,9 @@
 //!
 //! Not modeled: the look every think over just this interval's way (the steps make it), and the
 //! navigator's own obstacles (CAI_LocalNavigator::AddObstacle).
-use super::{blended::MOVE_INTERVAL, links, Actor, Controller, Goal};
+use super::{blended::MOVE_INTERVAL, doors::Doors, links, Actor, Controller, Goal};
 use crate::npc_probe::{self, Hull, NpcCollisionWorld, Query, CONTENTS_MONSTER, PLAYER};
 use glam::{Vec2, Vec3};
-use std::collections::BTreeSet;
 use vote::Arc;
 
 mod vote;
@@ -70,17 +69,13 @@ pub(super) struct Crowd<'a> {
     /// Whom its walk passes: itself, and whom it was told to overlook.
     pub apart: &'a [usize],
     pub walking: &'a [Walker],
-    /// The doors, and what hangs on them.
-    pub doors: (&'a BTreeSet<usize>, &'a BTreeSet<usize>),
+    pub doors: &'a Doors,
 }
 
 impl Crowd<'_> {
     pub fn velocity(&self, entity: usize) -> Option<Vec2> {
         let walker = self.walking.iter().find(|w| w.entity == entity)?;
         Some(walker.velocity)
-    }
-    fn is_door(&self, entity: usize) -> bool {
-        self.doors.0.contains(&entity) || self.doors.1.contains(&entity)
     }
 }
 
@@ -343,14 +338,14 @@ impl<W: NpcCollisionWorld> Look<'_, W> {
         (met.who != Some(self.target)).then_some(met)
     }
 
-    /// OnObstructionPreSteer: the waypoint comes first, or it is a door, which will be opened, or
-    /// the goal is within its tolerance and nobody just walks past.
+    /// OnObstructionPreSteer: the waypoint comes first, or it is a door that will open, or the
+    /// goal is within its tolerance and nobody just walks past.
     fn goes_on(&self, met: &Met, tolerance: f32) -> bool {
         let leg = self.leg;
-        let is_door = met.who.is_some_and(|id| self.crowd.is_door(id));
+        let opens = met.who.is_some_and(|id| self.crowd.doors.will_open(id));
         let passing = met.who.and_then(|id| self.crowd.velocity(id)).is_some();
         let there = leg.goal && !passing && leg.distance + EPSILON < tolerance;
-        is_door || there || met.toward.length() > leg.distance
+        opens || there || met.toward.length() > leg.distance
     }
 
     fn is_npc(&self, met: &Met) -> bool {

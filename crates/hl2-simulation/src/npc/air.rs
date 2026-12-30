@@ -10,8 +10,12 @@ use crate::ai_hull::HullType;
 use glam::Vec3;
 use source_assets::navigation::Graph;
 
-/// Nodes tried for the first and for the last leg, nearest first.
-const LEG_TRIES: usize = 12;
+/// How far off a node may be along each axis to begin or end a route (MAX_AIR_NODE_LINK_DIST), and
+/// how many of the nearest are looked at (MAX_NEAR_NODES).
+const NODE_REACH: f32 = 1440.;
+const NEAR_NODES: usize = 10;
+/// How many of those in line are tried with the body (MAX_NODE_TRIES).
+const LEG_TRIES: usize = 4;
 /// The most nodes a wander goes through.
 const WANDER_NODES: usize = 20;
 
@@ -55,18 +59,24 @@ impl AirGraph {
         }
         air
     }
-    /// The nearest nodes with a clear leg to or from `point`: (node, length of the leg).
-    fn legs(&self, point: Vec3, clear: impl Fn(Vec3) -> bool) -> Vec<(usize, f32)> {
-        let mut nodes: Vec<(usize, f32)> = self
-            .positions
-            .iter()
-            .enumerate()
+    /// NearestNodeToPoint: the nearest node in line with `point` that the body can fly to or from.
+    fn nearest(
+        &self,
+        point: Vec3,
+        in_line: impl Fn(Vec3) -> bool,
+        flown: impl Fn(Vec3) -> bool,
+    ) -> Option<usize> {
+        let near = |p: Vec3| (p - point).abs().max_element() <= NODE_REACH;
+        let mut nodes: Vec<(usize, f32)> = (self.positions.iter().enumerate())
+            .filter(|(_, p)| near(**p))
             .map(|(n, p)| (n, p.distance(point)))
             .collect();
         nodes.sort_by(|a, b| a.1.total_cmp(&b.1));
-        nodes.truncate(LEG_TRIES);
-        nodes.retain(|(n, _)| clear(self.positions[*n]));
-        nodes
+        (nodes.iter().take(NEAR_NODES))
+            .map(|&(n, _)| n)
+            .filter(|&n| in_line(self.positions[n]))
+            .take(LEG_TRIES)
+            .find(|&n| flown(self.positions[n]))
     }
     /// A wander from `start` along the links until it has flown `length`, reached
     /// `WANDER_NODES` or found no node it has not been to.
@@ -93,15 +103,12 @@ impl AirGraph {
         }
         way
     }
-    /// The cheapest way from any start to any end, each with the cost of its leg.
-    fn shortest(&self, starts: &[(usize, f32)], ends: &[(usize, f32)]) -> Option<Vec<Vec3>> {
+    /// The shortest way along the links from one node to another, both included.
+    fn shortest(&self, start: usize, end: usize) -> Option<Vec<Vec3>> {
         let mut cost = vec![f32::MAX; self.positions.len()];
         let mut came_from = vec![None; self.positions.len()];
-        let mut open = Vec::new();
-        for &(node, leg) in starts {
-            cost[node] = leg;
-            open.push((node, leg));
-        }
+        cost[start] = 0.;
+        let mut open = vec![(start, 0.)];
         while let Some(node) = pop_nearest(&mut open) {
             for &next in &self.neighbors[node] {
                 let step = cost[node] + self.positions[node].distance(self.positions[next]);
@@ -112,11 +119,10 @@ impl AirGraph {
                 }
             }
         }
-        let (mut at, _) = ends
-            .iter()
-            .filter(|(n, _)| cost[*n] < f32::MAX)
-            .map(|&(n, leg)| (n, cost[n] + leg))
-            .min_by(|a, b| a.1.total_cmp(&b.1))?;
+        if cost[end] == f32::MAX {
+            return None;
+        }
+        let mut at = end;
         let mut way = vec![self.positions[at]];
         while let Some(previous) = came_from[at] {
             way.push(self.positions[previous]);
@@ -131,23 +137,25 @@ impl Controller {
     /// The legs of a flight from `from` to `to`, the last being `to`. `reach` is the share of a
     /// straight leg a body can fly (1: clear). The last leg, from the network to `to`, may be
     /// blocked within `tolerance` of `to` (CAI_Pathfinder::RouteFromNode builds it with
-    /// bits_BUILD_GET_CLOSE: a move obstructed by no more than the goal tolerance is taken).
-    /// None: there is no way.
+    /// bits_BUILD_GET_CLOSE: a move obstructed by no more than the goal tolerance is taken), but
+    /// `in_line` has to find nothing solid between a point and the node that serves it: nobody is
+    /// flown to through a fence. None: there is no way.
     pub fn fly_route(
         &mut self,
         hull: HullType,
         (from, to, tolerance): (Vec3, Vec3, f32),
         reach: impl Fn(Vec3, Vec3) -> f32,
+        in_line: impl Fn(Vec3, Vec3) -> bool,
     ) -> Option<Vec<Vec3>> {
         let clear = |a, b| reach(a, b) >= 1.;
         if clear(from, to) {
             return Some(vec![to]);
         }
         let air = self.air_graph(hull)?;
-        let starts = air.legs(from, |node| clear(from, node));
+        let start = air.nearest(from, |node| in_line(from, node), |node| clear(from, node))?;
         let close = |node: Vec3| (1. - reach(node, to)) * node.distance(to) <= tolerance;
-        let ends = air.legs(to, close);
-        let mut way = air.shortest(&starts, &ends)?;
+        let end = air.nearest(to, |node| in_line(to, node), close)?;
+        let mut way = air.shortest(start, end)?;
         way.push(to);
         Some(way)
     }
@@ -162,8 +170,7 @@ impl Controller {
         mut roll: impl FnMut() -> f32,
     ) -> Option<Vec<Vec3>> {
         let air = self.air_graph(hull)?;
-        let starts = air.legs(from, |node| clear(from, node));
-        let &(start, _) = starts.first()?;
+        let start = air.nearest(from, |node| clear(from, node), |_| true)?;
         Some(air.wander(start, length, &mut roll))
     }
     /// The air network of a hull, built the first time it is asked for.
@@ -225,6 +232,14 @@ mod tests {
             1.
         }
     }
+    fn seen_past_the_wall(a: Vec3, b: Vec3) -> bool {
+        past_the_wall(a, b) == 1.
+    }
+    /// The way of a tiny body whose sight ends where its flight does.
+    fn way(c: &mut Controller, to: Vec3, tolerance: f32) -> Option<Vec<Vec3>> {
+        let leg = (WEST, to, tolerance);
+        c.fly_route(HullType::Tiny, leg, past_the_wall, seen_past_the_wall)
+    }
     fn over_the_wall() -> Vec<Node> {
         vec![node(-60., 200.), node(60., 200.)]
     }
@@ -232,43 +247,36 @@ mod tests {
     #[test]
     fn a_clear_flight_goes_straight_with_no_graph_at_all() {
         let mut c = Controller::new(None, NavRestrictions::default());
-        let way = c.fly_route(HullType::Tiny, (WEST, EAST, 0.), |_, _| 1.);
+        let way = c.fly_route(HullType::Tiny, (WEST, EAST, 0.), |_, _| 1., |_, _| true);
         assert_eq!(way, Some(vec![EAST]));
     }
 
     #[test]
     fn a_wall_is_passed_by_the_nodes_over_it() {
         let mut c = controller(over_the_wall(), vec![link(0, 1, MOVE_FLY)]);
-        let way = c
-            .fly_route(HullType::Tiny, (WEST, EAST, 0.), past_the_wall)
-            .unwrap();
         let expected = [Vec3::new(-60., 200., 0.), Vec3::new(60., 200., 0.), EAST];
-        assert_eq!(way, expected);
+        assert_eq!(way(&mut c, EAST, 0.).unwrap(), expected);
     }
 
     #[test]
     fn a_ground_link_is_no_way_through_the_air() {
         let mut c = controller(over_the_wall(), vec![link(0, 1, 1)]);
-        assert_eq!(
-            c.fly_route(HullType::Tiny, (WEST, EAST, 0.), past_the_wall),
-            None
-        );
+        assert_eq!(way(&mut c, EAST, 0.), None);
     }
 
     #[test]
     fn no_graph_and_a_wall_is_no_route() {
         let mut c = Controller::new(None, NavRestrictions::default());
-        assert_eq!(
-            c.fly_route(HullType::Tiny, (WEST, EAST, 0.), past_the_wall),
-            None
-        );
+        assert_eq!(way(&mut c, EAST, 0.), None);
     }
 
     #[test]
     fn nodes_with_no_clear_leg_are_not_entered() {
         let mut c = controller(over_the_wall(), vec![link(0, 1, MOVE_FLY)]);
         let sealed = |a: Vec3, b: Vec3| if a == WEST { 0. } else { past_the_wall(a, b) };
-        assert_eq!(c.fly_route(HullType::Tiny, (WEST, EAST, 0.), sealed), None);
+        let leg = (WEST, EAST, 0.);
+        let way = c.fly_route(HullType::Tiny, leg, sealed, |_, _| true);
+        assert_eq!(way, None);
     }
 
     #[test]
@@ -279,12 +287,35 @@ mod tests {
             node(-60., 900.),
             node(60., 900.),
         ];
-        let links = vec![link(2, 3, MOVE_FLY), link(0, 1, MOVE_FLY)];
-        let mut c = controller(nodes, links);
-        let way = c
-            .fly_route(HullType::Tiny, (WEST, EAST, 0.), past_the_wall)
-            .unwrap();
-        assert!(way.iter().all(|p| p.y <= 200.), "{way:?}");
+        let around = [
+            link(0, 2, MOVE_FLY),
+            link(2, 3, MOVE_FLY),
+            link(3, 1, MOVE_FLY),
+        ];
+        let mut links = around.to_vec();
+        links.push(link(0, 1, MOVE_FLY));
+        let short = way(&mut controller(nodes.clone(), links), EAST, 0.).unwrap();
+        assert!(short.iter().all(|p| p.y <= 200.), "{short:?}");
+        let long = way(&mut controller(nodes, around.to_vec()), EAST, 0.).unwrap();
+        assert_eq!(long.len(), 5);
+    }
+
+    #[test]
+    fn only_the_nearest_node_a_point_can_use_serves_it() {
+        // The pair further off is linked; the nearer one leads nowhere.
+        let nodes = vec![
+            node(-60., 200.),
+            node(60., 200.),
+            node(-60., 900.),
+            node(60., 900.),
+        ];
+        let blind_end = Link {
+            source: 0,
+            destination: 0,
+            accepted_move_types: [MOVE_FLY; 10],
+        };
+        let links = vec![link(2, 3, MOVE_FLY), blind_end];
+        assert_eq!(way(&mut controller(nodes, links), EAST, 0.), None);
     }
 
     #[test]
@@ -292,30 +323,46 @@ mod tests {
         let mut only_human = link(0, 1, 0);
         only_human.accepted_move_types[HullType::Human.index()] = MOVE_FLY;
         let mut c = controller(over_the_wall(), vec![only_human]);
-        assert_eq!(
-            c.fly_route(HullType::Tiny, (WEST, EAST, 0.), past_the_wall),
-            None
-        );
-        assert!(c
-            .fly_route(HullType::Human, (WEST, EAST, 0.), past_the_wall)
-            .is_some());
+        assert_eq!(way(&mut c, EAST, 0.), None);
+        let leg = (WEST, EAST, 0.);
+        let human = c.fly_route(HullType::Human, leg, past_the_wall, seen_past_the_wall);
+        assert!(human.is_some());
+    }
+
+    /// Two linked nodes west of the wall and a goal 30 units past it, so that each leg from them
+    /// is obstructed for about 31 units.
+    fn behind_the_wall() -> (Controller, Vec3) {
+        let nodes = vec![node(-60., -20.), node(-60., 20.)];
+        let c = controller(nodes, vec![link(0, 1, MOVE_FLY)]);
+        (c, Vec3::new(30., 0., 0.))
     }
 
     #[test]
     fn the_last_leg_may_be_blocked_within_the_goal_tolerance() {
-        // Two linked nodes west of the wall; the goal 30 units past it, so each leg from them is
-        // obstructed for about 31 units.
-        let nodes = vec![node(-60., -20.), node(-60., 20.)];
-        let mut c = controller(nodes, vec![link(0, 1, MOVE_FLY)]);
-        let goal = Vec3::new(30., 0., 0.);
-        let way = |c: &mut Controller, tolerance| {
-            c.fly_route(HullType::Tiny, (WEST, goal, tolerance), past_the_wall)
+        let (mut c, goal) = behind_the_wall();
+        // The gap in the wall lets a look through, not the body.
+        let mut way = |tolerance| {
+            let leg = (WEST, goal, tolerance);
+            c.fly_route(HullType::Tiny, leg, past_the_wall, |_, _| true)
         };
-        assert_eq!(way(&mut c, 0.), None);
-        assert_eq!(way(&mut c, 20.), None);
-        let way = way(&mut c, 128.).unwrap();
+        assert_eq!(way(0.), None);
+        assert_eq!(way(20.), None);
+        let way = way(128.).unwrap();
         assert_eq!(way.last(), Some(&goal));
         assert!(way[..way.len() - 1].iter().all(|p| p.x == -60.), "{way:?}");
+    }
+
+    #[test]
+    fn nothing_solid_may_stand_between_a_goal_and_its_node_however_near_the_flight_comes() {
+        let (mut c, goal) = behind_the_wall();
+        assert_eq!(way(&mut c, goal, 128.), None);
+    }
+
+    #[test]
+    fn a_node_too_far_off_serves_nobody() {
+        let nodes = vec![node(-1600., 200.), node(60., 200.)];
+        let mut c = controller(nodes, vec![link(0, 1, MOVE_FLY)]);
+        assert_eq!(way(&mut c, EAST, 0.), None);
     }
 
     fn line_of_nodes(count: usize) -> Controller {

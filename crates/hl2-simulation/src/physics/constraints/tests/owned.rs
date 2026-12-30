@@ -364,3 +364,23 @@ fn owned_breakable_constraints_hold_by_themselves() {
         }
     }
 }
+
+/// d1_trainstation_01's passengers put down cases that a point_template holds until then.
+#[test]
+#[ignore = "requires an installed owned HL2 copy"]
+fn owned_suitcases_appear_asleep() {
+    let mut map = load("d1_trainstation_01");
+    let cases = ["luggage_phys2", "luggage_phys"].map(|name| map.id(name));
+    map.run(5);
+    for template in ["template_luggage_phys2", "template_luggage_phys"] {
+        map.scene.send_named(template, "ForceSpawn", "", 0.);
+    }
+    for _ in 0..60 {
+        map.run(1);
+        for id in cases {
+            let body = map.body(id);
+            assert!(!body.is_enabled() || body.is_sleeping());
+        }
+    }
+    assert!(cases.iter().all(|&id| map.body(id).is_enabled()));
+}

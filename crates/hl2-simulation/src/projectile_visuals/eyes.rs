@@ -5,7 +5,6 @@ use crate::ai::manhack::{
     GLOW_BRIGHTNESS, GLOW_COLOR, GLOW_SCALE, GLOW_SPRITE, STUNNED_COLOR, STUNNED_SCALE,
 };
 use crate::ai::scanner::flash::EyeFlare;
-use crate::env_lightglow::Sight;
 use crate::physics::Physics;
 use glam::Vec3;
 
@@ -60,23 +59,14 @@ impl ProjectileVisuals {
             .iter()
             .filter(|f| f.sprite == combine_camera::GLOW_SPRITE)
         {
-            let (seen, active) = self.camera_visibility.entry(flare.entity).or_default();
-            *active = true;
-            seen.prepare(1);
-            let mut sight = Sight {
-                seen,
-                elapsed,
-                refresh,
-                open: &open,
-            };
-            // CSprite's default proxy radius and the square lens sprite's aspect ratio.
-            let fraction = sight.of(0, flare.at, 2., 1.);
+            // CSprite's default proxy radius.
+            let (proxy, frame) = ((flare.at, 2.), (elapsed, refresh));
+            let fraction = self.lenses_seen.of(flare.entity, proxy, frame, &open);
             if fraction > 0. {
                 self.eye_quad(axes, flare, dimmed(flare.eye.color, fraction));
             }
         }
-        self.camera_visibility
-            .retain(|_, (_, active)| std::mem::take(active));
+        self.lenses_seen.end_frame();
         self.eye_flares = flares;
     }
 
@@ -106,7 +96,7 @@ impl ProjectileVisuals {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::{combine_camera, EyeFlare, Physics, ProjectileVisuals};
     use crate::ai::scanner::flash::{Eye, EYE_SPRITE};
     use crate::projectile_visuals::Sprite;
@@ -114,7 +104,8 @@ mod tests {
 
     const AXES: (Vec3, Vec3) = (Vec3::Y, Vec3::Z);
 
-    fn camera() -> (ProjectileVisuals, EyeFlare) {
+    /// Visuals whose sprites are plain white squares of 64 texels.
+    pub fn with_sprites(names: &[&str]) -> ProjectileVisuals {
         let mut visuals = ProjectileVisuals::empty();
         let sprite = Sprite {
             orientation: crate::env_sprite::Orientation::Parallel,
@@ -130,13 +121,18 @@ mod tests {
             look: Default::default(),
             ignore_z: false,
         };
-        for name in [
+        for name in names {
+            visuals.sprites.insert((*name).into(), sprite.clone());
+        }
+        visuals
+    }
+
+    fn camera() -> (ProjectileVisuals, EyeFlare) {
+        let mut visuals = with_sprites(&[
             combine_camera::GLOW_SPRITE,
             combine_camera::FLASH_SPRITE,
             EYE_SPRITE,
-        ] {
-            visuals.sprites.insert(name.into(), sprite.clone());
-        }
+        ]);
         let light = EyeFlare {
             entity: 7,
             at: Vec3::X * 100.,

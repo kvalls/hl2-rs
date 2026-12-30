@@ -87,6 +87,7 @@ impl Physics {
         }
         if how.asleep {
             body.sleep();
+            self.leave_asleep(handle);
         } else {
             body.wake_up(true);
         }

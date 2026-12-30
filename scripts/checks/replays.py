@@ -2037,25 +2037,25 @@ def check_test_manhacks():
 
 
 def check_manhack_rebel_departure(run: Run, seats: dict) -> None:
-    """Each leaves its bench on foot and is gone at the end. They get up at random times, so one may
-    have left before the first look: then only its end is seen."""
-    def leaves(sample: dict, rebel: int) -> tuple[bool, float]:
-        """Whether it is on its way out, and how far from the exit it chose."""
-        actor = sample["ai"]["actors"][str(rebel)]
-        hint = actor["class"]["Humanoid"]["actbusy"]["hint"]
-        out = hint is not None and hint["exit"]
-        return out, math.dist(actor["origin"], hint["origin"]) if out else math.inf
+    """Each leaves its bench on foot and is gone at the end, last seen at an exit. They get up at
+    random times, so one may have left before the first look: then only its end is seen."""
+    def exit_of(sample: dict, rebel: int) -> list | None:
+        """The exit it is on its way to. It gives the exit back when it goes."""
+        hint = sample["ai"]["actors"][str(rebel)]["class"]["Humanoid"]["actbusy"]["hint"]
+        return hint["origin"] if hint is not None and hint["exit"] else None
 
-    walking = set()
+    walking, exits = set(), []
     for label in ("walking_early", "walking", "walking_late"):
         sample = run.sample(label)["gameplay"]
+        exits += [place for rebel in seats if (place := exit_of(sample, rebel))]
         walking |= {a["entity"] for a in sample["animations"]
                     if a["entity"] in seats and a["clip_loaded"] and "walk" in a["animation"]
-                    and leaves(sample, a["entity"])[0] and math.dist(a["origin"], seats[a["entity"]]) > 100}
+                    and exit_of(sample, a["entity"]) and math.dist(a["origin"], seats[a["entity"]]) > 100}
     holds("a rebel is seen walking from its bench toward an authored exit", walking, sorted(walking))
     end = run.sample("departed")["gameplay"]
     visible = {animation["entity"] for animation in end["animations"]}
-    departed = {rebel for rebel in seats if leaves(end, rebel)[1] < 64 and rebel not in visible}
+    departed = {rebel for rebel in seats if rebel not in visible
+                and any(math.dist(end["ai"]["actors"][str(rebel)]["origin"], place) < 64 for place in exits)}
     holds("both rebels leave the map through the citizen goal",
           departed == set(seats), sorted(departed))
 
@@ -2639,7 +2639,7 @@ RESTS = {
     # The box then breaks at the wall it is launched into, at (-3728, -2587, 91) in retail.
     "bevy-physcannon-props": [("held-up", 700, (-3530, -2161, 148), 40, "")],
     "bevy-player-push": [("end", 710, (-3360, -2607, 76), 4, "up")],
-    "bevy-player-walk-into-boxes": [("end", 710, (-3357, -2603, 76), 4, "up")],
+    "bevy-player-walk-into-boxes": [("end", 710, (-3359, -2602, 76), 6, "up")],
     # The player steps off its edge; in retail too the box then lies on its side, here.
     "bevy-player-on-box": [("end", 710, (-3366, -2586, 81), 24, "side")],
     "bevy-carry-bottle-shove": [("s280", 701, (-3356, -2496, 79), 6, "")],

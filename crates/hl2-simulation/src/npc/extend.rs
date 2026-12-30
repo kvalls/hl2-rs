@@ -307,8 +307,7 @@ impl Controller {
     }
     fn extend_graph<W: NpcCollisionWorld>(&mut self, world: &W) {
         if let Some(extension) = self.extension.as_mut() {
-            let doors: Vec<usize> = self.doors.union(&self.door_parts).copied().collect();
-            extension.step(world, &doors);
+            extension.step(world, &self.doors.with_parts());
         }
     }
 }

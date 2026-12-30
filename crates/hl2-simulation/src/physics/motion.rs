@@ -367,19 +367,6 @@ impl Physics {
         }
     }
 
-    /// IPhysicsObject::Wake and Sleep.
-    pub fn rest_object(&mut self, id: usize, rest: bool) {
-        let body = self
-            .dynamic
-            .get(&id)
-            .and_then(|body| self.bodies.get_mut(*body));
-        match (body, rest) {
-            (Some(body), true) => body.sleep(),
-            (Some(body), false) => body.wake_up(true),
-            (None, _) => {}
-        }
-    }
-
     /// CBreakableProp::StickAtPosition: teleport to `position`, EnableMotion(false),
     /// SF_PHYSPROP_ENABLE_ON_PHYSCANNON and COLLISION_GROUP_DEBRIS; `save` is the
     /// position before the embed, where EnableMotion puts it back.
