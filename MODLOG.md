@@ -20,8 +20,10 @@
   session: with starts a few tenths of a unit apart the released build tips it in 1 of 7, this one in 0 of 7, so the check
   had passed by luck. The same starts in the retail game: 3 of 5 tip, 2 stand. `walk_d1_canals_01`: the player died in a fight, as in some runs of the released build.
   `background_fov` fails among three jobs. With the package of the final code all 114 pass; `test_manhacks` failed once
-  while the PC also compiled and passed alone. A step of the game costs what it did (1.294 ms, before 1.295;
-  `player-on-box`, Ryzen 7 3700X, RTX 3070, five runs of each build in turn).
+  while the PC also compiled and passed alone. A step of the game costs what it did: 1.26 ms, with
+  session 100's code 1.31; physics 0.25, before 0.26 (`player-on-box`, Ryzen 7 3700X, RTX 3070, 8 runs of each build in
+  turn). Session 100's impacts one at a time had raised the physics there from 0.22 to 0.26 ms. The cost while a strider
+  walks: **not tested**.
 - **Still broken or not tested** — Retail's box slides 4 to 8 units along under the walking player before it tips; ours
   hardly moves. The strider has no enemy, does not shoot and cannot be hurt. In retail's recording it stood 4.6 s at its
   second corner without a way on; ours walks on. Its dust and shaking ground were not compared, and its feet are not
