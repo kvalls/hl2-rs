@@ -179,16 +179,17 @@ fn a_thrown_box_does_not_pass_a_thin_wall() {
         let start = (Vec3::new(0., 0., 60.), Vec3::X * velocity);
         let body = object(&mut physics, (0, 10.), (cube(6.), (0.8, 0.25)), start);
         physics.bodies[body].set_angvel(Vec3::new(1., 2., 0.5) * spin, true);
-        let mut hit: Option<PhysicsCollision> = None;
+        let mut hit: Option<(PhysicsCollision, f32)> = None;
         for _ in 0..60 {
             physics.tick(DT);
-            hit = hit.or(physics.resolved_collisions.first().cloned());
+            let first = physics.resolved_collisions.first().cloned();
+            hit = hit.or(first.map(|first| (first, speed(&physics, body).x)));
             let x = physics.bodies[body].translation().x / SCALE;
             assert!(x < 100., "{velocity} {spin}: at {x}");
         }
-        let hit = hit.expect("it meets the wall");
+        let (hit, after) = hit.expect("it meets the wall");
         assert!(hit.speed > velocity * 0.8, "{velocity} {spin}: {hit:?}");
-        assert!(speed(&physics, body).x < 0., "{velocity} {spin}");
+        assert!(after < 0., "{velocity} {spin}: {after} after {hit:?}");
     }
 }
 
@@ -208,4 +209,67 @@ fn a_ball_hands_its_speed_on_to_one_that_waits() {
         first.abs() < 4. && (second - 200.).abs() < 4.,
         "{first} {second}"
     );
+}
+
+/// A prop that `prop_physics_create` dropped upright on the tiles of d1_trainstation_02 in the
+/// retail game.
+struct Dropped {
+    model: &'static str,
+    /// Of its origin above the floor.
+    start: f32,
+    /// Ticks after the landing, the origin's height and how far it leans over (degrees).
+    seen: [(usize, f32, f32); 3],
+}
+
+const DROPPED: [Dropped; 3] = [
+    Dropped {
+        model: "models/props_junk/popcan01a.mdl",
+        start: 120.47,
+        seen: [(1, 5.375, 21.6), (5, 8.09, 67.7), (9, 8.62, 113.8)],
+    },
+    Dropped {
+        model: "models/props_c17/oildrum001.mdl",
+        start: 116.34,
+        seen: [(1, 2.06, 5.7), (8, 8.41, 29.2), (16, 11.91, 55.8)],
+    },
+    Dropped {
+        model: "models/props_junk/wood_crate001a.mdl",
+        start: 123.94,
+        seen: [(1, 21.16, 0.6), (5, 22.34, 2.9), (9, 21.53, 2.8)],
+    },
+];
+
+#[test]
+#[ignore = "requires an installed owned HL2 copy"]
+fn owned_props_that_land_upright_tip_over_as_in_the_retail_game() {
+    let vfs = source_assets::vpk::Vfs::mount(&source_assets::install::discover().unwrap()).unwrap();
+    for Dropped { model, start, seen } in DROPPED {
+        let mut world = World {
+            surface_materials: source_assets::surfaceprops::read(&vfs).unwrap(),
+            ..Default::default()
+        };
+        source_assets::models::append_model_physics(&mut world, &vfs, model).unwrap();
+        // Tiles, and air.
+        let mut physics = floor((0.8, 0.3));
+        physics.air_density = crate::drag::AIR_DENSITY;
+        let (key, start) = (format!("{model}#0"), Vec3::Z * start);
+        let (still, upright) = (Vec3::ZERO, glam::Quat::IDENTITY);
+        let body = physics.add_prop_body(&world, &key, still, start, upright, still, still);
+        while physics.resolved_collisions.is_empty() {
+            physics.tick(DT);
+        }
+        let mut row = 0;
+        for (at, height, lean) in seen {
+            while row < at {
+                physics.tick(DT);
+                row += 1;
+            }
+            let pose = physics.bodies[body].position();
+            let up = (pose.rotation * Vec3::Z).z.clamp(-1., 1.);
+            let own = (pose.translation.z / SCALE, up.acos().to_degrees());
+            println!("{model} after {at} ticks: {own:?}, retail {height} {lean}");
+            assert!((own.0 - height).abs() < 0.6, "{model} {at}: {own:?}");
+            assert!((own.1 - lean).abs() < 5., "{model} {at}: {own:?}");
+        }
+    }
 }

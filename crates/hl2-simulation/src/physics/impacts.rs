@@ -11,7 +11,7 @@ use glam::{Mat3, Quat, Vec3};
 use rapier3d::parry::query;
 use rapier3d::prelude::{
     Collider, ColliderHandle, ColliderSet, ContactData, ContactManifold, ContactPair,
-    ModifiableManifold, Pose, RigidBody, RigidBodyHandle, RigidBodySet, SolverContact,
+    ModifiableManifold, Pose, RigidBody, RigidBodyHandle, RigidBodySet, Shape, SolverContact,
     TrackedContact,
 };
 use std::collections::{HashMap, HashSet};
@@ -163,7 +163,7 @@ impl WorldSideMaterials {
 struct Cast {
     /// Each object's body and its pose as the step began.
     bodies: Vec<(RigidBodyHandle, Pose)>,
-    /// Each contact's colliders.
+    /// The colliders of each pair in the system.
     pairs: Vec<Pair>,
 }
 
@@ -290,6 +290,8 @@ impl<'a> Stage<'a> {
         }
         let strikes = materials.strikes(&physics.bodies, &physics.colliders, pair);
         let sides = [self.side(system, first), self.side(system, second)];
+        system.ready.push(0.);
+        self.cast.pairs.push(pair);
         for manifold in manifolds {
             let normal = -manifold.data.normal;
             for point in &manifold.points {
@@ -312,9 +314,9 @@ impl<'a> Stage<'a> {
                     friction: manifold.data.friction,
                     elasticity: manifold.data.restitution,
                     meets: MEETS,
+                    pair: system.ready.len() - 1,
                     state: if lasts { State::Lasts } else { State::Open },
                 });
-                self.cast.pairs.push(pair);
             }
         }
     }
@@ -336,20 +338,44 @@ impl<'a> Stage<'a> {
 
     /// A contact's normal is from the start of the step: do its shapes meet there now?
     fn look(&self, system: &System, index: usize) -> Look {
-        let (contact, pair) = (&system.contacts[index], self.cast.pairs[index]);
-        let [first, second] = [pair.0, pair.1].map(|c| self.pose(system, c));
+        let contact = &system.contacts[index];
+        let pair = self.cast.pairs[contact.pair];
+        let poses = [pair.0, pair.1].map(|c| self.pose(system, c));
         let shapes = [pair.0, pair.1].map(|c| self.physics.colliders[c].shape());
-        let near = query::contact(&first, shapes[0], &second, shapes[1], AROUND);
-        let Ok(Some(near)) = near else {
+        let Some((places, normal, gap)) = nearest(shapes, poses) else {
             return Look::Misses;
         };
-        let normal = -near.normal1;
-        if near.dist <= contact.meets + NEAR && normal.dot(contact.normal) > ALONG {
+        let here = contact.state != State::Roams && normal.dot(contact.normal) > ALONG;
+        if here && gap <= contact.meets + NEAR {
             Look::Meets
         } else {
-            Look::Elsewhere([near.point1, near.point2], normal)
+            Look::Elsewhere(places, normal)
         }
     }
+}
+
+/// Where two shapes are nearest: the place on each, the normal from the second to the first and
+/// the gap. The library can end in the middle of a face that leans a little, so the outermost
+/// point of each shape is tried too.
+fn nearest(shapes: [&dyn Shape; 2], poses: [Pose; 2]) -> Option<([Vec3; 2], Vec3, f32)> {
+    let near = query::contact(&poses[0], shapes[0], &poses[1], shapes[1], AROUND);
+    let near = near.ok()??;
+    let normal = -near.normal1;
+    let mut best = ([near.point1, near.point2], near.dist);
+    for (side, towards) in [(0, -normal), (1, normal)] {
+        let Some(shape) = shapes[side].as_support_map() else {
+            continue;
+        };
+        let tip = shape.support_point(&poses[side], towards);
+        let foot = shapes[1 - side]
+            .project_point(&poses[1 - side], tip, true)
+            .point;
+        let gap = tip.distance(foot);
+        if gap < best.1 {
+            best = (if side == 0 { [tip, foot] } else { [foot, tip] }, gap);
+        }
+    }
+    Some((best.0, normal, best.1))
 }
 
 impl Physics {
@@ -405,7 +431,7 @@ impl Physics {
     fn tell_impacts(&mut self, cast: &Cast, system: &System, dt: f32) {
         let start = self.time - f64::from(dt);
         let met = system.hits.iter().map(|hit| Meeting {
-            pair: cast.pairs[hit.contact],
+            pair: cast.pairs[system.contacts[hit.contact].pair],
             place: hit.place,
             normal: -system.contacts[hit.contact].normal,
             speed: hit.speed,
@@ -418,10 +444,11 @@ impl Physics {
 
     /// Remembers the contacts that were hit, as places on their colliders.
     fn keep_contacts(&mut self, cast: &Cast, system: &System) {
-        for (contact, &pair) in system.contacts.iter().zip(&cast.pairs) {
+        for contact in &system.contacts {
             if contact.state != State::Struck {
                 continue;
             }
+            let pair = cast.pairs[contact.pair];
             let on = |side: usize, collider: ColliderHandle| {
                 let place = system.place(contact, side, 0.);
                 (self.colliders[collider].position()).inverse_transform_point(place)

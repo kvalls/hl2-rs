@@ -3,8 +3,9 @@
 //! contacts of its objects, and they fly on.
 
 use super::law::Point;
-use crate::physics::SCALE;
+use crate::physics::{limits::limited, SCALE};
 use glam::{Mat3, Quat, Vec3};
+use std::cmp::Ordering;
 
 /// The step of the retail game's physics (s): a contact that closes within it belongs to an impact.
 const STEP: f32 = 0.015;
@@ -12,6 +13,11 @@ const STEP: f32 = 0.015;
 const FAR: f32 = 5.5 * SCALE;
 /// What closes slower than this (m/s) does not.
 const CLOSES: f32 = 1e-4;
+/// Seconds and meters that differ by less are the same.
+const SAME: f32 = 1e-5;
+/// Two shapes that just hit each other and are as near elsewhere meet there after this share of
+/// the time that closes the gap when everything moves as fast as it can.
+const CAREFUL: f32 = 1.2 * 0.9;
 /// An impact goes through this many contacts at most, and all impacts of a step together through
 /// this many: whatever closes after that is left to the next step.
 const MOST: usize = 200;
@@ -41,6 +47,9 @@ pub enum State {
     Lasts,
     /// The same, hit in this step.
     Struck,
+    /// The two shapes just hit each other: where they are nearest is looked up once they can
+    /// meet again, because the contacts of the step's start may leave that place out.
+    Roams,
     /// The shapes pass each other here.
     Passed,
 }
@@ -60,6 +69,8 @@ pub struct Contact {
     pub elasticity: f32,
     /// The gap (m) at which the two meet.
     pub meets: f32,
+    /// Which two shapes these are, in [`System::ready`].
+    pub pair: usize,
     pub state: State,
 }
 
@@ -89,6 +100,8 @@ pub struct Hit {
 pub struct System {
     pub objects: Vec<Object>,
     pub contacts: Vec<Contact>,
+    /// For each two shapes, when (s into the step) they can meet again after they did.
+    pub ready: Vec<f32>,
     pub hits: Vec<Hit>,
     /// Seconds into the step.
     pub now: f32,
@@ -121,6 +134,7 @@ impl Object {
     fn push(&mut self, arm: Vec3, impulse: Vec3) {
         self.velocity += impulse * self.lightness;
         self.spin += self.ease_now() * arm.cross(impulse);
+        (self.velocity, self.spin) = limited(self.velocity, self.spin);
         self.hit = true;
     }
 
@@ -173,17 +187,20 @@ impl System {
     /// Plays a step of `length` seconds. `look` says whether the shapes meet where a contact closes.
     pub fn play(&mut self, length: f32, mut look: impl FnMut(&Self, usize) -> Look) {
         const LOOKS: u32 = 4;
-        let mut looks = vec![0; self.contacts.len()];
+        let mut looks = Vec::new();
         self.list_contacts();
         while let Some((wait, index)) = self.next(length - self.now) {
             if self.strikes >= MOST_IN_ALL {
                 break;
             }
             self.fly(wait);
+            looks.resize(self.contacts.len(), 0);
             looks[index] += 1;
             match look(self, index) {
-                Look::Meets => self.hit(index),
-                Look::Elsewhere(places, normal) if looks[index] < LOOKS => {
+                Look::Meets if self.contacts[index].state == State::Open => self.hit(index),
+                Look::Elsewhere(places, normal)
+                    if looks[index] < LOOKS && !self.known(index, &places) =>
+                {
                     self.aim(index, places, normal);
                 }
                 _ => self.contacts[index].state = State::Passed,
@@ -217,35 +234,93 @@ impl System {
             };
         }
         self.contacts[index].normal = normal;
+        self.contacts[index].state = State::Open;
     }
 
-    /// How soon the next contact closes within `left` seconds, and which.
+    /// Whether the place that was looked up belongs to another contact of the two shapes.
+    fn known(&self, index: usize, places: &[Vec3; 2]) -> bool {
+        const CLOSE: f32 = SCALE;
+        let looked_up = &self.contacts[index];
+        looked_up.state == State::Roams
+            && self.contacts.iter().any(|contact| {
+                contact.pair == looked_up.pair
+                    && !matches!(contact.state, State::Passed | State::Roams)
+                    && self.place(contact, 0, 0.).distance_squared(places[0]) < CLOSE * CLOSE
+            })
+    }
+
+    /// Lets the two shapes of a contact that was hit meet wherever they are nearest next.
+    fn roam(&mut self, contact: Contact) {
+        let pair = contact.pair;
+        let roams = |other: &Contact| other.pair == pair && other.state == State::Roams;
+        if self.contacts.iter().any(roams) {
+            return;
+        }
+        for object in contact.objects.into_iter().flatten() {
+            self.of[object].push(self.contacts.len());
+        }
+        self.contacts.push(Contact {
+            state: State::Roams,
+            ..contact
+        });
+    }
+
+    /// How soon the next contact closes within `left` seconds, and which: of several at the same
+    /// time the lowest, and of several as low the outermost, which is a corner.
     fn next(&self, left: f32) -> Option<(f32, usize)> {
         let contacts = self.contacts.iter().enumerate();
-        let open = contacts.filter(|(_, contact)| contact.state == State::Open);
-        open.filter_map(|(index, contact)| Some((self.meets(contact, left)?, index)))
-            .min_by(|a, b| a.0.total_cmp(&b.0))
+        let meeting = contacts.filter_map(|(index, contact)| {
+            let (wait, gap) = match contact.state {
+                State::Open => {
+                    let wait = self.meets(contact, left)?;
+                    (wait, self.gap(contact, wait))
+                }
+                State::Roams => (self.waits(contact, left)?, f32::MIN),
+                _ => return None,
+            };
+            let out = [0, 1].map(|side| self.arm(contact, side).length_squared());
+            let order = [
+                (wait / SAME).round(),
+                (gap / SAME).round(),
+                -out[0] - out[1],
+            ];
+            Some((order, wait, index))
+        });
+        let sooner = |a: &[f32; 3], b: &[f32; 3]| {
+            let mut each = a.iter().zip(b).map(|(a, b)| a.total_cmp(b));
+            each.find(|order| order.is_ne()).unwrap_or(Ordering::Equal)
+        };
+        let next = meeting.min_by(|a, b| sooner(&a.0, &b.0));
+        next.map(|(_, wait, index)| (wait, index))
+    }
+
+    /// How soon two shapes that hit each other can meet again within `left` seconds.
+    fn waits(&self, contact: &Contact, left: f32) -> Option<f32> {
+        let wait = (self.ready[contact.pair] - self.now).max(0.);
+        (wait < left).then_some(wait)
     }
 
     /// The gap is close to straight in so short a time, so a few false positions find its end.
     fn meets(&self, contact: &Contact, left: f32) -> Option<f32> {
         let gap = |ahead| self.gap(contact, ahead) - contact.meets;
         let (mut open, mut shut) = ((0., gap(0.)), (left, gap(left)));
-        if open.1 <= 0. {
-            return (self.closing(contact) > CLOSES).then_some(0.);
+        if open.1 <= SAME {
+            let closes = self.closing(contact) > CLOSES;
+            return self.waits(contact, left).filter(|_| closes);
         }
         if shut.1 > 0. {
             return None;
         }
+        let mut at = left;
         for _ in 0..8 {
-            let at = open.0 + (shut.0 - open.0) * open.1 / (open.1 - shut.1);
+            at = open.0 + (shut.0 - open.0) * open.1 / (open.1 - shut.1);
             let gap = gap(at);
-            *(if gap > 0. { &mut open } else { &mut shut }) = (at, gap);
             if gap.abs() < 1e-6 {
                 break;
             }
+            *(if gap > 0. { &mut open } else { &mut shut }) = (at, gap);
         }
-        Some(shut.0)
+        Some(at)
     }
 
     /// Solves the impact at contact `first`, then those of the other contacts of its objects
@@ -279,6 +354,12 @@ impl System {
             }
             next = self.worst(&joined);
         }
+        let fastest = |side| {
+            let (velocity, spin) = self.motion(&contact, side);
+            velocity.length() + spin.length() * self.arm(&contact, side).length()
+        };
+        let speeds = (fastest(0) + fastest(1)).max(CLOSES);
+        self.ready[contact.pair] = self.now + CAREFUL * contact.meets / speeds;
         self.hits.push(Hit {
             contact: first,
             time: self.now,
@@ -287,6 +368,7 @@ impl System {
             before,
             after: motions(self),
         });
+        self.roam(contact);
     }
 
     /// The lasting contact of these objects that closes most.
@@ -358,6 +440,7 @@ mod tests {
             friction: 0.5,
             elasticity,
             meets: 0.,
+            pair: 0,
             state: State::Open,
         }
     }
@@ -367,6 +450,7 @@ mod tests {
         let mut system = System {
             objects: vec![object(Vec3::Z * 0.02, Vec3::NEG_Z * 4.)],
             contacts: vec![on_floor(Vec3::ZERO, 0.25)],
+            ready: vec![0.],
             ..Default::default()
         };
         system.play(0.015, |_, _| Look::Meets);
@@ -379,12 +463,37 @@ mod tests {
     }
 
     #[test]
+    fn a_turning_corner_strikes_when_it_gets_there() {
+        // It swings down to the floor, slower and slower or faster and faster.
+        for (arm, spin) in [
+            (Vec3::new(1., 0., 0.3), 20.),
+            (Vec3::new(1., 0., -0.3), 20.),
+        ] {
+            let mut turning = object(Vec3::Z * (0.1 - arm.z), Vec3::ZERO);
+            turning.spin = Vec3::Y * spin;
+            let mut system = System {
+                objects: vec![turning],
+                contacts: vec![on_floor(arm, 0.)],
+                ready: vec![0.],
+                ..Default::default()
+            };
+            let mut gap = f32::MAX;
+            system.play(0.015, |system, index| {
+                gap = system.gap(&system.contacts[index], 0.);
+                Look::Misses
+            });
+            assert!(gap.abs() < 1e-5, "{gap} at {arm}");
+        }
+    }
+
+    #[test]
     fn a_box_that_lands_flat_does_not_start_to_spin() {
         let corners = [(1., 1.), (1., -1.), (-1., 1.), (-1., -1.)];
         let arms = corners.map(|(x, y)| Vec3::new(x, y, -1.) * 0.2);
         let mut system = System {
             objects: vec![object(Vec3::Z * 0.21, Vec3::NEG_Z * 3.)],
             contacts: arms.map(|arm| on_floor(arm, 0.04)).to_vec(),
+            ready: vec![0.],
             ..Default::default()
         };
         system.play(0.015, |_, _| Look::Meets);
@@ -404,6 +513,7 @@ mod tests {
             friction: 0.,
             elasticity: 1.,
             meets: 0.,
+            pair: a,
             state,
         };
         let mut system = System {
@@ -413,6 +523,7 @@ mod tests {
                 object(at(0.41), Vec3::ZERO),
             ],
             contacts: vec![touch(0, State::Open), touch(1, State::Lasts)],
+            ready: vec![0.; 2],
             ..Default::default()
         };
         system.play(0.015, |_, _| Look::Meets);
@@ -431,6 +542,7 @@ mod tests {
             let mut system = System {
                 objects: vec![object(Vec3::Z * 0.02, Vec3::new(1., 0., -4.))],
                 contacts: vec![on_floor(Vec3::ZERO, 0.25)],
+                ready: vec![0.],
                 ..Default::default()
             };
             system.play(0.015, |system, _| match answer {
@@ -474,6 +586,7 @@ mod tests {
                 ..object(Vec3::ZERO, Vec3::new(-0.32625, -3.32132, -2.46028))
             }],
             contacts: contacts.to_vec(),
+            ready: vec![0.],
             ..Default::default()
         };
         system.list_contacts();
@@ -483,5 +596,111 @@ mod tests {
         let spin = Vec3::new(-3.79388, -0.24576, 3.10685);
         assert!(object.velocity.distance(velocity) < 0.01, "{object:?}");
         assert!(object.spin.distance(spin) < 0.1, "{object:?}");
+    }
+
+    /// Something with a round or square rim that falls upright: what the retail game showed.
+    struct Drop {
+        /// Points of the rim, its radius and how far below the center it is (units).
+        rim: (usize, f32, f32),
+        mass: f32,
+        /// Per kilogram (square units).
+        inertia: [f32; 3],
+        elasticity: f32,
+        friction: f32,
+        speed: f32,
+        /// After the landing, units/s and degrees/s.
+        velocity: [f32; 3],
+        spin: [f32; 3],
+    }
+
+    const CAN: Drop = Drop {
+        rim: (6, 1.89, 3.4),
+        mass: 1.,
+        inertia: [3.92, 3.92, 1.06],
+        elasticity: 0.297,
+        friction: 0.24,
+        speed: 371.8,
+        velocity: [-96., 0., 74.7],
+        spin: [0., -767.7, 0.],
+    };
+    const BARREL: Drop = Drop {
+        rim: (16, 14., 22.5),
+        mass: 30.,
+        inertia: [176.2, 176.2, 67.5],
+        elasticity: 0.03,
+        friction: 0.64,
+        speed: 364.,
+        velocity: [-98.8, 0., 79.],
+        spin: [0., -225.6, 0.],
+    };
+    const CRATE: Drop = Drop {
+        rim: (4, 28.2, 19.82),
+        inertia: [185.7, 186.6, 187.1],
+        speed: 339.3,
+        velocity: [-14.4, 0., 50.5],
+        spin: [0., 37.3, 0.],
+        ..BARREL
+    };
+
+    impl Drop {
+        fn arm(&self, point: usize) -> Vec3 {
+            let (points, radius, below) = self.rim;
+            let around = std::f32::consts::TAU * point as f32 / points as f32;
+            (Vec3::new(around.cos(), around.sin(), 0.) * radius - Vec3::Z * below) * SCALE
+        }
+
+        /// The system after the landing when `known` points of the rim are contacts from the start.
+        fn lands(&self, known: usize) -> System {
+            let inertia = Vec3::from(self.inertia) * self.mass * SCALE * SCALE;
+            let above = Vec3::Z * (self.rim.2 + 0.25) * SCALE;
+            let contact = |point| Contact {
+                friction: self.friction,
+                meets: 0.25 * SCALE,
+                ..on_floor(self.arm(point), self.elasticity)
+            };
+            let mut system = System {
+                objects: vec![Object {
+                    lightness: Vec3::splat(1. / self.mass),
+                    ease: Mat3::from_diagonal(inertia.recip()),
+                    ..object(above, Vec3::NEG_Z * self.speed * SCALE)
+                }],
+                contacts: (0..known).map(contact).collect(),
+                ready: vec![0.],
+                ..Default::default()
+            };
+            system.play(0.01, |system, index| {
+                if system.contacts[index].state != State::Roams {
+                    return Look::Meets;
+                }
+                let places =
+                    (0..self.rim.0).map(|point| system.objects[0].place(self.arm(point), 0.));
+                let lowest = places.min_by(|a, b| a.z.total_cmp(&b.z)).unwrap();
+                Look::Elsewhere([lowest, lowest.with_z(0.)], Vec3::Z)
+            });
+            system
+        }
+    }
+
+    /// One point of the rim strikes, then the one across, and what is left throws the barrel
+    /// over; also when the contacts of the step's start leave out the one across.
+    #[test]
+    fn what_lands_flat_tips_over_as_in_the_retail_game() {
+        for drop in [CAN, BARREL, CRATE] {
+            for known in [drop.rim.0, 1] {
+                let system = drop.lands(known);
+                let object = &system.objects[0];
+                assert_eq!(system.hits.len(), 2, "{:?}", system.hits);
+                // Whichever side struck first: it moves away from there, seen as backwards here.
+                let away = -object.velocity;
+                let seen = Quat::from_rotation_z(-away.y.atan2(away.x));
+                let moves = seen * object.velocity / SCALE;
+                let turns = seen * object.spin * 1f32.to_degrees();
+                let off = moves.distance(drop.velocity.into());
+                assert!(off < 5., "{moves} instead of {:?}", drop.velocity);
+                let spin = Vec3::from(drop.spin);
+                let off = turns.distance(spin);
+                assert!(off < 0.04 * spin.length() + 3., "{turns} instead of {spin}");
+            }
+        }
     }
 }

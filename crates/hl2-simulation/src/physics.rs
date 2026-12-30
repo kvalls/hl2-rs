@@ -23,6 +23,7 @@ pub mod hitboxes;
 mod hooks;
 mod hull;
 mod impacts;
+mod limits;
 mod model_colliders;
 pub mod motion;
 pub mod npc_contacts;
@@ -48,6 +49,7 @@ mod waters;
 mod world_brushes;
 pub use collisions::{impact_order, PhysicsCollision};
 use drag_step::drag_geometry;
+pub(crate) use limits::MAX_VELOCITY;
 use pre_step::PreStep;
 use solids::{piece_shape, runtime_piece, solid_masses};
 #[derive(Clone, Copy, Debug, Default)]
@@ -75,9 +77,6 @@ pub struct ProjectileHit {
     pub fraction: f32,
 }
 pub const SCALE: f32 = 1. / 39.37;
-/// k_flMaxVelocity / k_flMaxAngularVelocity (SDK public/vphysics/performance.h).
-pub(crate) const MAX_VELOCITY: f32 = 2000.;
-const MAX_ANGULAR_VELOCITY: f32 = 360. * 10.;
 /// SF_PHYSPROP_ALWAYS_PICK_UP and SF_PHYSBOX_ALWAYS_PICK_UP.
 const ALWAYS_PICK_UP: u32 = 0x10_0000;
 // Retail CGameMovement::PlayerSolidMask(true): NPC-only clip volumes do not
@@ -991,21 +990,7 @@ impl Physics {
         );
         self.time += f64::from(dt);
         self.rest_devices();
-        // physics_performanceparams_t::Defaults (SDK performance.h; CPhysicsHook keeps
-        // them): world-space speed limits of 2000 u/s and 3600 deg/s per object.
-        for (_, body) in self.bodies.iter_mut() {
-            if !body.is_dynamic() || body.is_sleeping() {
-                continue;
-            }
-            let (v, w) = (body.linvel(), body.angvel());
-            let (max_v, max_w) = (MAX_VELOCITY * SCALE, MAX_ANGULAR_VELOCITY.to_radians());
-            if v.length() > max_v {
-                body.set_linvel(v * (max_v / v.length()), false);
-            }
-            if w.length() > max_w {
-                body.set_angvel(w * (max_w / w.length()), false);
-            }
-        }
+        self.limit_speeds();
         self.tell_landing(&mut before);
         self.collect_collisions(&before);
         self.collect_frictions(&before);
