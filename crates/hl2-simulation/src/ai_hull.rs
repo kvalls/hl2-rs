@@ -174,6 +174,7 @@ pub fn eye_height(class: &str) -> f32 {
         "npc_crow" | "npc_pigeon" | "npc_seagull" => crate::ai::bird::EYE_HEIGHT,
         "npc_cscanner" => crate::ai::scanner::EYE_HEIGHT,
         "npc_manhack" => crate::ai::manhack::EYE_HEIGHT,
+        crate::ai::strider::CLASS => crate::ai::strider::EYE_HEIGHT,
         // Neither has eyes in its model: a bullseye has none.
         "npc_helicopter" | "npc_combinedropship" | "npc_bullseye" => 0.,
         _ => 64.,

@@ -65,6 +65,13 @@ fn a_script_sends_it_down_the_street_and_the_last_corner_takes_it_away() {
     assert!(r.scene.states[id].killed);
 }
 
+/// What follows it, like its escort scanner, keeps 64 units over its eyes: level with its body.
+#[test]
+fn its_eyes_hang_under_its_body() {
+    let over = crate::ai_hull::eye_height(CLASS) + 64.;
+    assert!((5. ..15.).contains(&over), "{over}");
+}
+
 /// A walk of two seconds a round, in which two feet come down.
 fn legs() -> Skeleton {
     let foot = |cycle, id| ClipEvent {

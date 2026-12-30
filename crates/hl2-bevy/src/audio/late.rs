@@ -23,6 +23,7 @@ pub(crate) fn class_sound_cues(class: &str) -> Vec<&'static str> {
         "npc_barnacle" => hl2_simulation::ai::barnacle::SOUNDS.to_vec(),
         "npc_crow" | "npc_pigeon" | "npc_seagull" => hl2_simulation::ai::bird::SOUNDS.to_vec(),
         "npc_combinedropship" => hl2_simulation::ai::dropship::sounds::NAMES.to_vec(),
+        "npc_strider" => hl2_simulation::ai::strider::SOUNDS.to_vec(),
         "env_alyxemp" => hl2_simulation::map_effects::energy_cores::TOOL_SOUNDS.to_vec(),
         "npc_manhack" => hl2_simulation::ai::manhack::SOUNDS.to_vec(),
         "npc_cscanner" | "npc_clawscanner" => hl2_simulation::ai::scanner::SOUNDS.to_vec(),
@@ -262,6 +263,8 @@ mod tests {
         );
         let ship = class_sound_cues("npc_combinedropship");
         assert_eq!(ship, hl2_simulation::ai::dropship::sounds::NAMES);
+        let strider = class_sound_cues("npc_strider");
+        assert_eq!(strider, hl2_simulation::ai::strider::SOUNDS);
         let tool = class_sound_cues("env_alyxemp");
         assert_eq!(tool, hl2_simulation::map_effects::energy_cores::TOOL_SOUNDS);
         for class in ["npc_cscanner", "npc_clawscanner"] {

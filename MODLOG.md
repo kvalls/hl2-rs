@@ -13,7 +13,9 @@
   sounds and the times at the corners beside a retail recording of the same walk; pictures from the street. All replays with
   the packaged build of 28521e1b, three at a time.
 - **Result** — The stretches between its corners take 5.2, 8.3, 7.6 and 7.4 s, retail's 5.1, 8.3, 7.6 and 7.1. Three steps
-  take 2.87 s, retail's 2.86. The scanner follows. The first try took the low walk's 1.3 s: the legs went twice too fast.
+  take 2.87 s, retail's 2.86. The first try took the low walk's 1.3 s: the legs went twice too fast. The scanner follows
+  level with its body (`ai_hull::eye_height`: a strider's eyes hang 56 units under its origin), retail's 5 to 15 units over
+  it; at first it flew 125 over it. The route walk's own check found the strider's sounds missing from what a map loads.
   Of 114 replays, 111 passed. `player-on-box`: the box fell back upright instead of tipping over. That is no change of this
   session: with starts a few tenths of a unit apart the released build tips it in 1 of 7, this one in 0 of 7, so the check
   had passed by luck. The same starts in the retail game: 3 of 5 tip, 2 stand. `walk_d1_canals_01`: the player died in a fight, as in some runs of the released build.

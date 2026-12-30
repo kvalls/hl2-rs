@@ -1,4 +1,7 @@
 {
+  "inputs": {
+    "npc_strider.animation:ACT_WALK": "its strider has no model here yet (see models); Episode One comes after Half-Life 2 (owner)"
+  },
   "textures": {
     "infodecal decals/bloodstain_101 at [5210.11, -497.81, -26.7894]: no surface in reach": "Episode One comes after Half-Life 2 (owner); not looked at yet",
     "infodecal decals/glass/shot1 at [5824.56, -658.486, 327.674]: no surface in reach": "Episode One comes after Half-Life 2 (owner); not looked at yet",

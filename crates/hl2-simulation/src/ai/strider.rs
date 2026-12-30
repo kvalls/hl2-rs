@@ -27,6 +27,9 @@ const ALERT: &str = "NPC_Strider.Alert";
 const PAIN: &str = "NPC_Strider.Pain";
 const DEATH: &str = "NPC_Strider.Death";
 const FIRE: &str = "NPC_Strider.FireMinigun";
+/// GetViewOffset while it stands: the mount of its gun hangs 46.4 units under the installed model's
+/// origin at a height of 500, and it stands 10 lower.
+pub const EYE_HEIGHT: f32 = -56.4;
 const FOOTSTEP: &str = "NPC_Strider.Footstep";
 const WHOOSH: &str = "NPC_Strider.Whoosh";
 const CREAK: &str = "NPC_Strider.Creak";
