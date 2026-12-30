@@ -211,6 +211,16 @@ fires, linked physics objects or followers outside the volume.
 
 **d1_canals_01a** (begun, waits for the maps above): the route does not reach the exit yet.
 
+**ep1_citadel_00** (waits until Half-Life 2 is finished; owner, 2026-12-30)
+
+- Its walk ends at step 72 since the impacts of 2026-12-30: the car (#158) that the player punts off the ledge comes to
+  rest on it at (-6957, 5415, -116), he is held up at (-6966, 5354) and falls into the shaft at (-6813, 5504, -1216).
+  Six runs of six ended there; the build before (ac0d5d48) reached the exit in 3 of 7. One or two more punts in the
+  route bring him to steps 79 to 81, then he falls too.
+- Not known: how far the car flies in retail. Record that punt there first, then correct the physics or the route.
+- `walks.UNFINISHED` names the walk, so the suite reports where it ends without failing, and fails as soon as it
+  reaches the exit again. What else a walk is asked for still holds for it.
+
 ## Our build
 
 ```powershell

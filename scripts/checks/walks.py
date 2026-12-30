@@ -17,6 +17,8 @@ ROUTES = Path(__file__).resolve().parents[2] / "test-inputs" / "routes"
 # asked for holds for them too, as far as they come.
 UNFINISHED: dict[str, str] = {
     "d1_canals_01a": "its last canal was not reached yet (docs/playtests.md, Maps)",
+    "ep1_citadel_00": "the car he punts off the ledge stays on it and he falls beside it; Episode One "
+                      "comes after Half-Life 2 (owner, 2026-12-30; docs/playtests.md, Maps)",
 }
 
 

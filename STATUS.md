@@ -1,8 +1,15 @@
 # STATUS
 
+## Session 101
+
+`main` holds session 100's physics since 2026-12-30 (code of 901dc62b: 4206 tests, strict Clippy, 71 gameplay and 34 UI
+replays, 8 of 9 walks, hosted checks green on Windows and macOS). The ninth walk, `ep1_citadel_00`, ends at its ledge
+with it; the owner decided the same day that Episode One waits until Half-Life 2 is finished, so this is a named gap
+(`walks.UNFINISHED`, docs/playtests.md "Maps") and no longer holds anything back.
+
 ## Session 100
 
-`main` holds the joined work of the parallel day (92 to 94, 97 to 99) since 2026-12-30 (ac0d5d48: every local
+`main` held the joined work of the parallel day (92 to 94, 97 to 99) since 2026-12-30 (ac0d5d48: every local
 check and replay, hosted checks on Windows and macOS).
 
 **Impacts of physics objects** are solved one at a time by the retail game's law (docs/DESIGN.md "Impacts one at
@@ -14,9 +21,8 @@ Known and open: a barrel pushed on foot falls behind retail's by 4 to 31 units i
 stuck for 2 to 44 ticks beside the second box of `d1_trainstation_02` in 19 of 121 slightly different walks
 (before the change too); the walk through `ep1_citadel_00` fails with the new impacts every time (6 of 6, at the
 same place), where ac0d5d48 reached the exit in 3 of 7 runs: the car the player punts off the ledge stays on it
-and he steps into the shaft beside it (step 72). Retail's car there is **not tested**. The work stays on
-wip/session100-20261230 until this is settled. Constrained objects, vehicles and ragdolls are still hit the old
-way.
+and he steps into the shaft beside it (step 72). Retail's car there is **not tested**; it waits until Half-Life 2 is
+finished (owner). Constrained objects, vehicles and ragdolls are still hit the old way.
 
 **`d1_trainstation_01`** was played from start to exit in both games and compared from the logs
 (docs/playtests.md "Maps"). The luggage cop no longer gets stuck at a suitcase that leans on him: an NPC's trace
@@ -6443,6 +6449,10 @@ Claude Code desktop, `claude-opus-5-5`. No subagents. New branch `wip/session35-
 - Tests: hl2-simulation 371 (new: settle timing and impact reset; a landed ragdoll rests and an impact wakes it, a forced sleep holds), strict Clippy and fmt clean; hl2-bevy: only the two known release-only should_panic image tests fail (PR #2's, since session 32). Owned suite (HL2_ROOT, --ignored): 63 pass, 0 fail (artifacts/s35/owned-suite.log). Regression artifacts/s35-regression: movement 26/26, weapons 17/17, attention 26/26; finals vs s34-regression: Breen slate 9 px (max 5), the rest identical.
 
 ### Open bugs and issues for future branches (consolidated 2026-10-28, owner request)
+
+After Half-Life 2 is finished (owner, 2026-12-30):
+- `ep1_citadel_00`: the car the player punts off the ledge stays on it since the impacts of 2026-12-30, and the walk ends
+  there (docs/playtests.md "Maps"). First record in retail's Episode One how far the punted car flies.
 
 Session 88 (MODLOG 2026-12-27):
 - `d1_canals_01a`: a `trigger_multiple` whose parent is a moving `func_tracktrain` (`massacre_machinegun_killtrigger`, at

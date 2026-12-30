@@ -1,5 +1,19 @@
 # MODLOG
 
+## 2026-12-30 - Session 101, the Episode One walk waits until Half-Life 2 is finished
+
+- **Agent and model** — Claude Code desktop app, `claude-opus-5-6`.
+- **Changed** — `ep1_citadel_00` stands in `walks.UNFINISHED` with its reason, and as a gap in docs/playtests.md,
+  docs/retail-differences.md and the open list of STATUS.md. No code.
+- **Why** — Its walk ends on the ledge with the impacts of session 100 (6 of 6 runs) and kept them out of `main`. The
+  owner: Episode One is too far off while Half-Life 2 is not finished; record it and leave it for later.
+- **Tested how** — `python3 -m unittest discover -s scripts/checks`, the architecture check. The walk itself was not run
+  again: the six runs of session 100 are of the same code.
+- **Result** — The suite names the place where this walk ends instead of failing for it, and fails once the walk reaches
+  its exit again. Session 100's physics goes into `main`.
+- **Still broken or not tested** — How far the punted car flies in retail.
+- **Next** — The open points of `d1_trainstation_01`.
+
 ## 2026-12-30 - Session 100, a prop that leans on somebody no longer holds them; station 01 walked in both games
 
 - **Agent and model** — Claude Code desktop app, `claude-opus-5-6`.
