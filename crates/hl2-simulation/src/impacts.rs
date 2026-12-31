@@ -38,6 +38,7 @@ struct Located<'a> {
     face: bool,
     center: GVec3,
     normal: GVec3,
+    rotation: glam::Quat,
     scale: f32,
     prop: String,
 }
@@ -423,6 +424,7 @@ impl Impacts {
             face,
             center,
             normal,
+            rotation,
             scale,
             prop,
         })
@@ -597,9 +599,12 @@ impl Impacts {
         // AddDecalToStaticProp: a static prop takes the decal on its drawn mesh along the shot.
         let moved = (direction.filter(|_| physics.static_surfaceprop(&hit).is_some()))
             .and_then(|d| crate::static_prop_decals::on_mesh(world, &hit, d));
+        let direction = direction.unwrap_or(-hit.normal);
         match (moved, located) {
-            (Some(moved), _) => self.add_decal(moved, &material, world, physics, scene),
-            (None, Ok(located)) => self.place_decal(&hit, &material, world, located),
+            (Some(moved), _) => {
+                self.add_decal_along(moved, direction, &material, (world, physics, scene));
+            }
+            (None, Ok(located)) => self.place_decal(&hit, direction, &material, world, located),
             (None, Err(unclippable)) => self.unclippable += usize::from(unclippable),
         }
     }
@@ -668,18 +673,17 @@ impl Impacts {
     /// UTIL_BloodDecalTrace for a TraceBleed hit: a Blood (red) or YellowBlood decal.
     pub fn add_blood(
         &mut self,
-        hit: RayHit,
-        color: crate::gameplay::BloodColor,
+        mark: crate::gameplay::BloodMark,
         world: &World,
         physics: &Physics,
         scene: &Scene,
     ) {
-        let group = match color {
+        let group = match mark.color {
             crate::gameplay::BloodColor::Red => &groups::BLOOD,
             crate::gameplay::BloodColor::Yellow => &groups::YELLOW_BLOOD,
         };
         let material = group[self.pick(group.len())];
-        self.add_decal(hit, material, world, physics, scene);
+        self.add_decal_along(mark.hit, mark.direction, material, (world, physics, scene));
     }
     /// UTIL_DecalTrace: project a loaded decal material onto the surface a trace hit;
     /// NPCs get a studio decal request.
@@ -716,18 +720,27 @@ impl Impacts {
             }
         }
         match self.locate(&hit, world, physics, scene) {
-            Ok(located) => self.place_decal(&hit, material, world, located),
+            Ok(located) => self.place_decal(&hit, direction, material, world, located),
             Err(unclippable) => self.unclippable += usize::from(unclippable),
         }
     }
-    /// A decal of `material` on the surfaces [`Self::locate`] found for `hit`.
-    fn place_decal(&mut self, hit: &RayHit, material: &str, world: &World, located: Located) {
+    /// A decal of `material` on the surfaces [`Self::locate`] found for `hit`; a model takes it
+    /// along `direction`.
+    fn place_decal(
+        &mut self,
+        hit: &RayHit,
+        direction: GVec3,
+        material: &str,
+        world: &World,
+        located: Located,
+    ) {
         let Located {
             surfaces,
             indexed,
             face,
             center,
             normal,
+            rotation,
             scale,
             ..
         } = located;
@@ -755,8 +768,16 @@ impl Impacts {
             [1.; 3]
         };
         let radius = f32::from(texture.image.width) * factor * 0.5 / scale;
-        let (vertices, faces) =
-            surface_index::project(surfaces, index, face, (center, normal), radius);
+        let near = |reach| surface_index::around(surfaces, index, center, reach);
+        let mut faces = overlap::Faces::default();
+        let vertices = if face {
+            let near = near(decals::faces_reach(radius));
+            faces.project(surfaces, near, center, normal, radius)
+        } else {
+            let near = near(modkit_core::studio_decals::reach(radius));
+            let shot = (center, rotation, direction, radius);
+            crate::static_prop_decals::on_model(surfaces, near, shot)
+        };
         if vertices.is_empty() {
             self.unclippable += 1;
             return;

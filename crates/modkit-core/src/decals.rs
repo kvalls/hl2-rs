@@ -136,6 +136,15 @@ pub fn reach(center: Vec3, normal: Vec3, radius: f32) -> (Vec3, Vec3) {
     let half = Vec3::from_array(half) + Vec3::splat(REACH_MARGIN);
     (center - half, center + half)
 }
+/// How far from its center a mark of half-width `radius` can lie on `on_faces`, whichever faces
+/// take it: one that keeps the hit's square (`SAME_TURN`) meets it farther along the hit's normal.
+pub fn faces_reach(radius: f32) -> f32 {
+    let across = radius * std::f32::consts::SQRT_2;
+    let lean = (1. - SAME_TURN * SAME_TURN).sqrt();
+    across.hypot((FACE_DISTANCE + across * lean) / SAME_TURN)
+}
+/// The cosine up to which a face counts as turned like the one that was hit.
+const SAME_TURN: f32 = 0.85;
 /// How near a face's plane has to be to a mark's center to take it (retail engine.dll 0x10151f10
 /// and 0x10152680).
 const FACE_DISTANCE: f32 = 4.;
@@ -187,7 +196,7 @@ pub fn on_faces_with_spans(
         let Some(face) = receiver_normal(p, center) else {
             continue;
         };
-        let own = (face.dot(hit.normal) < 0.85)
+        let own = (face.dot(hit.normal) < SAME_TURN)
             .then(|| Frame::new(center, face, radius))
             .flatten();
         let frame = own.as_ref().unwrap_or(&hit);
@@ -200,36 +209,8 @@ pub fn on_faces_with_spans(
     }
     result
 }
-/// A mark on a model's drawn mesh: only what lies flat in the mark's plane takes it.
-pub fn project(surfaces: &[Surface], center: Vec3, normal: Vec3, radius: f32) -> Vec<DecalVertex> {
-    project_triangles(surfaces, all_triangles(surfaces), center, normal, radius)
-}
-/// `project` on the given (surface, triangle) indices, in their order: the same mark when they
-/// include every triangle `reach` meets.
-pub fn project_triangles(
-    surfaces: &[Surface],
-    triangles: impl IntoIterator<Item = (usize, usize)>,
-    center: Vec3,
-    normal: Vec3,
-    radius: f32,
-) -> Vec<DecalVertex> {
-    let Some(frame) = Frame::new(center, normal, radius) else {
-        return Vec::new();
-    };
-    let mut result = Vec::new();
-    let mut polygon = EMPTY_POLYGON;
-    for (s, t) in triangles {
-        let surface = &surfaces[s];
-        if surface.background {
-            continue;
-        }
-        let len = frame.clip(triangle(surface, t), &mut polygon);
-        frame.push(&polygon, len, frame.normal * 0.06, &mut result);
-    }
-    result
-}
-/// Whether `project_triangles` would put any of a mark on the given triangles of `surface`,
-/// without building it: stops at the first triangle the mark reaches.
+/// Whether a flat mark would lie on any of the given triangles of `surface`: stops at the first
+/// it reaches.
 pub fn touches_triangles(
     surface: &Surface,
     triangles: impl IntoIterator<Item = usize>,
@@ -353,7 +334,7 @@ mod tests {
         }
     }
     #[test]
-    fn impact_is_clipped_at_surface_edge_and_never_spills_to_parallel_wall() {
+    fn a_flat_mark_reaches_only_what_lies_in_its_plane() {
         let surface = Surface {
             flex_source: None,
             background: false,
@@ -372,18 +353,6 @@ mod tests {
                 .collect(),
             indices: vec![0, 1, 2],
         };
-        let vertices = project(
-            std::slice::from_ref(&surface),
-            Vec3::new(1., 1., 0.),
-            Vec3::Z,
-            3.,
-        );
-        assert!(!vertices.is_empty());
-        assert!(vertices.iter().all(|v| v.position.x >= 0.
-            && v.position.y >= 0.
-            && v.position.x + v.position.y <= 10.01
-            && v.uv.min_element() >= -0.001
-            && v.uv.max_element() <= 1.001));
         let touches = |center, normal| {
             let all = 0..surface.indices.len() / 3;
             touches_triangles(&surface, all, center, normal, 0.15)
@@ -392,7 +361,6 @@ mod tests {
         assert!(!touches(Vec3::new(1., 1., 3.), Vec3::Z));
         assert!(!touches(Vec3::new(20., 20., 0.), Vec3::Z));
         assert!(!touches(Vec3::new(1., 1., 0.), Vec3::X));
-        assert!(project(&[surface], Vec3::new(1., 1., 3.), Vec3::Z, 3.).is_empty());
     }
     /// A floor (z = 0) that ends at a wall (x = 0), the wall's back 3 units behind it and another
     /// face 5 units behind.

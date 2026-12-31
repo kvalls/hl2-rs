@@ -37,7 +37,7 @@ pub use player_shadow::ShadowMove;
 mod player_convex;
 mod player_trace;
 mod pre_step;
-mod rays;
+pub(crate) mod rays;
 mod rest;
 mod round_sweep;
 pub mod sensors;

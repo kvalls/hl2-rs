@@ -4,6 +4,7 @@ use super::{
     NPC_GROUP, PICK_GROUPS, PROJECTILE_GROUP, QUERY_GROUPS, RAGDOLL_GROUP, SCALE, SHADOW_GROUP,
 };
 use glam::Vec3;
+use modkit_core::World;
 use rapier3d::prelude::{Group, InteractionGroups, InteractionTestMode, QueryFilter, Ray};
 
 /// Sight lines pass through NPC hulls, model meshes, and studio hitboxes (`NPC_GROUP`), so
@@ -34,6 +35,14 @@ const WORLD: usize = usize::MAX;
 /// ray, also one that leaves the player out.
 pub(super) fn meets(entity: usize, excluded: &[usize]) -> bool {
     entity == WORLD || !excluded.contains(&entity)
+}
+/// StandardFilterRules for a mask without CONTENTS_MONSTER (MASK_SOLID_BRUSHONLY): the world,
+/// static props included, and brush entities stop it; the studio models of NPCs, doors and
+/// props do not.
+pub fn is_brush(world: &World, entity: usize) -> bool {
+    (world.entities.get(entity)).map_or(entity == WORLD, |e| {
+        e.get("model").is_some_and(|m| m.starts_with('*'))
+    })
 }
 
 impl Physics {

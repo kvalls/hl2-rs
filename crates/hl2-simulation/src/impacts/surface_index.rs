@@ -311,32 +311,14 @@ pub(super) fn receiver<'s>(
     nearest
 }
 
-/// `decals::project` or `decals::on_faces` for a located mark, on the triangles near it when
-/// the index applies.
-pub(super) fn project(
+/// The triangles with a part within `reach` of `center`, along each axis.
+pub(super) fn around(
     surfaces: &[Surface],
     index: Option<&SurfaceIndex>,
-    face: bool,
-    (center, normal): (GVec3, GVec3),
-    radius: f32,
-) -> (Vec<decals::DecalVertex>, super::overlap::Faces) {
-    let near = index.map(|i| i.near(decals::reach(center, normal, radius)));
-    let mut faces = super::overlap::Faces::default();
-    let vertices = match (near, face) {
-        (Some(triangles), true) => faces.project(surfaces, triangles, center, normal, radius),
-        (None, true) => faces.project(
-            surfaces,
-            decals::all_triangles(surfaces),
-            center,
-            normal,
-            radius,
-        ),
-        (Some(triangles), false) => {
-            decals::project_triangles(surfaces, triangles, center, normal, radius)
-        }
-        (None, false) => decals::project(surfaces, center, normal, radius),
-    };
-    (vertices, faces)
+    center: GVec3,
+    reach: f32,
+) -> Vec<(usize, usize)> {
+    near_triangles(surfaces, index, (center - reach, center + reach))
 }
 
 /// Baked light (linear) at `point` on the lightmapped face of `surfaces` it lies on.
@@ -428,7 +410,9 @@ fn half(bits: u16) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::static_prop_decals::on_model;
     use glam::Vec2;
+    use modkit_core::studio_decals;
     use modkit_core::{Lightmap, Vertex};
 
     fn quad(surface: &mut Surface, corners: [GVec3; 4]) {
@@ -626,6 +610,9 @@ mod tests {
         let surfaces = surfaces();
         let index = SurfaceIndex::new(&surfaces);
         assert!(index.covers(&surfaces));
+        // The same triangles as models' meshes, which have no baked light.
+        let mut models = surfaces.clone();
+        models.iter_mut().for_each(|s| s.lightmap = None);
         let rgba = (0..16).map(|i| 0x3c00 + i * 64).collect();
         let world = World {
             lightmaps: vec![Lightmap {
@@ -661,19 +648,28 @@ mod tests {
                             received += usize::from(wanted.is_some());
                         }
                         for radius in [2., 6.] {
-                            let mark = |index| {
-                                project(&surfaces, index, false, (center, normal), radius)
-                                    .0
-                                    .iter()
-                                    .map(|v| (v.position, v.uv))
-                                    .collect::<Vec<_>>()
+                            let places = |marks: Vec<decals::DecalVertex>| {
+                                let of = marks.iter().map(|v| (v.position, v.uv));
+                                of.collect::<Vec<_>>()
                             };
-                            assert_eq!(
-                                mark(Some(&index)),
-                                mark(None),
-                                "{center} {normal} {radius}"
-                            );
-                            marked += usize::from(!mark(None).is_empty());
+                            let shot = (center, glam::Quat::IDENTITY, -normal, radius);
+                            let mark = |near| places(on_model(&models, near, shot));
+                            let on_wall = |near| {
+                                let at = (center, normal, radius);
+                                places(decals::on_faces_triangles(
+                                    &surfaces, near, at.0, at.1, at.2,
+                                ))
+                            };
+                            let all: Vec<_> = decals::all_triangles(&surfaces).collect();
+                            let wanted = (mark(all.clone()), on_wall(all));
+                            for index in [Some(&index), None] {
+                                let near = |reach| around(&surfaces, index, center, reach);
+                                let on_models = mark(near(studio_decals::reach(radius)));
+                                let on_walls = on_wall(near(decals::faces_reach(radius)));
+                                let found = (on_models, on_walls);
+                                assert_eq!(found, wanted, "{center} {normal} {radius}");
+                            }
+                            marked += usize::from(!wanted.0.is_empty() && !wanted.1.is_empty());
                         }
                         let light =
                             |index| lightmap_light(&world, &surfaces, index, center, normal);

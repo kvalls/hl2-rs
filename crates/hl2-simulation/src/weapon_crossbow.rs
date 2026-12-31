@@ -4,7 +4,7 @@
 use crate::{
     entities::Scene,
     gameplay::{activity_sequence, duration, play_sound, Inventory, Weapon},
-    physics::{Physics, ProjectileHull, RayHit},
+    physics::{rays::is_brush, Physics, ProjectileHull, RayHit},
     projectiles::{Damage, DamageTarget, Projectile, ProjectileKind, ProjectileSpawn},
 };
 use glam::Vec3;
@@ -403,14 +403,8 @@ const MASK_BLOCKLOS: u32 = 0x4041;
 /// server.dll FUN_1027c0a0, as the SDK): only the world (static props included) and
 /// opaque brush entities; studio models (NPCs, doors, props) are not hit.
 fn blocklos_filter(world: &World, entity: usize) -> bool {
-    world
-        .entities
-        .get(entity)
-        .map_or(entity == usize::MAX, |e| {
-            e.get("model").is_some_and(|m| m.starts_with('*'))
-                && e.get("rendermode")
-                    .is_none_or(|m| m.trim().parse() == Ok(0))
-        })
+    let mode = (world.entities.get(entity)).and_then(|e| e.get("rendermode"));
+    is_brush(world, entity) && mode.is_none_or(|m| m.trim().parse() == Ok(0))
 }
 
 fn flying(bolt: &mut Projectile, scene: &Scene, gravity: f32, dt: f32) -> BoltOutcome {

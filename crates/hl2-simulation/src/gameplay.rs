@@ -1,6 +1,7 @@
 //! Partial HL2 weapon behavior, reconstructed from installed scripts and the singleplayer SDK.
 //! Projectile attacks queue actual moving projectiles, independently of hitscan fire.
 mod ammunition;
+mod bleed;
 mod pickups;
 mod weapon_script;
 use crate::{
@@ -25,6 +26,7 @@ mod rebase;
 mod strip;
 mod suit_zoom;
 mod viewmodel;
+pub use bleed::BloodMark;
 pub use health::{fall_damage, npc_health, npc_max_health, npc_spawn_health};
 pub use hits::{blood_color, breakable_health, bullet_impulse, prop_data_of, BloodColor};
 pub use pickups::PickupEvent;
@@ -301,9 +303,9 @@ pub struct Inventory {
     #[serde(skip)]
     /// Trace hits, club effects when applicable and the shot direction.
     pub impacts: Vec<(crate::physics::RayHit, Option<ClubImpact>, Vec3)>,
-    /// TraceBleed world hits and their blood color this tick.
+    /// This tick's TraceBleed marks.
     #[serde(skip)]
-    pub blood: Vec<(crate::physics::RayHit, BloodColor)>,
+    pub blood: Vec<BloodMark>,
     #[serde(skip)]
     pub projectile_spawns: Vec<ProjectileSpawn>,
     pub previous: String,
@@ -1694,7 +1696,7 @@ pub fn apply_hit(
     melee: bool,
     attacker: HitSource,
     uniform: &mut dyn FnMut() -> f32,
-    blood: &mut Vec<(crate::physics::RayHit, BloodColor)>,
+    blood: &mut Vec<BloodMark>,
 ) -> bool {
     let id = hit.entity;
     let entity = world.entities.get(id);
@@ -1763,15 +1765,15 @@ pub fn apply_hit(
     // CNPC_BaseZombie::TraceAttack: buckshot x 0.625 before the hitgroup multiplier.
     let zombie = crate::ai::zombie::is_zombie_class(e.class());
     let headshot = hit.hitgroup == crate::skill::HITGROUP_HEAD;
-    let damage = if zombie && buckshot {
-        damage * crate::ai::zombie::BUCKSHOT_SCALE
+    let buckshot_scale = if zombie && buckshot {
+        crate::ai::zombie::BUCKSHOT_SCALE
     } else {
-        damage
+        1.
     };
-    let damage = scene
-        .skill
-        .npc_hit_damage(e.class(), damage, hit.hitgroup, buckshot, distance);
-    trace_bleed(physics, world, id, hit, direction, damage, uniform, blood);
+    let damage = damage * buckshot_scale;
+    let damage = (scene.skill).npc_hit_damage(e.class(), damage, hit.hitgroup, buckshot, distance);
+    let shot = (direction, damage);
+    bleed::npc_hit((physics, world), id, hit, shot, uniform, blood);
     // CNPC_BaseZombie::OnTakeDamage_Alive: bullets that missed the head deal half.
     let damage = if zombie && !melee && !buckshot && !headshot {
         damage * crate::ai::zombie::BULLET_DAMAGE_SCALE
@@ -1852,82 +1854,13 @@ pub fn pose_npc_hitboxes(world: &World, scene: &Scene, physics: &mut Physics) {
         },
     );
 }
-/// CBaseEntity::TraceBleed for a bullet/club hit on an NPC: 1/2/4 traces (damage
-/// < 10 / < 25 / more) continuing the shot direction with +/-0.1/0.2/0.3 noise per
-/// axis for 172 units (MASK_SOLID_BRUSHONLY minus grates, ignoring the NPC); each hit
-/// gets a Blood (red) or YellowBlood decal (UTIL_BloodDecalTrace). Mechanical NPCs
-/// do not bleed.
-#[allow(clippy::too_many_arguments)]
-fn trace_bleed(
-    physics: &Physics,
-    world: &World,
-    id: usize,
-    hit: &crate::physics::RayHit,
-    direction: Vec3,
-    damage: f32,
-    uniform: &mut dyn FnMut() -> f32,
-    blood: &mut Vec<(crate::physics::RayHit, BloodColor)>,
-) {
-    let class = world.entities.get(id).map_or("", |e| e.class());
-    let Some(color) = blood_color(class) else {
-        return;
-    };
-    bleed_traces(
-        physics,
-        world,
-        &[id],
-        hit.position,
-        direction,
-        damage,
-        color,
-        uniform,
-        blood,
-    );
-}
-/// TraceBleed's traces from `position` (excluding `ignore`).
-#[allow(clippy::too_many_arguments)]
-fn bleed_traces(
-    physics: &Physics,
-    world: &World,
-    ignore: &[usize],
-    position: Vec3,
-    direction: Vec3,
-    damage: f32,
-    color: BloodColor,
-    uniform: &mut dyn FnMut() -> f32,
-    blood: &mut Vec<(crate::physics::RayHit, BloodColor)>,
-) {
-    if damage <= 0. {
-        return;
-    }
-    let (noise, count) = if damage < 10. {
-        (0.1, 1)
-    } else if damage < 25. {
-        (0.2, 2)
-    } else {
-        (0.3, 4)
-    };
-    for _ in 0..count {
-        let jitter = Vec3::new(uniform(), uniform(), uniform()) * noise;
-        let trace = -direction + jitter;
-        let end = position + trace * -172.;
-        if let Some(b) = physics.projectile_ray(position, end, ignore).filter(|b| {
-            world
-                .entities
-                .get(b.entity)
-                .is_none_or(|e| !e.class().starts_with("npc_"))
-        }) {
-            blood.push((b, color));
-        }
-    }
-}
 /// What an NPC weapon's FireBullets did this tick, for the host's effects and the
 /// player damage path.
 #[derive(Default)]
 pub struct NpcBullets {
     /// World/entity hits with the shot direction (UTIL_ImpactTrace).
     pub impacts: Vec<(crate::physics::RayHit, Vec3)>,
-    pub blood: Vec<(crate::physics::RayHit, BloodColor)>,
+    pub blood: Vec<BloodMark>,
     /// (attacker origin, damage) per pellet that struck the player.
     pub player_hits: Vec<(Vec3, f32)>,
     /// Tracer segments (shooter, start, end, AR2Tracer).
@@ -2049,17 +1982,14 @@ pub fn npc_fire_bullets(
             if shot.weapon == "weapon_ar2" {
                 out.ar2_impacts.push((point - direction, -direction));
             }
-            bleed_traces(
-                physics,
-                world,
-                &shot.passes(),
-                point,
+            let wound = bleed::Wound {
+                ignore: &shot.passes(),
+                position: point,
                 direction,
-                shot.damage,
-                BloodColor::Red,
-                uniform,
-                &mut out.blood,
-            );
+                damage: shot.damage,
+                color: BloodColor::Red,
+            };
+            wound.bleed(physics, world, uniform, &mut out.blood);
             npc_tracer(out, shot, shot.origin + direction * t);
             continue;
         }

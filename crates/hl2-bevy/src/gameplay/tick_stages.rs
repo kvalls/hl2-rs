@@ -400,9 +400,8 @@ impl Gameplay {
             self.impacts
                 .add_shot(hit, direction, &self.world, physics, &mut self.scene);
         }
-        for (hit, color) in bullets.blood {
-            self.impacts
-                .add_blood(hit, color, &self.world, physics, &self.scene);
+        for mark in bullets.blood {
+            (self.impacts).add_blood(mark, &self.world, physics, &self.scene);
         }
         // ComputeTracerStartPosition: an NPC's tracer starts at its weapon's first
         // attachment (the muzzle), else at the shoot position.
@@ -837,9 +836,8 @@ impl Gameplay {
     fn tick_marks(&mut self, physics: &mut Physics) {
         self.player_impacts(physics);
         // TraceBleed: blood on the world behind shot NPCs.
-        for (hit, color) in self.inventory.blood.drain(..) {
-            self.impacts
-                .add_blood(hit, color, &self.world, physics, &self.scene);
+        for mark in self.inventory.blood.drain(..) {
+            (self.impacts).add_blood(mark, &self.world, physics, &self.scene);
         }
         // Projectile UTIL_ImpactTrace (crossbow bolts in the world).
         for hit in std::mem::take(&mut self.projectiles.impacts) {

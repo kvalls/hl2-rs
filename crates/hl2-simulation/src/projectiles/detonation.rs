@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{
     entities::Scene,
-    physics::{is_projectile_entity, Physics, RayHit},
+    physics::{is_projectile_entity, rays::is_brush, Physics, RayHit},
     sounds::SoundRequest,
 };
 use glam::Vec3;
@@ -227,11 +227,7 @@ impl Projectiles {
             } = explosion;
             // The picture stands 24 units off a floor less than 32 below; the damage does not.
             let above = origin + Vec3::Z * 8.;
-            // MASK_SOLID_BRUSHONLY: the world and brush entities.
-            let brush = |id: usize| {
-                let model = world.entities.get(id).map(|e| e.get("model"));
-                model.is_none_or(|m| m.is_some_and(|m| m.starts_with('*')))
-            };
+            let brush = |id: usize| is_brush(world, id);
             let floor = physics.filtered_ray(above, above - Vec3::Z * 40., &brush);
             let position = floor.map_or(origin, |hit| hit.position + hit.normal * 24.);
             if !explosion.has(EnvExplosion::NO_FIREBALL) {
@@ -634,19 +630,8 @@ pub(super) fn blast_blocked_fraction(
     let Some(hit) = physics.projectile_ray(origin, target, &[id]) else {
         return Some(0.);
     };
-    let brush = |entity: usize| {
-        world
-            .entities
-            .get(entity)
-            .map_or(entity == usize::MAX, |e| {
-                e.get("model").is_some_and(|m| m.starts_with('*'))
-            })
-    };
-    if brush(hit.entity)
-        || physics
-            .filtered_ray(origin, target, &|entity| entity != id && brush(entity))
-            .is_some()
-    {
+    let brush = |entity| entity != id && is_brush(world, entity);
+    if is_brush(world, hit.entity) || physics.filtered_ray(origin, target, &brush).is_some() {
         return None;
     }
     match physics.entity_mass(hit.entity) {

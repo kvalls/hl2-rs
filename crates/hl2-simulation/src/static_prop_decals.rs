@@ -5,9 +5,10 @@
 //! its hull), so the hit moves to where the continued shot meets the prop's front-facing
 //! triangles.
 use crate::physics::RayHit;
-use glam::Vec3;
-use modkit_core::studio_decals::{ray_distance, SkinVertex};
-use modkit_core::World;
+use glam::{Quat, Vec3};
+use modkit_core::decals::DecalVertex;
+use modkit_core::studio_decals::{project, ray_distance, SkinVertex};
+use modkit_core::{Surface, World};
 
 /// fx_impact.cpp: the decal ray runs this far past the trace's end.
 const PAST_HIT: f32 = 8.;
@@ -101,6 +102,38 @@ pub fn on_mesh(world: &World, hit: &RayHit, direction: Vec3) -> Option<RayHit> {
     })
 }
 
+/// A mark on the given (surface, triangle) indices of a model turned by `rotation`, shot along
+/// `direction` (retail StudioRender.dll, `studio_decals::project`): over every facet it reaches,
+/// longer the more the surface leans away. `center`, `radius` and the result are the mesh's own.
+pub(crate) fn on_model(
+    surfaces: &[Surface],
+    triangles: impl IntoIterator<Item = (usize, usize)>,
+    (center, rotation, direction, radius): (Vec3, Quat, Vec3, f32),
+) -> Vec<DecalVertex> {
+    let mut marks = Vec::new();
+    for (s, t) in triangles {
+        let surface = &surfaces[s];
+        if surface.background || surface.lightmap.is_some() {
+            continue;
+        }
+        let corners = [0, 1, 2].map(|k| {
+            let bind = surface.vertices[surface.indices[3 * t + k] as usize].position;
+            SkinVertex {
+                posed: rotation * bind,
+                bind,
+                joints: [0; 4],
+                weights: [1., 0., 0., 0.],
+            }
+        });
+        let vertices = project(&corners, &[0, 1, 2], rotation * center, direction, radius);
+        marks.extend(vertices.into_iter().map(|v| DecalVertex {
+            position: v.bind + v.normal * 0.06,
+            uv: v.uv,
+        }));
+    }
+    marks
+}
+
 /// Projects a decal across the static prop `prop_index` along `direction`, snapping the
 /// `.phy` hull hit onto the prop's render mesh when present and tolerating curved/sloped facets.
 pub fn project_on_prop(
@@ -108,8 +141,8 @@ pub fn project_on_prop(
     prop_index: usize,
     hit: &RayHit,
     direction: Vec3,
-    (radius, _angle): (f32, f32),
-) -> Option<(Vec3, Vec3, Vec<modkit_core::decals::DecalVertex>)> {
+    radius: f32,
+) -> Option<(Vec3, Vec3, Vec<DecalVertex>)> {
     let instance = world.model_instances.get(prop_index)?;
     let surfaces = instance_skin_surfaces(world, instance)?;
     let dir = direction.normalize_or_zero();
@@ -121,8 +154,8 @@ pub fn project_on_prop(
     };
     let mut vertices = Vec::new();
     for (skin_verts, indices) in &surfaces {
-        for v in modkit_core::studio_decals::project(skin_verts, indices, center, dir, radius) {
-            vertices.push(modkit_core::decals::DecalVertex {
+        for v in project(skin_verts, indices, center, dir, radius) {
+            vertices.push(DecalVertex {
                 position: v.bind + v.normal * 0.15,
                 uv: v.uv,
             });
@@ -145,9 +178,8 @@ impl crate::impacts::Impacts {
             return true;
         };
         let radius = f32::from(texture.image.width) * texture.scale * 0.5;
-        let angle = (self.created as f32 * 2.399963).rem_euclid(std::f32::consts::TAU);
         let Some((center, normal, vertices)) =
-            project_on_prop(world, prop_index, hit, direction, (radius, angle))
+            project_on_prop(world, prop_index, hit, direction, radius)
         else {
             return false;
         };
@@ -199,6 +231,37 @@ impl crate::impacts::Impacts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A mark on a model is shot along the ray: on a face that leans 60 degrees away it is twice
+    /// as long, and it runs on over the next facet; its top is up however the model is turned.
+    #[test]
+    fn a_mark_on_a_model_follows_the_shot() {
+        let wall = world(0.).model_assets["tree.mdl#0"].clone();
+        let mark = |rotation: Quat, direction: Vec3| {
+            let shot = (Vec3::ZERO, rotation, direction, 2.);
+            on_model(&wall, [(0, 0), (0, 1)], shot)
+        };
+        let size = |marks: &[DecalVertex], axis: usize| {
+            let at = marks.iter().map(|v| v.position[axis]);
+            at.clone().fold(f32::MIN, f32::max) - at.fold(f32::MAX, f32::min)
+        };
+        let straight = mark(Quat::IDENTITY, Vec3::X);
+        assert!((size(&straight, 1) - 4.).abs() < 0.01 && (size(&straight, 2) - 4.).abs() < 0.01);
+        let slanted = mark(Quat::IDENTITY, Vec3::new(0.5, 0.75_f32.sqrt(), 0.));
+        assert!((size(&slanted, 1) - 8.).abs() < 0.01 && (size(&slanted, 2) - 4.).abs() < 0.01);
+        // Upside down (half a turn about the shot), the texture's top is at the mesh's bottom.
+        for (rotation, up) in [
+            (Quat::IDENTITY, 1.),
+            (Quat::from_rotation_x(std::f32::consts::PI), -1.),
+        ] {
+            let marks = mark(rotation, Vec3::X);
+            let top = marks
+                .iter()
+                .max_by(|a, b| a.uv.y.total_cmp(&b.uv.y))
+                .unwrap();
+            assert!(top.position.z * up > 1.9, "{top:?}");
+        }
+    }
 
     /// A static prop whose drawn face (facing -x, 16 square) stands at `x`.
     fn world(x: f32) -> World {
@@ -318,7 +381,7 @@ mod tests {
             normal: Vec3::NEG_X,
             ..Default::default()
         };
-        let (_, _, verts) = project_on_prop(&world, 0, &hit, Vec3::X, (32., 0.)).unwrap();
+        let (_, _, verts) = project_on_prop(&world, 0, &hit, Vec3::X, 32.).unwrap();
         assert!(
             verts.len() >= 12,
             "expected triangles on both facets: {}",

@@ -187,9 +187,8 @@ impl Gameplay {
                 &mut blood,
             );
             self.ai.npc_attacked(melee.victim, melee.attacker);
-            for (hit, color) in blood {
-                self.impacts
-                    .add_blood(hit, color, &self.world, physics, &self.scene);
+            for mark in blood {
+                (self.impacts).add_blood(mark, &self.world, physics, &self.scene);
             }
         }
         // Elite combine balls (CreateCombineBall: sk_weapon_ar2_alt_fire_radius/mass/

@@ -48,8 +48,8 @@ impl Gameplay {
         for (hit, direction) in shots.bullets.impacts {
             (self.impacts).add_shot(hit, direction, &self.world, physics, &mut self.scene);
         }
-        for (hit, color) in shots.bullets.blood {
-            (self.impacts).add_blood(hit, color, &self.world, physics, &self.scene);
+        for mark in shots.bullets.blood {
+            (self.impacts).add_blood(mark, &self.world, physics, &self.scene);
         }
         for (_, start, end, _) in shots.bullets.tracers {
             self.push_shot_effect(ShotEffect::NpcTracer(start, end, false));

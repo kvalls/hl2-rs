@@ -101,55 +101,57 @@ fn trace_bleed_marks_the_wall_behind_bleeding_npcs() {
     use rapier3d::prelude::*;
     const S: f32 = 1. / 39.37;
     let mut world = World::default();
-    let npc = |class: &str| modkit_core::Entity {
-        properties: vec![("classname".into(), class.into())],
+    let entity = |properties: &[(&str, &str)]| modkit_core::Entity {
+        properties: (properties.iter())
+            .map(|(k, v)| ((*k).into(), (*v).into()))
+            .collect(),
     };
-    world.entities.push(npc("npc_metropolice"));
-    world.entities.push(npc("npc_cscanner"));
-    // Synthetic wall 100 units behind the hit point (not game data).
-    let mut physics = Physics::default();
-    physics.colliders.insert(
-        ColliderBuilder::cuboid(5. * S, 200. * S, 200. * S).translation(Vec3::new(
-            100. * S,
-            0.,
-            0.,
-        )),
-    );
-    physics.refresh_queries();
-    let hit = crate::physics::RayHit {
-        entity: 0,
-        position: Vec3::ZERO,
-        normal: -Vec3::X,
-        hitgroup: 0,
-        bone: None,
+    let crate_model = ("model", "models/props_junk/wood_crate001a.mdl");
+    world.entities = vec![
+        entity(&[("classname", "npc_metropolice")]),
+        entity(&[("classname", "npc_cscanner")]),
+        entity(&[("classname", "prop_physics"), crate_model]),
+        entity(&[("classname", "func_door"), ("model", "*1")]),
+    ];
+    // A wall 100 units behind the hit point and something of entity `id` 40 units behind it.
+    let walls = |id: usize| {
+        let mut physics = Physics::default();
+        for (x, user) in [(100., 0), (40., id as u128 + 1)] {
+            let block = ColliderBuilder::cuboid(5. * S, 200. * S, 200. * S);
+            let place = Vec3::new(x * S, 0., 0.);
+            (physics.colliders).insert(block.translation(place).user_data(user));
+        }
+        physics.refresh_queries();
+        physics
     };
-    let mut inv = Inventory::default();
-    let count = |inv: &mut Inventory, id: usize, damage: f32| {
-        inv.blood.clear();
-        let mut blood = std::mem::take(&mut inv.blood);
-        trace_bleed(
-            &physics,
-            &world,
-            id,
-            &hit,
-            Vec3::X,
+    let bleed = |behind: usize, damage: f32| {
+        let (mut inventory, mut blood) = (Inventory::default(), Vec::new());
+        let wound = bleed::Wound {
+            ignore: &[0],
+            position: Vec3::ZERO,
+            direction: Vec3::X,
             damage,
-            &mut || inv.random(),
-            &mut blood,
-        );
-        inv.blood = blood;
-        inv.blood.len()
+            color: BloodColor::Red,
+        };
+        let random = &mut || inventory.random();
+        wound.bleed(&walls(behind), &world, random, &mut blood);
+        blood
     };
-    // 1 / 2 / 4 traces by damage, all reaching the wall within 172 units.
-    assert_eq!(count(&mut inv, 0, 5.), 1);
-    assert_eq!(count(&mut inv, 0, 12.), 2);
-    assert_eq!(count(&mut inv, 0, 40.), 4);
-    assert!(inv
-        .blood
-        .iter()
-        .all(|(b, c)| (b.position.x - 95.).abs() < 1. && *c == BloodColor::Red));
+    // 1, 2 or 4 traces by damage. They fly through movable props and other NPCs onto the wall
+    // (StandardFilterRules for MASK_SOLID_BRUSHONLY); a door made of brushes takes them.
+    for (damage, count) in [(0., 0), (5., 1), (12., 2), (40., 4)] {
+        for (behind, x) in [(1, 95.), (2, 95.), (3, 35.)] {
+            let blood = bleed(behind, damage);
+            assert_eq!(blood.len(), count);
+            for mark in blood {
+                assert!((mark.hit.position.x - x).abs() < 1., "{behind}: {mark:?}");
+                let flown = mark.hit.position.normalize();
+                assert!(mark.direction.normalize().dot(flown) > 0.9999);
+            }
+        }
+    }
     // Machines do not bleed.
-    assert_eq!(count(&mut inv, 1, 40.), 0);
+    assert_eq!(blood_color("npc_cscanner"), None);
     assert_eq!(blood_color("npc_headcrab"), Some(BloodColor::Yellow));
 }
 #[test]

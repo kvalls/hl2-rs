@@ -29,8 +29,15 @@ pub struct StudioDecalVertex {
 /// faces would smear the decal).
 const MIN_FACING: f32 = 0.1;
 
+/// How far from its center a mark of half-width `radius` can lie: on a surface that leans away as
+/// far as MIN_FACING lets it.
+pub fn reach(radius: f32) -> f32 {
+    radius * (2. + MIN_FACING.powi(-2)).sqrt()
+}
+
 /// Clip the posed triangles facing `direction` (the shot) to the square of half-size
-/// `radius` around `center` in the plane across the shot, within `radius` in depth. Texture u
+/// `radius` around `center` in the plane across the shot. A triangle takes it when a part of it
+/// lies within `radius` in depth, and then as far as the mark stretches (`reach`). Texture u
 /// runs to the shooter's right and v up (retail StudioRender.dll 0x10005ca0 and 0x10008e60, with
 /// the up vector C_BaseEntity::AddStudioDecal gives). Returns a triangle list.
 pub fn project(
@@ -80,14 +87,19 @@ pub fn project(
         {
             continue;
         }
-        // Clip in the decal plane, carrying barycentric coordinates.
-        let mut polygon: Vec<(Vec2, Vec3)> = vec![
-            (local[0].truncate(), Vec3::X),
-            (local[1].truncate(), Vec3::Y),
-            (local[2].truncate(), Vec3::Z),
+        // Clip to the mark, carrying barycentric coordinates.
+        let mut polygon = vec![
+            (local[0], Vec3::X),
+            (local[1], Vec3::Y),
+            (local[2], Vec3::Z),
         ];
-        for (axis, sign) in [(0, 1.), (0, -1.), (1, 1.), (1, -1.)] {
-            polygon = clip(&polygon, axis, sign, radius);
+        for (axis, sign) in [(0, 1.), (0, -1.), (1, 1.), (1, -1.), (2, 1.), (2, -1.)] {
+            let edge = if axis == 2 {
+                radius / MIN_FACING
+            } else {
+                radius
+            };
+            polygon = clip(&polygon, axis, sign, edge);
             if polygon.len() < 3 {
                 break;
             }
@@ -99,7 +111,7 @@ pub fn project(
         let bind_normal = (bind[1] - bind[0])
             .cross(bind[2] - bind[0])
             .normalize_or_zero();
-        let vertex = |(st, bary): (Vec2, Vec3)| StudioDecalVertex {
+        let vertex = |(st, bary): (Vec3, Vec3)| StudioDecalVertex {
             bind: bind[0] * bary.x + bind[1] * bary.y + bind[2] * bary.z,
             normal: bind_normal,
             uv: Vec2::new(st.x / (2. * radius) + 0.5, st.y / (2. * radius) + 0.5),
@@ -168,8 +180,8 @@ pub fn ray_triangle(
 }
 
 /// Sutherland-Hodgman against `sign * coord[axis] <= radius`.
-fn clip(polygon: &[(Vec2, Vec3)], axis: usize, sign: f32, radius: f32) -> Vec<(Vec2, Vec3)> {
-    let inside = |p: &(Vec2, Vec3)| sign * p.0[axis] <= radius;
+fn clip(polygon: &[(Vec3, Vec3)], axis: usize, sign: f32, radius: f32) -> Vec<(Vec3, Vec3)> {
+    let inside = |p: &(Vec3, Vec3)| sign * p.0[axis] <= radius;
     let mut out = Vec::with_capacity(polygon.len() + 2);
     for (i, a) in polygon.iter().enumerate() {
         let b = &polygon[(i + 1) % polygon.len()];
