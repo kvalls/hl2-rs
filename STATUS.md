@@ -2,7 +2,20 @@
 
 ## Session 103
 
-The follow-up passed 4,312 workspace tests on Windows, with 344 ignored. Strict Clippy,
+At `a7cebb6a`, hosted Windows and macOS checks passed. The Windows release passed 34 UI and
+71 gameplay checks. Eight walks reached a live exit and one remains partial. All six stations
+recorded the expected level changes. Station 04 still ended before its first destination tick.
+Reviewed 132 logs and paired 322 images. All 60 outcome fixtures passed. These are
+packaged regressions. Native comparison and ordinary campaign completion remain **not tested**.
+
+**Installed controls.** Of 91 separately selected tests, 89 passed. Two also failed at
+`34d1355d` under the same Windows debug profile. The isolated APC fired three rockets but
+its target remained alive at 45 seconds. In `canals_swim`, the boat supported the player
+for 48 ticks, below the required 61. The low point passed its separate bound. Both tests
+passed in an earlier run at `fbffb28c`. Keep their assertions. The first failing revision
+between that run and `34d1355d` is unknown. Reproduction commands are in docs/validation.md.
+
+The local workspace passed 4,312 tests on Windows, with 344 ignored. Strict Clippy,
 formatting and architecture passed. The two conversion controls, the preview and background
 failures, a valid map dispatch at the reveal limit and two successive rejected requests all
 passed. The setup checks use headless events. The conversion check uses synthetic geometry.
@@ -42,6 +55,17 @@ incomplete. The control ended underwater on step 117. At `e5dfa68a`, the walker 
 ammunition sample with 8 HP. Health fell to 5, 2 and zero as AI bullet hits rose from 28 to 31.
 The report ended on step 125 at tick 16,694. These observations suggest gunfire but do not
 identify the killer. Neither a projectile request nor a contact proves damage was applied.
+
+At `a7cebb6a`, 27 of 29 health drops in `d1_canals_01a` coincided with increased bullet
+contacts on the player. Two coincided with blasts. Ammunition was reached with 13 HP at
+tick 16,260. The player reached zero at tick 16,448 on step 125. The report followed one
+tick later without a transition. The six final drops each coincided with a bullet contact.
+See docs/playtests.md for the separate shield delay on the preceding map.
+The first canal had two live exits with different skipped objectives on the release.
+Step 116 timed out in the full group. Step 103 timed out in the isolated repeat, which
+then cleared 116. Both isolated comparison runs logged a changed dependency during the
+documentation update and did not cache the affected results. The executables and
+routes stayed unchanged. The airboat damage tint varied on the same package at tick 800.
 Reproduce with `ONLY=walk_d1_canals_01a JOBS=1 python3 scripts/checks/replays.py`.
 
 **Station 06 regression and recovery.** Twice at `e5dfa68a`, the walker waited 60 seconds

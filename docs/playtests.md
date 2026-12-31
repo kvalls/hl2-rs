@@ -242,6 +242,14 @@ fires, linked physics objects or followers outside the volume.
 
 **d1_canals_01** (begun, waits for the maps above)
 
+- The `a7cebb6a` release group exited alive after a 12-second timeout at step 116, past
+  the shield. The player reached the step at height 576 instead of the earlier 384.
+  A recovery sidestep on step 114 went in the opposite direction. Treat the live exit
+  and the skipped objective separately. The isolated APC test left the target alive
+  after three guided projectiles on this revision and on `34d1355d`.
+- Both isolated comparison runs exited alive. The earlier package completed the shield
+  step without a timeout. The new package also cleared it in this run but gave up on the
+  barrel objective at step 103 after 15 seconds. The route is not consistently clean.
 - Police change between standing, aiming, crouching and cover without the transition animations.
 - `barrelpush_cop3` and `ledgejump_cop1` find the player less often than in retail; `barrelpush_cop1_assault_rp` reports
   an arrival that retail does not.
@@ -249,6 +257,11 @@ fires, linked physics objects or followers outside the volume.
 - The fights of its four squads and the flocks at the citadel were never compared.
 
 **d1_canals_01a** (begun, waits for the maps above): the route does not reach the exit yet.
+
+- In the `a7cebb6a` release group the last sample, ammunition, was at tick 16,260 with
+  13 HP and no armor. The last six losses coincided with player bullet contacts. Health
+  reached zero at tick 16,448 on step 125. No destination was recorded. Compare changes
+  in counters with health on the same tick before attributing a hit.
 
 **ep1_citadel_00** (waits until Half-Life 2 is finished; owner, 2026-12-30)
 

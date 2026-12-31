@@ -1,5 +1,46 @@
 # Local validation — 2026-10-05
 
+## Release controls at a7cebb6a (2026-12-31)
+
+Windows 11, Ryzen 7 3700X and RTX 3070. The installed subset passed 89 of 91 checks.
+Sixteen simulation cases and five loading tests passed first. A wider selection added
+51 passes out of 52 simulation tests, seven out of eight host tests and ten out of ten
+model tests. Run these two controls with a discovered installation, serially.
+
+- `cargo test --locked -p hl2-simulation --lib -- --ignored --exact --nocapture ai::runtime::apcs::tests::owned_apc_shoots_up_the_gun_room_of_the_canals`
+  observed three distinct guided projectile IDs in 45 simulated seconds. The target stayed
+  alive, so the subsequent checks for the gun, barrier and relationship did not run.
+- `cargo test --locked -p hl2-bevy --lib -- --ignored --exact --nocapture simulation::swimming::canals_swim`
+  observed 48 support ticks out of 150 on `boat001b.mdl`. The requirement is more than 60.
+  The minimum supporting height of −129.8233 passed the −135 threshold. Later cases in
+  the same test were **not tested** after this failure.
+
+Both controls failed with the same observations on the prior main revision `34d1355d`.
+Earlier Windows logs at `fbffb28c` record both passing, without the intermediate values.
+These data do not isolate the first failing change.
+
+All 60 gameplay outcome fixtures passed the existing comparisons. For the frozen final
+turn in `bevy-effect-ball`, the sight returned to the earlier bounds of x 1020–1047
+and y 628–655. The intermediate release had x 798–850 and y 541–623. The two compared
+images of the restored view differed by 0.977 RGB levels on average, with no luminance
+difference above 40. At tick 20, `bevy-player-hurt` differed from the earlier deliberately
+settled control by 0.855 RGB levels on average.
+
+The `airboat` release group produced a red wash at tick 800 and a separate run of the
+same build showed a gray-white wash. Both reported 90 HP, 30 armor, the same damage
+state and 31 rendered frames. The first reported 75 HUD quads, the second 79. In a
+paired rerun the previous package and the new one differed by 0.533 RGB levels on
+average with no pixels above 40 luminance levels. The cause of the variation is open.
+
+With the third image blocked, the new package reported three requests, two saved, one
+failure and exit code 1. With the third of 45 images blocked, it stopped after four
+requests, kept the fourth image already in flight and reported three saves and one failure.
+The first resize measurement stopped on an empty client area and was rejected. A second
+run recorded 269 nonempty window observations on the secondary display. The client changed
+from 1024 × 768 to 1280 × 720 by console and to 800 × 600 in a separate keyboard run.
+Both saved settings and PNG sizes agreed. The 384 empty client observations were retained
+separately. Sampling at 25 ms does not establish placement between observations.
+
 ## Interaction timing, preview and capture errors (2026-12-31)
 
 Run from the checkout with locked dependencies. All setup and menu tests here are headless.
@@ -116,8 +157,10 @@ tests reject a blank or partial image on either side, accept a single changed ro
   into a wall, limits of speed and spin.
 - With an owned installation, the same command without its last word, then `-- --ignored` and one of these names:
   `owned_props_that_land_upright` (a can, a barrel and a crate beside their recorded landings), `owned_frag_` (the five
-  recorded throws, 61 spins each), `owned_apartment_tv` (the throws in `d1_trainstation_03`),
+  recorded throws, 61 trials each), `owned_apartment_tv` (the throws in `d1_trainstation_03`),
   `owned_props_move_ahead_of_the_player` (a barrel and a crate pushed on foot, the median of five starts).
+- Four grenade tests vary spin. The roll varies the starting position by up to five units with
+  zero spin. Each gate uses the seventh-smallest RMS trajectory error out of 61 trials.
 - A thrown, pushed or dropped object never lands twice in the same way when anything changes a little. Compare
   distributions over several starts or spins, never one throw. Drop props away from walls: a barrel that tips over
   against one stands up again.

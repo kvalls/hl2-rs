@@ -1,5 +1,31 @@
 # MODLOG
 
+## 2026-12-31 - Session 103, release checks
+
+- **Agent/model** — OpenAI Codex desktop and three parallel workers. GPT-6 family,
+  exact model IDs not recorded.
+- **Changed** — Recorded the packaged results, supplemental failures and prior controls.
+  Corrected the description of the grenade roll trials. No route or fixture was changed.
+- **Why** — A passing replay group can include an incomplete walk. An installed simulation
+  can fail even when the ordinary workspace tests and all hosted checks pass.
+- **Tested how** — On Windows, Ryzen 7 3700X and RTX 3070, ran the three release groups
+  serially at `a7cebb6a`, reviewed all 132 logs and paired 322 images with the previous
+  checkpoint. Tested invalid output combinations, failed writes and two window resizes.
+  Ran 91 installed tests. Rebuilt the two failing tests from `34d1355d` for comparison.
+- **Result** — Hosted Windows and macOS passed. Locally, 4,312 workspace tests passed with
+  344 ignored. Strict Clippy, formatting, architecture, four plugin selections, all 257
+  Python tests and the replay coordinates passed. The release passed 34 UI checks, 71
+  gameplay checks and eight walks. Frozen sway stayed in place. All eleven invalid
+  command lines were rejected. A failed burst image made the command fail. The two
+  observed window resizes matched their saved sizes. Of 91 installed checks, 89 passed.
+- **Still broken or not tested** — The APC target and boat support checks failed on both
+  revisions. One walk stopped after ammunition and a separate live exit included a timeout.
+  Station 04 ended on the change of level. The first resize observation could not verify
+  placement. Maximum-size stress in a real window, interactive setup and new native
+  comparisons **not tested**.
+- **Next** — Isolate the first change in vehicle motion and boat support between the
+  earlier passing test run and the failing control. Preserve the existing thresholds.
+
 ## 2026-12-31 - Session 103, first interaction after conversion and reliable captures
 
 - **Agent/model** — OpenAI Codex desktop and three parallel workers. GPT-6 family,
