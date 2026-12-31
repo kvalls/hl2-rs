@@ -77,10 +77,8 @@ def _unfilter(raw: bytes, stride: int, height: int, channels: int) -> bytearray:
 
 
 def pixel_changes(before: Path, after: Path, threshold: int = 2,
-                  region: tuple[int, int, int, int] | None = None,
-                  drawn: bool = False) -> dict[str, int | list[int]]:
-    """Counts RGB changes in an optional rectangle; returns their inclusive bounds. With `drawn`
-    only where the first picture shows something: what is black there does not count."""
+                  region: tuple[int, int, int, int] | None = None) -> dict[str, int | list[int]]:
+    """Counts RGB changes in an optional rectangle and returns their inclusive bounds."""
     width, height, a = png_rgb(before)
     w, h, b = png_rgb(after)
     if (width, height) != (w, h):
@@ -96,8 +94,6 @@ def pixel_changes(before: Path, after: Path, threshold: int = 2,
         if row_a == row_b:
             continue  # most rows of two captures of one scene match exactly
         for i in range(0, end - start, 3):
-            if drawn and not any(row_a[i:i + 3]):
-                continue
             red, green, blue = row_b[i] - row_a[i], row_b[i + 1] - row_a[i + 1], row_b[i + 2] - row_a[i + 2]
             delta = max(abs(red), abs(green), abs(blue))
             if delta > maximum:

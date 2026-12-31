@@ -349,12 +349,13 @@ impl Motor for SceneMotor<'_> {
             world: self.world,
         };
         let (me, tactics) = (self.entity, &self.tactics);
+        let standing = crate::ai_hull::eye_height(self.world.entities[me].class());
         self.controller
             .find_cover_node((me, near), threat, min, max, |feet| {
                 let eye = if tactics.covers_low(feet) {
                     CROUCHED_EYE_HEIGHT
                 } else {
-                    EYE_HEIGHT
+                    standing
                 };
                 behind(&tactics.fronts, feet)
                     && !sight.visible(threat_eye, feet + Vec3::Z * eye, &[me])
@@ -385,7 +386,8 @@ impl Motor for SceneMotor<'_> {
             let shot = (self.spared).in_the_way(&sight, (me, feet), (enemy, threat_eye));
             shot.is_none() && behind(fronts, feet)
         };
-        let sees = |feet| sight.visible(threat_eye, feet + Vec3::Z * EYE_HEIGHT, &[me, enemy]);
+        let eyes = crate::ai_hull::eye_height(self.world.entities[me].class());
+        let sees = |feet| sight.visible(threat_eye, feet + Vec3::Z * eyes, &[me, enemy]);
         let query = Query {
             transients: self.transients,
             ..Default::default()
@@ -560,10 +562,9 @@ impl SightWorld for PhysicsSight<'_> {
 pub struct PhysicsPlacement<'a> {
     pub physics: &'a Physics,
 }
-/// The humanoids' standing eye offset and m_HackedGunPos height (units above the feet).
-pub const EYE_HEIGHT: f32 = 64.;
 /// GetCrouchEyeOffset.
 const CROUCHED_EYE_HEIGHT: f32 = 40.;
+/// m_HackedGunPos height above the feet, independent of the model's eyes.
 pub const GUN_HEIGHT: f32 = 55.;
 const HUMAN_MINS: Vec3 = Vec3::new(-13., -13., 0.);
 const HUMAN_MAXS: Vec3 = Vec3::new(13., 13., 72.);

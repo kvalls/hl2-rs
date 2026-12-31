@@ -22,7 +22,6 @@ const BUSY_TIME: f64 = 10.;
 const FIRE_TIME: f64 = 5.;
 /// How far he looks for the points he turns an idle gun to.
 const LOOK_DISTANCE: f32 = 256.;
-const EYE_HEIGHT: f32 = 64.;
 
 /// CNPC_MetroPolice::SpeakFuncTankSentence; soldiers and citizens say nothing at a gun.
 const APPROACHING: &str = "METROPOLICE_FT_APPROACH";
@@ -277,7 +276,7 @@ impl Gunner {
                 let side = if task.contains("LEFT") { 1. } else { -1. };
                 let yaw = self.post.center + side * self.roll() * self.post.range;
                 let along = Vec2::from_angle(yaw.to_radians()).extend(0.);
-                let eye = ctx.origin + Vec3::Z * EYE_HEIGHT;
+                let eye = ctx.eye();
                 self.orders.push(Order::Aim(eye + along * LOOK_DISTANCE));
                 Running
             }

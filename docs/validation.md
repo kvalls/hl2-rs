@@ -1,5 +1,18 @@
 # Local validation — 2026-10-05
 
+## Sight lines and the first visible menu frame (2026-12-31)
+
+Run `cargo test --locked -p hl2-simulation --lib owned_standing_offsets -- --ignored` with the game installed.
+It reads 76 headers through the VFS, including all 15 heads in each of four citizen groups. The ordinary tests
+exercise a standing sight line that just clears a wall, the crouched case that hits it, a target switch,
+an updated last known position, loss of a target and the difference between the spotlight and camera heights.
+
+Run `ONLY=background_reveal JOBS=1 python3 scripts/checks/replays.py` on a packaged build. Compare
+the first exposed frame and frame 30 at 1024 × 768. Each must show both sky and street, with less than 10%
+near-black pixels in each band. Fewer than 5% of the street pixels may change by more than 35 levels.
+The old check ignored black pixels on the installation frame, so two empty images could pass. The synthetic
+tests reject a blank or partial image on either side, accept a single changed row and reject a camera jump.
+
 ## Impacts of physics objects (2026-12-30)
 
 - Without the game's files: `cargo test --locked -p hl2-simulation --lib physics::impacts`. The three recorded hits of the

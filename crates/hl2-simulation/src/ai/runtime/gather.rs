@@ -328,7 +328,12 @@ fn alt_fire_probe(
     };
     if let (Some(enemy), Some((_, _, last_known))) = (enemy, memory) {
         if ally(enemy) {
-            let target = last_known + Vec3::Z * 64. * 0.75;
+            let offset = if enemy == PLAYER {
+                v.player.eye() - v.player.feet
+            } else {
+                Vec3::Z * super::eye_z(world, enemy)
+            };
+            let target = last_known + offset * 0.75;
             let start = origin + Vec3::Z * 55.;
             let length = start.distance(target);
             let travelled = physics

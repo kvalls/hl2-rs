@@ -116,7 +116,7 @@
  ],
  "files": {
   "crates/hl2-simulation/src/ai/default_schedules.rs": 1247,
-  "crates/hl2-simulation/src/ai/runtime.rs": 2081,
+  "crates/hl2-simulation/src/ai/runtime.rs": 2018,
   "crates/hl2-simulation/src/gameplay.rs": 2152,
   "crates/hl2-simulation/src/physics.rs": 1835,
   "crates/hl2-ui/src/gameui/options.rs": 2519,
@@ -151,7 +151,7 @@
    108
   ],
   "crates/hl2-simulation/src/ai/runtime.rs::think": [
-   1033
+   1011
   ],
   "crates/hl2-simulation/src/ai/runtime.rs::tick": [
    226
@@ -261,11 +261,11 @@
  },
  "min_tests": {
   "hl2-advanced-options": 62,
-  "hl2-bevy": 603,
+  "hl2-bevy": 606,
   "hl2-debug": 222,
   "hl2-map-edit": 41,
   "hl2-map-extensions": 290,
-  "hl2-simulation": 2091,
+  "hl2-simulation": 2095,
   "hl2-ui": 407,
   "modkit-core": 143,
   "source-assets": 211,

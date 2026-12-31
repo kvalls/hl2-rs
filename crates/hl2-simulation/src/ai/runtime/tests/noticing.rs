@@ -1,5 +1,62 @@
 use super::*;
 
+#[test]
+fn target_changes_replace_both_feet_and_eyes() {
+    let mut world = world();
+    let target = world.entities.len();
+    world.entities.push(entity(&[
+        ("classname", "npc_vortigaunt"),
+        ("origin", "-80 0 12"),
+    ]));
+    let scene = Scene::new(&world);
+    let mut ai = AiRuntime::new(&world, None);
+    let player = PlayerState {
+        feet: Vec3::new(100., 0., 8.),
+        facing: Vec3::X,
+        crouched: true,
+        ..Default::default()
+    };
+    ai.actors.get_mut(&0).unwrap().npc.enemy = Some(target);
+    let mut ctx = ai.context(0, &world, &scene, player, 0., 0.);
+    assert_eq!(ctx.eye(), Vec3::Z * 72.);
+    assert_eq!(ctx.enemy_eye, Some(Vec3::new(-80., 0., 55.)));
+    assert_eq!(ctx.enemy_sees_me, Some(true));
+    let npc = &mut ai.actors.get_mut(&0).unwrap().npc;
+    npc.enemies.update(Some(target), Vec3::Y, 0., true, 1.);
+    ai.update_target(&mut ctx, 0, &world, &scene, player);
+    assert_eq!(ctx.enemy_lkp, Some(Vec3::Y));
+    ai.actors.get_mut(&0).unwrap().npc.enemy = Some(PLAYER);
+    ai.update_target(&mut ctx, 0, &world, &scene, player);
+    assert_eq!(ctx.enemy, Some((PLAYER, player.feet)));
+    assert_eq!(ctx.enemy_eye, Some(Vec3::new(100., 0., 36.)));
+    assert_eq!(ctx.enemy_sees_me, Some(false));
+    assert_eq!(ctx.enemy_lkp, None);
+    ai.actors.get_mut(&0).unwrap().npc.enemy = None;
+    ai.update_target(&mut ctx, 0, &world, &scene, player);
+    assert_eq!(
+        (ctx.enemy, ctx.enemy_eye, ctx.enemy_sees_me),
+        (None, None, None)
+    );
+}
+
+#[test]
+fn a_standing_player_sees_high_eyes_over_a_low_wall() {
+    let mut world = world();
+    world.brushes.push(modkit_core::Brush::cuboid(
+        Vec3::new(-51., -8., 0.),
+        Vec3::new(-49., 8., 66.),
+        1,
+    ));
+    let scene = Scene::new(&world);
+    let physics = Physics::new(&world);
+    let mut player = player_at(-100.);
+    player.facing = Vec3::X;
+    // At the wall, the standing sight line rises from 64 to 68 units.
+    assert!(requests::seen_by(player, 0, &world, &scene, &physics));
+    player.crouched = true;
+    assert!(!requests::seen_by(player, 0, &world, &scene, &physics));
+}
+
 fn rig_of(entities: Vec<Entity>) -> Rig {
     let world = World {
         entities,

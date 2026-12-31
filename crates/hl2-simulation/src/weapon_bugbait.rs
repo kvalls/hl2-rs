@@ -87,7 +87,7 @@ pub fn activate_targets(
         if !squeezed && entity.class() == "npc_combine_s" {
             // UTIL_DistApprox from the world-space center; eye line must be clear.
             let center = state.origin + Vec3::Z * 36.;
-            let eye = state.origin + Vec3::Z * 64.;
+            let eye = state.origin + Vec3::Z * crate::ai_hull::eye_height(entity.class());
             if dist_approx(center, origin) < GRENADE_RADIUS
                 && physics.is_none_or(|p| p.projectile_ray(origin, eye, &[id]).is_none())
             {

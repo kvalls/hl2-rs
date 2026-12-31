@@ -4,13 +4,15 @@ import tempfile
 import unittest
 import zlib
 from pathlib import Path
+from unittest.mock import patch
 from images import pixel_changes, pixel_mask, png_rgb
+from replays import Failure, check_background_frames
 
 
 def write_png(path, rows, colour=2, width=2):
     def chunk(kind, body):
         return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
-    header = struct.pack(">IIBBBBB", width, 2, 8, colour, 0, 0, 0)
+    header = struct.pack(">IIBBBBB", width, len(rows), 8, colour, 0, 0, 0)
     path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
                      + chunk(b"IDAT", zlib.compress(b"".join(rows))) + chunk(b"IEND", b""))
 
@@ -48,10 +50,30 @@ class CaptureImages(unittest.TestCase):
             with self.assertRaises(ValueError):
                 pixel_changes(a, b, region=(0, 0, 2, 2))
             self.assertEqual(pixel_changes(a, b), {"changed": 1, "darker": 1, "brighter": 1, "maximum": 100, "bounds": [0, 0, 0, 0]})
-            # What is black in the first picture does not count when only its drawn part is asked for.
+            # Black on the first frame and visible on the next is a real change.
             write_png(a, [bytes([0, 0, 0, 0]), bytes([0, 10, 10, 10])], width=1)
             self.assertEqual(pixel_changes(a, b)["changed"], 1)
-            self.assertEqual(pixel_changes(a, b, drawn=True)["changed"], 0)
+
+    def test_background_requires_both_bands_and_a_stable_view(self):
+        with tempfile.TemporaryDirectory() as folder, patch("builtins.print"):
+            first, last = Path(folder) / "first.png", Path(folder) / "last.png"
+            black = bytes(1 + 1024 * 3)
+            street = bytes([0]) + bytes([70, 75, 80]) * 1024
+            sky = bytes([0]) + bytes([150, 160, 170]) * 1024
+            visible = [sky] * 640 + [street] * 128
+            write_png(last, visible, width=1024)
+            # One changed row in the comparison band is harmless.
+            write_png(first, visible[:-1] + [black], width=1024)
+            check_background_frames(first, last)
+            for label, rows in (("blank", [black] * 768), ("no skyline", [black] * 640 + visible[640:]),
+                                ("no street", visible[:640] + [black] * 128)):
+                write_png(first, rows, width=1024)
+                for a, b in ((first, first), (first, last), (last, first)):
+                    with self.subTest(label=label, a=a, b=b), self.assertRaises(Failure):
+                        check_background_frames(a, b)
+            write_png(first, visible[:-16] + [sky] * 16, width=1024)
+            with self.assertRaisesRegex(Failure, "spawn-view"):
+                check_background_frames(first, last)
 
     def test_identical_rows_change_nothing(self):
         with tempfile.TemporaryDirectory() as folder:

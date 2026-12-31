@@ -160,39 +160,6 @@ fn speech_group(class: &AiClass, speech: Speech) -> Option<&'static str> {
         _ => return None,
     })
 }
-/// The enemy's FInViewCone(me): a 2D dot from its eye to my WorldSpaceCenter against its
-/// m_flFieldOfView (`fov` for NPC enemies, 0.5 without one; players 0.766,
-/// CBasePlayer::Spawn).
-fn enemy_sees_me(
-    id: usize,
-    enemy: usize,
-    fov: Option<f32>,
-    scene: &Scene,
-    player: PlayerState,
-) -> Option<bool> {
-    let center = scene.states[id].origin + Vec3::Z * 36.;
-    let viewer = if enemy == PLAYER {
-        Viewer {
-            entity: PLAYER,
-            class: super::relationships::Class::Player,
-            eye: player.eye(),
-            facing: player.facing,
-            field_of_view: 0.766,
-            look_distance: f32::MAX,
-        }
-    } else {
-        let state = scene.states.get(enemy)?;
-        Viewer {
-            entity: enemy,
-            class: super::relationships::Class::None,
-            eye: state.origin + Vec3::Z * super::host::EYE_HEIGHT,
-            facing: state.rotation * Vec3::X,
-            field_of_view: fov.unwrap_or(0.5),
-            look_distance: f32::MAX,
-        }
-    };
-    Some(senses::in_view_cone(&viewer, center))
-}
 /// SF_NPC_GAG: no idle sounds (ShouldPlayIdleSound).
 const SF_NPC_GAG: u32 = 2;
 /// What the host knows about the local player this tick.
@@ -210,14 +177,6 @@ pub struct PlayerState {
     pub walks: bool,
     /// The view direction (EyeDirection2D uses its yaw).
     pub facing: Vec3,
-}
-impl PlayerState {
-    fn center(&self) -> Vec3 {
-        self.feet + Vec3::Z * if self.crouched { 18. } else { 36. }
-    }
-    fn eye(&self) -> Vec3 {
-        self.feet + Vec3::Z * if self.crouched { 28. } else { 64. }
-    }
 }
 /// A hit on the player for the host (damage through the player damage path, the
 /// velocity impulse, the view punch and the screen fade).
@@ -1056,7 +1015,7 @@ impl AiRuntime {
         precriminal: bool,
     ) {
         let now = scene.time;
-        let mut ctx = self.context(id, world, scene, player, now, 0.);
+        let mut ctx = self.observer_context(id, world, scene, player, now);
         let origin = ctx.origin;
         // Speech dice (ShouldPlayIdleSound RandomInt(0, 99), IdleSound's choices,
         // the lost-sound delay U(5, 15)).
@@ -1075,7 +1034,7 @@ impl AiRuntime {
                 .and_then(|d| d.fire)
                 .map(|f| (f, w.clip1, w.class == "weapon_rpg", w.missile_out))
         });
-        let eye = origin + Vec3::Z * eye_z(world, id);
+        let eye = ctx.eye();
         let center = origin + Vec3::Z * center_z(world, id);
         let facing = scene.states[id].rotation * Vec3::X;
         let sight = PhysicsSight { physics, world };
@@ -1151,8 +1110,6 @@ impl AiRuntime {
             self.weapon_def(&w.class)
                 .is_some_and(|d| d.fire.is_some() && w.clip1 > 0 && w.clip1 < d.max_clip1 / 4 + 1)
         });
-        // Read before this actor is borrowed: sensing below may pick a new enemy.
-        let enemy_fovs = self.enemy_fovs(id);
         let pushed = self.take_push(id, world, scene, player, precriminal);
         // IRelationType/IRelationPriority (and IsAlive) of every NPC this think may weigh
         // in BestEnemy: remembered ones, sighted ones and the attacker.
@@ -1457,13 +1414,15 @@ impl AiRuntime {
                 });
             }
         }
+        self.update_target(&mut ctx, id, world, scene, player);
+        let actor = self.actors.get_mut(&id).expect("actor");
         let has_baton = actor.class.cop().is_some_and(|cop| cop.has_baton);
         // bits_CAP_INNATE_MELEE_ATTACK1: the combine soldier's kick.
         let innate_kick = actor
             .class
             .humanoid()
             .is_some_and(|h| h.kind == humanoid::Kind::Combine);
-        if let Some(enemy) = actor.npc.enemy {
+        if let (Some((enemy, t_feet)), Some(t_eye)) = (ctx.enemy, ctx.enemy_eye) {
             if previous_enemy != Some(enemy) {
                 actor.npc.conditions.set(COND_NEW_ENEMY);
             }
@@ -1472,18 +1431,10 @@ impl AiRuntime {
             } else {
                 seen_npcs.iter().any(|&(o, _)| o == enemy)
             };
-            // The enemy's feet, center, eyes and velocity (the player's view or an NPC's
-            // standing hull).
-            let (t_feet, t_center, t_eye, t_velocity) = if enemy == PLAYER {
-                (player.feet, player.center(), player.eye(), player.velocity)
+            let (t_center, t_velocity) = if enemy == PLAYER {
+                (player.center(), player.velocity)
             } else {
-                let o = scene.states[enemy].origin;
-                (
-                    o,
-                    o + Vec3::Z * center_z(world, enemy),
-                    o + Vec3::Z * eye_z(world, enemy),
-                    Vec3::ZERO,
-                )
+                (t_feet + Vec3::Z * center_z(world, enemy), Vec3::ZERO)
             };
             // GatherEnemyConditions: OnFoundPlayer/OnFoundEnemy when LOS to the enemy
             // is gained (bits_MEMORY_HAD_LOS), OnLostPlayerLOS/OnLostEnemyLOS when lost.
@@ -1836,20 +1787,6 @@ impl AiRuntime {
         ctx.best_sound = best.map(|s| s.origin);
         ctx.best_sound_volume = best.map_or(0., |s| s.volume);
         ctx.best_sound_alarms = best.is_some_and(|s| s.alarms());
-        ctx.enemy = actor.npc.enemy.map(|e| {
-            (
-                e,
-                if e == PLAYER {
-                    player.feet
-                } else {
-                    scene.states[e].origin
-                },
-            )
-        });
-        ctx.enemy_sees_me = actor.npc.enemy.and_then(|e| {
-            let fov = enemy_fovs.iter().find(|(id, _)| *id == e).map(|f| f.1);
-            enemy_sees_me(id, e, fov, scene, player)
-        });
         gather::class_conditions(actor, &self.squads, &ctx, scene.fires.burning(id));
         let dt = (now - actor.last_think).clamp(0., 0.2) as f32;
         actor.last_think = now;

@@ -6,7 +6,6 @@ use super::{
     Context, CopRequest, Disposition, MeleeHit, PhysicsSight, PlayerHit, PlayerState, SightWorld,
     PLAYER,
 };
-use crate::ai::host::EYE_HEIGHT;
 use crate::entities::Scene;
 use crate::npc::Controller;
 use crate::physics::Physics;
@@ -47,7 +46,7 @@ pub(super) fn seen_by(
     let feet = scene.states[id].origin;
     let sight = PhysicsSight { physics, world };
     speech::looks_at(player, feet)
-        && sight.visible(player.eye(), feet + Vec3::Z * EYE_HEIGHT, &[id])
+        && sight.visible(player.eye(), feet + Vec3::Z * eye_z(world, id), &[id])
 }
 
 impl AiRuntime {

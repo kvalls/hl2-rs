@@ -16,8 +16,8 @@ const JUMP: f32 = 510.;
 /// Long enough ago for all of that to be over.
 const LONG_AGO: f32 = 1000.;
 /// How high the view is over the feet: VEC_VIEW, VEC_DUCK_VIEW, VEC_DEAD_VIEWHEIGHT.
-const STANDING_VIEW: f32 = 64.;
-const CROUCHED_VIEW: f32 = 28.;
+pub const STANDING_VIEW: f32 = 64.;
+pub const CROUCHED_VIEW: f32 = 28.;
 const DEAD_VIEW: f32 = 14.;
 /// What the feet gain when they are drawn up.
 const DRAWN_UP: f32 = HULL_MAXS.z - DUCKED_HULL_MAXS.z;

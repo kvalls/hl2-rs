@@ -7071,3 +7071,15 @@ surface are left out. **Blood** (`CBaseEntity::TraceBleed`): 172 units through e
 player are drawn into the frame after the view model and before bloom and exposure. An ordinary fade blends with its color
 times the exposure, at most 1; a modulating one multiplies in gamma space. `env_screenoverlay` belongs there too and is
 still drawn with the HUD.
+
+## Session 103 · Consistent sight lines and menu startup
+
+1. Use the existing class table for standing eye offsets. Carry the observer's offset in the
+   schedule context and update the enemy's position, eyes and view cone together on a target
+   change. Keep player crouch, low cover, weapon offsets, special classes and the unknown-class
+   default separate. No file reads during simulation. Check class data against installed headers,
+   test a change of enemy during a think and run the packaged regression groups one at a time.
+2. Check when a background first becomes visible. Keep the existing loading artwork and input
+   rules until the render pipeline can show the installed background. Reuse the host's bounded
+   loading mechanism. Check startup, later transitions and failure recovery, including a capture
+   that can distinguish a rendered scene from two blank frames.

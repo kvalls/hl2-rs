@@ -17,7 +17,6 @@ pub struct MapLoaded {
     pub background: bool,
 }
 
-#[derive(Clone)]
 struct Request {
     map: String,
     /// Installation folder of the map's game (`hl2`, `lostcoast`, ...).
@@ -318,13 +317,7 @@ pub fn poll(
         commands.entity(entity).try_despawn();
     }
     loading::install_view(&job.request, &options, &mut loaded, &mut sim, eye);
-    let cursor = windows.single_mut().ok();
-    loading::hold_reveal(
-        &job.request,
-        &loaded,
-        (&mut campaign, &mut ui, &mut sim),
-        cursor,
-    );
+    loading::hold_reveal(job.request, &mut campaign, &mut sim);
     ui.source
         .log(format!("Loaded {}/{}", loaded.game, loaded.world.name));
     let install_times = crate::map_install::install_loaded_map(
@@ -524,7 +517,7 @@ mod tests {
         for _ in 0..100 {
             app.update();
             let campaign = app.world().resource::<Campaign>();
-            if campaign.job.is_none()
+            if campaign.is_gameplay_ready()
                 && campaign.loaded_map.as_ref()
                     == Some(&hl2_ui::console::GameMap::new(
                         "episodic",
@@ -664,7 +657,7 @@ mod tests {
         for _ in 0..100 {
             app.update();
             let campaign = app.world().resource::<Campaign>();
-            if campaign.job.is_none()
+            if campaign.is_gameplay_ready()
                 && campaign.loaded_map.as_ref()
                     == Some(&hl2_ui::console::GameMap::new("lostcoast", "background01"))
             {
@@ -790,7 +783,7 @@ mod tests {
         for _ in 0..100 {
             app.update();
             let campaign = app.world().resource::<Campaign>();
-            if campaign.job.is_none()
+            if campaign.is_gameplay_ready()
                 && campaign.loaded_map.as_ref()
                     == Some(&hl2_ui::console::GameMap::new("ep2", "ep2_background01"))
             {

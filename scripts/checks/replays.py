@@ -849,20 +849,36 @@ def check_video():
     holds("fallback exit command executed", any("test_missing_exit_fired" in line for line in out3), out3)
 
 
+def check_background_frames(first: Path, settled: Path) -> None:
+    """Reject missing scenery even if both captures have the same blank areas."""
+    for path in (first, settled):
+        width, height, rgb = png_rgb(path)
+        expect(f"{path.name} size", (width, height), (1024, 768))
+        # Either band can appear before the other. On this daylight view under 3% of
+        # each is near black once drawn. Leave room for differences in shadows.
+        dark = pixel_mask(rgb, range(16), range(16), range(16))
+        for label, band in (("skyline", dark[:640 * width]), ("street", dark[640 * width:])):
+            blank = band.count(1) / len(band)
+            holds(f"{path.name} shows the {label}", blank < 0.10, f"{blank:.1%} near black")
+    # Compare only the street below the menu. Glare and the screen above can animate,
+    # but a camera jump changes the paving and posts too. Count black pixels as well.
+    changes = pixel_changes(first, settled, threshold=35, region=(0, 640, 1024, 768))
+    holds("no spawn-view flash before the menu camera", changes["changed"] < 1024 * 128 * 0.05, changes)
+
+
 def check_background_reveal():
-    """The install frame already uses the authored background camera, before tick one."""
+    """The install frame already uses the loading cover. Check the first exposed menu view."""
     reset_settings()
     settings(video={"fov": 90.0, "hdr": "none", "hdr_migrated": True,
                     "advanced": {"motion_blur": False, "antialiasing": "x4"}})
-    run = game("background_reveal", "--map", "background01", "--main-menu",
-               "--width", "1024", "--height", "768", "--frames", "30")
-    installed = run.capture.with_name("background_reveal-installed.png")
-    holds("actual install-frame capture exists", installed.exists())
-    # Only the street below the menu: the sun glare and the monument's screen appear after the
-    # first frame, while a camera jump changes the paving and posts too. What is still black on
-    # the first frame waits for its shaders and shows no view at all.
-    changes = pixel_changes(installed, run.capture, threshold=35, region=(0, 640, 1024, 768), drawn=True)
-    holds("no spawn-view flash before the menu camera", changes["changed"] < 1024 * 128 * 0.05, changes)
+    # The capture monitor skips loading frames. Its zero-second interval starts on
+    # the first revealed frame, even when the map's clock is waiting for audio.
+    run = game("background_reveal", *MENU_MAP, "--capture-every", "60", "--frames", "30")
+    campaign = run.campaign()
+    holds("menu background loaded", _ready_on(campaign, "background01"), campaign.get("loaded_map"))
+    expect("background load failures", campaign["failures"], [])
+    run.shot("installed")
+    check_background_frames(run.shot("00000s"), run.capture)
 
 
 def check_background_fov_independence():

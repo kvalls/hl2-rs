@@ -8,6 +8,7 @@ mod legs;
 mod pushed;
 pub mod water;
 pub use leash::Leash;
+pub use legs::{CROUCHED_VIEW, STANDING_VIEW};
 pub const TICK: f32 = 0.015;
 pub trait CollisionWorld {
     fn trace_hull(&self, start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3) -> Trace;
@@ -169,12 +170,12 @@ fn stuck_offset(index: usize) -> Vec3 {
 impl Player {
     pub fn new(eye: Vec3) -> Self {
         Self {
-            feet: eye - Vec3::Z * 64.,
+            feet: eye - Vec3::Z * STANDING_VIEW,
             velocity: Vec3::ZERO,
             grounded: false,
             crouched: false,
             ticks: 0,
-            eye_height: 64.,
+            eye_height: STANDING_VIEW,
             jump_held: false,
             surface_friction: 1.,
             jumped: false,

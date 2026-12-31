@@ -162,8 +162,8 @@ pub fn center_height(class: &str) -> f32 {
         (hull.mins.z + hull.maxs.z) * 0.5
     })
 }
-/// EyePosition's height: the model's $eyeposition (SetDefaultEyeOffset). 64 for the human
-/// models reviewed so far; classic_torso.mdl's is 24 (owned check in ai::zombie).
+/// EyePosition's height: the model's $eyeposition (SetDefaultEyeOffset), read from the installed
+/// models of each class; classic_torso.mdl's is 24 (owned check in ai::zombie).
 pub fn eye_height(class: &str) -> f32 {
     match class {
         "npc_zombie_torso" => 24.,
@@ -177,6 +177,12 @@ pub fn eye_height(class: &str) -> f32 {
         crate::ai::strider::CLASS => crate::ai::strider::EYE_HEIGHT,
         // Neither has eyes in its model: a bullseye has none.
         "npc_helicopter" | "npc_combinedropship" | "npc_bullseye" => 0.,
+        "npc_vortigaunt" => 43.,
+        "npc_alyx" | "npc_mossman" => 65.,
+        "npc_citizen" | "npc_barney" | "npc_kleiner" | "npc_eli" | "npc_breen" | "npc_gman"
+        | "npc_monk" => 70.,
+        "npc_metropolice" => 72.,
+        "npc_combine_s" | "npc_stalker" => 73.,
         _ => 64.,
     }
 }
@@ -205,10 +211,54 @@ mod tests {
         assert_eq!(class_hull("npc_zombie_torso"), Some(HullType::Tiny));
         // Shots at a person go between his belly and his eyes, at a bullseye to its place.
         assert_eq!(aim_height("npc_citizen", 0.), 27.);
-        assert_eq!(aim_height("npc_citizen", 1.), 64.);
+        assert_eq!(aim_height("npc_citizen", 1.), 70.);
         assert_eq!(aim_height("npc_bullseye", 0.3), 0.);
         assert_eq!(class_hull("npc_zombie"), Some(HullType::Human));
         assert_eq!(HullType::named("tiny_hull"), HullType::Tiny);
         assert_eq!(HullType::named("no such hull"), HullType::Human);
+    }
+
+    #[test]
+    fn standing_eyes_do_not_change_hulls_or_unknown_classes() {
+        assert_eq!(eye_height("npc_combine_s"), 73.);
+        assert_eq!(eye_height("npc_stalker"), 73.);
+        assert_eq!(eye_height("npc_alyx"), 65.);
+        assert_eq!(eye_height("npc_custom"), 64.);
+        assert_eq!(eye_height("npc_zombie"), 64.);
+        assert_eq!(eye_height("npc_zombie_torso"), 24.);
+        assert_eq!(center_height("npc_combine_s"), 36.);
+    }
+
+    #[test]
+    #[ignore = "requires installed models"]
+    fn owned_standing_offsets_match_model_headers() {
+        let vfs =
+            source_assets::vpk::Vfs::mount(&source_assets::install::discover().unwrap()).unwrap();
+        let check = |class: &str, path: &str| {
+            let eye = source_assets::models::read_eye_position(&vfs, path).unwrap();
+            assert_eq!(eye_height(class), eye.z, "{class} using {path}");
+        };
+        for (class, model) in [
+            ("npc_metropolice", "police"),
+            ("npc_combine_s", "combine_soldier"),
+            ("npc_combine_s", "combine_super_soldier"),
+            ("npc_combine_s", "combine_soldier_prisonguard"),
+            ("npc_stalker", "stalker"),
+            ("npc_vortigaunt", "vortigaunt"),
+            ("npc_citizen", "odessa"),
+            ("npc_zombie", "zombie/classic"),
+        ] {
+            check(class, &format!("models/{model}.mdl"));
+        }
+        for name in [
+            "barney", "kleiner", "eli", "breen", "gman", "monk", "alyx", "mossman",
+        ] {
+            check(&format!("npc_{name}"), &format!("models/{name}.mdl"));
+        }
+        for group in ["group01", "group02", "group03", "group03m"] {
+            for head in crate::citizens::RANDOM_HEADS {
+                check("npc_citizen", &format!("models/humans/{group}/{head}"));
+            }
+        }
     }
 }

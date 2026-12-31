@@ -83,8 +83,9 @@ No map is finished today.
 - The scanner's photo beside retail's (2026-12-31, staged in both games): the same sound; the screen is fully white for
   1.0 s in both, then fades within 4 to 11 levels of retail's. Before that day ours laid the white over the finished picture
   after bloom and exposure. The striders do not hear of the photographed target in ours.
-- People's eyes are 64 units above the floor in ours for everybody, 70 to 73 by the installed models when nobody sees
-  them; the difference is small and has shown no effect.
+- Standing sight lines use class offsets from the model headers. The installed-file check covers 76 models, including
+  60 citizen variants. The player still stands at 64 units and crouches to 28. Individual differences in what an NPC
+  notices along an ordinary walk remain **not tested** against retail.
 - `trainstation_scanner_1` and `_2` are templates nobody makes, and `cop_spawner_1` starts disabled with nothing to
   enable it: neither appears in retail.
 - What people say on Use is the same (2026-12-31, both games asked at the same places): the girl at the fence

@@ -122,7 +122,11 @@ impl AiRuntime {
                         || !self.sounds.sounds.iter().any(|s| {
                             s.kind & actor.class.sound_interests() & sound::DANGER != 0
                                 && s.origin.distance_squared(origin) <= s.volume * s.volume
-                                && sight.visible(origin + Vec3::Z * 64., s.origin, &[id])
+                                && sight.visible(
+                                    origin + Vec3::Z * super::eye_z(sight.world, id),
+                                    s.origin,
+                                    &[id],
+                                )
                         }))
             }
             _ => return false,

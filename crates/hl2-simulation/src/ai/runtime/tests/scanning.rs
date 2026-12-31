@@ -56,7 +56,7 @@ fn its_light_aims_lower_on_a_citizen_than_its_camera() {
     let mut r = scanner_rig("1");
     r.world.entities[1] = entity(&[("classname", "npc_citizen"), ("origin", "0 0 8")]);
     r.scene = Scene::new(&r.world);
-    for (mode, height) in [(scanner::Mode::Spot, 48.), (scanner::Mode::Photo, 64.)] {
+    for (mode, height) in [(scanner::Mode::Spot, 52.5), (scanner::Mode::Photo, 70.)] {
         let actor = r.ai.actors.get_mut(&0).unwrap();
         let AiClass::Scanner(s) = &mut actor.class else {
             panic!("no scanner")

@@ -7,6 +7,8 @@ use glam::Vec3;
 pub struct Context {
     pub now: f64,
     pub origin: Vec3,
+    /// Standing view offset. A context without model data uses the default height.
+    pub eye_height: Option<f32>,
     pub enemy: Option<(usize, Vec3)>,
     pub target: Option<Vec3>,
     pub best_sound: Option<Vec3>,
@@ -38,4 +40,10 @@ pub struct Context {
     pub innate_range: Option<(f32, f32)>,
     /// Where a bird can fly; None for other classes.
     pub fly_hints: Option<std::sync::Arc<[FlyHint]>>,
+}
+
+impl Context {
+    pub fn eye(&self) -> Vec3 {
+        self.origin + Vec3::Z * self.eye_height.unwrap_or(64.)
+    }
 }

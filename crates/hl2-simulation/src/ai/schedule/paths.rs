@@ -21,7 +21,7 @@ pub(super) fn cover(task: &str, ctx: &Context, motor: &mut dyn Motor) -> TaskSta
         ("TASK_FIND_COVER_FROM_ENEMY", Some((_, p))) => {
             (p, ctx.enemy_eye.unwrap_or(p + Vec3::Z * 64.))
         }
-        _ => (ctx.origin, ctx.origin + Vec3::Z * 64.),
+        _ => (ctx.origin, ctx.eye()),
     };
     match motor.find_cover(threat, eye, 0., 1024.) {
         Some(goal) if motor.path_to(goal, true) => {
@@ -52,7 +52,7 @@ pub(super) fn backaway(threat: Option<Vec3>, ctx: &Context, motor: &mut dyn Moto
 pub(super) fn move_away(distance: f32, ctx: &Context, motor: &mut dyn Motor) -> TaskStatus {
     let spot = ctx.player.and_then(|player| motor.step_aside(player));
     if !spot.is_some_and(|spot| motor.path_to(spot, true)) {
-        let eye = ctx.origin + Vec3::Z * 64.;
+        let eye = ctx.eye();
         let away = motor.find_move_away(distance);
         let goal = away.or_else(|| motor.find_cover(ctx.origin, eye, 0., 1024.));
         if !goal.is_some_and(|goal| motor.path_to(goal, true)) {

@@ -1,44 +1,56 @@
 //! What an NPC's schedules, tasks and animation events may ask about: its enemy, its weapon, the
 //! player.
 use super::{
-    class::AiClass, enemy_sees_me, headcrab, humanoid, yaw_of, AiRuntime, Context, PlayerState,
+    class::AiClass, headcrab, senses, yaw_of, AiRuntime, Class, Context, PlayerState, Viewer,
     PLAYER,
 };
 use crate::entities::Scene;
 use glam::Vec3;
+use modkit_core::movement::{CROUCHED_VIEW, STANDING_VIEW};
 use modkit_core::World;
+
+impl PlayerState {
+    pub(super) fn center(&self) -> Vec3 {
+        self.feet + Vec3::Z * if self.crouched { 18. } else { 36. }
+    }
+
+    pub(super) fn eye(&self) -> Vec3 {
+        self.feet
+            + Vec3::Z
+                * if self.crouched {
+                    CROUCHED_VIEW
+                } else {
+                    STANDING_VIEW
+                }
+    }
+}
 
 impl AiRuntime {
     pub(super) fn context(
         &mut self,
         id: usize,
-        _world: &World,
+        world: &World,
         scene: &Scene,
         player: PlayerState,
         now: f64,
         _dt: f32,
     ) -> Context {
+        let mut ctx = self.observer_context(id, world, scene, player, now);
+        self.update_target(&mut ctx, id, world, scene, player);
+        ctx
+    }
+
+    /// GatherConditions chooses an enemy after constructing the observer's context.
+    pub(super) fn observer_context(
+        &mut self,
+        id: usize,
+        world: &World,
+        scene: &Scene,
+        player: PlayerState,
+        now: f64,
+    ) -> Context {
+        let random = self.roll_for(id);
         let actor = &self.actors[&id];
-        let enemy = actor.npc.enemy.map(|e| {
-            let position = if e == PLAYER {
-                player.feet
-            } else {
-                scene.states[e].origin
-            };
-            (e, position)
-        });
-        let enemy_eye = actor.npc.enemy.map(|e| {
-            if e == PLAYER {
-                player.eye()
-            } else {
-                scene.states[e].origin + Vec3::Z * crate::ai::host::EYE_HEIGHT
-            }
-        });
-        let enemy_lkp = actor
-            .npc
-            .enemy
-            .and_then(|e| actor.npc.enemies.find(Some(e)))
-            .map(|m| m.last_known);
         let fire = actor
             .weapon
             .as_ref()
@@ -52,34 +64,25 @@ impl AiRuntime {
             .then_some((headcrab::MIN_JUMP_DIST, headcrab::MAX_JUMP_DIST));
         let fly_hints = matches!(actor.class, AiClass::Bird(_)).then(|| self.bird_hints.clone());
         let dist_too_far = actor.class.dist_too_far();
-        let random = self.roll_for(id);
         Context {
             now,
             origin: scene.states[id].origin,
-            enemy,
+            eye_height: Some(eye_z(world, id)),
             target,
             best_sound: None,
             player: (!player.noclip).then_some(player.feet),
             yaw: yaw_of(scene, id),
             random,
-            enemy_eye,
-            enemy_lkp,
             weapon_range,
             weapon_burst,
             best_sound_volume: 0.,
             best_sound_alarms: false,
             dist_too_far,
-            enemy_sees_me: self.enemy_sees(id, scene, player),
             airborne,
             innate_range,
             fly_hints,
+            ..Default::default()
         }
-    }
-    /// `enemy_sees_me` for the current enemy (see [`enemy_sees_me`]).
-    fn enemy_sees(&self, id: usize, scene: &Scene, player: PlayerState) -> Option<bool> {
-        let enemy = self.actors.get(&id)?.npc.enemy?;
-        let fov = self.actors.get(&enemy).map(|a| a.class.field_of_view());
-        enemy_sees_me(id, enemy, fov, scene, player)
     }
     /// The player as NPCs sense it: ai_ignoreplayers hides it like noclip.
     pub(super) fn sensed(&self, player: PlayerState) -> PlayerState {
@@ -88,16 +91,60 @@ impl AiRuntime {
             ..player
         }
     }
-    /// Every NPC's field of view for a combine soldier's TASK_ANNOUNCE_ATTACK; none for others.
-    pub(super) fn enemy_fovs(&self, id: usize) -> Vec<(usize, f32)> {
-        if !matches!(&self.actors[&id].class, AiClass::Humanoid(h) if h.kind == humanoid::Kind::Combine)
-        {
-            return Vec::new();
-        }
-        self.actors
-            .iter()
-            .map(|(&e, a)| (e, a.class.field_of_view()))
-            .collect()
+    /// Read only the chosen enemy's field of view, after sensing and memory updates.
+    pub(super) fn update_target(
+        &self,
+        ctx: &mut Context,
+        id: usize,
+        world: &World,
+        scene: &Scene,
+        player: PlayerState,
+    ) {
+        let npc = &self.actors[&id].npc;
+        let target = npc.enemy.and_then(|entity| {
+            let (feet, eye, facing, field_of_view, class) = if entity == PLAYER {
+                (
+                    player.feet,
+                    player.eye(),
+                    player.facing,
+                    0.766,
+                    Class::Player,
+                )
+            } else {
+                let state = scene.states.get(entity)?;
+                let eye = state.origin + Vec3::Z * eye_z(world, entity);
+                (
+                    state.origin,
+                    eye,
+                    state.rotation * Vec3::X,
+                    self.actors
+                        .get(&entity)
+                        .map_or(0.5, |a| a.class.field_of_view()),
+                    Class::None,
+                )
+            };
+            let viewer = Viewer {
+                entity,
+                class,
+                eye,
+                facing,
+                field_of_view,
+                look_distance: f32::MAX,
+            };
+            // FInViewCone tests only the horizontal direction.
+            Some((
+                (entity, feet),
+                eye,
+                senses::in_view_cone(&viewer, ctx.origin),
+            ))
+        });
+        ctx.enemy = target.map(|t| t.0);
+        ctx.enemy_eye = target.map(|t| t.1);
+        ctx.enemy_sees_me = target.map(|t| t.2);
+        ctx.enemy_lkp = ctx
+            .enemy
+            .and_then(|(e, _)| npc.enemies.find(Some(e)))
+            .map(|m| m.last_known);
     }
 }
 

@@ -4,7 +4,7 @@ use super::route::Foe;
 use anyhow::{Result, bail};
 use hl2_simulation::ai::{host::PhysicsSight, senses::SightWorld};
 use hl2_simulation::ai_hull;
-use modkit_core::movement::Input;
+use modkit_core::movement::{Input, STANDING_VIEW};
 use serde::Deserialize;
 use std::path::Path;
 
@@ -280,7 +280,7 @@ impl super::Simulation {
         let clear = |eye: glam::Vec3, foe: &Foe| sight.visible(eye, foe.at, &[foe.id]);
         let foes = self.targets(&near, &sight);
         let hidden = |feet: glam::Vec3| {
-            let eye = feet + glam::Vec3::Z * hl2_simulation::ai::host::EYE_HEIGHT;
+            let eye = feet + glam::Vec3::Z * STANDING_VIEW;
             !near.iter().any(|[_, head]| clear(eye, head))
         };
         let floor = |feet: glam::Vec3| {
@@ -324,7 +324,10 @@ impl super::Simulation {
                 label: step.label.clone().filter(|_| starts),
                 shot: None,
                 shader: vec![],
-                eye: step.set.filter(|_| starts).map(|[x, y, z]| [x, y, z + 64.]),
+                eye: step
+                    .set
+                    .filter(|_| starts)
+                    .map(|[x, y, z]| [x, y, z + STANDING_VIEW]),
                 yaw: Some(hands.yaw),
                 pitch: Some(hands.pitch),
                 fov: None,
