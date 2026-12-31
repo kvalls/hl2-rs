@@ -77,6 +77,7 @@ fn failed_conversion_preserves_live_followers_and_pending_updates() {
     world.model_instances[0].scale = 1.;
     assert!(try_conversion(&mut physics, &world));
     assert!(pieces.iter().all(|h| physics.colliders.get(*h).is_none()));
+    assert!(physics.changed_entity_colliders.is_empty());
 }
 
 #[test]
@@ -168,6 +169,9 @@ fn converting_a_prop_retires_its_followers_without_disturbing_shared_models() {
         .iter()
         .all(|h| physics.changed_entity_colliders.contains(h)));
 
+    // An unrelated pose is waiting for its own refresh.
+    physics.move_followers(2, glam::Mat4::from_translation(Vec3::Y * 500.), &[], true);
+    assert!(physics.changed_entity_colliders.ends_with(&live));
     scene.send(3, "ConvertTarget", "");
     scene.tick(&world, Vec3::ZERO, modkit_core::movement::TICK);
     crate::gameplay::Inventory::default().carry_out_orders(
@@ -188,7 +192,6 @@ fn converting_a_prop_retires_its_followers_without_disturbing_shared_models() {
     assert_eq!(physics.entity_colliders[&0].len(), 2);
     for h in &physics.entity_colliders[&0] {
         assert_eq!(physics.colliders[*h].parent(), Some(converted));
-        assert!(physics.changed_entity_colliders.contains(h));
     }
     assert_eq!(physics.object_body(1), Some(body));
     assert_eq!(physics.entity_colliders[&1], pieces);
@@ -197,6 +200,29 @@ fn converting_a_prop_retires_its_followers_without_disturbing_shared_models() {
         .all(|h| physics.colliders[*h].parent() == Some(body)));
     assert!(physics.follower_colliders(2).eq(live.iter().copied()));
     assert!(live.iter().all(|h| physics.colliders.get(*h).is_some()));
+
+    // Weapons run after orders and before the regular entity query refresh.
+    let state = &scene.states[0];
+    let rays = |physics: &Physics| {
+        [-12., 0., 12.].map(|x| {
+            let from = state.origin + state.rotation * Vec3::new(x, 0., 80.);
+            [
+                physics.impact_ray(from, -Vec3::Z, 100.),
+                physics.pick_ray(from, -Vec3::Z, 100.),
+            ]
+            .map(|hit| hit.map(|h| h.entity))
+        })
+    };
+    let immediate = rays(&physics);
+    let pending = physics.changed_entity_colliders.clone();
+    physics.refresh_entity_queries();
+    let refreshed = rays(&physics);
+    assert_eq!(refreshed, [[Some(0); 2], [None; 2], [Some(0); 2]]);
+    assert_eq!(
+        immediate, refreshed,
+        "rays immediately after conversion orders"
+    );
+    assert_eq!(pending, live, "only the neighbor should remain pending");
 }
 
 #[test]

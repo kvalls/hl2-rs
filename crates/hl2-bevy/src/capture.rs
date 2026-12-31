@@ -6,7 +6,35 @@ use bevy::{
     image::Image,
     render::view::screenshot::ScreenshotCaptured,
 };
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+pub(super) fn frame_path(path: &Path, suffix: impl std::fmt::Display) -> PathBuf {
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    path.with_file_name(format!("{stem}-{suffix}.png"))
+}
+
+/// Check final and generated filenames before creating any outputs. The paths
+/// are absolute but may not yet exist. Avoid iterating a user-sized burst.
+pub(super) fn conflicts(primary: &Path, other: &Path, burst: Option<u32>) -> bool {
+    let same = |path: &Path| {
+        path == other || (cfg!(windows) && path.as_os_str().eq_ignore_ascii_case(other.as_os_str()))
+    };
+    let Some(burst) = burst else {
+        return same(primary);
+    };
+    if same(primary) || same(&frame_path(primary, "installed")) {
+        return true;
+    }
+    let Some(index) = other
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .and_then(|s| s.rsplit_once('-'))
+        .and_then(|(_, n)| n.parse::<u32>().ok())
+    else {
+        return false;
+    };
+    (1..=burst).contains(&index) && same(&frame_path(primary, index))
+}
 
 pub(crate) fn capture_complete(event: On<ScreenshotCaptured>, status: Res<Status>) {
     let mut report = status.0.lock().expect("status lock");
@@ -23,7 +51,7 @@ pub(crate) fn monitor_capture_complete(event: On<ScreenshotCaptured>, status: Re
 
 /// Saves a screenshot as an unfiltered, uncompressed RGB PNG (`source_assets::png`): quick to
 /// write and for the checks to read; returns the error, if any.
-pub(crate) fn save_capture(image: Option<Image>, path: Option<&PathBuf>) -> Option<String> {
+pub(crate) fn save_capture(image: Option<Image>, path: Option<&Path>) -> Option<String> {
     let path = path?;
     let Some(image) = image else {
         return Some("screenshot readback did not finish".into());
@@ -40,12 +68,57 @@ pub(crate) fn save_capture(image: Option<Image>, path: Option<&PathBuf>) -> Opti
     }
 }
 
+fn write_image(image: &Image, path: &Path) -> bool {
+    if let Some(error) = save_capture(Some(image.clone()), Some(path)) {
+        bevy::log::error!("capture {}: {error}", path.display());
+        return false;
+    }
+    true
+}
+
 /// An observer saving its screenshot to `path` like `--capture` (see [`save_capture`]).
 pub(crate) fn save_to(path: PathBuf) -> impl FnMut(On<ScreenshotCaptured>) {
     move |event: On<ScreenshotCaptured>| {
-        if let Some(error) = save_capture(Some(event.image.clone()), Some(&path)) {
-            bevy::log::error!("capture {}: {error}", path.display());
-        }
+        write_image(&event.image, &path);
+    }
+}
+
+/// Additional CLI burst images only. Each scheduled observer owns one output.
+#[derive(Default, serde::Serialize)]
+pub(super) struct Burst {
+    pub(super) scheduled: u32,
+    pub(super) saved: u32,
+    pub(super) failed: u32,
+}
+
+impl Burst {
+    pub(super) fn is_empty(&self) -> bool {
+        self.scheduled == 0
+    }
+
+    pub(super) fn complete(&self, expected: u32) -> bool {
+        self.scheduled == expected && self.saved == expected && self.failed == 0
+    }
+}
+
+pub(super) fn save_burst_to(path: PathBuf) -> impl FnMut(On<ScreenshotCaptured>, Res<Status>) {
+    let mut output = Some(path);
+    move |event: On<ScreenshotCaptured>, status: Res<Status>| {
+        save_burst_once(&mut output, &event.image, &status);
+    }
+}
+
+fn save_burst_once(output: &mut Option<PathBuf>, image: &Image, status: &Status) {
+    // Out-of-order callbacks are fine. Never count the same image twice.
+    let Some(path) = output.take() else {
+        return;
+    };
+    let saved = write_image(image, &path);
+    let mut report = status.0.lock().expect("burst capture");
+    if saved {
+        report.capture_burst.saved += 1;
+    } else {
+        report.capture_burst.failed += 1;
     }
 }
 
@@ -84,8 +157,7 @@ pub(crate) fn installed_frame(commands: &mut bevy::prelude::Commands, capture: O
     let Some(capture) = capture else {
         return;
     };
-    let name = capture.file_stem().unwrap_or_default().to_string_lossy();
-    let path = capture.with_file_name(format!("{name}-installed.png"));
+    let path = frame_path(capture, "installed");
     commands.queue(move |world: &mut bevy::prelude::World| {
         let Some(frame) = world.get_resource::<crate::video::GameFrame>() else {
             return;
@@ -199,7 +271,7 @@ fn save_shot(image: Image, path: &std::path::Path) {
         bevy::log::warn!("screenshot: {error}");
         return;
     }
-    match save_capture(Some(image), Some(&path.to_path_buf())) {
+    match save_capture(Some(image), Some(path)) {
         Some(error) => bevy::log::warn!("screenshot {}: {error}", path.display()),
         None => bevy::log::info!("Wrote {}", path.display()),
     }
@@ -217,6 +289,43 @@ fn numbered_path(
         let path = folder.join(format!("{stem}_{n:04}.png"));
         (!exists(&path) && !exists(&folder.join(format!("{stem}{n:04}.png")))).then_some((path, n))
     })
+}
+
+#[test]
+fn burst_writes_count_each_callback_once_and_record_failures() {
+    use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+    let status = Status::default();
+    let mut directory = std::env::temp_dir();
+    directory.push(format!("hl2rs-burst-{}", std::process::id()));
+    std::fs::create_dir(&directory).unwrap();
+    let file = directory.join("burst.png");
+    let image = Image::new(
+        Extent3d {
+            width: 1,
+            height: 1,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        vec![255; 4],
+        TextureFormat::Rgba8UnormSrgb,
+        Default::default(),
+    );
+    let mut good = Some(file.clone());
+    let mut bad = Some(directory.clone());
+    status.0.lock().unwrap().capture_burst.scheduled = 2;
+    save_burst_once(&mut good, &image, &status);
+    save_burst_once(&mut good, &image, &status);
+    assert!(!status.0.lock().unwrap().capture_burst.complete(2));
+    save_burst_once(&mut bad, &image, &status);
+    save_burst_once(&mut bad, &image, &status);
+    let bytes = std::fs::read(&file).unwrap();
+    std::fs::remove_file(file).unwrap();
+    std::fs::remove_dir(directory).unwrap();
+    assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+    let report = status.0.lock().unwrap();
+    assert_eq!(report.capture_burst.saved, 1);
+    assert_eq!(report.capture_burst.failed, 1);
+    assert!(!report.capture_burst.complete(2));
 }
 
 #[test]

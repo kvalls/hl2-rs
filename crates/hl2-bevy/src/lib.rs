@@ -183,6 +183,8 @@ struct RunStatus {
     monitor_capture_completed: bool,
     frames: u64,
     capture_completed: bool,
+    #[serde(skip_serializing_if = "capture::Burst::is_empty")]
+    capture_burst: capture::Burst,
     capture_size: Option<[u32; 2]>,
     adapter: Option<String>,
     backend: Option<String>,
@@ -214,6 +216,7 @@ struct CaptureControl {
     final_wait: simulation::shots::PipelineWait,
     requested_frame: Option<u64>,
     completed_frame: Option<u64>,
+    burst_saved_frame: Option<u64>,
     /// The next `--capture-every` interval to save.
     next_timelapse: u64,
 }

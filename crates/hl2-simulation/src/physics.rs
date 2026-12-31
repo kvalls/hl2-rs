@@ -883,13 +883,7 @@ impl Physics {
     /// Refresh just entity poses changed through set_entity; physics.step updates dynamic bodies.
     /// Direct external collider edits still require the full refresh_queries entry point.
     pub fn refresh_entity_queries(&mut self) {
-        if !self.changed_entity_colliders.is_empty() {
-            let changed = std::mem::take(&mut self.changed_entity_colliders);
-            self.set_query_bounds(&changed);
-            self.world_sides.untouched.note_moved(&changed);
-            self.changed_entity_colliders = changed;
-            self.changed_entity_colliders.clear();
-        }
+        self.refresh_queries_from(0);
     }
     /// Refresh once after a batch of scripted pose/solid updates and before
     /// projectile queries; otherwise broad-phase bounds lag a moving door.

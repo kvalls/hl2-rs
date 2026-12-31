@@ -107,6 +107,18 @@ pub(super) fn insert_prop_body(
 }
 
 impl super::Physics {
+    /// Publish only the last batch, preserving any earlier pending poses.
+    pub(super) fn refresh_queries_from(&mut self, first: usize) {
+        if first == self.changed_entity_colliders.len() {
+            return;
+        }
+        let mut changed = std::mem::take(&mut self.changed_entity_colliders);
+        self.set_query_bounds(&changed[first..]);
+        self.world_sides.untouched.note_moved(&changed[first..]);
+        changed.truncate(first);
+        self.changed_entity_colliders = changed;
+    }
+
     /// Puts the colliders of static prop `index` of `World::model_instances` in or takes them
     /// out, for a map whose static props changed while it runs. Queries see new ones after the
     /// next `refresh_entity_queries`.

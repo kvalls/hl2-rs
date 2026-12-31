@@ -169,7 +169,7 @@ pub(super) fn monitor(
     advance_capture(
         &mut commands,
         &mut control,
-        &report,
+        &mut report,
         &CaptureContext {
             options: &options,
             simulation: &simulation,
@@ -232,18 +232,35 @@ impl CaptureControl {
             || quitting
     }
 
-    /// The deadline covers missing primary or monitor readbacks. Once both are
-    /// ready, keep the full burst and the five trailing frames, however long it is.
+    /// Keep separate deadlines for the original images and the final burst request.
     fn readback_exit(&mut self, options: &Options, report: &RunStatus) -> Option<AppExit> {
+        const LIMIT: u64 = 600;
         let requested = self.requested_frame?;
         if (options.capture.is_some() && !report.capture_completed)
             || (options.monitor_capture.is_some() && !report.monitor_capture_completed)
         {
-            return (self.frames > requested + 600).then(AppExit::error);
+            return (self.frames > requested + LIMIT).then(AppExit::error);
+        }
+        let burst = &report.capture_burst;
+        if burst.failed != 0 {
+            // Callbacks can arrive out of order. Stop asking for new pictures
+            // and let any earlier requests finish before reporting the error.
+            let last = requested + u64::from(burst.scheduled);
+            return (burst.saved + burst.failed == burst.scheduled || self.frames > last + LIMIT)
+                .then(AppExit::error);
         }
         let completed = *self.completed_frame.get_or_insert(self.frames);
         let burst_end = requested + u64::from(options.capture_burst);
-        (self.frames >= completed.max(burst_end) + 5).then_some(AppExit::Success)
+        // Keep five trailing frames for prompt saves and at least one after a delayed callback.
+        let mut earliest = completed.max(burst_end) + 5;
+        if options.capture_burst != 0 {
+            if !burst.complete(options.capture_burst) {
+                return (self.frames > burst_end + LIMIT).then(AppExit::error);
+            }
+            let saved = *self.burst_saved_frame.get_or_insert(self.frames);
+            earliest = earliest.max(saved + 1);
+        }
+        (self.frames >= earliest).then_some(AppExit::Success)
     }
 
     /// After the last tick freezes, let the renderer settle before requesting readback.
@@ -285,7 +302,7 @@ struct CaptureContext<'a> {
 fn advance_capture(
     commands: &mut Commands,
     control: &mut CaptureControl,
-    report: &RunStatus,
+    report: &mut RunStatus,
     context: &CaptureContext,
     exit: &mut MessageWriter<AppExit>,
 ) {
@@ -334,16 +351,17 @@ fn advance_capture(
         // Burst frames: PNG-N.png for each of the frames after the requested capture.
         if let (Some(path), Some(frame)) = (&options.capture, control.requested_frame) {
             let index = control.frames - frame;
-            if (1..=u64::from(options.capture_burst)).contains(&index) {
-                let burst = path.with_file_name(format!(
-                    "{}-{index}.png",
-                    path.file_stem().unwrap_or_default().to_string_lossy()
-                ));
+            if readback.is_none()
+                && report.capture_burst.failed == 0
+                && (1..=u64::from(options.capture_burst)).contains(&index)
+            {
+                let burst = crate::capture::frame_path(path, index);
                 // Scene time per burst frame, so live bursts can be compared over time.
                 info!("capture burst {index} scene_time {:.4}", game.scene.time);
+                report.capture_burst.scheduled += 1;
                 commands
                     .spawn(capture_source())
-                    .observe(crate::capture::save_to(burst));
+                    .observe(crate::capture::save_burst_to(burst));
             }
         }
         if let Some(result) = readback {
@@ -422,13 +440,47 @@ mod tests {
             let end = latency.max(u64::from(burst)) + 5;
             for elapsed in 1..=end {
                 control.frames = 12 + elapsed;
-                let report = RunStatus {
+                let mut report = RunStatus {
                     capture_completed: elapsed >= latency,
                     ..Default::default()
                 };
+                // Acknowledge each burst one frame after its request.
+                report.capture_burst.scheduled = burst.min(elapsed as u32);
+                report.capture_burst.saved = burst.min((elapsed - 1) as u32);
                 assert_eq!(
                     control.readback_exit(&options, &report),
                     (elapsed == end).then_some(AppExit::Success)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn staggered_readbacks_wait_for_every_requested_destination_before_exiting() {
+        let (mut options, _) = scripted();
+        // Completion delays count from the request frame. None means that image was not requested.
+        for (main, monitor, end) in [
+            (Some(600_u64), Some(2_u64), 605_u64),
+            (Some(2), Some(600), 605),
+            (None, Some(600), 605),
+            (Some(600), None, 605),
+            (Some(7), Some(2), 12),
+        ] {
+            options.capture = main.map(|_| "main.png".into());
+            options.monitor_capture = monitor.map(|_| "monitor.png".into());
+            let mut control = CaptureControl::default();
+            let mut report = RunStatus::default();
+            assert_eq!(control.readback_exit(&options, &report), None);
+            control.requested = true;
+            control.requested_frame = Some(41);
+            for elapsed in 1..=end {
+                control.frames = 41 + elapsed;
+                report.capture_completed = main.is_some_and(|delay| elapsed >= delay);
+                report.monitor_capture_completed = monitor.is_some_and(|delay| elapsed >= delay);
+                assert_eq!(
+                    control.readback_exit(&options, &report),
+                    (elapsed == end).then_some(AppExit::Success),
+                    "{main:?} {monitor:?} at {elapsed}",
                 );
             }
         }
@@ -483,6 +535,82 @@ mod tests {
         }
         assert!(control.final_wait.expired());
         assert!(control.needs_report(&sim, &options, true, false));
+    }
+
+    #[test]
+    fn burst_failure_drains_earlier_writes_without_waiting_for_unscheduled_frames() {
+        let (mut options, _) = scripted();
+        options.capture_burst = 650;
+        for (latest_save, end) in [(Some(4_u64), 5_u64), (Some(7), 7), (None, 604)] {
+            let mut control = CaptureControl {
+                requested: true,
+                requested_frame: Some(12),
+                ..Default::default()
+            };
+            let mut report = RunStatus::default();
+            // The third callback fails before the main image and possibly
+            // another burst image. No fourth request should be needed.
+            report.capture_burst.scheduled = 3;
+            report.capture_burst.failed = 1;
+            for elapsed in 4..=end {
+                control.frames = 12 + elapsed;
+                report.capture_completed = elapsed >= 5;
+                report.capture_burst.saved =
+                    1 + u32::from(latest_save.is_some_and(|at| elapsed >= at));
+                assert_eq!(
+                    control.readback_exit(&options, &report),
+                    (elapsed == end).then(AppExit::error),
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn burst_readback_waits_for_late_images_and_fails_missing_or_failed_writes() {
+        let (mut options, _) = scripted();
+        options.capture_burst = 3;
+        for (last_callback, failed, end) in [
+            (Some(4_u64), false, 8_u64),
+            (Some(7), false, 8),
+            (Some(8), false, 9),
+            (Some(603), false, 604),
+            (None, false, 604),
+            (Some(4), true, 4),
+        ] {
+            let mut control = CaptureControl {
+                requested: true,
+                requested_frame: Some(12),
+                ..Default::default()
+            };
+            let mut report = RunStatus {
+                capture_completed: true,
+                ..Default::default()
+            };
+            for elapsed in 1..=end {
+                control.frames = 12 + elapsed;
+                report.capture_burst.scheduled = elapsed.min(3) as u32;
+                report.capture_burst.saved = (elapsed - 1).min(2) as u32;
+                if last_callback.is_some_and(|delay| elapsed >= delay) {
+                    if failed {
+                        report.capture_burst.failed = 1;
+                    } else {
+                        report.capture_burst.saved += 1;
+                    }
+                }
+                let expected = if elapsed < end {
+                    None
+                } else if failed || last_callback.is_none() {
+                    Some(AppExit::error())
+                } else {
+                    Some(AppExit::Success)
+                };
+                assert_eq!(
+                    control.readback_exit(&options, &report),
+                    expected,
+                    "callback {last_callback:?}, failed {failed}, elapsed {elapsed}",
+                );
+            }
+        }
     }
 
     #[test]

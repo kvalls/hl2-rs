@@ -61,6 +61,7 @@ impl Physics {
         // A rigid prop either exits before inserting shapes or registers its
         // body first. Keep the old shapes live until that body is ready.
         let fixed = self.entity_colliders.remove(&id);
+        let start = self.changed_entity_colliders.len();
         self.add_spawned_instance(world, &object);
         if !self.place_converted_prop(id, origin, rotation, how) {
             if let Some(fixed) = fixed {
@@ -68,6 +69,9 @@ impl Physics {
             }
             return false;
         }
+        // Weapons query these pieces before the regular pose refresh. Publish
+        // just the new shapes while the previous pending entries are intact.
+        self.refresh_queries_from(start);
         let followers = self.take_follower_colliders(id);
         for collider in fixed.into_iter().flatten().chain(followers) {
             self.remove_collider(collider, true);
@@ -194,8 +198,7 @@ mod tests {
         assert!((physics.entity_mass(0).unwrap() - 50.).abs() < 0.01);
         let (start, turned) = physics.entity_pose(0).unwrap();
         assert!(start.distance(at.0) < 0.01 && turned.angle_between(at.1) < 0.01);
-        // A ray in this tick must see the current rotation, even before physics steps.
-        physics.refresh_entity_queries();
+        // A ray in this tick must see the current rotation before the ordinary refresh.
         let hits = |offset: Vec3| {
             physics
                 .impact_ray(start + offset + Vec3::Z * 80., -Vec3::Z, 100.)

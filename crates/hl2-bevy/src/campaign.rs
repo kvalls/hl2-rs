@@ -291,6 +291,11 @@ pub fn poll(
         visibility.as_deref_mut(),
         audio,
     ) {
+        // A rejected command can leave the installed background under its own cover.
+        // Count this update once, even if a command arrives on every remaining frame.
+        if campaign.reveal.is_some() {
+            loading::advance_reveal(&mut campaign, backlog.as_deref(), &mut ui, &mut sim, None);
+        }
         return;
     }
     let Some((job, mut loaded)) = ready_map(&mut campaign, &mut ui, &mut sim, &options) else {

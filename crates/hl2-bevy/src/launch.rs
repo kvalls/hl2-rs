@@ -468,10 +468,11 @@ pub(super) fn finish(
         .map_err(|_| anyhow::anyhow!("render status lock poisoned"))?;
     // Readback is retained in memory during the app. PNG/report writes happen
     // only after the host exits, so renderer systems perform no blocking I/O.
-    let capture_write_error = save_capture(status.captured_image.take(), options.capture.as_ref());
+    let capture_write_error =
+        save_capture(status.captured_image.take(), options.capture.as_deref());
     let monitor_capture_write_error = save_capture(
         status.monitor_image.take(),
-        options.monitor_capture.as_ref(),
+        options.monitor_capture.as_deref(),
     );
     let monitor_capture_exists = options.monitor_capture.as_ref().is_none_or(|p| p.is_file());
     let capture_exists = options.capture.as_ref().is_none_or(|path| path.is_file());
@@ -524,6 +525,13 @@ pub(super) fn finish(
             || monitor_capture_write_error.is_some())
     {
         bail!("requested monitor screenshot did not complete; inspect report/log");
+    }
+    if !status.capture_burst.complete(options.capture_burst) {
+        bail!(
+            "saved {} of {} requested burst images; inspect report/log",
+            status.capture_burst.saved,
+            options.capture_burst
+        );
     }
     Ok(())
 }

@@ -1,13 +1,40 @@
 # Local validation — 2026-10-05
 
+## Interaction timing, preview and capture errors (2026-12-31)
+
+Run from the checkout with locked dependencies. All setup and menu tests here are headless.
+
+- `cargo test --locked -p hl2-simulation --lib -- physics::tests::runtime_spawns physics::convert::tests`
+  compares impact and pickup rays immediately after the conversion order with the next
+  ordinary query update. Both solid pieces must be visible and the gap empty at both times.
+  A neighbor's pending animation update must remain queued.
+- `cargo test --locked -p hl2-bevy --lib -- setup_preview cancelling_setup buffered_map repeated_rejected_maps`
+  checks the preview response, cancellation and commands arriving during a held background.
+  The dispatch control uses a synthetic map header and cancels its worker before presenting
+  any result. Only the installed loading tests exercise complete maps.
+- `cargo test --locked -p hl2-bevy --lib -- readback burst_ generated_images final_images_and_report`
+  covers the primary image and the monitor, a delayed or missing callback, a failed write
+  ahead of earlier callbacks and the names of generated burst and installation images.
+
+For the release check, use a fresh directory for each run. Request a main PNG and three
+extra frames with `--capture still.png --capture-burst 3 --frames 60 --report report.json`
+on a loadable map. Check that the primary and three numbered images decode and that
+`render.capture_burst` reports three scheduled, three saved and zero failed. Make
+`still-3.png` a directory in a second fresh location. Expect a nonzero exit, a logged
+write error, two saved extra images and one failure. Repeat with a longer burst to check
+that a reported failure stops new requests and allows earlier writes to complete.
+Path comparisons use absolute names and fold ASCII case on Windows. The check cannot
+rule out filesystem aliases or a collision with a named script image or timelapse.
+
 ## Converted props, damage logs and final turns (2026-12-31)
 
-- `cargo test --locked -p hl2-simulation --lib -- physics::convert::tests physics::tests::runtime_spawns`
+- `cargo test --locked -p hl2-simulation --lib -- physics::convert::tests physics::tests::runtime_spawns retiring_an_actor grab::tests player_pickup::tests weapon_physcannon::tests`
   checks the rotation and gap between pieces before the first physics step, rejected creation
   and retry, actor shadows, per-handle cleanup, unrelated shared instances and pickup mass.
 - `cargo test --locked -p hl2-simulation --lib -- --ignored --test-threads=1 --nocapture owned_converted_props_fall`
   checks four inputs on three installed maps. In this run seven fixed objects became seven
-  bodies with 21 pieces. The old handles and their contents and material records were retired.
+  bodies with 21 pieces. This sample includes the ordinary query refresh and one physics step.
+  The old handles and their contents and material records were retired.
   No target in those maps used bone followers. The synthetic tests exercise that case.
 - `cargo test --locked -p hl2-bevy --lib -- play_log:: final_still_holds_the_turn readback final_images_and_report cancelling_setup only_a_primary_capture`
   checks repeated ticks, clock resets, frozen turns and independent capture destinations.
@@ -22,7 +49,8 @@ selection and either Escape or a window close. The response file must stay empty
 not exercise the OS file chooser.
 
 With `--play-log` the first advanced tick and later changes include `damage_counters`.
-The existing `hp` field is present on every tick. Each new record reports absolute armor,
+The existing `hp` field is rounded on every advanced tick. A change to this value, armor
+or one of the counters writes a snapshot. Each new record reports absolute armor,
 AI hits, projectile damage requests and detonations. Requests may target others. The blast
 count includes exploding props. Compare contacts to health and armor on the same tick.
 After a map change or clock rewind, start a new baseline. A transition at the final tick
@@ -33,7 +61,7 @@ a killer. Older logs have no such field.
 
 Run these commands from the repository root with the locked dependencies.
 
-- `cargo test --locked -p hl2-simulation --lib -- projectiles:: weapon_rpg:: combine_balls:: weapon_bugbait::`
+- `cargo test --locked -p hl2-simulation --lib -- projectiles:: weapon_rpg:: combine_balls:: weapon_bugbait:: missile_leaving_the_world`
   checks the physics body created on first contact, independently surviving bodies, water entry,
   contact versus timed removal, loop start and stop requests, and overlapping weapon input.
 - `cargo test --locked -p hl2-simulation --lib -- ai::runtime:: ai::strider:: damage_outputs`

@@ -1,5 +1,32 @@
 # MODLOG
 
+## 2026-12-31 - Session 103, first interaction after conversion and reliable captures
+
+- **Agent/model** — OpenAI Codex desktop and three parallel workers. GPT-6 family,
+  exact model IDs not recorded.
+- **Changed** — Publish new body bounds before a player can interact with a converted
+  prop. Leave unrelated pending updates alone. Reject a bad preview path before opening
+  setup and keep preview actions from saving a folder or launching the game. Preserve
+  the installed menu background if a queued map command fails validation. Count burst
+  images saved, wait for delayed writes and stop scheduling more after a failure.
+- **Why** — Two solid pieces were invisible to both impact and pickup rays until the
+  next query refresh. A setup preview could write a selection. A failed command could
+  leave the menu blurred. A capture returned success with a missing extra image.
+- **Tested how** — On Windows, compared casts before and after the normal refresh.
+  Injected a validation result and sent a buffered invalid command. Requested three
+  extra images in an isolated directory and made the last filename a directory.
+- **Result** — Before the corrections, seven spawn tests passed and the two new
+  assertions failed. Two preview checks and the buffered command check failed. The
+  previous package wrote all three extras in the normal case and only two in the blocked
+  case. Both commands returned success even though the second log reported access denied.
+  After the changes the Windows workspace passed 4,312 tests with 344 ignored, strict
+  Clippy, formatting and architecture. Both converted pieces were visible immediately
+  and the gap remained empty. A valid replacement started at the deadline. Two rejected
+  requests left the original background ready on time.
+- **Still broken or not tested** — OS file chooser and live title-bar close **not tested**.
+  Generated timelapse and script names and filesystem aliases are outside the path check.
+- **Next** — Verify installed files, burst writes and all release groups.
+
 ## 2026-12-31 - Session 103, prop conversion and frozen captures
 
 - **Agent/model** — OpenAI Codex desktop and three parallel workers. GPT-6 family,
@@ -80,7 +107,7 @@
 - **Still broken or not tested** — The route is automated. Ordinary play remains **not tested**.
   The unfinished second canal walk ended early. Bait reactions, live walker combat, a complete
   helicopter fight, audible playback and new native comparisons are **not tested**. Installed
-  simulation logs still report unsupported entity inputs and missing animations.
+  simulation logs still report unsupported animation requests and a scanner input.
 - **Next** — Keep the early canal stop separate from complete route exits. Use the paired evidence
   in STATUS.md to check the first divergence when retesting.
 

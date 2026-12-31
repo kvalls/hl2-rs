@@ -7174,3 +7174,6 @@ logic, fixture acceptance and hand-authored coordinates unchanged.
 8. Probe the interval between a prop conversion order and the normal query update. If the
    replacement is missing, publish just its new bounds before a player can interact with
    it. Keep the ordinary tick order and the refresh for unrelated changes intact.
+9. Exercise a buffered invalid map command while the background is ready but covered.
+   The command should fail once without marking the installed map as failed. Preserve
+   the original deadline, check release of queued commands and test valid replacements.

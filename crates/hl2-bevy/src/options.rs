@@ -261,26 +261,7 @@ impl Options {
         {
             bail!("camera coordinates and angles must be finite");
         }
-        let mut previous_image = None;
-        for path in [&options.capture, &options.monitor_capture]
-            .into_iter()
-            .flatten()
-        {
-            if path
-                .extension()
-                .is_none_or(|e| !e.eq_ignore_ascii_case("png"))
-            {
-                bail!("capture must be a .png path");
-            }
-            // These outputs are written in succession on exit. They may not exist yet.
-            let output = std::path::absolute(path)?;
-            if previous_image.as_ref() == Some(&output)
-                || output == std::path::absolute(&options.report)?
-            {
-                bail!("--capture, --capture-monitor and --report must use different paths");
-            }
-            previous_image = Some(output);
-        }
+        options.check_capture_paths()?;
         if (options.capture.is_some() || options.monitor_capture.is_some()) && !options.ends() {
             options.frames = Some(120);
         }
@@ -290,6 +271,9 @@ impl Options {
             startup_display_mode(options.display_mode, explicit_mode, unattended);
         if (show_setup || setup_preview.is_some()) && no_setup {
             bail!("--setup and --no-setup cannot be used together");
+        }
+        if let Some(path) = &setup_preview {
+            crate::setup::check_preview_path(path)?;
         }
         let installation = startup::InstallationRequest {
             explicit: game,
@@ -302,6 +286,41 @@ impl Options {
 }
 
 impl Options {
+    fn check_capture_paths(&self) -> Result<()> {
+        let absolute_png = |path: &PathBuf| -> Result<_> {
+            if path
+                .extension()
+                .is_none_or(|e| !e.eq_ignore_ascii_case("png"))
+            {
+                bail!("capture must be a .png path");
+            }
+            Ok(std::path::absolute(path)?)
+        };
+        let primary = self.capture.as_ref().map(absolute_png).transpose()?;
+        let monitor = self
+            .monitor_capture
+            .as_ref()
+            .map(absolute_png)
+            .transpose()?;
+        if primary.is_none() && monitor.is_none() {
+            return Ok(());
+        }
+        let report = std::path::absolute(&self.report)?;
+        if monitor
+            .as_ref()
+            .is_some_and(|p| crate::capture::conflicts(p, &report, None))
+            || primary.as_ref().is_some_and(|p| {
+                monitor
+                    .iter()
+                    .chain([&report])
+                    .any(|other| crate::capture::conflicts(p, other, Some(self.capture_burst)))
+            })
+        {
+            bail!("--capture, --capture-monitor and --report must use different paths");
+        }
+        Ok(())
+    }
+
     fn end_after(&mut self, flag: &str, count: u64) {
         let limit = match flag {
             "--ticks" => &mut self.ticks,
@@ -416,6 +435,42 @@ mod startup_command_tests {
 #[cfg(test)]
 mod tests {
     use super::Options;
+
+    #[test]
+    fn generated_images_cannot_replace_the_monitor_or_report() {
+        let parse = |destination: &str, path: &str| {
+            let args = [
+                "--map",
+                "test",
+                "--capture",
+                "snap-a.png",
+                "--capture-burst",
+                "12",
+                destination,
+                path,
+            ];
+            Options::parse_from(args.into_iter().map(str::to_owned), Default::default()).map(|_| ())
+        };
+        for flag in ["--capture-monitor", "--report"] {
+            for path in ["snap-a-1.png", "snap-a-12.png", "snap-a-installed.png"] {
+                assert!(
+                    parse(flag, path)
+                        .unwrap_err()
+                        .to_string()
+                        .contains("different paths")
+                );
+            }
+            for path in [
+                "snap-a-0.png",
+                "snap-a-01.png",
+                "snap-a-13.png",
+                "dir/snap-a-1.png",
+            ] {
+                parse(flag, path).unwrap();
+            }
+            assert_eq!(parse(flag, "SNAP-A-1.png").is_err(), cfg!(windows));
+        }
+    }
 
     #[test]
     fn only_a_primary_capture_can_schedule_extra_frames() {

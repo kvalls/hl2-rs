@@ -2,11 +2,21 @@
 
 ## Session 103
 
-The next Windows check passed 4,302 tests with 344 ignored, strict Clippy, formatting and
+The follow-up passed 4,312 workspace tests on Windows, with 344 ignored. Strict Clippy,
+formatting and architecture passed. The two conversion controls, the preview and background
+failures, a valid map dispatch at the reveal limit and two successive rejected requests all
+passed. The setup checks use headless events. The conversion check uses synthetic geometry.
+
+At `f8b4664f` the Windows check passed 4,302 tests with 344 ignored, strict Clippy, formatting and
 architecture. The Python suite passed 257 tests and the replay coordinate check passed.
 The rotated conversion, mass and frozen viewmodel tests passed. The previous package
 reported success when extra image 3 of 3 could not be saved. Both earlier images and the
 requested main image were present. The log recorded the error.
+
+The next controls exposed three gaps at that revision. Four rays missed a prop between its
+conversion order and the ordinary query refresh. A setup preview accepted an empty path and
+a queued selection wrote a response. A missing map command buffered during startup marked
+the installed menu background as failed. See docs/validation.md for the reproduction checks.
 
 At `083c5183` the local Windows suite passed 4,286 tests with 344 ignored. Eleven installed
 simulation tests and five installed loading tests passed separately. The release passed
