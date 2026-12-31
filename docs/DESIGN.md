@@ -7114,3 +7114,32 @@ use the shared eye position when a route explicitly tells the walker to look at 
 Exercise this distinction with a synthetic actor, compare the unchanged station 06 route
 on the preceding and current builds and repeat the full route group. Leave timeouts, trigger
 logic, fixture acceptance and hand-authored coordinates unchanged.
+
+## Session 103 · Retirement, transition and capture checks
+
+- Stop supplying new projectiles in the reservoir check and run only physics and the existing
+  projectiles until they finish. Account for each body, blast, damage request and loop stop.
+  Verify that removing a held body also clears its drag and launch flags. Test rejected missile
+  requests with a full pool and invalid inputs, including a retry by only one of two owners.
+- Exercise the loading cover through a held jump, an asynchronous failure during scripted input
+  and a queued command replacing a background. Ensure the silent placeholder and ready audio
+  stage together install one mixer output. Check fallback artwork with no playable world.
+- A frozen final replay picture can still show unfinished materials. Reuse the bounded pipeline
+  wait for named pictures and verify that the final simulation tick stays fixed. Keep live,
+  explicit frame and interval captures immediate. Check completed captures against the report
+  and reject stale named files. Compare the same replay and tick across builds, including the
+  first visible menu frame. Run the full suites and compare warnings, outcomes and images.
+
+## Session 103 · Shared models, held damage and pose checks
+
+- Give bone followers only to classes eligible for them, even if a rigid prop shares the same
+  model key. Reproduce this with two instances and check both runtime insertion and map creation.
+- Flight skips player damage processing. Check that projectiles and queued pushes from a flight
+  tick cannot harm or launch the player on resuming walking. Preserve ordered health inputs.
+- Check the failed sight line against the complete collision set. Compare the standing sample
+  with the eyes in the existing hitbox pose for an actor in an occupied activity. Only reuse
+  already sampled bones. Check unavailable and disabled poses and preserve the original
+  occlusion rules. Validate with the unmodified route. Do not ignore static props or move the
+  viewer to get a passing result.
+- Include the observed final tick, last sample and transition in partial walk reports. Retain
+  the existing acceptance policy, including failure when a known exception becomes obsolete.

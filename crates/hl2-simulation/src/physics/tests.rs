@@ -1,7 +1,7 @@
 mod asleep;
 mod bench;
 mod constraints;
-mod hitboxes;
+pub(crate) mod hitboxes;
 mod ragdolls;
 mod rays;
 mod runtime_spawns;

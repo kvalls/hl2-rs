@@ -118,6 +118,7 @@ class Run:
     report: dict
     log: str
     capture: Optional[Path]
+    pictures: dict[Path, int] = field(default_factory=dict)
 
     def samples(self) -> dict:
         return {s["label"]: s for s in self.report["render"]["simulation"]["samples"] if s.get("label")}
@@ -130,9 +131,11 @@ class Run:
 
     def shot(self, name: str) -> Path:
         """The picture the movement script's `shot` of this name saved."""
+        if self.capture is None:
+            raise Failure(f"{self.name}: capture was disabled")
         path = self.capture.with_name(f"{self.capture.stem}-{name}.png")
-        if not path.exists():
-            raise Failure(f"{self.name}: no picture {name!r}")
+        if not png_size(path) or self.pictures.get(path) != path.stat().st_mtime_ns:
+            raise Failure(f"{self.name}: no fresh, complete picture {name!r}")
         return path
 
     def shown(self, name: str) -> dict:
@@ -176,19 +179,36 @@ def check_unstable_counter() -> None:
            len(outcome_differences(want, {"s": {"gibs": {"spawned": 7, "removed": 8}}}, {"gibs.removed"})), 1)
 
 
-def leftover_pictures(name: str) -> list[Path]:
+def picture_stamps(name: str) -> dict[Path, int]:
+    """Record auxiliary pictures before and after the launch that must produce them."""
+    pictures = {}
+    for path in OUT.glob(f"{name}-*.png"):
+        try:
+            pictures[path] = path.stat().st_mtime_ns
+        except FileNotFoundError:  # A parallel launch cleared its own capture.
+            continue
+    # A launch named a-b owns both a-b.png and a-b-*.png. Its log is opened before
+    # it can write any capture. Check after collecting stamps so even a concurrent
+    # sibling's picture is neither deleted as stale nor accepted as a shot of a.
+    siblings = [p.name.removesuffix(".game.log") for p in OUT.glob(f"{name}-*.game.log")]
+    return {p: stamp for p, stamp in pictures.items()
+            if not any(p.stem == other or p.stem.startswith(other + "-") for other in siblings)}
+
+
+def leftover_pictures(name: str, stamps: Optional[dict[Path, int]] = None) -> list[Path]:
     """The pictures an earlier run's launch of this name took on the way. Pictures of this run stay:
     `a-*.png` also matches the capture of a launch `a-b` that plays beside `a`."""
-    return [path for path in OUT.glob(f"{name}-*.png") if path.stat().st_mtime < STARTED]
+    pictures = picture_stamps(name) if stamps is None else stamps
+    return [path for path, stamp in pictures.items() if stamp < STARTED * 1_000_000_000]
 
 
 def game(name: str, *args: str, timeout: int = 240, background: bool = True, capture: bool = True) -> Run:
     """One bounded launch; the report and capture are written to artifacts/replays/<name>.*"""
     report = OUT / f"{name}.json"
     png = OUT / f"{name}.png" if capture else None
-    for stale in (report, *([png, *leftover_pictures(name)] if png else [])):
-        if stale.exists():
-            stale.unlink()
+    before = picture_stamps(name) if png else {}
+    for stale in (report, *([png, *leftover_pictures(name, before)] if png else [])):
+        stale.unlink(missing_ok=True)
     # --mute silences the run without touching the saved Audio settings.
     passes.record_launch(REPO, args)
     command = [str(EXE), "--no-setup", "--mute", *args, "--report", str(report)]
@@ -231,8 +251,13 @@ def game(name: str, *args: str, timeout: int = 240, background: bool = True, cap
     if passes.USED.about is not None and any("background" not in line for line in
                                              re.findall(r"Loaded (\w+/\w+)", log + report.read_text(encoding="utf-8"))):
         passes.USED.about.add("map")
-    if png and not (png.exists() and png.stat().st_size > 0):
-        raise Failure(f"{name}: no capture")
+    if png:
+        render = run.report.get("render", {})
+        run.pictures = {p: stamp for p, stamp in picture_stamps(name).items() if before.get(p) != stamp}
+        size = png_size(png)
+        if (not size or size != render.get("capture_size") or render.get("capture_completed") is not True
+                or run.report.get("capture_write_error") is not None):
+            raise Failure(f"{name}: missing, incomplete or mismatched capture (size {size})")
     if "--movement-script" in args and not run.report["render"]["simulation"].get("script_finished"):
         raise Failure(f"{name}: the replay did not finish")
     # Checks never make a sound: every sink stays at zero volume under --mute.
@@ -1699,9 +1724,23 @@ KNOWN_SOUND_GAPS = {
 
 
 def png_size(path: Path) -> Optional[list[int]]:
-    header = path.read_bytes()[:24]
-    if len(header) == 24 and header[:8] == b"\x89PNG\r\n\x1a\n" and header[12:16] == b"IHDR":
-        return [int.from_bytes(header[16:20], "big"), int.from_bytes(header[20:24], "big")]
+    """Read the size only from a complete sequence of PNG chunks, skipping large payloads."""
+    if not path.is_file():
+        return None
+    with path.open("rb") as stream:
+        header = stream.read(33)
+        if len(header) != 33 or header[:16] != b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR":
+            return None
+        size = [int.from_bytes(header[16:20], "big"), int.from_bytes(header[20:24], "big")]
+        has_pixels = False
+        while len(chunk := stream.read(8)) == 8:
+            length = int.from_bytes(chunk[:4], "big")
+            if chunk[4:] == b"IEND":
+                complete = length == 0 and stream.read(5) == bytes.fromhex("ae426082")
+                return size if complete and has_pixels and all(size) else None
+            if chunk[4:] == b"IDAT" and length:
+                has_pixels = True
+            stream.seek(length + 4, os.SEEK_CUR)  # Payload and CRC.
     return None
 
 
@@ -1730,9 +1769,7 @@ def check_report(run: Run, steps: list, map_: str, fixture: str = "") -> None:
     holds("every label sampled at its tick", sampled == authored,
           {k: (authored.get(k), sampled.get(k)) for k in set(authored) | set(sampled)
            if authored.get(k) != sampled.get(k)})
-    holds("capture written at the reported size", render["capture_completed"]
-          and report["capture_write_error"] is None and run.capture is not None
-          and png_size(run.capture) == render["capture_size"], render["capture_size"])
+    holds("gameplay capture requested", run.capture is not None)
     holds("drawn entities agree with the simulation", presentation["pose_or_visibility_mismatches"] == 0
           and presentation["effects"]["pose_mismatches"] == 0,
           (presentation["pose_or_visibility_mismatches"], presentation["effects"]["pose_mismatches"]))
@@ -2719,8 +2756,8 @@ def gameplay_check(fixture: str) -> Callable[[], None]:
     return run
 
 
-def walk_check(map_: str) -> Callable[[], None]:
-    def run() -> None:
+def walk_check(map_: str) -> Callable[[], Optional[str]]:
+    def run() -> Optional[str]:
         name, wrong = f"walk_{map_}", []
         io, play = OUT / f"{name}.io.txt", OUT / f"{name}.play.jsonl"
         # A previous walk can have the same number of ticks. Require both files from this launch.
@@ -2737,7 +2774,10 @@ def walk_check(map_: str) -> Callable[[], None]:
         ends = walks.faults(result.report, map_)
         if map_ in walks.UNFINISHED:
             print(f"known to end early, {walks.UNFINISHED[map_]}: {'; '.join(ends)}")
-            wrong += [] if ends else [f"{map_} was walked to its exit: take it off walks.UNFINISHED"]
+            if not ends:
+                _, destinations = walks.ending(result.report, map_)
+                wrong.append(f"{map_} changed to {destinations[0]}. "
+                             "Verify the destination before updating walks.UNFINISHED.")
         else:
             wrong += ends
         for kind, found in walks.not_loaded(result.report).items():
@@ -2758,6 +2798,11 @@ def walk_check(map_: str) -> Callable[[], None]:
             print(f"FAILED: {fault}")
         if wrong:
             raise Failure(f"{len(wrong)} faults, first: {'; '.join(wrong[:2])}"[:400])
+        if map_ in walks.UNFINISHED:
+            observed = walks.progress(result.report, map_)
+            print(f"Observed {observed}")
+            return observed
+        return None
     run.__doc__ = f"{map_} walked from its start to its exit (docs/playtests.md)"
     return run
 
@@ -2882,7 +2927,7 @@ def check_parallel_jobs() -> None:
 @dataclass
 class Check:
     name: str
-    run: Callable[[], None]
+    run: Callable[[], Optional[str]]
     category: str  # shared | windowed | macos | windows
     group: str = "ui"  # ui | gameplay | walks (GROUP=gameplay runs one group)
     real_time: bool = False  # measures real-time behavior (countdowns, frame timing): never fast-forwarded
@@ -2986,8 +3031,18 @@ def check_status(check: Check, ok: bool, why: str) -> tuple[str, str]:
     if check.group == "walks":
         reason = walks.UNFINISHED.get(check.name.removeprefix("walk_"))
         if reason:
-            return "PART", f"known early stop, {reason}"
+            return "PART", f"known early stop, {reason}" + (f". Observed {why}" if why else "")
     return "ok", ""
+
+
+def partial_walks(ran: list[tuple[Check, tuple]]) -> dict[str, str]:
+    """Summarize only walks checked in this batch. Cached passes have no new observations."""
+    partial = {}
+    for check, (ok, why, *_) in ran:
+        status, note = check_status(check, ok, why)
+        if status == "PART":
+            partial[check.name] = note
+    return partial
 
 
 def run_check(check: Check, output: ThreadOutput) -> tuple[bool, str, float, set, set]:
@@ -3001,8 +3056,8 @@ def run_check(check: Check, output: ThreadOutput) -> tuple[bool, str, float, set
     with (OUT / f"{check.name}.log").open("w", encoding="utf-8") as handle:
         output.local.handle = handle
         try:
-            check.run()
-            ok, why = True, ""
+            why = check.run() or ""
+            ok = True
         except Failure as failure:
             ok, why = False, str(failure)
             print(f"FAIL: {failure}")
@@ -3198,13 +3253,15 @@ def main() -> int:
         GAPS.keep(check.name for check, (ok, *_) in ran if ok)
     for entry in GAPS.gone(check.name for check in CHECKS if check.category == "shared") or []:
         print(f"No run names it any more, take it off test-inputs/expected/gaps: {entry}")
+    partial = partial_walks(ran)
     timings.keep(OUT / "timings.json", {
         "ended": time.strftime("%Y-%m-%d %H:%M:%S"), "jobs": jobs, "timescale": timescale(),
         "wall": round(wall, 1), "failed": failed, "left_out": len(asked) - len(checks), "checks": seconds,
-        "launches": LAUNCHES})
+        "launches": LAUNCHES, "partial_walks": partial})
     print(timings.summary(seconds, LAUNCHES))
     left_out = f" ({len(asked) - len(checks)} of {len(asked)} not run)" if len(checks) < len(asked) else ""
-    print(f"=== {len(checks)} checks{left_out}, {failed} failed, {wall:.0f} s; logs in {OUT} ===")
+    partial_count = f", {len(partial)} partial" if partial else ""
+    print(f"=== {len(checks)} checks{left_out}{partial_count}, {failed} failed, {wall:.0f} s; logs in {OUT} ===")
     return 1 if failed else 0
 
 

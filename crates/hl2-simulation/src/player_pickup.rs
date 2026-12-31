@@ -453,6 +453,43 @@ mod tests {
     }
 
     #[test]
+    fn changelevel_discards_grabs_even_if_a_new_body_reuses_both_ids() {
+        let id = crate::physics::projectile_entity(1);
+        let fresh = || {
+            let mut physics = prop(Vec3::X * 32., 5.);
+            let handle = physics.dynamic.remove(&0).unwrap();
+            physics.bind_projectile_entity(handle, id);
+            physics
+        };
+        let world = world();
+        for by_hand in [true, false] {
+            let mut old = fresh();
+            let mut inv = Inventory::default();
+            let grab = GrabController::attach(&mut old, id, Vec3::X, by_hand, None).unwrap();
+            if by_hand {
+                inv.carry = Some(grab);
+            } else {
+                inv.physcannon.held = Some(id);
+                inv.physcannon.grab = Some(grab);
+            }
+            assert!(inv.held_mass(id).is_some());
+            let mut next = fresh();
+            let handle = next.dynamic[&id];
+            assert_eq!(old.dynamic[&id], handle);
+            let held = GrabController::attach(&mut next, id, Vec3::X, true, None).unwrap();
+            assert!(next.drag_disabled.contains(&handle));
+
+            inv.rebase_clock(40., 0.);
+            assert!(inv.held_mass(id).is_none());
+            assert!(inv.physcannon.held.is_none());
+            inv.force_drop(&BTreeMap::new(), &world, &mut Scene::new(&world), &mut next);
+            assert!(next.drag_disabled.contains(&handle));
+            held.detach(&mut next, false);
+            assert!(!next.drag_disabled.contains(&handle));
+        }
+    }
+
+    #[test]
     fn use_picks_up_a_resting_thrown_frag_until_it_detonates() {
         use crate::projectiles::{frag_key, ProjectileKind, ProjectileSpawn, Projectiles};
         // Synthetic solid written for this test (not game data).
@@ -527,6 +564,8 @@ mod tests {
         ));
         assert!(inv.carrying());
         assert_eq!(inv.carry.as_ref().unwrap().entity, frag);
+        let held = physics.entity_body(frag).expect("held body");
+        assert!(physics.drag_disabled.contains(&held));
         // Held: lifted off the floor in front of the eye; the fuse keeps running and
         // the detonation ends the carry (the entity is gone).
         for t in 40..120 {
@@ -579,6 +618,7 @@ mod tests {
         );
         assert!(!inv.carrying());
         assert!(!physics.dynamic.contains_key(&frag));
+        assert!(!physics.drag_disabled.contains(&held));
     }
 
     #[test]

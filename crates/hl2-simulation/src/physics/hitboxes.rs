@@ -278,6 +278,28 @@ impl Physics {
             );
         }
     }
+    /// World position of an attachment covered by the last enabled studio hitbox pose.
+    /// This reads only the collider sample. Other bones may have unspecified matrices.
+    pub(crate) fn cached_studio_attachment(
+        &self,
+        world: &World,
+        id: usize,
+        name: &str,
+    ) -> Option<Vec3> {
+        let set = self.studio_hitboxes.get(&id)?;
+        let HitboxPose::Enabled { frame, skin, .. } = set.pose.as_ref()? else {
+            return None;
+        };
+        let rig = world.rigs.get(&set.asset_key)?;
+        let attachment = rig.attachment(name)?;
+        if !*set.hitbox_bones.get(attachment.bone)? {
+            return None;
+        }
+        let local = rig.attachment_matrix(skin, attachment)?;
+        let point = frame.transform_point3(local.w_axis.truncate());
+        point.is_finite().then_some(point)
+    }
+
     /// Pose an NPC's hitboxes from its skinning matrices (bone pose x inverse bind, model
     /// space) and entity frame; `enabled` follows the entity.
     pub fn set_npc_hitboxes(&mut self, id: usize, frame: Mat4, skin: &[Mat4], enabled: bool) {

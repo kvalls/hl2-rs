@@ -436,6 +436,32 @@ fn selecting_submenu_keeps_existing_chapter_background_from_same_game() {
 }
 
 #[test]
+fn failed_first_gameplay_load_keeps_the_blur_until_a_background_is_installed() {
+    let mut console = installed_console();
+    console.canvas.resize(1024., 768.);
+    let blur = Texture2D::from_rgba8(2, 2, &[255; 16]);
+    console
+        .background_textures
+        .insert(("hl2".into(), "background01".into()), blur.clone());
+    let draws_blur = |console: &Console| {
+        console.draw(0.);
+        console.canvas.drain().iter().any(|q| {
+            q.destination == Rect::new(0., 0., 1024., 768.)
+                && q.texture.as_ref().map(Texture2D::id) == Some(blur.id())
+        })
+    };
+    console.start_loading_for_game("hl2", "missing");
+    console.loading_failed("missing map");
+    console.escape();
+    assert_eq!(console.mode(), Mode::MainMenu);
+    assert!(console.loaded_map.is_none());
+    assert!(draws_blur(&console));
+    console.start_background_loading("hl2", "background01");
+    console.level_loaded_for_map("hl2", "background01", true);
+    assert!(!draws_blur(&console));
+}
+
+#[test]
 fn gameplay_map_loading_draws_target_chapter_blurred_background_and_hides_menu() {
     let mut console = installed_console();
     console.canvas.resize(1280., 720.);

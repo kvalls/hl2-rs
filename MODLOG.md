@@ -22,7 +22,30 @@
   reservoir simulation 47 of 53 drops detonated and six were still active. The AI shot log
   counted 625 rounds across all shooters. The first menu frame went from 98.96% near-black
   above the street and 100% in the street to 5.10% and 0.76%.
-- **Still broken or not tested** — The first package stalled twice at a station 06 sight check.
+- **Cost** — In twelve alternating pairs on the same host, median projectile stage time for
+  16 in flight fell from 5.29 to 4.05 µs. Removing 16 rose from 72.14 to 82.69 µs, with
+  differences in both directions. See docs/performance.md for all sizes and spread.
+  Checking the existing hitbox pose added 0.63 µs for 34 synthetic actors with four in an
+  occupied activity. The all-occupied case added 3.11 µs. Neither includes ray casting.
+- **Further changes** — Sight checks on occupied actors can use a sampled eye attachment.
+  A loose prop sharing an animated model keeps its own rigid body. Retirement clears drag and
+  throw state, and a rejected missile releases its owner's lock. Removed owners no longer guide
+  a missile. Flight discards pending hits and pushes, preserving ordered health changes.
+  A silent placeholder leaves audio output to the ready mixer. Loading holds a jump through
+  release and keeps an active gameplay request ahead of a late background. Replay checks
+  wait for a settled frozen still, verify image ownership and record partial walk progress.
+- **Further evidence** — A loose prop inherited two followers before its fix. Three flight
+  tests reproduced queued damage and an impulse. The optimized simulation subset passed
+  29 tests. The first package stalled twice at a station 06 sight check. Aiming alone did
+  not fix it. The live ray hit the same handrail as the isolated model check. After the
+  pose change, the unchanged route triggered sight and pickup at the same ticks as the
+  earlier passing build, then reached the next map with the pickup.
+- **Local checks after the pose change** — Windows passed 4,286 workspace tests with
+  344 ignored, including all three flight regressions in the passing set. Formatting,
+  architecture, strict Clippy, four plugin selections, 257 Python tests and the replay
+  coordinate check passed. Eleven installed simulation and five loading tests passed
+  separately. Checked the release executable and all 21 shader hashes.
+- **Still broken or not tested** — The route is automated. Ordinary play remains **not tested**.
   The unfinished second canal walk ended early. Bait reactions, live walker combat, a complete
   helicopter fight, audible playback and new native comparisons are **not tested**. Installed
   simulation logs still report unsupported entity inputs and missing animations.

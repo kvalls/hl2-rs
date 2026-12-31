@@ -5,6 +5,7 @@ use super::{
     monitor_capture_complete, monitors, performance, rendering, shadows, simulation, sky,
     studio_decals, tonemap, ui_host, video, visibility,
 };
+use crate::rendering::variant_warmup::PipelineBacklog;
 use bevy::prelude::{
     AppExit, Assets, Camera, Commands, Entity, Image, Mesh, Mesh3d, MeshMaterial3d, MessageWriter,
     Name, Query, Res, ResMut, Transform, ViewVisibility, Visibility, With, info,
@@ -82,6 +83,7 @@ type ExitResources<'w> = (
     Option<Res<'w, bevy::diagnostic::DiagnosticsStore>>,
     Res<'w, studio_decals::StudioDecals>,
     Option<Res<'w, video::GameFrame>>,
+    Res<'w, PipelineBacklog>,
 );
 pub(super) fn monitor(
     mut commands: Commands,
@@ -104,24 +106,18 @@ pub(super) fn monitor(
     status: Res<Status>,
     (adapter, pvs, tonemap, source_materials, material_slots, blend, water, switches): RenderResources,
     (cameras, draws, map_entities, all_cameras, meshes, images, geometry, two_textures, flipbooks): DiagnosticQueries,
-    (mut exit, performance, render_diagnostics, studio, frame): ExitResources,
+    (mut exit, performance, render_diagnostics, studio, frame, backlog): ExitResources,
 ) {
     let _timing = performance::scope(performance.as_deref(), "diagnostics");
     if simulation.loading() {
+        control.final_wait = Default::default();
         return;
     }
     control.frames += 1;
+    let waiting = control.wait_for_still(&simulation, &options, &backlog);
     let mut report = status.0.lock().expect("status lock");
     report.frames = control.frames;
-    // The full diagnostic report (milliseconds of serialization) is built only when something
-    // reads it: the first frame, captures and exits. F1 reads the map's metadata, refreshed on a
-    // map change.
-    let snapshot = control.frames == 1
-        || control.requested
-        || simulation.finished
-        || simulation.shots.reporting.is_some()
-        || options.reached(control.frames, simulation.host_tick)
-        || console.quit_requested;
+    let snapshot = control.needs_report(&simulation, &options, waiting, console.quit_requested);
     if snapshot || report.map_metadata.get("map") != campaign.metadata.get("map") {
         report.map_metadata = campaign.metadata.clone();
     }
@@ -162,6 +158,13 @@ pub(super) fn monitor(
             let shot = report.presentation.clone();
             report.shots.insert(name.clone(), shot);
         }
+    }
+    if waiting {
+        if control.final_wait.expired() {
+            bevy::log::error!("final capture: render pipelines did not settle");
+            exit.write(AppExit::error());
+        }
+        return;
     }
     advance_capture(
         &mut commands,
@@ -209,6 +212,51 @@ fn draw_consistency(
         }
     }
     (mismatches, owned_meshes, doors)
+}
+
+impl CaptureControl {
+    /// Skip repeated serialization while settling. A separate request or a failed
+    /// wait still needs the diagnostic state for that exact frame.
+    fn needs_report(
+        &self,
+        simulation: &simulation::Simulation,
+        options: &Options,
+        waiting: bool,
+        quitting: bool,
+    ) -> bool {
+        self.frames == 1
+            || self.requested
+            || (simulation.finished && (!waiting || self.final_wait.expired()))
+            || simulation.shots.reporting.is_some()
+            || options.reached(self.frames, simulation.host_tick)
+            || quitting
+    }
+
+    /// After the last tick freezes, let the renderer settle before requesting readback.
+    /// Keep explicitly timed and startup captures immediate.
+    fn wait_for_still(
+        &mut self,
+        simulation: &simulation::Simulation,
+        options: &Options,
+        backlog: &PipelineBacklog,
+    ) -> bool {
+        if !simulation.finished
+            || self.requested
+            || options.capture.is_none()
+            || options.capture_live
+            || options.capture_burst != 0
+            || options.capture_every.is_some()
+            || options.frames.is_some()
+            || options.ticks.is_some()
+            || options.capture_window
+            || options.main_menu
+        {
+            return false;
+        }
+        !self
+            .final_wait
+            .advance(backlog.warming() || backlog.waiting() != 0)
+    }
 }
 
 struct CaptureContext<'a> {
@@ -313,4 +361,101 @@ fn env_fire_report(fires: &hl2_simulation::env_fire::EnvFires) -> serde_json::Va
         .map(|e| serde_json::json!({"id": e.id, "ignition": e.ignition, "system": e.system, "position": e.position.to_array()}))
         .collect();
     serde_json::json!({"burning": fires.burning(), "effects": effects})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CaptureControl, Options, PipelineBacklog, simulation::Simulation};
+
+    fn scripted() -> (Options, Simulation) {
+        let args = [
+            "--no-setup",
+            "--map",
+            "test",
+            "--movement-script",
+            "test.json",
+            "--capture",
+            "test.png",
+        ];
+        let (options, _) =
+            Options::parse_from(args.into_iter().map(String::from), Default::default()).unwrap();
+        let script = serde_json::from_str(r#"[{"tick":1}]"#).unwrap();
+        let sim = Simulation::new(&Default::default(), glam::Vec3::ZERO, 0., 0., true, script);
+        (options, sim)
+    }
+
+    #[test]
+    fn final_still_waits_for_six_clear_frames_without_advancing_the_last_tick() {
+        let (options, mut sim) = scripted();
+        let mut control = CaptureControl::default();
+        let queue = PipelineBacklog::default();
+        assert!(!control.wait_for_still(&sim, &options, &queue));
+        sim.step(None, None);
+        assert!(sim.finished);
+        for pending in [0, 0, 0, 1, 0, 0, 0] {
+            queue.set_waiting(pending);
+            assert!(control.wait_for_still(&sim, &options, &queue));
+            sim.step(None, None);
+        }
+        queue.set_warming(true);
+        assert!(control.wait_for_still(&sim, &options, &queue));
+        queue.set_warming(false);
+        for frame in 1..=6 {
+            sim.step(None, None);
+            assert_eq!(control.wait_for_still(&sim, &options, &queue), frame < 6);
+            assert_eq!(sim.host_tick, 1);
+        }
+        control.requested = true;
+        queue.set_waiting(1);
+        assert!(!control.wait_for_still(&sim, &options, &queue));
+    }
+
+    #[test]
+    fn settling_preserves_first_frame_named_shot_quit_and_timeout_reports() {
+        let (options, mut sim) = scripted();
+        sim.step(None, None);
+        let queue = PipelineBacklog::default();
+        queue.set_waiting(1);
+        let mut control = CaptureControl {
+            frames: 1,
+            ..Default::default()
+        };
+        assert!(control.wait_for_still(&sim, &options, &queue));
+        assert!(control.needs_report(&sim, &options, true, false));
+        control.frames += 1;
+        assert!(!control.needs_report(&sim, &options, true, false));
+        assert!(control.needs_report(&sim, &options, true, true));
+        sim.shots.reporting = Some("last".into());
+        assert!(control.needs_report(&sim, &options, true, false));
+        sim.shots.reporting = None;
+        for _ in 0..super::simulation::shots::PATIENCE {
+            assert!(control.wait_for_still(&sim, &options, &queue));
+        }
+        assert!(control.final_wait.expired());
+        assert!(control.needs_report(&sim, &options, true, false));
+    }
+
+    #[test]
+    fn immediate_capture_modes_never_wait_for_a_final_still() {
+        let (options, mut sim) = scripted();
+        sim.step(None, None);
+        assert!(sim.finished);
+        let queue = PipelineBacklog::default();
+        queue.set_waiting(1);
+        let modes: [fn(&mut Options); 8] = [
+            |o| o.capture = None,
+            |o| o.capture_live = true,
+            |o| o.capture_burst = 3,
+            |o| o.capture_every = Some(0.5),
+            |o| o.frames = Some(30),
+            |o| o.ticks = Some(1),
+            |o| o.capture_window = true,
+            |o| o.main_menu = true,
+        ];
+        for mode in modes {
+            let mut opts = options.clone();
+            mode(&mut opts);
+            assert!(!CaptureControl::default().wait_for_still(&sim, &opts, &queue));
+        }
+    }
 }

@@ -600,7 +600,9 @@ impl Console {
             );
         } else {
             if let Some(tex) = bg_tex {
-                let map_ready = self.background_level && !self.background_transition.is_failed();
+                let map_ready = self.background_level
+                    && self.loaded_map.is_some()
+                    && !self.background_transition.is_failed();
                 let alpha = if map_ready && self.presentation.capture_menu_navigation {
                     (self.presentation.background_opacity.unwrap_or(100) as f32 / 100.0)
                         .clamp(0.0, 1.0)

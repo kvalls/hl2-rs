@@ -366,7 +366,6 @@ impl Physics {
     pub fn remove_player_shadow(&mut self) {
         if let Some((handle, _)) = self.player_shadow.take() {
             self.remove_body(handle);
-            self.drag_disabled.remove(&handle);
             self.world_sides.shadow = ShadowSide::default();
         }
         self.shadow = ShadowState::default();

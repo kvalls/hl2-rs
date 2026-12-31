@@ -71,10 +71,10 @@ pub(super) fn activate_request(
                 ui.source
                     .print(source_ui::console::panel::Level::Error, &message);
                 campaign.failures.push(message.clone());
-                sim.loading_failed();
                 if ui.source.loading_dialog.is_some() {
                     ui.source.loading_failed(&message);
                 }
+                finish_failed_transition(ui, sim);
                 if !options.map_dependent.is_empty() && options.map.as_deref() == Some(&request.map)
                 {
                     eprintln!("{message}");
@@ -103,7 +103,7 @@ pub(super) fn activate_request(
             ui.source.log(&error);
             ui.source.loading_failed(&error);
             campaign.failures.push(error);
-            sim.loading_failed();
+            finish_failed_transition(ui, sim);
             false
         }
     }
@@ -247,14 +247,20 @@ pub(super) fn start(request: &Request, ui: &mut ui_host::Console) {
 }
 
 pub(super) fn preserve_gameplay_request(request: &Request, ui: &mut ui_host::Console) {
-    if !request.background && ui.background_request {
+    if request.background {
+        return;
+    }
+    if ui.background_request {
         ui.source
             .log("Gameplay map load in progress; background map request ignored");
         ui.background_request = false;
         ui.map_request = None;
         ui.map_request_game = None;
-        start(request, ui);
+    } else if !ui.source.is_background_loading() {
+        return;
     }
+    // A later gameplay command can replace the queued background but leave its cover up.
+    start(request, ui);
 }
 
 /// A completed background must not replace a newer requested world or loading dialog.
@@ -446,6 +452,12 @@ pub(super) fn carry_state(
     }
 }
 
+fn finish_failed_transition(ui: &ui_host::Console, sim: &mut crate::simulation::Simulation) {
+    sim.loading_failed();
+    // Scripted input skips the regular UI pause sync. An open error still holds the old game.
+    sim.paused |= ui.source.paused();
+}
+
 pub(super) fn failed(
     request: &Request,
     error: String,
@@ -459,16 +471,16 @@ pub(super) fn failed(
         let warning = format!("Warning: background map {} failed: {error}", request.map);
         ui.source.log(&warning);
         campaign.failures.push(warning);
-        sim.loading_failed();
         ui.source
             .background_load_failed_for_map(&request.game, &request.map, &error);
+        finish_failed_transition(ui, sim);
         return;
     }
     let error = format!("Map transition failed for {}: {error}", request.map);
     ui.source.log(&error);
     ui.source.loading_failed(&error);
     campaign.failures.push(error.clone());
-    sim.loading_failed();
+    finish_failed_transition(ui, sim);
     if !options.map_dependent.is_empty() && options.map.as_deref() == Some(&request.map) {
         eprintln!("{error}");
         std::process::exit(1);
@@ -528,6 +540,44 @@ mod tests {
         ui
     }
     #[test]
+    fn failed_changelevel_pauses_the_scripted_world_but_accepts_dialog_input() {
+        let (options, _) = crate::Options::parse_from([], Default::default()).unwrap();
+        let mut sim = simulation();
+        let mut game = crate::gameplay::Gameplay::synthetic(Default::default());
+        let mut ui = ui_host::Console::new(Default::default());
+        ui.source.level_loaded_for_map("hl2", "current", false);
+        sim.commands = serde_json::from_str(r#"[{"tick":22,"ui":[{"action":"escape"}]}]"#).unwrap();
+        // Let the initial spawn hold end before the transition.
+        for _ in 0..20 {
+            sim.step(Some(&mut game), Some(&mut ui));
+        }
+        let before = (game.scene.time, sim.player.ticks);
+        assert!(before.0 > 0.21);
+        let req = Request {
+            direct: false,
+            map: "next".into(),
+            ..request(false)
+        };
+        super::start(&req, &mut ui);
+        sim.loading = true;
+        super::failed(
+            &req,
+            "decode failed".into(),
+            &options,
+            &mut Default::default(),
+            &mut ui,
+            &mut sim,
+        );
+        assert!(ui.source.paused() && ui.source.modal_dialog_open());
+        sim.step(Some(&mut game), Some(&mut ui));
+        assert_eq!(sim.host_tick, 21);
+        assert_eq!((game.scene.time, sim.player.ticks), before);
+        sim.step(Some(&mut game), Some(&mut ui));
+        assert!(sim.finished && !ui.source.modal_dialog_open());
+        assert_eq!(ui.source.loaded_map.as_ref().unwrap().map, "current");
+        assert_eq!((game.scene.time, sim.player.ticks), before);
+    }
+    #[test]
     fn gameplay_worker_restores_modal_after_rejecting_background_request() {
         let mut ui = queued(true, "ep2", "ep2_background01");
         ui.source
@@ -578,6 +628,31 @@ mod tests {
         ));
         assert_eq!(ui.source.loaded_map, campaign.loaded_map);
         assert!(!sim.loading() && !ui.source.paused());
+    }
+    #[test]
+    fn buffered_gameplay_request_supersedes_a_background_without_leaving_its_overlay() {
+        let mut sim = simulation();
+        let mut game = crate::gameplay::Gameplay::synthetic(Default::default());
+        let mut ui = ui_host::Console::new(Default::default());
+        ui.source.level_loaded_for_map("hl2", "background01", true);
+        let active = Request {
+            map: "current".into(),
+            ..request(false)
+        };
+        super::start(&active, &mut ui);
+        sim.loading = true;
+        let effects = ui.source.submit("map_background background02; map missing");
+        sim.console_effects(&mut ui, &mut game, effects);
+        assert_eq!(ui.map_request.as_deref(), Some("missing"));
+        assert!(!ui.background_request);
+        assert!(ui.source.is_background_loading());
+
+        preserve_gameplay_request(&active, &mut ui);
+        assert_eq!(ui.map_request.as_deref(), Some("missing"));
+        assert!(ui.source.modal_dialog_open() && !ui.source.is_background_loading());
+        assert_eq!(ui.source.loading_dialog.as_ref().unwrap().map, active.map);
+        super::finish_level_ui(&active, &active.game, &active.map, &mut ui, &mut sim, None);
+        assert!(!ui.source.is_background_loading());
     }
     #[test]
     fn background_completion_preserves_newer_background_or_chapter_request() {

@@ -34,7 +34,7 @@ impl AiClass {
         }
     }
     /// The behavior while it is the NPC's current one.
-    fn current_actbusy(&self) -> Option<&ActBusy> {
+    pub(super) fn current_actbusy(&self) -> Option<&ActBusy> {
         let busy = match self {
             Self::Metropolice(cop) => &cop.actbusy,
             Self::Humanoid(h) => &h.actbusy,

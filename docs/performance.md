@@ -1,5 +1,48 @@
 # Performance measurements - 2026-10-05
 
+## Reading the posed sight origin (2026-12-31)
+
+Ryzen 7 3700X, RTX 3070, Windows 11. Single-threaded optimized test, 15 alternating
+pairs, 4,096 passes over 34 synthetic actors per path. The control reused the precomputed
+standing point. The trial checked for an occupied activity and looked up the eyes in the
+existing collider sample when needed. Both used the same compiler barriers. The mixed
+case had four actors in an occupied activity. Times exclude ray casts and pose sampling.
+
+| State | Standing ns/lookup | Trial ns/lookup | Paired median added µs/34 |
+|---|---:|---:|---:|
+| Before first pose | 1.59 | 20.91 | 0.650 |
+| All ordinary | 1.67 | 8.76 | 0.239 |
+| Mixed | 1.68 | 19.88 | 0.628 |
+| All occupied, cached | 1.65 | 93.07 | 3.108 |
+| Disabled | 1.43 | 19.74 | 0.611 |
+| Overridden | 1.32 | 17.67 | 0.558 |
+| Restored | 1.30 | 87.60 | 2.930 |
+
+This is the cost of a lookup on a shared one-bone rig. The game skips the lookup for an
+observer that already failed the player distance, view cone or attention tests.
+
+## Projectile pool maintenance (2026-12-31)
+
+Ryzen 7 3700X, RTX 3070, Windows 11. Single-threaded optimized test, no renderer.
+Twelve alternating pairs used the same projectile step and physics queries. The control
+snapshotted all bodies and searched the survivors. The revised pass keeps the vector
+and records only the retiring handles after each step. Times are median ns per tick.
+The last column is the interquartile range of the percentage change within pairs.
+
+| Case | Bodies | Control | Revised | Paired middle half |
+|---|---:|---:|---:|---:|
+| Empty | 0 | 103.8 | 75.7 | −36% to −10% |
+| Flight | 1 | 419.6 | 249.2 | −43% to −38% |
+| Flight | 16 | 5,293.8 | 4,046.0 | −25% to −20% |
+| Flight | 100 | 40,985.2 | 32,972.2 | −22% to −13% |
+| Removal | 1 | 6,912.5 | 6,487.5 | −27% to +1% |
+| Removal | 16 | 72,137.5 | 82,691.7 | −8% to +33% |
+| Removal | 100 | 535,312.5 | 488,587.5 | −22% to +15% |
+
+Flight was quicker in 35 of 36 pairs. Removal results varied in both directions. The
+16-body removal median increased and only four of its twelve pairs improved. These
+measurements predate the separate held-body flag cleanup. They do not measure frame rate.
+
 ## Impacts of physics objects (2026-12-30)
 
 Ryzen 7 3700X, Windows 11, release, no other build or game. `benchmark_station02_physics_step` (owned

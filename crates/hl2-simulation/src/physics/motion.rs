@@ -177,10 +177,25 @@ impl Physics {
 
     /// Forgets the object whose body goes out of the simulation.
     pub(super) fn forget_object(&mut self, handle: RigidBodyHandle) {
+        // A held body can retire before the controller detaches. Once its
+        // binding is gone the controller can no longer find this handle.
+        self.drag_disabled.remove(&handle);
+        self.angular_drag_disabled.remove(&handle);
         self.motion.still.retain(|_, (body, _)| *body != handle);
-        let own = self.dynamic.iter().find(|(_, body)| **body == handle);
-        if let Some(id) = own.map(|(id, _)| *id) {
-            self.motion.stuck.remove(&id);
+        self.motion
+            .stuck
+            .retain(|id, _| self.dynamic.get(id) != Some(&handle));
+        // A runtime fragment can also be known by the original prop's id.
+        let runtime = self
+            .dynamic
+            .iter()
+            .find(|(id, body)| **body == handle && super::is_projectile_entity(**id));
+        if let Some(id) = runtime.map(|(id, _)| *id) {
+            self.dynamic.remove(&id);
+            self.entity_colliders.remove(&id);
+            self.prop_materials.remove(&id);
+            self.launched.remove(&id);
+            self.thrown_by_player.remove(&id);
         }
     }
 

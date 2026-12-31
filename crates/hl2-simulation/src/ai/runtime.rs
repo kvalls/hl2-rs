@@ -1048,24 +1048,6 @@ impl AiRuntime {
         let sees_height = |z: f32| {
             fast_combat.is_none_or(|combat| headcrab::fast_sees_height(combat, origin.z, z))
         };
-        let player_visible = attends
-            && !player.noclip
-            && !player.dead
-            && sees_height(player.feet.z)
-            && senses::in_view_cone(
-                &Viewer {
-                    entity: id,
-                    class: my_class,
-                    eye,
-                    facing,
-                    field_of_view,
-                    look_distance: senses::LOOK_DISTANCE,
-                },
-                player.eye(),
-            )
-            && player.eye().distance(eye) <= senses::LOOK_DISTANCE
-            && sight.visible(eye, player.eye(), &[id]);
-        let fvisible = !player.noclip && sight.visible(eye, player.center(), &[id]);
         let viewer = Viewer {
             entity: id,
             class: my_class,
@@ -1074,6 +1056,18 @@ impl AiRuntime {
             field_of_view,
             look_distance: senses::LOOK_DISTANCE,
         };
+        let player_visible = attends
+            && !player.noclip
+            && !player.dead
+            && sees_height(player.feet.z)
+            && senses::in_view_cone(&viewer, player.eye())
+            && player.eye().distance(eye) <= viewer.look_distance
+            && sight.visible(
+                self.player_sight_origin(world, physics, id, eye),
+                player.eye(),
+                &[id],
+            );
+        let fvisible = !player.noclip && sight.visible(eye, player.center(), &[id]);
         let seen_npcs = if attends {
             self.sighted((world, scene), &viewer, &sight, precriminal, sees_height)
         } else {

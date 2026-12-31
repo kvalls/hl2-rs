@@ -579,6 +579,12 @@ impl Simulation {
             if let Some(game) = game {
                 game.scene.trains.player_ladders.cancel();
                 game.body_rests(&self.player);
+                // Flight skips player_outcome. Discard this tick's hits and pushes
+                // against the stationary body, preserving health inputs and heals.
+                game.player_impulse = glam::Vec3::ZERO;
+                game.scene
+                    .player_damage
+                    .retain(|info| info.to_health || info.amount < 0.);
             }
             let forward = glam::Vec3::from_array(source_direction(self.yaw, self.pitch).to_array());
             let right = glam::Vec3::new(self.yaw.sin(), -self.yaw.cos(), 0.);
@@ -839,8 +845,7 @@ mod tests {
             .unwrap();
     }
 
-    #[test]
-    fn capturing_discards_pointer_motion_and_consumes_held_jump_until_release() {
+    fn pointer_test_app(cursor: CursorOptions) -> App {
         let mut app = App::new();
         app.insert_resource(Simulation::new(
             &World::default(),
@@ -863,9 +868,62 @@ mod tests {
                 focused: true,
                 ..default()
             },
-            CursorOptions::default(),
+            cursor,
             PrimaryWindow,
         ));
+        app
+    }
+
+    #[test]
+    fn jump_pressed_during_gameplay_warmup_waits_for_release() {
+        let mut app = pointer_test_app(CursorOptions {
+            grab_mode: CursorGrabMode::Locked,
+            visible: false,
+            ..default()
+        });
+        let mut ui = crate::ui_host::Console::new(Default::default());
+        ui.source.level_loaded_for_map("hl2", "previous", false);
+        ui.source.start_level_change("hl2", "next");
+        app.insert_resource(ui)
+            .insert_resource(crate::gameplay::Gameplay::synthetic(World::default()));
+        {
+            let mut sim = app.world_mut().resource_mut::<Simulation>();
+            sim.change_map(&World::default(), glam::Vec3::Z * 128., false);
+            sim.loading = true;
+        }
+        step_input(&mut app);
+        let space = |app: &mut App, down| {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.clear();
+            if down {
+                keys.press(KeyCode::Space);
+            } else {
+                keys.release(KeyCode::Space);
+            }
+        };
+        space(&mut app, true);
+        step_input(&mut app);
+        assert!(!app.world().resource::<Simulation>().input.jump);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .clear();
+        app.world_mut().resource_mut::<Simulation>().loading = false;
+        app.world_mut()
+            .resource_mut::<crate::ui_host::Console>()
+            .source
+            .level_loaded_for_map("hl2", "next", false);
+        step_input(&mut app);
+        assert!(!app.world().resource::<Simulation>().input.jump);
+        space(&mut app, false);
+        step_input(&mut app);
+        space(&mut app, true);
+        step_input(&mut app);
+        assert!(app.world().resource::<Simulation>().input.jump);
+    }
+
+    #[test]
+    fn capturing_discards_pointer_motion_and_consumes_held_jump_until_release() {
+        let mut app = pointer_test_app(CursorOptions::default());
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
             .press(KeyCode::Space);
@@ -1068,6 +1126,113 @@ mod tests {
         assert!((angles[0].parse::<f32>().unwrap() - 15.).abs() < 1e-4);
         assert!((angles[1].parse::<f32>().unwrap() - 90.).abs() < 1e-4);
     }
+    fn flight_fixture(world: World, fly: bool) -> (Simulation, crate::gameplay::Gameplay) {
+        let sim = Simulation::new(&world, glam::Vec3::Z * 128., 0., 0., fly, vec![]);
+        (sim, crate::gameplay::Gameplay::synthetic(world))
+    }
+
+    #[test]
+    fn simultaneous_blasts_end_with_the_tick_even_during_flight() {
+        use hl2_simulation::projectiles::{Ballistics, ProjectileKind, ProjectileSpawn};
+        for flying in [false, true] {
+            let (mut sim, mut game) = flight_fixture(World::default(), flying);
+            let blast = Ballistics {
+                damage: 20.,
+                radius: 64.,
+                mass: 1.,
+                lifetime: 0.,
+            };
+            for _ in 0..2 {
+                let launch = ProjectileSpawn::basic(
+                    ProjectileKind::FragGrenade,
+                    sim.player.feet + glam::Vec3::Z * 32.,
+                    glam::Vec3::ZERO,
+                    game.scene.time,
+                    blast,
+                );
+                game.projectiles.spawn(launch, &mut game.scene);
+            }
+
+            sim.step(Some(&mut game), None);
+            assert!(game.projectiles.active.is_empty());
+            assert_eq!(game.projectiles.diagnostics.damage_events, 2);
+            assert!(game.scene.player_damage.is_empty());
+            let health = if flying { 100. } else { 60. };
+            assert_eq!(game.inventory.health, health);
+            sim.set_fly(false);
+            sim.step(Some(&mut game), None);
+            assert_eq!(
+                game.inventory.health, health,
+                "retired blasts hit on a later tick"
+            );
+            assert!(game.scene.player_damage.is_empty());
+        }
+    }
+
+    #[test]
+    fn flight_preserves_ordered_health_inputs_and_heals_but_not_hits() {
+        use hl2_simulation::player_damage::{DMG_BLAST, DamageInfo};
+        for (target, god, expected) in [(40, false, 47.), (70, false, 77.), (40, true, 67.)] {
+            let (mut sim, mut game) = flight_fixture(World::default(), true);
+            game.god_mode = god;
+            game.inventory.health = 60.;
+            game.inventory.armor = 30.;
+            let feet = sim.player.feet;
+            let blast = DamageInfo::new(25., DMG_BLAST, feet);
+            let heal = DamageInfo::new(-7., 0, feet);
+            game.scene.player_damage.push(blast);
+            assert!(
+                game.scene
+                    .send_named("!player", "SetHealth", &target.to_string(), 0.)
+            );
+            sim.step(Some(&mut game), None);
+
+            game.scene.player_damage.extend([heal, blast]);
+            sim.step(Some(&mut game), None);
+            assert_eq!(game.inventory.health, 60.);
+            assert_eq!(
+                game.scene.player_damage,
+                [DamageInfo::to_health(target as f32, feet), heal]
+            );
+
+            sim.set_fly(false);
+            for _ in 0..2 {
+                sim.step(Some(&mut game), None);
+                assert!(game.scene.player_damage.is_empty());
+                assert_eq!(game.inventory.health, expected);
+                assert_eq!(game.inventory.armor, 30.);
+            }
+        }
+    }
+
+    #[test]
+    fn flight_does_not_store_a_pending_hit_impulse_for_walking() {
+        let world = World {
+            entities: vec![modkit_core::Entity {
+                properties: vec![("classname".into(), "info_target".into())],
+            }],
+            ..Default::default()
+        };
+        let (mut sim, mut game) = flight_fixture(world, true);
+        // Exercise delivery of a queued hit, independently of target selection.
+        game.ai
+            .player_hits
+            .push(hl2_simulation::ai::runtime::PlayerHit {
+                attacker: 0,
+                damage: 0.,
+                punch: glam::Vec3::ZERO,
+                impulse: glam::Vec3::X * 100.,
+                fade: None,
+            });
+        sim.step(Some(&mut game), None);
+        assert!(game.ai.player_hits.is_empty());
+        assert_eq!(game.player_impulse, glam::Vec3::ZERO);
+
+        sim.set_fly(false);
+        sim.step(Some(&mut game), None);
+        assert_eq!(sim.player.velocity.x, 0.);
+    }
+
     #[test]
     fn the_feet_follow_the_eye_in_flight() {
         let start = glam::Vec3::Z * 128.;

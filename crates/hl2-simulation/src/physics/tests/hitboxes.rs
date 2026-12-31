@@ -4,7 +4,7 @@ use super::*;
 
 /// A synthetic citizen (hull box) whose one hitbox, group 3, hangs off its root bone at
 /// x 40..48, z 56..64: beyond the hull, so only the hitbox reaches a body there.
-fn hitbox_world() -> World {
+pub(crate) fn hitbox_world() -> World {
     let instance = modkit_core::ModelInstance {
         background: false,
         model: "synthetic_hitbox_citizen.mdl".into(),
@@ -238,6 +238,89 @@ fn pose_studio_hitboxes_uses_hitbox_bones_skips_repeat_disables_and_invalidates(
     run(&mut physics, origin, false, skin_lift);
     physics.refresh_entity_queries();
     assert_eq!(shot_down(&physics), None);
+}
+
+fn attachment_world() -> World {
+    let mut world = hitbox_world();
+    let rig = world.rigs.values_mut().next().unwrap();
+    let mut child = rig.bones[0].clone();
+    child.name = "unused".into();
+    child.parent = Some(0);
+    rig.bones.push(child);
+    rig.bones[0].bind.position = Vec3::Y * 3.;
+    rig.bones[0].inverse_bind = Mat4::from_translation(-Vec3::Y * 3.);
+    let attachment = |name: &str, bone, position| modkit_core::animation::Attachment {
+        name: name.into(),
+        bone,
+        local: Mat4::from_translation(position),
+    };
+    rig.attachments = vec![
+        attachment("eyes", 0, Vec3::X * 2.),
+        attachment("other", 1, Vec3::ZERO),
+        attachment("invalid", 0, Vec3::splat(f32::NAN)),
+    ];
+    world
+}
+
+#[test]
+fn cached_studio_attachment_uses_bind_skin_and_current_frame() {
+    let world = attachment_world();
+    let mut physics = Physics::new(&world);
+    let at = |p: &Physics| p.cached_studio_attachment(&world, 0, "EYES").unwrap();
+    let frame = Mat4::from_rotation_translation(
+        Quat::from_rotation_z(std::f32::consts::FRAC_PI_2),
+        Vec3::new(10., 20., 30.),
+    );
+    physics.pose_studio_hitboxes(
+        7,
+        |_| Some((frame, true, 0)),
+        |_, _, _| Some(vec![Mat4::from_translation(Vec3::new(1., 0., 4.))]),
+    );
+    // Model position (3, 3, 4) after bind and skin, then a quarter turn and translation.
+    assert!(at(&physics).distance(Vec3::new(7., 23., 34.)) < 0.001);
+    let moved = Mat4::from_translation(Vec3::Z * 5.) * frame;
+    physics.pose_studio_hitboxes(
+        7,
+        |_| Some((moved, true, 0)),
+        |_, _, _| panic!("the same bucket must reuse the sampled skeleton"),
+    );
+    assert!(at(&physics).distance(Vec3::new(7., 23., 39.)) < 0.001);
+}
+
+#[test]
+fn cached_studio_attachment_rejects_missing_invalid_and_stale_samples() {
+    let world = attachment_world();
+    let mut physics = Physics::new(&world);
+    let at = |p: &Physics| p.cached_studio_attachment(&world, 0, "eyes");
+    assert_eq!(at(&physics), None);
+    let pose = |p: &mut Physics, enabled| {
+        p.pose_studio_hitboxes(
+            7,
+            |_| Some((Mat4::IDENTITY, enabled, 0)),
+            |_, _, bones| {
+                assert_eq!(bones, &[true, false]);
+                Some(vec![Mat4::IDENTITY; 2])
+            },
+        );
+    };
+    pose(&mut physics, true);
+    assert!(at(&physics).is_some());
+    for name in ["missing", "other", "invalid"] {
+        assert_eq!(physics.cached_studio_attachment(&world, 0, name), None);
+    }
+    assert_eq!(physics.cached_studio_attachment(&world, 1, "eyes"), None);
+    assert_eq!(
+        physics.cached_studio_attachment(&World::default(), 0, "eyes"),
+        None
+    );
+    pose(&mut physics, false);
+    assert_eq!(at(&physics), None);
+    pose(&mut physics, true);
+    assert!(at(&physics).is_some());
+    physics.set_npc_hitboxes(0, Mat4::IDENTITY, &[], true);
+    assert_eq!(at(&physics), None);
+    physics.pose_studio_hitboxes(7, |_| Some((Mat4::IDENTITY, true, 0)), |_, _, _| None);
+    assert_eq!(at(&physics), None);
 }
 
 #[test]

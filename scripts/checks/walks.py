@@ -25,15 +25,35 @@ def maps() -> list[str]:
     return sorted(path.stem for path in ROUTES.glob("*.json"))
 
 
-def faults(report: dict, map_: str) -> list[str]:
-    """Why the walk through `map_` did not get to its exit."""
+def ending(report: dict, map_: str) -> tuple[bool, list[str]]:
+    """Death and level changes from the route's map, excluding direct console loads."""
     simulation = report["render"]["simulation"]
     history = report["render"]["presentation"]["campaign"]["history"]
+    dead = simulation["dead"] or simulation["player"]["dead"]
+    return dead, [row.get("to") or "?" for row in history if row["from"] == map_ and not row["direct"]]
+
+
+def progress(report: dict, map_: str) -> str:
+    """What happened in this run, independently of why the route is marked unfinished."""
+    dead, exits = ending(report, map_)
+    simulation = report["render"]["simulation"]
+    state = "dead" if dead else "alive"
+    change = f"transition to {exits[0]}" if exits else "no transition"
+    note = f"{state}, {change}, tick {simulation['host_tick']}"
+    for sample in reversed(simulation.get("samples") or []):
+        if sample.get("label"):
+            return f"{note}, last sample {sample['label']!r}"
+    return note
+
+
+def faults(report: dict, map_: str) -> list[str]:
+    """Why the walk through `map_` did not get to its exit."""
+    dead, exits = ending(report, map_)
     wrong = []
-    if simulation["dead"] or simulation["player"]["dead"]:
+    if dead:
         wrong.append("the player died")
-    if not any(row["from"] == map_ and not row["direct"] for row in history):
-        feet = [round(x) for x in simulation["player"]["feet"]]
+    if not exits:
+        feet = [round(x) for x in report["render"]["simulation"]["player"]["feet"]]
         wrong.append(f"no level change out of {map_}, he stands at {feet} in {report['map']}")
     return wrong
 

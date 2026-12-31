@@ -441,9 +441,8 @@ pub(crate) fn controls(
         let pause_pressed =
             !typing && !sim.loading && !sim.transition && devices.just_pressed("pause", cfg);
         let jpeg_pressed = !typing && devices.just_pressed("jpeg", cfg);
-        if !devices.pressed("+jump", cfg) {
-            sim.jump_suppressed = false;
-        }
+        // A jump can also begin after an idle frame under the loading cover.
+        sim.jump_suppressed = (sim.loading || sim.jump_suppressed) && devices.pressed("+jump", cfg);
         if let Some(game) = game.as_deref_mut() {
             route_attacks(game, &devices, cfg, overlay_open);
         }

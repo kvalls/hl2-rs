@@ -289,14 +289,16 @@ pub fn install(
             ),
         }
     }
-    // One stream plays the mixer for the whole map; sounds are its voices.
+    // Start the map's one stream when audio arrives, never for a silent placeholder.
     let mixer = mixer::Mixer::default();
-    commands.spawn((
-        crate::campaign::MapOwned,
-        MixerOutput,
-        AudioPlayer(streams.add(mixer::MixerStream(mixer.clone()))),
-        PlaybackSettings::ONCE,
-    ));
+    if prepared.ready {
+        commands.spawn((
+            crate::campaign::MapOwned,
+            MixerOutput,
+            AudioPlayer(streams.add(mixer::MixerStream(mixer.clone()))),
+            PlaybackSettings::ONCE,
+        ));
+    }
     let mut audio = Audio {
         ready: prepared.ready,
         preparation_ms: prepared.preparation_ms,

@@ -154,11 +154,101 @@ fn a_standing_player_sees_high_eyes_over_a_low_wall() {
     assert!(!requests::seen_by(player, 0, &world, &scene, &physics));
 }
 
+#[test]
+fn busy_player_sight_uses_the_same_pose_in_gather_and_script_los() {
+    use crate::ai::actbusy::{BusyAnim, BusyHint};
+    use modkit_core::animation::Attachment;
+
+    let player = player_at(100.);
+    // The standing ray crosses the midpoint at 67, the low pose at 53. Test both
+    // directions so the new origin cannot simply grant visibility through a wall.
+    for (low, high, busy, sampled, visible) in [
+        (60., 74., true, true, true),
+        (0., 60., true, true, false),
+        (60., 74., false, true, false),
+        (60., 74., true, false, false),
+    ] {
+        let mut world = crate::physics::tests::hitboxes::hitbox_world();
+        world.entities[0]
+            .properties
+            .push(("targetname".into(), "observer".into()));
+        let rig = world.rigs.values_mut().next().unwrap();
+        rig.attachments.push(Attachment {
+            name: "eyes".into(),
+            bone: 0,
+            local: glam::Mat4::from_translation(Vec3::Z * 70.),
+        });
+        world.brushes.push(modkit_core::Brush::cuboid(
+            Vec3::new(49., -8., low),
+            Vec3::new(51., 8., high),
+            1,
+        ));
+        // Ask for LOS independently of the gathered condition: neither can mask the other.
+        world.entities.push(entity(&[
+            ("classname", "ai_script_conditions"),
+            ("Actor", "observer"),
+            ("PlayerActorLOS", "1"),
+            ("PlayerActorFOV", "360"),
+            ("OnConditionsSatisfied", "count,Add,1,0,-1"),
+        ]));
+        world.entities.push(entity(&[
+            ("classname", "math_counter"),
+            ("targetname", "count"),
+        ]));
+        let mut r = rig_in(world);
+        if sampled {
+            r.physics.pose_studio_hitboxes(
+                0,
+                |_| Some((glam::Mat4::IDENTITY, true, 0)),
+                |_, _, _| Some(vec![glam::Mat4::from_translation(-Vec3::Z * 28.)]),
+            );
+            r.physics.refresh_entity_queries();
+        }
+        let standing = Vec3::Z * eye_z(&r.world, 0);
+        assert_eq!(
+            r.physics.sight_blocked(standing, player.eye(), &[0]),
+            low > 0.
+        );
+        let actor = r.ai.actors.get_mut(&0).unwrap();
+        actor.npc.force_schedule(if busy {
+            "SCHED_ACTBUSY_BUSY"
+        } else {
+            "SCHED_IDLE_STAND"
+        });
+        let activity = actor.class.actbusy_mut().unwrap();
+        activity.enabled = true;
+        activity.running = true;
+        activity.busy = busy;
+        activity.hint = Some(BusyHint {
+            anim: BusyAnim {
+                activity: "ACT_IDLE".into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        // At least one gather before the first script evaluation (+0.25 s).
+        run(&mut r, 20, player);
+        r.scene.tick(&r.world, player.feet, 0.);
+        let case = format!("low={low} busy={busy} sampled={sampled}");
+        assert!(r.ai.actors[&0].decisions.count > 0, "{case}");
+        let sees = r.ai.actors[&0].npc.conditions.has(COND_SEE_PLAYER);
+        assert_eq!(sees, visible, "gather {case}");
+        assert_eq!(
+            r.scene.states[2].value,
+            if visible { 1. } else { 0. },
+            "LOS {case}"
+        );
+    }
+}
+
 fn rig_of(entities: Vec<Entity>) -> Rig {
-    let world = World {
+    rig_in(World {
         entities,
         ..Default::default()
-    };
+    })
+}
+
+fn rig_in(world: World) -> Rig {
     let (scene, physics) = (Scene::new(&world), Physics::new(&world));
     let mut ai = AiRuntime::new(&world, None);
     ai.enabled = true;

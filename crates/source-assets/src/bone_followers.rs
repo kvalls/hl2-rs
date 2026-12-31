@@ -8,12 +8,16 @@ use anyhow::{Context, Result};
 use modkit_core::{ConvexPiece, World};
 use std::collections::BTreeSet;
 
+/// A model can be shared by an animated prop and an independent rigid body.
+pub fn supports_class(class: &str) -> bool {
+    class.starts_with("prop_dynamic") || class == "npc_furniture"
+}
+
 /// Fills `World::bone_followers` for the solid prop_dynamics of a map whose models are loaded, and
 /// for its npc_furniture.
 pub fn resolve(world: &mut World, vfs: &Vfs) {
     let props = world.model_instances.iter();
-    let moves = |kind: &str| kind.starts_with("prop_dynamic") || kind == "npc_furniture";
-    let animated = props.filter(|i| i.solid && moves(&i.kind));
+    let animated = props.filter(|i| i.solid && supports_class(&i.kind));
     let models: BTreeSet<(String, String)> =
         animated.map(|i| (i.asset_key(), i.model.clone())).collect();
     for (key, model) in models {

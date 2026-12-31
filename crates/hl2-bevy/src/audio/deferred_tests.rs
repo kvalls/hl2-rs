@@ -59,6 +59,33 @@ fn cancelled_and_replaced_world_results_never_install_sources_or_audio() {
     }
 }
 #[test]
+fn the_background_placeholder_and_late_install_only_start_one_mixer_stream() {
+    use super::mixer::MixerStream;
+    use crate::simulation::Simulation;
+    use bevy::prelude::{Commands, ResMut};
+
+    let owner = Arc::new(());
+    let pending = PendingAudio::new(Work::ready(prepared()), owner.clone());
+    let mut app = app(owner, pending);
+    let world = app.world_mut();
+    let placeholder = |mut commands: Commands, mut streams: ResMut<Assets<MixerStream>>| {
+        super::install(&mut commands, &mut streams, PreparedAudio::silent(), true);
+    };
+    world.run_system_once(placeholder).unwrap();
+    world.resource_mut::<Simulation>().loading = true;
+    world.run_system_once(poll).unwrap();
+    assert!(!world.resource::<super::Audio>().is_ready());
+    assert!(world.contains_resource::<PendingAudio>());
+
+    world.resource_mut::<Simulation>().loading = false;
+    world.run_system_once(poll).unwrap();
+    assert!(world.resource::<super::Audio>().is_ready());
+    assert!(!world.contains_resource::<PendingAudio>());
+    assert_eq!(world.query::<&super::MixerOutput>().iter(world).count(), 1);
+    assert_eq!(world.resource::<Assets<MixerStream>>().len(), 1);
+}
+
+#[test]
 fn matching_generation_adopts_audio_after_world_copy_and_retains_request_order() {
     let owner = Arc::new(());
     let mut pending = PendingAudio::new(Work::ready(prepared()), owner.clone());

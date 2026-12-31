@@ -543,6 +543,45 @@ mod tests {
     }
 
     #[test]
+    fn named_route_gaze_uses_live_eyes_without_moving_the_interaction_point() {
+        use crate::{gameplay::Gameplay, simulation::Simulation};
+        use glam::Vec3;
+        use modkit_core::{Entity, World};
+
+        let entity = |class: &str, name: &str| Entity {
+            properties: vec![
+                ("classname".into(), class.into()),
+                ("targetname".into(), name.into()),
+            ],
+        };
+        let actor = "npc_citizen";
+        let mut game = Gameplay::synthetic(World {
+            entities: vec![entity(actor, "observer"), entity("prop_dynamic", "marker")],
+            ..Default::default()
+        });
+        let sim = Simulation::new(&game.world, Vec3::ZERO, 0., 0., false, vec![]);
+        let feet = Vec3::new(120., 8., 10.);
+        let marker = Vec3::new(24., 36., 12.);
+        game.scene.states[0].origin = feet;
+        game.scene.states[1].origin = marker;
+        let eyes = feet + Vec3::Z * ai_hull::eye_height(actor);
+        assert_eq!(sim.place_of(&game, "OBSERVER", true), Some(eyes));
+        assert_eq!(
+            sim.place_of(&game, "observer", false),
+            Some(feet + Vec3::Z * 62.)
+        );
+        for gaze in [false, true] {
+            assert_eq!(sim.place_of(&game, "marker", gaze), Some(marker));
+        }
+        game.scene.states[0].corpse = true;
+        game.scene.states[1].killed = true;
+        for gaze in [false, true] {
+            assert_eq!(sim.place_of(&game, "observer", gaze), None);
+            assert_eq!(sim.place_of(&game, "marker", gaze), None);
+        }
+    }
+
+    #[test]
     fn requested_weapons_collects_loadout_impulse_pickups_and_npc_equipment() {
         let mut loadout_cmd = command_at(1, &["sv_cheats 1"]);
         loadout_cmd.actions.push(crate::gameplay::Action::Loadout);

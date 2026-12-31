@@ -211,6 +211,7 @@ pub struct FlyCamera;
 struct CaptureControl {
     frames: u64,
     requested: bool,
+    final_wait: simulation::shots::PipelineWait,
     requested_frame: Option<u64>,
     completed_frame: Option<u64>,
     /// The next `--capture-every` interval to save.

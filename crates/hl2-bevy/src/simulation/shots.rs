@@ -28,7 +28,7 @@ use std::{
 /// render world's queue a few frames after the script asks for it.
 const SETTLED: u32 = 6;
 /// Frames before a picture that never comes ends the run.
-const PATIENCE: u32 = 3000;
+pub(crate) const PATIENCE: u32 = 3000;
 
 /// `shot`: saved as `<capture>-<name>.png`.
 #[derive(Clone, Debug, Deserialize)]
@@ -77,14 +77,32 @@ impl ShaderEdit {
     }
 }
 
+/// Named shots and the final frozen frame need consecutive frames with an empty queue.
+#[derive(Default)]
+pub(crate) struct PipelineWait {
+    frames: u32,
+    settled: u32,
+}
+
+impl PipelineWait {
+    pub(crate) fn advance(&mut self, pending: bool) -> bool {
+        self.frames += 1;
+        self.settled = if pending { 0 } else { self.settled + 1 };
+        self.settled >= SETTLED
+    }
+
+    pub(crate) fn expired(&self) -> bool {
+        self.frames > PATIENCE
+    }
+}
+
 /// What the script waits for.
 #[derive(Default)]
 pub(crate) struct Shots {
     edits: Vec<ShaderEdit>,
     shot: Option<Shot>,
-    frames: u32,
+    wait: PipelineWait,
     since: Option<Instant>,
-    settled: u32,
     asked: u32,
     saved: Arc<AtomicU32>,
     /// The picture asked for this frame, for the report to describe the same frame.
@@ -97,7 +115,10 @@ impl Shots {
             *self = Self {
                 edits: edits.to_vec(),
                 shot: shot.cloned(),
-                frames: 1,
+                wait: PipelineWait {
+                    frames: 1,
+                    ..Default::default()
+                },
                 since: Some(Instant::now()),
                 ..Self::default()
             };
@@ -105,15 +126,14 @@ impl Shots {
     }
     /// The script's clock stands still.
     pub(crate) fn busy(&self) -> bool {
-        self.frames > 0
+        self.wait.frames > 0
     }
     /// Counts this frame and returns the number of the picture to ask for now, 0 the first.
     fn next(&mut self, waiting: usize) -> Option<u32> {
-        self.frames += 1;
-        self.settled = if waiting == 0 { self.settled + 1 } else { 0 };
+        let ready = self.wait.advance(waiting != 0);
         let wanted = self.shot.as_ref().map_or(0, |shot| shot.burst + 1);
         let at_once = wanted > 1;
-        if self.asked == wanted || !(at_once || self.settled >= SETTLED) {
+        if self.asked == wanted || !(at_once || ready) {
             return None;
         }
         self.asked += 1;
@@ -122,7 +142,7 @@ impl Shots {
     /// Everything asked for is compiled and saved.
     fn done(&self) -> bool {
         let wanted = self.shot.as_ref().map_or(0, |shot| shot.burst + 1);
-        self.settled >= SETTLED && self.saved.load(Ordering::Relaxed) == wanted
+        self.wait.settled >= SETTLED && self.saved.load(Ordering::Relaxed) == wanted
     }
 }
 
@@ -207,11 +227,11 @@ pub(crate) fn advance(
         let name = shots.shot.as_ref().map_or("edit", |shot| &shot.name);
         debug!(
             "script waited {waited:.2} s, {} frames: {name}",
-            shots.frames
+            shots.wait.frames
         );
         *shots = Shots::default();
         simulation.finished = simulation.script_done();
-    } else if shots.frames > PATIENCE {
+    } else if shots.wait.expired() {
         error!("movement script: a shot or shader edit did not finish");
         exit.write(AppExit::error());
     }
@@ -264,6 +284,17 @@ mod tests {
         assert!(!shots.done());
         shots.saved.fetch_add(1, Ordering::Relaxed);
         assert!(shots.done());
+    }
+
+    #[test]
+    fn a_stalled_pipeline_wait_is_bounded_even_when_work_keeps_arriving() {
+        let mut wait = PipelineWait::default();
+        for frame in 1..=PATIENCE {
+            assert!(!wait.advance(frame.is_multiple_of(SETTLED)));
+        }
+        assert!(!wait.expired());
+        assert!(!wait.advance(true));
+        assert!(wait.expired());
     }
 
     #[test]

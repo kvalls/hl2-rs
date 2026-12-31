@@ -461,6 +461,7 @@ mod tests {
                 }
                 if tick == 16 && goes {
                     physics.remove_body(body);
+                    assert!(physics.entity_body(id).is_none());
                 }
                 physics.tick(0.015);
                 scene.tick(&world, Vec3::ZERO, 0.015);

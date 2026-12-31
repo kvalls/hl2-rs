@@ -1515,16 +1515,6 @@ impl Physics {
         for collider in &removed {
             self.collider_materials.remove(collider);
         }
-        if let Some(id) = self
-            .dynamic
-            .iter()
-            .find(|(id, h)| **h == handle && is_projectile_entity(**id))
-            .map(|(id, _)| *id)
-        {
-            self.dynamic.remove(&id);
-            self.entity_colliders.remove(&id);
-            self.prop_materials.remove(&id);
-        }
         self.forget_object(handle);
         self.solid_drag.remove(&handle);
         self.drag_geometry.remove(&handle);

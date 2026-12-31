@@ -355,9 +355,17 @@ impl Projectiles {
         self.effects.push(effect);
     }
     pub fn spawn(&mut self, launch: ProjectileSpawn, scene: &mut Scene) {
+        let missile = launch.kind == ProjectileKind::RpgMissile;
+        let accepted = self.try_spawn(launch, scene).is_some();
+        if missile {
+            self.missile_admission(None, accepted);
+        }
+    }
+
+    fn try_spawn(&mut self, launch: ProjectileSpawn, scene: &mut Scene) -> Option<&mut Projectile> {
         if self.active.len() >= 128 {
             self.diagnostics.capacity_rejections += 1;
-            return;
+            return None;
         }
         if !launch.position.is_finite()
             || !launch.velocity.is_finite()
@@ -368,7 +376,7 @@ impl Projectiles {
                 .any(|value| !value.is_finite())
         {
             self.diagnostics.invalid_launches += 1;
-            return;
+            return None;
         }
         self.next_id += 1;
         let ball = launch.kind == ProjectileKind::CombineBall;
@@ -393,6 +401,7 @@ impl Projectiles {
         }
         self.active
             .push(detonation::projectile_from(launch, self.next_id));
+        self.active.last_mut()
     }
     /// A projectile an NPC launched (Fraggrenade_Create's thrower, CMissile::Create's
     /// owner). Returns the projectile id.
@@ -402,9 +411,7 @@ impl Projectiles {
         owner: usize,
         scene: &mut Scene,
     ) -> Option<u64> {
-        let count = self.active.len();
-        self.spawn(launch, scene);
-        let projectile = self.active.get_mut(count)?;
+        let projectile = self.try_spawn(launch, scene)?;
         projectile.owner = Attacker::Entity(owner);
         Some(projectile.id)
     }
@@ -425,7 +432,34 @@ impl Projectiles {
         owner: usize,
         scene: &mut Scene,
     ) -> Option<u64> {
-        self.spawn_npc(launch, owner, scene)
+        let spawned = self.spawn_npc(launch, owner, scene);
+        self.missile_admission(Some(owner), spawned.is_some());
+        spawned
+    }
+
+    /// The weapon marks a pending shot before admission to the pool. Release
+    /// that lock once if no live missile can do it. A retry in the same batch
+    /// cancels the rejection for this owner only, before the host drains events.
+    fn missile_admission(&mut self, owner: Option<usize>, accepted: bool) {
+        use crate::weapon_rpg::MissileEvent;
+        let release = !accepted
+            && !self.active.iter().any(|p| {
+                p.kind == ProjectileKind::RpgMissile
+                    && p.guidance.is_none()
+                    && p.npc_owner() == owner
+            });
+        if let Some(owner) = owner {
+            self.npc_missiles_died.retain(|&id| id != owner);
+            if release {
+                self.npc_missiles_died.push(owner);
+            }
+        } else {
+            self.missile_events
+                .retain(|&event| event != MissileEvent::Removed);
+            if release && self.missile_events.is_empty() {
+                self.missile_events.push(MissileEvent::Removed);
+            }
+        }
     }
     /// CBreakableProp::Break -> ExplosionCreate for the explosive props broken by this
     /// tick's damage (SURFACEONLY). Native explodes before PropBreakableCreateAll, so
@@ -1412,6 +1446,147 @@ mod tests {
             .sounds
             .iter()
             .any(|sound| sound == "NPC_CombineBall.Impact"));
+    }
+    #[test]
+    fn retired_owners_stop_guiding_without_losing_missile_notifications() {
+        use crate::weapon_rpg::LaserDot;
+        let world = World {
+            entities: vec![
+                modkit_core::Entity {
+                    properties: vec![("classname".into(), "info_target".into())],
+                };
+                3
+            ],
+            ..Default::default()
+        };
+        let mut scene = Scene::new(&world);
+        let mut physics = Physics::new(&world);
+        let mut shots = Projectiles::default();
+        for owner in 0..3 {
+            let shot = launch(ProjectileKind::RpgMissile, Vec3::ZERO, Vec3::X * 300.);
+            shots.spawn_npc_missile(shot, owner, &mut scene).unwrap();
+            shots.active[owner].npc_dot = Some(LaserDot::npc(Vec3::Y * 2000., Vec3::ZERO));
+        }
+        // A missing guide must not make an NPC missile seek the player's dot.
+        shots.laser_dot = Some(LaserDot::npc(-Vec3::Y * 2000., Vec3::ZERO));
+        scene.time = 0.3;
+        shots.tick(&world, &mut scene, &mut physics, Vec3::ZERO, false, 0.015);
+        assert!(shots
+            .active
+            .iter()
+            .all(|p| p.ignited && p.npc_dot.is_some()));
+
+        scene.remove_now(0);
+        scene.states[1].corpse = true;
+        scene.time += 0.015;
+        shots.tick(&world, &mut scene, &mut physics, Vec3::ZERO, false, 0.015);
+        assert_eq!(shots.active.len(), 3);
+        for shot in &shots.active[..2] {
+            assert!(shot.npc_dot.is_none());
+            assert!(shot.velocity.y.abs() < 1e-4);
+        }
+        assert!(shots.active[2].velocity.y > 0.);
+        for shot in &mut shots.active {
+            shot.position = Vec3::X * 16385.;
+        }
+        scene.time += 0.015;
+        shots.tick(&world, &mut scene, &mut physics, Vec3::ZERO, false, 0.015);
+        assert!(shots.active.is_empty());
+        assert_eq!(shots.npc_missiles_died, [0, 1, 2]);
+        assert!(shots.missile_events.is_empty());
+    }
+    #[test]
+    fn full_pool_releases_only_rejected_missile_owners() {
+        use crate::weapon_rpg::MissileEvent;
+        let world = World::default();
+        let mut scene = Scene::new(&world);
+        let mut shots = Projectiles::default();
+        let missile = || launch(ProjectileKind::RpgMissile, Vec3::ZERO, Vec3::X);
+        let live = shots.spawn_npc_missile(missile(), 7, &mut scene).unwrap();
+        for _ in 1..128 {
+            shots.spawn(
+                launch(ProjectileKind::SmgGrenade, Vec3::ZERO, Vec3::X),
+                &mut scene,
+            );
+        }
+        // A failed duplicate must leave the live owner's flight alone.
+        assert_eq!(shots.spawn_npc_missile(missile(), 7, &mut scene), None);
+        assert!(shots.npc_missiles_died.is_empty());
+        assert_eq!(shots.spawn_npc_missile(missile(), 8, &mut scene), None);
+        assert_eq!(shots.npc_missiles_died, [8]);
+        assert!(shots.missile_events.is_empty());
+        shots.spawn(missile(), &mut scene);
+        assert_eq!(shots.missile_events, [MissileEvent::Removed]);
+        assert_eq!(shots.npc_missiles_died, [8]);
+        assert_eq!(shots.diagnostics.capacity_rejections, 3);
+        assert_eq!(shots.diagnostics.missiles_spawned, 1);
+        assert_eq!(shots.active.len(), 128);
+        assert_eq!(shots.active[0].id, live);
+        assert_eq!(shots.active[0].npc_owner(), Some(7));
+        assert!(scene.sounds.is_empty());
+    }
+    #[test]
+    fn successful_retry_cancels_only_its_own_pending_missile_rejection() {
+        use crate::weapon_rpg::MissileEvent;
+        let world = World::default();
+        let mut scene = Scene::new(&world);
+        let mut physics = Physics::new(&world);
+        let mut shots = Projectiles::default();
+        let missile = |origin| launch(ProjectileKind::RpgMissile, origin, Vec3::X);
+        for _ in 0..2 {
+            shots.spawn(missile(Vec3::NAN), &mut scene);
+            for owner in [7, 8] {
+                assert!(shots
+                    .spawn_npc_missile(missile(Vec3::NAN), owner, &mut scene)
+                    .is_none());
+            }
+        }
+        assert_eq!(shots.missile_events, [MissileEvent::Removed]);
+        assert_eq!(shots.npc_missiles_died, [7, 8]);
+        shots.spawn(missile(Vec3::ZERO), &mut scene);
+        assert!(shots
+            .spawn_npc_missile(missile(Vec3::Y * 90.), 7, &mut scene)
+            .is_some());
+        shots.tick(&world, &mut scene, &mut physics, Vec3::ZERO, false, 0.015);
+        assert_eq!(shots.active.len(), 2);
+        assert!(shots.missile_events.is_empty());
+        assert_eq!(std::mem::take(&mut shots.npc_missiles_died), [8]);
+
+        // Both admitted missiles later retire on one tick. Neither leaves a second event.
+        for shot in &mut shots.active {
+            shot.position.x = 17000.;
+        }
+        for _ in 0..2 {
+            scene.time += 0.015;
+            shots.tick(&world, &mut scene, &mut physics, Vec3::ZERO, false, 0.015);
+        }
+        assert!(shots.active.is_empty());
+        assert_eq!(shots.missile_events, [MissileEvent::Removed]);
+        assert_eq!(shots.npc_missiles_died, [7]);
+        assert!(scene.sounds.is_empty());
+    }
+    #[test]
+    fn invalid_player_missile_releases_holster_without_reloading() {
+        use crate::{gameplay::Inventory, weapon_rpg::MissileEvent};
+        let world = World::default();
+        let mut scene = Scene::new(&world);
+        let mut shots = Projectiles::default();
+        let mut player = Inventory::default();
+        player.rpg.missile_out = true;
+        player.active = "weapon_rpg".into();
+        assert!(!player.rpg_can_holster());
+        shots.spawn(
+            launch(ProjectileKind::RpgMissile, Vec3::NAN, Vec3::X),
+            &mut scene,
+        );
+        assert_eq!(shots.missile_events, [MissileEvent::Removed]);
+        for event in shots.missile_events.drain(..) {
+            player.rpg_missile_event(event, &Default::default(), &world, &mut scene);
+        }
+        assert!(player.rpg_can_holster());
+        assert!(shots.active.is_empty());
+        assert!(scene.sounds.is_empty());
+        assert_eq!(shots.diagnostics.invalid_launches, 1);
     }
     #[test]
     fn nonfinite_launch_parameters_are_rejected_without_creating_particles_or_audio() {

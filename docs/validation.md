@@ -13,12 +13,24 @@ Run these commands from the repository root with the locked dependencies.
 - `cargo test --locked -p hl2-simulation --lib -- --ignored --test-threads=1 --nocapture ai::runtime::helicopters::`
   uses installed models and maps. The reservoir test advances projectiles and physics after each
   AI tick. It accounts for every release and checks that every live bomb has its own body.
+  After 90 s it stops the AI and runs physics and existing projectiles for up to 15 s.
+  The remaining six of 53 drops retired within 5.355 s. The test accounted for 53 blast
+  effects, balanced loop requests, restored body counts and 14 player damage events.
   The observer stays in one place. Damage is collected by the projectile system and discarded
   by the test. The round counter includes all AI shooters. No route, health or victory condition
   is exercised by this test.
 - `cargo test --locked -p hl2-ui --lib game_ui_tests` and
   `cargo test --locked -p hl2-bevy --lib gameplay_reveal_preserves` check a broken initial
   background, a failed direct start, a retry, and delayed requests during gameplay warmup.
+- `cargo test --locked -p hl2-simulation --lib -- cached_studio_attachment busy_player_sight a_shared_model_keeps`
+  checks the sampled origin, two opposite visibility cases, missing and stale samples, and
+  separate collider types for two instances with the same model key. The synthetic activity
+  has no animation clip. Its explicit skin matrix controls the test pose.
+- `cargo test --locked -p hl2-bevy --lib -- flight simultaneous_blasts` checks that hits and
+  physical pushes do not accumulate in free flight. Keep explicit health changes and healing
+  in order when walking resumes.
+- `cargo test --locked -p hl2-bevy --lib -- monitor::tests simulation::shots::` checks the
+  frozen final picture, uninterrupted immediate modes and a bounded wait for stalled pipelines.
 
 Sound assertions check the emitter and queued operations. Listening, native comparison, hostile
 encounters during ordinary play and the prison sequence are **not tested** by these checks.
@@ -1172,10 +1184,26 @@ comparison, ordinary playthrough and Windows are **not tested**.
 - The replay checks remember their passes: one whose executable, assets, code, fixtures and installed game are unchanged is not run again, and the last line says how many were not run. `FRESH=1` runs all of them; `CHANGED=1` runs only those the changes since the last complete pass can affect. A check named FLAKY passed and failed with the same inputs: fix it.
 - What to run when (owner's question, 2026-12-27). For each commit: the unit tests of the crates it changes and, with `ONLY=`, the replays that assert the changed behavior. For each push, which may hold several commits: `scripts/checks/validate.sh` and the full replay suite, once. After a push CI runs the lints and unit tests again, not the replays, because it has no installed game. Frame-time benchmarks belong to performance work and are never part of a commit's checks.
 - **What a map asks for in vain fails a run.** The game prints `Unimplemented entity input: <class>.<input> (<map>)` once for everything a map asks for and does not get. Every replay and walk reads these lines; one that `test-inputs/expected/gaps/<map>.json` (or `every-map.json`) does not name fails the check. The lists give the reason beside each entry, `jumps` holds the lines only replays show that put the player into the middle of the story, and an entry that no run names any more is reported: take it out. `missing-template` (a maker that makes nobody) can never be listed. An entry is written by hand, after the installed game was looked at or the Source SDK read; never to make a run pass.
-- **Walks.** The group `walks` of the replays (`GROUP=walks`, about twelve minutes; one map: `ONLY=walk_d1_trainstation_05`) takes every map of `test-inputs/routes/` from its start to its exit at sixteen times the speed, and is part of the complete run before a merge. It fails when the next level does not come, when the player dies, for a line as above, for textures, models, sounds, sprites or characters that did not load, and for whoever walks or runs eight seconds long and gets no further than 16 units (`walks.treading`, from the play log). A map whose route is not finished stands in `UNFINISHED` of `scripts/checks/walks.py`; the rest of the check holds for it too. `scripts/checks/test_gaps.py` tests both with made-up logs and reports, without the game.
+- **Walks.** Run `GROUP=walks JOBS=1 python3 scripts/checks/replays.py` before merging. For a single
+  route use `ONLY=walk_d1_trainstation_05`. These scripts try the routes in `test-inputs/routes/`
+  at sixteen times normal speed. Ordinary routes require a live player and a nondirect level
+  change from the starting map. Check the actual destination and landmark separately.
+  An entry in `scripts/checks/walks.py` under `UNFINISHED` accepts death or a missing transition
+  as `PART`. It fails if the player changes level alive while the exception remains. Check the
+  observed death, transition, tick and last sample in the output and `timings.json` before
+  comparing partial runs. Routes still fail for missing traces and assets, or a stuck actor
+  walking or running eight seconds without getting more than 16 units away (`walks.treading`).
+  Synthetic coverage is in `scripts/checks/test_gaps.py`.
 - `PACKAGE=<folder>` checks a packaged build in that folder instead of building one, for example an older build, to see that a check would have found a fault.
 - `--ticks N` ends a run after N 15 ms ticks of the loaded map; prefer it to `--frames`, which gives a slower machine less game time.
 - A movement script can take pictures on the way (`shot`) and edit a loaded shader for a control picture (`shader`): docs/DESIGN.md "Faster checks and replays without less coverage".
+- Final stills of a frozen script wait for six consecutive clear pipeline frames. Pending
+  work restarts this count. A wait beyond 3,000 frames fails the capture. The last simulation
+  tick stays fixed. Live, burst, interval, menu, window and explicit frame or tick captures
+  keep their own schedules. Replays require a successful write and a PNG of the reported size.
+  A named shot must have been written by the current launch and still have the same timestamp.
+  The PNG check reads the chunk boundaries and requires image data and the final chunk.
+  It does not decode every pixel. Launches whose names share a prefix keep separate files.
 - Run replays before and after merging main. A changed outcome is a regression to fix, or an intended change via `UPDATE_EXPECTED=1` after review.
 - New replays go into `test-inputs/` with assertions on the report and in-bounds positions (`replay_coords.py`).
 

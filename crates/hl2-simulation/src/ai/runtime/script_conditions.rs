@@ -311,7 +311,9 @@ impl AiRuntime {
         // PlayerHasLineOfSight asks the viewed entity's FVisible(player), false for a player
         // with FL_NOTARGET (SDK baseentity.cpp): `notarget` is the runtime's ignore_player.
         let seen = |viewed: usize| {
-            !self.ignore_player && eval.sight.visible(eye(viewed), player_eye, &[viewed])
+            let from =
+                self.player_sight_origin(eval.world, eval.sight.physics, viewed, eye(viewed));
+            !self.ignore_player && eval.sight.visible(from, player_eye, &[viewed])
         };
         let los = |viewed: usize, want: i32| want == TRS_NONE || seen(viewed) == (want == TRS_TRUE);
         let target_seen = |a: usize, t: usize| {

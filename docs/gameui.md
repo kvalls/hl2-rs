@@ -103,9 +103,12 @@ portrait, odd dimensions, every HUD aspect frame and retained retail size refere
 - Gameplay map loading from the menu or the console uses the full modal centered `LoadingDialog` (380 x 112) with a segmented progress bar and localized stage reports (`#GameUI_LoadingFilename`, `#LoadingProgress_*`), blocking clicks to underlying menus.
 - Background map loading uses an explicit state sequence (`BackgroundTransitionState`: `Idle` -> `Starting` -> `Loading` -> `Finished` / `Failed`) and renders a bottom-right corner plaque (`LoadingKind::Background`, 130 x 36) displaying localized `#GameUI_Loading` ("LOADING...") over a translucent dark panel routed through the shared dialog frame (`FrameSpec` with rounded corners and no outer 3D border), without progress bars.
 - While a background loads, hide main/submenu titles/buttons and open dialogs; consume their pointer/keyboard/Escape input. Keep the authored loading background and localized corner plaque. Restore the existing windows/selection when loading finishes or fails; do not replay held activation into restored controls.
-- During background transitions, GameUI binds the target campaign's authored pre-blurred 2D background texture (`materials/console/%s.vtf` / `_widescreen.vtf` from owned game resources), draws it full-screen behind menu buttons and titles, and tints it with the authentic `MainMenu.Backdrop` (`rgba(0, 0, 0, 156)` per `sourcescheme.res`) alongside the non-blocking corner plaque. The blur texture is keyed by the upcoming background's `(game, map)` (the transition's target category and map), ensuring the pre-blurred image always matches the upcoming background (e.g. `ep2`/`ep2_background01` -> `ep2_background01.vtf`, `lostcoast`/`background01` -> Lost Coast cliff `background01.vtf`). When loading non-base expansion assets (`lostcoast`, `episodic`, `ep2`), the expansion package archive (`lostcoast/lostcoast_pak_dir.vpk`) is searched first to prevent assets sharing base names from being shadowed by `hl2_complete`.
-- When background map loading finishes or fails, the transition cleanly transitions to `Finished` or `Failed`, and the corner plaque, pre-blurred background texture, and backdrop overlay disappear immediately.
-- Displayed menu subtitles are derived strictly from `BackgroundTransitionState`: while in `Starting` or `Loading`, the previously displayed subtitle remains visible; when reaching `Finished` or `Failed`, the target subtitle is applied (so a failed load never leaves the subtitle stuck). Rapid consecutive switches update the target map and category, and stale load events for older maps are safely ignored.
+- During background transitions, GameUI binds the target campaign's authored pre-blurred 2D background texture (`materials/console/%s.vtf` / `_widescreen.vtf` from owned game resources), draws it full-screen while menu buttons and titles are hidden, and tints it with the authentic `MainMenu.Backdrop` (`rgba(0, 0, 0, 156)` per `sourcescheme.res`) alongside the non-blocking corner plaque. The blur texture is keyed by the upcoming background's `(game, map)` (the transition's target category and map), ensuring the pre-blurred image always matches the upcoming background (e.g. `ep2`/`ep2_background01` -> `ep2_background01.vtf`, `lostcoast`/`background01` -> Lost Coast cliff `background01.vtf`). When loading non-base expansion assets (`lostcoast`, `episodic`, `ep2`), the expansion package archive (`lostcoast/lostcoast_pak_dir.vpk`) is searched first to prevent assets sharing base names from being shadowed by `hl2_complete`.
+- The plaque and tint disappear on completion or failure. After a successful load the map takes
+  over. A failed background or a menu with no loaded map keeps the fallback image when available.
+- The transition keeps the previous subtitle selection during loading. The menu is hidden until
+  the current request finishes or fails. The restored menu uses the target subtitle. Events from
+  a superseded request cannot change it.
 - Technical note on background blur: retail Source does not run a dynamic GPU blur shader or live full-screen post-processing blur pass during background transitions. Instead, Valve authored pre-blurred 512x512 background textures in `materials/console/` for each expansion (`background01.vtf` through `07.vtf`, `ep1_background01.vtf`, `ep2_background01.vtf`, `lostcoast/background01.vtf`, and widescreen counterparts) and renders them with `MainMenu.Backdrop` tinting while loading the 3D map.
 
 ### Map loading critical path and resource ownership (2026-10-30)
@@ -126,8 +129,10 @@ Sky CPU preparation measured 13–17 ms in the serial baseline. It now overlaps 
 
 The active campaign worker owns the background/gameplay distinction. The UI's
 `background_request` flag describes only a pending request and becomes false when
-that request is consumed. Keep the latest background request queued while a worker
-runs. Coalesce an identical `(game, map)` request; discard a superseded background
+that request is consumed. Keep the latest background request queued while a background
+worker runs. A pending gameplay command can replace that request. A gameplay worker
+discards late background requests and keeps its loading dialog through warmup.
+Coalesce an identical `(game, map)` request. Discard a superseded background
 result before replacing any world, dismissing a newer dialog, or reporting completion.
 Foreground loads take priority. Starting one resets background transition presentation;
 stale background failures cannot dismiss it. Closing chapter selection leaves the

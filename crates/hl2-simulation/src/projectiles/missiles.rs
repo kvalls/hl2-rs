@@ -85,6 +85,11 @@ impl Projectiles {
         }
         // SeekThink follows only dots of the missile's own owner.
         let dot = match projectile.npc_owner() {
+            // The actor record can outlive its owner, including a cached dot.
+            Some(id) if scene.states.get(id).is_none_or(|s| s.dead()) => {
+                projectile.npc_dot = None;
+                None
+            }
             Some(_) => projectile.npc_dot,
             None => self.laser_dot,
         };

@@ -1,7 +1,10 @@
 """Made-up logs, lists and reports: a run fails when its log names something its map's list does not."""
+import io
 import json
 import tempfile
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
@@ -196,6 +199,45 @@ class Walks(unittest.TestCase):
             self.assertEqual(replays.check_status(partial, True, ""), ("PART", "known early stop, no exit yet"))
             self.assertEqual(replays.check_status(partial, False, "lost log"), ("FAIL", "lost log"))
             self.assertEqual(replays.check_status(full, True, ""), ("ok", ""))
+
+    def test_parallel_partial_notes_stay_with_their_own_walk_and_batch(self):
+        # The report adds evidence without changing which known stops pass.
+        cases = {"a": (True, None, "shore"), "b": (False, None, "bridge"),
+                 "c": (True, "next", None), "d": (False, "wrong", "return")}
+        checks = [replays.Check(f"walk_{m}", replays.walk_check(m), "shared", "walks") for m in cases]
+        together = threading.Barrier(len(cases))
+
+        def launch(name, *args, **kwargs):
+            m = name.removeprefix("walk_")
+            dead, dest, label = cases[m]
+            report = self.report(dead=dead)
+            report["map"] = dest or m
+            history = report["render"]["presentation"]["campaign"]["history"]
+            history[0]["to"] = m
+            if dest:
+                history.append({"from": m, "to": dest, "direct": False})
+            report["render"]["simulation"].update(host_tick=1, samples=[{"label": label}, {}])
+            (root / f"{name}.io.txt").touch()
+            (root / f"{name}.play.jsonl").write_text(json.dumps({"map": m}) + '\n{"k":1,"t":0}\n', encoding="utf-8")
+            together.wait(timeout=10)
+            return replays.Run(name, 0, report, "", None)
+
+        with tempfile.TemporaryDirectory() as folder, patch.dict(walks.UNFINISHED, dict.fromkeys(cases, "unfinished")), \
+                patch.object(replays, "OUT", Path(folder)), patch.object(replays, "game", launch), \
+                patch.object(replays, "new_gaps", return_value=[]), patch.object(replays, "reset_settings"), \
+                patch.object(replays, "GAPS"), patch("builtins.print"), ThreadPoolExecutor(len(cases)) as pool:
+            root = Path(folder)
+            out = replays.ThreadOutput(io.StringIO())
+            ran = list(zip(checks, pool.map(lambda c: replays.run_check(c, out), checks)))
+            self.assertEqual([result[0] for _, result in ran], [True, True, True, False])
+            self.assertIn("d changed to wrong. Verify the destination", ran[-1][1][1])
+            self.assertNotIn("its exit", ran[-1][1][1])
+            notes = replays.partial_walks(ran)
+            self.assertEqual(set(notes), {"walk_a", "walk_b", "walk_c"})
+            self.assertIn("dead, no transition, tick 1, last sample 'shore'", notes["walk_a"])
+            self.assertIn("alive, no transition, tick 1, last sample 'bridge'", notes["walk_b"])
+            self.assertTrue(notes["walk_c"].endswith("dead, transition to next, tick 1"))
+            self.assertEqual(replays.partial_walks([]), {})
 
     def test_a_walk_cannot_reuse_old_traces_or_opt_out_of_tick_checks(self):
         report = self.report(self.LEFT)

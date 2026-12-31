@@ -2,11 +2,20 @@
 
 ## Session 103
 
+After the pose change, the Windows release passed the single station 06 route. Local workspace
+tests passed 4,286 with 344 ignored. Eleven installed simulation tests and five installed loading
+tests passed separately. The complete packaged groups for this change still need a rerun.
+
 At `e5dfa68a`, the Windows workspace passed 4,241 tests with 344 ignored. Strict Clippy, formatting
 and architecture passed. Hosted Windows and macOS checks also passed. All 34 UI and 71 gameplay
 checks passed on Windows. The 123 launch logs had no new warnings relative to the preceding batch.
 The installed model check read 76 headers. The menu now waits for rendering before lifting the
 cover. The first exposed frame showed the street and skyline in the packaged startup check.
+
+At `9c5a5c2c`, Windows passed 4,263 tests with 344 ignored, strict Clippy and the four plugin
+selections. Hosted Windows and macOS checks passed. Nine installed simulation checks and five
+installed map-loading tests passed locally. A separate 1280 × 720 windowed startup also showed
+the street on the first exposed frame. The station 06 route still failed on that revision.
 
 **Open route.** The player exited `d1_canals_01` alive. The next route, `d1_canals_01a`, remains
 incomplete. The previous run ended underwater on step 117. This run ended on step 103 at
@@ -14,11 +23,21 @@ incomplete. The previous run ended underwater on step 117. This run ended on ste
 origin. The runs had already diverged at the rubble. The cause of the difference is unresolved.
 Reproduce with `ONLY=walk_d1_canals_01a JOBS=1 python3 scripts/checks/replays.py`.
 
-**Station 06 regression on the first build.** Twice at `e5dfa68a`, the walker waited 60 seconds
+**Station 06 regression and recovery.** Twice at `e5dfa68a`, the walker waited 60 seconds
 at step 3 and missed its pickup. Its final position was near (-9240, -3146, 410). The preceding
 package reached the exit in a paired rerun. Inputs matched at the prior sight check at 8.22 s.
 The route still looked 62 units above every NPC's feet. The new eye offset for the actor was
-70. Reproduce with `ONLY=walk_d1_trainstation_06 JOBS=1 python3 scripts/checks/replays.py`.
+70. At `9c5a5c2c`, aiming at the new height still timed out. The angle was within 0.03
+degrees and a separate query against the bare map was clear at heights 36 through 72.
+The live ray from 70 hit a rail near (-9722.76, -3458.15, 503.96). The ray from 64
+cleared it. An isolated check with all 81 collision models loaded reproduced the change.
+Removing only static prop 15 cleared both rays. Restoring it restored the obstruction.
+The standing height can misrepresent an actor occupied with an animation.
+Reading the eyes from the existing hitbox sample during the occupied phase restored the
+sight event at tick 548 and the pickup at tick 2,563. Both match the earlier passing build.
+The unchanged route left the map at tick 6,059, 63 ticks earlier than that control. The first
+tick in `d1_canals_01` confirmed arrival with the pickup. No new warnings were logged.
+Reproduce with `ONLY=walk_d1_trainstation_06 JOBS=1 python3 scripts/checks/replays.py`.
 
 **Limits of the NPC evidence.** The packaged bait replay produced two marks and a squeeze without
 a third throw. There was no antlion in the sampled actors. The host still clears both event queues.
@@ -27,7 +46,9 @@ Walker path tests do not establish combat. No new station or campaign encounter 
 **Projectile cleanup.** A first-tick hit left a collider behind. Leaving the world bypassed
 loop cleanup. Five tests reproduced these faults and now pass. The 90-second installed
 reservoir simulation accounts for 53 drops (47 detonate, six remain active, none leave the
-world). It discards damage and holds the observer still. The installed tests still report
+world). Stopping new drops and advancing only existing projectiles and physics cleared all
+six in 5.355 seconds. Physics counts returned to their starting values. The test discards
+damage and holds the observer still. The installed tests still report
 unsupported animation requests and scanner input. See docs/validation.md for filters.
 
 ## Session 102

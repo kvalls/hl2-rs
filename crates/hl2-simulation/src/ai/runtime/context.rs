@@ -26,6 +26,23 @@ impl PlayerState {
 }
 
 impl AiRuntime {
+    /// A busy animation can lean away from the standing position. Use the existing
+    /// collider pose for the ray to the player, with no second skeleton evaluation.
+    pub(super) fn player_sight_origin(
+        &self,
+        world: &World,
+        physics: &crate::physics::Physics,
+        id: usize,
+        standing: Vec3,
+    ) -> Vec3 {
+        self.actors
+            .get(&id)
+            .and_then(|actor| actor.class.current_actbusy())
+            .filter(|activity| activity.busy)
+            .and_then(|_| physics.cached_studio_attachment(world, id, "eyes"))
+            .unwrap_or(standing)
+    }
+
     pub(super) fn context(
         &mut self,
         id: usize,
