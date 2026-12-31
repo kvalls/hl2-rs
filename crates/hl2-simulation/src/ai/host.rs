@@ -439,13 +439,14 @@ impl Motor for SceneMotor<'_> {
             (from, goal, tolerance),
         )
     }
-    fn fly_patrol(&mut self, length: f32, seed: &mut u64) -> Option<Vec<Vec3>> {
+    fn fly_patrol(&mut self, length: f32, onward: bool, seed: &mut u64) -> Option<Vec<Vec3>> {
         let (world, physics, me) = (self.world, self.physics, self.entity);
         let hull = flight_hull(world, me);
         let from = self.scene.states[me].origin;
         let clear = |a, b| clear_flight(physics, (a, b), hull, me);
         let roll = || super::roll(seed);
-        self.controller.fly_patrol(hull, from, length, clear, roll)
+        self.controller
+            .fly_patrol(hull, from, (length, onward), clear, roll)
     }
     fn movement(&self) -> MoveStatus {
         let Some(key) = *self.goal else {

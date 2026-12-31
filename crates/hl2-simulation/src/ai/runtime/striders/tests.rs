@@ -65,6 +65,34 @@ fn a_script_sends_it_down_the_street_and_the_last_corner_takes_it_away() {
     assert!(r.scene.states[id].killed);
 }
 
+/// d1_trainstation_02's other scanner crosses its way now and then.
+#[test]
+fn it_stands_before_a_flyer_in_its_way_and_goes_on_later() {
+    let mut world = street();
+    world.entities.push(entity(&[
+        ("classname", "npc_cscanner"),
+        ("targetname", "zippy"),
+        ("origin", "250 0 490"),
+    ]));
+    let mut r = Rig::new(world);
+    let (id, other) = (r.named("strider"), r.named("zippy"));
+    r.scene.send(r.named("walk"), "StartSchedule", "");
+    let mut after = |seconds: f64, y: f32| {
+        for _ in 0..(seconds / 0.015) as usize {
+            r.scene.states[other].origin = Vec3::new(250., y, MAX_HEIGHT);
+            r.run(0.015, |_| {});
+        }
+        r.scene.states[id].origin.x
+    };
+    // Its box and the scanner's touch 46 units off.
+    let stands = after(4.5, 0.);
+    assert!((stands - 204.).abs() < 2., "{stands}");
+    // It looks for its way a second after it was stopped.
+    assert_eq!(after(0.3, 300.), stands);
+    let on = after(2., 300.);
+    assert!(on > stands + 40., "{on}");
+}
+
 /// What follows it, like its escort scanner, keeps 64 units over its eyes: level with its body.
 #[test]
 fn its_eyes_hang_under_its_body() {

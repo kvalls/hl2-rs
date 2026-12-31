@@ -17,7 +17,7 @@ const NEAR_NODES: usize = 10;
 /// How many of those in line are tried with the body (MAX_NODE_TRIES).
 const LEG_TRIES: usize = 4;
 /// The most nodes a wander goes through.
-const WANDER_NODES: usize = 20;
+const WANDER_NODES: usize = 21;
 
 /// The nodes a hull can fly between.
 #[derive(Clone, Debug, Default)]
@@ -79,8 +79,19 @@ impl AirGraph {
             .find(|&n| flown(self.positions[n]))
     }
     /// A wander from `start` along the links until it has flown `length`, reached
-    /// `WANDER_NODES` or found no node it has not been to.
-    fn wander(&self, start: usize, length: f32, roll: &mut impl FnMut() -> f32) -> Vec<Vec3> {
+    /// `WANDER_NODES` or found no node it has not been to. With a heading it goes on as straight
+    /// as the links allow; without one (zero) every turn is drawn.
+    fn wander(
+        &self,
+        start: usize,
+        length: f32,
+        mut heading: Vec3,
+        roll: &mut impl FnMut() -> f32,
+    ) -> Vec<Vec3> {
+        let toward = |a: usize, b: usize| {
+            let way = self.positions[b] - self.positions[a];
+            way.normalize_or_zero()
+        };
         let mut seen = vec![false; self.positions.len()];
         seen[start] = true;
         let mut way = vec![self.positions[start]];
@@ -94,8 +105,16 @@ impl AirGraph {
             if open.is_empty() {
                 break;
             }
-            let pick = (roll() * open.len() as f32) as usize;
-            let next = open[pick.min(open.len() - 1)];
+            let next = if heading == Vec3::ZERO {
+                let pick = (roll() * open.len() as f32) as usize;
+                open[pick.min(open.len() - 1)]
+            } else {
+                let bend = |n: &usize| -heading.dot(toward(at, *n));
+                let straight = open.iter().min_by(|a, b| bend(a).total_cmp(&bend(b)));
+                let next = straight.copied().unwrap_or(open[0]);
+                heading = toward(at, next);
+                next
+            };
             flown += self.positions[at].distance(self.positions[next]);
             seen[next] = true;
             way.push(self.positions[next]);
@@ -160,18 +179,23 @@ impl Controller {
         Some(way)
     }
     /// A patrol from `from`: into the network at the nearest node it can reach, then a wander
-    /// of about `length`. None: it cannot reach any.
+    /// of about `length`, straight on when it is `onward`. None: it cannot reach any.
     pub fn fly_patrol(
         &mut self,
         hull: HullType,
         from: Vec3,
-        length: f32,
+        (length, onward): (f32, bool),
         clear: impl Fn(Vec3, Vec3) -> bool,
         mut roll: impl FnMut() -> f32,
     ) -> Option<Vec<Vec3>> {
         let air = self.air_graph(hull)?;
         let start = air.nearest(from, |node| clear(from, node), |_| true)?;
-        Some(air.wander(start, length, &mut roll))
+        let heading = if onward {
+            (air.positions[start] - from).normalize_or_zero()
+        } else {
+            Vec3::ZERO
+        };
+        Some(air.wander(start, length, heading, &mut roll))
     }
     /// The air network of a hull, built the first time it is asked for.
     fn air_graph(&mut self, hull: HullType) -> Option<&AirGraph> {
@@ -371,10 +395,39 @@ mod tests {
         controller(nodes, links)
     }
 
+    /// A patrol whose turns are all drawn with `roll`.
+    fn drawn(c: &mut Controller, length: f32, roll: f32) -> Option<Vec<Vec3>> {
+        let how = (length, false);
+        c.fly_patrol(HullType::Tiny, Vec3::ZERO, how, |_, _| true, || roll)
+    }
+
+    #[test]
+    fn a_patrol_that_goes_on_bends_as_little_as_the_links_allow() {
+        let nodes = [
+            (0., 0.),
+            (100., 0.),
+            (100., 100.),
+            (200., 20.),
+            (200., 200.),
+        ];
+        let nodes = nodes.map(|(x, y)| node(x, y)).to_vec();
+        let links = [(0, 1), (1, 2), (1, 3), (2, 4)];
+        let links = links.map(|(a, b)| link(a, b, MOVE_FLY)).to_vec();
+        let mut c = controller(nodes, links);
+        let mut end = |onward| {
+            let from = Vec3::new(-20., 0., 0.);
+            let how = (150., onward);
+            let way = c.fly_patrol(HullType::Tiny, from, how, |_, _| true, || 0.);
+            way.unwrap()[2]
+        };
+        assert_eq!(end(false), Vec3::new(100., 100., 0.));
+        assert_eq!(end(true), Vec3::new(200., 20., 0.));
+    }
+
     #[test]
     fn a_patrol_stops_once_it_has_flown_its_length() {
         let mut c = line_of_nodes(10);
-        let way = c.fly_patrol(HullType::Tiny, Vec3::ZERO, 250., |_, _| true, || 0.);
+        let way = drawn(&mut c, 250., 0.);
         let xs: Vec<f32> = way.unwrap().iter().map(|p| p.x).collect();
         assert_eq!(xs, [0., 100., 200., 300.]);
     }
@@ -382,28 +435,29 @@ mod tests {
     #[test]
     fn a_patrol_ends_at_a_dead_end_and_never_turns_back() {
         let mut c = line_of_nodes(3);
-        let way = c.fly_patrol(HullType::Tiny, Vec3::ZERO, 5000., |_, _| true, || 0.9);
+        let way = drawn(&mut c, 5000., 0.9);
         assert_eq!(way.unwrap().len(), 3);
     }
 
     #[test]
     fn a_patrol_goes_through_a_bounded_number_of_nodes() {
         let mut c = line_of_nodes(40);
-        let way = c.fly_patrol(HullType::Tiny, Vec3::ZERO, 1e6, |_, _| true, || 0.);
+        let way = drawn(&mut c, 1e6, 0.);
         assert_eq!(way.unwrap().len(), WANDER_NODES);
     }
 
     #[test]
     fn a_patrol_that_cannot_reach_a_node_does_not_start() {
         let mut c = line_of_nodes(3);
-        let way = c.fly_patrol(HullType::Tiny, Vec3::ZERO, 100., |_, _| false, || 0.);
+        let how = (100., false);
+        let way = c.fly_patrol(HullType::Tiny, Vec3::ZERO, how, |_, _| false, || 0.);
         assert_eq!(way, None);
     }
 
     #[test]
     fn a_patrol_needs_a_graph() {
         let mut c = Controller::new(None, NavRestrictions::default());
-        let way = c.fly_patrol(HullType::Tiny, Vec3::ZERO, 100., |_, _| true, || 0.);
+        let way = drawn(&mut c, 100., 0.);
         assert_eq!(way, None);
     }
 

@@ -15,7 +15,7 @@ use glam::Vec3;
 use minigun::{Minigun, Target};
 use posture::{Posture, MAX_HEIGHT, MIN_HEIGHT};
 use serde::Serialize;
-use walk::{Gait, Walk};
+use walk::{Gait, Halt, Walk};
 
 pub const CLASS: &str = "npc_strider";
 /// Its attachments: the gun's mount, the gun's mouth and its feet.
@@ -103,6 +103,7 @@ pub struct Strider {
     pub gun: Minigun,
     pub walk: Option<Walk>,
     pub gait: Gait,
+    pub halt: Halt,
     pub body: Body,
     pub enemy: Option<usize>,
     /// SetTargetPath's name until it is on that path.
@@ -128,6 +129,7 @@ impl Strider {
             gun: Minigun::new(now),
             walk: None,
             gait: Gait::default(),
+            halt: Halt::default(),
             body: Body::Free,
             enemy: None,
             path: None,
@@ -263,7 +265,7 @@ impl Strider {
         if self.body != Body::Free {
             return;
         }
-        let wanted = if self.walk.is_some() {
+        let wanted = if self.walk.is_some() && !self.halt.stands() {
             "ACT_WALK"
         } else {
             "ACT_IDLE"

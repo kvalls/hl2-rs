@@ -250,14 +250,15 @@ fn it_picks_up_speed_over_a_second_turns_slowly_and_stops_at_the_last_corner() {
         goes_on: false,
     };
     let (mut gait, mut at, mut yaw) = (Gait::default(), Vec3::Z * 490., 90.);
-    let (next, turned, there) = walk::step(&walk, &mut gait, (at, yaw), 200., 0.015);
+    let free = (200., f32::INFINITY);
+    let (next, turned, there) = walk::step(&walk, &mut gait, (at, yaw), free, 0.015);
     assert!(gait.speed < 4. && !there);
     assert!((turned - 88.5).abs() < 1e-3, "{turned}");
     (at, yaw) = (next, turned);
     let mut fastest = 0f32;
     let mut arrived = false;
     for _ in 0..1000 {
-        (at, yaw, arrived) = walk::step(&walk, &mut gait, (at, yaw), 200., 0.015);
+        (at, yaw, arrived) = walk::step(&walk, &mut gait, (at, yaw), free, 0.015);
         fastest = fastest.max(gait.speed);
         if arrived {
             break;
@@ -266,6 +267,17 @@ fn it_picks_up_speed_over_a_second_turns_slowly_and_stops_at_the_last_corner() {
     assert!(arrived && (at.x - 1000.).abs() <= 10., "{at}");
     assert!((fastest - 200.).abs() < 1e-3 && yaw.abs() < 1e-3);
     assert_eq!(gait.speed, 0.);
+}
+
+/// The first time it stands for a second, later until its next look, every four seconds.
+#[test]
+fn somebody_in_its_way_holds_it_up_until_it_looks_for_its_way_again() {
+    let (mut halt, free) = (walk::Halt::default(), f32::INFINITY);
+    assert!(halt.walks(0., free) && halt.walks(1., 5.));
+    assert!(!halt.walks(1.1, 0.) && !halt.walks(2., free));
+    assert!(halt.walks(2.2, free));
+    assert!(!halt.walks(3., 0.) && !halt.walks(6., free));
+    assert!(halt.walks(6.3, free) && halt.walks(20., free));
 }
 
 #[test]

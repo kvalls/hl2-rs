@@ -14,6 +14,13 @@ const TURN: f32 = 100.;
 const LOWEST: f32 = -192.;
 /// It heads this share of its height error back each second.
 const LEVELS: f32 = 1.;
+/// It sees somebody in its way from this far before they touch: measured, it began to brake 15 and
+/// 2 units before.
+pub const LOOKS_AHEAD: f32 = 15.;
+/// A blocked walk fails, and it stands for a second (SCHED_FAIL) before it looks for its way.
+const FAILS: f64 = 1.06;
+/// It looks for its way again this often from then on (SCHED_STRIDER_HUNT).
+const HUNTS: f64 = 4.06;
 
 /// Where it walks to.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -32,6 +39,35 @@ pub struct Gait {
     pub speed: f32,
 }
 
+/// Whether somebody in its way holds it up (CAI_Navigator::OnNavFailed).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub struct Halt {
+    stands: bool,
+    /// When it looks for its way the next time; none before the first time it was held up.
+    looks: Option<f64>,
+}
+
+impl Halt {
+    pub fn stands(&self) -> bool {
+        self.stands
+    }
+
+    /// Whether it walks at `now`, with `clear` units free ahead of it.
+    pub fn walks(&mut self, now: f64, clear: f32) -> bool {
+        if self.looks.is_some_and(|at| at <= now) {
+            *self = Self {
+                stands: false,
+                looks: Some(now + HUNTS),
+            };
+        }
+        if clear < 0.1 {
+            self.stands = true;
+            self.looks.get_or_insert(now + FAILS);
+        }
+        !self.stands
+    }
+}
+
 /// The height its origin keeps over the ground at `ground`.
 pub fn over(ground: Vec3) -> Vec3 {
     ground + Vec3::Z * MAX_HEIGHT
@@ -39,12 +75,12 @@ pub fn over(ground: Vec3) -> Vec3 {
 
 /// One step of `dt` seconds: the new origin and yaw, and whether it reached its corner. `top` is
 /// the walk animation's ground speed; its acceleration is that speed each second
-/// (GetIdealAccel).
+/// (GetIdealAccel), and so it brakes for what is `clear` units ahead.
 pub fn step(
     walk: &Walk,
     gait: &mut Gait,
     (at, yaw): (Vec3, f32),
-    top: f32,
+    (top, clear): (f32, f32),
     dt: f32,
 ) -> (Vec3, f32, bool) {
     let way = (walk.goal - at).truncate();
@@ -61,7 +97,8 @@ pub fn step(
     } else {
         (2. * top * (left - REACHED).max(1.)).sqrt()
     };
-    gait.speed = (gait.speed + top * dt).min(top).min(brake);
+    let ahead = (2. * top * clear).sqrt();
+    gait.speed = (gait.speed + top * dt).min(top).min(brake).min(ahead);
     let along = (gait.speed * dt).min(left);
     let direction = way / left;
     let slope = (walk.goal.z - at.z).max(LOWEST);

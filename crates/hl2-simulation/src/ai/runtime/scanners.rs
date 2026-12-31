@@ -784,7 +784,10 @@ impl AiRuntime {
             return;
         };
         let mode = match input {
-            "inspecttargetphoto" => Mode::Photo,
+            "inspecttargetphoto" => {
+                s.onward = false;
+                Mode::Photo
+            }
             "inspecttargetspotlight" => Mode::Spot,
             "setfollowtarget" => Mode::Follow,
             "clearfollowtarget" => return s.clear_follow(),

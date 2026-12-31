@@ -512,6 +512,10 @@ fn a_patrol_with_no_way_fails_and_with_one_waits_for_the_flight() {
     assert_eq!(start(&mut s, wait, 0., &mut motor), Running);
     s.route.clear();
     assert_eq!(start(&mut s, wait, 0., &mut motor), Complete);
+    // The first one is drawn; those after a finished one go straight on.
+    assert!(!motor.onward);
+    assert_eq!(start(&mut s, task, 2000., &mut motor), Complete);
+    assert!(motor.onward);
 }
 
 #[test]

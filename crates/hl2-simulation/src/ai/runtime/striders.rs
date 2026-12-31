@@ -3,16 +3,18 @@
 //! sit beside the schedule actors. Nobody gives them an enemy yet, so their gun only sways.
 
 use super::goal_inputs::scripted::{named, next_corner, place};
-use super::{AiRuntime, PlayerState};
+use super::{AiActor, AiRuntime, PlayerState};
 use crate::ai::base_helicopter::take_inputs;
 use crate::ai::strider::{minigun, walk, Command, Event, Facts, Strider, FEET, MOUNT, THINK};
+use crate::ai_hull::{body_box, HullType};
 use crate::entities::Scene;
+use crate::gameplay::ray_box;
 use crate::map_effects::dust;
 use crate::physics::Physics;
 use crate::sounds::{entity_emitter, SoundRequest};
 use glam::{Mat4, Quat, Vec3};
 use modkit_core::{movement::TICK, World};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The ground speed of the installed model's walk.
 const WALK_SPEED: f32 = 101.2;
@@ -22,6 +24,11 @@ const DROP: f32 = 2048.;
 const DUST: (f32, f32) = (12., 50.);
 /// FootFX's UTIL_ScreenShake: amplitude, frequency, seconds and radius.
 const STEP_SHAKE: (f32, f32, f32, f32) = (4., 1., 0.5, 1000.);
+
+/// Farther off than this nobody is in its way: his box, its own and what it looks ahead.
+const NEAR: f32 = 200.;
+
+type Actors = BTreeMap<usize, AiActor>;
 
 struct Stage<'a> {
     world: &'a World,
@@ -58,17 +65,41 @@ impl Stage<'_> {
         }
     }
 
+    /// How far its box (HULL_LARGE_CENTERED) can go on toward `goal` before it meets one of the
+    /// characters: only flyers are that high up.
+    fn clear(&self, scene: &Scene, actors: &Actors, (at, goal): (Vec3, Vec3)) -> f32 {
+        let along = (goal - at).truncate().normalize_or_zero().extend(0.);
+        let own = HullType::LargeCentered.bounds();
+        let near = actors.keys().filter_map(|&other| {
+            let state = &scene.states[other];
+            if state.killed || !state.visible || state.origin.distance_squared(at) > NEAR * NEAR {
+                return None;
+            }
+            let (mins, maxs) = body_box(self.world.entities.get(other)?.class())?;
+            let (mins, maxs) = (mins - own.maxs, maxs - own.mins);
+            ray_box(at, along, state.origin + mins, state.origin + maxs)
+        });
+        near.filter(|&away| away < walk::LOOKS_AHEAD)
+            .fold(f32::INFINITY, f32::min)
+    }
+
     /// Along its path, for one tick. Each corner it passes hears of it.
-    fn walk(&self, scene: &mut Scene, id: usize, s: &mut Strider) {
+    fn walk(&self, scene: &mut Scene, id: usize, s: &mut Strider, actors: &Actors) {
         let at = scene.states[id].origin;
         if let Some(path) = s.path.take() {
             let corner = self.nearest(scene, &path, at);
             s.walk = corner.map(|corner| self.way_to(scene, corner));
         }
         let Some(way) = s.walk else { return };
+        let clear = self.clear(scene, actors, (at, way.goal));
+        if !s.halt.walks(scene.time, clear) {
+            s.gait = walk::Gait::default();
+            return;
+        }
         let facing = scene.states[id].rotation * Vec3::X;
         let yaw = facing.y.atan2(facing.x).to_degrees();
-        let (at, yaw, there) = walk::step(&way, &mut s.gait, (at, yaw), WALK_SPEED, TICK);
+        let speeds = (WALK_SPEED, clear);
+        let (at, yaw, there) = walk::step(&way, &mut s.gait, (at, yaw), speeds, TICK);
         let state = &mut scene.states[id];
         (state.origin, state.rotation) = (at, Quat::from_rotation_z(yaw.to_radians()));
         if there {
@@ -197,7 +228,7 @@ impl AiRuntime {
             s.input(input, parameter, now, &mut || self.random());
         }
         if s.free() {
-            stage.walk(scene, id, s);
+            stage.walk(scene, id, s, &self.actors);
         }
         if now + 1e-6 >= s.next_think {
             let facts = stage.facts(scene, id);

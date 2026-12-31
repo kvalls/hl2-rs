@@ -8,6 +8,8 @@ pub(crate) struct FakeMotor {
     pub finished: bool,
     /// The legs of a route, when there is one.
     pub legs: Option<Vec<Vec3>>,
+    /// The last patrol asked for was to go straight on.
+    pub onward: bool,
 }
 impl Motor for FakeMotor {
     fn set_activity(&mut self, activity: &str) {
@@ -31,7 +33,8 @@ impl Motor for FakeMotor {
     fn fly_route(&mut self, _goal: Vec3, _tolerance: f32) -> Option<Vec<Vec3>> {
         self.legs.clone()
     }
-    fn fly_patrol(&mut self, _length: f32, _seed: &mut u64) -> Option<Vec<Vec3>> {
+    fn fly_patrol(&mut self, _: f32, onward: bool, _: &mut u64) -> Option<Vec<Vec3>> {
+        self.onward = onward;
         self.legs.clone()
     }
 }
