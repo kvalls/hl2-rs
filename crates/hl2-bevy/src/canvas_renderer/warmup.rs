@@ -2,7 +2,7 @@
 //! three blend states (`HudMaterialKey`: normal, additive, modulate), each its own pipeline,
 //! which Bevy creates the first time a batch uses it (synchronously on macOS): the normal and
 //! additive ones when the HUD first draws after a map's first `logic_auto` think, the modulate
-//! one at the first modulating screen fade. While the variant warm-up runs, the HUD camera draws
+//! one at the first screen overlay that multiplies the frame. While the variant warm-up runs, the HUD camera draws
 //! one zero-area quad per state, outside the pooled batches (no `HudDraw`), so the report's batch
 //! and texture counts stay as they were; they are despawned when the warm-up ends.
 use super::{HudMaterial, QuadGeometry};
@@ -23,7 +23,7 @@ use bevy::{
     transform::components::Transform,
 };
 
-/// The blend states a HUD batch can use (`Canvas::modulate` never sets additive too).
+/// The blend states a HUD batch can use (a multiplier is never additive too).
 const KEYS: [(bool, bool); 3] = [(false, false), (true, false), (false, true)];
 
 /// One warm-up quad of the HUD camera.

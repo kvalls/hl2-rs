@@ -125,7 +125,7 @@ pub struct Quad {
     pub destination: Rect,
     pub color: Color,
     pub additive: bool,
-    /// Multiplies the frame by the color, or twice the sampled RGB for a textured multiplier.
+    /// Multiplies the frame by twice the sampled RGB.
     pub modulate: bool,
     /// Per-vertex destination corners and colors, in the order top-left, bottom-left,
     /// bottom-right, top-right of `destination` (the damage indicator's trapezoids).
@@ -319,26 +319,16 @@ impl Canvas {
             vertices: Some(vertices),
         });
     }
-    /// A full-viewport quad that multiplies the frame by `color` (alpha ignored).
-    pub fn modulate(&self, color: Color) {
-        self.multiplier(None, color);
-    }
     /// A full-viewport multiplier. The texture stores half the desired linear gain in display
     /// RGB so it can also brighten the frame. Alpha is already accounted for in the gain.
     pub fn modulate_texture_2x(&self, texture: &Texture2D) {
-        self.multiplier(Some(texture.clone()), WHITE);
-    }
-    fn multiplier(&self, texture: Option<Texture2D>, color: Color) {
         let mut state = self.0.lock().expect("HUD canvas");
         let viewport = state.viewport;
-        let source = texture
-            .as_ref()
-            .map_or(Rect::new(0., 0., 1., 1.), Texture2D::bounds);
         state.commands.push(Quad {
-            texture,
-            source,
+            source: texture.bounds(),
+            texture: Some(texture.clone()),
             destination: Rect::new(0., 0., viewport.x, viewport.y),
-            color,
+            color: WHITE,
             additive: false,
             modulate: true,
             vertices: None,
@@ -477,20 +467,15 @@ mod tests {
         canvas.set_frame(150., 600.);
         canvas.additive(true);
         let texture = Texture2D::from_rgba8(3, 2, &[128; 24]);
-        canvas.modulate(WHITE);
         canvas.modulate_texture_2x(&texture);
         canvas.rectangle(0., 0., 30., 10., WHITE);
         let quads = canvas.drain();
-        assert!(quads[0].texture.is_none());
-        assert_eq!(quads[1].texture.as_ref().unwrap().id(), texture.id());
-        assert_eq!(quads[0].source, Rect::new(0., 0., 1., 1.));
-        assert_eq!(quads[1].source, Rect::new(0., 0., 3., 2.));
-        for quad in &quads[..2] {
-            assert!(quad.modulate && !quad.additive);
-            assert_eq!(quad.destination, Rect::new(0., 0., 900., 500.));
-        }
-        assert!(quads[2].additive && !quads[2].modulate);
-        assert_eq!(quads[2].destination.x, 150.);
+        assert_eq!(quads[0].texture.as_ref().unwrap().id(), texture.id());
+        assert_eq!(quads[0].source, Rect::new(0., 0., 3., 2.));
+        assert!(quads[0].modulate && !quads[0].additive);
+        assert_eq!(quads[0].destination, Rect::new(0., 0., 900., 500.));
+        assert!(quads[1].additive && !quads[1].modulate);
+        assert_eq!(quads[1].destination.x, 150.);
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! Source HDR bloom (SDK viewpostprocess.cpp Generate8BitBloomTexture + Engine_Post): a
 //! gamma-space shaped quarter-size downsample, a 13-tap Gaussian blur in X and Y (Y scaled
-//! by the bloom amount) and an additive composite before the HUD.
+//! by the bloom amount) and an additive composite before the HUD. The screen fade is drawn into
+//! the frame first ([`frame_fade`]).
 use bevy::{
     core_pipeline::{
         FullscreenShader,
@@ -12,6 +13,7 @@ use bevy::{
         Render, RenderApp, RenderStartup, RenderSystems,
         camera::ExtractedCamera,
         extract_component::{ExtractComponent, ExtractComponentPlugin},
+        extract_resource::ExtractResourcePlugin,
         render_resource::{
             binding_types::{sampler, texture_2d, uniform_buffer},
             *,
@@ -24,6 +26,7 @@ use bevy::{
 
 pub mod color_correction;
 mod correction_pass;
+pub mod frame_fade;
 pub(crate) mod fullscreen_pass;
 pub mod motion_blur;
 mod motion_blur_pass;
@@ -49,6 +52,8 @@ pub struct SourceBloomPlugin;
 impl Plugin for SourceBloomPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(ExtractComponentPlugin::<SourceBloom>::default());
+        app.init_resource::<frame_fade::FrameFade>()
+            .add_plugins(ExtractResourcePlugin::<frame_fade::FrameFade>::default());
         app.add_plugins(ExtractComponentPlugin::<
             color_correction::SourceColorCorrection,
         >::default())
@@ -98,6 +103,7 @@ struct Pipelines {
     fullscreen: FullscreenShader,
     shader: Handle<Shader>,
     constant_uniform: Buffer,
+    fade_uniform: Buffer,
     blur_h_uniform: Buffer,
     blur_v_uniform: Buffer,
 }
@@ -204,33 +210,43 @@ fn init_pipelines(
         fullscreen,
         shader,
         constant_uniform: make_uniform("source_bloom_const", one),
+        fade_uniform: make_uniform("source_frame_fade", one),
         blur_h_uniform: make_uniform("source_bloom_blur_h", one),
         blur_v_uniform: make_uniform("source_bloom_blur_v", one),
     });
 }
 
-/// The composite pipeline depends on the view's target format.
-#[derive(Component)]
-struct CompositePipeline(CachedRenderPipelineId);
+/// The pipelines that write the frame itself depend on the view's target format.
+#[derive(Component, Clone, Copy)]
+struct FramePipelines {
+    composite: CachedRenderPipelineId,
+    fade: CachedRenderPipelineId,
+}
 
 fn prepare_pipelines(
     mut commands: Commands,
     pipelines: Res<Pipelines>,
     cache: Res<PipelineCache>,
-    mut known: Local<std::collections::HashMap<TextureFormat, CachedRenderPipelineId>>,
+    mut known: Local<std::collections::HashMap<TextureFormat, FramePipelines>>,
     views: Query<(Entity, &ExtractedView), With<SourceBloom>>,
 ) {
     for (entity, view) in &views {
-        let id = *known.entry(view.target_format).or_insert_with(|| {
-            cache.queue_render_pipeline(descriptor(
-                &pipelines.layout,
-                &pipelines.fullscreen,
-                &pipelines.shader,
-                "composite",
-                view.target_format,
-            ))
+        let ids = *known.entry(view.target_format).or_insert_with(|| {
+            let queue = |entry| {
+                cache.queue_render_pipeline(descriptor(
+                    &pipelines.layout,
+                    &pipelines.fullscreen,
+                    &pipelines.shader,
+                    entry,
+                    view.target_format,
+                ))
+            };
+            FramePipelines {
+                composite: queue("composite"),
+                fade: queue("fade"),
+            }
         });
-        commands.entity(entity).insert(CompositePipeline(id));
+        commands.entity(entity).insert(ids);
     }
 }
 
@@ -274,6 +290,7 @@ const MAX_CACHED_BIND_GROUPS: usize = 16;
 const UNIFORM_CONSTANT: u8 = 0;
 const UNIFORM_BLUR_H: u8 = 1;
 const UNIFORM_BLUR_V: u8 = 2;
+const UNIFORM_FADE: u8 = 3;
 
 /// Cached bind groups and last blur uniform parameters for `source_bloom`.
 #[derive(Resource, Default)]
@@ -356,6 +373,7 @@ impl Pipelines {
         let buf = match id {
             UNIFORM_BLUR_H => &self.blur_h_uniform,
             UNIFORM_BLUR_V => &self.blur_v_uniform,
+            UNIFORM_FADE => &self.fade_uniform,
             _ => &self.constant_uniform,
         };
         (id, buf)
@@ -420,6 +438,30 @@ fn pass_data(texel_direction: Vec4, params: Vec4) -> PassData {
     }
 }
 
+/// The fade shader's input: its color and weight, and in `params.x` whether it modulates.
+fn fade_data(fade: frame_fade::Fade) -> PassData {
+    let modulate = f32::from(u8::from(fade.modulate));
+    pass_data(fade.value, Vec4::new(modulate, 0., 0., 0.))
+}
+
+/// A pass from the frame into the frame, without a glow of its own.
+fn frame_pass<'a>(
+    target: &'a ViewTarget,
+    pipeline: &'a RenderPipeline,
+    uniform: u8,
+    extra: Option<&'a BindGroup>,
+) -> Pass<'a> {
+    let post = target.post_process_write();
+    Pass {
+        pipeline,
+        source: post.source,
+        glow: post.source,
+        uniform,
+        destination: post.destination,
+        extra,
+    }
+}
+
 fn write_uniform(queue: &RenderQueue, target: &Buffer, data: PassData) {
     let mut buffer = encase::UniformBuffer::new(Vec::new());
     buffer.write(&data).expect("bloom uniform");
@@ -431,18 +473,30 @@ fn source_bloom(
         &ViewTarget,
         &SourceBloom,
         &SmallTextures,
-        &CompositePipeline,
+        &FramePipelines,
         Option<&correction_pass::Correction>,
     )>,
     pipelines: Res<Pipelines>,
-    queue: Res<RenderQueue>,
+    (queue, fade): (Res<RenderQueue>, Option<Res<frame_fade::FrameFade>>),
     cache: Res<PipelineCache>,
     images: Res<bevy::render::render_asset::RenderAssets<bevy::render::texture::GpuImage>>,
     mut bloom_cache: ResMut<BloomCache>,
     mut ctx: RenderContext,
 ) {
-    let (target, bloom, small, composite, correction) = view.into_inner();
+    let (target, bloom, small, frame, correction) = view.into_inner();
     let layout = cache.get_bind_group_layout(&pipelines.layout);
+    if let (Some(fade), Some(pipeline)) = (
+        fade.and_then(|fade| fade.0),
+        cache.get_render_pipeline(frame.fade),
+    ) {
+        write_uniform(&queue, &pipelines.fade_uniform, fade_data(fade));
+        frame_pass(target, pipeline, UNIFORM_FADE, None).draw(
+            &mut ctx,
+            &pipelines,
+            &layout,
+            &mut bloom_cache,
+        );
+    }
     if let (Some(pipeline), Some(image)) = (
         cache.get_render_pipeline(pipelines.presample),
         bloom.presample.as_ref().and_then(|h| images.get(h)),
@@ -466,23 +520,19 @@ fn source_bloom(
     if bloom.amount <= 0. {
         // No glow: the composite only applies the lookups, when there are any to apply.
         if let Some((pipeline, group)) = corrected {
-            let post = target.post_process_write();
-            Pass {
-                pipeline,
-                source: post.source,
-                glow: post.source,
-                uniform: UNIFORM_CONSTANT,
-                destination: post.destination,
-                extra: Some(group),
-            }
-            .draw(&mut ctx, &pipelines, &layout, &mut bloom_cache);
+            frame_pass(target, pipeline, UNIFORM_CONSTANT, Some(group)).draw(
+                &mut ctx,
+                &pipelines,
+                &layout,
+                &mut bloom_cache,
+            );
         }
         return;
     }
     let (Some(shape), Some(blur), Some(composite)) = (
         cache.get_render_pipeline(pipelines.shape),
         cache.get_render_pipeline(pipelines.blur),
-        cache.get_render_pipeline(composite.0),
+        cache.get_render_pipeline(frame.composite),
     ) else {
         return;
     };

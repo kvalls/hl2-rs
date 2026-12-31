@@ -1,5 +1,5 @@
-//! What the client draws over the 3D view before the HUD's own panels: the screen fade
-//! (ViewDrawFade), the map's overlays and the credits logo (SDK client/hl2/hud_credits.cpp CHudCredits::DrawLogo).
+//! What the client draws over the 3D view before the HUD's own panels: the screen fade's state
+//! (the host draws it), the map's overlays and the credits logo (SDK client/hl2/hud_credits.cpp CHudCredits::DrawLogo).
 use super::{font::HudFont, WeaponHud};
 use source_assets::keyvalues::Entry;
 use source_assets::{keyvalues, vpk::Vfs};
@@ -218,31 +218,10 @@ pub fn logo_alpha(elapsed: f32, hold: f32) -> Option<f32> {
 }
 
 impl WeaponHud {
-    /// ViewDrawFade over the 3D view, before the HUD. The modulate material's exact
-    /// use of the fade alpha is engine code; here the frame is multiplied by the color
-    /// blended toward white by (1 - alpha), which is inferred, not verified.
-    pub fn draw_fade(&self, time: f64, intro: Option<[f32; 4]>) {
-        let Some(([r, g, b, a], modulate)) = self.overlays.fades.borrow_mut().params(time, intro)
-        else {
-            return;
-        };
-        if a == 0 {
-            return;
-        }
-        if modulate {
-            let t = f32::from(a) / 255.;
-            let mix = |c: u8| 1. - t + t * f32::from(c) / 255.;
-            self.canvas.modulate(Color::new(mix(r), mix(g), mix(b), 1.));
-        } else {
-            self.canvas.additive(false);
-            self.canvas.rectangle(
-                0.,
-                0.,
-                self.canvas.width(),
-                self.canvas.height(),
-                Color::from_rgba(r, g, b, a),
-            );
-        }
+    /// The fade of this frame (GetFadeParams: its sRGB color with the alpha, and whether it
+    /// modulates). It belongs to the 3D view: the host draws it before its bloom.
+    pub fn frame_fade(&self, time: f64, intro: Option<[f32; 4]>) -> Option<([u8; 4], bool)> {
+        self.overlays.fades.borrow_mut().params(time, intro)
     }
     /// CHudCredits::DrawLogo: the logo in CreditsIcons (`Overlays::credits_logo`), centered, in the credits color
     /// with the fade's alpha; `shown` is when env_credits showed it and how long it holds.

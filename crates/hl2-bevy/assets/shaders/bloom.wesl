@@ -64,6 +64,20 @@ fn composite(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     return vec4(decode(gamma), frame.a);
 }
 
+// The screen fade, before anything here reads the frame (the engine's ViewDrawFade). Its color and
+// weight are in texel_direction: a blend in linear light, or with params.x a product in gamma
+// space (bloom/frame_fade.rs).
+@fragment
+fn fade(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
+    let frame = textureLoad(source, vec2<i32>(floor(in.position.xy)), 0);
+    let color = min(frame.rgb, vec3(1.0));
+    let value = pass_data.texel_direction;
+    if (pass_data.params.x > 0.0) {
+        return vec4(decode(encode(color) * value.rgb), frame.a);
+    }
+    return vec4(mix(color, value.rgb, value.a), frame.a);
+}
+
 // Pre-bloom frame for the auto-exposure histogram (the SDK measures before bloom), stored
 // gamma encoded for 8-bit precision.
 @fragment

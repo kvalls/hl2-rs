@@ -39,8 +39,8 @@ pub struct HudMaterial {
 }
 #[derive(Clone, Copy, Hash, PartialEq, Eq)]
 pub struct HudMaterialKey {
-    /// With modulation, add the second product for a 2x multiplier.
     additive: bool,
+    /// A picture that multiplies the frame ([`Quad::modulate`]).
     modulate: bool,
 }
 impl From<&HudMaterial> for HudMaterialKey {
@@ -54,14 +54,10 @@ impl From<&HudMaterial> for HudMaterialKey {
 impl HudMaterialKey {
     fn color_blend(self) -> Option<BlendComponent> {
         if self.modulate {
-            // The texture stores half the gain. Both terms keep gains up to 2 on an
-            // 8-bit target, while a solid screen fade uses only the second term.
+            // The texture stores half the gain: both terms keep gains up to 2 on an 8-bit
+            // target.
             Some(BlendComponent {
-                src_factor: if self.additive {
-                    BlendFactor::Dst
-                } else {
-                    BlendFactor::Zero
-                },
+                src_factor: BlendFactor::Dst,
                 dst_factor: BlendFactor::Src,
                 operation: BlendOperation::Add,
             })
@@ -98,7 +94,7 @@ impl Material2d for HudMaterial {
                 .flat_map(|f| &mut f.targets)
                 .flatten()
             {
-                if blend.modulate && blend.additive {
+                if blend.modulate {
                     target
                         .write_mask
                         .remove(bevy::render::render_resource::ColorWrites::ALPHA);
@@ -266,7 +262,6 @@ pub struct Hud {
     pub source: HudSource,
     textures: HashMap<usize, GpuTexture>,
     white: Option<(Handle<HudMaterial>, Handle<HudMaterial>)>,
-    modulate: Option<Handle<HudMaterial>>,
     // Keep the CPU frame alive with its upload so its pointer stays unique.
     multipliers: HashMap<usize, (Texture2D, Handle<HudMaterial>)>,
     atlas: atlas::Atlas,
@@ -317,7 +312,6 @@ impl Hud {
             source: HudSource { canvas, weapon },
             textures: HashMap::new(),
             white: None,
-            modulate: None,
             multipliers: HashMap::new(),
             atlas: atlas::Atlas::default(),
             pool: vec![],
@@ -379,31 +373,16 @@ impl Hud {
                 }),
             )
         }
-        if quad.modulate {
-            if let Some(cpu) = &quad.texture {
-                let (_, material) = self.multipliers.entry(cpu.id()).or_insert_with(|| {
-                    let handle = materials.add(HudMaterial {
-                        texture: upload_image(cpu, images),
-                        additive: true,
-                        modulate: true,
-                    });
-                    (cpu.clone(), handle)
+        if let (true, Some(cpu)) = (quad.modulate, &quad.texture) {
+            let (_, material) = self.multipliers.entry(cpu.id()).or_insert_with(|| {
+                let handle = materials.add(HudMaterial {
+                    texture: upload_image(cpu, images),
+                    additive: false,
+                    modulate: true,
                 });
-                return (material.clone(), atlas::UvMap::Own);
-            }
-            let material = self
-                .modulate
-                .get_or_insert_with(|| {
-                    let white = Texture2D::from_rgba8(1, 1, &[255; 4]);
-                    white.set_filter(FilterMode::Nearest);
-                    materials.add(HudMaterial {
-                        texture: upload_image(&white, images),
-                        additive: false,
-                        modulate: true,
-                    })
-                })
-                .clone();
-            return (material, atlas::UvMap::Own);
+                (cpu.clone(), handle)
+            });
+            return (material.clone(), atlas::UvMap::Own);
         }
         if let Some(found) = self.atlas.material(quad, images, materials) {
             return found;
@@ -463,6 +442,7 @@ type HudResources<'w> = (
     Option<Res<'w, crate::performance::Performance>>,
     Option<Res<'w, crate::performance::status::Profiling>>,
     Res<'w, crate::tonemap::Tonemap>,
+    ResMut<'w, crate::bloom::frame_fade::FrameFade>,
 );
 
 /// Whether runtime extensions may submit dialogue to the shared caption panel this frame:
@@ -487,9 +467,9 @@ fn draw_weapon_overlays(
     sim: &mut crate::simulation::Simulation,
     hud_hidden: bool,
     (real_time, exposure): (f64, f32),
-) {
+) -> crate::bloom::frame_fade::FrameFade {
     weapon.aspect = ui.source.config.video.hud_aspect;
-    // Client order: queued ScreenFade/Damage messages, the fade over the 3D view, HUD.
+    // Client order: queued ScreenFade/Damage messages, the fade in the 3D view, HUD.
     let time = game.scene.time;
     for fade in std::mem::take(&mut game.player_damage.fades)
         .into_iter()
@@ -508,7 +488,7 @@ fn draw_weapon_overlays(
             time,
         );
     }
-    weapon.draw_fade(time, game.scene.intro.script.frame(time).map(|f| f.fade));
+    let fade = weapon.frame_fade(time, game.scene.intro.script.frame(time).map(|f| f.fade));
     let overlay = (game.scene.parts.overlays).material(&game.world.entities, time);
     weapon.draw_screen_overlay(overlay, time, exposure);
     weapon.draw_credits(time, &game.scene.intro);
@@ -534,6 +514,7 @@ fn draw_weapon_overlays(
             ui.source.hud_drawhistory_time,
         );
     }
+    crate::bloom::frame_fade::FrameFade::new(fade, exposure)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -541,7 +522,7 @@ pub fn present(
     mut commands: Commands,
     mut hud: ResMut<Hud>,
     mut game: ResMut<crate::gameplay::Gameplay>,
-    (mut ui, clock, mut sim, status, performance, profiling, tonemap): HudResources,
+    (mut ui, clock, mut sim, status, performance, profiling, tonemap, mut fade): HudResources,
     (windows, world_camera): HudViews,
     video_viewport: Option<Res<crate::video::VideoViewport>>,
     (mut images, mut materials, mut meshes): HudAssets,
@@ -566,7 +547,8 @@ pub fn present(
     let real_time = clock.elapsed_secs_f64();
     if let Some(weapon) = &mut hud.source.weapon {
         let clocks = (real_time, tonemap.scale());
-        draw_weapon_overlays(weapon, &mut game, &ui, &mut sim, hud_hidden, clocks);
+        let shown = draw_weapon_overlays(weapon, &mut game, &ui, &mut sim, hud_hidden, clocks);
+        fade.set_if_neq(shown);
     } else {
         game.player_damage.fades.clear();
         game.scene.screen_fades.clear();
@@ -819,7 +801,6 @@ mod tests {
         let canvas = source_ui::canvas::Canvas::default();
         let texture = Texture2D::from_rgba8(2, 1, &[110, 188, 213, 255, 0, 0, 0, 255]);
         canvas.modulate_texture_2x(&texture);
-        canvas.modulate(source_ui::canvas::WHITE);
         let quads = canvas.drain();
         let geometry = QuadGeometry::of(&quads[0], Vec2::new(1280., 720.));
         assert_eq!(geometry.uvs, [[0., 0.], [0., 1.], [1., 1.], [1., 0.]]);
@@ -828,11 +809,9 @@ mod tests {
         let mut materials = Assets::<HudMaterial>::default();
         let mut draw = |quad| hud.material(quad, &mut images, &mut materials);
         let (first, uv) = draw(&quads[0]);
-        let (fade, _) = draw(&quads[1]);
         assert_eq!(draw(&quads[0]).0, first);
         assert!(matches!(uv, atlas::UvMap::Own));
-        assert_ne!(first, fade);
-        assert_eq!(images.len(), 2);
+        assert_eq!(images.len(), 1);
         let blend = |handle: &Handle<HudMaterial>| {
             HudMaterialKey::from(materials.get(handle).unwrap())
                 .color_blend()
@@ -840,8 +819,6 @@ mod tests {
         };
         assert_eq!(blend(&first).src_factor, BlendFactor::Dst);
         assert_eq!(blend(&first).dst_factor, BlendFactor::Src);
-        assert_eq!(blend(&fade).src_factor, BlendFactor::Zero);
-        assert_eq!(blend(&fade).dst_factor, BlendFactor::Src);
     }
 
     #[test]
