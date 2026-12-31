@@ -260,7 +260,8 @@ impl ActBusy {
         self.end_busy_at = 0.;
         self.search_range = range;
         if Self::overridable(npc) {
-            self.next_search = now;
+            // Before `now`: the search has to be due in the think of this very tick.
+            self.next_search = now.next_down();
             npc.schedule = None;
         }
     }
@@ -753,7 +754,7 @@ mod tests {
         assert!(npc.schedule.is_some() && !busy.wants_hint(SEARCH_TIME));
         npc.schedule = Some("SCHED_IDLE_STAND".into());
         busy.enable(None, 100., &mut npc, 0.);
-        assert!(npc.schedule.is_none() && busy.wants_hint(0.1));
+        assert!(npc.schedule.is_none() && busy.wants_hint(0.) && busy.can_select(&npc, 0.));
     }
 
     #[test]
