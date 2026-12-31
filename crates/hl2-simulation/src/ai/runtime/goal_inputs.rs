@@ -346,7 +346,7 @@ impl AiRuntime {
                         match actor.class.actbusy_mut() {
                             // One may be busy already (ForceNPCToActBusy).
                             Some(busy) if on && !busy.enabled => {
-                                busy.enable(Some(goal), range, now)
+                                busy.enable(Some(goal), range, &mut actor.npc, now)
                             }
                             Some(busy) if !on => busy.disable(&mut actor.npc, now),
                             _ => {}

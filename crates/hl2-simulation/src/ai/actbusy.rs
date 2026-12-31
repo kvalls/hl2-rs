@@ -243,8 +243,9 @@ pub struct ActBusy {
     pub remove: bool,
 }
 impl ActBusy {
-    /// Enable(goal, range, visible only).
-    pub fn enable(&mut self, goal: Option<usize>, range: f32, now: f64) {
+    /// Enable(goal, range, visible only). Who stands idle, or did nothing yet, looks for a place at
+    /// once: goals reach actors that spawned with them after these chose their first schedule.
+    pub fn enable(&mut self, goal: Option<usize>, range: f32, npc: &mut AiNpc, now: f64) {
         self.release_hint();
         if goal.is_some() {
             self.goal = goal;
@@ -258,6 +259,10 @@ impl ActBusy {
         self.next_search = now + SEARCH_TIME;
         self.end_busy_at = 0.;
         self.search_range = range;
+        if Self::overridable(npc) {
+            self.next_search = now;
+            npc.schedule = None;
+        }
     }
     /// ForceActBusy (no see entity; the caller sets the named hint, the teleport and the forced
     /// activity).
@@ -270,7 +275,7 @@ impl ActBusy {
         npc: &mut AiNpc,
         now: f64,
     ) {
-        self.enable(goal, range, now);
+        self.enable(goal, range, npc, now);
         self.forced = true;
         self.forced_max_time = max_time;
         self.use_nearest = nearest;
@@ -278,7 +283,7 @@ impl ActBusy {
     }
     /// ForceActBusyLeave: find an exit node and leave. Enable(NULL) keeps any earlier goal.
     pub fn force_leave(&mut self, range: f32, npc: &mut AiNpc, now: f64) {
-        self.enable(None, range, now);
+        self.enable(None, range, npc, now);
         self.forced = true;
         self.leaving = true;
         npc.conditions.set(COND_PROVOKED);
@@ -740,8 +745,15 @@ mod tests {
             forced_hint: Some(826),
             ..Default::default()
         };
-        busy.enable(None, 100., 0.);
+        let mut npc = AiNpc::new(0);
+        npc.schedule = Some("SCHED_COMBAT_FACE".into());
+        busy.enable(None, 100., &mut npc, 0.);
         assert_eq!(busy.forced_hint, None);
+        // Busy with something else, it looks for a place later; idle, at once.
+        assert!(npc.schedule.is_some() && !busy.wants_hint(SEARCH_TIME));
+        npc.schedule = Some("SCHED_IDLE_STAND".into());
+        busy.enable(None, 100., &mut npc, 0.);
+        assert!(npc.schedule.is_none() && busy.wants_hint(0.1));
     }
 
     #[test]
