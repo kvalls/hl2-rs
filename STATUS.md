@@ -1,5 +1,21 @@
 # STATUS
 
+## Session 102
+
+`main` holds this session's work since 2026-12-31 (code of 79d538a0: 4236 tests, strict Clippy, 71 gameplay and 34 menu
+replays, all 9 walks). Replays run one at a time again (owner, 2026-12-31); all of them take 31 minutes.
+
+**Stations 01 and 02 against retail, second round**: a light thing under the walking player goes along with him and tips
+over; striders wait for a flyer in their way and patrolling scanners keep their direction; the plaza's officers walk from
+the start; marks on props stretch along the shot and blood passes movable props; the screen's fades lie in the picture
+before bloom and exposure, so a scanner's photo fades as in retail. Details: docs/DESIGN.md "What a walker carries, marks on
+models and fades (2026-12-31)", open points per map in docs/playtests.md "Maps". Next: people's eye heights by their models
+(64 units for all in ours), then the open points of `d1_trainstation_03` to `_06`.
+
+**To look at:** the first frames of a map opened from the command line lack surfaces until their shaders are compiled
+(`background01`, this build and the one before; the menu check had compared two black pictures). How a normal start of the
+game looks to a player is **not tested**. A step costs 0.1 ms more than in session 101, not in physics; cause not looked for.
+
 ## Session 101
 
 `main` holds this session's work since 2026-12-30 (code of eb7c7050: 4226 tests, strict Clippy, 71 gameplay and 34 UI
@@ -5685,7 +5701,7 @@ Branch wip/session81-20261224 off main (session 80, fast-forwarded into main at 
 
 - prop_thumper exists nowhere (d2_coast_03, _04, _11, _12), nor in PR #5.
 - Ropes and cables (keyframe_rope, move_rope) and the tufts of detail grass are missing in the pictures of d1_trainstation_02; both are in PR #5.
-- d1_trainstation_02: the trash can in the sunbeam is dark green here, lit brown in retail (light on a physics prop in direct sun; cause not looked for).
+- d1_trainstation_02: the trash can in the sunbeam was dark green here and lit brown in retail; since 2026-12-31 both show the same color.
 - d1_trainstation_05: Barney, walking past, pushes the player 43 units aside before the teleport; retail's player stays where he is.
 - Use does nothing at chargers, levers, valve wheels and ammo crates; PR #5 has them (03ec2e68).
 
@@ -6491,7 +6507,7 @@ Session 84 (details in "Current session 84"; the open lists of sessions 79 to 83
 - A companion who hits an NPC does not fire its OnDamagedByPlayerSquad (session 83).
 
 Session 78 (details in "Current session 78"):
-- Decals: the color of blood is matched for a frame of gamma 0.3, not exact elsewhere (DESIGN "14z-z12"); a static prop's marks follow the world rule, so their v is upside down.
+- Decals: the color of blood is matched for a frame of gamma 0.3, not exact elsewhere (DESIGN "14z-z12"); a static prop's marks follow the rule for models since 2026-12-31.
 - The pacer's lip sync was not compared with native sound by sound; the passengers' light next to another NPC was not compared.
 - Seen, not looked into: d2_coast_01 has no fog and no detail grass, its water is magenta and some displacement slopes are dark; the halo of d1_town_02's start lamp is missing.
 

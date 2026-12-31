@@ -1,5 +1,36 @@
 # MODLOG
 
+## 2026-12-31 - Session 102, stations 01 and 02 against retail: a box underfoot, striders, officers, marks, fades
+
+- **Agent and model** — Claude Code desktop app, `claude-opus-5-6`.
+- **Changed** — A light body between the walker's feet and the floor is pulled along by his feet (`physics/player_shadow/underfoot.rs`),
+  free bodies keep their spin, and a first touch is an impact. Striders stand before a flyer and look again; patrols of
+  scanners keep their direction. An act-busy goal that starts frees idle actors, who search in the same think. Marks on
+  models and static props are shot along the ray and take the depth where the mark meets the mesh; blood passes
+  movable props to the brush behind (`gameplay/bleed.rs`). Screen fades and damage flashes are drawn into the frame after the
+  view model, before bloom and exposure (`bloom/frame_fade.rs`).
+- **Why** — Differences of `d1_trainstation_01` and `_02` measured beside the retail game. Source SDK `view_scene`/`viewrender.cpp`
+  (fades), `baseentity.cpp` TraceBleed, `fx_impact.cpp`, `ai_behavior_actbusy.cpp`, `ai_basenpc_physicsflyer.cpp`,
+  `npc_scanner.cpp`; the friction rule and the rule for marks on models by private review.
+- **Tested how** — Unit tests for each. The box: six starts of a walk in both games, positions and angles per tick. The photo:
+  staged in both games, screen levels over time. Officers: their stops in the packaged game beside four recordings. Marks:
+  one shot at the same bin in both games, straight and at a glance. Use: both games asked the same people. On the final code all 4236 tests, strict Clippy and the owned-file tests of the changed modules. Replays one at a time with
+  the package of 79d538a0: all 9 walks, 34 menu checks and 71 gameplay checks pass, after 54 changed outcomes were
+  reviewed: in 36 only another passer-by goes through the turnstile of 02 first, because the officers' early search shifts
+  the random picks of exit points; the others by the box, impacts and a bottle that breaks.
+- **Result** — The box tips in 5 of 6 starts (retail 6 of 6; before 0 of 7). The photo's white holds for 1.0 s in both and
+  fades within 4 to 11 levels. The plaza's officers walk from the start and take the same two spots as in retail, after 7.8 and 20.6 s (packaged). People answer Use with the
+  same lines. Physics costs the same (`player-on-box` 0.36 and 0.37 ms a step, the walk into the
+  boxes 0.31 and 0.31). The whole step rose from 1.69 to 1.80 and from 1.62 to 1.69 ms there, and on 01 from 3.7 to 4.1 with
+  single runs between 3.7 and 4.7 (medians, Ryzen 7 3700X, RTX 3070, 5 and 3 runs of each build in turn). More people walk in
+  the first seconds; whether that is all of it was not looked for.
+- **Still broken or not tested** — The box comes 5 ticks late, does not spring back and does not turn; pallets and flat props
+  under a walker, black fades and damage flashes beside retail are **not tested**. The trash can the player throws leaves his
+  hand flatter and slower than retail's. A rolled grenade is as long under way as retail's now, but bends less and ends 62
+  units beside it (37 before). On 01 a bottle slides off its drum when the map starts, as before, and now breaks. The disc on the teleporter's hull in 05 is dark. People's eyes are 64 units high
+  for all models. World surfaces behind the sky are drawn with their material (seen from the intro's train only).
+- **Next** — Eye heights by model, lamps tested against the light cell's box as in retail, then the open points of 03 to 06.
+
 ## 2026-12-30 - Session 101, the strider of d1_trainstation_02 walks down its street
 
 - **Agent and model** — Claude Code desktop app, `claude-opus-5-6`.

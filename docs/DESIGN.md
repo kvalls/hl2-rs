@@ -7043,3 +7043,31 @@ its gun and cannon, damage, stomps, and ways that leave a path.
 
 **The glow of lamps** (SDK `view_beams.cpp`, `c_pixel_visibility.cpp`). The halo at the start of a beam is as bright as the
 share of its proxy that lies on the screen and in the open (`projectile_visuals/halos.rs`), like the glows of sprites.
+
+## What a walker carries, marks on models and fades (2026-12-31)
+
+Built and checked in session 102. Evidence: Source SDK 2013, private review of the retail engine, measurements of both games.
+
+**A light thing under the walker's feet** (`physics/player_shadow/underfoot.rs`). The player's shadow weighs 85 kg and presses
+down with twice his weight. Retail's friction makes one full correction per contact and step, capped by the load times
+the friction, so a body between his soles and the floor moves with 1/(1 + m h²/I) of his speed: a cardboard box follows with
+0.41 of it near its middle, 0.25 to 0.27 farther out and 0 at its edge, a wooden crate with 0.28 to 0.35. Ours gives the
+body that share per step, within the friction cap. Free bodies keep their spin (0.10 per second of damping, as their .phy
+says). A contact that opened by more than 1.12 units starts with an impact again.
+
+**A strider and a flyer** (`ai/strider/walk.rs`). A flyer in its way stops it for about 1.06 s; it looks again every 4.06 s.
+**Patrols** (`CNPC_BaseScanner::OverridePathMove`, `ai_basenpc_physicsflyer.cpp`): the next leg goes on in the old direction.
+
+**Act-busy goals** (`CAI_ActBusyBehavior::Enable`). A goal that starts clears an idle schedule and the actor searches in the
+same think. The search is due just before that moment: a due time equal to it counts as "not yet" and cost five seconds.
+
+**Marks on models** (`studio_decals::project`, `static_prop_decals.rs`). A mark is a square across the shot, up is the world's.
+Every triangle that faces the shot takes its part, longer the more it leans away. The mark lies at the depth where the
+shot's line meets the mesh of the prop that was hit, or, when the line passes beside it, where the mark's side or corner
+does. Retail tests the smooth normals of the corners, ours the triangle's. Marks that would lie hidden behind the first
+surface are left out. **Blood** (`CBaseEntity::TraceBleed`): 172 units through everything but world brushes, no grates.
+
+**Screen fades** (`CViewRender::RenderView`, `bloom/frame_fade.rs`). `env_fade`, a scanner's photo and the flashes of a hurt
+player are drawn into the frame after the view model and before bloom and exposure. An ordinary fade blends with its color
+times the exposure, at most 1; a modulating one multiplies in gamma space. `env_screenoverlay` belongs there too and is
+still drawn with the HUD.
