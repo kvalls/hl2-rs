@@ -60,6 +60,12 @@ pub struct Texture {
     /// DecalModulate always modulates it (bullet holes, blood), whatever its `$translucent`.
     pub translucent: bool,
 }
+impl Texture {
+    /// Half the width of a mark made with it, in units.
+    pub fn radius(&self) -> f32 {
+        f32::from(self.image.width) * self.scale * 0.5
+    }
+}
 /// A decal on a skinned NPC (DESIGN 13f): built by the host from the model as posed
 /// now, then carried by its bones.
 #[derive(Clone, Debug, serde::Serialize)]
@@ -596,9 +602,13 @@ impl Impacts {
         };
         // A family has four or five holes.
         let material = npc::bullet_hole(family, self.pick(4 * 5));
-        // AddDecalToStaticProp: a static prop takes the decal on its drawn mesh along the shot.
-        let moved = (direction.filter(|_| physics.static_surfaceprop(&hit).is_some()))
-            .and_then(|d| crate::static_prop_decals::on_mesh(world, &hit, d));
+        // AddDecalToStaticProp: a static prop takes the decal on its drawn mesh along the shot,
+        // also where the shot's own line passes the mesh and only a part of the mark reaches it.
+        let moved = direction.and_then(|d| {
+            let mark = (d, self.textures.get(&material).map_or(0., Texture::radius));
+            let prop = physics.static_prop_index(&hit)?;
+            crate::static_prop_decals::on_mesh(world, prop, &hit, mark)
+        });
         let direction = direction.unwrap_or(-hit.normal);
         match (moved, located) {
             (Some(moved), _) => {
@@ -647,7 +657,7 @@ impl Impacts {
         let Some(texture) = self.textures.get(decal) else {
             return;
         };
-        let radius = f32::from(texture.image.width) * texture.scale * 0.5;
+        let radius = texture.radius();
         let material = self
             .model_materials
             .get(decal)
@@ -749,7 +759,6 @@ impl Impacts {
         let Some(texture) = self.textures.get(material) else {
             return;
         };
-        let factor = texture.scale;
         // LightmappedGeneric decals multiply by the lightmap of the surface beneath
         // (DecalBaseTimesLightmapAlphaBlend): sample it at the hit; the leaf ambient
         // cube stands in where the surface has no lightmap (models).
@@ -767,7 +776,7 @@ impl Impacts {
         } else {
             [1.; 3]
         };
-        let radius = f32::from(texture.image.width) * factor * 0.5 / scale;
+        let radius = texture.radius() / scale;
         let near = |reach| surface_index::around(surfaces, index, center, reach);
         let mut faces = overlap::Faces::default();
         let vertices = if face {
@@ -932,6 +941,47 @@ mod tests {
             ..Default::default()
         }
     }
+    /// A static prop whose hull's top lies 2 units above its drawn triangle (z = 0) and reaches
+    /// past its edges.
+    fn bench_world() -> World {
+        let mut world = flat_world();
+        let key = "bench.mdl#0".to_owned();
+        let corners = [-12f32, 12.];
+        let vertices = corners
+            .iter()
+            .flat_map(|&x| {
+                corners
+                    .iter()
+                    .flat_map(move |&y| [GVec3::new(x, y, -6.), GVec3::new(x, y, 2.)])
+            })
+            .collect();
+        world.model_collision.insert(
+            key.clone(),
+            vec![modkit_core::ConvexPiece {
+                vertices,
+                indices: Vec::new(),
+            }],
+        );
+        world
+            .model_surfaceprops
+            .insert(key.clone(), "wood_crate".into());
+        world.model_assets.insert(key, world.surfaces.clone());
+        world.model_instances.push(modkit_core::ModelInstance {
+            background: false,
+            model: "bench.mdl".into(),
+            origin: GVec3::ZERO,
+            angles: GVec3::ZERO,
+            skin: 0,
+            body: 0,
+            scale: 1.,
+            kind: "static_prop".into(),
+            solid: true,
+            solid_mode: Some(6),
+            entity: None,
+            look: String::new(),
+        });
+        world
+    }
     #[test]
     fn bounded_marks_keep_unique_ids_and_surface_clipping_without_file_access() {
         let world = flat_world();
@@ -996,48 +1046,48 @@ mod tests {
         assert_eq!(impacts.created, 257);
         assert_eq!(impacts.unclippable, 1);
     }
+    /// A shot through the hull just beside the drawn mesh: the mark's part that reaches the mesh
+    /// is there, and none where the whole mark lies beside it.
+    #[test]
+    fn a_shot_past_the_edge_of_a_static_prop_still_marks_it() {
+        let world = bench_world();
+        let physics = Physics::new(&world);
+        let mut scene = Scene::new(&world);
+        let mut impacts = Impacts::default();
+        let image = Arc::new(vtf::Image {
+            width: 16,
+            height: 16,
+            rgba: vec![128; 16 * 16 * 4],
+            format: 0,
+            translucent: false,
+            mips: Vec::new(),
+        });
+        for i in 1..=5 {
+            let texture = Texture {
+                image: image.clone(),
+                scale: 0.25,
+                translucent: false,
+            };
+            (impacts.textures).insert(format!("decals/concrete/shot{i}"), texture);
+        }
+        for (at, made) in [((0., -11.), 1), ((11., 11.), 1)] {
+            let from = GVec3::new(at.0, at.1, 20.);
+            let hit = physics.impact_ray(from, -GVec3::Z, 40.).expect("hull hit");
+            impacts.add_shot(hit, -GVec3::Z, &world, &physics, &mut scene);
+            assert_eq!(impacts.created, made, "{at:?}");
+        }
+        assert_eq!(impacts.unclippable, 1);
+        let mark = &impacts.marks[0].vertices;
+        assert!(mark
+            .iter()
+            .all(|v| (-10.001..=-8.999).contains(&v.position.y)));
+    }
     /// A static prop's VPhysics hull can sit off its drawn mesh (a bench's curved back, a
     /// tree's trunk): the hit still names the hull's .phy surfaceprop, and the drawn face
     /// within STATIC_PROP_GAP receives it.
     #[test]
     fn static_prop_hull_hits_keep_their_surfaceprop_and_reach_the_mesh() {
-        let mut world = flat_world();
-        let key = "bench.mdl#0".to_owned();
-        // The hull's top is 2 units above the drawn triangle (world.surfaces, z = 0).
-        let corners = [-12f32, 12.];
-        let vertices = corners
-            .iter()
-            .flat_map(|&x| {
-                corners
-                    .iter()
-                    .flat_map(move |&y| [GVec3::new(x, y, -6.), GVec3::new(x, y, 2.)])
-            })
-            .collect();
-        world.model_collision.insert(
-            key.clone(),
-            vec![modkit_core::ConvexPiece {
-                vertices,
-                indices: Vec::new(),
-            }],
-        );
-        world
-            .model_surfaceprops
-            .insert(key.clone(), "wood_crate".into());
-        world.model_assets.insert(key, world.surfaces.clone());
-        world.model_instances.push(modkit_core::ModelInstance {
-            background: false,
-            model: "bench.mdl".into(),
-            origin: GVec3::ZERO,
-            angles: GVec3::ZERO,
-            skin: 0,
-            body: 0,
-            scale: 1.,
-            kind: "static_prop".into(),
-            solid: true,
-            solid_mode: Some(6),
-            entity: None,
-            look: String::new(),
-        });
+        let world = bench_world();
         let physics = Physics::new(&world);
         let hit = physics
             .impact_ray(GVec3::Z * 20., -GVec3::Z, 40.)

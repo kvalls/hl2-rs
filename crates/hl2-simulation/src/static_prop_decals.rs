@@ -15,9 +15,6 @@ const PAST_HIT: f32 = 8.;
 /// How far in front of the hull hit a drawn face may lie (a mesh poking out of its hull): our
 /// bound, as impacts' STATIC_PROP_GAP.
 const BEFORE_HIT: f32 = 4.;
-/// Static props whose origin is farther than this from the hit are not tested (our bound,
-/// above any HL2 static prop's reach from its origin).
-const NEAR: f32 = 1024.;
 
 fn instance_skin_surfaces(
     world: &World,
@@ -70,32 +67,29 @@ fn instance_ray_hit(
     best
 }
 
-/// `hit` moved onto the drawn triangles of a static prop along `direction`: the nearest
-/// front-facing one from BEFORE_HIT before the hit to PAST_HIT past it, with that triangle's
-/// normal. None when no static prop's mesh lies on that stretch.
-pub fn on_mesh(world: &World, hit: &RayHit, direction: Vec3) -> Option<RayHit> {
-    let direction = direction.normalize_or_zero();
-    if direction == Vec3::ZERO {
-        return None;
-    }
+/// `hit` moved along `direction` to where a mark of half-width `radius` meets the drawn triangles
+/// of the static prop it struck, from BEFORE_HIT before the hit to PAST_HIT past it: where the
+/// shot's own line does, else where the first corner or side of the mark does. With that
+/// triangle's normal; None when no part of the mark reaches the mesh.
+pub fn on_mesh(
+    world: &World,
+    prop_index: usize,
+    hit: &RayHit,
+    (direction, radius): (Vec3, f32),
+) -> Option<RayHit> {
+    let surfaces = instance_skin_surfaces(world, world.model_instances.get(prop_index)?)?;
+    let direction = direction.try_normalize()?;
     let start = hit.position - direction * BEFORE_HIT;
-    let mut best: Option<(f32, Vec3)> = None;
-    let props = world.model_instances.iter().filter(|instance| {
-        instance.entity.is_none()
-            && !instance.background
-            && instance.origin.distance(hit.position) < NEAR
-    });
-    for instance in props {
-        let Some(surfaces) = instance_skin_surfaces(world, instance) else {
-            continue;
-        };
-        if let Some((t, normal)) = instance_ray_hit(&surfaces, start, direction) {
-            if best.is_none_or(|(nearest, _)| t < nearest) {
-                best = Some((t, normal));
-            }
-        }
-    }
-    best.map(|(t, normal)| RayHit {
+    let (u, v) = direction.any_orthonormal_pair();
+    let line =
+        |x: f32, y: f32| instance_ray_hit(&surfaces, start + (u * x + v * y) * radius, direction);
+    let edge = || {
+        let around = (0..8).map(|i| std::f32::consts::FRAC_PI_4 * i as f32);
+        around
+            .filter_map(|angle| line(angle.cos(), angle.sin()))
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+    };
+    line(0., 0.).or_else(edge).map(|(t, normal)| RayHit {
         position: start + direction * t,
         normal,
         ..*hit
@@ -177,7 +171,7 @@ impl crate::impacts::Impacts {
         let Some(texture) = self.textures.get(material) else {
             return true;
         };
-        let radius = f32::from(texture.image.width) * texture.scale * 0.5;
+        let radius = texture.radius();
         let Some((center, normal, vertices)) =
             project_on_prop(world, prop_index, hit, direction, radius)
         else {
@@ -316,18 +310,19 @@ mod tests {
             ..Default::default()
         };
         // The face 4 units inside the hull: within the 8 the decal ray runs past the hit.
-        let moved = on_mesh(&world(10.), &hit, Vec3::X).expect("face within reach");
+        let along = (Vec3::X, 2.);
+        let moved = on_mesh(&world(10.), 0, &hit, along).expect("face within reach");
         assert!(moved.position.distance(Vec3::new(10., 1., 2.)) < 1e-4);
         assert!(moved.normal.distance(Vec3::NEG_X) < 1e-4);
         // A face 2 units outside the hull is found too; one 9 units inside is not.
-        assert!(on_mesh(&world(4.), &hit, Vec3::X).is_some());
-        assert!(on_mesh(&world(15.), &hit, Vec3::X).is_none());
+        assert!(on_mesh(&world(4.), 0, &hit, along).is_some());
+        assert!(on_mesh(&world(15.), 0, &hit, along).is_none());
         // Shot from the far side, the face's back is not a front face.
         let behind = RayHit {
             position: Vec3::new(14., 1., 2.),
             ..hit
         };
-        assert!(on_mesh(&world(10.), &behind, Vec3::NEG_X).is_none());
+        assert!(on_mesh(&world(10.), 0, &behind, (Vec3::NEG_X, 2.)).is_none());
     }
 
     #[test]
