@@ -5,7 +5,7 @@ use rapier3d::prelude::MassProperties;
 
 /// One tick in the game's order: the physics step, what it did to the player, their move and
 /// where the shadow goes next.
-fn tick(physics: &mut Physics, player: &mut Player, input: Input) {
+pub(super) fn tick(physics: &mut Physics, player: &mut Player, input: Input) {
     physics.tick(TICK);
     physics.player_shadow_feedback(player);
     let feet = player.feet;
@@ -14,7 +14,7 @@ fn tick(physics: &mut Physics, player: &mut Player, input: Input) {
 }
 
 /// An empty world with a floor plate (synthetic values, not game data).
-fn floor() -> Physics {
+pub(super) fn floor() -> Physics {
     let mut physics = Physics::new(&modkit_core::World::default());
     physics.colliders.insert(
         ColliderBuilder::cuboid(2000. * SCALE, 2000. * SCALE, 8. * SCALE)
@@ -25,7 +25,7 @@ fn floor() -> Physics {
 }
 
 /// A box of `half` extents and `mass` centered at `at`, with the gap the game's props keep.
-fn free_box(physics: &mut Physics, half: Vec3, mass: f32, at: Vec3) -> RigidBodyHandle {
+pub(super) fn free_box(physics: &mut Physics, half: Vec3, mass: f32, at: Vec3) -> RigidBodyHandle {
     let volume = 8. * half.x * half.y * half.z * SCALE.powi(3);
     let body = physics.bodies.insert(
         RigidBodyBuilder::dynamic()
@@ -53,15 +53,15 @@ fn tall_box(mass: f32) -> (Physics, RigidBodyHandle) {
     (physics, body)
 }
 
-fn place(physics: &Physics, body: RigidBodyHandle) -> Vec3 {
+pub(super) fn place(physics: &Physics, body: RigidBodyHandle) -> Vec3 {
     physics.bodies[body].translation() / SCALE
 }
 
-fn standing_at(feet: Vec3) -> Player {
+pub(super) fn standing_at(feet: Vec3) -> Player {
     Player::new(feet + Vec3::Z * 64.)
 }
 
-fn walk(yaw: f32) -> Input {
+pub(super) fn walk(yaw: f32) -> Input {
     Input {
         forward: 1.,
         yaw,

@@ -1,10 +1,12 @@
 //! Animated props that are solid bone by bone (`World::bone_followers`; SDK CBoneFollower): each
 //! solid's collider moves with its bone.
 
-use super::{angles, mat4_pose, solids::piece_shape, Physics, SCALE};
+use super::{
+    angles, mat4_pose, model_colliders::prop_collider, solids::piece_shape, Physics, SCALE,
+};
 use glam::{Mat4, Vec3};
 use modkit_core::{ModelInstance, World};
-use rapier3d::prelude::{ColliderBuilder, ColliderHandle};
+use rapier3d::prelude::ColliderHandle;
 
 #[derive(Clone, Debug)]
 pub(super) struct Followers {
@@ -33,14 +35,14 @@ impl Physics {
         };
         let base = Mat4::from_rotation_translation(angles(instance.angles), instance.origin);
         let mut parts = Vec::new();
+        let surface = world.model_surfaceprops.get(&key);
+        let surface = surface.map_or("default", String::as_str);
+        let material = super::surface_material(world, surface);
         for (bone, pieces) in followers {
             let bind = rig.bones[*bone].inverse_bind.inverse();
             for shape in pieces.iter().filter_map(piece_shape) {
-                let collider = ColliderBuilder::new(shape)
-                    .friction(0.7)
-                    .restitution(0.05)
-                    .user_data(id as u128 + 1)
-                    .position(mat4_pose(base * bind));
+                let collider = prop_collider(shape, material, Some(id));
+                let collider = collider.position(mat4_pose(base * bind));
                 let handle = self.colliders.insert(collider);
                 self.npc_collider_contents.insert(handle, 1);
                 if runtime {

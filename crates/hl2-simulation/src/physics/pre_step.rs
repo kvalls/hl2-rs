@@ -1,7 +1,9 @@
 //! What is done to every moving body before the solver's step: hard sweeps and foresight for what
-//! moves fast, drag, and a note of how it was for what is told about the step afterwards.
+//! moves fast, drag, and a note of how it was for what is told about the step afterwards. And what
+//! is done right after it.
 
 use super::drag_step::{apply_drag, own_drag_geometry};
+use super::tumble::Tumbling;
 use super::{body_thickness, Physics, MAX_VELOCITY, SCALE};
 use glam::{Quat, Vec3};
 use rapier3d::prelude::{Collider, RigidBodyHandle};
@@ -77,5 +79,13 @@ impl Physics {
             before.insert(handle, start);
         }
         before
+    }
+
+    /// What Rapier's step leaves to do: free rotation, the devices and the limits.
+    pub(super) fn finish_step(&mut self, tumbling: Tumbling, dt: f32) {
+        self.time += f64::from(dt);
+        self.tumble(tumbling, dt);
+        self.rest_devices();
+        self.limit_speeds();
     }
 }

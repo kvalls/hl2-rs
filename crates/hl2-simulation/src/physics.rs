@@ -46,6 +46,7 @@ mod sight;
 mod solids;
 mod springs;
 mod touch;
+mod tumble;
 pub mod vehicles;
 mod waters;
 mod world_brushes;
@@ -425,10 +426,7 @@ pub struct SideMaterial {
 #[derive(Default)]
 pub struct WorldSideMaterials {
     pub sides: HashMap<ColliderHandle, Vec<SideMaterial>>,
-    /// The player shadow's colliders and the bodies it must not touch this step (the
-    /// held object).
-    pub shadow: Vec<ColliderHandle>,
-    pub shadow_excluded: Vec<RigidBodyHandle>,
+    pub shadow: player_shadow::ShadowSide,
     /// Model-shaped NPC colliders of hull-box NPCs: trace hitboxes only. Rapier enables
     /// a pair when either collider's active collision types allow it, so a dynamic prop
     /// still generated and solved contacts against every animated hitbox; the pair filter
@@ -766,13 +764,11 @@ impl Physics {
             masses.as_ref(),
             position,
         );
-        let material = solid
-            .as_ref()
-            .and_then(|s| surface_material(world, &s.surfaceprop));
         if let (Some(id), Some(s)) = (entity, &solid) {
             self.prop_materials.insert(id, s.surfaceprop.clone());
         }
         let surfaceprop = solid_surfaceprop(world, instance, solid.as_ref());
+        let material = surface_material(world, surfaceprop.as_deref().unwrap_or("default"));
         model_colliders::insert_model_colliders(
             self,
             world,
@@ -976,6 +972,7 @@ impl Physics {
         let mut before = self.before_step(dt);
         let gravity = Vec3::new(0., 0., -600. * SCALE);
         self.work_devices(gravity, dt);
+        let tumbling = self.tumbling(&before, dt);
         self.pipeline.step(
             gravity,
             &IntegrationParameters {
@@ -994,9 +991,7 @@ impl Physics {
             &self.world_sides,
             &(),
         );
-        self.time += f64::from(dt);
-        self.rest_devices();
-        self.limit_speeds();
+        self.finish_step(tumbling, dt);
         self.tell_landing(&mut before);
         self.collect_collisions(&before);
         self.collect_frictions(&before);

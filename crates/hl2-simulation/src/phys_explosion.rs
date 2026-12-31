@@ -332,4 +332,42 @@ mod tests {
         assert_eq!(scene.entity_damage[0].amount, 10. - 20. / 2.5);
         assert_eq!((explosions.explosions, explosions.pushes), (2, 2));
     }
+    /// d1_trainstation_02's Metrocop knocks a can off a bin. Recorded in the retail game: it
+    /// reaches the floor 26 ticks later at (-3739, -876), having turned over on the way, and ends
+    /// at (-3791, -831). Its axis follows neither exactly here.
+    #[test]
+    #[ignore = "requires an installed owned HL2 copy"]
+    fn owned_can_flies_off_the_bin_as_in_the_retail_game() {
+        let game = source_assets::install::discover().unwrap();
+        let vfs = source_assets::vpk::Vfs::mount(&game).unwrap();
+        let name = "d1_trainstation_02";
+        let data = std::fs::read(game.join(format!("hl2/maps/{name}.bsp"))).unwrap();
+        let bsp = source_assets::bsp::Bsp::parse(&data).unwrap();
+        let mut world = bsp.world(name).unwrap();
+        source_assets::models::append_models(&mut world, &vfs);
+        let named = |name: &str| crate::entities::named(&world, name).unwrap();
+        let (can, impact) = (named("cupcop_can"), named("cupcop_physimpact"));
+        let mut physics = Physics::new(&world);
+        let mut scene = Scene::new(&world);
+        for _ in 0..20 {
+            physics.tick(0.015);
+        }
+        scene.phys_impacts.push(impact);
+        PhysExplosions::default().apply_impacts(&world, &mut scene, &mut physics);
+        let mut upright = 1f32;
+        for _ in 0..26 {
+            physics.tick(0.015);
+            let (_, turned) = physics.entity_pose(can).unwrap();
+            upright = upright.min((turned * Vec3::Z).z);
+        }
+        let (floor, _) = physics.entity_pose(can).unwrap();
+        let native = Vec3::new(-3739.06, -875.97, 70.9);
+        assert!(floor.distance(native) < 2.5, "{floor}");
+        assert!(upright < 0.6, "it only leaned to {upright}");
+        for _ in 0..200 {
+            physics.tick(0.015);
+        }
+        let (end, _) = physics.entity_pose(can).unwrap();
+        assert!(end.x < floor.x - 20. && end.z < 67., "{end}");
+    }
 }

@@ -29,6 +29,10 @@ const FALL: f32 = 600. * SCALE * 0.015;
 /// A point that closes slower than this (m/s) is left to the solver: a contact that opened less
 /// than `OPENS` still lasts, and from there it falls back as fast as this.
 const FAST: f32 = 28. * SCALE;
+/// The same for a first touch, which is an impact however slow: nobody would see a slower one.
+const GENTLE: f32 = 4. * SCALE;
+/// What a contact's user data says once it bore a load, until it opens.
+const TOUCHED: u32 = 1;
 /// The gap (m) of a resting contact, the one at which an impact happens, and the one from which
 /// on a contact that was hit can be hit anew.
 const RESTS: f32 = VPHYSICS_CONTACT_MARGIN * SCALE;
@@ -136,10 +140,19 @@ impl WorldSideMaterials {
             body.map_or(Vec3::ZERO, |body| body.velocity_at_point(place))
         };
         let (normal, dt) = (*manifold.normal, self.impacts.dt);
+        let near = |contact: &SolverContact| contact.dist + RESTS < OPENS;
+        let mut points = manifold.manifold.points.iter();
+        if points.any(|point| point.data.impulse > 0.) {
+            *manifold.user_data = TOUCHED;
+        } else if !manifold.solver_contacts.iter().any(near) {
+            *manifold.user_data = 0;
+        }
+        let touched = *manifold.user_data == TOUCHED;
+        let least = if touched { FAST } else { GENTLE };
         let fast = |contact: &SolverContact| {
             let closing = velocity(0, contact.anchor1) - velocity(1, contact.anchor2);
             let closing = closing.dot(normal);
-            closing > FAST && contact.dist < (closing + FALL) * dt
+            closing > least && contact.dist < (closing + FALL) * dt
         };
         if !manifold.solver_contacts.iter().any(fast) || !self.strikes(bodies, colliders, pair) {
             return;
@@ -148,7 +161,7 @@ impl WorldSideMaterials {
         let before = manifold.solver_contacts.len();
         manifold.solver_contacts.retain(|contact| {
             let point = &tracked.points[contact.contact_indices()[0] as usize];
-            let bears = point.data.impulse > 0. && contact.dist + RESTS < OPENS;
+            let bears = point.data.impulse > 0. && near(contact);
             !fast(contact) || bears || self.impacts.lasts(pair, places(tracked, point))
         });
         if manifold.solver_contacts.len() < before {

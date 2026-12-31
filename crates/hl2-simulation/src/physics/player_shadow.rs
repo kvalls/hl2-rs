@@ -22,6 +22,9 @@ use rapier3d::prelude::{
 };
 use std::collections::HashMap;
 
+mod underfoot;
+pub use underfoot::ShadowSide;
+
 /// IsRideablePhysics: ground of more than twice the player's mass carries the player.
 const RIDEABLE_MASS: f32 = 2. * PLAYER_SHADOW_MASS;
 /// The controller puts its object at the target when that is farther away than this.
@@ -178,7 +181,7 @@ impl Physics {
         let held = player.held.and_then(|id| self.dynamic.get(&id).copied());
         let half = half_hull(player.crouched);
         let ground = self.physics_ground(player, held);
-        self.world_sides.shadow_excluded = self.shadow_exclusions(held, ground);
+        self.world_sides.shadow.excluded = self.shadow_exclusions(held, ground);
         let swept = player.swept * dt;
         let swept = swept + swept.normalize_or_zero() * DIST_EPSILON;
         let touched = self
@@ -249,6 +252,7 @@ impl Physics {
             feet: Some(player.feet),
             fall,
         };
+        self.carry_underfoot(ground, player.feet, velocity, dt);
         self.sync_player_shadow_body(handle, position, velocity);
     }
 
@@ -363,7 +367,7 @@ impl Physics {
         if let Some((handle, _)) = self.player_shadow.take() {
             self.remove_body(handle);
             self.drag_disabled.remove(&handle);
-            self.world_sides.shadow.clear();
+            self.world_sides.shadow = ShadowSide::default();
         }
         self.shadow = ShadowState::default();
     }
@@ -384,7 +388,7 @@ impl Physics {
             .filter(|(handle, _)| self.bodies.contains(*handle))
         {
             if crouched != player.crouched {
-                for collider in &self.world_sides.shadow {
+                for collider in &self.world_sides.shadow.colliders {
                     if let Some(c) = self.colliders.get_mut(*collider) {
                         c.set_shape(shape.clone());
                     }
@@ -422,7 +426,7 @@ impl Physics {
             handle,
             &mut self.bodies,
         );
-        self.world_sides.shadow = vec![collider];
+        self.world_sides.shadow.colliders = vec![collider];
         self.drag_disabled.insert(handle);
         self.ccd_gated.insert(handle, 0.);
         self.player_shadow = Some((handle, player.crouched));
@@ -531,35 +535,39 @@ impl Physics {
             body.and_then(|b| self.bodies.get(b))
                 .map_or(anchor, |b| b.center_of_mass() + b.rotation() * anchor)
         };
-        self.world_sides.shadow.iter().flat_map(move |shadow| {
-            self.narrow
-                .contact_pairs_with(*shadow)
-                .filter_map(move |pair| {
-                    let (sign, other) = if pair.collider1 == *shadow {
-                        (1., pair.collider2)
-                    } else {
-                        (-1., pair.collider1)
-                    };
-                    let body = self.colliders.get(other)?.parent()?;
-                    Some((sign, body, pair))
-                })
-                .flat_map(move |(sign, body, pair)| {
-                    let (first, second) = if sign > 0. {
-                        (own, Some(body))
-                    } else {
-                        (Some(body), own)
-                    };
-                    pair.manifolds().iter().filter_map(move |manifold| {
-                        let normal = manifold.data.normal;
-                        let near = manifold.data.solver_contacts.iter().any(|c| {
-                            let gap = now(second, c.anchor2) - now(first, c.anchor1);
-                            gap.dot(normal) <= TOUCH_GAP * SCALE
-                        });
-                        let load: f32 = manifold.points.iter().map(|p| p.data.impulse).sum();
-                        near.then(|| (normal * sign, body, load / dt))
+        self.world_sides
+            .shadow
+            .colliders
+            .iter()
+            .flat_map(move |shadow| {
+                self.narrow
+                    .contact_pairs_with(*shadow)
+                    .filter_map(move |pair| {
+                        let (sign, other) = if pair.collider1 == *shadow {
+                            (1., pair.collider2)
+                        } else {
+                            (-1., pair.collider1)
+                        };
+                        let body = self.colliders.get(other)?.parent()?;
+                        Some((sign, body, pair))
                     })
-                })
-        })
+                    .flat_map(move |(sign, body, pair)| {
+                        let (first, second) = if sign > 0. {
+                            (own, Some(body))
+                        } else {
+                            (Some(body), own)
+                        };
+                        pair.manifolds().iter().filter_map(move |manifold| {
+                            let normal = manifold.data.normal;
+                            let near = manifold.data.solver_contacts.iter().any(|c| {
+                                let gap = now(second, c.anchor2) - now(first, c.anchor1);
+                                gap.dot(normal) <= TOUCH_GAP * SCALE
+                            });
+                            let load: f32 = manifold.points.iter().map(|p| p.data.impulse).sum();
+                            near.then(|| (normal * sign, body, load / dt))
+                        })
+                    })
+            })
     }
 
     /// IPhysicsPlayerController::IsInContact: with something that physics moves.

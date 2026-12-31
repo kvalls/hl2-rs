@@ -76,7 +76,7 @@ impl PhysicsHooks for WorldSideMaterials {
             return Some(SolverFlags::COMPUTE_RIGID_IMPULSES);
         };
         let (handle, body) = other.and_then(|h| context.bodies.get(h).map(|b| (h, b)))?;
-        (body.is_dynamic() && !self.shadow_excluded.contains(&handle))
+        (body.is_dynamic() && !self.shadow.excluded.contains(&handle))
             .then_some(SolverFlags::COMPUTE_RIGID_IMPULSES)
     }
     fn modify_solver_contacts(&self, context: &mut ContactModificationContext) {
@@ -123,6 +123,7 @@ impl PhysicsHooks for WorldSideMaterials {
             }
         }
         let handles = [context.rigid_body1, context.rigid_body2];
+        (self.shadow).carry([collider1, collider2], handles, manifold.solver_contacts);
         self.take_impacts(
             (bodies, colliders),
             (handles, (collider1, collider2)),
