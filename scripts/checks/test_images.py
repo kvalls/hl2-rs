@@ -48,6 +48,10 @@ class CaptureImages(unittest.TestCase):
             with self.assertRaises(ValueError):
                 pixel_changes(a, b, region=(0, 0, 2, 2))
             self.assertEqual(pixel_changes(a, b), {"changed": 1, "darker": 1, "brighter": 1, "maximum": 100, "bounds": [0, 0, 0, 0]})
+            # What is black in the first picture does not count when only its drawn part is asked for.
+            write_png(a, [bytes([0, 0, 0, 0]), bytes([0, 10, 10, 10])], width=1)
+            self.assertEqual(pixel_changes(a, b)["changed"], 1)
+            self.assertEqual(pixel_changes(a, b, drawn=True)["changed"], 0)
 
     def test_identical_rows_change_nothing(self):
         with tempfile.TemporaryDirectory() as folder:

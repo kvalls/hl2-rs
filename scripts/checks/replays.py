@@ -859,8 +859,9 @@ def check_background_reveal():
     installed = run.capture.with_name("background_reveal-installed.png")
     holds("actual install-frame capture exists", installed.exists())
     # Only the street below the menu: the sun glare and the monument's screen appear after the
-    # first frame, while a camera jump changes the paving and posts too.
-    changes = pixel_changes(installed, run.capture, threshold=35, region=(0, 640, 1024, 768))
+    # first frame, while a camera jump changes the paving and posts too. What is still black on
+    # the first frame waits for its shaders and shows no view at all.
+    changes = pixel_changes(installed, run.capture, threshold=35, region=(0, 640, 1024, 768), drawn=True)
     holds("no spawn-view flash before the menu camera", changes["changed"] < 1024 * 128 * 0.05, changes)
 
 
@@ -2640,9 +2641,9 @@ RESTS = {
     "bevy-physcannon-props": [("held-up", 700, (-3530, -2161, 148), 40, "")],
     "bevy-player-push": [("end", 710, (-3360, -2607, 76), 4, "up")],
     "bevy-player-walk-into-boxes": [("end", 710, (-3359, -2602, 76), 6, "up")],
-    # The player steps off its edge. From starts a few tenths of a unit apart retail's box then lay on its
-    # side in three runs of five, and stood in two (docs/playtests.md, d1_trainstation_02).
-    "bevy-player-on-box": [("end", 710, (-3366, -2586, 81), 24, "")],
+    # The player steps off its edge. From six starts a few tenths of a unit apart retail's box tipped over
+    # every time and came to rest around here, four times on its side (docs/playtests.md, d1_trainstation_02).
+    "bevy-player-on-box": [("end", 710, (-3353, -2552, 81), 24, "side")],
     "bevy-carry-bottle-shove": [("s280", 701, (-3356, -2496, 79), 6, "")],
     # The blocks of the tic-tac-toe, the seats of the swings and the teeter, the carousel's parts.
     "bevy-playground-constraints": [
