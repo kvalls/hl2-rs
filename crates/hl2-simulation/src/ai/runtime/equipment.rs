@@ -301,7 +301,8 @@ impl AiRuntime {
             let view = if player.crouched { 28. } else { 64. };
             feet + Vec3::Z * view * (0.7 + 0.3 * self.random())
         } else {
-            let feet = memory.map_or(scene.states.get(enemy)?.origin, |m| m.last_known);
+            let origin = super::context::living(scene, enemy)?.origin;
+            let feet = memory.map_or(origin, |m| m.last_known);
             let share = 0.5 * self.random() + 0.5 * self.random();
             feet + Vec3::Z * crate::ai_hull::aim_height(world.entities[enemy].class(), share)
         };

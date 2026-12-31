@@ -165,6 +165,29 @@ fn a_map_can_order_a_target_for_a_time_and_the_gun_then_returns_to_its_enemy() {
 }
 
 #[test]
+fn a_lost_order_does_not_leak_to_another_target_or_reset_a_hold() {
+    let mut roll = || 0.5;
+    let first = someone(9, false, Vec3::X * 800.);
+    let other = someone(10, false, Vec3::X * 600.);
+    let mut gun = Minigun::new(0.);
+    gun.shoot_at(&first, 1., 0., &mut roll);
+    let stale = minigun::Facts {
+        ordered: Some(other),
+        ..gun_facts(0., None)
+    };
+    assert_eq!(gun.think(&stale, &mut roll), None);
+    assert_eq!((gun.order(), gun.shooting), (None, false));
+
+    gun.shoot_at(&first, 1., 2., &mut roll);
+    gun.hold(2.1, 3., &mut roll);
+    assert_eq!(gun.think(&gun_facts(2.2, None), &mut roll), None);
+    assert_eq!(gun.target(), None);
+    assert_eq!(gun.think(&gun_facts(4., Some(other)), &mut roll), None);
+    assert_eq!(gun.target(), Some(other.entity));
+    assert!(!gun.shooting);
+}
+
+#[test]
 fn it_gives_a_lone_player_a_break_after_three_rounds_on_him() {
     let mut strider = Strider::new(0.);
     let player = someone(usize::MAX, true, Vec3::new(1000., 0., 0.));
@@ -278,6 +301,26 @@ fn somebody_in_its_way_holds_it_up_until_it_looks_for_its_way_again() {
     assert!(halt.walks(2.2, free));
     assert!(!halt.walks(3., 0.) && !halt.walks(6., free));
     assert!(halt.walks(6.3, free) && halt.walks(20., free));
+}
+
+#[test]
+fn cancelling_a_path_drops_its_momentum_and_blocked_retry() {
+    let mut actor = Strider::new(0.);
+    actor.walk = Some(Walk {
+        corner: 1,
+        goal: Vec3::X * 100.,
+        goes_on: false,
+    });
+    actor.gait.speed = 80.;
+    assert!(actor.input("cleartargetpath", "", 0., &mut || 0.5));
+    assert_eq!(actor.walk, None);
+    assert_eq!(actor.gait, Gait::default());
+
+    assert!(!actor.halt.walks(1., 0.));
+    actor.path = Some("next".into());
+    assert!(actor.input("cleartargetpath", "", 1., &mut || 0.5));
+    assert_eq!(actor.path, None);
+    assert_eq!(actor.halt, walk::Halt::default());
 }
 
 #[test]

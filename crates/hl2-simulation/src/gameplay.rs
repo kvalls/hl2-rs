@@ -1245,7 +1245,7 @@ impl Inventory {
                     if self.damage_breakable(world, scene, physics, (id, &damage)) {
                         continue;
                     }
-                    if scene.states.get(id).is_none_or(|s| s.killed) {
+                    if scene.states.get(id).is_none_or(|s| s.dead()) {
                         continue;
                     }
                     // TakeDamage -> PassesDamageFilter: friends or damagefilter refuse damage.
@@ -1259,7 +1259,7 @@ impl Inventory {
                     let Some(state) = scene.states.get_mut(id) else {
                         continue;
                     };
-                    if state.killed {
+                    if state.dead() {
                         continue;
                     }
                     if !entity.class().starts_with("npc_") {

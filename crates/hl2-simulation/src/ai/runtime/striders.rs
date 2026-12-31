@@ -5,7 +5,7 @@
 use super::goal_inputs::scripted::{named, next_corner, place};
 use super::{AiActor, AiRuntime, PlayerState};
 use crate::ai::base_helicopter::take_inputs;
-use crate::ai::strider::{minigun, walk, Command, Event, Facts, Strider, FEET, MOUNT, THINK};
+use crate::ai::strider::{minigun, walk, Command, Event, Facts, Strider, FEET, THINK};
 use crate::ai_hull::{body_box, HullType};
 use crate::entities::Scene;
 use crate::gameplay::ray_box;
@@ -72,7 +72,7 @@ impl Stage<'_> {
         let own = HullType::LargeCentered.bounds();
         let near = actors.keys().filter_map(|&other| {
             let state = &scene.states[other];
-            if state.killed || !state.visible || state.origin.distance_squared(at) > NEAR * NEAR {
+            if state.dead() || !state.visible || state.origin.distance_squared(at) > NEAR * NEAR {
                 return None;
             }
             let (mins, maxs) = body_box(self.world.entities.get(other)?.class())?;
@@ -134,13 +134,12 @@ impl Stage<'_> {
 
     fn facts(&self, scene: &Scene, id: usize) -> Facts {
         let state = &scene.states[id];
-        let mount = scene.attachment_frames(self.world, id, &[MOUNT]);
-        let body = Mat4::from_rotation_translation(state.rotation, state.origin);
         Facts {
             gun: minigun::Facts {
                 now: scene.time,
                 dt: THINK as f32,
-                mount: mount.first().copied().flatten().unwrap_or(body),
+                // Idle aiming has no target and never reads the animated attachment.
+                mount: Mat4::from_rotation_translation(state.rotation, state.origin),
                 eye: state.origin,
                 facing: state.rotation * Vec3::X,
                 enemy: None,
@@ -153,9 +152,8 @@ impl Stage<'_> {
 }
 
 /// Its animations go round as fast as their mixture for its height does.
-fn play_on(world: &World, scene: &mut Scene) {
-    let ids: Vec<usize> = scene.parts.striders.walkers.keys().copied().collect();
-    for id in ids {
+fn play_on(world: &World, scene: &mut Scene, ids: &[usize]) {
+    for &id in ids {
         let mut models = world.model_instances.iter();
         let model = models.find(|i| i.entity == Some(id));
         let Some(rig) = model.and_then(|i| world.rigs.get(&i.asset_key())) else {
@@ -164,8 +162,13 @@ fn play_on(world: &World, scene: &mut Scene) {
         let Some(clip) = rig.clips.get(&scene.states[id].animation) else {
             continue;
         };
-        let round = clip.duration_at(&scene.actor_pose_values(rig, id), &rig.pose_parameters);
-        let rate = clip.duration() / round.max(TICK);
+        let duration = clip.duration();
+        let round = if clip.layer.blend.is_some() {
+            clip.duration_at(&scene.actor_pose_values(rig, id), &rig.pose_parameters)
+        } else {
+            duration
+        };
+        let rate = duration / round.max(TICK);
         scene.play_at_rate(id, rate, TICK);
         let strider = scene.parts.striders.walkers.get_mut(&id).expect("strider");
         strider.events_until += f64::from((1. - rate) * TICK);
@@ -200,15 +203,25 @@ impl AiRuntime {
             player,
         };
         let mut pack = std::mem::take(&mut scene.parts.striders);
+        let mut active = std::mem::take(&mut pack.active);
         for (&id, strider) in &mut pack.walkers {
             let inputs = take_inputs(&mut pack.inputs, id);
             let state = &scene.states[id];
-            if !state.killed && state.visible {
-                self.tick_strider(&stage, scene, (id, strider), &inputs);
+            if state.dead() {
+                continue;
             }
+            if !state.visible {
+                // A later reveal must not replay events from every missed loop.
+                strider.events_until = scene.time;
+                continue;
+            }
+            self.tick_strider(&stage, scene, (id, strider), &inputs);
+            active.push(id);
         }
         scene.parts.striders = pack;
-        play_on(world, scene);
+        play_on(world, scene, &active);
+        active.clear();
+        scene.parts.striders.active = active;
     }
 
     fn tick_strider(

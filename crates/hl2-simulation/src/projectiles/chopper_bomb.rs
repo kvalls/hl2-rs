@@ -72,8 +72,8 @@ fn meets_player(at: Vec3, (feet, ducked): (Vec3, bool)) -> bool {
 
 /// What it runs into from where it was.
 fn meets(p: &Projectile, world: &World, scene: &Scene, physics: &Physics, dt: f32) -> Meets {
-    let mut passed = vec![projectile_entity(p.id)];
-    passed.extend(p.npc_owner());
+    let id = projectile_entity(p.id);
+    let passed = [id, p.npc_owner().unwrap_or(id)];
     let end = p.position + p.velocity * dt;
     let hull = ProjectileHull::Sphere(RADIUS + 1.);
     let Some(hit) = physics.projectile_sweep(p.previous_position, end, hull, &passed) else {
@@ -141,9 +141,8 @@ impl Projectiles {
         let Some(mut bomb) = projectile.bomb else {
             return false;
         };
-        let bumped = follow_body(projectile, world, physics, dt);
+        let (bumped, wet) = follow_body(projectile, world, physics, dt);
         let now = scene.time;
-        let wet = submerged(projectile.position, physics);
         let meets = if meets_player(projectile.position, player) {
             Meets::Target
         } else {
@@ -159,12 +158,7 @@ impl Projectiles {
         if !over && meets != Meets::Target && !(bomb.contact && touches) {
             return false;
         }
-        if bomb.ends.is_some() && !bomb.mega {
-            let emitter = projectile_emitter(projectile.id);
-            scene
-                .sounds
-                .push(SoundRequest::patch(PING, emitter, PatchOp::Destroy));
-        }
+        stop_ping(projectile, scene);
         self.blow_up(projectile, (world, scene, physics), player, damage);
         true
     }
@@ -187,9 +181,18 @@ impl Projectiles {
     }
 }
 
-/// Its rigid body's motion since the last tick, with the water's lift; true when it hit
-/// something.
-fn follow_body(p: &mut Projectile, world: &World, physics: &mut Physics, dt: f32) -> bool {
+/// Silence an active loop on detonation or any other removal.
+pub(super) fn stop_ping(p: &Projectile, scene: &mut Scene) {
+    if p.bomb.is_some_and(|bomb| bomb.ends.is_some() && !bomb.mega) {
+        let emitter = projectile_emitter(p.id);
+        scene
+            .sounds
+            .push(SoundRequest::patch(PING, emitter, PatchOp::Destroy));
+    }
+}
+
+/// Return the impact flag and the submerged fraction sampled for buoyancy.
+fn follow_body(p: &mut Projectile, world: &World, physics: &mut Physics, dt: f32) -> (bool, f32) {
     let body = *p.body.get_or_insert_with(|| {
         let turn = crate::physics::angles(p.angles);
         let half = Vec3::splat(RADIUS);
@@ -200,7 +203,7 @@ fn follow_body(p: &mut Projectile, world: &World, physics: &mut Physics, dt: f32
         body
     });
     let Some(state) = physics.body_state(body) else {
-        return false;
+        return (false, submerged(p.position, physics));
     };
     let falls = p.velocity - Vec3::Z * GRAVITY * dt;
     let bumped =
@@ -216,7 +219,7 @@ fn follow_body(p: &mut Projectile, world: &World, physics: &mut Physics, dt: f32
         p.velocity = (p.velocity + Vec3::Z * GRAVITY * LIFT * wet * dt) * slowed;
         physics.set_body_velocity(body, p.velocity, p.angular_velocity * slowed);
     }
-    bumped
+    (bumped, wet)
 }
 
 /// BecomeActive.
@@ -354,6 +357,75 @@ mod tests {
             velocity: Vec3::X * 100.,
             mega: false,
             contact: false,
+        }
+    }
+
+    #[test]
+    fn first_tick_contact_releases_only_the_finished_body() {
+        let hit = Drop {
+            from: Vec3::Z * 40.,
+            ..drop()
+        };
+        let mut r = Run::new(world(0.), hit);
+        r.player = Vec3::ZERO;
+        r.scene.parts.helicopters.dropped.push(drop());
+        r.projectiles.take_drops(&mut r.scene);
+        let ids = r
+            .projectiles
+            .active
+            .iter()
+            .map(|p| projectile_entity(p.id))
+            .collect::<Vec<_>>();
+        assert_eq!(ids.len(), 2);
+        assert!(r.projectiles.active.iter().all(|p| p.body.is_none()));
+        r.run(0.015);
+        assert_eq!(r.projectiles.active.len(), 1);
+        assert!(
+            r.physics.entity_body(ids[0]).is_none(),
+            "immediate hit left its collider behind"
+        );
+        let survivor = r.projectiles.active[0]
+            .body
+            .expect("the other body still falls");
+        assert_eq!(r.physics.entity_body(ids[1]), Some(survivor));
+        r.run(8.);
+        assert!(r.projectiles.active.is_empty());
+        assert!(r.physics.entity_body(ids[1]).is_none());
+        assert!(r.physics.body_state(survivor).is_none());
+    }
+
+    #[test]
+    fn leaving_the_world_stops_an_active_ping_once_and_silent_drops_stay_silent() {
+        for mega in [false, true] {
+            let mut r = Run::new(world(300.), Drop { mega, ..drop() });
+            let (woke, ended) = r.run(1.3);
+            assert!(woke.is_some() && ended.is_none());
+            let p = &mut r.projectiles.active[0];
+            let body = p.body.unwrap();
+            let emitter = projectile_emitter(p.id);
+            p.position.x = 17000.;
+            r.run(0.015);
+            r.run(0.015);
+            assert_eq!(r.projectiles.diagnostics.out_of_world, 1);
+            assert!(r.physics.body_state(body).is_none());
+            let pings: Vec<_> = r
+                .scene
+                .sounds
+                .iter()
+                .filter(|s| s.name == PING)
+                .map(|s| {
+                    assert_eq!(s.emitter, Some(emitter));
+                    s.patch.expect("loop control")
+                })
+                .collect();
+            if mega {
+                assert!(pings.is_empty());
+            } else {
+                assert!(
+                    matches!(pings.as_slice(), [PatchOp::Play { .. }, PatchOp::Destroy]),
+                    "{pings:?}"
+                );
+            }
         }
     }
 

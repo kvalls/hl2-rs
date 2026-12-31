@@ -111,7 +111,7 @@ impl AiRuntime {
                     Class::Player,
                 )
             } else {
-                let state = scene.states.get(entity)?;
+                let state = living(scene, entity)?;
                 let eye = state.origin + Vec3::Z * eye_z(world, entity);
                 (
                     state.origin,
@@ -145,6 +145,24 @@ impl AiRuntime {
             .enemy
             .and_then(|(e, _)| npc.enemies.find(Some(e)))
             .map(|m| m.last_known);
+    }
+}
+
+/// A corpse may stay visible while its death animation plays. An event can arrive
+/// before the next sensing pass clears the old target from enemy memory.
+pub(super) fn living(scene: &Scene, id: usize) -> Option<&crate::entities::State> {
+    scene.states.get(id).filter(|s| !s.dead())
+}
+
+pub(super) fn enemy_center(
+    enemy: Option<usize>,
+    world: &World,
+    scene: &Scene,
+    player: PlayerState,
+) -> Option<Vec3> {
+    match enemy? {
+        PLAYER => Some(player.center()),
+        e => Some(living(scene, e)?.origin + Vec3::Z * center_z(world, e)),
     }
 }
 

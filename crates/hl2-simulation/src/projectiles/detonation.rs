@@ -39,6 +39,8 @@ impl Projectiles {
     /// A projectile past the world's bounds is removed; a missile reports that it died.
     pub(super) fn left_world(&mut self, projectile: &Projectile, scene: &mut Scene) {
         stop_flight_sound(projectile, scene);
+        super::chopper_bomb::stop_ping(projectile, scene);
+        super::balls::stop_hum(projectile, scene);
         self.diagnostics.out_of_world += 1;
         if projectile.kind == ProjectileKind::RpgMissile {
             if let Some(owner) = projectile.npc_owner() {
@@ -106,10 +108,7 @@ impl Projectiles {
         (player_feet, player_ducked): (Vec3, bool),
         damage: &mut Vec<super::Damage>,
     ) {
-        scene.sounds.push(crate::sounds::SoundRequest::stop(
-            "Missile.Ignite",
-            crate::sounds::projectile_emitter(projectile.id),
-        ));
+        stop_flight_sound(projectile, scene);
         let before = damage.len();
         let player = (player_feet, player_ducked);
         self.explode(
@@ -482,13 +481,14 @@ pub(super) fn frag_tick(
             .get(id)
             .is_some_and(|e| e.class().starts_with("npc_"))
     };
-    if world.model_physics.contains_key(&super::frag_key()) {
+    static KEY: std::sync::LazyLock<String> = std::sync::LazyLock::new(super::frag_key);
+    if world.model_physics.contains_key(KEY.as_str()) {
         // VPhysics body: contacts, sounds (physics collision events)
         // and rotation come from the rigid-body step.
         let body = *projectile.body.get_or_insert_with(|| {
             let body = physics.add_projectile_body(
                 world,
-                &super::frag_key(),
+                KEY.as_str(),
                 Vec3::splat(4.),
                 projectile.position,
                 crate::physics::angles(projectile.angles),
@@ -843,9 +843,15 @@ pub(super) fn explosion_entity_scorch(
     }
 }
 
-/// Stop the missile's own FlySound, including a repeat queued on the tick of impact.
+/// Stop the flight sound even if it started or repeated on this tick.
 fn stop_flight_sound(projectile: &Projectile, scene: &mut Scene) {
-    if let Some(name) = &projectile.fly_sound {
+    let sound = if projectile.kind == ProjectileKind::RpgMissile {
+        // Guided rockets start with the ignited flag but never play the RPG ignition cue.
+        (projectile.ignited && projectile.guidance.is_none()).then_some("Missile.Ignite")
+    } else {
+        projectile.fly_sound.as_deref()
+    };
+    if let Some(name) = sound {
         let emitter = crate::sounds::projectile_emitter(projectile.id);
         scene.sounds.push(SoundRequest::stop(name, emitter));
     }

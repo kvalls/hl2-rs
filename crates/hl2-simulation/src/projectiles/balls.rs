@@ -158,7 +158,10 @@ impl Projectiles {
     /// then the balls the generators and launchers make.
     pub(super) fn serve_balls(&mut self, world: &World, scene: &mut Scene) {
         for (entity, order) in std::mem::take(&mut scene.combine_balls.orders) {
-            let same = |p: &&mut Projectile| p.ball.is_some() && entity_of(p.id) == entity;
+            // Kill marks the ball for removal at the end of this command pass.
+            let same = |p: &&mut Projectile| {
+                p.ball.is_some() && p.radius > 0. && entity_of(p.id) == entity
+            };
             if let Some(ball) = self.active.iter_mut().find(same) {
                 obey(ball, order, scene);
             }
@@ -283,20 +286,21 @@ impl Projectiles {
         damage: &mut Vec<Damage>,
     ) -> bool {
         let mut remaining = ctx.dt;
-        let mut excluded = projectile.hit_entities.clone();
+        let mut excluded: Option<Vec<usize>> = None;
         for attempt in 0..8 {
             let end = projectile.position + projectile.velocity * remaining;
             let Some(hit) = ctx.physics.projectile_sweep(
                 projectile.position,
                 end,
                 ProjectileHull::Sphere(projectile.radius),
-                &excluded,
+                excluded.as_deref().unwrap_or(&projectile.hit_entities),
             ) else {
                 projectile.position = end;
                 break;
             };
             projectile.position = hit.position;
-            if !self.bounce(projectile, scene, ctx, (&hit, &mut excluded), damage) {
+            let ignored = excluded.get_or_insert_with(|| projectile.hit_entities.clone());
+            if !self.bounce(projectile, scene, ctx, (&hit, ignored), damage) {
                 return false;
             }
             remaining *= 1. - hit.fraction.clamp(0., 1.);
@@ -547,14 +551,23 @@ impl Projectiles {
     }
 }
 
+/// A held object's audio belongs to its emitter, independently of any spawner.
+pub(super) fn stop_hum(projectile: &Projectile, scene: &mut Scene) {
+    if projectile
+        .ball
+        .as_ref()
+        .is_some_and(|ball| ball.state == BallState::Held)
+    {
+        hum(scene, projectile.id, PatchOp::Destroy);
+    }
+}
+
 /// NotifySpawnerOfRemoval, and the hum of one that was in the gun.
 fn lost(projectile: &Projectile, scene: &mut Scene) {
+    stop_hum(projectile, scene);
     let Some(ball) = &projectile.ball else {
         return;
     };
-    if ball.state == BallState::Held {
-        hum(scene, projectile.id, PatchOp::Destroy);
-    }
     if let Some(spawner) = ball.spawner {
         scene.combine_balls.lost(spawner, scene.time);
     }
@@ -563,6 +576,7 @@ fn lost(projectile: &Projectile, scene: &mut Scene) {
 /// DieThink: a new one follows at once. Of one that dissolved only the episodes tell its generator
 /// (UpdateOnRemove).
 fn fade_away(projectile: &Projectile, scene: &mut Scene) {
+    stop_hum(projectile, scene);
     let Some(ball) = &projectile.ball else {
         return;
     };
@@ -717,15 +731,12 @@ fn obey(projectile: &mut Projectile, order: Order, scene: &mut Scene) {
 /// SetBallAsLaunched.
 fn launched(projectile: &mut Projectile, scene: &mut Scene) {
     let now = scene.time;
+    stop_hum(projectile, scene);
     let ball = projectile.ball.as_mut().expect("a combine ball");
-    let held = ball.state == BallState::Held;
     ball.set_state(BallState::Thrown, now);
     ball.ramp_at = None;
     projectile.expires_at = Some(now + LIFETIME);
     projectile.next_whiz = now;
-    if held {
-        hum(scene, projectile.id, PatchOp::Destroy);
-    }
     sound(scene, projectile, "Launch");
 }
 

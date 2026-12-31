@@ -193,13 +193,12 @@ impl AiRuntime {
         } = claw;
         let origin = scene.states[id].origin;
         let enemy = self.actors[&id].npc.enemy;
-        let enemy_center = enemy.map(|e| {
-            if e == PLAYER {
-                player.center()
-            } else {
-                scene.states[e].origin + Vec3::Z * center_z(world, e)
-            }
-        });
+        let enemy_center = super::context::enemy_center(enemy, world, scene, player);
+        // A target can die between sensing and the animation event. Do not
+        // turn that targeted swing into an unchecked hit on a bystander.
+        if enemy.is_some() && enemy_center.is_none() {
+            return;
+        }
         // ClawAttack: no swing through a wall between the zombie and its
         // enemy (an 8-unit hull to the enemy's center, MASK_SOLID_BRUSHONLY:
         // world brushes and static props, not physics props).
@@ -535,8 +534,8 @@ impl AiRuntime {
             .enumerate()
             .filter(|(other, e)| *other != id && e.class().starts_with("npc_"))
             .filter_map(|(other, e)| {
-                let state = scene.states.get(other)?;
-                if state.killed || !state.visible {
+                let state = super::context::living(scene, other)?;
+                if !state.visible {
                     return None;
                 }
                 let (hull_min, hull_max) = crate::physics::npc_hull(e.class())?;

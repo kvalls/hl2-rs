@@ -1,5 +1,32 @@
 # Local validation — 2026-10-05
 
+## Projectile and actor lifetime checks (2026-12-31)
+
+Run these commands from the repository root with the locked dependencies.
+
+- `cargo test --locked -p hl2-simulation --lib -- projectiles:: weapon_rpg:: combine_balls:: weapon_bugbait::`
+  checks the physics body created on first contact, independently surviving bodies, water entry,
+  contact versus timed removal, loop start and stop requests, and overlapping weapon input.
+- `cargo test --locked -p hl2-simulation --lib -- ai::runtime:: ai::strider:: damage_outputs`
+  checks stale targets, retained corpses, blocked melee, visible candidates in either order,
+  interrupted paths and the handoff of a recorded drop across a zero-duration tick.
+- `cargo test --locked -p hl2-simulation --lib -- --ignored --test-threads=1 --nocapture ai::runtime::helicopters::`
+  uses installed models and maps. The reservoir test advances projectiles and physics after each
+  AI tick. It accounts for every release and checks that every live bomb has its own body.
+  The observer stays in one place. Damage is collected by the projectile system and discarded
+  by the test. The round counter includes all AI shooters. No route, health or victory condition
+  is exercised by this test.
+- `cargo test --locked -p hl2-ui --lib game_ui_tests` and
+  `cargo test --locked -p hl2-bevy --lib gameplay_reveal_preserves` check a broken initial
+  background, a failed direct start, a retry, and delayed requests during gameplay warmup.
+
+Sound assertions check the emitter and queued operations. Listening, native comparison, hostile
+encounters during ordinary play and the prison sequence are **not tested** by these checks.
+
+The replay runner prints `PART` for a known unfinished walk when all its applicable checks pass.
+That line counts in the total checks. It does not count as a live exit. A missing trace, a wrong
+tick or any other failed check still prints `FAIL` and makes the batch fail.
+
 ## Sight lines and the first visible menu frame (2026-12-31)
 
 Run `cargo test --locked -p hl2-simulation --lib owned_standing_offsets -- --ignored` with the game installed.

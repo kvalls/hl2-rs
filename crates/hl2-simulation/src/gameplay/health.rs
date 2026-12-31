@@ -23,7 +23,10 @@ pub fn npc_max_health(scene: &Scene, e: &modkit_core::Entity, id: usize) -> f32 
 /// An NPC's health now: before its first damage (`hits::ensure_health`) that is its spawn health.
 pub fn npc_health(scene: &Scene, e: &modkit_core::Entity, id: usize) -> f32 {
     let state = &scene.states[id];
-    if state.value <= 0. && !state.killed {
+    if state.dead() {
+        return 0.;
+    }
+    if state.value <= 0. {
         return npc_spawn_health(scene, e);
     }
     state.value

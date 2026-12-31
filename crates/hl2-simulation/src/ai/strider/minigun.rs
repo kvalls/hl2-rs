@@ -171,6 +171,15 @@ impl Minigun {
 
     /// One think. Returns where it fires a round, if it does.
     pub fn think(&mut self, facts: &Facts, roll: &mut dyn FnMut() -> f32) -> Option<Vec3> {
+        // A missing or replaced target also cancels an order during a hold.
+        // Leave an existing cooldown alone when no burst is active.
+        if self.ordered && facts.ordered.map(|t| t.entity) != self.target {
+            self.take(None, false);
+            if self.shooting {
+                self.hold(facts.now, DOWNTIME, roll);
+            }
+            return None;
+        }
         if !self.enabled {
             return None;
         }

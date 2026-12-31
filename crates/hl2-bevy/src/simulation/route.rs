@@ -151,6 +151,8 @@ pub struct Seen<'a> {
     pub yaw: f32,
     pub pitch: f32,
     pub place_of: &'a dyn Fn(&str) -> Option<Vec3>,
+    /// Explicit named gaze follows an actor's eyes independently of interaction points.
+    pub look_at: &'a dyn Fn(&str) -> Option<Vec3>,
     /// Everybody in sight who could shoot him, nearest first, and whether none of them sees
     /// somebody who stands at a place.
     pub foes: &'a [Foe],
@@ -564,7 +566,7 @@ impl Walker {
             _ if act.is_some() => act.and_then(|act| towards(act.look)),
             Some(Look::Place(place)) => towards(Vec3::from(*place)),
             Some(Look::Direction(angles)) => Some(Vec2::from(*angles)),
-            Some(Look::Entity(name)) => (seen.place_of)(name).map_or(ahead, towards),
+            Some(Look::Entity(name)) => (seen.look_at)(name).map_or(ahead, towards),
             None => foe.map_or(ahead, |place| towards(place + CHEST)),
         };
         let error = wanted.map_or(Vec2::ZERO, |w| {
@@ -680,6 +682,10 @@ mod tests {
                 yaw,
                 pitch,
                 place_of: &statue,
+                look_at: &|name| match name {
+                    "observer" => Some(Vec3::new(100., 0., 164.)),
+                    _ => statue(name),
+                },
                 foes: &[],
                 hidden: &|_| false,
                 floor: &|_| true,
@@ -736,6 +742,18 @@ mod tests {
                 .iter()
                 .all(|(_, hands)| hands.forward == 0. && hands.side == 0.)
         );
+    }
+
+    #[test]
+    fn a_named_look_tracks_the_face_independently_of_the_interaction_point() {
+        let trail = walk(
+            serde_json::json!([{"look": "observer", "wait": 2.0}]),
+            3.,
+            (99., ""),
+        );
+        let (at, hands) = trail.last().unwrap();
+        assert_eq!(*at, Vec2::ZERO);
+        assert!((hands.pitch - 45.).abs() < 0.1, "{}", hands.pitch);
     }
 
     #[test]
@@ -837,6 +855,7 @@ mod tests {
                 yaw,
                 pitch,
                 place_of: &place,
+                look_at: &place,
                 foes: &[],
                 hidden: &|_| false,
                 floor: &|_| true,
@@ -904,6 +923,7 @@ mod tests {
                 yaw,
                 pitch: 0.,
                 place_of: &|_| None,
+                look_at: &|_| None,
                 foes: &foes,
                 hidden: &|_| false,
                 floor: &|_| true,
@@ -946,6 +966,7 @@ mod tests {
             yaw: 0.,
             pitch: 0.,
             place_of: &nowhere,
+            look_at: &nowhere,
             foes: &[],
             hidden: &|_| false,
             floor: &|_| true,

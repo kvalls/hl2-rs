@@ -189,6 +189,14 @@ class Walks(unittest.TestCase):
             with self.subTest(stamp=stamp), self.assertRaisesRegex(ValueError, "line 3 has invalid scene time"):
                 walks.treading(start + [end], last_tick=2)
 
+    def test_a_known_early_stop_is_labeled_even_when_its_checks_pass(self):
+        partial = replays.Check("walk_d1_a_01", lambda: None, "shared", "walks")
+        full = replays.Check("walk_d1_a_02", lambda: None, "shared", "walks")
+        with patch.dict(walks.UNFINISHED, {"d1_a_01": "no exit yet"}, clear=True):
+            self.assertEqual(replays.check_status(partial, True, ""), ("PART", "known early stop, no exit yet"))
+            self.assertEqual(replays.check_status(partial, False, "lost log"), ("FAIL", "lost log"))
+            self.assertEqual(replays.check_status(full, True, ""), ("ok", ""))
+
     def test_a_walk_cannot_reuse_old_traces_or_opt_out_of_tick_checks(self):
         report = self.report(self.LEFT)
         name = "walk_d1_a_01"

@@ -116,7 +116,7 @@
  ],
  "files": {
   "crates/hl2-simulation/src/ai/default_schedules.rs": 1247,
-  "crates/hl2-simulation/src/ai/runtime.rs": 2018,
+  "crates/hl2-simulation/src/ai/runtime.rs": 2008,
   "crates/hl2-simulation/src/gameplay.rs": 2152,
   "crates/hl2-simulation/src/physics.rs": 1835,
   "crates/hl2-ui/src/gameui/options.rs": 2519,
@@ -151,10 +151,10 @@
    108
   ],
   "crates/hl2-simulation/src/ai/runtime.rs::think": [
-   1011
+   1006
   ],
   "crates/hl2-simulation/src/ai/runtime.rs::tick": [
-   226
+   221
   ],
   "crates/hl2-simulation/src/ai/runtime/requests.rs::apply_requests": [
    263
@@ -194,9 +194,6 @@
   ],
   "crates/hl2-simulation/src/projectile_visuals.rs::frame": [
    121
-  ],
-  "crates/hl2-simulation/src/projectiles.rs::tick": [
-   167
   ],
   "crates/hl2-simulation/src/ragdolls.rs::impacts": [
    126
@@ -261,12 +258,12 @@
  },
  "min_tests": {
   "hl2-advanced-options": 62,
-  "hl2-bevy": 606,
+  "hl2-bevy": 608,
   "hl2-debug": 222,
   "hl2-map-edit": 41,
   "hl2-map-extensions": 290,
-  "hl2-simulation": 2095,
-  "hl2-ui": 407,
+  "hl2-simulation": 2111,
+  "hl2-ui": 411,
   "modkit-core": 143,
   "source-assets": 211,
   "source-ui": 174

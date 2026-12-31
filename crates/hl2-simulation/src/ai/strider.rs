@@ -181,7 +181,12 @@ impl Strider {
                 self.path = Some(value.trim().to_owned());
                 self.walk = None;
             }
-            "cleartargetpath" => (self.path, self.walk) = (None, None),
+            "cleartargetpath" => {
+                self.path = None;
+                self.walk = None;
+                self.gait = Gait::default();
+                self.halt = Halt::default();
+            }
             "disableminigun" | "enableminigun" => {
                 self.armed = input == "enableminigun";
                 self.gun.enable(self.armed);

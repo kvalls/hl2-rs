@@ -36,15 +36,20 @@ impl AiRuntime {
         let precriminal = scene.globals.is_on("gordon_precriminal");
         let id = seeker.id;
         let class = self.npc_class(world, id, precriminal);
+        // Only a visible candidate can rule out a lower-ranked sighting.
         let mut best: Option<(i32, f32, Found)> = None;
+        let mut fallback = None;
         let mut note = |priority: i32, entity: usize, center: Vec3, eyes: Vec3| {
             let far = center.distance(seeker.from);
             if !best.is_none_or(|(p, f, _)| priority > p || priority == p && far < f) {
                 return;
             }
             let visible = far < seeker.reach && (seeker.sees)(entity, eyes);
-            if visible || seeker.remembers == Some(entity) {
-                best = Some((priority, far, Found { entity, visible }));
+            let found = Found { entity, visible };
+            if visible {
+                best = Some((priority, far, found));
+            } else if seeker.remembers == Some(entity) {
+                fallback = Some(found);
             }
         };
         let hates = match self.relationship_overrides.get(&(id, PLAYER)) {
@@ -74,6 +79,50 @@ impl AiRuntime {
                 at(eye_z(world, other)),
             );
         }
-        best.map(|(_, _, found)| found)
+        best.map(|(_, _, found)| found).or(fallback)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::entity;
+    use super::{AiRuntime, PlayerState, Scene, Seeker, Vec3, World};
+
+    #[test]
+    fn a_nearer_memory_is_only_a_fallback_in_either_visit_order() {
+        let world = World {
+            entities: vec![
+                entity(&[("classname", "npc_helicopter")]),
+                entity(&[("classname", "npc_antlion")]),
+                entity(&[("classname", "npc_antlion")]),
+            ],
+            ..Default::default()
+        };
+        let ai = AiRuntime::new(&world, None);
+        let player = PlayerState {
+            noclip: true,
+            ..Default::default()
+        };
+        for (near, far) in [(1, 2), (2, 1)] {
+            let mut scene = Scene::new(&world);
+            scene.states[near].origin = Vec3::X * 100.;
+            scene.states[far].origin = Vec3::X * 300.;
+            let find = |scene: &Scene, sees: &dyn Fn(usize, Vec3) -> bool| {
+                let seeker = Seeker {
+                    id: 0,
+                    from: Vec3::ZERO,
+                    reach: 1000.,
+                    remembers: Some(near),
+                    sees,
+                };
+                ai.seek_enemy(&seeker, &world, scene, player)
+                    .map(|found| (found.entity, found.visible))
+            };
+            assert_eq!(find(&scene, &|id, _| id == far), Some((far, true)));
+            assert_eq!(find(&scene, &|_, _| true), Some((near, true)));
+            assert_eq!(find(&scene, &|_, _| false), Some((near, false)));
+            scene.states[near].visible = false;
+            assert_eq!(find(&scene, &|_, _| false), None);
+        }
     }
 }

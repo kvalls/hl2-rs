@@ -1,5 +1,34 @@
 # MODLOG
 
+## 2026-12-31 - Session 103, sight lines, loading and projectile cleanup
+
+- **Agent/model** — OpenAI Codex desktop and its parallel review and test workers. GPT-6 family,
+  exact model IDs not recorded.
+- **Changed** — NPC vision and target memory use class eye heights. Explicit gaze in the route
+  runner follows those eyes. The menu holds its cover while shaders compile. A failed load
+  releases waiting startup commands and protects the menu from entering an empty level.
+  Projectile bodies are retired after the entire batch, including a hit on the first tick.
+  Looping sounds now stop on removal. Dead targets cannot be hit twice while their animation
+  remains visible. Interrupted paths, stale orders and overlapping bait inputs have regression tests.
+- **Why** — The first visible menu frame could still be black. Fixed-height targets could be
+  behind cover or outside a narrow view cone. Physics cleanup missed handles allocated during
+  the tick. A secondary input could replace the clip responsible for finishing a throw.
+- **Tested how** — Windows, Ryzen 7 3700X and RTX 3070. Compared first visible frames and frame 30.
+  Ran the focused Rust suites, the installed tests in docs/validation.md, replay checks and
+  paired station 06 walks. Checked the game logs and compared images against the preceding run.
+- **Result** — Five new removal tests failed against the original logic. All passed after the
+  fixes. Two actor tests initially assumed the walk began immediately. They now wait for actual
+  movement or a footstep. 102 focused tests passed. Nine installed checks passed. In a 90-second
+  reservoir simulation 47 of 53 drops detonated and six were still active. The AI shot log
+  counted 625 rounds across all shooters. The first menu frame went from 98.96% near-black
+  above the street and 100% in the street to 5.10% and 0.76%.
+- **Still broken or not tested** — The first package stalled twice at a station 06 sight check.
+  The unfinished second canal walk ended early. Bait reactions, live walker combat, a complete
+  helicopter fight, audible playback and new native comparisons are **not tested**. Installed
+  simulation logs still report unsupported entity inputs and missing animations.
+- **Next** — Keep the early canal stop separate from complete route exits. Use the paired evidence
+  in STATUS.md to check the first divergence when retesting.
+
 ## 2026-12-31 - Session 102, stations 01 and 02 against retail: a box underfoot, striders, officers, marks, fades
 
 - **Agent and model** — Claude Code desktop app, `claude-opus-5-6`.

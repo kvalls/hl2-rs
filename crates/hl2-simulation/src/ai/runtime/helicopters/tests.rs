@@ -2,6 +2,7 @@ use super::super::super::attack_helicopter::{EXPLODE, ROTORS};
 use super::*;
 use crate::ai::relationships::Disposition;
 use crate::npc::Controller;
+use crate::projectiles::{ProjectileKind, Projectiles};
 use modkit_core::Entity;
 
 pub(in crate::ai::runtime) fn entity(pairs: &[(&str, &str)]) -> Entity {
@@ -53,6 +54,10 @@ impl Rig {
     }
 
     pub fn run(&mut self, seconds: f64, mut each: impl FnMut(&Self)) {
+        self.run_steps(seconds, |r| each(r));
+    }
+
+    fn run_steps(&mut self, seconds: f64, mut each: impl FnMut(&mut Self)) {
         for _ in 0..(seconds / 0.015).round() as usize {
             let Self { world, scene, .. } = self;
             scene.tick(world, self.player.feet, 0.015);
@@ -67,7 +72,7 @@ impl Rig {
             );
             self.heard.append(&mut scene.sounds);
             each(self);
-            // The projectiles take them.
+            // Some AI-only tests deliberately omit the projectile stage.
             self.scene.parts.helicopters.dropped.clear();
         }
     }
@@ -334,10 +339,39 @@ fn a_trigger_on_its_way_makes_it_bomb_a_target() {
     let mut dropped = Vec::new();
     r.run(8., |r| {
         let at = r.scene.states[0].origin.x;
-        dropped.extend(r.scene.parts.helicopters.dropped.iter().map(|_| at));
+        dropped.extend(r.scene.parts.helicopters.dropped.iter().map(|d| (at, *d)));
     });
-    assert!(!dropped.is_empty());
-    assert!((1700. ..2100.).contains(&dropped[0]), "{}", dropped[0]);
+    let &(at, released) = dropped.first().expect("released over the trigger");
+    assert!((1700. ..2100.).contains(&at), "{at}");
+    // Replay the captured command without moving the physics clock. A pause must
+    // preserve it and the following two ticks must materialize only one body.
+    let mut shots = Projectiles::default();
+    r.scene.parts.helicopters.dropped.push(released);
+    let mut created = None;
+    for dt in [0., 0.015, 0.015] {
+        shots.tick(
+            &r.world,
+            &mut r.scene,
+            &mut r.physics,
+            r.player.feet,
+            false,
+            dt,
+        );
+        if dt == 0. {
+            assert!(shots.active.is_empty());
+            assert_eq!(r.scene.parts.helicopters.dropped, [released]);
+            continue;
+        }
+        assert!(r.scene.parts.helicopters.dropped.is_empty());
+        assert_eq!(shots.active.len(), 1);
+        let p = &shots.active[0];
+        assert_eq!(p.npc_owner(), Some(0));
+        assert_eq!(p.kind, ProjectileKind::ChopperBomb);
+        let identity = (p.id, p.body.expect("body on the first live tick"));
+        assert_eq!(*created.get_or_insert(identity), identity);
+        assert!(p.bomb.is_some());
+        assert!(p.position.distance(released.from) < 0.1);
+    }
 }
 
 pub(in crate::ai::runtime) fn owned_map(name: &str) -> World {
@@ -402,17 +436,55 @@ fn owned_reservoir_chopper_rushes_the_player_with_gun_and_bombs() {
     r.run(0.5, |_| {});
     r.scene
         .send_named("logic_start_helicopter", "Trigger", "", 0.);
-    let (mut track, mut bombs) = (Vec::new(), 0);
-    r.run(90., |r| {
+    let (mut tick, mut bombs) = (0_u32, 0);
+    let mut projectiles = Projectiles::default();
+    r.run_steps(90., |r| {
         bombs += r.scene.parts.helicopters.dropped.len();
-        track.push((r.scene.time, r.scene.states[id].origin, rounds(r), bombs));
+        let at = r.scene.states[id].origin;
+        assert!(at.abs().max_element() < 12000., "{at}");
+        if tick.is_multiple_of(200) {
+            println!(
+                "{:.1} {at:.0} {} rounds {bombs} bombs",
+                r.scene.time,
+                rounds(r)
+            );
+        }
+        tick += 1;
+        // Consume this tick's commands before the next AI step. Leave health
+        // untouched so the stationary observer can stay for the full test.
+        projectiles.tick(
+            &r.world,
+            &mut r.scene,
+            &mut r.physics,
+            r.player.feet,
+            false,
+            0.015,
+        );
+        r.physics.tick(0.015);
+        assert!(r.scene.parts.helicopters.dropped.is_empty());
+        for p in &projectiles.active {
+            assert_eq!(p.kind, ProjectileKind::ChopperBomb);
+            assert_eq!(p.npc_owner(), Some(id));
+            let body = p.body.expect("live bomb has a physics body");
+            let entity = crate::physics::projectile_entity(p.id);
+            assert_eq!(r.physics.entity_body(entity), Some(body));
+        }
     });
-    for (time, at, shots, bombs) in track.iter().step_by(200) {
-        println!("{time:.1} {at:.0} {shots} rounds {bombs} bombs");
-    }
     assert!(rounds(&r) > 100 && bombs > 5, "{} {bombs}", rounds(&r));
-    let farthest = track.iter().map(|(_, at, ..)| at.abs().max_element());
-    assert!(farthest.fold(0., f32::max) < 12000.);
+    let d = &projectiles.diagnostics;
+    println!(
+        "{} rounds, {bombs} drops, {} explosions, {} still active, {} left the world",
+        rounds(&r),
+        d.grenade_detonations,
+        projectiles.active.len(),
+        d.out_of_world
+    );
+    assert_eq!(d.grenades_spawned, bombs as u64);
+    assert!(d.grenade_detonations > 0);
+    assert_eq!(
+        d.grenade_detonations + d.out_of_world + projectiles.active.len() as u64,
+        d.grenades_spawned
+    );
 }
 
 /// The triggers of d1_canals_01a and _06 send their choppers to a node each: they get there.

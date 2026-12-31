@@ -237,6 +237,50 @@ fn the_gun_takes_the_last_ball_and_the_generator_takes_it_back() {
 }
 
 #[test]
+fn each_terminal_path_stops_the_held_loop_once() {
+    use crate::sounds::{projectile_emitter, PatchOp};
+
+    for order in [
+        None,
+        Some(Order::Kill),
+        Some(Order::Explode),
+        Some(Order::Fade),
+        Some(Order::Dissolve),
+    ] {
+        let mut room = Room::generator(&[]);
+        room.grab();
+        let p = &mut room.balls.active[0];
+        let emitter = Some(projectile_emitter(p.id));
+        if let Some(order) = order {
+            let orders = &mut room.scene.combine_balls.orders;
+            orders.push((entity_of(p.id), order));
+            if order == Order::Kill {
+                // A second queued command for the same object is stale.
+                orders.push((entity_of(p.id), order));
+            }
+        } else {
+            p.position.x = 17000.;
+        }
+        let mut stops = 0;
+        for _ in 0..200 {
+            room.tick(false, false);
+            stops += room
+                .scene
+                .sounds
+                .iter()
+                .filter(|s| {
+                    s.emitter == emitter
+                        && s.name.ends_with(".HoldingInPhysCannon")
+                        && s.patch == Some(PatchOp::Destroy)
+                })
+                .count();
+        }
+        assert_eq!(stops, 1, "{order:?}");
+        assert!(room.gun.physcannon.held.is_none(), "{order:?}");
+    }
+}
+
+#[test]
 fn a_held_ball_goes_off_after_eight_seconds_and_a_negative_time_brings_none() {
     for (time, balls) in [("-1", 0), ("4", 1)] {
         let mut room = Room::generator(&[("ballrespawntime", time)]);

@@ -81,7 +81,7 @@ pub fn activate_targets(
     let mut suppress = false;
     for (id, entity) in world.entities.iter().enumerate() {
         let state = &scene.states[id];
-        if state.killed {
+        if state.dead() {
             continue;
         }
         if !squeezed && entity.class() == "npc_combine_s" {
@@ -101,10 +101,7 @@ pub fn activate_targets(
             .get("spawnflags")
             .and_then(|f| f.parse::<u32>().ok())
             .unwrap_or(0);
-        // m_bEnabled is the "Enabled" keyfield; Enable/Disable/Toggle reach the scene
-        // state (an Enable input after "Enabled" "0" is not tracked: limitation).
-        let enabled = state.enabled && entity.get("Enabled") != Some("0");
-        if !enabled
+        if !state.enabled
             || squeezed && flags & SF_NOT_SQUEEZE != 0
             || !squeezed && flags & SF_NOT_THROWN != 0
         {
@@ -203,31 +200,31 @@ impl Inventory {
                 self.bugbait.next_primary = end;
                 self.bugbait.draw_back_finished = false;
             }
-        } else if primary && self.bugbait.next_primary < time {
-            // PrimaryAttack: haul back unless a redraw is pending.
-            if !self.bugbait.redraw {
+        } else if !self.bugbait.redraw && self.bugbait.next_primary < time {
+            // Neither button may replace the clip before its drawback or throw event.
+            if primary {
                 send(self, "ACT_VM_HAULBACK");
                 self.bugbait.idle_at = f64::INFINITY;
                 self.bugbait.next_primary = f64::INFINITY;
                 self.shots += 1;
+            } else if secondary && self.bugbait.next_secondary < time {
+                // SecondaryAttack: squeeze.
+                // EmitSound("Weapon_Bugbait.Splat") at the weapon (the player).
+                let at = self.squeeze_origin;
+                scene.sounds.push(crate::sounds::SoundRequest {
+                    origin: Some(at),
+                    .."Weapon_Bugbait.Splat".into()
+                });
+                let (suppress, _) = activate_targets(world, scene, None, at, true);
+                self.bugbait_events.push(BugBaitEvent {
+                    position: at,
+                    squeezed: true,
+                    call: !suppress,
+                    combine: Vec::new(),
+                });
+                let end = send(self, "ACT_VM_SECONDARYATTACK");
+                self.bugbait.next_secondary = end;
             }
-        } else if secondary && self.bugbait.next_secondary < time {
-            // SecondaryAttack: squeeze.
-            // EmitSound("Weapon_Bugbait.Splat") at the weapon (the player).
-            let at = self.squeeze_origin;
-            scene.sounds.push(crate::sounds::SoundRequest {
-                origin: Some(at),
-                .."Weapon_Bugbait.Splat".into()
-            });
-            let (suppress, _) = activate_targets(world, scene, None, at, true);
-            self.bugbait_events.push(BugBaitEvent {
-                position: at,
-                squeezed: true,
-                call: !suppress,
-                combine: Vec::new(),
-            });
-            let end = send(self, "ACT_VM_SECONDARYATTACK");
-            self.bugbait.next_secondary = end;
         }
         // m_bRedraw: once the viewmodel sequence has finished, Reload draws a new one.
         if self.bugbait.redraw
@@ -385,6 +382,125 @@ mod tests {
                 combine: vec![]
             }]
         );
+    }
+
+    #[test]
+    fn a_squeeze_cannot_interrupt_the_drawback_or_throw_event() {
+        use modkit_core::animation::{Clip, ClipEvent};
+
+        let mut world = World::default();
+        let weapons = bugbait();
+        let model = &weapons["weapon_bugbait"].viewmodel;
+        let rig = world.rigs.entry(format!("{model}#0")).or_default();
+        for (sequence, id) in [("act_vm_haulback", 3900), ("act_vm_throw", 3005)] {
+            rig.clips.insert(
+                sequence.into(),
+                Clip {
+                    events: vec![ClipEvent {
+                        cycle: 0.5,
+                        id,
+                        flags: 0,
+                        name: String::new(),
+                        options: String::new(),
+                    }],
+                    fps: 8.,
+                    looping: false,
+                    frames: vec![vec![]; 5],
+                    layer: Default::default(),
+                },
+            );
+        }
+        let mut scene = Scene::new(&world);
+        let mut inv = Inventory::default();
+        inv.give("weapon_bugbait", &weapons, 0.);
+        let mut step = |inv: &mut Inventory, time, primary, secondary| {
+            scene.time = time;
+            inv.set_attack_input(primary, secondary);
+            inv.tick(
+                &world,
+                &mut scene,
+                &weapons,
+                Vec3::ZERO,
+                primary || secondary,
+                0.015,
+            );
+        };
+        // Both half-second clips must reach their event at 0.25 s.
+        step(&mut inv, 1., true, false);
+        step(&mut inv, 1.125, true, true);
+        step(&mut inv, 1.25, false, false);
+        assert_eq!(inv.animation, "act_vm_throw");
+        step(&mut inv, 1.375, false, true);
+        step(&mut inv, 1.5, false, false);
+        assert!(std::mem::take(&mut inv.bugbait.pending_throw));
+        step(&mut inv, 1.875, false, true);
+        assert_eq!(inv.animation, "act_vm_draw");
+        assert!(!inv.bugbait.pending_throw);
+        assert!(inv.bugbait_events.is_empty());
+        step(&mut inv, 2.5, true, false);
+        assert_eq!(inv.animation, "act_vm_haulback");
+        assert_eq!(inv.shots, 2);
+    }
+
+    #[test]
+    fn thrown_targets_use_living_eyes_for_visibility_and_centers_for_range() {
+        let wall = modkit_core::Brush::cuboid(Vec3::new(49., -8., 0.), Vec3::new(51., 8., 66.), 1);
+        let mut world = World {
+            brushes: vec![wall],
+            ..Default::default()
+        };
+        let mut scene = Scene::new(&world);
+        let id = scene.spawn_entity(
+            &mut world,
+            modkit_core::Entity {
+                properties: vec![
+                    ("classname".into(), "npc_combine_s".into()),
+                    ("origin".into(), "100 0 0".into()),
+                ],
+            },
+        );
+        let physics = Physics::new(&world);
+        let targets =
+            |scene: &mut Scene, at| activate_targets(&world, scene, Some(&physics), at, false).1;
+        // Halfway to the eyes at 73, only the upper of these two rays clears 66.
+        let high = Vec3::Z * 64.;
+        assert_eq!(targets(&mut scene, high), vec![id]);
+        assert!(targets(&mut scene, Vec3::Z * 54.).is_empty());
+        // Exactly 150 from the center by the approximation, inside if measured to the eyes.
+        assert!(targets(&mut scene, high - Vec3::X * 36.).is_empty());
+        assert!(
+            activate_targets(&world, &mut scene, Some(&physics), high, true)
+                .1
+                .is_empty()
+        );
+        scene.states[id].corpse = true;
+        assert!(targets(&mut scene, high).is_empty());
+    }
+
+    #[test]
+    fn a_disabled_sensor_can_be_enabled_and_disable_itself_on_contact() {
+        let mut world = World::default();
+        let mut scene = Scene::new(&world);
+        let id = scene.spawn_entity(
+            &mut world,
+            modkit_core::Entity {
+                properties: vec![
+                    ("classname".into(), "point_bugbait".into()),
+                    ("radius".into(), "64".into()),
+                    ("Enabled".into(), "0".into()),
+                    ("spawnflags".into(), SF_SUPPRESS_CALL.to_string()),
+                    ("OnBaited".into(), "!self,Disable,,0,-1".into()),
+                ],
+            },
+        );
+        assert!(!activate_targets(&world, &mut scene, None, Vec3::ZERO, true).0);
+        scene.deliver_now(&world, id, "Enable", "");
+        assert!(activate_targets(&world, &mut scene, None, Vec3::ZERO, true).0);
+        scene.tick(&world, Vec3::ZERO, 0.015);
+        assert!(!activate_targets(&world, &mut scene, None, Vec3::ZERO, false).0);
+        scene.deliver_now(&world, id, "Toggle", "");
+        assert!(activate_targets(&world, &mut scene, None, Vec3::ZERO, false).0);
+        assert_eq!(scene.diagnostics.outputs_fired, 2);
     }
 
     #[test]

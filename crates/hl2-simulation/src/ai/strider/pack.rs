@@ -24,6 +24,8 @@ const POSES: [&str; 3] = ["body_height", "miniGunYaw", "miniGunPitch"];
 #[derive(Clone, Debug, Default)]
 pub struct Pack {
     pub walkers: BTreeMap<usize, Strider>,
+    /// Reused across ticks while the animation pass reads poses from the restored pack.
+    pub(in crate::ai) active: Vec<usize>,
     /// What the map told them since their last tick: (strider, input, parameter).
     pub inputs: Vec<(usize, String, String)>,
     /// How many of the world's entities it has looked at: more come at runtime.

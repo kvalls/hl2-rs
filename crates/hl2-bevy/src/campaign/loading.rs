@@ -367,8 +367,12 @@ pub(super) fn advance_reveal(
     let Some(reveal) = campaign.reveal.as_mut() else {
         return false;
     };
+    preserve_gameplay_request(&reveal.request, ui);
     if superseded(&reveal.request, ui) {
-        // The new request takes over in this poll. Leave its loading screen intact.
+        // The installed background already replaced the old game. Keep the
+        // incoming dialog intact even if its own load subsequently fails.
+        ui.source
+            .record_installed_background(&reveal.request.game, &reveal.request.map);
         campaign.reveal = None;
         return false;
     }
@@ -535,6 +539,47 @@ mod tests {
         assert!(!ui.source.is_background_loading());
     }
     #[test]
+    fn gameplay_reveal_preserves_the_modal_against_a_delayed_background_request() {
+        let mut sim = simulation();
+        let mut game = crate::gameplay::Gameplay::synthetic(Default::default());
+        let mut ui = ui_host::Console::new(Default::default());
+        ui.source.level_loaded_for_map("hl2", "background01", true);
+        let req = Request {
+            map: "next".into(),
+            ..request(false)
+        };
+        super::start(&req, &mut ui);
+        let mut campaign = crate::campaign::Campaign {
+            loaded_map: Some(hl2_ui::console::GameMap::new(&req.game, &req.map)),
+            ..Default::default()
+        };
+        super::hold_reveal(req, &mut campaign, &mut sim);
+        // A buffered command can arrive after the worker finishes, before the UI switches.
+        let effects = ui.source.submit("map_background background02");
+        sim.console_effects(&mut ui, &mut game, effects);
+        assert!(ui.background_request && ui.source.is_background_loading());
+        for _ in 0..super::MIN_REVEAL_FRAMES {
+            assert!(super::advance_reveal(
+                &mut campaign,
+                None,
+                &mut ui,
+                &mut sim,
+                None
+            ));
+            assert!(ui.source.modal_dialog_open() && !ui.source.is_background_loading());
+            assert!(ui.map_request.is_none() && !ui.background_request);
+        }
+        assert!(!super::advance_reveal(
+            &mut campaign,
+            None,
+            &mut ui,
+            &mut sim,
+            None
+        ));
+        assert_eq!(ui.source.loaded_map, campaign.loaded_map);
+        assert!(!sim.loading() && !ui.source.paused());
+    }
+    #[test]
     fn background_completion_preserves_newer_background_or_chapter_request() {
         for background in [true, false] {
             let mut ui = queued(background, "ep2", "ep2_outland_01");
@@ -698,6 +743,7 @@ mod tests {
         }
         super::hold_reveal(request(true), &mut campaign, &mut sim);
         let mut ui = queued(false, "hl2", "d1_trainstation_02");
+        ui.source.level_loaded_for_map("hl2", "previous", false);
         ui.source
             .start_loading_for_game("hl2", "d1_trainstation_02");
         assert!(!super::advance_reveal(
@@ -710,6 +756,11 @@ mod tests {
         assert!(campaign.reveal.is_none() && sim.loading());
         assert!(ui.source.modal_dialog_open());
         assert_eq!(ui.map_request.as_deref(), Some("d1_trainstation_02"));
+        assert_eq!(ui.source.loaded_map, campaign.loaded_map);
+        ui.source.loading_failed("bad replacement");
+        ui.source.escape();
+        ui.source.escape();
+        assert!(ui.source.background_level() && ui.source.paused());
     }
     #[test]
     fn rapid_switch_back_reuses_installed_background_and_finishes_loading() {

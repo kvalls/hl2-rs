@@ -103,36 +103,39 @@ impl Console {
     /// Ends the background transition due to a failure and dismisses the loading plaque.
     pub fn background_load_failed(&mut self, reason: &str) {
         self.background_transition.fail(reason);
-        if let Some(loading) = &mut self.loading_dialog {
-            loading.set_error(reason);
-        }
-        self.loading_dialog = None;
-        self.loading_progress.reset();
-        self.run_startup_commands();
+        self.finish_failed_load(true);
     }
 
     /// Ends the background transition if `game`'s `map` is the target, ignoring stale failures.
     pub fn background_load_failed_for_map(&mut self, game: &str, map: &str, reason: &str) {
-        if !self.background_transition.fail_map(game, map, reason) {
-            return;
+        if self.background_transition.fail_map(game, map, reason) {
+            self.finish_failed_load(true);
         }
-        self.loading_dialog = None;
-        self.loading_progress.reset();
+    }
+
+    fn finish_failed_load(&mut self, background: bool) {
+        // A failed first load has no world to resume. Keep a previously installed
+        // world's mode and identity when its replacement fails.
+        if self.loaded_map.is_none() {
+            self.background_level = true;
+        }
+        if background {
+            self.loading_dialog = None;
+            self.loading_progress.reset();
+        }
+        self.run_startup_commands();
     }
 
     /// Marks the active loading dialog as failed with the given error message.
     pub fn loading_failed(&mut self, error: &str) {
+        if self.is_background_loading() {
+            self.background_load_failed(error);
+            return;
+        }
         if let Some(loading) = &mut self.loading_dialog {
             loading.set_error(error);
-            if loading.is_background() {
-                self.background_transition.fail(error);
-                self.loading_dialog = None;
-                self.loading_progress.reset();
-            }
-        } else if self.background_transition.is_active() {
-            self.background_transition.fail(error);
         }
-        self.run_startup_commands();
+        self.finish_failed_load(false);
     }
 
     /// Clears the loading dialog once the level has completely loaded.

@@ -40,6 +40,103 @@ fn target_changes_replace_both_feet_and_eyes() {
 }
 
 #[test]
+fn a_visible_corpse_stops_being_a_target_before_the_next_think() {
+    let mut r = npc_rig(
+        "npc_metropolice",
+        &[("additionalequipment", "weapon_pistol")],
+    );
+    let player = player_at(-3000.);
+    r.ai.set_player_disposition(0, Some(Disposition::LI));
+    run(&mut r, 12, player);
+    // Populate the sight cache before registering a stationary target at runtime.
+    let target = entity(&[("classname", "npc_barnacle"), ("origin", "300 0 96")]);
+    let id = r.scene.spawn_entity(&mut r.world, target);
+    assert!(r.ai.add_actor(id, &r.world.entities[id]));
+    r.ai.set_player_disposition(id, Some(Disposition::HT));
+    run(&mut r, 20, player);
+    let mut ctx =
+        r.ai.context(0, &r.world, &r.scene, player, r.scene.time, 0.);
+    assert_eq!(ctx.enemy, Some((id, r.scene.states[id].origin)));
+    assert!(ctx.enemy_lkp.is_some());
+    let aim = |r: &mut Rig| {
+        r.ai.weapon_aim(0, (&r.world, &r.scene), player, r.scene.time)
+    };
+    let victim = |r: &Rig| {
+        let start = Vec3::Z * 72.;
+        r.ai.melee_victim(
+            0,
+            &r.world,
+            &r.scene,
+            start,
+            start + Vec3::X * 320.,
+            Vec3::ZERO,
+            Vec3::ZERO,
+        )
+    };
+    assert!(aim(&mut r).is_some());
+    assert_eq!(victim(&r), Some(id));
+    // As in the damage path, the body remains on screen while the actor dies.
+    r.scene.states[id].corpse = true;
+    assert!(r.scene.states[id].is_visible());
+    r.ai.update_target(&mut ctx, 0, &r.world, &r.scene, player);
+    assert_eq!((ctx.enemy, ctx.enemy_eye), (None, None));
+    assert_eq!((ctx.enemy_lkp, ctx.enemy_sees_me), (None, None));
+    assert!(aim(&mut r).is_none());
+    assert_eq!(victim(&r), None);
+    run(&mut r, 12, player);
+    let observer = &r.ai.actors[&0].npc;
+    assert_eq!(observer.enemy, None);
+    assert!(observer.enemies.find(Some(id)).is_none());
+    assert!(r.scene.states[id].is_visible());
+}
+
+#[test]
+fn a_stale_claw_target_cannot_expose_another_actor_behind_a_wall() {
+    // The animation event arrives before the next sensing pass clears the old target.
+    let hit = |enemy, corpse, wall: bool| {
+        let mut world = World {
+            entities: vec![
+                entity(&[("classname", "npc_zombie"), ("origin", "0 0 0")]),
+                entity(&[("classname", "npc_cscanner"), ("origin", "64 0 36")]),
+                entity(&[("classname", "npc_metropolice"), ("origin", "52 0 0")]),
+            ],
+            ..Default::default()
+        };
+        if wall {
+            world.brushes.push(modkit_core::Brush::cuboid(
+                Vec3::new(22., -32., 0.),
+                Vec3::new(26., 32., 96.),
+                1,
+            ));
+        }
+        let mut scene = Scene::new(&world);
+        let physics = Physics::new(&world);
+        let mut ai = AiRuntime::new(&world, None);
+        ai.relationship_overrides.insert((0, 2), Disposition::HT);
+        let actor = ai.actors.get_mut(&0).unwrap();
+        actor.npc.enemy = enemy;
+        actor.class.requests_mut().push(CopRequest::Claw {
+            start: Vec3::Z * center_z(&world, 0),
+            forward: Vec3::X,
+            punch: Vec3::ZERO,
+            impulse: Vec3::ZERO,
+            reach: zombie::CLAW_REACH,
+            bite: false,
+            damage: None,
+        });
+        scene.states[1].corpse = corpse;
+        ai.apply_requests(0, &world, &mut scene, &physics, player_at(-500.));
+        ai.melee_hits.first().map(|h| h.victim)
+    };
+    assert_eq!(hit(Some(1), false, false), Some(2));
+    assert_eq!(hit(Some(1), false, true), None);
+    assert_eq!(hit(Some(1), true, true), None);
+    assert_eq!(hit(Some(99), true, true), None);
+    // A genuinely untargeted event is still free to hit an actor in the open.
+    assert_eq!(hit(None, true, false), Some(2));
+}
+
+#[test]
 fn a_standing_player_sees_high_eyes_over_a_low_wall() {
     let mut world = world();
     world.brushes.push(modkit_core::Brush::cuboid(

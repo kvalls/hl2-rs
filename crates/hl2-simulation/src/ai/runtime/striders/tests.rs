@@ -65,16 +65,51 @@ fn a_script_sends_it_down_the_street_and_the_last_corner_takes_it_away() {
     assert!(r.scene.states[id].killed);
 }
 
-/// d1_trainstation_02's other scanner crosses its way now and then.
-#[test]
-fn it_stands_before_a_flyer_in_its_way_and_goes_on_later() {
+fn with_flyer() -> Rig {
     let mut world = street();
     world.entities.push(entity(&[
         ("classname", "npc_cscanner"),
         ("targetname", "zippy"),
         ("origin", "250 0 490"),
     ]));
-    let mut r = Rig::new(world);
+    Rig::new(world)
+}
+
+#[test]
+fn a_corpse_neither_blocks_the_path_nor_keeps_walking() {
+    let mut r = with_flyer();
+    let (id, other) = (r.named("strider"), r.named("zippy"));
+    r.scene.send(r.named("walk"), "StartSchedule", "");
+    for _ in 0..150 {
+        r.run(0.015, |_| {});
+        if r.scene.states[id].origin.x > 0. {
+            break;
+        }
+    }
+    let at = r.scene.states[id].origin;
+    assert!(at.x > 0.);
+    let stage = Stage {
+        world: &r.world,
+        physics: &r.physics,
+        player: r.player,
+    };
+    r.scene.states[other].origin = at + Vec3::X * 50.;
+    let clear = |scene: &Scene| stage.clear(scene, &r.ai.actors, (at, at + Vec3::X));
+    assert!(clear(&r.scene).is_finite());
+    r.scene.states[other].corpse = true;
+    assert_eq!(clear(&r.scene), f32::INFINITY);
+
+    r.scene.states[id].corpse = true;
+    let before = r.scene.parts.striders.walkers[&id].next_think;
+    r.run(0.4, |_| {});
+    assert_eq!(r.scene.states[id].origin, at);
+    assert_eq!(r.scene.parts.striders.walkers[&id].next_think, before);
+}
+
+/// d1_trainstation_02's other scanner crosses its way now and then.
+#[test]
+fn it_stands_before_a_flyer_in_its_way_and_goes_on_later() {
+    let mut r = with_flyer();
     let (id, other) = (r.named("strider"), r.named("zippy"));
     r.scene.send(r.named("walk"), "StartSchedule", "");
     let mut after = |seconds: f64, y: f32| {
@@ -132,9 +167,7 @@ fn legs() -> Skeleton {
     }
 }
 
-/// Its feet come down in every round of the walk, not in the first alone.
-#[test]
-fn every_round_of_its_walk_is_heard() {
+fn walking_rig() -> Rig {
     let model = "models/combine_strider.mdl";
     let mut world = street();
     world.entities[0]
@@ -158,6 +191,38 @@ fn every_round_of_its_walk_is_heard() {
     world.rigs.insert(key, legs());
     let mut r = Rig::new(world);
     r.scene.send(r.named("walk"), "StartSchedule", "");
+    r
+}
+
+#[test]
+fn showing_an_actor_does_not_emit_hidden_animation_events() {
+    let mut r = walking_rig();
+    let id = r.named("strider");
+    // Hide immediately after a known footfall. A full hidden loop must
+    // not replay both missed steps when visibility returns.
+    let heard_step = |r: &Rig| r.heard.iter().any(|s| s.name == "NPC_Strider.Footstep");
+    for _ in 0..200 {
+        r.run(0.015, |_| {});
+        if heard_step(&r) {
+            break;
+        }
+    }
+    assert!(heard_step(&r));
+    assert_eq!(r.scene.states[id].animation, "walk");
+    r.scene.states[id].visible = false;
+    r.run(2.1, |_| {});
+    r.scene.states[id].visible = true;
+    r.heard.clear();
+    r.run(0.015, |_| {});
+    assert!(!heard_step(&r));
+    r.run(1.1, |_| {});
+    assert!(heard_step(&r));
+}
+
+/// Its feet come down in every round of the walk, not in the first alone.
+#[test]
+fn every_round_of_its_walk_is_heard() {
+    let mut r = walking_rig();
     let mut steps = Vec::new();
     r.run(8., |r| {
         let step = |s: &&SoundRequest| s.name == "NPC_Strider.Footstep";

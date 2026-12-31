@@ -768,6 +768,76 @@ mod tests {
     }
 
     #[test]
+    fn world_exit_stops_only_started_missile_sounds_and_notifies_owners() {
+        use crate::apc::{
+            missile::{Launch, Plan},
+            yard::Rocket,
+        };
+
+        for (start, ignited) in [(0.015, false), (0.3, true)] {
+            let from = Vec3::X * 16383.;
+            let velocity = Vec3::X * 300.;
+            let (mut shots, mut scene, world) = missile(from, velocity, 0.3);
+            let mut physics = Physics::new(&world);
+            let emitter = Some(crate::sounds::projectile_emitter(shots.active[0].id));
+            // The second projectile has the same kind but never starts this sound.
+            scene.parts.apcs.rockets.push(Rocket {
+                apc: 7,
+                from: Vec3::X * 16385.,
+                launch: Launch {
+                    velocity,
+                    plan: Plan::Homes,
+                    target: None,
+                    hints: Default::default(),
+                },
+            });
+            for tick in 0..3 {
+                scene.time = start + f64::from(tick) * 0.015;
+                shots.tick(&world, &mut scene, &mut physics, Vec3::ZERO, false, 0.015);
+            }
+            assert!(shots.active.is_empty());
+            assert!(shots.effects.is_empty());
+            assert_eq!(shots.diagnostics.out_of_world, 2);
+            assert_eq!(shots.missile_events, [MissileEvent::Removed]);
+            assert_eq!(shots.npc_missiles_died, [7]);
+            let cues: Vec<_> = scene
+                .sounds
+                .iter()
+                .filter(|s| s.name == "Missile.Ignite")
+                .map(|s| (s.emitter, s.stop))
+                .collect();
+            if ignited {
+                assert_eq!(cues, [(emitter, false), (emitter, true)]);
+            } else {
+                assert!(cues.is_empty(), "{cues:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn impact_before_ignition_sends_no_sound_stop() {
+        let (mut shots, mut scene, world) = missile(Vec3::ZERO, Vec3::X * 300., 0.);
+        let mut physics = Physics::new(&world);
+        physics
+            .colliders
+            .insert(ColliderBuilder::cuboid(0.025, 1., 1.).translation(Vec3::X * 0.5));
+        physics.tick(0.015);
+        for tick in 1..=5 {
+            scene.time = f64::from(tick) * 0.015;
+            shots.tick(
+                &world,
+                &mut scene,
+                &mut physics,
+                Vec3::splat(9999.),
+                false,
+                0.015,
+            );
+        }
+        assert_eq!(shots.missile_events, [MissileEvent::Died]);
+        assert!(!scene.sounds.iter().any(|s| s.name == "Missile.Ignite"));
+    }
+
+    #[test]
     fn missile_ignores_walls_during_the_grace_period_then_explodes_with_200_damage() {
         let (mut projectiles, _, _) = missile(Vec3::ZERO, Vec3::new(300., 0., 128.), 0.3);
         let world = World {

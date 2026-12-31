@@ -840,13 +840,8 @@ impl AiRuntime {
                 };
                 let npc_class = world.entities.get(id).map_or("", |e| e.class());
                 // The enemy's WorldSpaceCenter, where AE_ZOMBIE_SWATITEM sends the object.
-                let swat_target = self.actors[&id].npc.enemy.map(|e| {
-                    if e == PLAYER {
-                        player.center()
-                    } else {
-                        scene.states[e].origin + Vec3::Z * center_z(world, e)
-                    }
-                });
+                let enemy = self.actors[&id].npc.enemy;
+                let swat_target = context::enemy_center(enemy, world, scene, player);
                 let actor = self.actors.get_mut(&id).expect("actor");
                 let AiActor {
                     npc,
@@ -1124,7 +1119,7 @@ impl AiRuntime {
                 .chain(seen_npcs.iter().map(|&(e, _)| e))
                 .chain(actor.damaged_by)
                 .filter(|&e| e != PLAYER)
-                .filter(|&e| scene.states.get(e).is_some_and(|s| s.is_visible()))
+                .filter(|&e| context::living(scene, e).is_some_and(|s| s.is_visible()))
                 .map(|e| {
                     let class = self.npc_class(world, e, precriminal);
                     (
@@ -1259,7 +1254,7 @@ impl AiRuntime {
         // (unless liked); ChooseEnemy weighs it.
         if let Some(attacker) = actor.damaged_by.take() {
             actor.npc.conditions.set(COND_LIGHT_DAMAGE);
-            if let Some(state) = scene.states.get(attacker).filter(|s| !s.killed) {
+            if let Some(state) = context::living(scene, attacker) {
                 if attacker_disposition != Some(Disposition::LI) {
                     actor
                         .npc
@@ -1286,7 +1281,7 @@ impl AiRuntime {
                 if e == PLAYER {
                     player.dead
                 } else {
-                    scene.states.get(e).is_none_or(|s| s.killed)
+                    context::living(scene, e).is_none()
                 }
             },
         );
@@ -1315,7 +1310,7 @@ impl AiRuntime {
             };
             let initial = actor.npc.enemy;
             let went_null = initial.is_some_and(|e| {
-                e != PLAYER && scene.states.get(e).is_none_or(|s| !s.is_visible())
+                e != PLAYER && context::living(scene, e).is_none_or(|s| !s.is_visible())
             });
             let eluded = went_null
                 || initial
@@ -1572,13 +1567,8 @@ impl AiRuntime {
             // position (2D within 48 units) without seeing it: the enemy eluded me
             // (MarkEnemyAsEluded; the next ChooseEnemy drops it with COND_LOST_ENEMY).
             // An unreachable enemy (on the node network) raises COND_ENEMY_UNREACHABLE.
-            let enemy_position = if enemy == PLAYER {
-                player.feet
-            } else {
-                scene.states[enemy].origin
-            };
             let on_network = controller.graph().is_some_and(|g| !g.nodes.is_empty());
-            let unreachable = on_network && actor.npc.is_unreachable(enemy, enemy_position, now);
+            let unreachable = on_network && actor.npc.is_unreachable(enemy, t_feet, now);
             if unreachable {
                 actor.npc.conditions.set(COND_ENEMY_UNREACHABLE);
             }

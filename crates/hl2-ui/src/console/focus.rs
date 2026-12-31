@@ -261,6 +261,10 @@ impl Console {
 
     pub fn paused(&self) -> bool {
         self.mode != Mode::Gameplay
+            || self
+                .loading_dialog
+                .as_ref()
+                .is_some_and(|l| !l.is_background() && l.is_failed())
     }
 
     /// Escape went down. When it would close a dialog with a close or Cancel button, that

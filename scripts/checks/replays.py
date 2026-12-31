@@ -2979,6 +2979,17 @@ class ThreadOutput:
         getattr(self.local, "handle", self.console).flush()
 
 
+def check_status(check: Check, ok: bool, why: str) -> tuple[str, str]:
+    """Keep passing trace checks separate from actually reaching a map exit."""
+    if not ok:
+        return "FAIL", why
+    if check.group == "walks":
+        reason = walks.UNFINISHED.get(check.name.removeprefix("walk_"))
+        if reason:
+            return "PART", f"known early stop, {reason}"
+    return "ok", ""
+
+
 def run_check(check: Check, output: ThreadOutput) -> tuple[bool, str, float, set, set]:
     begin = time.time()
     SETTINGS.path = OUT / "settings" / check.name / "hl2-config.json"
@@ -3001,7 +3012,8 @@ def run_check(check: Check, output: ThreadOutput) -> tuple[bool, str, float, set
         finally:
             del output.local.handle
     seconds = time.time() - begin
-    print(f"  {'ok  ' if ok else 'FAIL'}  {check.name:38} {check.category:8} {seconds:5.0f} s  {why}".rstrip())
+    status, note = check_status(check, ok, why)
+    print(f"  {status:4}  {check.name:38} {check.category:8} {seconds:5.0f} s  {note}".rstrip())
     return ok, why, seconds, passes.USED.files, passes.USED.about
 
 

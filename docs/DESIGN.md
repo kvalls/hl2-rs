@@ -7083,3 +7083,34 @@ still drawn with the HUD.
    rules until the render pipeline can show the installed background. Reuse the host's bounded
    loading mechanism. Check startup, later transitions and failure recovery, including a capture
    that can distinguish a rendered scene from two blank frames.
+
+## Session 103 · Cleanup of short-lived projectiles and actor state
+
+The projectile tick snapshots physics handles before a projectile can create its first body.
+A projectile that also disappears on that tick can therefore leave a collider behind. Record the
+handles of removed objects after stepping each one. Release those handles after the entire pass
+so simultaneous queries see the same physics world. Keep the survivor order, damage and trigger
+timing unchanged. Reuse the active allocation and avoid repeated water probes. Check first-tick
+contact, two concurrent bodies, normal expiry, world exit, looping audio and frozen clocks.
+
+Audit existing actor state for stale references when the target dies, a command is canceled or a
+projectile input is interrupted. Exercise the current consumers with synthetic state and installed
+tests. Keep independent simulations and live dispatch separate in the report. Validate with the
+full workspace checks and one packaged regression group at a time.
+
+## Session 103 · Failed loads and overlapping requests
+
+Keep the current gameplay request authoritative from worker start through the last warmup frame.
+Dismiss a failed background plaque and release queued startup commands only for the current
+request. With no installed level there is no gameplay to resume. Keep a prior level intact and
+pause it behind a failed gameplay dialog until dismissal. Test stale and matching failures,
+Escape on a first-load failure, a retry, and a late menu request during a gameplay reveal.
+
+## Session 103 · Named gaze in route tests
+
+The route walker aims at the same fixed height for all named actors. A sight check now uses
+the actor's standing eye offset. Keep the existing movement, pickup and combat targets, but
+use the shared eye position when a route explicitly tells the walker to look at an NPC.
+Exercise this distinction with a synthetic actor, compare the unchanged station 06 route
+on the preceding and current builds and repeat the full route group. Leave timeouts, trigger
+logic, fixture acceptance and hand-authored coordinates unchanged.

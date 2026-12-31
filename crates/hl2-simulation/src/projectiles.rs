@@ -487,157 +487,162 @@ impl Projectiles {
         self.effects
             .retain(|effect| scene.time - effect.at <= effect.duration());
         let mut damage = Vec::new();
-        let mut survivors = Vec::with_capacity(self.active.len());
-        let bodies: Vec<_> = self.active.iter().filter_map(|p| p.body).collect();
-        for mut projectile in std::mem::take(&mut self.active) {
-            projectile.previous_position = projectile.position;
-            if projectile.position.abs().max_element() > 16384. {
-                self.left_world(&projectile, scene);
-                continue;
+        let mut active = std::mem::take(&mut self.active);
+        let mut retired = Vec::new();
+        active.retain_mut(|projectile| {
+            let alive = self.advance_projectile(
+                projectile,
+                (world, scene, physics),
+                (player_feet, player_ducked),
+                dt,
+                &mut damage,
+            );
+            if !alive {
+                // A projectile can acquire its first body and hit something on the same tick.
+                retired.extend(projectile.body);
             }
-            if projectile.expires_at.is_some_and(|end| scene.time >= end) {
-                self.ball_explosion(&projectile, scene, true);
-                continue;
-            }
-            let mut alive = true;
-            // A grenade's detonation this tick: its blast normal.
-            let mut detonated = None;
-            match projectile.kind {
-                ProjectileKind::SmgGrenade => {
-                    // FLYGRAVITY applies half of its 400-unit gravity before the
-                    // move and half after. Stock Spawn starts live immediately.
+            alive
+        });
+        // Keep the collision world unchanged for the rest of the batch.
+        for body in retired {
+            physics.remove_body(body);
+        }
+        self.keep(active, scene);
+        self.diagnostics.damage_events += damage.len() as u64;
+        damage
+    }
+
+    /// Return whether this projectile survives the current tick.
+    fn advance_projectile(
+        &mut self,
+        projectile: &mut Projectile,
+        (world, scene, physics): (&World, &mut Scene, &mut Physics),
+        player: (Vec3, bool),
+        dt: f32,
+        damage: &mut Vec<Damage>,
+    ) -> bool {
+        projectile.previous_position = projectile.position;
+        if projectile.position.abs().max_element() > 16384. {
+            self.left_world(projectile, scene);
+            return false;
+        }
+        if projectile.expires_at.is_some_and(|end| scene.time >= end) {
+            self.ball_explosion(projectile, scene, true);
+            return false;
+        }
+        let normal = match projectile.kind {
+            ProjectileKind::SmgGrenade => {
+                // FLYGRAVITY applies half of its 400-unit gravity before the
+                // move and half after. Stock Spawn starts live immediately.
+                projectile.velocity.z -= 200. * dt;
+                let end = projectile.position + projectile.velocity * dt;
+                if let Some(hit) = physics.projectile_sweep(
+                    projectile.position,
+                    end,
+                    ProjectileHull::Box(Vec3::splat(3.)),
+                    &[],
+                ) {
+                    projectile.position = hit.position;
+                    Some(hit.normal)
+                } else {
+                    projectile.position = end;
                     projectile.velocity.z -= 200. * dt;
-                    let end = projectile.position + projectile.velocity * dt;
-                    if let Some(hit) = physics.projectile_sweep(
-                        projectile.position,
-                        end,
-                        ProjectileHull::Box(Vec3::splat(3.)),
-                        &[],
-                    ) {
-                        projectile.position = hit.position;
-                        detonated = Some(hit.normal);
-                    } else {
-                        projectile.position = end;
-                        projectile.velocity.z -= 200. * dt;
-                        projectile.angles += projectile.angular_velocity * dt;
-                    }
-                }
-                ProjectileKind::FragGrenade => {
-                    let (frag_alive, frag_detonated) =
-                        detonation::frag_tick(&mut projectile, world, scene, physics, dt);
-                    alive = frag_alive;
-                    detonated = frag_detonated;
-                }
-                ProjectileKind::CrossbowBolt => {
-                    let outcome = crate::weapon_crossbow::bolt_tick(
-                        &mut projectile,
-                        world,
-                        scene,
-                        physics,
-                        dt,
-                        &mut damage,
-                    );
-                    alive = outcome.alive;
-                    if let Some(hit) = outcome.impact {
-                        self.impacts.push(hit);
-                    }
-                    if let Some((origin, direction)) = outcome.stuck {
-                        // The BoltImpact effect: StickRagdollNow pins a ragdoll in front
-                        // of the wall point, then CreateCrossbowBolt.
-                        scene.ragdoll_impacts.push(crate::ragdolls::Impact::Bolt {
-                            origin,
-                            direction,
-                            retried: false,
-                        });
-                        crate::weapon_crossbow::stick(&mut self.stuck_bolts, origin, direction);
-                    }
-                    for (kind, at) in [
-                        (EffectKind::BoltGlow, outcome.glow),
-                        (EffectKind::Sparks, outcome.sparks),
-                    ] {
-                        if let Some(position) = at {
-                            self.effect(Effect {
-                                id: 0,
-                                magnitude: 0.,
-                                kind,
-                                position,
-                                normal: Vec3::Z,
-                                at: scene.time,
-                                radius: 0.,
-                            });
-                        }
-                    }
-                }
-                ProjectileKind::RpgMissile => {
-                    let world = (world, &mut *scene, &mut *physics);
-                    let player = (player_feet, player_ducked);
-                    alive = self.tick_missile(&mut projectile, world, player, dt, &mut damage);
-                }
-                ProjectileKind::BugBait => {
-                    if let Some(at) =
-                        crate::weapon_bugbait::bait_tick(&mut projectile, physics, scene.time, dt)
-                    {
-                        self.detonate_bugbait(
-                            at,
-                            projectile.velocity.normalize_or_zero(),
-                            world,
-                            scene,
-                            physics,
-                        );
-                        alive = false;
-                    }
-                }
-                ProjectileKind::ChopperBomb => {
-                    let world = (world, &mut *scene, &mut *physics);
-                    let player = (player_feet, player_ducked);
-                    alive = !self.tick_bomb(&mut projectile, world, player, dt, &mut damage);
-                }
-                ProjectileKind::PathMissile | ProjectileKind::Homer => {
-                    detonated = launcher::tick(
-                        &mut projectile,
-                        world,
-                        scene,
-                        physics,
-                        (player_feet, player_ducked),
-                        dt,
-                    );
-                }
-                ProjectileKind::CombineBall => {
-                    alive = self.ball_tick(
-                        &mut projectile,
-                        scene,
-                        balls::BallTick {
-                            world,
-                            physics,
-                            player: (player_feet, player_ducked),
-                            dt,
-                        },
-                        &mut damage,
-                    );
+                    projectile.angles += projectile.angular_velocity * dt;
+                    None
                 }
             }
-            if let Some(normal) = detonated {
-                self.detonate_grenade(
-                    (&projectile, normal),
+            ProjectileKind::FragGrenade => {
+                let (alive, normal) = detonation::frag_tick(projectile, world, scene, physics, dt);
+                if normal.is_none() {
+                    return alive;
+                }
+                normal
+            }
+            ProjectileKind::CrossbowBolt => {
+                return self.advance_bolt(projectile, world, scene, physics, dt, damage);
+            }
+            ProjectileKind::RpgMissile => {
+                return self.tick_missile(projectile, (world, scene, physics), player, dt, damage);
+            }
+            ProjectileKind::BugBait => {
+                let Some(at) =
+                    crate::weapon_bugbait::bait_tick(projectile, physics, scene.time, dt)
+                else {
+                    return true;
+                };
+                self.detonate_bugbait(
+                    at,
+                    projectile.velocity.normalize_or_zero(),
                     world,
                     scene,
                     physics,
-                    (player_feet, player_ducked),
-                    &mut damage,
                 );
-            } else if alive {
-                survivors.push(projectile);
+                return false;
+            }
+            ProjectileKind::ChopperBomb => {
+                return !self.tick_bomb(projectile, (world, scene, physics), player, dt, damage);
+            }
+            ProjectileKind::PathMissile | ProjectileKind::Homer => {
+                launcher::tick(projectile, world, scene, physics, player, dt)
+            }
+            ProjectileKind::CombineBall => {
+                let tick = balls::BallTick {
+                    world,
+                    physics,
+                    player,
+                    dt,
+                };
+                return self.ball_tick(projectile, scene, tick, damage);
+            }
+        };
+        if let Some(normal) = normal {
+            self.detonate_grenade((projectile, normal), world, scene, physics, player, damage);
+            return false;
+        }
+        true
+    }
+
+    fn advance_bolt(
+        &mut self,
+        projectile: &mut Projectile,
+        world: &World,
+        scene: &mut Scene,
+        physics: &mut Physics,
+        dt: f32,
+        damage: &mut Vec<Damage>,
+    ) -> bool {
+        let outcome =
+            crate::weapon_crossbow::bolt_tick(projectile, world, scene, physics, dt, damage);
+        if let Some(hit) = outcome.impact {
+            self.impacts.push(hit);
+        }
+        if let Some((origin, direction)) = outcome.stuck {
+            // The BoltImpact effect: StickRagdollNow pins a ragdoll in front
+            // of the wall point, then CreateCrossbowBolt.
+            scene.ragdoll_impacts.push(crate::ragdolls::Impact::Bolt {
+                origin,
+                direction,
+                retried: false,
+            });
+            crate::weapon_crossbow::stick(&mut self.stuck_bolts, origin, direction);
+        }
+        for (kind, at) in [
+            (EffectKind::BoltGlow, outcome.glow),
+            (EffectKind::Sparks, outcome.sparks),
+        ] {
+            if let Some(position) = at {
+                self.effect(Effect {
+                    id: 0,
+                    magnitude: 0.,
+                    kind,
+                    position,
+                    normal: Vec3::Z,
+                    at: scene.time,
+                    radius: 0.,
+                });
             }
         }
-        // Removed projectiles (detonated, out of the world) release their bodies.
-        for body in bodies {
-            if !survivors.iter().any(|p| p.body == Some(body)) {
-                physics.remove_body(body);
-            }
-        }
-        self.keep(survivors, scene);
-        self.diagnostics.damage_events += damage.len() as u64;
-        damage
+        outcome.alive
     }
 }
 /// World::model_physics key of the frag model (skin 0).

@@ -14,7 +14,16 @@ const OUTPUTS: [&str; 5] = [
 
 #[test]
 fn an_npc_reports_its_hits_once_a_tick_and_whether_the_player_dealt_them() {
-    let mut properties = vec![("classname".to_owned(), "npc_metropolice".to_owned())];
+    check_damage_outputs("npc_metropolice");
+}
+
+#[test]
+fn queued_hits_cannot_kill_a_visible_corpse_twice() {
+    check_damage_outputs("npc_barnacle");
+}
+
+fn check_damage_outputs(class: &str) {
+    let mut properties = vec![("classname".to_owned(), class.to_owned())];
     // Each output goes to a target of its own name, far ahead.
     let far = |output: &str| (output.to_owned(), format!("{output},Trigger,,1000,-1"));
     properties.extend(OUTPUTS.map(far));
@@ -47,5 +56,9 @@ fn an_npc_reports_its_hits_once_a_tick_and_whether_the_player_dealt_them() {
     assert_eq!(hit(&[0.1, 0.1], Attacker::Player), OUTPUTS[..3]);
     assert_eq!(hit(&[0.1], Attacker::None), OUTPUTS[..1]);
     assert_eq!(hit(&[0.3], Attacker::Player), OUTPUTS[..4], "40 % left");
-    assert_eq!(hit(&[1.], Attacker::Player), OUTPUTS);
+    assert_eq!(hit(&[1., 1.], Attacker::Player), OUTPUTS);
+    assert!(hit(&[1.], Attacker::Player).is_empty());
+    assert_eq!(inventory.kills, 1);
+    assert_eq!(npc_health(&scene, &world.entities[0], 0), 0.);
+    assert_eq!(scene.states[0].is_visible(), class == "npc_barnacle");
 }

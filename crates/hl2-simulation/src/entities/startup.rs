@@ -311,7 +311,8 @@ impl Scene {
             speed,
         } = Motion::of(world, e, flags);
         let outputs = entity_outputs(e, diagnostics);
-        let enabled = e.get("StartDisabled") != Some("1") && e.get("startdisabled") != Some("1");
+        let enabled = e.get("StartDisabled") != Some("1")
+            && (e.class() != "point_bugbait" || e.get("Enabled") != Some("0"));
         let mut s = State {
             origin: e.origin(),
             rotation: base_rotation,

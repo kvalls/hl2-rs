@@ -187,6 +187,13 @@ impl Console {
         self.run_startup_commands();
     }
 
+    /// Remember the world under the loading cover without closing a newer dialog
+    /// or running startup commands. A failed replacement returns to this world.
+    pub fn record_installed_background(&mut self, game: &str, map: &str) {
+        self.loaded_map = Some(GameMap::new(game, map));
+        self.background_level = true;
+    }
+
     /// Completes loading `game`'s `map`. Ignores stale background completions.
     pub fn level_loaded_for_map(&mut self, game: &str, map: &str, background: bool) {
         if background
@@ -195,8 +202,10 @@ impl Console {
         {
             return;
         }
-        self.loaded_map = Some(GameMap::new(game, map));
-        if !background {
+        if background {
+            self.record_installed_background(game, map);
+        } else {
+            self.loaded_map = Some(GameMap::new(game, map));
             // Saved now, not on the way back to the menu, so quitting mid-game still starts
             // over this chapter's background.
             self.remember_chapter_background();

@@ -209,6 +209,68 @@ mod game_ui_tests {
     }
 
     #[test]
+    fn only_a_matching_background_failure_releases_startup_commands() {
+        let mut console = Console::default();
+        console.start_background_loading("hl2", "background01");
+        console.queue_startup_commands(vec!["showconsole".into()]);
+        console.background_load_failed_for_map("other", "background01", "stale");
+        assert!(console.is_background_loading() && console.startup_pending());
+        assert!(!console.console_open());
+        console.background_load_failed_for_map("hl2", "background01", "decode failed");
+        assert!(!console.is_background_loading() && !console.startup_pending());
+        assert!(console.console_open());
+    }
+
+    #[test]
+    fn escape_after_a_failed_first_background_cannot_enter_an_empty_world() {
+        for worker_started in [true, false] {
+            let mut console = Console::default();
+            console.start_background_loading("hl2", "background01");
+            if worker_started {
+                console.background_load_failed_for_map("hl2", "background01", "decode failed");
+            } else {
+                console.loading_failed("worker unavailable");
+            }
+            assert!(console.loaded_map.is_none());
+            assert!(!console.is_loading());
+            console.escape_pressed();
+            console.escape_released();
+            assert_eq!(console.mode(), Mode::MainMenu);
+        }
+    }
+
+    #[test]
+    fn a_bad_first_map_leaves_no_game_to_resume() {
+        let mut console = Console::default();
+        console.start_loading_for_game("hl2", "missing");
+        console.loading_failed("missing map");
+        assert!(console.paused());
+        console.escape();
+        assert!(!console.modal_dialog_open());
+        console.escape();
+        console.submit("gameui_hide");
+        assert_eq!(console.mode(), Mode::MainMenu);
+        assert!(console.loaded_map.is_none());
+    }
+
+    #[test]
+    fn a_failed_level_change_keeps_gameplay_paused_until_a_retry_succeeds() {
+        let mut console = Console::default();
+        console.level_loaded_for_map("hl2", "current", false);
+        console.start_level_change("hl2", "next");
+        console.loading_failed("decode failed");
+        assert!(console.modal_dialog_open() && !console.is_loading());
+        assert!(console.paused());
+        console.escape();
+        assert!(!console.modal_dialog_open() && console.paused());
+        assert_eq!(console.loaded_map.as_ref().unwrap().map, "current");
+        console.start_loading_for_game("hl2", "next");
+        console.level_loaded_for_map("hl2", "next", false);
+        assert!(!console.modal_dialog_open() && !console.paused());
+        assert_eq!(console.loaded_map.as_ref().unwrap().map, "next");
+    }
+
+    #[test]
     fn a_level_change_draws_no_loading_screen_until_it_fails() {
         let mut console = Console::default();
         console.canvas.resize(1280., 720.);

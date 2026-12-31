@@ -295,7 +295,8 @@ impl super::Simulation {
             velocity: self.player.velocity,
             yaw: self.yaw.to_degrees(),
             pitch: self.pitch.to_degrees(),
-            place_of: &|name| self.place_of(game, name),
+            place_of: &|name| self.place_of(game, name, false),
+            look_at: &|name| self.place_of(game, name, true),
             foes: &foes,
             hidden: &hidden,
             floor: &floor,
@@ -424,8 +425,13 @@ impl super::Simulation {
         }
     }
 
-    /// Where a person looks at an entity (by name or class): an NPC's face, else its origin.
-    fn place_of(&self, game: &crate::gameplay::Gameplay, name: &str) -> Option<glam::Vec3> {
+    /// Only explicit gaze uses the same eye position as the script sight tests.
+    fn place_of(
+        &self,
+        game: &crate::gameplay::Gameplay,
+        name: &str,
+        gaze: bool,
+    ) -> Option<glam::Vec3> {
         let entities = game.world.entities.iter().zip(&game.scene.states);
         let (id, class) = entities.enumerate().find_map(|(id, (entity, state))| {
             let named = entity.get("targetname");
@@ -433,6 +439,9 @@ impl super::Simulation {
                 named.is_some_and(|n| n.eq_ignore_ascii_case(name)) || entity.class() == name;
             (fits && !state.dead()).then(|| (id, entity.class()))
         })?;
+        if gaze && class.starts_with("npc_") {
+            return Some(game.scene.states[id].origin + glam::Vec3::Z * ai_hull::eye_height(class));
+        }
         let origin = self.physics.entity_pose(id).map(|pose| pose.0);
         let height = if class.starts_with("npc_") { 62. } else { 0. };
         Some(origin.unwrap_or(game.scene.states[id].origin) + glam::Vec3::Z * height)
