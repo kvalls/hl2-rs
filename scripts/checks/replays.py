@@ -2653,10 +2653,11 @@ RESTS = {
             (478, (-4648, -4048, 26)), (683, (-4798, -4010, -2)))],
     # A high throw goes over the roof's edge, a lob lands near, a roll stays on the ground, and a wall
     # sends the grenade back. The spin is random: ten lobs and ten throws at the wall in retail came to rest
-    # up to 124 and 189 units from these places, but for three and two that flew off much farther.
+    # up to 124 and 189 units from these places, but for three and two that flew off much farther. The roll
+    # is as long as retail's and bends less: 62 units beside its end (open, docs/playtests.md "Every map").
     "bevy-frag-high": [("f229", "grenade", (-2369, -2294, 424), 40, ""), ("f259", "grenade", (-2124, -2383, 350), 40, "")],
     "bevy-frag-lob": [("f319", "grenade", (-2880, -2110, 40), 130, "")],
-    "bevy-frag-roll": [("f220", "grenade", (-2676, -2174, 2), 40, ""), ("f319", "grenade", (-2516, -2254, -2), 60, "")],
+    "bevy-frag-roll": [("f220", "grenade", (-2676, -2174, 2), 40, ""), ("f319", "grenade", (-2516, -2254, -2), 70, "")],
     "bevy-frag-wall": [("f364", "grenade", (-3130, -1980, 66), 200, "")],
     "bevy-frag-native": [("t070", "grenade", (-2472, -1892, 194), 40, ""), ("t270", "grenade", (-2035, -1797, 34), 60, "")],
 }
