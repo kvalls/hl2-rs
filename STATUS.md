@@ -64,8 +64,8 @@ See docs/playtests.md for the separate shield delay on the preceding map.
 The first canal had two live exits with different skipped objectives on the release.
 Step 116 timed out in the full group. Step 103 timed out in the isolated repeat, which
 then cleared 116. Both isolated comparison runs logged a changed dependency during the
-documentation update and did not cache the affected results. The executables and
-routes stayed unchanged. The airboat damage tint varied on the same package at tick 800.
+documentation update. Both caches retained the passing entry with the same route and
+gap file hashes. The airboat damage tint varied on the same package at tick 800.
 Reproduce with `ONLY=walk_d1_canals_01a JOBS=1 python3 scripts/checks/replays.py`.
 
 **Station 06 regression and recovery.** Twice at `e5dfa68a`, the walker waited 60 seconds
