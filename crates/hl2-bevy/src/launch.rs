@@ -476,7 +476,7 @@ pub(super) fn finish(
     let monitor_capture_exists = options.monitor_capture.as_ref().is_none_or(|p| p.is_file());
     let capture_exists = options.capture.as_ref().is_none_or(|path| path.is_file());
     let mut report = serde_json::json!({
-        "runtime": "Bevy 0.19.1 / wgpu gameplay migration preview", "map": summary.map_name, "bsp_revision": summary.revision,
+        "runtime": "HL2-RS Bevy / wgpu", "map": summary.map_name, "bsp_revision": summary.revision,
         "render": &*status, "models": summary.models, "textures": summary.textures, "texture_errors": summary.texture_errors, "asset_warnings": summary.warnings,
         "capture_file_exists": capture_exists, "capture_write_error": capture_write_error,
         "monitor_capture_file_exists":monitor_capture_exists,"monitor_capture_write_error":monitor_capture_write_error, "spawn_sky_visibility": summary.spawn_sky_visibility,

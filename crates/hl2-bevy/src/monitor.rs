@@ -232,6 +232,20 @@ impl CaptureControl {
             || quitting
     }
 
+    /// The deadline covers missing primary or monitor readbacks. Once both are
+    /// ready, keep the full burst and the five trailing frames, however long it is.
+    fn readback_exit(&mut self, options: &Options, report: &RunStatus) -> Option<AppExit> {
+        let requested = self.requested_frame?;
+        if (options.capture.is_some() && !report.capture_completed)
+            || (options.monitor_capture.is_some() && !report.monitor_capture_completed)
+        {
+            return (self.frames > requested + 600).then(AppExit::error);
+        }
+        let completed = *self.completed_frame.get_or_insert(self.frames);
+        let burst_end = requested + u64::from(options.capture_burst);
+        (self.frames >= completed.max(burst_end) + 5).then_some(AppExit::Success)
+    }
+
     /// After the last tick freezes, let the renderer settle before requesting readback.
     /// Keep explicitly timed and startup captures immediate.
     fn wait_for_still(
@@ -288,14 +302,8 @@ fn advance_capture(
         Some(frame) if !options.capture_window => Screenshot::image(frame.image.clone()),
         _ => Screenshot::primary_window(),
     };
-    if control.requested
-        && (options.capture.is_none() || report.capture_completed)
-        && (options.monitor_capture.is_none() || report.monitor_capture_completed)
-        && control.completed_frame.is_none()
-    {
-        control.completed_frame = Some(control.frames);
-    }
     if options.ends() {
+        let readback = control.readback_exit(options, report);
         if (options.reached(control.frames, simulation.host_tick) || simulation.finished)
             && !simulation.loading()
             && !control.requested
@@ -338,18 +346,8 @@ fn advance_capture(
                     .observe(crate::capture::save_to(burst));
             }
         }
-        if control.completed_frame.is_some_and(|frame| {
-            control.frames >= frame + 5
-                && control.frames
-                    >= control.requested_frame.unwrap_or(0) + u64::from(options.capture_burst) + 5
-        }) {
-            exit.write(AppExit::Success);
-        }
-        if control
-            .requested_frame
-            .is_some_and(|frame| control.frames > frame + 600)
-        {
-            exit.write(AppExit::error());
+        if let Some(result) = readback {
+            exit.write(result);
         }
     }
 }
@@ -365,7 +363,9 @@ fn env_fire_report(fires: &hl2_simulation::env_fire::EnvFires) -> serde_json::Va
 
 #[cfg(test)]
 mod tests {
-    use super::{CaptureControl, Options, PipelineBacklog, simulation::Simulation};
+    use super::{
+        AppExit, CaptureControl, Options, PipelineBacklog, RunStatus, simulation::Simulation,
+    };
 
     fn scripted() -> (Options, Simulation) {
         let args = [
@@ -382,6 +382,56 @@ mod tests {
         let script = serde_json::from_str(r#"[{"tick":1}]"#).unwrap();
         let sim = Simulation::new(&Default::default(), glam::Vec3::ZERO, 0., 0., true, script);
         (options, sim)
+    }
+
+    #[test]
+    fn missing_primary_or_monitor_readback_times_out_after_600_frames() {
+        let (mut options, _) = scripted();
+        options.monitor_capture = Some("monitor.png".into());
+        for (main, monitor) in [(false, true), (true, false), (false, false)] {
+            let report = RunStatus {
+                capture_completed: main,
+                monitor_capture_completed: monitor,
+                ..Default::default()
+            };
+            let mut control = CaptureControl {
+                requested: true,
+                requested_frame: Some(12),
+                frames: 612,
+                ..Default::default()
+            };
+            assert_eq!(control.readback_exit(&options, &report), None);
+            control.frames += 1;
+            assert_eq!(
+                control.readback_exit(&options, &report),
+                Some(AppExit::error())
+            );
+        }
+    }
+
+    #[test]
+    fn ready_readbacks_keep_the_full_burst_and_five_trailing_frames() {
+        let (mut options, _) = scripted();
+        for (burst, latency) in [(0, 2_u64), (12, 4), (596, 2), (650, 2), (5, 600)] {
+            options.capture_burst = burst;
+            let mut control = CaptureControl {
+                requested: true,
+                requested_frame: Some(12),
+                ..Default::default()
+            };
+            let end = latency.max(u64::from(burst)) + 5;
+            for elapsed in 1..=end {
+                control.frames = 12 + elapsed;
+                let report = RunStatus {
+                    capture_completed: elapsed >= latency,
+                    ..Default::default()
+                };
+                assert_eq!(
+                    control.readback_exit(&options, &report),
+                    (elapsed == end).then_some(AppExit::Success)
+                );
+            }
+        }
     }
 
     #[test]

@@ -7143,3 +7143,34 @@ logic, fixture acceptance and hand-authored coordinates unchanged.
   viewer to get a passing result.
 - Include the observed final tick, last sample and transition in partial walk reports. Retain
   the existing acceptance policy, including failure when a known exception becomes obsolete.
+
+## Session 103 · Collision replacement and diagnostics
+
+1. Convert a fixed or animated prop into a body only if the replacement can be created.
+   Keep the old shapes until success. Retire only the target's pieces and metadata. Reject
+   an actor shadow without changing it. Check a failed conversion and retry, shared models,
+   an immediate ray at a rotated prop, plus ownership before and after each installed example.
+2. Measure the cost of releasing collider materials in place and restricting the ID lookup to
+   runtime objects. Compare one and many removals and keep ordinary aliases and stale handles
+   safe. Avoid changing the timing of the projectile batch.
+3. Keep the existing opt-in play log keys. Record absolute health-related counters on changes
+   and on a new map or time reset. A contact, a blast and applied damage are different events.
+   Check repeated frames and both kinds of transition. Keep the ordinary frame path unchanged.
+4. Confirm whether waiting for a final still keeps moving the viewmodel. If it does, preserve
+   the last simulated pose while the renderer finishes. Check an abrupt final turn, free-running
+   camera controls and the existing captures. Correct the obsolete runtime label in the report.
+   Repeat workspace checks, installed tests, the package and the serial replay groups.
+5. Test the mesh fallback with an explicit mass close to the pickup limit. Count collider
+   mass only once, keep the center of mass and inertia distribution, and verify release.
+   Check for colliding command-line output paths, a completed long burst, missing readbacks
+   and a setup cancellation arriving in the same update as a valid worker response.
+6. Preserve the setup preview as a diagnostic even if a selection arrives. Reject empty
+   preview paths before opening the helper. Exercise a ready worker, Continue and Cancel
+   in headless tests. Do not write to the user's settings during validation.
+7. Check whether a failed extra frame can be reported as a successful burst. Track the
+   requested frame count against saved images, require a primary destination and reject
+   path collisions with numbered frames without enumerating the burst. Test delayed and
+   missing callbacks, a short release burst and an intentionally unwritable extra frame.
+8. Probe the interval between a prop conversion order and the normal query update. If the
+   replacement is missing, publish just its new bounds before a player can interact with
+   it. Keep the ordinary tick order and the refresh for unrelated changes intact.

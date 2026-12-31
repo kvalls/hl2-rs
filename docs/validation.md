@@ -1,5 +1,34 @@
 # Local validation — 2026-10-05
 
+## Converted props, damage logs and final turns (2026-12-31)
+
+- `cargo test --locked -p hl2-simulation --lib -- physics::convert::tests physics::tests::runtime_spawns`
+  checks the rotation and gap between pieces before the first physics step, rejected creation
+  and retry, actor shadows, per-handle cleanup, unrelated shared instances and pickup mass.
+- `cargo test --locked -p hl2-simulation --lib -- --ignored --test-threads=1 --nocapture owned_converted_props_fall`
+  checks four inputs on three installed maps. In this run seven fixed objects became seven
+  bodies with 21 pieces. The old handles and their contents and material records were retired.
+  No target in those maps used bone followers. The synthetic tests exercise that case.
+- `cargo test --locked -p hl2-bevy --lib -- play_log:: final_still_holds_the_turn readback final_images_and_report cancelling_setup only_a_primary_capture`
+  checks repeated ticks, clock resets, frozen turns and independent capture destinations.
+  Compare the last turn in `bevy-effect-ball` with its earlier travel image and check
+  `bevy-player-hurt` at tick 20 for the HUD and foreground.
+
+The mass regression used a 245 kg override. The fallback added a second 10 kg of mass and
+made the object too heavy to grab. Check both fallback and authored shapes before pickup
+and after release, including the center of mass and angular response per kg. Installed
+object registrations alone do not test pickup or throwing. The setup test injects a ready
+selection and either Escape or a window close. The response file must stay empty. It does
+not exercise the OS file chooser.
+
+With `--play-log` the first advanced tick and later changes include `damage_counters`.
+The existing `hp` field is present on every tick. Each new record reports absolute armor,
+AI hits, projectile damage requests and detonations. Requests may target others. The blast
+count includes exploding props. Compare contacts to health and armor on the same tick.
+After a map change or clock rewind, start a new baseline. A transition at the final tick
+can commit after the last row, so check the report's level history. No counter identifies
+a killer. Older logs have no such field.
+
 ## Projectile and actor lifetime checks (2026-12-31)
 
 Run these commands from the repository root with the locked dependencies.

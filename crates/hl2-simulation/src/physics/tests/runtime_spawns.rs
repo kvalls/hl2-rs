@@ -2,8 +2,7 @@
 use super::{native_prop_world, Physics, Vec3};
 use modkit_core::{Entity, PhysicsSolid};
 
-#[test]
-fn a_shared_model_keeps_bone_followers_separate_from_rigid_bodies() {
+fn shared_model() -> (modkit_core::World, modkit_core::ModelInstance) {
     let mut world = native_prop_world();
     let mut animated = world.model_instances.pop().unwrap();
     animated.kind = "prop_dynamic".into();
@@ -29,6 +28,12 @@ fn a_shared_model_keeps_bone_followers_separate_from_rigid_bodies() {
         properties: vec![("classname".into(), i.kind.clone())],
     }));
     world.model_instances.push(animated);
+    (world, loose)
+}
+
+#[test]
+fn a_shared_model_keeps_bone_followers_separate_from_rigid_bodies() {
+    let (mut world, loose) = shared_model();
 
     let check = |physics: &Physics| {
         assert_eq!(physics.follower_colliders(0).count(), 2);
@@ -42,6 +47,156 @@ fn a_shared_model_keeps_bone_followers_separate_from_rigid_bodies() {
     check(&spawned);
     world.model_instances.push(loose);
     check(&Physics::new(&world));
+}
+
+fn try_conversion(physics: &mut Physics, world: &modkit_core::World) -> bool {
+    let how = crate::physics::convert::Convert {
+        asleep: false,
+        debris: false,
+        mass: 0.,
+    };
+    physics.convert(world, 0, (Vec3::Z * 300., glam::Quat::IDENTITY), how)
+}
+
+#[test]
+fn failed_conversion_preserves_live_followers_and_pending_updates() {
+    let (mut world, _) = shared_model();
+    // Followers are available even when scaled rigid shapes are unsupported.
+    world.model_instances[0].scale = 2.;
+    let mut physics = Physics::new(&world);
+    let pieces: Vec<_> = physics.follower_colliders(0).collect();
+    assert_eq!(pieces.len(), 2);
+    physics.move_followers(0, glam::Mat4::IDENTITY, &[], true);
+    let pending = physics.changed_entity_colliders.clone();
+    assert_eq!(pending, pieces);
+    assert!(!try_conversion(&mut physics, &world));
+    assert!(physics.object_body(0).is_none());
+    assert!(physics.follower_colliders(0).eq(pieces.iter().copied()));
+    assert_eq!(physics.changed_entity_colliders, pending);
+    assert!(pieces.iter().all(|h| physics.colliders.get(*h).is_some()));
+    world.model_instances[0].scale = 1.;
+    assert!(try_conversion(&mut physics, &world));
+    assert!(pieces.iter().all(|h| physics.colliders.get(*h).is_none()));
+}
+
+#[test]
+fn failed_conversion_keeps_fixed_shapes_until_the_replacement_is_available() {
+    let (mut world, _) = shared_model();
+    world.bone_followers.clear();
+    let mut physics = Physics::new(&world);
+    let fixed = physics.entity_colliders[&0].clone();
+    assert_eq!(fixed.len(), 2);
+    let key = world.model_instances[0].asset_key();
+    let asset = world.model_assets.remove(&key).unwrap();
+    assert!(!try_conversion(&mut physics, &world));
+    assert!(physics.object_body(0).is_none());
+    assert_eq!(physics.entity_colliders.get(&0), Some(&fixed));
+    for h in &fixed {
+        assert!(physics.colliders.get(*h).is_some());
+        assert!(physics.npc_collider_contents.contains_key(h));
+    }
+    world.model_assets.insert(key, asset);
+    assert!(try_conversion(&mut physics, &world));
+    assert!(fixed.iter().all(|h| physics.colliders.get(*h).is_none()));
+}
+
+fn conversion_actor(solid: bool) -> modkit_core::World {
+    let mut world = super::hitboxes::hitbox_world();
+    world.model_instances[0].kind = "generic_actor".into();
+    world.entities[0] = Entity {
+        properties: vec![("classname".into(), "generic_actor".into())],
+    };
+    world.model_instances[0].solid = solid;
+    world
+}
+
+#[test]
+fn failed_conversion_does_not_replace_an_actor_shadow_or_spawn_extra_hitboxes() {
+    // An ordinary shadow, then an actor whose entity also requests a hull.
+    for world in [super::hitboxes::hitbox_world(), conversion_actor(true)] {
+        let mut physics = Physics::new(&world);
+        let shadow = physics.npc_hulls[&0].collider;
+        let hitbox = physics.studio_hitboxes[&0].boxes[0].0;
+        let counts = (physics.bodies.len(), physics.colliders.len());
+        assert!(!try_conversion(&mut physics, &world));
+        assert_eq!((physics.bodies.len(), physics.colliders.len()), counts);
+        assert_eq!(physics.npc_hulls[&0].collider, shadow);
+        assert_eq!(physics.studio_hitboxes[&0].boxes[0].0, hitbox);
+        assert!(physics.changed_entity_colliders.is_empty());
+    }
+}
+
+#[test]
+fn failed_conversion_leaves_a_nonsolid_actor_without_a_shadow() {
+    let world = conversion_actor(false);
+    let mut physics = Physics::new(&world);
+    let counts = (physics.bodies.len(), physics.colliders.len());
+    assert!(physics.npc_hulls.is_empty());
+    assert!(!try_conversion(&mut physics, &world));
+    assert_eq!((physics.bodies.len(), physics.colliders.len()), counts);
+    assert!(physics.npc_hulls.is_empty());
+    assert!(physics.changed_entity_colliders.is_empty());
+}
+
+#[test]
+fn converting_a_prop_retires_its_followers_without_disturbing_shared_models() {
+    let (mut world, loose) = shared_model();
+    let mut neighbor = world.model_instances[0].clone();
+    neighbor.entity = Some(2);
+    neighbor.origin.x += 300.;
+    world.model_instances.extend([loose, neighbor]);
+    world.entities.push(world.entities[0].clone());
+    world.entities[0]
+        .properties
+        .push(("targetname".into(), "moving".into()));
+    world.entities.push(Entity {
+        properties: vec![
+            ("classname".into(), "phys_convert".into()),
+            ("target".into(), "moving".into()),
+        ],
+    });
+    let mut physics = Physics::new(&world);
+    let mut scene = crate::entities::Scene::new(&world);
+    let retired: Vec<_> = physics.follower_colliders(0).collect();
+    let live: Vec<_> = physics.follower_colliders(2).collect();
+    let body = physics.object_body(1).unwrap();
+    let pieces = physics.entity_colliders[&1].clone();
+    assert_eq!((retired.len(), live.len(), pieces.len()), (2, 2, 2));
+    assert!(physics.object_body(0).is_none());
+    physics.move_followers(0, glam::Mat4::IDENTITY, &[], true);
+    assert!(retired
+        .iter()
+        .all(|h| physics.changed_entity_colliders.contains(h)));
+
+    scene.send(3, "ConvertTarget", "");
+    scene.tick(&world, Vec3::ZERO, modkit_core::movement::TICK);
+    crate::gameplay::Inventory::default().carry_out_orders(
+        &Default::default(),
+        &world,
+        &mut scene,
+        &mut physics,
+    );
+
+    let converted = physics.object_body(0).expect("converted body");
+    assert_ne!(converted, body);
+    assert_eq!(physics.follower_colliders(0).count(), 0);
+    for h in retired {
+        assert!(physics.colliders.get(h).is_none(), "old follower survived");
+        assert!(!physics.npc_collider_contents.contains_key(&h));
+        assert!(!physics.changed_entity_colliders.contains(&h));
+    }
+    assert_eq!(physics.entity_colliders[&0].len(), 2);
+    for h in &physics.entity_colliders[&0] {
+        assert_eq!(physics.colliders[*h].parent(), Some(converted));
+        assert!(physics.changed_entity_colliders.contains(h));
+    }
+    assert_eq!(physics.object_body(1), Some(body));
+    assert_eq!(physics.entity_colliders[&1], pieces);
+    assert!(pieces
+        .iter()
+        .all(|h| physics.colliders[*h].parent() == Some(body)));
+    assert!(physics.follower_colliders(2).eq(live.iter().copied()));
+    assert!(live.iter().all(|h| physics.colliders.get(*h).is_some()));
 }
 
 #[test]
@@ -128,4 +283,47 @@ fn retiring_projectile_clears_only_its_own_launch_flags() {
         assert!(physics.angular_drag_disabled.contains(&handle));
         assert!(physics.entity_colliders.contains_key(&entity));
     }
+}
+
+#[test]
+fn removing_a_multipart_body_forgets_only_its_runtime_materials() {
+    let mut world = native_prop_world();
+    let key = world.model_instances.pop().unwrap().asset_key();
+    let mut physics = Physics::new(&world);
+    let mut bind = |id| {
+        let handle = physics.add_projectile_body(
+            &world,
+            &key,
+            Vec3::ONE,
+            Vec3::ZERO,
+            glam::Quat::IDENTITY,
+            Vec3::ZERO,
+            Vec3::ZERO,
+        );
+        physics.bind_projectile_entity(handle, id);
+        handle
+    };
+    let other = bind(0);
+    let id = crate::physics::PROJECTILE_ENTITY_BASE;
+    let gone = bind(id);
+    let pieces = physics.entity_colliders[&id].clone();
+    assert_eq!(pieces.len(), 2);
+    assert!(pieces
+        .iter()
+        .all(|c| physics.collider_materials.contains_key(c)));
+
+    physics.remove_body(gone);
+    assert!(physics.entity_body(id).is_none());
+    for c in pieces {
+        assert!(physics.colliders.get(c).is_none());
+        assert!(!physics.collider_materials.contains_key(&c));
+    }
+    assert_eq!(physics.entity_body(0), Some(other));
+    let live = &physics.entity_colliders[&0];
+    assert_eq!(live.len(), 2);
+    assert!(
+        live.iter()
+            .all(|c| physics.colliders.get(*c).is_some()
+                && physics.collider_materials.contains_key(c))
+    );
 }

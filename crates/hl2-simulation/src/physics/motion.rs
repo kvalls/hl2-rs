@@ -84,6 +84,17 @@ pub(super) fn builder(hold: Option<Hold>) -> RigidBodyBuilder {
     }
 }
 
+/// Preserve the center and inertia per kilogram in the original principal frame.
+pub(super) fn rescaled_mass(props: MassProperties, mass: f32) -> MassProperties {
+    let scale = mass / props.mass().max(1e-6);
+    MassProperties::with_principal_inertia_frame(
+        props.local_com,
+        mass,
+        props.principal_inertia() * scale,
+        props.principal_inertia_local_frame,
+    )
+}
+
 impl Physics {
     /// A motion controller's step on an object: `change` gives what is added to its velocity and
     /// to its own angular velocity in degrees. An object at rest stays so unless it is woken.
@@ -141,14 +152,7 @@ impl Physics {
         let Some(body) = self.bodies.get_mut(handle) else {
             return false;
         };
-        let props = body.mass_properties().local_mprops;
-        let scale = mass / props.mass().max(1e-6);
-        let changed = MassProperties::with_principal_inertia_frame(
-            props.local_com,
-            mass,
-            props.principal_inertia() * scale,
-            props.principal_inertia_local_frame,
-        );
+        let changed = rescaled_mass(body.mass_properties().local_mprops, mass);
         // The colliders carry no density: their mass is the authored additional mass.
         body.set_additional_mass_properties(changed, true);
         body.recompute_mass_properties_from_colliders(&self.colliders);
@@ -188,9 +192,9 @@ impl Physics {
         // A runtime fragment can also be known by the original prop's id.
         let runtime = self
             .dynamic
-            .iter()
-            .find(|(id, body)| **body == handle && super::is_projectile_entity(**id));
-        if let Some(id) = runtime.map(|(id, _)| *id) {
+            .range(super::PROJECTILE_ENTITY_IDS)
+            .find_map(|(&id, &body)| (body == handle).then_some(id));
+        if let Some(id) = runtime {
             self.dynamic.remove(&id);
             self.entity_colliders.remove(&id);
             self.prop_materials.remove(&id);

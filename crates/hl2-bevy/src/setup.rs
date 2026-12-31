@@ -457,6 +457,8 @@ fn actions(
         action = Some(Action::Cancel);
     }
     if matches!(action, Some(Action::Cancel)) {
+        // poll_worker runs next in this update. Discard even an already queued selection.
+        setup.worker = None;
         exit.write(AppExit::Success);
         return;
     }
@@ -505,12 +507,18 @@ fn start_action(setup: &mut Setup, action: Action, path: String) {
 
 fn poll_worker(
     mut setup: ResMut<Setup>,
+    close: MessageReader<bevy::window::WindowCloseRequested>,
     mut field: Single<&mut EditableText, With<PathField>>,
     mut exit: MessageWriter<AppExit>,
 ) {
     let Some(worker) = &setup.worker else {
         return;
     };
+    // This helper owns one window. A title-bar close must also leave the response empty.
+    if !close.is_empty() {
+        setup.worker = None;
+        return;
+    }
     let result = worker.lock().expect("setup worker mutex").try_recv();
     let work = match result {
         Ok(work) => work,
@@ -595,6 +603,7 @@ mod tests {
     fn headless(response: PathBuf) -> App {
         let mut app = App::new();
         app.add_message::<AppExit>()
+            .add_message::<bevy::window::WindowCloseRequested>()
             .insert_resource(Setup {
                 response,
                 map: Some("test".into()),
@@ -651,6 +660,36 @@ mod tests {
                 .any(|exit| exit == AppExit::Success)
         );
         assert!(!fixture.0.join("response.json").exists());
+    }
+
+    #[test]
+    fn cancelling_setup_wins_over_a_validation_ready_in_the_same_update() {
+        for closing in [false, true] {
+            let fixture = Fixture::new();
+            let response = fixture.0.join("response.json");
+            // The parent creates an empty response before it starts the helper.
+            std::fs::File::create(&response).unwrap();
+            let mut app = headless(response.clone());
+            app.add_systems(Update, (actions, poll_worker).chain());
+            let (tx, rx) = mpsc::channel();
+            app.world_mut().resource_mut::<Setup>().worker = Some(Mutex::new(rx));
+            tx.send(Work::Validated(Ok(fixture.0.clone()))).unwrap();
+            if closing {
+                let window = app.world_mut().spawn_empty().id();
+                app.world_mut()
+                    .write_message(bevy::window::WindowCloseRequested { window });
+            } else {
+                app.world_mut()
+                    .resource_mut::<ButtonInput<KeyCode>>()
+                    .press(KeyCode::Escape);
+            }
+            app.update();
+            assert!(app.world().resource::<Setup>().worker.is_none());
+            assert!(std::fs::read(response).unwrap().is_empty());
+            let mut exits = app.world_mut().resource_mut::<Messages<AppExit>>();
+            // The window plugin handles title-bar close. Only Escape needs an explicit exit.
+            assert!(exits.drain().eq((!closing).then_some(AppExit::Success)));
+        }
     }
 
     #[test]

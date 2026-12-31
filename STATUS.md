@@ -2,9 +2,18 @@
 
 ## Session 103
 
-After the pose change, the Windows release passed the single station 06 route. Local workspace
-tests passed 4,286 with 344 ignored. Eleven installed simulation tests and five installed loading
-tests passed separately. The complete packaged groups for this change still need a rerun.
+The next Windows check passed 4,302 tests with 344 ignored, strict Clippy, formatting and
+architecture. The Python suite passed 257 tests and the replay coordinate check passed.
+The rotated conversion, mass and frozen viewmodel tests passed. The previous package
+reported success when extra image 3 of 3 could not be saved. Both earlier images and the
+requested main image were present. The log recorded the error.
+
+At `083c5183` the local Windows suite passed 4,286 tests with 344 ignored. Eleven installed
+simulation tests and five installed loading tests passed separately. The release passed
+34 UI checks, 71 gameplay checks and eight of nine walks. One walk remains partial. The
+132 launch reports and 322 PNGs passed consistency checks. All six stations recorded the
+expected level changes. Station 04 recorded no first tick after its level change. Its final
+image was black on both builds. A held weapon moved during some frozen final pictures.
 
 At `e5dfa68a`, the Windows workspace passed 4,241 tests with 344 ignored. Strict Clippy, formatting
 and architecture passed. Hosted Windows and macOS checks also passed. All 34 UI and 71 gameplay
@@ -18,9 +27,11 @@ installed map-loading tests passed locally. A separate 1280 × 720 windowed star
 the street on the first exposed frame. The station 06 route still failed on that revision.
 
 **Open route.** The player exited `d1_canals_01` alive. The next route, `d1_canals_01a`, remains
-incomplete. The previous run ended underwater on step 117. This run ended on step 103 at
-(-2312, 4656, -103). An explosion appeared one tick before the fatal hit, close to the damage
-origin. The runs had already diverged at the rubble. The cause of the difference is unresolved.
+incomplete. The control ended underwater on step 117. At `e5dfa68a`, the walker died at
+(-2312, 4656, -103) on step 103 during two explosions. At `083c5183` the walk reached the
+ammunition sample with 8 HP. Health fell to 5, 2 and zero as AI bullet hits rose from 28 to 31.
+The report ended on step 125 at tick 16,694. These observations suggest gunfire but do not
+identify the killer. Neither a projectile request nor a contact proves damage was applied.
 Reproduce with `ONLY=walk_d1_canals_01a JOBS=1 python3 scripts/checks/replays.py`.
 
 **Station 06 regression and recovery.** Twice at `e5dfa68a`, the walker waited 60 seconds
@@ -36,7 +47,8 @@ The standing height can misrepresent an actor occupied with an animation.
 Reading the eyes from the existing hitbox sample during the occupied phase restored the
 sight event at tick 548 and the pickup at tick 2,563. Both match the earlier passing build.
 The unchanged route left the map at tick 6,059, 63 ticks earlier than that control. The first
-tick in `d1_canals_01` confirmed arrival with the pickup. No new warnings were logged.
+tick in `d1_canals_01` confirmed arrival with the pickup. The complete batch reproduced
+these ticks and the 99 HP arrival. No new warnings were logged for this route.
 Reproduce with `ONLY=walk_d1_trainstation_06 JOBS=1 python3 scripts/checks/replays.py`.
 
 **Limits of the NPC evidence.** The packaged bait replay produced two marks and a squeeze without

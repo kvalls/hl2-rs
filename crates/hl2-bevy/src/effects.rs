@@ -938,6 +938,78 @@ mod tests {
     use super::launch_beam_active;
 
     #[test]
+    fn final_still_holds_the_turn_on_the_last_tick_only_while_settling() {
+        use super::Effects;
+        use crate::{CaptureControl, camera, gameplay::Gameplay, simulation::Simulation};
+        use bevy::prelude::{App, Projection, Time, Transform, Update};
+
+        let mut clock = Time::<()>::default();
+        clock.advance_by(std::time::Duration::from_millis(15));
+        let mut app = App::new();
+        app.insert_resource(clock)
+            .init_resource::<CaptureControl>()
+            .insert_resource(Simulation::new(
+                &Default::default(),
+                glam::Vec3::ZERO,
+                0.,
+                0.,
+                true,
+                Vec::new(),
+            ))
+            .insert_resource(Gameplay::synthetic(Default::default()))
+            .insert_resource(Effects::new(
+                Default::default(),
+                Default::default(),
+                Vec::new(),
+            ))
+            .add_systems(Update, camera::present_player_view);
+        let id = app
+            .world_mut()
+            .spawn((
+                camera::ViewmodelCamera,
+                Transform::IDENTITY,
+                Projection::default(),
+            ))
+            .id();
+        let pose = |app: &App| {
+            let world = app.world();
+            (
+                *world.get::<Transform>(id).unwrap(),
+                world.resource::<Effects>().viewmodel_camera,
+            )
+        };
+        app.update();
+        let before = pose(&app);
+        {
+            let mut sim = app.world_mut().resource_mut::<Simulation>();
+            sim.yaw = 0.75;
+            sim.paused = true;
+            sim.finished = true;
+        }
+        // The last real turn still moves the camera before Last starts the wait.
+        app.update();
+        let turned = pose(&app);
+        assert_ne!(before, turned);
+        for pending in [false, true, false, false, false, false, false] {
+            assert!(
+                !app.world_mut()
+                    .resource_mut::<CaptureControl>()
+                    .final_wait
+                    .advance(pending)
+            );
+            app.update();
+            assert_eq!(pose(&app), turned);
+        }
+        {
+            let mut control = app.world_mut().resource_mut::<CaptureControl>();
+            assert!(control.final_wait.advance(false));
+            control.requested = true;
+        }
+        app.update();
+        assert_ne!(pose(&app), turned, "the capture no longer holds the view");
+    }
+
+    #[test]
     fn launch_beam_requires_nonnegative_elapsed_time_within_window() {
         assert!(!launch_beam_active(0.0, 40.0));
         assert!(!launch_beam_active(39.99, 40.0));

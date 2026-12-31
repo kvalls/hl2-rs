@@ -1,5 +1,37 @@
 # MODLOG
 
+## 2026-12-31 - Session 103, prop conversion and frozen captures
+
+- **Agent/model** — OpenAI Codex desktop and three parallel workers. GPT-6 family,
+  exact model IDs not recorded.
+- **Changed** — Keep the old shapes until a replacement body exists. Remove the old fixed
+  and follower shapes and their metadata after success. Give new colliders their current
+  rotation at creation. Release per-shape materials without copying the handle list and
+  restrict the search for runtime objects to their ID range. Log absolute damage counters
+  when values change in an opt-in play log. Remove a stale engine version from reports.
+  Hold the final viewmodel angle during the renderer wait. Apply an explicit mass once
+  for fallback shapes. Discard a pending setup result on cancellation or window close.
+  Reject colliding output paths and a burst without a primary image.
+- **Why** — An actor could gain a duplicate body. Failed conversions could lose collision,
+  and successful conversions left stale material or contents entries. Immediate rays still
+  saw the authored angle. The canal deaths need better evidence than widely spaced samples.
+  A fallback hull added 10 kg to a requested 245 kg and put the prop above the pickup limit.
+  Repeated draws while waiting for a still let weapon sway drift after a turn.
+- **Tested how** — On Windows, Ryzen 7 3700X and RTX 3070, ran the synthetic controls,
+  the installed conversion check and the isolated body timings in docs/performance.md.
+  Compared the preceding release to `083c5183` over three pairs of plaza walks.
+- **Result** — Five synthetic checks failed before cleanup. The stronger installed check
+  caught stale contents on the first prop. After cleanup all seven installed props became
+  bodies with 21 registered pieces in total. The rotated ray still failed before the
+  orientation fix. For 16 removals with 128 unrelated IDs, median cost per body fell
+  from 1,519 to 914 ns. The paired plaza frame means changed in both directions. Their
+  medians were 7.168 and 7.294 ms under high background load. After the mass fix, all 30
+  focused physics checks passed with one ignored, including release and angular response.
+- **Still broken or not tested** — No installed conversion involved bone followers.
+  The new counter fields do not attribute a death. Native comparisons are **not tested**.
+- **Next** — Recheck the first interaction after conversion, setup preview, burst writes and
+  the partial walk in the release build.
+
 ## 2026-12-31 - Session 103, sight lines, loading and projectile cleanup
 
 - **Agent/model** — OpenAI Codex desktop and its parallel review and test workers. GPT-6 family,

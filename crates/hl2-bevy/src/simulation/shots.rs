@@ -85,6 +85,10 @@ pub(crate) struct PipelineWait {
 }
 
 impl PipelineWait {
+    pub(crate) fn started(&self) -> bool {
+        self.frames > 0
+    }
+
     pub(crate) fn advance(&mut self, pending: bool) -> bool {
         self.frames += 1;
         self.settled = if pending { 0 } else { self.settled + 1 };
@@ -126,7 +130,7 @@ impl Shots {
     }
     /// The script's clock stands still.
     pub(crate) fn busy(&self) -> bool {
-        self.wait.frames > 0
+        self.wait.started()
     }
     /// Counts this frame and returns the number of the picture to ask for now, 0 the first.
     fn next(&mut self, waiting: usize) -> Option<u32> {

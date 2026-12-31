@@ -78,6 +78,18 @@ impl Physics {
         parts.into_iter().flatten().map(|part| part.0)
     }
 
+    /// Consume only this prop's handles when a rigid body replaces its followers.
+    pub(super) fn take_follower_colliders(
+        &mut self,
+        id: usize,
+    ) -> impl Iterator<Item = ColliderHandle> {
+        self.followers
+            .remove(&id)
+            .into_iter()
+            .flat_map(|f| f.parts)
+            .map(|p| p.0)
+    }
+
     /// Whether the bounds of a solid follower meet a box.
     pub(crate) fn followers_meet(&self, id: usize, mins: Vec3, maxs: Vec3) -> bool {
         let mut parts = self.follower_colliders(id);

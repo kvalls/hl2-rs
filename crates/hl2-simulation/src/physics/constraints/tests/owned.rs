@@ -2,6 +2,8 @@
 
 use super::*;
 use crate::physics::constraints::named;
+use rapier3d::prelude::ColliderHandle;
+use std::collections::HashSet;
 
 /// The devices whose objects this follows.
 const DEVICES: [&str; 11] = [
@@ -254,7 +256,100 @@ fn owned_stirrer_keeps_turning() {
     }
 }
 
-/// The props a phys_convert turns into objects have solids and fall.
+struct ConversionState {
+    body: Option<RigidBodyHandle>,
+    pieces: HashSet<ColliderHandle>,
+    followers: usize,
+    materials: usize,
+}
+
+fn conversion_state(p: &Physics, id: usize) -> ConversionState {
+    let body = p.object_body(id);
+    let fixed = p
+        .entity_colliders
+        .get(&id)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let followers = p.follower_colliders(id).count();
+    let pieces: HashSet<_> = fixed
+        .iter()
+        .copied()
+        .chain(p.follower_colliders(id))
+        .collect();
+    assert_eq!(
+        pieces.len(),
+        fixed.len() + followers,
+        "duplicate piece on {id}"
+    );
+    // Include orphaned shapes that no longer appear in the entity's lists.
+    let live: HashSet<_> = p
+        .colliders
+        .iter()
+        .filter(|(_, c)| c.user_data == id as u128 + 1)
+        .map(|(h, _)| h)
+        .collect();
+    assert_eq!(live, pieces, "untracked or stale collider on {id}");
+    for &h in &pieces {
+        assert_eq!(p.colliders[h].parent(), body, "wrong parent on {id}");
+        assert!(
+            p.npc_collider_contents.contains_key(&h),
+            "no contents on {id}"
+        );
+    }
+    let materials = pieces
+        .iter()
+        .filter(|h| p.collider_materials.contains_key(*h))
+        .count();
+    ConversionState {
+        body,
+        pieces,
+        followers,
+        materials,
+    }
+}
+
+fn check_replacement(map: &Map, id: usize, old: &ConversionState, new: &ConversionState) {
+    let p = &map.physics;
+    for &h in &old.pieces {
+        assert!(p.colliders.get(h).is_none(), "old collider on {id}");
+        assert!(
+            !p.npc_collider_contents.contains_key(&h),
+            "old contents on {id}"
+        );
+        assert!(
+            !p.collider_materials.contains_key(&h),
+            "old material on {id}"
+        );
+    }
+    let body = new.body.expect("replacement body");
+    assert_eq!(p.entity_of_body(body), Some(id));
+    assert_eq!(new.followers, 0);
+    assert!(!new.pieces.is_empty());
+    let bound = p.bodies[body].colliders();
+    assert_eq!(bound.len(), new.pieces.len());
+    assert!(bound.iter().all(|h| new.pieces.contains(h)));
+    let instance = map
+        .world
+        .model_instances
+        .iter()
+        .find(|i| i.entity == Some(id))
+        .expect("converted model");
+    let key = instance.asset_key();
+    let prop = p.prop_materials.get(&id);
+    if map.world.model_physics.contains_key(&key) {
+        assert!(prop.is_some(), "no body material on {id}");
+    }
+    let expected = prop.or_else(|| map.world.model_surfaceprops.get(&key));
+    for h in &new.pieces {
+        assert_eq!(
+            p.collider_materials.get(h),
+            expected,
+            "wrong material on {id}"
+        );
+    }
+}
+
+/// A device tick replaces the named props' original shapes with owned rigid shapes.
 #[test]
 #[ignore = "requires an installed owned HL2 copy"]
 fn owned_converted_props_fall() {
@@ -268,15 +363,39 @@ fn owned_converted_props_fall() {
         let unread = |w: &&String| w.starts_with("phys_convert");
         assert_eq!(map.world.warnings.iter().find(unread), None, "{name}");
         let converter = map.device(converter);
+        assert_eq!(map.world.entities[converter].class(), "phys_convert");
+        let before: Vec<_> = named(&map.world, target)
+            .map(|id| (id, conversion_state(&map.physics, id)))
+            .collect();
+        assert!(!before.is_empty(), "{name} missing target {target}");
         map.scene.send(converter, "ConvertTarget", "");
         map.run(1);
-        for id in named(&map.world, target).collect::<Vec<_>>() {
-            assert!(
-                map.physics.object_body(id).is_some(),
-                "{name} {target} {id}"
+        let mut converted = 0;
+        for (id, old) in before {
+            let new = conversion_state(&map.physics, id);
+            eprintln!(
+                "{name} {target} id={id} class={} existing={} old_pieces={} old_followers={} \
+                 old_materials={} new_body={} new_pieces={} new_materials={} mass_kg={:?}",
+                map.world.entities[id].class(),
+                old.body.is_some(),
+                old.pieces.len(),
+                old.followers,
+                old.materials,
+                new.body.is_some(),
+                new.pieces.len(),
+                new.materials,
+                map.physics.entity_mass(id)
             );
-            eprintln!("{name} {target}: {:?} kg", map.physics.entity_mass(id));
+            if old.body.is_some() {
+                assert_eq!(new.body, old.body);
+                assert_eq!(new.pieces, old.pieces);
+                continue;
+            }
+            assert!(new.body.is_some(), "{name} {target} {id}");
+            check_replacement(&map, id, &old, &new);
+            converted += 1;
         }
+        assert!(converted > 0, "{name} no new body for {target}");
     }
 }
 

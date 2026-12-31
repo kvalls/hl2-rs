@@ -78,6 +78,16 @@ fn viewmodel_camera(
     (transform, at)
 }
 
+/// Frame settings and clocks shared by the world and viewmodel cameras.
+#[derive(bevy::ecs::system::SystemParam)]
+pub struct ViewFrame<'w> {
+    frame: Option<Res<'w, crate::video::GameFrame>>,
+    console: Option<Res<'w, crate::ui_host::Console>>,
+    clock: Res<'w, Time>,
+    blend: crate::tick_blend::Blend<'w>,
+    capture: Option<Res<'w, crate::CaptureControl>>,
+}
+
 /// Publishes the view after the fixed simulation loop: a point_viewcontrol camera or env_zoom
 /// when active, otherwise the player's eye with the weapon punch and SetFOV zoom. Character
 /// motion itself remains in `simulation`.
@@ -86,13 +96,14 @@ pub fn present_player_view(
     game: Option<Res<crate::gameplay::Gameplay>>,
     mut cameras: Query<(&mut Transform, &mut Projection), With<crate::FlyCamera>>,
     mut viewmodel: Query<(&mut Transform, &mut Projection), ViewmodelCameraFilter>,
-    frame: Option<Res<crate::video::GameFrame>>,
-    (clock, blend, console, mut stairs): (
-        Res<Time>,
-        crate::tick_blend::Blend,
-        Option<Res<crate::ui_host::Console>>,
-        Local<modkit_core::step_smoothing::StepSmoothing>,
-    ),
+    ViewFrame {
+        frame,
+        console,
+        clock,
+        blend,
+        capture,
+    }: ViewFrame,
+    mut stairs: Local<modkit_core::step_smoothing::StepSmoothing>,
     mut effects: Option<ResMut<crate::effects::Effects>>,
 ) {
     let game = game.as_deref();
@@ -108,7 +119,14 @@ pub fn present_player_view(
     let (shake, roll) = game.zip(time).map_or((glam::Vec3::ZERO, 0.), |(g, time)| {
         g.scene.shakes.applied(time)
     });
-    if let (Some(game), Ok((mut transform, mut projection))) = (game, viewmodel.single_mut()) {
+    // Last starts the wait after the final tick's turn. Reapplying sway on extra
+    // render frames would relax its lag even though scene time stands still.
+    let hold = sim.finished
+        && !sim.loading()
+        && capture.is_some_and(|c| c.final_wait.started() && !c.requested);
+    if !hold
+        && let (Some(game), Ok((mut transform, mut projection))) = (game, viewmodel.single_mut())
+    {
         let framing = sim.viewmodel_framing(&game.inventory.active, aspect);
         let degrees = hl2_simulation::viewmodel_effects::viewmodel_fov(
             sim.viewmodel_fov,

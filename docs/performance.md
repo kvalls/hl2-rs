@@ -1,5 +1,46 @@
 # Performance measurements - 2026-10-05
 
+## Body removal in isolation (2026-12-31)
+
+Ryzen 7 3700X, RTX 3070, Windows 11. One optimized CPU test thread, no renderer.
+Twelve measured samples per case after two warmups. Compared the same removal code
+with a copied collider list and a full ID search, with a borrowed list, and with both
+the borrowed list and a search restricted to the existing runtime ID range. Timed only
+the removals. Each sample checked surviving bindings, colliders, bodies and materials.
+Medians below are ns per body in a batch of 16 boxes.
+
+| Unrelated ordinary IDs | Copied | Borrowed | Borrowed and restricted | Paired middle half vs copied |
+|---:|---:|---:|---:|---:|
+| 0 | 711.2 | 637.5 | 681.2 | −5.8% to −1.3% |
+| 128 | 1,518.8 | 1,240.4 | 914.1 | −47.5% to −36.1% |
+| 1,024 | 5,462.5 | 5,361.2 | 752.3 | −86.6% to −84.3% |
+
+With no ordinary IDs the range lookup added work compared with borrowing alone.
+With 128 and 1,024 IDs the combined change was quicker in all twelve box batches.
+The synthetic ID counts are controls, not measured map populations. This test excludes
+the projectile update, world stepping and rendering.
+
+## Packaged station 02 plaza walk (2026-12-31)
+
+Windows 11, Ryzen 7 3700X, RTX 3070, Vulkan, 1600 × 900 windowed, uncapped, muted.
+Compared the preceding release with `083c5183`. Both ran the same 1,150-tick script
+with profiling, the same settings, shaders and plugin selections. Excluded one warmup
+per build. Paired values are mean frame times in ms for each launch.
+
+| Pair | Order | Earlier release | Updated release | Difference |
+|---|---|---:|---:|---:|
+| 1 | Earlier first | 7.653 | 7.294 | −0.359 |
+| 2 | Updated first | 7.168 | 7.392 | +0.224 |
+| 3 | Earlier first | 6.416 | 6.554 | +0.138 |
+
+The medians of the three means were 7.168 and 7.294 ms. All nine labels and the
+player path and health matched. The direction of each difference followed the
+change in background CPU use, which ranged from about 39% to 54% during measurement.
+The host was busy at startup, and memory pressure data was unavailable. Stage sampling
+starts after a frame count, so even the fixed-tick call counts in the measured window
+differed. These are exploratory timings. No change in frame rate can be attributed to
+the sight or projectile work from these pairs.
+
 ## Reading the posed sight origin (2026-12-31)
 
 Ryzen 7 3700X, RTX 3070, Windows 11. Single-threaded optimized test, 15 alternating

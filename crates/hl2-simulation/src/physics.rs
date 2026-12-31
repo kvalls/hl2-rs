@@ -221,11 +221,12 @@ const PICK_GROUPS: InteractionGroups = InteractionGroups::new(
 /// Entity ids of VPhysics projectile bodies (thrown frags), above every map entity
 /// index, so the entity-keyed +USE and gravity gun holds can take them.
 pub const PROJECTILE_ENTITY_BASE: usize = 1 << 40;
+const PROJECTILE_ENTITY_IDS: std::ops::Range<usize> = PROJECTILE_ENTITY_BASE..usize::MAX;
 pub fn projectile_entity(projectile: u64) -> usize {
     PROJECTILE_ENTITY_BASE + projectile as usize
 }
 pub fn is_projectile_entity(id: usize) -> bool {
-    (PROJECTILE_ENTITY_BASE..usize::MAX).contains(&id)
+    PROJECTILE_ENTITY_IDS.contains(&id)
 }
 /// SetupVPhysicsShadow: mass 85, no rotation, no drag; SetPushMassLimit(350).
 pub const PLAYER_SHADOW_MASS: f32 = 85.;
@@ -1507,13 +1508,10 @@ impl Physics {
         }
     }
     pub fn remove_body(&mut self, handle: RigidBodyHandle) {
-        let removed: Vec<ColliderHandle> = self
-            .bodies
-            .get(handle)
-            .map(|body| body.colliders().to_vec())
-            .unwrap_or_default();
-        for collider in &removed {
-            self.collider_materials.remove(collider);
+        if let Some(body) = self.bodies.get(handle) {
+            for collider in body.colliders() {
+                self.collider_materials.remove(collider);
+            }
         }
         self.forget_object(handle);
         self.solid_drag.remove(&handle);

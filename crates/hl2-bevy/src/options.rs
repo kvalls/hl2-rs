@@ -235,6 +235,9 @@ impl Options {
             explicit_mode,
         } = cli;
         require_map_for(options.map.as_deref(), &options.map_dependent)?;
+        if options.capture_burst > 0 && options.capture.is_none() {
+            bail!("--capture-burst requires --capture");
+        }
         if !(0. ..=1.).contains(&options.volume) {
             bail!("--volume must be between 0 and 1");
         }
@@ -258,6 +261,7 @@ impl Options {
         {
             bail!("camera coordinates and angles must be finite");
         }
+        let mut previous_image = None;
         for path in [&options.capture, &options.monitor_capture]
             .into_iter()
             .flatten()
@@ -268,6 +272,14 @@ impl Options {
             {
                 bail!("capture must be a .png path");
             }
+            // These outputs are written in succession on exit. They may not exist yet.
+            let output = std::path::absolute(path)?;
+            if previous_image.as_ref() == Some(&output)
+                || output == std::path::absolute(&options.report)?
+            {
+                bail!("--capture, --capture-monitor and --report must use different paths");
+            }
+            previous_image = Some(output);
         }
         if (options.capture.is_some() || options.monitor_capture.is_some()) && !options.ends() {
             options.frames = Some(120);
@@ -404,6 +416,59 @@ mod startup_command_tests {
 #[cfg(test)]
 mod tests {
     use super::Options;
+
+    #[test]
+    fn only_a_primary_capture_can_schedule_extra_frames() {
+        let parse = |tail: &str| {
+            let args = [
+                "--no-setup",
+                "--map",
+                "test",
+                "--capture-monitor",
+                "screen.png",
+            ];
+            let args = args
+                .into_iter()
+                .chain(tail.split_whitespace())
+                .map(str::to_owned);
+            Options::parse_from(args, Default::default()).map(|_| ())
+        };
+        assert_eq!(
+            parse("--capture-burst 650").unwrap_err().to_string(),
+            "--capture-burst requires --capture"
+        );
+        parse("--capture-burst 0").unwrap();
+        parse("--capture-burst 650 --capture main.png").unwrap();
+    }
+
+    #[test]
+    fn final_images_and_report_need_distinct_destinations() {
+        let parse = |main: &str, monitor: &str, report: &str| {
+            let args = [
+                "--no-setup",
+                "--map",
+                "test",
+                "--capture",
+                main,
+                "--capture-monitor",
+                monitor,
+                "--report",
+                report,
+            ];
+            Options::parse_from(args.into_iter().map(str::to_owned), Default::default()).map(|_| ())
+        };
+        for result in [
+            parse("same.png", "same.png", "report.json"),
+            parse("same.png", "other.png", "same.png"),
+            parse("other.png", "same.png", "same.png"),
+        ] {
+            assert!(result.unwrap_err().to_string().contains("different paths"));
+        }
+        let absolute = std::path::absolute("images/same.png").unwrap();
+        let absolute = absolute.to_str().unwrap();
+        assert!(parse(absolute, "images/same.png", "report.json").is_err());
+        parse(absolute, "other/same.png", "same.png").unwrap();
+    }
 
     #[test]
     fn a_run_ends_after_its_frames_or_its_ticks() {

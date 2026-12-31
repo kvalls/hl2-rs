@@ -324,6 +324,49 @@ fn cached_studio_attachment_rejects_missing_invalid_and_stale_samples() {
 }
 
 #[test]
+fn retiring_an_actor_drops_its_attachment_before_spawning_another() {
+    let mut world = attachment_world();
+    let mut scene = crate::entities::Scene::new(&world);
+    let mut physics = Physics::new(&world);
+    let pose = |p: &mut Physics, w: &World, scene: &crate::entities::Scene| {
+        crate::gameplay::pose_npc_hitboxes(w, scene, p);
+        p.refresh_entity_queries();
+    };
+    pose(&mut physics, &world, &scene);
+    let at = physics.cached_studio_attachment(&world, 0, "eyes").unwrap();
+    assert!(shot_down(&physics).is_some());
+
+    // Retire through the same two steps as a live world swap. No clock advance.
+    scene.remove_now(0);
+    physics.set_entity(0, Vec3::ZERO, Quat::IDENTITY, false);
+    physics.refresh_entity_queries();
+    assert_eq!(physics.cached_studio_attachment(&world, 0, "eyes"), None);
+    assert_eq!(shot_down(&physics), None);
+
+    let entity = world.entities[0].clone();
+    let id = scene.spawn_entity(&mut world, entity);
+    assert_ne!(id, 0);
+    let mut instance = world.model_instances[0].clone();
+    instance.entity = Some(id);
+    instance.origin = Vec3::X * 100.;
+    scene.states[id].origin = instance.origin;
+    world.model_instances.push(instance.clone());
+    physics.add_spawned_instance(&world, &instance);
+    assert_eq!(physics.cached_studio_attachment(&world, id, "eyes"), None);
+    pose(&mut physics, &world, &scene);
+    let new = physics
+        .cached_studio_attachment(&world, id, "eyes")
+        .unwrap();
+    assert!(new.distance(at + instance.origin) < 0.001);
+    assert_eq!(physics.cached_studio_attachment(&world, 0, "eyes"), None);
+    assert_eq!(shot_down(&physics), None);
+
+    // Keep the new entity and instance but remove the rig.
+    world.rigs.clear();
+    assert_eq!(physics.cached_studio_attachment(&world, id, "eyes"), None);
+}
+
+#[test]
 fn one_bucket_reuses_only_the_skeleton_until_disabled_or_overridden() {
     let mut physics = Physics::new(&hitbox_world());
     physics.refresh_queries();

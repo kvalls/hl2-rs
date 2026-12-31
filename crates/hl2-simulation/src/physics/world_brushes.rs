@@ -128,22 +128,27 @@ impl Physics {
         }
     }
 
-    /// Removes a fixed collider and every table that names it.
-    pub(super) fn forget_fixed_collider(&mut self, c: ColliderHandle) {
+    /// Drop the collider and the per-shape records shared by model and brush pieces.
+    pub(super) fn remove_collider(&mut self, c: ColliderHandle, wake_up: bool) {
         self.colliders.remove(
             c,
             &mut self.islands,
             &mut self.bodies,
             &mut self.soft,
-            false,
+            wake_up,
         );
+        self.npc_collider_contents.remove(&c);
+        self.collider_materials.remove(&c);
+    }
+
+    /// Removes a fixed collider and every table that names it.
+    pub(super) fn forget_fixed_collider(&mut self, c: ColliderHandle) {
+        self.remove_collider(c, false);
         self.world_sides.clip_brushes.remove(&c);
         self.hidden.passed.remove(&c);
         self.world_sides.sides.remove(&c);
         self.world_brush_contents.remove(&c);
         self.entity_player_clips.retain(|&p| p != c);
-        self.npc_collider_contents.remove(&c);
-        self.collider_materials.remove(&c);
     }
 }
 
