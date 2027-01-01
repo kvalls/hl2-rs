@@ -1,5 +1,57 @@
 # Local validation — 2026-10-05
 
+## Two installed regressions on earlier revisions (2027-01-01)
+
+Windows 11, Ryzen 7 3700X and RTX 3070, locked debug test profile, one test thread.
+Run the cases together to collect both results even if one fails. This command
+reproduces the standard tests. The additional diagnostic switches were local only.
+
+```text
+cargo test --workspace --locked --lib --no-fail-fast -- --ignored --exact --test-threads=1 --nocapture ai::runtime::apcs::tests::owned_apc_shoots_up_the_gun_room_of_the_canals simulation::swimming::canals_swim
+```
+
+| Revision | Supported boat ticks of 150 | First failed swim stage | Distinct guided IDs | APC target |
+|---|---:|---|---:|---|
+| `183f02cf` | 73 | Pallet, zero supported ticks | 4 | Down at 15.450 s |
+| `63906c3a` | 66 | All stages passed | 4 | Down at 15.450 s |
+| `8b948959` | 52 | Boat | 4 | Down at 15.450 s |
+| `43712442` with diagnostics | 48 | Boat | 3 | Alive at 45 s |
+| `34d1355d` | 48 | Boat | 3 | Alive at 45 s |
+
+At `63906c3a` the pallet and crate also passed with 60 and 66 ticks. The later boat
+failure appeared after that revision and by `8b948959`. Check `4b61bc36` next for
+changes to player overlap and sleeping bodies.
+
+The test requires at least 61 supported ticks on the boat in total. Runs that stopped
+there did not reach the pallet. All these revisions share the two fixture sources and
+lockfile. The diagnostic build added observations and reversible switches, preserving
+the input sequence and assertions. Its default run matched the failing `34d1355d`
+observations and a repeat matched all 1,038 sampled and diagnostic lines.
+
+In that build all 48 credited ticks were on the selected boat. The player
+jumped at index 55, regained support at 82 and was never stuck. All five collider poses
+matched the selected body throughout the drop. Restoring only the earlier first-impact
+speed threshold changed the starting pose before the drop and raised support to 52.
+Neither run failed the separate minimum height check.
+
+The APC last saw the target at 8.100 s. World geometry blocked the ray from 8.205 s.
+The first decision with expired sight memory was at 12.195 s. The launcher's early
+readiness check passed at 12.300 s and its cooldown ended at 12.330 s. Three orders
+produced three guided IDs and three damage events on the target. For each row
+below, running with either first-impact threshold gave the same APC observations.
+
+| Model material lookup | Free rotation | Guided IDs | APC target |
+|---|---|---:|---|
+| New | New | 3 | Alive at 45 s |
+| Earlier | New | 5 | Down at 15.435 s |
+| New | Earlier | 5 | Down at 15.450 s |
+| Earlier | Earlier | 4 | Down at 15.450 s |
+
+The fifth projectile in each five-ID run was still in flight when the target fell.
+The first sampled vehicle differences appeared at 2.745 s for the material change
+alone and 3.585 s for rotation alone. The tests show sensitivity to both. Which
+contact response matches the installed game remains **not tested**.
+
 ## Release controls at a7cebb6a (2026-12-31)
 
 Windows 11, Ryzen 7 3700X and RTX 3070. The installed subset passed 89 of 91 checks.

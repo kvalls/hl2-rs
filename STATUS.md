@@ -12,8 +12,12 @@ packaged regressions. Native comparison and ordinary campaign completion remain 
 `34d1355d` under the same Windows debug profile. The isolated APC fired three rockets but
 its target remained alive at 45 seconds. In `canals_swim`, the boat supported the player
 for 48 ticks, below the required 61. The low point passed its separate bound. Both tests
-passed in an earlier run at `fbffb28c`. Keep their assertions. The first failing revision
-between that run and `34d1355d` is unknown. Reproduction commands are in docs/validation.md.
+passed in an earlier run at `fbffb28c`. Keep their assertions. The two failures appeared
+at different times. At `8b948959` the boat already failed with 52 ticks and the APC passed.
+At its child `43712442` the instrumented APC lost sight and its firing window closed
+before the fourth launch. Both material and free rotation changes affected its path. Compare
+the first differing wheel and chassis contacts before changing either. The controls and
+reproduction commands are in docs/validation.md.
 
 The local workspace passed 4,312 tests on Windows, with 344 ignored. Strict Clippy,
 formatting and architecture passed. The two conversion controls, the preview and background

@@ -1,5 +1,24 @@
 # MODLOG
 
+## 2027-01-01 - Session 103, installed regression controls
+
+- **Agent/model** — OpenAI Codex desktop with three parallel workers, GPT-6 family.
+  Exact model IDs not recorded.
+- **Changed** — Separated the boat and APC failure histories in STATUS and validation.
+  No shipped behavior, fixtures or thresholds changed.
+- **Why** — The same two tests failed on successive releases. A single swimming test
+  covers several props and can fail at different stages.
+- **Tested how** — On Windows 11 with Ryzen 7 3700X and RTX 3070, ran the two installed
+  tests serially on earlier revisions. At `43712442` compared 16 pairs of runs on one
+  diagnostic build, including a repeat and eight combinations of three physics changes.
+- **Result** — Boat support was already below the threshold while the APC still passed.
+  With the newer material handling and free rotation together, the gunner lost sight
+  and its firing window closed before the next launch.
+- **Still broken or not tested** — Both assertions still fail on the release. The
+  correct contact response, native comparison and ordinary play remain **not tested**.
+- **Next** — Trace the first vehicle contact divergence. Compare the earlier boat
+  trajectories before the player lands.
+
 ## 2026-12-31 - Session 103, release checks
 
 - **Agent/model** — OpenAI Codex desktop and three parallel workers. GPT-6 family,
