@@ -11,7 +11,7 @@
 - **Tested how** — On Windows 11 with Ryzen 7 3700X and RTX 3070, ran the two installed
   tests serially on earlier revisions. At `43712442` compared 16 pairs of runs on one
   diagnostic build, including a repeat and eight combinations of three physics changes.
-- **Result** — Boat support was already below the threshold while the APC still passed.
+- **Result** — Boat support fell from 66 ticks to 52 at `4b61bc36` while the APC still passed.
   With the newer material handling and free rotation together, the gunner lost sight
   and its firing window closed before the next launch.
 - **Still broken or not tested** — Both assertions still fail on the release. The

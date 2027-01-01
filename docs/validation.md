@@ -14,13 +14,16 @@ cargo test --workspace --locked --lib --no-fail-fast -- --ignored --exact --test
 |---|---:|---|---:|---|
 | `183f02cf` | 73 | Pallet, zero supported ticks | 4 | Down at 15.450 s |
 | `63906c3a` | 66 | All stages passed | 4 | Down at 15.450 s |
+| `4b61bc36` | 52 | Boat | 4 | Down at 15.450 s |
 | `8b948959` | 52 | Boat | 4 | Down at 15.450 s |
 | `43712442` with diagnostics | 48 | Boat | 3 | Alive at 45 s |
 | `34d1355d` | 48 | Boat | 3 | Alive at 45 s |
 
-At `63906c3a` the pallet and crate also passed with 60 and 66 ticks. The later boat
-failure appeared after that revision and by `8b948959`. Check `4b61bc36` next for
-changes to player overlap and sleeping bodies.
+At `63906c3a` the pallet and crate also passed with 60 and 66 ticks. Its direct child
+`4b61bc36` lost 14 supported boat ticks. The minimum supporting height of −129.91151
+passed. The support summary and player state printed on failure matched `8b948959`.
+The change includes both player overlap handling and the treatment of sleeping
+bodies. Compare the boat pose before boarding to distinguish these possibilities.
 
 The test requires at least 61 supported ticks on the boat in total. Runs that stopped
 there did not reach the pallet. All these revisions share the two fixture sources and
