@@ -1,5 +1,41 @@
 # MODLOG
 
+## 2027-01-02 - Session 104, where loose things come to rest
+
+- **Agent/model** - Claude Code desktop app, claude-opus-5-6.
+- **Changed** - Friction acts contact by contact before the step, from the load of the last one, and takes an object
+  back over the last of its slide (`physics/impacts/rubbing.rs`). Every corner that lands later is an impact of its own.
+  A gap closes and widens at retail's speeds. Two movable objects inside each other are driven apart once per step and
+  sleep after three seconds (`physics/impacts/parting.rs`). Round bases and lids touch with all their corners
+  (`physics/faces.rs`). Contacts are twice as stiff and push out at the old rate. A rope over a pulley no longer pulls a
+  hundred times too hard when something lands on both of its loads; a post that stands on the ground counts as standing
+  a little above the contact margin too. `--play-log` writes the pose parameters of the characters (key `poses`). The
+  unseen figure that carries a scene's props (`npc_furniture`) no longer dies of damage (`gameplay/health.rs`).
+- **Why** - 31 of 407 loose props of the station maps ended farther than ten units from retail's place: the suitcase
+  stayed on its cart, a drum rocked and threw the bottle from its lid, pallets stayed stacked.
+- **Tested how** - Retail: the order and the rules of a step read from the installed physics module, and recordings of
+  the first five seconds of all six station maps (Ryzen 7 3700X, RTX 3070, Windows 11). Ours: the same maps, physics
+  alone for 330 ticks, every loose prop paired by model and place. Owned tests: all 138 selected installed-game tests of
+  the simulation pass; the boat-support check `canals_swim` still fails as before (48 ticks of 61). Workspace: 4,326
+  passed, 0 failed, 345 ignored on Windows; strict Clippy, formatting and architecture clean. Packaged: all 34 menu
+  checks without a change; of 71 gameplay checks eight recorded outcomes were looked at and renewed, and the box under
+  the walking player is watched until it lies still; the walks of the six station maps and of `ep1_citadel_00` reach
+  their exits; `d1_canals_01` is lost in its fights in three of five walks, with either build (docs/playtests.md). The
+  gameplay and menu checks ran on the build before the last fix, which only touches `npc_furniture`.
+- **Result** - 351 of 407 within one unit, 382 within three, 395 within ten, 12 farther; all asleep. The physics step of
+  the box test takes 0.354 ms instead of 0.394 (three rounds in turn; whole step 1.773 instead of 1.859 ms), because
+  fewer objects stay awake. Limits that moved: the barrel pushed on foot (middle of five starts 33 units behind, was 30;
+  limit 35), the best tenth of the lobbed grenades (38 units, was 31, while half of all spins end within 64 instead of
+  71; limit 40), a player at rest on a crate shifts it by up to 1 unit (was 0.3), a crate on a moving lift slides by up
+  to 1.5 units (was 1), two debris ragdolls in one place shift each other by up to 0.1 m (was 0.05), a stack that
+  something falls on gives by up to 5 units at the top. A stacked prop may lie a quarter of a unit nearer than half a
+  unit, as retail's do when they fall asleep. The test of stepping down from a light crate runs twice as long, and the
+  airboat's driver reverses until the boat stands before he gets out.
+- **Still broken or not tested** - The bottle on the drum still tips over the rim, one pallet of the wagon falls over, a
+  desk lamp that starts asleep does not fall (docs/playtests.md lists them all). The recorded walk of `d1_canals_01` can
+  be lost in its fights. An actor who waits for BeginSequence starts at once; retail's starts at his next think.
+- **Next** - The open points of the station maps in docs/playtests.md, from d1_trainstation_01 on.
+
 ## 2027-01-01 - Session 103, installed regression controls
 
 - **Agent/model** — OpenAI Codex desktop with three parallel workers, GPT-6 family.

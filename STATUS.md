@@ -1,5 +1,19 @@
 # STATUS
 
+## Session 104
+
+Loose things of the six station maps come to rest where retail's do: 351 of 407 within one unit, 12 farther than ten (31
+before). Friction, slow gaps, the parting of objects inside each other and contacts on round bases follow the installed
+physics module (docs/DESIGN.md "What rests and slides"). What differs still is named in docs/playtests.md.
+
+The unseen carrier of a scene's props no longer dies of damage: the van of `ep1_citadel_00` vanished at the gate in one
+walk. Checks: 4,326 tests, strict Clippy, architecture, 138 installed-game tests (`canals_swim` fails as before), all
+packaged menu and gameplay checks, the walks of the six station maps. The recorded walk of `d1_canals_01` is won or lost
+in its fights, with the older build too (two of five walks reach the exit); its route needs better ways to fight.
+
+Reproduce: `cargo test -p hl2-simulation --lib physics:: -- --ignored` needs the owned installation;
+`owned_loose_things_come_to_rest_where_they_do_in_the_retail_game` holds five of the props against retail's places.
+
 ## Session 103
 
 At `a7cebb6a`, hosted Windows and macOS checks passed. The Windows release passed 34 UI and
