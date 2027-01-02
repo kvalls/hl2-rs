@@ -260,24 +260,29 @@ fn drives_on_in_the_next_map(canals: &Canals) {
 }
 
 /// He looks for room and stands beside the boat. Where he ends is settled when he begins to climb
-/// out (`m_vecCurrentExitEndPoint`), so the boat must not drift there meanwhile.
+/// out (`m_vecCurrentExitEndPoint`), so the boat must not drift there meanwhile. Left alone it
+/// glides on at ten units a second for as long as one waits: he reverses until it stands.
 fn gets_out(canals: &mut Canals) {
     canals.scene.vehicles.keys = Keys::default();
-    for _ in 0..20 {
-        canals.run(1.);
-        let slow = canals.vehicle().miles_per_hour() <= airboat::LOCK_SPEED;
-        if slow && canals.boat().velocity.length() < 20. {
+    for _ in 0..200 {
+        canals.run(0.1);
+        if canals.boat().velocity.length() < 5. {
             break;
         }
+        canals.scene.vehicles.keys.back = canals.boat().speed() > 5.;
     }
-    canals.report("glides");
+    canals.scene.vehicles.keys = Keys::default();
+    assert!(canals.vehicle().miles_per_hour() <= airboat::LOCK_SPEED);
+    canals.report("stands");
+    let from = canals.boat().origin;
     assert!(canals.scene.vehicles.use_from_seat());
     let left = (0..400).find_map(|_| match canals.tick() {
         Some(Ride::Left { feet, angles }) => Some((feet, angles)),
         _ => None,
     });
     let (feet, angles) = left.expect("he got out");
-    println!("out at {feet:.1}, looks {angles:.1}");
+    let drift = canals.boat().origin.distance(from);
+    println!("out at {feet:.1}, looks {angles:.1}, the boat drifted {drift:.1}");
     assert!(!canals.scene.vehicles.occupied());
     assert!(feet.distance(canals.boat().origin) < 200.);
     let (mins, maxs) = (Vec3::new(-16., -16., 0.), Vec3::new(16., 16., 72.));

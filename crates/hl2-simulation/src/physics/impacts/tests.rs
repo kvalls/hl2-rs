@@ -121,6 +121,44 @@ fn an_impact_tells_what_it_did_and_when() {
 }
 
 #[test]
+fn a_narrow_gap_widens_slowly_after_the_impact() {
+    // It meets the floor a quarter of a unit too low and then gains what it lacks at 1/s.
+    let mut physics = floor((0.8, 0.));
+    let start = (Vec3::Z * 10., Vec3::ZERO);
+    let body = object(&mut physics, (0, 5.), (ball(8.), (0.8, 0.)), start);
+    while physics.collisions.is_empty() {
+        physics.tick(DT);
+    }
+    let mut gap = |ticks: usize| {
+        (0..ticks).for_each(|_| physics.tick(DT));
+        height(&physics, body) - 8.
+    };
+    let gaps: [f32; 4] = [gap(4), gap(10), gap(10), gap(60)];
+    assert!((0.25..0.34).contains(&gaps[0]), "{gaps:?}");
+    assert!(gaps.is_sorted() && gaps[3] < 0.5, "{gaps:?}");
+    assert!((0.02..0.06).contains(&(gaps[2] - gaps[0])), "{gaps:?}");
+}
+
+#[test]
+fn a_corner_that_lands_later_is_an_impact_of_its_own() {
+    let mut physics = floor((0.8, 0.25));
+    let start = (Vec3::Z * 20., Vec3::ZERO);
+    let body = object(&mut physics, (0, 20.), (cube(8.), (0.8, 0.25)), start);
+    let lean = glam::Quat::from_rotation_y(6f32.to_radians());
+    physics.bodies[body].set_rotation(lean, true);
+    let mut hits = Vec::new();
+    for _ in 0..40 {
+        physics.tick(DT);
+        let met = physics.collisions.iter().map(|c| c.position.x);
+        hits.extend(met);
+    }
+    // The edge at +x is the lower one.
+    let first = hits.iter().position(|x| *x > 4.);
+    let second = hits.iter().position(|x| *x < -4.);
+    assert!(first.is_some() && second > first, "{hits:?}");
+}
+
+#[test]
 fn what_falls_comes_to_rest_and_sleeps() {
     for shape in [cube(8.), SharedShape::cuboid(0.4, 0.1, 0.25)] {
         let mut physics = floor((0.8, 0.25));
@@ -144,6 +182,99 @@ fn what_falls_comes_to_rest_and_sleeps() {
 }
 
 #[test]
+fn a_box_rests_on_a_slope_that_is_not_too_steep() {
+    // Friction 0.64 holds it on a slope of 20 degrees (0.36) and not on one of 40 (0.84).
+    for (degrees, holds) in [(20f32, true), (40., false)] {
+        let mut physics = Physics::new(&World::default());
+        physics.air_density = 0.;
+        let tilt = Quat::from_rotation_y(degrees.to_radians());
+        let shape = SharedShape::cuboid(500. * SCALE, 500. * SCALE, 10. * SCALE);
+        let pose = Pose::from_parts(tilt * (Vec3::Z * -10. * SCALE), tilt);
+        physics
+            .colliders
+            .insert(solid(shape, (0.8, 0.2)).position(pose));
+        let start = (tilt * (Vec3::Z * 8.5), Vec3::ZERO);
+        let body = object(&mut physics, (0, 20.), (cube(8.), (0.8, 0.2)), start);
+        let turned = Pose::from_parts(physics.bodies[body].translation(), tilt);
+        physics.bodies[body].set_position(turned, true);
+        for _ in 0..200 {
+            physics.tick(DT);
+        }
+        let way = physics.bodies[body].translation().distance(start.0 * SCALE) / SCALE;
+        assert_eq!(way < 0.5, holds, "{degrees} degrees: {way}");
+        assert_eq!(physics.bodies[body].is_sleeping(), holds, "{degrees}");
+    }
+}
+
+#[test]
+fn friction_pulls_a_box_back_over_the_last_of_its_slide() {
+    let mut physics = floor((0.8, 0.2));
+    let start = (Vec3::Z * 8.5, Vec3::ZERO);
+    let body = object(&mut physics, (0, 20.), (cube(8.), (0.8, 0.2)), start);
+    for _ in 0..20 {
+        physics.tick(DT);
+    }
+    physics.bodies[body].set_linvel(Vec3::X * 20. * SCALE, true);
+    let mut farthest = 0f32;
+    for _ in 0..60 {
+        physics.tick(DT);
+        farthest = farthest.max(physics.bodies[body].translation().x / SCALE);
+    }
+    let rests = physics.bodies[body].translation().x / SCALE;
+    // The installed game pulled a bottle back by 0.9 units after it had slid on a drum.
+    assert!((0.2..0.6).contains(&farthest), "{farthest}");
+    assert!(
+        (0.2..0.5).contains(&(farthest - rests)),
+        "{farthest} {rests}"
+    );
+    assert!(physics.bodies[body].is_sleeping());
+}
+
+#[test]
+fn what_starts_inside_something_else_is_pushed_out_of_it() {
+    // A light box 6 units deep in a heavy one: four times gravity's speed for it in every step.
+    let mut physics = floor((0.8, 0.2));
+    let boxes = [(0, 30., 0.), (1, 10., 10.)].map(|(id, mass, x)| {
+        let start = (Vec3::new(x, 0., 8.5), Vec3::ZERO);
+        object(&mut physics, (id, mass), (cube(8.), (0.8, 0.2)), start)
+    });
+    physics.tick(DT);
+    let [heavy, light] = boxes.map(|body| speed(&physics, body).x);
+    assert!((light - 36.).abs() < 1., "{light}");
+    assert!((heavy + 12.).abs() < 1., "{heavy}");
+    for _ in 0..200 {
+        physics.tick(DT);
+    }
+    let [heavy, light] = boxes.map(|body| physics.bodies[body].translation().x / SCALE);
+    assert!(light - heavy > 16.4, "{heavy} {light}");
+    assert!(boxes.iter().all(|body| physics.bodies[*body].is_sleeping()));
+}
+
+#[test]
+fn two_objects_that_cannot_part_go_to_sleep() {
+    // Both in a pit that is narrower than the two.
+    let mut physics = floor((0.8, 0.2));
+    for x in [-1., 1.] {
+        let wall = SharedShape::cuboid(10. * SCALE, 50. * SCALE, 50. * SCALE);
+        let wall = solid(wall, (0.8, 0.2)).translation(Vec3::new(x * 23., 0., 50.) * SCALE);
+        physics.colliders.insert(wall);
+    }
+    let boxes = [(0, -4.), (1, 4.)].map(|(id, x)| {
+        let start = (Vec3::new(x, 0., 8.5), Vec3::ZERO);
+        object(&mut physics, (id, 10.), (cube(8.), (0.8, 0.2)), start)
+    });
+    let asleep = |physics: &Physics| boxes.iter().all(|b| physics.bodies[*b].is_sleeping());
+    for _ in 0..190 {
+        physics.tick(DT);
+        assert!(!asleep(&physics));
+    }
+    for _ in 0..60 {
+        physics.tick(DT);
+    }
+    assert!(asleep(&physics));
+}
+
+#[test]
 fn a_stack_stays_up_when_something_drops_on_it() {
     let mut physics = floor((0.8, 0.25));
     let mut boxes = Vec::new();
@@ -162,10 +293,12 @@ fn a_stack_stays_up_when_something_drops_on_it() {
     }
     boxes.push(last);
     for (level, body) in boxes.into_iter().enumerate() {
+        // Each lies between a quarter and half a unit above the one below.
         let place = physics.bodies[body].translation() / SCALE;
-        let wanted = 8.5 + 16.5 * level as f32;
-        assert!((place.z - wanted).abs() < 0.5, "{level}: {place}");
-        assert!(place.truncate().length() < 1., "{level}: {place}");
+        let [low, high] = [16.25, 16.5].map(|step| step * (level + 1) as f32 - 8.);
+        assert!((low..high + 0.05).contains(&place.z), "{level}: {place}");
+        // What was hit may shift, by less than half its width.
+        assert!(place.truncate().length() < 5., "{level}: {place}");
     }
 }
 
@@ -271,5 +404,66 @@ fn owned_props_that_land_upright_tip_over_as_in_the_retail_game() {
             assert!((own.0 - height).abs() < 0.6, "{model} {at}: {own:?}");
             assert!((own.1 - lean).abs() < 5., "{model} {at}: {own:?}");
         }
+    }
+}
+
+/// Loose things of the first map that start above or inside each other: where each starts, where it
+/// lies in a recording of the retail game after five seconds, and how near ours has to be.
+const LOOSE: [(&str, [f32; 3], [f32; 3], f32); 5] = [
+    // Slides from a luggage cart, over an edge and on along the floor.
+    (
+        "suitcase",
+        [-3630.98, 140.43, -3.31],
+        [-3552.25, 159.16, -25.47],
+        15.,
+    ),
+    // Two crates part.
+    (
+        "crate",
+        [-3314.9, 140.36, -11.],
+        [-3304.69, 141.63, -11.53],
+        2.,
+    ),
+    (
+        "crate",
+        [-3377., 135., -11.],
+        [-3380.06, 133.88, -11.56],
+        1.,
+    ),
+    ("crate", [-3661., -98., 30.], [-3661.13, -98.06, 28.66], 1.),
+    // Stands still on its base.
+    (
+        "oildrum",
+        [-3200., -104., -63.],
+        [-3200.13, -103.97, -64.13],
+        0.5,
+    ),
+];
+
+#[test]
+#[ignore = "requires an installed owned HL2 copy"]
+fn owned_loose_things_come_to_rest_where_they_do_in_the_retail_game() {
+    let world = crate::physics::tests::owned_map("d1_trainstation_01");
+    let mut physics = Physics::new(&world);
+    for _ in 0..330 {
+        physics.tick(DT);
+    }
+    for (model, start, retail, near) in LOOSE {
+        let (start, retail) = (Vec3::from(start), Vec3::from(retail));
+        let is_it = |e: &modkit_core::Entity| {
+            e.origin().distance(start) < 0.1
+                && e.get("model")
+                    .is_some_and(|m| m.to_lowercase().contains(model))
+        };
+        let id = world
+            .entities
+            .iter()
+            .position(is_it)
+            .unwrap_or_else(|| panic!("{model} {start}"));
+        let body = &physics.bodies[physics.dynamic[&id]];
+        let place = body.translation() / SCALE;
+        println!("{model} {id}: {place}, retail {retail}");
+        assert!(place.distance(retail) < near, "{model} {id}: {place}");
+        assert!(body.is_sleeping(), "{model} {id}");
     }
 }

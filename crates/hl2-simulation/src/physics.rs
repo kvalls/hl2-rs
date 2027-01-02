@@ -2,8 +2,7 @@
 use crate::npc_probe::{ActorHull, Hull, HullTrace, NpcCollisionWorld, Query, CONTENTS_MONSTER};
 use glam::{Mat4, Quat, Vec3};
 use modkit_core::{trace_brushes, Brush, BrushSet, Surface, Trace, World};
-use rapier3d::parry::query::ShapeCastOptions;
-use rapier3d::prelude::*;
+use rapier3d::{parry::query::ShapeCastOptions, prelude::*};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 pub mod body_bounds;
@@ -15,6 +14,7 @@ mod devices;
 mod diagnostics;
 mod drag_step;
 pub mod drives;
+mod faces;
 mod families;
 pub mod fluid;
 mod followers;
@@ -481,7 +481,7 @@ pub struct Physics {
     islands: IslandManager,
     broad: DefaultBroadPhase,
     soft: SoftBodySet,
-    narrow: NarrowPhase,
+    narrow: faces::Contacts,
     impulses: ImpulseJointSet,
     multibody: MultibodyJointSet,
     ccd: CCDSolver,
@@ -970,10 +970,7 @@ impl Physics {
         let tumbling = self.tumbling(&before, dt);
         self.pipeline.step(
             gravity,
-            &IntegrationParameters {
-                dt,
-                ..Default::default()
-            },
+            &impacts::rules(dt),
             &mut self.islands,
             &mut self.broad,
             &mut self.narrow,

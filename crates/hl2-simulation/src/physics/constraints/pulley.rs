@@ -155,8 +155,12 @@ impl Pulley {
         };
         let (first, second) = (side(0), side(1));
         let (growth, weight) = ([first.0, second.0], [first.1, second.1]);
-        let gives = self.learn(growth, [first.2, second.2]);
-        let give = gives[0] + gives[1];
+        let free = [first.2, second.2];
+        let gives = self.learn(growth, free);
+        // What lands on an end slows it down too and looks as if it were held. Were both, the rope
+        // would pull a hundred times too hard: the heavier end always gives way.
+        let heavier = free.into_iter().filter(|give| *give > 0.).reduce(f32::min);
+        let give = (gives[0] + gives[1]).max(heavier.unwrap_or(0.));
         if give <= 0. {
             return;
         }

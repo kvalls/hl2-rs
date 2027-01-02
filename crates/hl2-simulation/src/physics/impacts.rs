@@ -11,33 +11,42 @@ use glam::{Mat3, Quat, Vec3};
 use rapier3d::parry::query;
 use rapier3d::prelude::{
     Collider, ColliderHandle, ColliderSet, ContactData, ContactManifold, ContactPair,
-    ModifiableManifold, Pose, RigidBody, RigidBodyHandle, RigidBodySet, Shape, SolverContact,
-    TrackedContact,
+    IntegrationParameters, ModifiableManifold, Pose, RigidBody, RigidBodyHandle, RigidBodySet,
+    Shape, SolverContact, SpringCoefficients, TrackedContact,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 mod law;
+mod parting;
+mod rubbing;
 mod system;
 #[cfg(test)]
 mod tests;
 
+pub(super) use rubbing::bearing;
 use system::{Contact, Look, Object, State, System};
 
 /// What falls gains this much (m/s) in one step.
 const FALL: f32 = 600. * SCALE * 0.015;
-/// A point that closes slower than this (m/s) is left to the solver: a contact that opened less
-/// than `OPENS` still lasts, and from there it falls back as fast as this.
-const FAST: f32 = 28. * SCALE;
-/// The same for a first touch, which is an impact however slow: nobody would see a slower one.
+/// Rapier's solver slows what would close within so many steps: it looks one of its four
+/// substeps past the end of this one.
+const AHEAD: f32 = 1.25;
+/// A first touch slower than this (m/s) is left to the solver: nobody would see that impact.
 const GENTLE: f32 = 4. * SCALE;
-/// What a contact's user data says once it bore a load, until it opens.
-const TOUCHED: u32 = 1;
 /// The gap (m) of a resting contact, the one at which an impact happens, and the one from which
 /// on a contact that was hit can be hit anew.
 const RESTS: f32 = VPHYSICS_CONTACT_MARGIN * SCALE;
 const MEETS: f32 = 0.5 * RESTS;
 const OPENS: f32 = 2.25 * RESTS;
+/// So much nearer (m) than at rest two shapes come where they have not touched yet.
+const CLOSER: f32 = RESTS - MEETS;
+/// How far (m) two objects are inside each other for `parting`. Less is what a step leaves behind.
+const INSIDE: f32 = 0.5 * RESTS;
+/// A contact that was hit loses so many times what its gap is wider than at rest in a second,
+/// and gains so many times what it is narrower.
+const CLOSES: f32 = 20.;
+const WIDENS: f32 = 1.;
 /// A contact is still the same one when its place moved less than this (m).
 const SAME: f32 = SCALE;
 /// How exactly two shapes have to meet where a contact closes (m), and in which direction.
@@ -50,33 +59,109 @@ const OBJECTS: usize = 64;
 
 type Pair = (ColliderHandle, ColliderHandle);
 
-/// A contact that was hit: its place on both colliders, and the normal from the second to the
-/// first.
-type Lasting = ([Vec3; 2], Vec3);
+/// A contact that was hit or bears a load.
+#[derive(Clone, Copy, Debug)]
+struct Lasting {
+    /// Its place on both colliders.
+    places: [Vec3; 2],
+    /// From the second collider to the first.
+    normal: Vec3,
+    friction: f32,
+    /// What it bore in the last step (N s).
+    load: f32,
+    /// How far the first side has slid on the second (m), as far as friction still pulls it back.
+    slid: Vec3,
+}
 
-/// What the contact hook leaves to the pass, and what lasts from earlier impacts.
+/// What the contact hook leaves to the pass, and the contacts that have not opened since they
+/// were hit or bore a load.
 #[derive(Default)]
 pub struct Impacts {
     /// The length of the step (s).
-    pub(super) dt: f32,
-    taken: Mutex<Vec<Pair>>,
+    dt: f32,
+    /// What part of a narrow gap Rapier's solver is told, for it widens them faster than the
+    /// retail game: of two moving bodies, and of one against something still.
+    widens: [f32; 2],
+    told: Mutex<Told>,
     lasting: HashMap<Pair, Vec<Lasting>>,
+    /// The pairs among them that bore something in the last step.
+    loaded: Vec<Pair>,
+    /// Since when two objects are inside each other, and when they last were (s).
+    stuck: HashMap<[RigidBodyHandle; 2], [f64; 2]>,
+}
+
+/// What the contact hook says about one step.
+#[derive(Default)]
+struct Told {
+    /// The pairs with points that were taken from Rapier's solver.
+    taken: Vec<Pair>,
+    /// Two objects with shapes inside each other.
+    inside: Vec<[RigidBodyHandle; 2]>,
+}
+
+/// Rapier's rules for a step. Contacts are twice as stiff as by default: the retail game's do not
+/// give way under a load. Stiffer ones tear apart what a joint holds nearer than a contact lets it
+/// be (the road signs of d2_coast_07). What is too near is pushed out at the same rate as before.
+pub(super) fn rules(dt: f32) -> IntegrationParameters {
+    let own = IntegrationParameters::default();
+    let stiff = |soft: SpringCoefficients<f32>| {
+        SpringCoefficients::new(2. * soft.natural_frequency, 2. * soft.damping_ratio)
+    };
+    IntegrationParameters {
+        dt,
+        contact_softness: stiff(own.contact_softness),
+        static_contact_softness: stiff(own.static_contact_softness),
+        ..own
+    }
 }
 
 impl Impacts {
-    /// Whether the contact at `places` on its colliders was hit and has not opened since.
-    fn lasts(&self, pair: Pair, places: [Vec3; 2]) -> bool {
-        let contacts = self.lasting.get(&pair).into_iter().flatten();
-        contacts.into_iter().any(|(old, _)| same(old, &places))
+    pub(super) fn begin(&mut self, dt: f32) {
+        let rules = rules(dt);
+        let substep = dt / rules.num_solver_iterations as f32;
+        self.dt = dt;
+        self.widens = [rules.contact_softness, rules.static_contact_softness]
+            .map(|softness| WIDENS / softness.erp_inv_dt(substep));
     }
 
-    fn taken(&mut self) -> &mut Vec<Pair> {
-        self.taken.get_mut().unwrap_or_else(|e| e.into_inner())
+    /// What to tell Rapier's solver about a contact that stays with it and whose gap is this
+    /// much (m) wider than at rest, so that it gets there as slowly as in the retail game. There
+    /// nothing comes nearer than an impact; what does here is pushed out at Rapier's own rate.
+    fn settling(&self, wider: f32, still: bool) -> f32 {
+        if wider > 0. {
+            return wider * CLOSES * self.dt;
+        }
+        let deep = (wider + CLOSER).min(0.);
+        deep + (wider - deep) * self.widens[usize::from(still)]
+    }
+
+    /// The contacts of two colliders that have not opened since they were hit or bore a load.
+    fn lasting(&self, pair: Pair) -> &[Lasting] {
+        self.lasting.get(&pair).map_or(&[], Vec::as_slice)
+    }
+
+    fn keep(&mut self, pair: Pair, contact: Lasting) {
+        let lasting = self.lasting.entry(pair).or_default();
+        lasting.retain(|old| !same(&old.places, &contact.places));
+        lasting.push(contact);
+    }
+
+    fn told(&mut self) -> &mut Told {
+        self.told.get_mut().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn tell(&self, what: impl FnOnce(&mut Told)) {
+        what(&mut self.told.lock().unwrap_or_else(|e| e.into_inner()));
     }
 }
 
 fn same(old: &[Vec3; 2], new: &[Vec3; 2]) -> bool {
     (0..2).any(|side| old[side].distance(new[side]) < SAME)
+}
+
+/// Whether one of these contacts is at `places` on its colliders.
+fn among(lasting: &[Lasting], places: &[Vec3; 2]) -> bool {
+    lasting.iter().any(|old| same(&old.places, places))
 }
 
 /// A tracked point's place on both colliders.
@@ -86,6 +171,11 @@ fn places(manifold: &ContactManifold, point: &TrackedContact<ContactData>) -> [V
         on(manifold.subshape_pos1(), point.local_p1),
         on(manifold.subshape_pos2(), point.local_p2),
     ]
+}
+
+/// Whether the solver let this point carry something in the last step.
+fn bears(point: &TrackedContact<ContactData>, gap: f32) -> bool {
+    point.data.impulse > 0. && gap < OPENS
 }
 
 /// The body that physics moves with this collider.
@@ -126,8 +216,12 @@ impl WorldSideMaterials {
         }) && any
     }
 
-    /// Takes the points that close fast from Rapier's solver. What was hit already and has not
-    /// opened since, or bears a load, stays there.
+    /// Takes the points that touch for the first time from Rapier's solver: each is an impact of
+    /// its own, however many others of the two shapes touch already. Until then they may come
+    /// closer than at rest. What was hit or bore a load and has not opened since stays there,
+    /// without friction (`rubbing`), and widens or closes its gap as slowly as in the retail
+    /// game. Not so what the player touches: `underfoot` was fitted for the solver's own way. Two
+    /// objects that are inside each other have no contact at all (`parting`).
     pub(super) fn take_impacts(
         &self,
         (bodies, colliders): (&RigidBodySet, &ColliderSet),
@@ -139,35 +233,67 @@ impl WorldSideMaterials {
             let body: Option<&RigidBody> = sides[side];
             body.map_or(Vec3::ZERO, |body| body.velocity_at_point(place))
         };
-        let (normal, dt) = (*manifold.normal, self.impacts.dt);
-        let near = |contact: &SolverContact| contact.dist + RESTS < OPENS;
-        let mut points = manifold.manifold.points.iter();
-        if points.any(|point| point.data.impulse > 0.) {
-            *manifold.user_data = TOUCHED;
-        } else if !manifold.solver_contacts.iter().any(near) {
-            *manifold.user_data = 0;
-        }
-        let touched = *manifold.user_data == TOUCHED;
-        let least = if touched { FAST } else { GENTLE };
-        let fast = |contact: &SolverContact| {
-            let closing = velocity(0, contact.anchor1) - velocity(1, contact.anchor2);
-            let closing = closing.dot(normal);
-            closing > least && contact.dist < (closing + FALL) * dt
+        let (normal, dt, tracked) = (*manifold.normal, self.impacts.dt, manifold.manifold);
+        let lasting = self.impacts.lasting(pair);
+        // What sleeps keeps its load in Rapier until it wakes.
+        let bearing = tracked
+            .points
+            .iter()
+            .filter(|point| bears(point, point.dist));
+        let touched = |contact: &SolverContact| {
+            let point = &tracked.points[contact.contact_indices()[0] as usize];
+            let at = places(tracked, point);
+            among(lasting, &at) || bearing.clone().any(|old| same(&places(tracked, old), &at))
         };
-        if !manifold.solver_contacts.iter().any(fast) || !self.strikes(bodies, colliders, pair) {
+        let contacts = &mut *manifold.solver_contacts;
+        if contacts.is_empty() || !self.strikes(bodies, colliders, pair) {
             return;
         }
-        let tracked = manifold.manifold;
-        let before = manifold.solver_contacts.len();
-        manifold.solver_contacts.retain(|contact| {
-            let point = &tracked.points[contact.contact_indices()[0] as usize];
-            let bears = point.data.impulse > 0. && near(contact);
-            !fast(contact) || bears || self.impacts.lasts(pair, places(tracked, point))
-        });
-        if manifold.solver_contacts.len() < before {
-            let mut taken = self.impacts.taken.lock().unwrap_or_else(|e| e.into_inner());
-            taken.push(pair);
+        if let ([Some(first), Some(second)], [Some(one), Some(other)]) = (handles, sides) {
+            let free = one.is_dynamic() && other.is_dynamic();
+            if free && tracked.points.iter().any(|point| point.dist < -INSIDE) {
+                contacts.clear();
+                // Two that gave up stay as they are until something wakes them.
+                if !one.is_sleeping() || !other.is_sleeping() {
+                    self.impacts.tell(|told| told.inside.push([first, second]));
+                }
+                return;
+            }
         }
+        let mut bodies = handles.iter().flatten();
+        let at_player = bodies.any(|body| self.shadow.touches(body));
+        if !at_player {
+            *manifold.friction = 0.;
+        }
+        let still = sides.iter().any(|body| body.is_none_or(|b| b.is_fixed()));
+        let before = contacts.len();
+        contacts.retain_mut(|contact| {
+            if touched(contact) {
+                if !at_player {
+                    contact.dist = self.impacts.settling(contact.dist, still);
+                }
+                return true;
+            }
+            contact.dist += CLOSER;
+            let closing = velocity(0, contact.anchor1) - velocity(1, contact.anchor2);
+            let closing = closing.dot(normal);
+            closing < GENTLE || contact.dist > (closing + FALL) * dt * AHEAD
+        });
+        if contacts.len() < before {
+            self.impacts.tell(|told| told.taken.push(pair));
+        }
+    }
+
+    /// The friction of two colliders, the world's by the side that `normal` (from the first to
+    /// the second) goes through.
+    pub(super) fn friction(&self, colliders: &ColliderSet, pair: Pair, normal: Vec3) -> f32 {
+        let side = self
+            .side_surface(colliders, pair, normal)
+            .map(|side| side.0);
+        side.unwrap_or_else(|| {
+            let own = |c| colliders.get(c).map_or(1., Collider::friction);
+            own(pair.0) * own(pair.1)
+        })
     }
 }
 
@@ -302,6 +428,7 @@ impl<'a> Stage<'a> {
             return;
         }
         let strikes = materials.strikes(&physics.bodies, &physics.colliders, pair);
+        let lasting = materials.impacts.lasting(pair);
         let sides = [self.side(system, first), self.side(system, second)];
         system.ready.push(0.);
         self.cast.pairs.push(pair);
@@ -311,8 +438,7 @@ impl<'a> Stage<'a> {
                 let local = places(manifold, point);
                 let at = [0, 1].map(|side| sides[side].1 * local[side]);
                 let gap = (at[0] - at[1]).dot(normal);
-                let bears = point.data.impulse > 0. && gap < OPENS;
-                let lasts = !strikes || bears || materials.impacts.lasts(pair, local);
+                let lasts = bears(point, gap) || among(lasting, &local);
                 system.contacts.push(Contact {
                     objects: sides.map(|side| side.0),
                     arms: [0, 1].map(|side| match sides[side].0 {
@@ -324,11 +450,15 @@ impl<'a> Stage<'a> {
                         body.map_or(Vec3::ZERO, |body| body.velocity_at_point(at[side]))
                     }),
                     normal,
-                    friction: manifold.data.friction,
+                    friction: materials.friction(&physics.colliders, pair, -normal),
                     elasticity: manifold.data.restitution,
                     meets: MEETS,
                     pair: system.ready.len() - 1,
-                    state: if lasts { State::Lasts } else { State::Open },
+                    state: if lasts || !strikes {
+                        State::Lasts
+                    } else {
+                        State::Open
+                    },
                 });
             }
         }
@@ -395,10 +525,11 @@ impl Physics {
     /// Plays this step again for the objects of the points that the hook took, moves them to
     /// where that takes them, and adds what happened to the step's collisions.
     pub(super) fn strike(&mut self, before: &HashMap<RigidBodyHandle, PreStep>, dt: f32) {
-        let mut taken = std::mem::take(self.world_sides.impacts.taken());
-        if !taken.is_empty() {
+        let mut told = std::mem::take(self.world_sides.impacts.told());
+        if !told.taken.is_empty() {
             let order = |c: ColliderHandle| c.into_raw_parts();
-            taken.sort_unstable_by_key(|pair| (order(pair.0), order(pair.1)));
+            told.taken
+                .sort_unstable_by_key(|pair| (order(pair.0), order(pair.1)));
             let stage = Stage {
                 physics: self,
                 before,
@@ -407,14 +538,16 @@ impl Physics {
                 known: HashMap::new(),
                 seen: HashSet::new(),
             };
-            let (cast, system) = stage.play(&taken);
+            let (cast, system) = stage.play(&told.taken);
             self.place_objects(&cast, &system);
             self.tell_impacts(&cast, &system, dt);
             self.keep_contacts(&cast, &system);
-            taken.clear();
+            told.taken.clear();
         }
-        // The list keeps its memory.
-        *self.world_sides.impacts.taken() = taken;
+        self.part(&mut told.inside, dt);
+        // The lists keep their memory.
+        *self.world_sides.impacts.told() = told;
+        self.note_loads(before, dt);
         self.drop_opened();
     }
 
@@ -466,23 +599,33 @@ impl Physics {
                 let place = system.place(contact, side, 0.);
                 (self.colliders[collider].position()).inverse_transform_point(place)
             };
-            let places = [on(0, pair.0), on(1, pair.1)];
-            let lasting = self.world_sides.impacts.lasting.entry(pair).or_default();
-            lasting.retain(|(old, _)| !same(old, &places));
-            lasting.push((places, contact.normal));
+            let struck = Lasting {
+                places: [on(0, pair.0), on(1, pair.1)],
+                normal: contact.normal,
+                friction: contact.friction,
+                load: 0.,
+                slid: Vec3::ZERO,
+            };
+            self.world_sides.impacts.keep(pair, struck);
         }
     }
 
-    /// Forgets the contacts that have opened, so that they can strike again.
+    /// Forgets the contacts that have opened, so that they can strike again, and those of what
+    /// sleeps: Rapier keeps their load until it wakes.
     fn drop_opened(&mut self) {
-        let colliders = &self.colliders;
+        let (bodies, colliders) = (&self.bodies, &self.colliders);
+        let awake = |c: &Collider| moved(bodies, c).is_some_and(|(_, body)| !body.is_sleeping());
         self.world_sides.impacts.lasting.retain(|pair, contacts| {
             let (Some(first), Some(second)) = (colliders.get(pair.0), colliders.get(pair.1)) else {
                 return false;
             };
-            contacts.retain(|(places, normal)| {
-                let apart = first.position() * places[0] - second.position() * places[1];
-                apart.dot(*normal) < OPENS
+            if !awake(first) && !awake(second) {
+                return false;
+            }
+            contacts.retain(|contact| {
+                let [first, second] = [(first, 0), (second, 1)]
+                    .map(|(collider, side)| collider.position() * contact.places[side]);
+                (first - second).dot(contact.normal) < OPENS
             });
             !contacts.is_empty()
         });

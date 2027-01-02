@@ -27,7 +27,8 @@ impl Physics {
     /// Readies the bodies for a step of `dt` seconds. VPhysics' drag controller runs here
     /// (drag.rs: retail per-object bases, native air density).
     pub(super) fn before_step(&mut self, dt: f32) -> HashMap<RigidBodyHandle, PreStep> {
-        self.world_sides.impacts.dt = dt;
+        self.world_sides.impacts.begin(dt);
+        self.note_touched();
         let untouched = &mut self.world_sides.untouched;
         untouched.note_moved(&self.changed_entity_colliders);
         let mut before = HashMap::new();
@@ -78,6 +79,7 @@ impl Physics {
             };
             before.insert(handle, start);
         }
+        self.rub(dt);
         before
     }
 

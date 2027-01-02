@@ -116,3 +116,26 @@ fn a_rope_is_tied_to_the_anchor() {
     }
     assert!((1. ..30.).contains(&most), "{most}");
 }
+
+/// What lands in both loads at once slows them down as if something held them. The ropes must not
+/// pull harder for it: d1_canals_08's baskets flew up at 600 units/s as they caught their cans.
+#[test]
+fn what_lands_on_both_loads_does_not_make_the_ropes_jerk() {
+    let mut map = pulley(&[]);
+    map.run(20);
+    for _ in 0..8 {
+        for id in [0, 1] {
+            let body = map.body(id);
+            body.set_linvel(body.linvel() - Vec3::Z * 0.3, true);
+        }
+        map.run(1);
+    }
+    let mut fastest = 0f32;
+    for _ in 0..40 {
+        map.run(1);
+        for id in [0, 1] {
+            fastest = fastest.max(map.body(id).linvel().length());
+        }
+    }
+    assert!(fastest < 1.5, "{fastest}");
+}

@@ -1,6 +1,7 @@
 //! Per-step physics collision and sliding friction event collection
 //! (VPhysics collision & friction energy in `kg * in^2 / s^2`).
 
+use super::impacts::bearing;
 use super::{Physics, PreStep, SCALE};
 use glam::Vec3;
 use rapier3d::prelude::{Collider, ContactPair, RigidBodyHandle};
@@ -56,23 +57,25 @@ fn is_dynamic(physics: &Physics, c: &Collider) -> bool {
         .is_some_and(|b| b.is_dynamic())
 }
 
-fn pair_friction_impulse(pair: &ContactPair, c1: &Collider, c2: &Collider) -> f32 {
-    let max_dist = c1.contact_skin() + c2.contact_skin() + 0.01;
-    let mut tangent_impulse = 0f32;
-    let mut normal_impulse = 0f32;
-    for manifold in pair.manifolds() {
-        for point in &manifold.points {
-            if point.dist <= max_dist {
-                tangent_impulse += point.data.tangent_impulse.norm();
-                normal_impulse += point.data.impulse.max(0.);
-            }
+/// What friction took from a sliding pair in this step (N s): what Rapier's solver says, or all
+/// that the load allows where friction is not its part (`impacts::rubbing`).
+fn pair_friction_impulse(physics: &Physics, pair: &ContactPair) -> f32 {
+    let (mut told, mut most) = (0f32, 0f32);
+    for manifold in pair.solver_manifolds() {
+        let (pair, normal) = ((pair.collider1, pair.collider2), manifold.data.normal);
+        let friction = physics
+            .world_sides
+            .friction(&physics.colliders, pair, normal);
+        for point in bearing(manifold) {
+            told += point.data.tangent_impulse.norm();
+            most += friction.max(0.) * point.data.impulse;
         }
     }
-    if tangent_impulse > 0. {
-        return tangent_impulse;
+    if told > 0. {
+        told
+    } else {
+        most
     }
-    let mu = (c1.friction() * c2.friction()).max(0.);
-    normal_impulse * mu
 }
 
 struct ContactSample {
@@ -93,7 +96,7 @@ fn evaluate_friction(
     if tangent_speed_si / SCALE < MIN_SLIDE_SPEED {
         return None;
     }
-    let impulse_si = pair_friction_impulse(pair, c1, c2);
+    let impulse_si = pair_friction_impulse(physics, pair);
     let energy = (impulse_si * tangent_speed_si) / (SCALE * SCALE);
     if energy < MIN_FRICTION_ENERGY {
         return None;

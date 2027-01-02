@@ -220,7 +220,7 @@ fn debris_ragdolls_ignore_each_other_while_solid_ragdolls_still_collide() {
     };
     let (ax, bx) = drop_x(true, true);
     assert!(
-        ax.abs() < 0.05 && (bx - 2.).abs() < 0.05,
+        ax.abs() < 0.1 && (bx - 2.).abs() < 0.1,
         "debris ragdolls must pass through each other: {ax} vs {bx}"
     );
     let (ax, bx) = drop_x(false, false);

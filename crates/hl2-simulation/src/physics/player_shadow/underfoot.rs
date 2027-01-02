@@ -23,11 +23,17 @@ pub struct ShadowSide {
     pub excluded: Vec<RigidBodyHandle>,
     /// The body under the feet and how fast they take it along (m/s).
     carried: Option<(RigidBodyHandle, Vec3)>,
+    /// What the shadow touched in the last step.
+    touched: Vec<RigidBodyHandle>,
 }
 
 impl ShadowSide {
     pub fn contains(&self, collider: &ColliderHandle) -> bool {
         self.colliders.contains(collider)
+    }
+
+    pub fn touches(&self, body: &RigidBodyHandle) -> bool {
+        self.touched.contains(body)
     }
 
     /// Lets the friction of what the carried body lies on take it along.
@@ -72,6 +78,22 @@ fn moved_share(body: &RigidBody, feet: Vec3, along: Vec3) -> f32 {
 }
 
 impl Physics {
+    /// Notes what the shadow touches as a step begins: its contacts stay with the solver, for
+    /// which `carry_underfoot` was fitted.
+    pub(in crate::physics) fn note_touched(&mut self) {
+        let shadow = &mut self.world_sides.shadow;
+        shadow.touched.clear();
+        for &own in &shadow.colliders {
+            let pairs = self.narrow.contact_pairs_with(own);
+            for pair in pairs.filter(|pair| pair.has_any_active_contact()) {
+                let sides = [pair.collider1, pair.collider2].into_iter();
+                let other = sides.filter(|side| *side != own);
+                let bodies = other.filter_map(|side| self.colliders.get(side)?.parent());
+                shadow.touched.extend(bodies);
+            }
+        }
+    }
+
     /// Notes what the feet take along in the next step while the shadow walks at `walk` (units/s).
     pub(super) fn carry_underfoot(
         &mut self,

@@ -44,6 +44,8 @@ pub struct PlayLog {
     objects: HashMap<usize, (glam::Vec3, glam::Quat)>,
     /// The schedule and task every NPC was in at its last row.
     schedules: HashMap<usize, (Option<String>, usize)>,
+    /// The pose parameters of every NPC at its last row.
+    poses: HashMap<usize, Vec<f32>>,
 }
 
 impl PlayLog {
@@ -57,6 +59,7 @@ impl PlayLog {
             rows: HashMap::new(),
             objects: HashMap::new(),
             schedules: HashMap::new(),
+            poses: HashMap::new(),
         })
     }
 }
@@ -156,6 +159,45 @@ fn scheduled(
     out
 }
 
+/// The pose parameters (0 to 1, as Source sends them) that changed since the last row.
+fn turned<'a>(
+    last: &mut Vec<f32>,
+    names: impl Iterator<Item = &'a str>,
+    values: &[f32],
+) -> serde_json::Map<String, serde_json::Value> {
+    last.resize(values.len(), f32::NAN);
+    let mut out = serde_json::Map::new();
+    for ((name, value), last) in names.zip(values).zip(last) {
+        // What was never logged is not a number: no distance to it is small.
+        let same = (value - *last).abs() < 0.004;
+        if !same {
+            *last = *value;
+            out.insert(name.to_owned(), round(*value, 4).into());
+        }
+    }
+    out
+}
+
+/// Where the NPCs with a row turn head, spine, body and gun.
+fn posed(log: &mut PlayLog, game: &Gameplay) -> Vec<serde_json::Value> {
+    log.poses.retain(|id, _| log.rows.contains_key(id));
+    let mut out = Vec::new();
+    for instance in &game.world.model_instances {
+        let Some(id) = instance.entity.filter(|id| log.rows.contains_key(id)) else {
+            continue;
+        };
+        if let Some(rig) = game.world.rigs.get(&instance.asset_key()) {
+            let names = rig.pose_parameters.iter().map(|pose| pose.name.as_str());
+            let values = game.scene.actor_pose_values(rig, id);
+            let changed = turned(log.poses.entry(id).or_default(), names, &values);
+            if !changed.is_empty() {
+                out.push(serde_json::json!([id, changed]));
+            }
+        }
+    }
+    out
+}
+
 /// The objects physics moves near the player that went somewhere since their last row: entity,
 /// name or else model, place and how far each one leans over.
 fn moved(log: &mut PlayLog, simulation: &Simulation, game: &Gameplay) -> Vec<serde_json::Value> {
@@ -220,6 +262,7 @@ fn write(mut log: ResMut<PlayLog>, simulation: Res<Simulation>, game: Option<Res
         log.rows.clear();
         log.objects.clear();
         log.schedules.clear();
+        log.poses.clear();
         let _ = writeln!(log.file, "{}", serde_json::json!({"map": log.map}));
     }
     let mut line = simulation.play_line();
@@ -260,6 +303,10 @@ fn write(mut log: ResMut<PlayLog>, simulation: Res<Simulation>, game: Option<Res
     let schedules = scheduled(&mut log.schedules, &game);
     if !schedules.is_empty() {
         line["s"] = schedules.into();
+    }
+    let poses = posed(log, &game);
+    if !poses.is_empty() {
+        line["p"] = poses.into();
     }
     let objects = moved(log, &simulation, &game);
     if !objects.is_empty() {
@@ -440,6 +487,23 @@ mod tests {
         assert_eq!(rows[4]["k"], 3);
         assert_eq!(rows[4]["sprint"], false);
         assert!(rows[4].get("aux").is_none());
+    }
+
+    #[test]
+    fn a_pose_is_logged_when_it_turns() {
+        let (mut last, names) = (Vec::new(), ["head_yaw", "aim_yaw"]);
+        let mut log = |values: [f32; 2]| {
+            serde_json::Value::from(turned(&mut last, names.into_iter(), &values))
+        };
+        let none = serde_json::json!({});
+        assert_eq!(
+            log([0.5, 0.25]),
+            serde_json::json!({"head_yaw": 0.5, "aim_yaw": 0.25})
+        );
+        assert_eq!(log([0.502, 0.25]), none);
+        assert_eq!(log([0.505, 0.25]), serde_json::json!({"head_yaw": 0.505}));
+        assert_eq!(log([0.505, 0.75]), serde_json::json!({"aim_yaw": 0.75}));
+        assert_eq!(log([0.505, 0.75]), none);
     }
 
     #[test]

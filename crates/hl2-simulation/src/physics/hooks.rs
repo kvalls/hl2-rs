@@ -5,7 +5,7 @@
 
 use super::WorldSideMaterials;
 use rapier3d::prelude::{
-    ColliderHandle, ContactModificationContext, ModifiableContacts, PairFilterContext,
+    ColliderHandle, ColliderSet, ContactModificationContext, ModifiableContacts, PairFilterContext,
     PhysicsHooks, RigidBodyHandle, SolverFlags,
 };
 
@@ -122,31 +122,39 @@ impl PhysicsHooks for WorldSideMaterials {
                 contact.dist += shared + margin;
             }
         }
+        let pair = (collider1, collider2);
+        if let Some((friction, restitution)) = self.side_surface(colliders, pair, *manifold.normal)
+        {
+            // Rapier 0.36 keeps friction and restitution per manifold (0.26: per contact,
+            // where every contact got these same values).
+            *manifold.friction = friction;
+            *manifold.restitution = restitution;
+        }
         let handles = [context.rigid_body1, context.rigid_body2];
         (self.shadow).carry([collider1, collider2], handles, manifold.solver_contacts);
-        self.take_impacts(
-            (bodies, colliders),
-            (handles, (collider1, collider2)),
-            manifold,
-        );
-        if shared > 0. {
-            return;
+        self.take_impacts((bodies, colliders), (handles, pair), manifold);
+    }
+}
+
+impl WorldSideMaterials {
+    /// Friction and elasticity of a pair with the world, whose sides have materials of their
+    /// own; `normal` is from the first collider to the second.
+    pub(super) fn side_surface(
+        &self,
+        colliders: &ColliderSet,
+        pair: (ColliderHandle, ColliderHandle),
+        normal: glam::Vec3,
+    ) -> Option<(f32, f32)> {
+        let skin = |c| colliders.get(c).map_or(0., |c| c.contact_skin());
+        if skin(pair.0).min(skin(pair.1)) > 0. {
+            return None;
         }
-        let n = *manifold.normal;
-        let (side, other) = if let Some(side) = self.side(collider1, n) {
-            (side, collider2)
-        } else if let Some(side) = self.side(collider2, -n) {
-            (side, collider1)
-        } else {
-            return;
-        };
+        let first = self.side(pair.0, normal).map(|side| (side, pair.1));
+        let (side, other) =
+            first.or_else(|| self.side(pair.1, -normal).map(|side| (side, pair.0)))?;
         // Multiply combine, as for every other surfaceprop pair.
-        let (friction, restitution) = colliders
-            .get(other)
-            .map_or((1., 0.), |c| (c.friction(), c.restitution()));
-        // Rapier 0.36 keeps friction and restitution per manifold (0.26: per contact,
-        // where every contact got these same values).
-        *manifold.friction = side.friction * friction;
-        *manifold.restitution = side.restitution * restitution;
+        let other = colliders.get(other);
+        let (friction, restitution) = other.map_or((1., 0.), |c| (c.friction(), c.restitution()));
+        Some((side.friction * friction, side.restitution * restitution))
     }
 }

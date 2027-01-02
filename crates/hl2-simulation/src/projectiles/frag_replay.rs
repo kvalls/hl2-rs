@@ -158,8 +158,9 @@ fn owned_frag_lob_follows_native_samples() {
         delay: 0.092,
         samples: LOB,
     };
+    // Half of all spins end within 64 units, 71 before each corner landed by itself.
     let off = throw.nearest();
-    assert!(off < 35., "{off}");
+    assert!(off < 40., "{off}");
 }
 
 const ROLL: &[Sample] = &[

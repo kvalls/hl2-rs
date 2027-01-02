@@ -164,13 +164,14 @@ impl Physics {
         made.filter(|(_, c)| over(c)).map(|(id, _)| *id).collect()
     }
 
-    /// Whether a body is within the contact margin of something fixed.
+    /// Whether a body is within the contact margin of something fixed, or a little above it: that
+    /// far a contact holds it.
     fn leans_on_fixed(&self, body: RigidBodyHandle) -> bool {
         let fixed = |c: ColliderHandle| {
             let parent = self.colliders.get(c).and_then(|c| c.parent());
             parent.is_none_or(|b| self.bodies.get(b).is_none_or(|b| b.is_fixed()))
         };
-        let near = VPHYSICS_CONTACT_MARGIN * SCALE;
+        let near = 1.1 * VPHYSICS_CONTACT_MARGIN * SCALE;
         let Some(body) = self.bodies.get(body).filter(moves) else {
             return false;
         };

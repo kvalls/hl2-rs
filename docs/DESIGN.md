@@ -6960,9 +6960,9 @@ their impulses by less than 0.3 %):
 
 **Ours.** `physics/impacts/law.rs` is the impulse at one point and `physics/impacts/system.rs` the objects and contacts
 of one step, both plain values with tests. `physics/impacts.rs` joins them to Rapier: the contact hook takes a point
-that is still open and closes within the step faster than 28 units/s (what falls back from an opened contact comes that
-fast) from Rapier's solver; after Rapier's step the objects of those points go through the step again from where they
-began it. A point is hit only if the shapes really meet there. `physics/pre_step.rs` keeps that beginning and lets fast
+that touches for the first time and closes within the step faster than 4 units/s from Rapier's solver, however many
+others of the two shapes touch already; after Rapier's step the objects of those points go through the step again from
+where they began it. A point is hit only if the shapes really meet there. `physics/pre_step.rs` keeps that beginning and lets fast
 objects see their contacts a step ahead. Each impact is one event with its own speed, place, moment and velocities, told
 in the order of time; several may fall into one step. A body keeps one state for the damage it does in a step: its
 motion before the first impact and the heaviest thing it has broken.
@@ -6980,7 +6980,39 @@ grenades (`physics/sliding.rs`). A grenade is an object like any other now.
   else: 61 props of the citadel weigh 500 kg by it, and the swings of `d1_trainstation_02` come to rest. `phys_magnet`
   uses it too but is not built.
 
-**Stays with Rapier:** resting and sliding contacts, joints, gravity, the player's own body, ragdolls, vehicles, what a
+**What rests and slides (2027-01-02).** Read from the installed physics module and seen in recordings of the loose props
+of the six station maps, held still until the recording ran:
+
+- A step solves springs, gravity, friction, the shadows of players and people, drag and constraints in this order, and
+  last what holds the objects up, without friction. Friction therefore knows only the load of the last step.
+- A gap wider than the half unit at rest loses twenty times the excess per second. A narrower one gains its shortfall
+  once per second: what has landed rises for a second or two.
+- Friction is a spring to where the two surfaces met. It takes them back there within a step, but pushes no harder than
+  friction times load, and it forgets what lies farther off than that could pull back.
+- Two movable objects that are inside each other have no contact. Every step drives their centers apart, once however
+  many of their parts overlap, and gives the lighter one 36 units/s (four times gravity). This throws suitcases out of
+  the carts they were built into and pallets across a wagon when a map starts. After three seconds both go to sleep
+  (Source SDK `game/server/physics.cpp`).
+
+`physics/impacts/rubbing.rs` is that friction, before Rapier's step; `physics/impacts/parting.rs` parts two objects that
+are a quarter of a unit or more inside each other; `Impacts::settling` gives a gap its speed. Rapier's contacts are twice
+as stiff as by default and push out what is too near at the same rate as before, so little sinks under a load. Ten times
+as stiff they fought the joints: a road sign of d2_coast_07, held a little nearer to the ground than a contact lets it be,
+broke off.
+Rapier's library looks at the first four corners of two faces that lie on each other, on which a barrel rocks;
+`physics/faces.rs` gives it the outermost of all of them.
+
+Of 407 loose props of the six station maps that could be matched with the recordings, 351 come to rest within one unit of
+retail's place and 12 farther than ten units from it (31 before), all asleep 5 s after the start. In height the middle
+one lies 0.01 units below retail's. Where a thrown object ends is chance within some tens of units in any case.
+
+Left out: what the player touches stays with Rapier's solver, friction and gaps alike, for which
+`player_shadow/underfoot.rs` was fitted in the installed game: with the rules above a pushed barrel fell 60 units behind
+retail's instead of 30. An object that starts inside the world is thrown out the same way in retail; ours has contacts
+there, because the rule put seven props farther from their places. Retail also evens out the friction of parallel
+contacts every fifth step.
+
+**Stays with Rapier:** what holds resting objects up, joints, gravity, the player's own body, ragdolls, vehicles, what a
 constraint holds (an impact that ignores the joint tears it from its hinge) and objects without a skin. An impact on a
 hanging or hinged object is therefore still solved the old way. Each of these moves over only with a test of its own.
 

@@ -1851,11 +1851,12 @@ fn stacked_props_keep_one_margin_like_a_prop_on_the_floor() {
     let z = boxes.map(|b| physics.bodies[b].translation().z / SCALE);
     let floor_gap = z[0] - 8.;
     let stack_gap = z[1] - z[0] - 16.;
-    assert!(
-        (floor_gap - 0.5).abs() < 0.1,
-        "floor gap {floor_gap} stack {stack_gap}"
-    );
-    assert!((stack_gap - 0.5).abs() < 0.1, "stack gap {stack_gap}");
+    // What falls meets the other a quarter of a unit away and rises towards half a unit until it
+    // sleeps. Of 353 props of six station maps the middle one lies 0.01 units below retail's.
+    for gap in [floor_gap, stack_gap] {
+        let gaps = format!("floor gap {floor_gap} stack {stack_gap}");
+        assert!((0.25..0.5).contains(&gap), "{gaps}");
+    }
 }
 pub(super) fn npc_floor_world() -> World {
     World {
@@ -1924,4 +1925,15 @@ fn fast_frag_cylinder_does_not_tunnel_through_thin_wall() {
     }
     let x = physics.body_state(handle).unwrap().position.x;
     assert!(x > -100., "frag tunneled past thin wall at x=-100 to x={x}");
+}
+
+/// A map of the installed game with its props.
+pub(in crate::physics) fn owned_map(name: &str) -> World {
+    let game = source_assets::install::discover().unwrap();
+    let vfs = source_assets::vpk::Vfs::mount(&game).unwrap();
+    let data = std::fs::read(game.join(format!("hl2/maps/{name}.bsp"))).unwrap();
+    let bsp = source_assets::bsp::Bsp::parse(&data).unwrap();
+    let mut world = bsp.world(name).unwrap();
+    source_assets::models::append_models(&mut world, &vfs);
+    world
 }

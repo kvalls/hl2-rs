@@ -57,7 +57,7 @@ No map is finished today.
 - `func_areaportal` Open and Close and `logic_autosave` Save do nothing: say of each whether a player can notice.
 - Check again: an NPC takes up its idle 0.1 to 0.2 s late after a script; a used prop door starts at once, in retail
   0.2 s after its handle; a Combine camera's eye glows about seven times too weakly; blood marks are about 1.2 times too
-  large; a pushed barrel falls 4 to 31 units behind the native one in four seconds, by how it starts; a rolled grenade
+  large; a pushed barrel falls 29 to 34 units behind the native one in four seconds; a rolled grenade
   lies 13 to 62 units off: since free bodies keep their spin (2026-12-31) the recorded roll is as long as retail's, but
   bends less.
 - Never compared: gestures, captions, shakes. The white fade of a scanner's photo is compared since 2026-12-31 (01); black
@@ -95,14 +95,17 @@ No map is finished today.
 - Seen from the intro's train at (-6637, -6086, 76), where no player can stand, a black patch shows on the far screen: a
   wall of black behind the sky, 6,660 to 9,200 units off, drawn because its whole material is one draw. Retail leaves out
   what no visible leaf holds. **Open**, planned as a split by islands of visibility.
-- The cop who points his gun (`AI_AIM`, luggage scene): retail's recording has his `aim_yaw` swing between 0.32 and 0.53 of
-  its range for 0.8 s and then fall back by a fifth every 0.105 s. Ours is built after the same rule; its numbers in the
-  scene are **not compared**.
-- Where the loose things of the map come to rest (2026-12-31, physics alone for 4.5 s against the places in retail's recording):
-  102 of 123 lie within one unit of retail's, 111 within three, 118 within ten. **Open:** the bottle on the oil drum behind
-  Barney's room (entity 869) slides over the rim one second after the map starts and breaks; retail's stays on the drum. The
-  drum drops by a unit and rocks, and its top throws the bottle. A can (220), a carton (520) and two suitcases (631, 908)
-  lie 17 to 54 units off; whether somebody moved them in retail's recording was not looked at.
+- The luggage cop does not point his gun. What swings between 0.32 and 0.53 of its range for 0.8 s in retail's recording
+  and then falls back by a fifth every 0.105 s is his `spine_yaw`, the turn of a FACE event; an earlier note had taken it
+  for `aim_yaw` by a wrong number of the pose parameter. Ours has the same rule. The map's only `AI_AIM` events are in
+  `security_weapon_point.vcd` (0.51 to 4.25 s, at the player), played at the gate and in the security corridor.
+- Where the loose things of all six station maps come to rest (2027-01-02, physics alone for 5 s against a retail recording
+  of each map's start): of 407 that were found in both, 351 lie within one unit of retail's place, 382 within three and 395
+  within ten; 12 lie farther off, before this session 31. All of ours sleep by then. The suitcase slides from the cart, the
+  box under it follows, and the drum behind Barney's room stands upright. **Open** on this map: the bottle on that drum
+  (entity 869) still tips over the rim and the bottle 177 falls over, both stand in retail; the lamp 765 does not move,
+  retail's falls over within half a second; the suitcase 474 ends 32 units beside retail's, the box 473 slides 62 units, in
+  retail 97, and the box 640 lies flat where retail's leans.
 - Kleiner starts 4 units too high but drops to the floor within 0.1 s, 44 s before Barney's screen shows him.
 - The corridor behind Barney's door was brighter and hazier: the halo of its lamp shone through the wall. Fixed on
   2026-12-30, the pictures from the reveal to the exit look like retail's.
@@ -154,6 +157,8 @@ No map is finished today.
 - The break-in starts by itself 12 s after the player comes up the stairs, in both games, and is over when the walk
   gets there; its events match. Seen from beside the door it was not compared.
 - The second half of the raid was never compared.
+- Loose things (2027-01-02): the two televisions that carry other parts of the map (entities 19 and 57) shift by 5 units
+  when retail's map starts, ours stand still; the bottle 948 rolls 14 units in both, to places 26 units apart.
 - The armoured car in the street drives and passes its last corner 4.3 s after the order, retail's after 4.15 s.
 - Kicked furniture, crates and cans sound in ours since the impacts of 2026-12-30 (by the sound log; the volumes were not
   compared). Retail's walker also stepped on the paint can at (-4688, -4800), ours goes round it.
@@ -165,6 +170,7 @@ No map is finished today.
 - At 8fcda181 the report has 18 position and speed samples for vehicle 173 and 11
   for 478. Both moved. The report has no vehicle orientation and the play log records
   the drivers' poses. Neither establishes that the second vehicle stayed upright.
+- Loose things (2027-01-02): one can (644) rolls 39 units in both games, to places 19 units apart.
 - An open door in one view and a closed one in another cannot show whether either
   flying camera activated the trigger. Camera paths and trigger times are unpaired.
 - The two armoured cars drive to their second place at the times of retail's event log (path corners 2, 4 and 7 at 5.9, 13.6 and 17.1 s after the start; retail 6.0, 13.2 and 16.1); until 2026-12-29 the second one tipped over in the last bend. Their drive was **not watched** side by side.
@@ -173,6 +179,8 @@ No map is finished today.
 
 **d1_trainstation_05**
 
+- Loose things (2027-01-02): all 53 lie within three units of retail's places; one binder (340) falls over in retail and
+  only leans by 16 degrees in ours.
 - The 8fcda181 walk has no report sample between 422.445 and 498.630 s. During
   that gap the play log records `lamarr` under two IDs and ten `crows` from
   452.910 to 455.925 s, then `lab_crow` from 456.030 to 459.525 s. No `crow_kill`
@@ -217,7 +225,9 @@ No map is finished today.
 - The 06 walk lost one HP at each of steps 40 and 52. Both the earlier and
   8fcda181 walk finished at tick 6374 with 98 HP and the same 529 I/O records.
 - The scraping of broken boards ends now; not compared with retail.
-- Check again: the pallet in the first wagon lies flat, in retail it leans; the scanners in the sky.
+- Loose things (2027-01-02): one leaning pallet of the wagon (entity 66) falls over, retail's stays; five cans and cartons in
+  the trash end 9 to 29 units off; a crate and a pallet (50, 63) at (-7640, -2860) shift by 10 and 8 units in retail only.
+- Check again: the scanners in the sky.
 
 **What crossed in the station walks**
 
