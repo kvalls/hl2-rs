@@ -1302,8 +1302,7 @@ impl Inventory {
                         {
                             continue;
                         }
-                        let state = &mut scene.states[id];
-                        state.value -= amount;
+                        health::lose(&mut scene.states[id], entity, amount);
                         // CAI_BaseNPC::OnTakeDamage_Alive's PainSound and Event_Killed's
                         // DeathSound for every damage kind (flames, blasts, impacts); the AI
                         // tick's pain_or_death_sound also stops a dying zombie's moan and
@@ -1789,7 +1788,7 @@ pub fn apply_hit(
         distance,
         sneak_attack: sneak,
     });
-    scene.states[id].value -= damage;
+    health::lose(&mut scene.states[id], e, damage);
     let push = direction * force;
     hits::report_hit(world, scene, id, attacker.player, (damage, push), melee);
     if scene.states[id].value <= 0. {

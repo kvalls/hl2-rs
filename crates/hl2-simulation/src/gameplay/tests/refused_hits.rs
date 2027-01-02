@@ -80,3 +80,33 @@ fn a_friend_who_refuses_the_damage_does_not_bleed() {
         assert_eq!(strike(&mut rig, 0, None, melee), (1, true), "allowed");
     }
 }
+
+/// What carries a scene's props takes the hit and lives (CNPC_Furniture::OnTakeDamage), and what is
+/// attached to it stays: the van of ep1_citadel_00 crashes through a gate.
+#[test]
+fn the_carrier_of_a_scripted_scene_outlives_every_hit() {
+    use crate::projectiles::{Damage, DamageTarget};
+    let entity = |class: &str| modkit_core::Entity {
+        properties: vec![("classname".into(), class.into())],
+    };
+    let world = World {
+        entities: ["npc_furniture", "npc_citizen"].map(entity).into(),
+        ..Default::default()
+    };
+    let (mut scene, mut physics) = (Scene::new(&world), Physics::new(&world));
+    let hit = |id| Damage {
+        target: DamageTarget::Entity(id),
+        amount: 5000.,
+        kind: crate::player_damage::DMG_CRUSH,
+        dissolve: false,
+        direction: Vec3::X,
+        origin: Vec3::ZERO,
+        attacker: Attacker::None,
+    };
+    for _ in 0..3 {
+        let hits = vec![hit(0), hit(1)];
+        Inventory::default().apply_projectile_damage(hits, &world, &mut scene, &mut physics);
+    }
+    assert!(!scene.states[0].dead() && scene.states[0].value > 0.);
+    assert!(scene.states[1].dead());
+}
