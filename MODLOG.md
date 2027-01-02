@@ -20,7 +20,7 @@
   passed, 0 failed, 345 ignored on Windows; strict Clippy, formatting and architecture clean. Packaged: all 34 menu
   checks without a change; of 71 gameplay checks eight recorded outcomes were looked at and renewed, and the box under
   the walking player is watched until it lies still; the walks of the six station maps and of `ep1_citadel_00` reach
-  their exits; `d1_canals_01` is lost in its fights in three of five walks, with either build (docs/playtests.md). The
+  their exits; `d1_canals_01` is lost in five of nine walks, with either build (docs/playtests.md). The
   gameplay and menu checks ran on the build before the last fix, which only touches `npc_furniture`.
 - **Result** - 351 of 407 within one unit, 382 within three, 395 within ten, 12 farther; all asleep. The physics step of
   the box test takes 0.354 ms instead of 0.394 (three rounds in turn; whole step 1.773 instead of 1.859 ms), because

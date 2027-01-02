@@ -9,7 +9,7 @@ physics module (docs/DESIGN.md "What rests and slides"). What differs still is n
 The unseen carrier of a scene's props no longer dies of damage: the van of `ep1_citadel_00` vanished at the gate in one
 walk. Checks: 4,326 tests, strict Clippy, architecture, 138 installed-game tests (`canals_swim` fails as before), all
 packaged menu and gameplay checks, the walks of the six station maps. The recorded walk of `d1_canals_01` is won or lost
-in its fights, with the older build too (two of five walks reach the exit); its route needs better ways to fight.
+in its fights, with the older build too (four of nine walks reach the exit); its route needs better ways to fight.
 
 Reproduce: `cargo test -p hl2-simulation --lib physics:: -- --ignored` needs the owned installation;
 `owned_loose_things_come_to_rest_where_they_do_in_the_retail_game` holds five of the props against retail's places.

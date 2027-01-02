@@ -270,10 +270,12 @@ fires, linked physics objects or followers outside the volume.
 - Both isolated comparison runs exited alive. The earlier package completed the shield
   step without a timeout. The new package also cleared it in this run but gave up on the
   barrel objective at step 103 after 15 seconds. The route is not consistently clean.
-- 2027-01-02, five walks with two builds and starts up to 0.4 s apart: two reach the exit with full health, one with each
-  build. In one the two cops above the barrel stairs (`barrelpush_cop2`, `barrelpush_cop3`) shoot him down to 19 health,
-  he falls off the stairs and the walk never finds back. In two he dies of bullets and a grenade: on these stairs, and
-  before the gate he opens at (1064, -6656), where he is held up with both builds. The walk needs better ways to fight.
+- 2027-01-02, nine walks with starts up to 0.9 s apart: two of four with the build before the new resting places and two
+  of five with it reach the exit, all with full health. In one the two cops above the barrel stairs (`barrelpush_cop2`,
+  `barrelpush_cop3`) shoot him down to 19 health, he falls off the stairs and the walk never finds back. In two he dies of
+  bullets and a grenade: on these stairs, and before the gate he opens at (1064, -6656), where he is held up with both
+  builds. In two he loses most of his health and stays behind near (848, -6672) and (744, -6164), which was not looked
+  into. The walk needs better ways to fight.
 - Police change between standing, aiming, crouching and cover without the transition animations.
 - `barrelpush_cop3` and `ledgejump_cop1` find the player less often than in retail; `barrelpush_cop1_assault_rp` reports
   an arrival that retail does not.
