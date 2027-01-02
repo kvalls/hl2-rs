@@ -243,6 +243,15 @@ pub(super) fn finish(world: &mut bevy::prelude::World) {
     }
 }
 
+/// Adds a list to the line unless it is empty. Its key must be its own, also while the list is
+/// empty: the line begins with the player's values.
+fn add<T: Into<serde_json::Value>>(line: &mut serde_json::Value, key: &str, list: Vec<T>) {
+    debug_assert!(line.get(key).is_none(), "{key} is taken");
+    if !list.is_empty() {
+        line[key] = list.into();
+    }
+}
+
 /// One line per advanced host tick, even when the fixed schedule runs while a script waits.
 fn write(mut log: ResMut<PlayLog>, simulation: Res<Simulation>, game: Option<Res<Gameplay>>) {
     // A transition can start loading at the end of a valid tick on the old map.
@@ -294,24 +303,11 @@ fn write(mut log: ResMut<PlayLog>, simulation: Res<Simulation>, game: Option<Res
         });
     }
     let (actors, left) = changed(&mut log.rows, &game);
-    if !actors.is_empty() {
-        line["a"] = actors.into();
-    }
-    if !left.is_empty() {
-        line["left"] = left.into();
-    }
-    let schedules = scheduled(&mut log.schedules, &game);
-    if !schedules.is_empty() {
-        line["s"] = schedules.into();
-    }
-    let poses = posed(log, &game);
-    if !poses.is_empty() {
-        line["p"] = poses.into();
-    }
-    let objects = moved(log, &simulation, &game);
-    if !objects.is_empty() {
-        line["o"] = objects.into();
-    }
+    add(&mut line, "a", actors);
+    add(&mut line, "left", left);
+    add(&mut line, "s", scheduled(&mut log.schedules, &game));
+    add(&mut line, "poses", posed(log, &game));
+    add(&mut line, "o", moved(log, &simulation, &game));
     // A log must never stop the game; a failed write only loses diagnostics.
     let _ = writeln!(log.file, "{line}");
 }
@@ -410,6 +406,7 @@ mod tests {
         advance(&mut app, 8);
         let rows = recorded(app, path);
         assert_eq!(rows.len(), 10);
+        assert_eq!(rows[1]["p"].as_array().map(Vec::len), Some(3));
         assert_eq!(rows[1]["damage_counters"]["armor"], 0.);
         assert!(rows[2].get("damage_counters").is_none());
         assert_eq!(rows[3]["k"], 3);

@@ -55,8 +55,11 @@ No map is finished today.
   lay still jumped with every tick. Its bones are blended with it now; not compared with retail yet.
 - People blink since 2026-12-29; how often and how far beside retail was not looked at.
 - `func_areaportal` Open and Close and `logic_autosave` Save do nothing: say of each whether a player can notice.
-- Check again: an NPC takes up its idle 0.1 to 0.2 s late after a script; a used prop door starts at once, in retail
-  0.2 s after its handle; a Combine camera's eye glows about seven times too weakly; blood marks are about 1.2 times too
+- After a script people are idle again within one tick of retail (2027-01-02: door pounding, helmet and push on 01).
+  **Open:** who waits for his script begins at once in ours, in retail at his next think. The luggage cop shoves 0.12 s
+  later there, so in ours the suitcases fly 0.13 s later into his movement.
+- Check again: a used prop door starts at once, in retail 0.2 s after its handle (the one at the end of 01 stands ajar and
+  turns one tick after Use in both games; a closed one was not looked at again); a Combine camera's eye glows about seven times too weakly; blood marks are about 1.2 times too
   large; a pushed barrel falls 29 to 34 units behind the native one in four seconds; a rolled grenade
   lies 13 to 62 units off: since free bodies keep their spin (2026-12-31) the recorded roll is as long as retail's, but
   bends less.
@@ -286,7 +289,8 @@ fires, linked physics objects or followers outside the volume.
 .\launch-bevy.cmd --map d1_trainstation_02 --route test-inputs/routes/d1_trainstation_02.json --play-log artifacts/play.jsonl --io-trace artifacts/io.txt --report artifacts/play.json --speed 4 --mute --no-focus
 ```
 
-`--play-log` records the player and changes to characters and nearby objects. Each map
+`--play-log` records the player and changes to characters and nearby objects; `poses` holds the
+turns of a character's head, spine, body and gun (0 to 1) that changed. Each map
 marker precedes that map's first recorded tick. The host tick `k` runs from 1 to the
 report's `render.simulation.host_tick` across a change of level. Scene time `t` can reset.
 `--io-trace` records the map's events. New walk checks require both files from this launch.
