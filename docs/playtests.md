@@ -111,6 +111,9 @@ No map is finished today.
   (entity 869) still tips over the rim and the bottle 177 falls over, both stand in retail; the lamp 765 does not move,
   retail's falls over within half a second; the suitcase 474 ends 32 units beside retail's, the box 473 slides 62 units, in
   retail 97, and the box 640 lies flat where retail's leans.
+- Only the places of these things were compared, not which way up they lie (**open**). The suitcase that slides off the
+  luggage cart lies flat by the wall in retail and stands on its end at the same place in ours (2027-01-02, one picture
+  of each game).
 - Kleiner starts 4 units too high but drops to the floor within 0.1 s, 44 s before Barney's screen shows him.
 - The corridor behind Barney's door was brighter and hazier: the halo of its lamp shone through the wall. Fixed on
   2026-12-30, the pictures from the reveal to the exit look like retail's.
